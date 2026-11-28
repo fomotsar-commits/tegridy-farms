@@ -1,8 +1,8 @@
 // In the pools' and range pools' copy, "vault" names one thing: the team's vault, the Squads
 // vault that holds the pool programs' admin keys (PR #1320). A pool's own account for a coin is
 // called that, never a vault, or a stranger reads two things under one name. A shown string
-// passes when each "vault" in it is "the team's vault", or "the vault" once that string or its
-// section (ALLOWED) has named it, or the Squads vault named as such; an identifier is no copy.
+// passes when each "vault" in it is "the team's vault", the Squads vault named as such, or "the
+// vault" acting as the team's (it can, switches, names) once the string or section has named it.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { SRC, fromSrc, shownTexts, sourceFiles } from './shownText';
@@ -23,7 +23,10 @@ export function strayVaults(text: string, file: string): string[] {
     if (TEAMS.test(before)) continue;
     // The Squads vault, named as such: "the known Squads vault", "vault 0 of the Squads multisig".
     if (/\bSquads\s+$/.test(before) || /^vault\s+\d+\s+of\s+the\s+Squads\b/i.test(text.slice(m.index))) continue;
-    const theVault = m[0].toLowerCase() === 'vault' && /\bthe\s+$/i.test(before);
+    // "the vault" stays the team's only while it does what the team's vault does: switches,
+    // changes rates, names a keeper. A vault that holds coins or is frozen is a pool's.
+    const acts = /^vault\s+(?:can(?:not)?|could|does|has|changes|names|collects?|switch(?:es)?)\b/i.test(text.slice(m.index));
+    const theVault = m[0].toLowerCase() === 'vault' && /\bthe\s+$/i.test(before) && acts;
     if (theVault && (NAMED.test(before) || ALLOWED.has(file))) continue;
     out.push(text.slice(Math.max(0, m.index - 50), m.index + 30).replace(/\s+/g, ' ').trim());
   }
@@ -57,5 +60,8 @@ describe('one name for the team’s vault', () => {
     expect(strayVaults('Squads holds the admin keys. One of this pool’s vaults is frozen.', f)).toHaveLength(1);
     expect(strayVaults('The pool uses OtherSquads vault.', f)).toHaveLength(1);
     expect(strayVaults('A steam’s vault holds the coins.', f)).toHaveLength(1);
+    // Once named, "the vault" is the team's only while it acts as the team's vault does.
+    expect(strayVaults('The team’s vault holds admin keys. This pool holds its tokens in the vault.', f)).toHaveLength(1);
+    expect(strayVaults('The vault is frozen.', 'components/solana/lp/SolanaLpSection.tsx')).toHaveLength(1);
   });
 });
