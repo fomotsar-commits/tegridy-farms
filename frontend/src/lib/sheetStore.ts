@@ -21,6 +21,8 @@ export interface SheetOpen {
   close: () => void;
   /** Add on every pool: the whole pools section, in the sheet. */
   all: boolean;
+  /** Buy on its VWAP tab: the swap page's VWAP order. Only ever on Solana. */
+  vwap: boolean;
   /** The sheet's network drop-down: a pick changes its form in place. */
   pickNet: (net: SheetNet) => void;
 }
