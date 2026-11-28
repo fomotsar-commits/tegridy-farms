@@ -10,6 +10,7 @@ The site's Changelog tab shows both files.
 ### 2026-11-28
 
 - Sharing an add on X: the GIF now says how much of each coin went in, in a line across its top ("0.5 SOL + 1.23M $BAYLA"), for an add to any pool. The figures are read from your add's own transaction, never from what you typed, and rounded down; no wallet address is shown. If they cannot be read, the GIF goes as it did before.
+- Solana pools: an empty pool (nobody holds a share, only its 100 locked shares are left) is no longer listed when the same pair has a pool with money in it. All pools, Every position and a token's search each showed BIG BRAIN / BAYLA twice, once at about $3,000 and once at under a cent; now they show it once. An empty pool with no such twin stays listed with its Restart, and a link to the empty pool still opens it.
 - BAYLA's room: a Liberation bar now heads her market. It fills with the BAYLA in our BAYLA/SOL pools, measured against the BAYLA in her pump.fun pool on PumpSwap (also BAYLA/SOL), and says Liberated the day ours hold more (20% on 2026-11-28). BAYLA in our pools with USDC or other coins is not counted. It counts BAYLA, not dollars, so no price move shifts it, and it is read from Solana when the page opens; when either side cannot be read it says so instead of showing an empty bar. Its link opens her Add SOL + BAYLA form.
 
 ### 2026-11-27
@@ -407,15 +408,6 @@ The site's Changelog tab shows both files.
 ### 2026-10-19
 
 - The menu is the site's index: every section's word with its pages under it, a Jump to field (Ctrl+K opens it), and the word Menu beside the ☰ on a computer. A room's page gets a numbered line under the top bar, lit as you scroll, one tap to each section.
-
-### 2026-10-18
-
-- Base and Robinhood Chain: Pools opens on each network's own coins, not Ethereum's TOWELI; Robinhood's Swap opens on ETH to USDG; a refused switch is said.
-- Heat and Rooms are now Island; the menu gains More.
-- The home: the chain row gains ROBINHOOD, which opens the curve on Robinhood Chain, and BASE now opens the curve on Base (it opened your wallet's chain, or Ethereum with no wallet). The home's Swap and Add SOL + BAYLA cards each have the network drop-down; picking another network opens that network's Swap or Pools page.
-- The Changelog tab (/changelog) now shows this list.
-- BOBO, SOY, BRAINLET and RIZZ each have a SOL pool on the venue now, so each room gets Add SOL + its coin, second on its first screen, as BAYLA's has.
-- Pool prices flip with a press: press any pool's price and every pool on the page shows it the other way round, such as "1 SOL = 157,392 BAYLA".
 
 ## Earlier
 
