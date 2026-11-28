@@ -83,7 +83,7 @@ Desired handles in priority order (grab the first one available):
 
 ### Bio draft (under 160 chars)
 
-> DeFi yield protocol on Ethereum. Lock TOWELI, earn TOWELI. Fixed supply. Self-audited, no firm review yet. tegridyfarms.vercel.app
+> TOWELI on Ethereum: 1B fixed supply, no mint. Swap fees go to the treasury. Self-audited, no firm review yet. tegridyfarms.vercel.app
 
 > ⚠️ **Everything in this section is copy a stranger will post under their own name**, which is why it
 > is held to the same standard as the app. Two claims must not come back. **(1)** Any claim that
@@ -101,12 +101,15 @@ Pinned bio fields:
 
 ### First 5 tweets (schedule over 3 days)
 
+> ⚠️ **Do not post Tweet 4 as written.** TOWELI staking v1 is closing (`frontend/src/lib/stakingBetaOver.ts`):
+> it takes no new stakes and its rewards have stopped, so a lock earns no boosted reward today.
+
 **Tweet 1 — launch**
 > We're live.
 >
-> Tegridy Farms: a DeFi yield protocol on Ethereum. Swap fees are collected in ETH and go to the treasury. Lockers earn TOWELI. Fixed-supply TOWELI.
+> Tegridy Farms: a DeFi protocol on Ethereum. Swap fees are collected in ETH and go to the treasury.
 >
-> No inflation. No emissions tricks.
+> No new tokens, ever: 1B fixed supply.
 >
 > 🌾 tegridyfarms.vercel.app
 > 📖 github.com/fomotsar-commits/tegridy-farms
@@ -124,11 +127,11 @@ Pinned bio fields:
 > Here's where a swap fee goes:
 >
 > 1. You swap through the site's own router
-> 2. SwapFeeRouter takes 0.5% in ETH
-> 3. ReferralSplitter sends 20% to your referrer, or to the treasury if you have none
+> 2. SwapFeeRouter takes 0.5% of the swap, in ETH
+> 3. 20% of that fee goes to your referrer if they qualify, else to the treasury
 > 4. The rest goes to the treasury Safe
 >
-> Lockers earn TOWELI, not swap fees. 1B TOWELI, no mint.
+> 1B TOWELI, no mint.
 
 **Tweet 4 — boost**
 > Lock TOWELI longer → get boosted LP farming rewards.

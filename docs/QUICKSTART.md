@@ -28,9 +28,10 @@ The app is live at **[memetics.finance](https://memetics.finance)**. Pick a path
 
 ## Path 1 — Stake TOWELI
 
-**Read this before you start.** Locking TOWELI earns you a **boost** and a governance
-position. It does **not** earn you ETH: the venue's swap fee goes to the treasury Safe, not to
-stakers. (See [FAQ.md](FAQ.md#how-are-fees-distributed).)
+**Read this before you start.** TOWELI staking v1 is closing: it takes no new stakes, and its
+rewards have stopped. If you staked, `/earn/toweli` shows what you can claim. Staking paid TOWELI,
+boosted by lock length, never ETH: the venue's swap fee goes to the treasury Safe, not to
+stakers. (See [FAQ.md](FAQ.md#how-are-fees-distributed).) The steps below are how it worked.
 
 ### 1. Acquire TOWELI
 Use the in-app swap at `/swap`, or the Uniswap V2 pool where the deep liquidity actually

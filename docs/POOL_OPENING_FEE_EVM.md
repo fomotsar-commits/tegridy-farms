@@ -185,7 +185,7 @@ picked for the opening fee. The old factories pay it to the same treasury Safe (
 `FEE_TO_SETTER` = the multisig `0xBC4E8abe4b0F16FC65c5bCADd018b3C44c47Be5B` (it holds Base's factory
 today); `GUARDIAN` and `PAUSE_GUARDIAN` = `0xF2De91a0086baA36D60B73ee1DF261ef8919A56c` (both old
 factories' guardian and both SwapFeeRouters' pause guardian); `REVENUE_DISTRIBUTOR` = the remittance
-Safe; no referral splitter (there is no veTOWELI off Ethereum); `SEQUENCER_FEED` = the feed the live
+Safe at deploy (re-pointed to the L2 treasury Safe `0x796c22ff58F24e4a5d07683d8A5c03Ec54dB38C0` since, owner ruling 2026-11-15); no referral splitter (there is no veTOWELI off Ethereum); `SEQUENCER_FEED` = the feed the live
 SwapFeeRouter on that chain uses. The script refuses a role with no code, another chain's WETH, a
 referral splitter, a missing pause guardian, and a feed that does not answer like one.
 

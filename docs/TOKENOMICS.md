@@ -40,8 +40,9 @@ All supply has been minted and is in circulation somewhere — in treasury, LP, 
 
 ## Yield flow: stakers earn TOWELI, swap fees go to the treasury
 
-TOWELI stakers earn TOWELI from the reward pool and nothing else. Since the owner's ruling of
-2026-11-15 the venue's swap fee goes to the treasury Safe of its chain, never to stakers.
+TOWELI stakers earned TOWELI from the reward pool and nothing else, and staking v1 is closing:
+no new stakes, and its rewards have stopped. Since the owner's ruling of 2026-11-15 the venue's
+swap fee goes to the treasury Safe of its chain, never to stakers.
 
 **How the venue earns on Ethereum, and where each part lands:**
 

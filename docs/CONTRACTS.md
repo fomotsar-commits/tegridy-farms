@@ -85,7 +85,7 @@ surfaces them through `<LegacyStakingExit />` for affected wallets only.
 | **TegridyFactory (opening fee)** — new coin pools open here for 0.006 ETH, paid to the treasury Safe in the same transaction (owner ruling 2026-10-25). | [`0xf73C993A1303Fe3612c5F878783CEf63D080834E`](https://etherscan.io/address/0xf73C993A1303Fe3612c5F878783CEf63D080834E) | `contracts/src/TegridyFactory.sol` | Live (2026-11-08, `DeployPoolOpeningFeeAMM`) — `POOL_OPENING_FEE() == 6e15`, `feeTo()` = `feeToSetter()` = treasury Safe `0x7D26…Bd7d`, `guardian()` = pause-guardian Safe `0xCDCA…F354` |
 | **TegridyRouter (opening fee)** — bound to the factory above; pays the opening fee out of `msg.value` when an add opens a pool. | [`0xf7F2bc4e7F3Abc0208f0dECc90bF828Bf2deFe22`](https://etherscan.io/address/0xf7F2bc4e7F3Abc0208f0dECc90bF828Bf2deFe22) | `contracts/src/TegridyRouter.sol` | Live (2026-11-08) |
 | **SwapFeeRouter (opening-fee pools)**: the venue's 0.5% on site swaps through pools on the factory above. | [`0x15F3fF295DDE3D18CbB2b694E8aE197Be5013Df4`](https://etherscan.io/address/0x15F3fF295DDE3D18CbB2b694E8aE197Be5013Df4) | `contracts/src/SwapFeeRouter.sol` | Live (2026-11-08): `feeBps() == 50`, same treasury, payee (the treasury Safe), ReferralSplitter and pause guardian as the one above; offered to the treasury Safe (accept by 2026-11-22) |
-| **SwapFeeRouterAdmin (opening-fee pools)** | [`0x5c109a51B786473DCDE2De41a133d42515f60590`](https://etherscan.io/address/0x5c109a51B786473DCDE2De41a133d42515f60590) | `contracts/src/SwapFeeRouterAdmin.sol` | Live (2026-11-08) — offered to the treasury Safe (accept by 2026-11-22) |
+| **SwapFeeRouterAdmin (opening-fee pools)** | [`0x5c109a51B786473DCDE2De41a133d42515f60590`](https://etherscan.io/address/0x5c109a51B786473DCDE2De41a133d42515f60590) | `contracts/src/SwapFeeRouterAdmin.sol` | Live (2026-11-08) — still the deployer's: the offer to the treasury Safe lapsed unaccepted on 2026-11-22 (read 2026-11-28) |
 
 ---
 
@@ -337,4 +337,4 @@ new `declare_id!`, and re-derivation of every PDA.
   Quote the mechanism; a wei figure is stale after the next swap.
 - The regression guard for this file lives at `frontend/src/lib/docsAddressTruth.test.ts`.
 
-*Last verified: 2026-08-06 (broadcast + on-chain read-back).*
+*Last verified: 2026-08-06 (broadcast + on-chain read-back). The fee payees, the Base and Robinhood ownership note and the opening-fee admin row re-read 2026-11-28.*

@@ -160,6 +160,14 @@ const SHAPES: Shape[] = [
     why: "stakerShareBps is what a router pays its revenueDistributor address, the treasury Safe",
     ruling: true,
   },
+  {
+    // "venue fees go to the treasury": the launch rail's immutable LockerClaimer still pays the
+    // stakers' contract, so the true claim names the swap and pool fees.
+    id: 'EVERY_VENUE_FEE_TO_TREASURY',
+    re: /\bvenue fees go to the treasury\b/i,
+    why: "LockerClaimer still pays RevenueDistributor: say the swap and pool fees go to the treasury Safe",
+    ruling: true,
+  },
 ];
 
 const TREASURY = '0x7D2620243EdAd69Ec81A53c4A063B07995A4Bd7d';
@@ -282,6 +290,7 @@ describe('published docs make no revenue claim the chain contradicts', () => {
       SWAP_FEE_TO_PAYOUT_CONTRACT: 'Routes DEX swap fees to RevenueDistributor + POLAccumulator',
       STAKERS_EARN_SWAP_FEES: 'Lock TOWELI, earn a share of swap fees in ETH',
       STAKER_LEVER_LABEL: '- **Stakers:** `10000` bps of what the router pays out',
+      EVERY_VENUE_FEE_TO_TREASURY: '(ruled out 2026-11-15: venue fees go to the treasury)',
     };
     for (const s of SHAPES) {
       expect(samples[s.id], `no sample written for ${s.id}`).toBeTruthy();

@@ -63,7 +63,7 @@ an audit that is still pending.
 
 ## How are fees distributed?
 
-To the treasury, not to stakers. Stakers earn TOWELI only (owner ruling 2026-11-15).
+Swap and pool fees go to the treasury, not to stakers (owner ruling 2026-11-15). TOWELI staking paid TOWELI only, and it is closing: no new stakes, and its rewards have stopped.
 
 How the venue earns on Ethereum, Base and Robinhood Chain, and where each part lands:
 
@@ -83,9 +83,9 @@ How the venue earns on Ethereum, Base and Robinhood Chain, and where each part l
 The swap fee does not move by itself. On Ethereum the 80% after the referral share waits in
 `ReferralSplitter` until anyone calls `recoverCallerCredit()`. On every chain it then waits in the
 router until anyone calls `distributeFeesToStakers()`, which, despite its name, pays the treasury
-Safe. Nothing reaches the stakers' payout contract `RevenueDistributor`
-`0xF993316E2fC079de4358c489A935E01e03E23E17` or the fee-remittance Safe
-`0xfc5D5018E557941A3BB7Ff057d1B0c2eCC09fbf1`.
+Safe. None of the swap fee reaches the stakers' payout contract `RevenueDistributor`
+`0xF993316E2fC079de4358c489A935E01e03E23E17` (the launch rail's LockerClaimer still pays it)
+or the fee-remittance Safe `0xfc5D5018E557941A3BB7Ff057d1B0c2eCC09fbf1`.
 
 **The protocol burns nothing**, but the live token *can* be burned: `burn(uint256)` and
 `burnFrom(address,uint256)` are both in the deployed bytecode, so any holder may destroy their own

@@ -116,7 +116,8 @@ The contracts stay live and usable.
 Both run our DEX (factory, router, price oracle, fee router) and our bonding curve, deployed
 2026-08-25. The curve has had zero launches on either. Every swap and pool fee there lands in the
 treasury Safe, the same address on both chains: the 0.5% on site swaps, one sixth of the 0.3%
-pool fee on our pools, and 0.006 ETH to open a pool. There is no TOWELI staking on either chain.
+pool fee on our pools where that cut is switched on, and 0.006 ETH to open a pool on the paid
+factories. There is no TOWELI staking on either chain.
 
 ---
 
