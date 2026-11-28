@@ -1,4 +1,4 @@
-# Tegridy Farms — Architecture
+# memetics.finance: architecture
 
 How the protocol is put together. Written for developers, integrators, and auditors who want more than the README overview.
 

@@ -1,4 +1,4 @@
-# Tegridy Farms — Canonical Contract Index
+# memetics.finance: canonical contract index
 
 **Four chains as of 2026-09-04**, not one. This index covers **Ethereum Mainnet (chainId 1)**
 in full; the Base 8453, Robinhood 4663 and Solana surfaces are indexed below under

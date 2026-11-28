@@ -1,4 +1,4 @@
-# Tegridy Farms — Security & Ops Tooling Stack
+# memetics.finance: security and ops tooling
 
 Curated from two verified research passes (2026-07-12) for a **solo, security-first,
 bootstrapped** Ethereum DeFi/NFT protocol on a **live token** with a hot deployer + Safe

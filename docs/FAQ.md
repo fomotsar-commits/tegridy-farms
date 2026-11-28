@@ -8,19 +8,17 @@
 > rather than quietly deleted, because a FAQ is the surface a stranger trusts most and the
 > record of what it got wrong is the reason to trust the rest.
 
-## What am I looking at — Tegridy Farms, or memetics.finance?
+## What am I looking at?
 
-Both, and the distinction is worth thirty seconds.
-
-**memetics.finance** is the venue: a hall of thirteen bungalows on Jungle Bay Island, one
+**memetics.finance** is the venue, and the name everything here goes by: a hall of thirteen bungalows on Jungle Bay Island, one
 per resident token, each with its own walls, market and staking lighthouse. That is what you
 land on. `memetic.fun` is not this venue: since 2026-09-20 it serves the Island Lab, a
 separate project.
 
-**Tegridy Farms** is the protocol and its code — this repository, the Solidity contracts,
-and the TOWELI token. Since 2026-08-31 the venue no longer speaks in that name; the classic
-Tegridy Farms surface lives whole behind its own door at
-[`/toweli`](https://memetics.finance/toweli). Nothing was deleted.
+Tegridy Farms was the project's first name. The repository, the Vercel project and the Solidity
+contracts (`TegridyStaking`, `TegridyRouter` and the rest) still carry it, because a deployed
+contract keeps its name; the venue does not use it. TOWELI's classic surface lives behind its
+own door at [`/toweli`](https://memetics.finance/toweli).
 
 ## What is TOWELI?
 

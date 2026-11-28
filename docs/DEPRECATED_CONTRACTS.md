@@ -1,6 +1,6 @@
 # Deprecated & Orphan Contracts
 
-Contracts with bytecode live on Ethereum Mainnet that are **not** part of the current Tegridy Farms protocol and should not be interacted with. Listed here for historical transparency so that off-chain tooling doesn't mistake them for canonical state.
+Contracts with bytecode live on Ethereum Mainnet that are **not** part of the current memetics.finance protocol and should not be interacted with. Listed here for historical transparency so that off-chain tooling doesn't mistake them for canonical state.
 
 If you were routed to one of these addresses through an outdated frontend, dashboard, or integration, stop and check [MIGRATION_HISTORY.md](MIGRATION_HISTORY.md) for the current canonical address.
 

@@ -1,4 +1,4 @@
-# Developing Tegridy Farms
+# Developing memetics.finance
 
 How to set up a local development environment, run the three sub-projects (contracts, frontend, indexer), and submit changes.
 

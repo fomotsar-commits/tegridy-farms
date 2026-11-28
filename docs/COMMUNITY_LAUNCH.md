@@ -1,6 +1,6 @@
 # Community Launch Playbook
 
-How to stand up the four public-facing channels Tegridy Farms will operate from — Discord, Twitter/X, Telegram, and GitHub Discussions — in the right order, with channel structures + first-message templates so nothing goes live half-finished.
+How to stand up the four public-facing channels memetics.finance will operate from — Discord, Twitter/X, Telegram, and GitHub Discussions — in the right order, with channel structures + first-message templates so nothing goes live half-finished.
 
 **Philosophy:** every public surface the protocol opens is a commitment to respond to DMs, moderate content, and sustain output. Open channels only when you can staff them. This doc scaffolds all four, but you can ship them in waves.
 
@@ -38,7 +38,7 @@ Create four:
 
 Paste this as the first pinned thread under Announcements:
 
-> **Welcome to the Tegridy Farms GitHub Discussions**
+> **Welcome to the memetics.finance GitHub Discussions**
 >
 > This is the canonical channel for the protocol until we stand up Discord / Twitter / Telegram. Good-faith questions, feature ideas, and feedback are welcome here.
 >
@@ -75,15 +75,12 @@ Pinned in the Discussions sidebar or README:
 
 ### Register the handle
 
-Desired handles in priority order (grab the first one available):
-- `@tegridyfarms`
-- `@farmwithtegridy`
-- `@tegridyxyz`
-- `@toweli_farms`
+Pick a handle under the memetics.finance name (the owner's choice; this doc registers none).
+Every `@<handle>` below is that handle.
 
 ### Bio draft (under 160 chars)
 
-> TOWELI on Ethereum: 1B fixed supply, no mint. Swap fees go to the treasury. Self-audited, no firm review yet. tegridyfarms.vercel.app
+> TOWELI on Ethereum: 1B fixed supply, no mint. Swap fees go to the treasury. Self-audited, no firm review yet. memetics.finance
 
 > ⚠️ **Everything in this section is copy a stranger will post under their own name**, which is why it
 > is held to the same standard as the app. Two claims must not come back. **(1)** Any claim that
@@ -92,9 +89,9 @@ Desired handles in priority order (grab the first one available):
 > [FAQ.md](FAQ.md) says plainly that no third-party audit has been commissioned. Say
 > "self-audited, findings published" or say nothing.
 
-Pinned bio fields:
+Pinned bio fields (the handle is the owner's pick, above):
 - **Location:** `onchain`
-- **Website:** `https://tegridyfarms.vercel.app`
+- **Website:** `https://memetics.finance`
 - **Join date:** public
 - **Header image:** use `frontend/public/og.png` (rendered from the SVG banner)
 - **Avatar:** 400×400 crop of the shield glyph from `docs/banner.svg`
@@ -107,15 +104,15 @@ Pinned bio fields:
 **Tweet 1 — launch**
 > We're live.
 >
-> Tegridy Farms: a DeFi protocol on Ethereum. Swap fees are collected in ETH and go to the treasury.
+> memetics.finance: a DeFi venue on Ethereum and Solana. Swap fees are collected in ETH and go to the treasury.
 >
 > No new tokens, ever: 1B fixed supply.
 >
-> 🌾 tegridyfarms.vercel.app
+> 🌾 memetics.finance
 > 📖 github.com/fomotsar-commits/tegridy-farms
 
 **Tweet 2 — audit**
-> Tegridy Farms has gone through 7 rounds of security review producing 14 audit artifacts — every single one is published on GitHub.
+> memetics.finance has gone through 7 rounds of security review producing 14 audit artifacts — every single one is published on GitHub.
 >
 > 300-agent full-stack audit.
 > External Spartan audit.
@@ -172,7 +169,7 @@ Discord needs at least 2 moderators active in different timezones. Without that,
 
 ### Server name
 
-`Tegridy Farms`
+`memetics.finance`
 
 ### Channel structure
 
@@ -201,7 +198,7 @@ Discord needs at least 2 moderators active in different timezones. Without that,
 └─ #frontend           (React / UI)
 
 🧻 MEMES
-└─ #memes              (Randy/Towelie/tegridy voice; the point of the protocol)
+└─ #memes              (Randy/Towelie/TOWELI room voice; the point of the protocol)
 ```
 
 ### Roles
@@ -222,7 +219,7 @@ Use Collab.Land or Guild.xyz to token-gate `#farming` / `#governance` / `#launch
 
 Triggered on new-member join:
 
-> Welcome to Tegridy Farms, @user.
+> Welcome to memetics.finance, @user.
 >
 > **Before posting, please:**
 > - Read the pinned rules in #welcome
@@ -259,22 +256,22 @@ Telegram fragments community if you also run Discord. Reserve it for (a) Eastern
 
 ### Setup
 
-1. Create channel: `Tegridy Farms Announcements`
-2. Make it **public** with handle `@tegridyfarms`
+1. Create channel: `memetics.finance Announcements`
+2. Make it **public** with handle `@<handle>`
 3. Disable message forwarding (prevents scam replication)
 4. Add 2 admins: you + one team member
 5. Pin the first message linking to Discord + Twitter + GitHub Discussions as the real chat surfaces
 
 ### First pinned message
 
-> 🌾 **Tegridy Farms** — announcements only.
+> 🌾 **memetics.finance**: announcements only.
 >
 > This channel mirrors protocol-level announcements. It is NOT the place for Q&A or support.
 >
 > Real conversation:
 > - **GitHub Discussions** (substantive, canonical): https://github.com/fomotsar-commits/tegridy-farms/discussions
 > - **Discord** (community chat, governance, farming): [invite link once live]
-> - **Twitter / X** (broadcast + memes): [@tegridyfarms](https://twitter.com/tegridyfarms)
+> - **Twitter / X** (broadcast + memes): [@<handle>](https://twitter.com/<handle>)
 >
 > ⚠️ **Scam warning:** We will NEVER DM you. We will NEVER ask for your private key, seed phrase, or wallet signature in this channel. Any DM claiming to be team support IS a scammer — report + block.
 
@@ -296,9 +293,9 @@ Replace the current "Community — we don't have channels yet" section with:
 ## Community
 
 - **GitHub Discussions:** [fomotsar-commits/tegridy-farms/discussions](../../discussions)
-- **Discord:** [discord.gg/tegridyfarms](https://discord.gg/tegridyfarms)
-- **Twitter / X:** [@tegridyfarms](https://twitter.com/tegridyfarms)
-- **Telegram (announcements):** [@tegridyfarms](https://t.me/tegridyfarms)
+- **Discord:** [discord.gg/<invite>](https://discord.gg/<invite>)
+- **Twitter / X:** [@<handle>](https://twitter.com/<handle>)
+- **Telegram (announcements):** [@<handle>](https://t.me/<handle>)
 
 - **Security disclosures:** see [SECURITY.md](SECURITY.md) — do NOT post security bugs in public channels
 - **Contributions:** see [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
@@ -310,9 +307,9 @@ Replace the current treasury-only sponsor with the real channels:
 
 ```yaml
 custom:
-  - "https://tegridyfarms.vercel.app"
-  - "https://discord.gg/tegridyfarms"
-  - "https://twitter.com/tegridyfarms"
+  - "https://memetics.finance"
+  - "https://discord.gg/<invite>"
+  - "https://twitter.com/<handle>"
 ```
 
 ### Add social-preview links to Discord / Twitter / Telegram channels in `frontend/src/components/layout/Footer.tsx`
