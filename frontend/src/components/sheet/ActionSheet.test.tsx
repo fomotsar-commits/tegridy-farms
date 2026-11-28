@@ -29,8 +29,11 @@ function Probe() {
     <>
       <p data-testid="where">{`${location.pathname}${location.search}`}</p>
       <p data-testid="move">{move ?? 'none'}</p>
-      <p data-testid="open">{open ? `${open.kind}:${open.room?.id ?? 'no coin'}:${open.slot.dataset.testid}` : 'closed'}</p>
+      <p data-testid="open">{open ? `${open.kind}:${open.room?.id ?? 'no coin'}:${open.slot.dataset.testid}${open.vwap ? ':vwap' : ''}` : 'closed'}</p>
       <button type="button" onClick={() => navigate(-1)}>browser back</button>
+      {/* The form's network drop-down, as the form calls it (it is drawn inside the form, by the outlet). */}
+      <button type="button" onClick={() => open?.pickNet('base')}>form picks Base</button>
+      <button type="button" onClick={() => open?.pickNet('solana')}>form picks Solana</button>
     </>
   );
 }
@@ -220,11 +223,61 @@ describe('the sheet', () => {
   it('Swap and Add are one press apart inside the sheet, on the same coin', () => {
     localStorage.setItem('tegridy-bungalow', 'bayla');
     mount(['/bayla?sheet=buy&coin=bobo']);
-    const kinds = screen.getByRole('group', { name: 'Swap or add' });
+    const kinds = screen.getByRole('group', { name: 'Swap, VWAP or add' });
     expect(within(kinds).getByRole('button', { name: 'Swap' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(within(kinds).getByRole('button', { name: 'Add' }));
     expect(screen.getByTestId('where')).toHaveTextContent('/bayla?sheet=add&coin=bobo');
     expect(screen.getByTestId('open')).toHaveTextContent('add:bobo:sheet-body');
+  });
+
+  // Owner, 2026-11-28: "i placed the vwap but add a vwap tab here too". The swap page's VWAP order, a press from Swap.
+  it('on Solana, VWAP sits between Swap and Add, one press apart on the same coin, and the form is told to draw it', () => {
+    localStorage.setItem('tegridy-bungalow', 'bayla');
+    mount(['/bayla', { pathname: '/bayla', search: '?sheet=buy&coin=bobo', state: { sheet: true } }]);
+    const kinds = screen.getByRole('group', { name: 'Swap, VWAP or add' });
+    expect(within(kinds).getAllByRole('button').map((b) => b.textContent)).toEqual(['Swap', 'VWAP', 'Add']);
+    expect(within(kinds).getByRole('button', { name: 'VWAP' })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(within(kinds).getByRole('button', { name: 'VWAP' }));
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/bayla\?sheet=vwap&coin=bobo$/);
+    expect(within(kinds).getByRole('button', { name: 'VWAP' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(kinds).getByRole('button', { name: 'Swap' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('dialog', { name: 'VWAP order' })).toBeInTheDocument();
+    expect(screen.getByTestId('open')).toHaveTextContent(/^buy:bobo:sheet-body:vwap$/);
+    // The form's network drop-down on Solana keeps it on VWAP.
+    fireEvent.click(screen.getByRole('button', { name: 'form picks Solana' }));
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/bayla\?sheet=vwap$/);
+    // Back to Swap: the same form, not VWAP.
+    fireEvent.click(within(kinds).getByRole('button', { name: 'Swap' }));
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/bayla\?sheet=buy$/);
+    expect(screen.getByTestId('open')).toHaveTextContent(/^buy:bayla:sheet-body$/);
+    // A press on the page opened it, and the tab presses replaced it in place: Back still closes it.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the room' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/bayla$/);
+  });
+
+  it('VWAP is Solana’s alone: another network has none, and its pick from VWAP is that network’s swap', () => {
+    localStorage.setItem('tegridy-bungalow', 'bayla');
+    mount(['/bayla?sheet=vwap']);
+    expect(screen.getByTestId('open')).toHaveTextContent(/^buy:bayla:sheet-body:vwap$/);
+    fireEvent.click(screen.getByRole('button', { name: 'form picks Base' }));
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/bayla\?sheet=buy&net=base$/);
+    expect(screen.getByTestId('off-solana-swap')).toHaveTextContent('base');
+    const kinds = screen.getByRole('group', { name: 'Swap or add' });
+    expect(within(kinds).getAllByRole('button').map((b) => b.textContent)).toEqual(['Swap', 'Add']);
+    expect(within(kinds).getByRole('button', { name: 'Swap' })).toHaveAttribute('aria-pressed', 'true');
+    // An address naming VWAP on another network opens that network's swap; so does a room on another network.
+    cleanup();
+    mount(['/bayla?sheet=vwap&net=base']);
+    expect(screen.getByTestId('off-solana-swap')).toHaveTextContent('base');
+    expect(screen.queryByRole('button', { name: 'VWAP' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Swap' })).toHaveAttribute('aria-pressed', 'true');
+    cleanup();
+    localStorage.setItem('tegridy-bungalow', 'pepe');
+    mount(['/pepe?sheet=vwap']);
+    expect(screen.getByTestId('action-sheet')).toHaveAttribute('data-network', 'ethereum');
+    expect(screen.queryByRole('button', { name: 'VWAP' })).toBeNull();
+    expect(screen.getByTestId('open'), 'the Solana form is not asked to draw').toHaveTextContent('closed');
   });
 
   it('in a room, Add still offers every other room and every pool; closing every pool leaves the page’s address clean', () => {
