@@ -65,13 +65,18 @@ export interface VwapOrderTabProps {
   onPickPay: () => void;
   onPickBuy: () => void;
   where: RunnerWhere;
+  /** Drawn in the quick card (the sheet) rather than on the page: the order runs while the card is open. */
+  inCard?: boolean;
 }
+
+/** What has to stay open for the order to run: the page, or the quick card over it. */
+const keepOpen = (inCard?: boolean) => (inCard ? 'card' : 'page');
 
 export function VwapOrderTab(p: VwapOrderTabProps) {
   const { publicKey } = useWallet();
   const wallet = publicKey?.toBase58() ?? null;
   const order = useVwapOrder(wallet);
-  if (order) return <OrderView o={order} where={p.where} feePct={p.feePct} feeMintSymbol={p.feeMintSymbol} />;
+  if (order) return <OrderView o={order} where={p.where} feePct={p.feePct} feeMintSymbol={p.feeMintSymbol} inCard={p.inCard} />;
   return <OrderForm {...p} wallet={wallet} />;
 }
 
@@ -135,7 +140,7 @@ function OrderForm(p: VwapOrderTabProps & { wallet: string | null }) {
         toast.error('Not started', { description: 'This browser would not keep the order, so nothing was started.' });
         return;
       }
-      toast.success('VWAP order started', { description: 'Your wallet asks you to approve the first slice now. Keep this page open.' });
+      toast.success('VWAP order started', { description: `Your wallet asks you to approve the first slice now. Keep this ${keepOpen(p.inCard)} open.` });
     } finally {
       setStarting(false);
     }
@@ -219,7 +224,7 @@ function OrderForm(p: VwapOrderTabProps & { wallet: string | null }) {
       )}
 
       <p className="mt-3 text-center text-white/60 text-[10px]">
-        One slice about every {gapMin} minutes. Your wallet approves each one, so keep this page open.
+        One slice about every {gapMin} minutes. Your wallet approves each one, so keep this {keepOpen(p.inCard)} open.
       </p>
       <FinePrint summary="How it works">
         <p>
@@ -262,7 +267,7 @@ function sliceLine(o: VwapOrder, s: VwapSlice): string {
   return `${amountText(BigInt(s.planned), o.pay.decimals)} ${o.pay.symbol} planned`;
 }
 
-function OrderView({ o, where, feePct, feeMintSymbol }: { o: VwapOrder; where: RunnerWhere; feePct: string; feeMintSymbol: string | null }) {
+function OrderView({ o, where, feePct, feeMintSymbol, inCard }: { o: VwapOrder; where: RunnerWhere; feePct: string; feeMintSymbol: string | null; inCard?: boolean }) {
   const { paid, got, filled, exact } = filledTotals(o);
   const live = needsRunner(o);
   const now = useNow(30_000);
@@ -275,7 +280,7 @@ function OrderView({ o, where, feePct, feeMintSymbol }: { o: VwapOrder; where: R
     : act.kind === 'done' ? `Time is up. ${amountText(BigInt(o.total) - paid, o.pay.decimals)} ${o.pay.symbol} was not spent and stays in your wallet.`
     : null;
   const whereLine =
-    where === 'here' ? 'Running in this tab. Keep this page open.'
+    where === 'here' ? `Running in this tab. Keep this ${keepOpen(inCard)} open.`
     : where === 'elsewhere' ? 'Running in another tab of this site.'
     : where === 'no-signer' ? 'This wallet cannot approve a slice without sending it, so the order cannot run with it.'
     : where === 'no-lock' ? 'This browser cannot keep the order to one tab, so it does not run here.'

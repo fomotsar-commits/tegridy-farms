@@ -22,6 +22,7 @@ import { SheetBodyOutlet } from '../components/sheet/SheetOutlet';
 import { useSheet, type SheetPlace } from '../components/sheet/sheetContext';
 import { SheetBuyRow } from '../components/sheet/SheetBuyRow';
 import { sheetRoom } from '../lib/sheet';
+import { useSheetOpen } from '../lib/sheetStore';
 import { SheetPickLine } from '../components/sheet/SheetBaylaRow';
 import { useSolanaConnect } from '../components/solana/useSolanaConnect';
 import { SHEET_WORDS } from '../lib/arrival';
@@ -1836,6 +1837,8 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   // the home card). Its slices are Jupiter swaps under this wallet's swap notes, so a slice
   // and the Instant swap hold each other (components/solana/vwap/useVwapRunner.ts).
   const vwapScope = publicKey ? swapPendingScope(publicKey.toBase58()) : null;
+  // The quick card is up, over this page or with this form in it: a receipt would close it (ActionSheet).
+  const cardUp = useSheetOpen() !== null;
   const vwapWhere = useVwapRunner({
     enabled: !home,
     priority: speed,
@@ -1847,8 +1850,12 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
     },
     onLanded: (sig, o, paid) => {
       const done = CASH_MINTS.has(o.buy.mint) && !CASH_MINTS.has(o.pay.mint) ? 'Sold' : 'Bought';
-      raiseSwapReceipt(connection, sig, { wallet: o.wallet, done, pay: o.pay, buy: o.buy, sent: paid, route: { kind: 'site', feeOwner: SOLANA_FEE_ACCOUNT || null } });
-      recordActivity(o.wallet, { sig, ts: Date.now(), kind: 'swap', summary: `VWAP slice: ${amountText(paid, o.pay.decimals)} ${o.pay.symbol} → ${o.buy.symbol}` });
+      const summary = `VWAP slice: ${amountText(paid, o.pay.decimals)} ${o.pay.symbol} → ${o.buy.symbol}`;
+      // While the quick card is up a receipt would close it, and with it the card's runner on a page that has none of its
+      // own: the card stays, its VWAP tab counts the slice, and a toast says it landed. With no card up, the receipt card.
+      if (cardUp) toast.success('VWAP slice landed', { description: `${amountText(paid, o.pay.decimals)} ${o.pay.symbol} → ${o.buy.symbol}` });
+      else raiseSwapReceipt(connection, sig, { wallet: o.wallet, done, pay: o.pay, buy: o.buy, sent: paid, route: { kind: 'site', feeOwner: SOLANA_FEE_ACCOUNT || null } });
+      recordActivity(o.wallet, { sig, ts: Date.now(), kind: 'swap', summary });
     },
   });
   // A note that stands up while a review is open (another tab sent from this wallet) closes
@@ -2600,6 +2607,28 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
       )}
     </>
   );
+  // The VWAP order form, on the page's VWAP tab and in the sheet's (owner, 2026-11-28): one form, one order per wallet.
+  const vwapTab = (
+    <VwapOrderTab
+      payToken={payToken}
+      buyToken={buyToken}
+      payBalance={payBalance.raw}
+      feePct={feePct}
+      feeMintSymbol={feeMintSymbol}
+      warnings={shieldWarnings.map((w, i) => (
+        <p key={`vsh-${i}`} className={`flex items-start gap-1 ${shieldIsAlarming(w, w.mint) ? 'text-red-300' : 'text-white/50'}`}>
+          <span aria-hidden="true">⚠</span><span>{w.message}</span>
+        </p>
+      ))}
+      needsAck={needsAck}
+      ack={ack}
+      setAck={onAck}
+      onPickPay={() => setPicker('pay')}
+      onPickBuy={() => setPicker('buy')}
+      where={vwapWhere}
+      inCard={inSheet !== null}
+    />
+  );
 
   // Slippage and speed, the same control on the page and in the sheet (owner, 2026-11-11: the sheet is the whole swap).
   const settings = (
@@ -2670,6 +2699,19 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   // and the signing are the form's own, unchanged; its notes are said whenever they apply. Above
   // the amount, the bungalow row picks the coin (answer twenty-seven).
   if (look) {
+    // The sheet's VWAP tab: the page's VWAP form under the sheet's network drop-down. The runner is this form's
+    // (useVwapRunner above), so a press back to Swap keeps a running order going. Never on the home's card.
+    if (inSheet?.vwap) {
+      return (
+        <div data-testid="sheet-vwap" className="text-white/75 text-[12px]">
+          <div className="flex justify-end mt-2 mb-3">
+            <ChainSwitch at="/solana" align="end" />
+          </div>
+          {vwapTab}
+          {pickers}
+        </div>
+      );
+    }
     const own = ownBest && !isRangeCandidate(ownBest) ? ownBest : null;
     const room = look.room;
     // The drawn first row, Pool price, whichever route wins: the room's own pool, as it quoted this amount.
@@ -3339,24 +3381,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
             </fieldset>
             </>
           ) : mode === 'vwap' ? (
-            <VwapOrderTab
-              payToken={payToken}
-              buyToken={buyToken}
-              payBalance={payBalance.raw}
-              feePct={feePct}
-              feeMintSymbol={feeMintSymbol}
-              warnings={shieldWarnings.map((w, i) => (
-                <p key={`vsh-${i}`} className={`flex items-start gap-1 ${shieldIsAlarming(w, w.mint) ? 'text-red-300' : 'text-white/50'}`}>
-                  <span aria-hidden="true">⚠</span><span>{w.message}</span>
-                </p>
-              ))}
-              needsAck={needsAck}
-              ack={ack}
-              setAck={onAck}
-              onPickPay={() => setPicker('pay')}
-              onPickBuy={() => setPicker('buy')}
-              where={vwapWhere}
-            />
+            vwapTab
           ) : mode === 'limit' ? (
             <LimitTab payToken={payToken} buyToken={buyToken} shieldWarnings={shieldWarnings} needsAck={needsAck} ack={ack} setAck={onAck} onPickPay={() => setPicker('pay')} onPickBuy={() => setPicker('buy')} />
           ) : (

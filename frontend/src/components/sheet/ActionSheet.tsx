@@ -32,7 +32,7 @@ if (typeof window !== 'undefined' && readSheet(window.location.search) !== null)
 
 /**
  * The sheet (island answer twenty-five, screen 1, build 3): Add or Buy as one screen over the
- * page, the room staying behind under the veil. It lives in the address (`?sheet=add|buy`,
+ * page, the room staying behind under the veil. It lives in the address (`?sheet=add|buy|vwap`,
  * lib/sheet.ts), so Back closes it and the page is still there. The frame is drawn here, on
  * every page; the form is drawn into it by an outlet inside a Solana connection
  * (lib/sheetStore.ts). Nothing else is on it: the handle, Back, the coin, the form.
@@ -59,6 +59,8 @@ function OpenSheet({ ask }: { ask: SheetAsk }) {
   const onSolana = net === 'solana';
   // Every pool (Add): the whole pools section. /pools is that section already, so there the sheet is one room's.
   const all = ask.all && onSolana && location.pathname !== '/pools';
+  // Buy on its VWAP tab (owner, 2026-11-28: "add a vwap tab here too"): the swap page's VWAP order. Solana only.
+  const vwap = ask.vwap && onSolana && kind === 'buy';
   const room = all ? null : (named ?? sheetRoom(active?.id));
   // Buy's form is drawn with no coin too: its own bungalow row picks one (answer twenty-seven). Add's waits for a room,
   // or draws every pool. Another network's form is drawn here, by the sheet: it needs no Solana connection.
@@ -84,21 +86,22 @@ function OpenSheet({ ask }: { ask: SheetAsk }) {
       }
     }
   }, [pressed, all, navigate, location.pathname, location.search]);
-  // The sheet's own moves, each in place: its network, its other form (Swap or Add), every pool.
+  // The sheet's own moves, each in place: its network, its other form (Swap, VWAP or Add), every pool.
   const go = useCallback(
-    (nextKind: SheetKind, coin: string | null, nextNet: SheetNet) => {
+    (nextKind: SheetKind, coin: string | null, nextNet: SheetNet, nextVwap = false) => {
       tick();
-      navigate(sheetHref(location.pathname, location.search, nextKind, coin, nextNet), { replace: true, state: location.state });
+      navigate(sheetHref(location.pathname, location.search, nextKind, coin, nextNet, nextVwap), { replace: true, state: location.state });
     },
     [navigate, location.pathname, location.search, location.state],
   );
-  const pickNet = useCallback((n: SheetNet) => go(kind, null, n), [go, kind]);
+  // VWAP stays on Solana's pick; another network's is that network's swap.
+  const pickNet = useCallback((n: SheetNet) => go(kind, null, n, vwap), [go, kind, vwap]);
 
   useEffect(() => {
     if (!drawn || !slot) return;
-    setSheetOpen({ kind, room, slot, close, all, pickNet });
+    setSheetOpen({ kind, room, slot, close, all, vwap, pickNet });
     return () => setSheetOpen(null);
-  }, [drawn, kind, room, slot, close, all, pickNet]);
+  }, [drawn, kind, room, slot, close, all, vwap, pickNet]);
 
   // A swap or an add that landed in the sheet ends on the receipt card over the room: the sheet goes.
   const { open: receiptUp } = useReceipt();
@@ -129,7 +132,11 @@ function OpenSheet({ ask }: { ask: SheetAsk }) {
     tick();
     navigate(sheetHref(location.pathname, location.search, kind, b.id), { replace: true, state: location.state });
   };
-  const label = room && onSolana ? (kind === 'add' ? SHEET_WORDS.add(room.symbol) : SHEET_WORDS.buy(room.symbol)) : kind === 'add' ? 'Add' : 'Buy';
+  const label = vwap ? 'VWAP order' : room && onSolana ? (kind === 'add' ? SHEET_WORDS.add(room.symbol) : SHEET_WORDS.buy(room.symbol)) : kind === 'add' ? 'Add' : 'Buy';
+  // The sheet's forms, one press apart: Swap and Add everywhere, VWAP between them on Solana.
+  const tabs: readonly (readonly [SheetKind, boolean, string])[] = onSolana
+    ? [['buy', false, 'Swap'], ['buy', true, 'VWAP'], ['add', false, 'Add']]
+    : [['buy', false, 'Swap'], ['add', false, 'Add']];
   const network = <ModuleNetworkPicker section={section} align="end" compact={kind === 'buy'} />;
   // On the room's own EVM network the swap opens on the room's coin.
   const evmToken = evmRoomToken(active);
@@ -177,20 +184,23 @@ function OpenSheet({ ask }: { ask: SheetAsk }) {
             </svg>
             {isRoomDoor(location.pathname) ? SHEET_WORDS.back : SHEET_WORDS.backOff}
           </button>
-          {/* The sheet's two forms, one press apart: the coin and the network stay. */}
-          <div role="group" aria-label="Swap or add" className="flex p-0.5 rounded-full" style={{ background: 'var(--color-bg-input)', border: '1px solid var(--color-border)' }} data-testid="sheet-kind">
-            {(['buy', 'add'] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={kind === k}
-                onClick={() => kind !== k && go(k, onSolana ? (named?.id ?? null) : null, net)}
-                className="min-h-[40px] px-4 rounded-full text-[13px] font-semibold"
-                style={kind === k ? { background: 'rgba(139,92,246,0.30)', color: '#fff' } : { color: 'var(--color-text-secondary)' }}
-              >
-                {k === 'buy' ? 'Swap' : 'Add'}
-              </button>
-            ))}
+          {/* The sheet's forms, one press apart: the coin and the network stay. */}
+          <div role="group" aria-label={onSolana ? 'Swap, VWAP or add' : 'Swap or add'} className="flex shrink-0 p-0.5 rounded-full" style={{ background: 'var(--color-bg-input)', border: '1px solid var(--color-border)' }} data-testid="sheet-kind">
+            {tabs.map(([k, v, word]) => {
+              const on = kind === k && vwap === v;
+              return (
+                <button
+                  key={word}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => !on && go(k, onSolana ? (named?.id ?? null) : null, net, v)}
+                  className={`min-h-[40px] ${onSolana ? 'px-3.5' : 'px-4'} rounded-full text-[13px] font-semibold`}
+                  style={on ? { background: 'rgba(139,92,246,0.30)', color: '#fff' } : { color: 'var(--color-text-secondary)' }}
+                >
+                  {word}
+                </button>
+              );
+            })}
           </div>
           </div>
           {/* Buy names its coin on the form's own chip (SheetBuyRow), whose press opens the swap's coin list; its network

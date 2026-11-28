@@ -122,6 +122,14 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    groups:
+      # CodeQL stops unless every codeql-action use (init, autobuild, analyze in
+      # codeql.yml, upload-sarif in slither.yml) is on one version, so they move
+      # in one PR. No `update-types` here, unlike the npm groups: a major split
+      # into one PR per step breaks the check the same way.
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
     # ── the foundry-toolchain ignore, and why it is gone ──────────────────────
     #
     # foundry-toolchain was pinned at 1.3.1 here from 2026-08-01. The comment
