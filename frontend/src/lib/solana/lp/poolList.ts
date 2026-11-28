@@ -6,9 +6,9 @@ import { chargedCreatorFeeRate } from '../cpswap/venue';
 import { quoteText } from './format';
 import { readPoolIndex } from './poolIndex';
 import { readPools, type PoolView, type ReadPoolsOptions } from './poolFinder';
-import { PRICE_TOLERANCE, assessPool, comparePrice, poolPricePerToken } from './poolHealth';
+import { NEARLY_EMPTY, PRICE_TOLERANCE, assessPool, comparePrice, poolPricePerToken } from './poolHealth';
 import { siteNamed } from './identity';
-import { poolFeesOf, tooFewShares } from './liquidityMath';
+import { LOCKED_LP, poolFeesOf, tooFewShares } from './liquidityMath';
 import { lastTrade } from './poolPast';
 import { QUOTE_COINS, SOL_QUOTE, USDC_QUOTE, orList, quoteCoin, type QuoteCoin } from './quotes';
 import { TOKEN_PROGRAM, readTokenSafety, type TokenSafety } from './tokenSafety';
@@ -127,6 +127,40 @@ export function poolTags(view: PoolView, chainNow: bigint | null, priceGap: numb
  */
 export function refusesDeposits(view: PoolView, chainNow: bigint | null, safety: TokenSafety | null): boolean {
   return assessPool({ view, tokenDecimals: tokenDecimalsOf(view), chainNow, outside: null, safety }).deposits.verdict === 'refused';
+}
+
+/**
+ * Would the pool's card offer a restart at the market price instead (poolHealth.ts
+ * `restart`, restart.ts)? From what the list read: the pool's ONE refusal is that it is
+ * almost empty, nobody holds any of it (its shares are the locked 100 alone), and Jupiter's
+ * list priced both its coins. The card asks again on its own
+ * reads, and the review once more on fresh ones.
+ */
+export function offersRestart(view: PoolView, chainNow: bigint | null, safety: TokenSafety | null, usd: ReadonlyMap<string, number> | null): boolean {
+  if (!usd || !usd.has(view.tokenMint) || !usd.has(view.quote.mint) || view.snapshot.pool.lpSupply !== LOCKED_LP) return false;
+  const d = assessPool({ view, tokenDecimals: tokenDecimalsOf(view), chainNow, outside: null, safety }).deposits;
+  return d.verdict === 'refused' && d.reasons.length === 1 && d.reasons[0] === NEARLY_EMPTY;
+}
+
+/**
+ * The pools the lists leave off (owner, 2026-11-28: "hide the empty bigbrain/bayla pool since
+ * there is one with liquidity anyways"): a pool nobody holds any of, its shares the locked 100
+ * alone (`LOCKED_LP`, the same test as `offersRestart`), when another pool of the same pair holds
+ * enough shares to take an ordinary deposit (`tooFewShares`). Nobody can have a position in such a
+ * pool, so leaving it off hides nobody's money. With no such twin it stays listed: its Restart is
+ * then the pair's way in. By address.
+ */
+export function emptyTwins(views: readonly Pick<PoolView, 'address' | 'tokenMint' | 'quote' | 'snapshot'>[]): Set<string> {
+  // A pair's two mints sit in a pool in one order only (token0 < token1), so token and coin name it.
+  const pair = (v: Pick<PoolView, 'tokenMint' | 'quote'>) => `${v.tokenMint} ${v.quote.mint}`;
+  const held = new Set(views.filter((v) => !tooFewShares(v.snapshot.pool.lpSupply)).map(pair));
+  return new Set(views.filter((v) => v.snapshot.pool.lpSupply === LOCKED_LP && held.has(pair(v))).map((v) => v.address));
+}
+
+/** The pools as the lists show them: every one but an empty twin (`emptyTwins`), in the order given. */
+export function shownPools<T extends Pick<PoolView, 'address' | 'tokenMint' | 'quote' | 'snapshot'>>(views: readonly T[]): T[] {
+  const hidden = emptyTwins(views);
+  return hidden.size === 0 ? [...views] : views.filter((v) => !hidden.has(v.address));
 }
 
 /**

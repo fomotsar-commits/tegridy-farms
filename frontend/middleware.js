@@ -99,7 +99,7 @@ export const OG_COLLECTIONS = {
     features: TRADING_FEATURES,
   },
   junglebay: {
-    name: "Jungle Bay Ape Club",
+    name: "Jungle Bay",
     contract: "0xd37264c71e9AF940E49795f0D3A8336aFAaFdda9",
     supply: "5,555",
     image: "https://nft-cdn.alchemy.com/eth-mainnet/5da8fc69b3357b9bfe42717280e7c102",
@@ -362,8 +362,9 @@ async function readCard(url) {
   return respond(ogHtml({
     title: `${r.tier} · ${r.days.toLocaleString("en-US")} days held · ${r.degrees.toFixed(1)}° on Jungle Bay Island`,
     description: READ_DESCRIPTION,
-    image: `${CARD_BASE}?w=${address}`,
-    url: `${CANONICAL_ORIGIN}/read/${address}`,
+    // The heat rides both addresses: X keeps a card per address, so a new number is a new card.
+    image: `${CARD_BASE}?w=${address}&h=${r.degrees.toFixed(2)}`,
+    url: `${CANONICAL_ORIGIN}/read/${address}?h=${r.degrees.toFixed(2)}`,
     siteName,
   }));
 }

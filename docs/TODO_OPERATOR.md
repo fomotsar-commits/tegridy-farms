@@ -29,6 +29,154 @@ stop and say so — a surprise is information.
 
 ---
 
+## 🔴 2026-11-28: community pairing coins, phase 1 (draft PR #1245): five answers from you, then your merge word
+
+On 2026-11-14 you said "Build phase 1". It is draft PR #1245, and on 2026-11-28 it merges cleanly
+with trunk. On 2026-11-28 you asked for everything it needs from you on this list. Nothing in it
+sends money or touches a vault. Each answer below is one word, and each is easy to change later.
+
+**Money leak, live and tiny.** Our SOL/GROYPER pool `9wNsvpuV94Jc8BaSk25SHahzmrDs8DKqgVMm1AjeGVnQ`
+holds GROYPER `7QAn5wqkBcGuvfLLC16iLvX8fPyqXrzkMqnzHLS9NNna`, a coin that takes 3% of every transfer.
+Its fee authority `5KXDF6QnqhBj72hDtJNkkpFaQVUfbFXNybMsp3DiK6tD` can raise that to 100% at any time.
+The venue's cut of each trade is paid in the coin the trader pays in, so sells of GROYPER pay it in
+GROYPER, and collecting that cut pays GROYPER's fee to its authority. Read on mainnet 2026-11-28
+07:42 UTC: 663.96 GROYPER waits for the vault and 357.52 for the Workshop, about $0.37 together at
+Jupiter's $0.000359, so 3% is about 1 cent. The SOL side of the cut pays no such fee.
+
+1. **Taxed coins: block new pools again, or keep them open?** On 2026-10-29 you said "remove" the
+   block on pools for coins with a transfer tax, and #1053 did that. #1245 puts the block back for
+   new pools: the form, the builder and the independent checker all refuse a coin with a transfer
+   fee, at any rate including 0%. Pools already open keep Add, Remove, Collect and Swap (on
+   2026-11-14 the only one was SOL/GROYPER). The reason is the leak above: an issuer can take up to
+   all of the venue's cut in its coin. I didn't name this in the PR as going against your 10-29 word,
+   and should have. If you keep them open, that part comes out of #1245 and the rest stands.
+   **Your answer:** "block" or "keep open".
+2. **Depth bar: $5,000.** An island coin's pools count toward the site's total value only while
+   Jupiter reports at least $5,000 of trading liquidity for that coin, so a thin market anywhere
+   can't set the price our total uses. (Before #1245 the price came from our own deepest pool of the
+   coin, which one lopsided pool could set.) Read 2026-11-28 07:41 UTC: BOBO $138,789, BAYLA $21,911,
+   BRAINLET $10,543, RIZZ $7,757, SOY $6,916. All five clear it; SOY is closest. A coin that drops
+   under has its pools left out, and the total says it is partial. **Your answer:** "$5,000" or
+   another figure.
+3. **Pool lookups per visitor: 120 scans a minute, or 60.** 120 is a fifth of the site's 600-a-minute
+   budget, about 17 lookups that miss the cache (each costs 7 scans). Before #1245 the limit was 30
+   requests a minute, whatever they cost. 60 halves what one visitor can use. **Your answer:** "120"
+   or "60".
+4. **The leak line on /pools: in the closed Details, or bold and visible?** The Rates card's Details
+   say that a taxed coin's issuer takes its fee as the venue's cut is collected. Visible would add
+   words to /pools, which is near its word cap. **Your answer:** "Details" or "visible".
+5. **Ask the island first?** The spec said to ask before "Priced in X" goes on island pages. #1245
+   puts it only on `/pools?priced=<coin>` links (USDC and the five island coins), but those are the
+   links a community would share. **Your answer:** "ask first" or "no need". If "ask first", this
+   is the message to send:
+
+   ```text
+   A question before we ship one small thing on the venue.
+
+   We built a "Priced in X" view on the Pools page. A link like memetics.finance/pools?priced=<coin address> opens a card listing every pool on the venue priced in that coin, oldest first, with the coin's ticker and whole address. It works for USDC and for BAYLA, BOBO, SOY, BRAINLET and RIZZ. No island page changes, and the normal Pools page stays as it is.
+
+   Because a community might share those links, we're asking first: are you happy for links like that to exist for your coins? If you'd rather we leave a coin out, or word the card differently, say which.
+   ```
+
+**Then:** say "ready" to take #1245 out of draft, and "merge" to merge it. Each is your word, given
+for that PR. At the merge, a session moves #1245's three changelog lines to that day and reads the
+merge commit's Vercel status. PR #1360 (only BAYLA/SOL counts toward her bar) edits the same lines
+of the total-value reader, so whichever of the two lands second is merged by hand.
+
+**Later, not now:** phase 2 adds up to three outside coins as pairing coins, each only with its own
+ruling from you, and only after #1245 is merged.
+
+## 🔴 2026-11-28: our two Solana programs' names on Solscan (one sitting, about 10 minutes; the pack is ready, nothing sent)
+
+On 2026-11-27 you asked for our pool swaps to stop showing up with no name on Solscan. On
+2026-11-28 you asked for it on this list. Your paper is `START-HERE.md` in
+`C:\Users\jimbo\OneDrive\Desktop\tegriddy farms\IDL-PUBLISH-2026-11-27` (on this PC only, not in
+git).
+
+**Not done yet (read on mainnet 2026-11-28 07:09 UTC).** Both programs' list spots are still empty,
+and the paying wallet holds 0.057 SOL.
+
+**What it is.** Solscan can't read our pool program, so it names our swaps after something else in
+the same transaction: "Raydium", pump.fun's "AMM", or the price robot's safety check. The pack
+publishes each program's instruction list (its "IDL") at the one address Solscan reads it from: the
+pool program `EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT` as `memetics_amm`, and the launch
+program `64WBTeNcrSHfmBpiqymyifW6FUNNLvJcuiqF9rXmz4q2` as `memetics_launch`. Each list is read
+back, then handed to the vault `GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd`, which already
+controls both programs. No vault proposal and no 48-hour wait. Nothing about swaps, prices, fees or
+pools changes: the programs never read these lists.
+
+**Why it is red.** Until it runs, anyone can claim either spot first and then decide what Solscan
+shows for our swaps. A simulation on real mainnet state (2026-11-27, nothing sent) showed an outside
+arbitrage wallet could do it.
+
+**The SOL.** The BAYLA deployer `Fu7mNAv67sRbKynEp7gpPLaaEGHcE2R5Sq89AMTEtTb6` pays about 0.18 SOL.
+About 0.179 SOL of it is rent that stays inside the two list accounts (it comes back only if the
+vault ever closes a list); network fees come to under 0.001 SOL. **Send it 0.2 SOL.** No venue,
+treasury or pool money is touched.
+
+1. From Phantom, send 0.2 SOL to `Fu7mNAv67sRbKynEp7gpPLaaEGHcE2R5Sq89AMTEtTb6`. Paste it from this
+   page, never from a wallet's history, and compare the whole address.
+2. Double-click `1-DRYRUN.cmd`. It sends nothing, and must end with `PREFLIGHT PASS`.
+3. Double-click `2-SEND.cmd` and type `SEND`. It takes a few minutes and ends with `ALL DONE.`
+   Every stop starts with `STOP:` and says what to do; the paper's table covers each one. If it says
+   **someone else holds this list's spot**, send nothing more and tell a session.
+4. A session reads both lists back from the chain and checks Solscan.
+5. Send the note in `SOLSCAN-MESSAGE.md` to Solscan, through the X, Telegram or Discord links on
+   solscan.io itself, so their team puts "Memetics AMM" in front of our swaps. 🚨 Anyone in a DM who
+   asks for SOL or a "listing fee" for this is a scammer.
+
+**After the fee-sweep upgrade below executes**, the pool list needs one refresh to name
+`sweep_fees` and the other new instructions. Because the vault holds the list, that refresh is a
+vault proposal.
+
+## 🔴 2026-11-26: the fee sweep, so the venue's fees reach the vault by themselves (two sittings; the pack is ready, nothing sent)
+
+Your word on 2026-11-15: "all funds for the venue land in the treasury". On 2026-11-24 and again
+on 2026-11-26 you asked for it on this list. Your paper is `START-HERE.md` in
+`C:\Users\jimbo\solana-launch-release-2026-09-26\pool-sweep-fees-upgrade-2026-11`.
+
+**Not done yet (read on mainnet 2026-11-26 03:15 UTC).** The vault's newest proposal is still #35,
+the upgrade of 2026-11-17. The pool program has not changed since then (last deploy slot
+470,581,826), and its account is still 725,221 bytes, too small for this build.
+
+**What it is.** One vault proposal: upgrade the pool program to `4082fcfb…` (749,000 bytes), the
+build of pull requests #1309 (merged 2026-11-21, `c6332412f`) and #1321 (merged 2026-11-27,
+`566da5ee7`; your word on 2026-11-26: "Yes, include it"). The program is enlarged by 23,824 bytes
+first. Everything #35 installed stays: the swap guard, the fee rules, the price robot's free
+swaps. New: anyone may call `sweep_fees`, which moves the venue's share of a pool's fees (10.4% of
+each trade fee) to the vault's own accounts, and the island's share (5.6%) to the Workshop's own
+accounts. Nobody can point a share anywhere else. The caller pays 5,000 lamports a sweep. About
+$14.25 of the venue's and $7.29 of the island's shares were waiting on 2026-11-20. It also carries
+#1248's fixes (the keeper can resign, a fee setting can charge at most 1 SOL to open a pool), and
+#1321's: a pool's price record can no longer be set by sending coins straight into the pool. The
+price a trade gets does not change.
+
+**The SOL.** The paying wallet `CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg` needs 3.931 SOL at
+its peak: 0.1210 SOL locked in the program for good (the enlarge), 3.806 SOL parked for the upload
+and returned to it when the upgrade executes, and about 0.004 SOL of network fees. It held 3.692 SOL
+on 2026-11-26, and that day you chose to send 3.68 SOL of it to the price robot
+`9WAugU3g3YECwuEuoPy3NEH5Co475fHATGdjr2dy2Fcz`. After that send, it holds 0.0124: **send the paying
+wallet 3.93 SOL** (not the paper's 0.25). Member A `5QHzAqbGk3W8qGRBHCMyWjhLXf8YJcs3yPEh14Ymcwgz` needs
+**0.01 SOL**. Step 2's check prints what each still lacks: trust it over these figures.
+
+**Sitting 1, about an hour:** the paper's steps 1 to 13. One `REFUSED` line is expected in step 2,
+about your own #30. Do not execute #30 between step 11 and step 14. Never approve or execute any of
+it in the Squads app, and read back the proposal number on the page before every press (the next
+one is #36 unless another proposal takes it first).
+
+**Sitting 2, 48 hours after member B's approval:** steps 14 to 19. Step 15's first line must name
+`4082fcfb`. Step 18 is the site's release the same day: a session opens it, you merge it.
+
+**Only after both sittings AND your merge of pull request #1316** (the daily job's own fix, a
+draft): switch the daily sweep on. Send about 0.05 SOL to its gas wallet
+`58vdJy9DfMBow7wChdTgAjb1JBNpJFoXy7P33S8gYvJn`, add its key as the GitHub secret
+`VENUE_SWEEPER_KEYPAIR`, run the job once by hand without "live" and read its summary with a
+session, then set `VENUE_SWEEP_LIVE` to `true`. Until then keep `VENUE_SWEEP_LIVE` off, and make no
+change of the venue's owner (`update_amm_config` param 3).
+
+**If draft pull request #1321 merges first**, it changes this build's bytes: the pack must be
+remade before Sitting 1.
+
 ## 🔴 2026-11-14: the robot's zero fee, sitting 2 (from 2026-11-16 05:14 UTC)
 
 Your word on 2026-11-11: "charge 0 fees for our bot". Sitting 1 is done: on 2026-11-14 you
@@ -194,7 +342,15 @@ deployed all three on 2026-11-08; the addresses are in [`CONTRACTS.md`](CONTRACT
 - ⬜ **Each Safe accepts ownership, by 2026-11-22** (one batch per chain, two calls, each with data
   `0x79ba5097` = `acceptOwnership()`):
   - Ethereum, treasury Safe `0x7D26…Bd7d`: `0x15F3fF295DDE3D18CbB2b694E8aE197Be5013Df4` and
-    `0x5c109a51B786473DCDE2De41a133d42515f60590`.
+    `0x5c109a51B786473DCDE2De41a133d42515f60590`, **plus a third call in the same batch (added
+    2026-11-14): NFT lending's auctions on.** The Gondi liquidator
+    `0xe61613035B85308F31E068bBC31257524ffE7Fa6` has no minimum bid for WETH, and while it is 0 no
+    auction can start, so an overdue loan with several lenders stays stuck. The call sets it to 1,000
+    WETH (`setMinBidForCurrency`, data in the sheet). That only caps the floor: each auction's floor
+    stays 0.5% of its loan. Step by step, nonce 2 by hand, in repo-root
+    `SAFE-2026-11-14-accept-fee-contracts.md`. Once it has run, the site's "auctions are not
+    switched on yet" words come out (`frontend/src/lib/faqData.ts`, `towelieKnowledge.ts`,
+    `pages/RisksPage.tsx`; `pages/lendingTruths.test.ts` pins them).
   - Base, multisig `0xBC4E…Be5B`: `0xdDFAE1EA323FAbf7cd64f3fde84472eE8f4dD7bd` and
     `0x939744f1719eE7427352EFAe8d17F9F3BdeDCc37`.
   - Robinhood, multisig `0xBC4E…Be5B`: `0x85AB297793e14283b54347C92C6AEFBaa20d1492` and
@@ -212,13 +368,14 @@ the site never sends liquidity into Minswap's pools (a sixth of their trade fee 
 **The code is merged** (2026-11-14, on your word "merge all thats needed") and switched off: our
 copy of Minswap V2 with the 48-hour, two-key lock, the 73 ADA pool opening fee, the batcher that
 fills orders, the deploy script (rehearsed in full on preprod), and the LP screens with their Cancel
-order. What is left is yours: a lawyer, an auditor, accounts, signatures and ADA. The plan is
+order. What is left is yours: a lawyer, accounts, signatures and ADA (the audit was done in-house
+on 2026-11-25, on your word "audit yourself", step 8). The plan is
 [`CARDANO_PLAN.md`](CARDANO_PLAN.md) Part 2.
 
 **The admin-power finding (CertiK MIN-01) is fixed in code, as you ruled.** Every admin role in
 the pools' settings is held by the lock: a change runs only 48 hours after it is announced,
 within 14 days, and only with both your keys. The deploy script refuses a setting that gives any
-role to anyone else. The paid audit covers that lock.
+role to anyone else. The 2026-11-25 internal audit covered that lock (step 8).
 
 **How the money moves once it is live** (your rulings of 2026-10-24 and 2026-10-25):
 - **Opening a pool:** whoever opens it pays 73 ADA, in the same transaction, straight to the
@@ -227,28 +384,29 @@ role to anyone else. The paid audit covers that lock.
   takes 1333/10000 of the fee (about 0.04% of the trade); it builds up inside each pool and the
   lock pays it out only to the treasury. A new pool starts with the venue's share off (Minswap's
   factory requires it); switching it on is a lock change, live 48 hours after it is announced.
-- **Filling orders:** our batcher keeps the batcher fee on each order it fills. Above its float
-  cap it sweeps the excess to the treasury.
+- **Filling orders:** our batcher keeps the batcher fee, 2 ADA, on each order it fills, and pays
+  the network fee (about 0.66 ADA for a lone order, less each when orders share a batch). Above
+  its float cap of 100 ADA it sweeps the excess to the treasury (your calls, 2026-11-24).
 
 | Step | What | Who |
 |---|---|---|
-| ⬜ 1 | **Railway first, then the branches.** Railway still builds the batcher from `feat/cardano-pools-deploy`. In the `cardano-batcher` project, set the service's branch to `mvp-launch`. Then delete the merged branches: `feat/cardano-own-pools`, `feat/cardano-pool-opening-fee`, `feat/cardano-batcher`, `feat/cardano-pools-deploy`, `feat/cardano-own-pool-screens` and `feat/cardano-own-pool-cancel`. Keep `feat/cardano-order-cancel`: #1004 is still open. | you |
+| ✅ 1 | **Railway and the branches.** Done 2026-11-25: the `cardano-batcher` service builds from `mvp-launch` (first build `31ab2c780`: the same key `3e2f5729…` found on its volume, waiting for its settings, nothing funded or signed). GitHub had already deleted the six merged branches when they merged; only `feat/cardano-order-cancel` (#1004) remains, as it should. | a session |
 | ✅ 2 | The treasury: two different 24-word phrases, key B on your phone, a two-key spend signed on the phone (2026-11-08). The pools pay into this same treasury. | you |
 | ✅ 3 | The lock's two owner keys: mem2 (key A) and mem (key B); the pools' stake goes to the treasury's own stake script (you: "Use your picks", 2026-11-08). | you |
 | ⬜ 4 | A lawyer reads Minswap's licence. Its `LICENSE.md` says GPL-3.0; its `aiken.toml` and `plutus.json` say Apache-2.0. Owed before any deploy. The question is written: `cardano-launch-packets\LAWYER-licence-question.md` on this PC. | you |
 | ✅ 5 | Code fixes before the audit (2026-11-07). | a session |
 | ✅ 6 | The deploy script, and a full preprod rehearsal (2026-11-10): deploy, a pool opened (73 tADA to a stand-in treasury), swaps filled by our batcher, a lock change run after its 48 hours, and the venue's share withdrawn to the treasury only. The mainnet deploy locks up or spends about 194 ADA. | a session |
 | ✅ 7 | Merged on 2026-11-14: #988, with #1016, #1008 and #1148 folded into it, as `e400a80e7`; #1068, with #1071 folded into it, as `cc8f25548`. Vercel succeeded on both. The pools stay switched off, so visitors see no change. | you, a session |
-| ⬜ 8 | Pick and pay an auditor. The brief, the shortlist (Anastasia Labs, who audited Minswap V2; TxPipe; Invariant0) and the quote email are in `cardano-launch-packets\` on this PC. Send them trunk's `e400a80e7`, not the `27a3dce1` the packets name: the contracts are the same, but the batcher's key-file write and the co-signing page's error messages changed on 2026-11-14 (CodeQL fixes, `f221bfa82`). Every finding gets fixed, none accepted (your rule of 2026-10-13). This is the longest wait, so it sets the date. | you, then a session |
+| 🟡 8 | **The audit, done in-house** (you, 2026-11-24: "audit yourself", in place of a paid one). 2026-11-25: five independent reviews of the new code (the lock, our two changes to Minswap's code, the batcher, the deploy tools, the site's pool transactions); nothing critical or high. Every confirmed finding is fixed (your rule of 2026-10-13): #1326 (contracts, build proof, deploy tools) and #1327 (batcher, site), merge on your word. The lock keeps needing both owner keys (you, 2026-11-25: "Keep 2-of-2"), so losing either phrase freezes the venue's share in every pool and the batcher list for good: keep both 24-word phrases on paper, apart. The report stays on this PC: `AUDIT-2026-11-25-cardano-pools.md`. | you, a session |
 | 🟡 9 | The batcher's home. Done 2026-11-08: the private Railway project `cardano-batcher`, its volume, the batcher's key made on the server, two healthchecks.io checks. Left for you: two-factor on the Railway login, a Demeter account (Ogmios and Kupo, mainnet), a second Koios key used only by the batcher, and the two ping URLs as sealed variables. Needed by the dry runs (step 13). Steps in `cardano/batcher/README.md`. | you |
-| ⬜ 10 | Decide the batcher fee per order (Minswap's own is 2 ADA) and the batcher's float cap (about 100 ADA was the plan; above it, it sweeps to the treasury). | you |
+| ✅ 10 | Batcher fee 2 ADA per order, float cap 100 ADA (you, 2026-11-24). Both are in the deploy's inputs template and records (#1326). | you |
 | ⬜ 11 | A dress rehearsal on preprod with your real Eternl on the co-signing page. So far only stand-in wallets have signed there; real Eternl signing for a "required signer" on `http://127.0.0.1` is unproven. | you, with a session |
-| ⬜ 12 | After the audit, deploy with your Eternl wallets, as #1148's "Mainnet run" says: a fresh Eternl wallet as the deployer, funded with about 200 ADA in three separate payments; you sign on the co-signing page (deployer, then mem2, then mem). The batcher's key goes into the first settings, so no 48-hour wait follows. | you, with a session |
+| ⬜ 12 | After #1326 and #1327 merge, deploy with your Eternl wallets, as #1148's "Mainnet run" says: a fresh Eternl wallet as the deployer, funded with about 200 ADA in three separate payments; you sign on the co-signing page (deployer, then mem2, then mem). The batcher's key goes into the first settings, so no 48-hour wait follows. | you, with a session |
 | ⬜ 13 | Fund the batcher (about 5 ADA of collateral and a float of at least 10 ADA). A week of dry runs, signing nothing, with one small order per pool. Then switch it live. | a session, live on your word |
 | ⬜ 14 | A session fills in the site's deployment record, and you switch the pools on. A session walks the screens from the home page. | a session, then you |
 | ⬜ 15 | Open the first pool (73 ADA to the treasury) and add liquidity. Announce the venue's share; it switches on 48 hours later. Before launch, in Eternl: register the treasury's stake address and set its vote to "Always Abstain", or the pools' staking rewards cannot be withdrawn. | you |
 
-Steps 1, 4, 8, 9, 10 and 11 can all run at once, and only you can start them. Step 8 sets the date.
+Steps 4, 9 and 11 can all run at once, and only you can start them.
 
 **Cancel order on the live Cardano swap (#1004)** is the one Cardano PR left open. It is the only
 piece visitors will see, so it waits for one real cancel that you walk and sign, and then for your
@@ -286,7 +444,8 @@ offer book, and nothing moves until a borrower takes it. The borrower locks the 
 plus interest for the days actually used. Lenders earn that interest. The venue takes 5% of the interest (500 basis
 points), paid to the treasury Safe `0x7D2620243EdAd69Ec81A53c4A063B07995A4Bd7d` as the interest is paid. **There is no
 grace period: from the due second the lender can take the NFT** (a loan funded by several lenders goes to a 3-day
-auction instead). The contract is Gondi's v3.2, unchanged.
+auction instead, once the treasury Safe sets WETH's minimum bid: the third call of its accept-ownership batch;
+until then such a loan stays stuck, read 0 on 2026-11-24). The contract is Gondi's v3.2, unchanged.
 
 **Who owns it.** The treasury Safe, your pick on 2026-11-05. Since 2026-11-10 (step 6) it owns all six contracts,
 the loan contract and its liquidator included; the deployer wallet owns none of them.
@@ -1254,6 +1413,20 @@ nothing is lost.
   on our own NFT order book. Merged before 031, the home page's volume line reads "could not be
   read" until 031 is in. After the merge, the next five-minute count writes both rows; check
   with `select source, swaps, usd, unpriced, last_error from venue_volume order by source;`.
+- ⬜ **Migration 033, BEFORE the "HyperEVM on the site" PR merges** (free). Paste
+  `frontend/supabase/migrations/033_venue_volume_hyperevm.sql` in the SQL editor (it needs 031).
+  It lets the volume counter write one more row: swaps in our Uniswap V3 pools on HyperEVM.
+  Merged before 033, the home page shows no volume figure until 033 is in and the row is
+  written. Right after the merge, Actions > Venue Volume > Run workflow once, so the row is
+  written at once instead of at the next hourly run; check with
+  `select source, swaps, usd, counted_to, last_error from venue_volume order by source;`
+  (a `hyperevm` row, 0 swaps until a pool trades).
+- ⬜ **HyperEVM: deploy the pool opener** (one transaction, a few cents of HYPE; owner, 2026-11-26:
+  anyone opens a pool for 0.23 HYPE, paid to the treasury Safe). In the deploy pack:
+  `wsl.exe -e bash /mnt/c/Users/jimbo/hyperevm-deploy-2026-11/9-deploy-opener.sh`, then the
+  keystore password. It records the address and reads it back (fee 0.23 HYPE, paid to `0x796c…38C0`).
+  Then one small site change puts the address in `frontend/src/lib/chains/hyperEvmDeployment.ts`
+  (`poolOpener`), and the open form appears on HyperEVM pools. Until then nothing changes.
 - ⬜ **One sitting with real phones** [was O-1009-8], now with #722 (the Solana wallet list on a
   phone): on Android, does Phantom open its app, and does it connect by itself inside Phantom; in
   Trust's own browser, is Trust listed once; does the list fit a small phone. On a 320 by 568

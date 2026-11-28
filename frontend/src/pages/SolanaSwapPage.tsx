@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import { PublicKey, VersionedTransaction, type Connection, type Transaction } from '@solana/web3.js';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { usePageTitle } from '../hooks/usePageTitle';
+import { momentWanted } from '../hooks/useMomentShare';
+import { askMoment, momentClip } from '../lib/momentShare';
 import { trackPageView } from '../lib/analytics';
 import { ArtImg } from '../components/ArtImg';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
@@ -35,7 +37,7 @@ import type { TxSummary } from '../components/solana/curve/ports';
 import { useVenueSwap } from '../components/swap/useVenueSwap';
 import { useReturnFocus, type OnSettled } from '../components/solana/curve/useTxFlow';
 import { holdReload } from '../lib/reloadHold';
-import { isSolanaFeeConfigured, isSolanaSwapLive, SOLANA_FEE_ACCOUNT, SOLANA_PLATFORM_FEE_BPS, SOL_MINT, USDC_MINT } from '../lib/solana';
+import { isSolanaFeeConfigured, isSolanaSwapLive, SOLANA_FEE_ACCOUNT, SOLANA_MAJOR_PAIR_FEE_BPS, SOLANA_PLATFORM_FEE_BPS, SOL_MINT, USDC_MINT } from '../lib/solana';
 import { clockFor, holdersFor, raiseReceipt } from '../lib/receipt';
 import { lastReading } from '../lib/heat/heatStore';
 import { amountText, settleSwapReceipt, type FeeRoute } from '../lib/solana/receiptRead';
@@ -81,6 +83,7 @@ import {
   NoRouteError,
   buildSwapTransaction,
   pickFeeMint,
+  platformFeeBpsFor,
   getUsdPrices,
   routeLabels,
   getShield,
@@ -113,7 +116,7 @@ import { browserRpc } from '../lib/launcher/solana/curve/rpc';
 import { withReadCommitment } from '../components/solana/curve/confirmedRpc';
 import { applySlippage } from '../lib/launcher/solana/curve/math';
 import { tradeCostText } from '../lib/solana/lp/format';
-import { siteNamed } from '../lib/solana/lp/identity';
+import { ownTickerOf, siteNamed } from '../lib/solana/lp/identity';
 import { perMillionPercent } from '../lib/solana/clmm/feeText';
 import { isFeeOnInput } from '../lib/solana/clmm/program';
 import { quietEnding } from '../components/swap/quietSwap';
@@ -129,6 +132,8 @@ import { SiteFeeRow } from '../components/swap/SiteFeeRow';
 import { TokenDetail } from '../components/solana/TokenDetail';
 import { PairChart } from '../components/solana/PairChart';
 import { PairAverageLine, type PairAverageTrade } from '../components/solana/PairAverageLine';
+import { VwapOrderTab } from '../components/solana/vwap/VwapOrderTab';
+import { useVwapRunner } from '../components/solana/vwap/useVwapRunner';
 import { ClockLine } from '../components/ClockLine';
 import { bungalowByAddress, getActiveBungalow } from '../lib/bungalows';
 import { markLanded } from '../lib/landed';
@@ -301,6 +306,8 @@ function raiseSwapReceipt(
     action,
     coin: { symbol: coin.symbol, mint: coin.mint },
     island,
+    // The moment for every coin: a ticker that is not the coin's own ("fake BAYLA", none) is no name to post it under.
+    unnamed: ownTickerOf(coin.mint, coin.symbol) === null,
     title: null,
     under: null,
     fee: { kind: 'reading' },
@@ -839,7 +846,7 @@ function EarnRail({ onPick }: { onPick: (t: SolToken) => void }) {
       {/* One line: how the holder earns, and what the venue takes. The rest is small print. */}
       <p className="text-white/55 text-[11px] mt-1.5">
         Its SOL value is built to rise with staking rewards.{' '}
-        {isSolanaFeeConfigured() ? `Platform fee: ${SOLANA_PLATFORM_FEE_BPS / 100}% via Jupiter.` : 'No platform fee.'}
+        {isSolanaFeeConfigured() ? `Platform fee: ${SOLANA_MAJOR_PAIR_FEE_BPS / 100}% via Jupiter.` : 'No platform fee.'}
       </p>
       <FinePrint summary="Details">
         <p>
@@ -847,7 +854,7 @@ function EarnRail({ onPick }: { onPick: (t: SolToken) => void }) {
           are added. There is no lockup, and you can sell back to SOL at any time. This page reads no staking rate,
           so it shows none: each provider publishes its own.{' '}
           {isSolanaFeeConfigured()
-            ? `A ${SOLANA_PLATFORM_FEE_BPS / 100}% fee applies when the buy goes through Jupiter. A buy in one of our pools pays that pool's own fee inside the quote, and no platform fee on top.`
+            ? `A ${SOLANA_MAJOR_PAIR_FEE_BPS / 100}% fee applies when the buy goes through Jupiter. A buy in one of our pools pays that pool's own fee inside the quote, and no platform fee on top.`
             : 'No platform fee is charged on the buy.'}
         </p>
       </FinePrint>
@@ -1539,7 +1546,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   const quoteSeenAt = useRef(new WeakMap<JupiterQuote, number>());
   const [swapping, setSwapping] = useState(false);
   const [picker, setPicker] = useState<'pay' | 'buy' | null>(null);
-  const [mode, setMode] = useState<'swap' | 'limit' | 'dca'>('swap');
+  const [mode, setMode] = useState<'swap' | 'limit' | 'dca' | 'vwap'>('swap');
   const [ack, setAck] = useState(false);
   const [prices, setPrices] = useState<Record<string, number>>({});
   const [shield, setShield] = useState<Record<string, ShieldWarning[]>>({});
@@ -1786,6 +1793,15 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   const inFlightTx = flowState.step === 'review' || flowState.step === 'submitting' || flowState.step === 'sent' ? flowState.prepared : null;
   const inFlight = inFlightTx ? ownSwapView(inFlightTx.summary) : null;
 
+  // The moment for every coin (the island, 11-19): the review signed in our own pool, the buy's clip is asked of the island.
+  useEffect(() => {
+    if (flowState.step !== 'submitting') return;
+    const t = ownTrade.current;
+    if (t?.done === 'Bought' && momentWanted()) {
+      askMoment(momentClip({ action: 'bought', coin: { symbol: t.buyCoin.symbol, mint: t.buyCoin.mint }, island: bungalowByAddress('solana', t.buyCoin.mint) !== null, unnamed: ownTickerOf(t.buyCoin.mint, t.buyCoin.symbol) === null }));
+    }
+  }, [flowState.step]);
+
   const { reset: resetOwn } = venueSwap.flow;
   useEffect(() => {
     if (flowState.step !== 'outcome') return;
@@ -1816,6 +1832,25 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   // not confirmed yet holds Buy for that wallet until the chain answers (useVenueSwap).
   const pendingNote = venueSwap.pending.notes.length > 0;
   const { hold: holdNote, release: releaseNote, holdsNow } = venueSwap.pending;
+  // A VWAP order of this wallet runs from here, whichever tab of the form is open (not on
+  // the home card). Its slices are Jupiter swaps under this wallet's swap notes, so a slice
+  // and the Instant swap hold each other (components/solana/vwap/useVwapRunner.ts).
+  const vwapScope = publicKey ? swapPendingScope(publicKey.toBase58()) : null;
+  const vwapWhere = useVwapRunner({
+    enabled: !home,
+    priority: speed,
+    notes: {
+      holdsNow: () => vwapScope === null || holdsNow(vwapScope),
+      hold: (n) => { if (vwapScope) holdNote({ kind: 'jupiter-swap', ...n }, vwapScope); },
+      stillHeld: (n) => vwapScope !== null && readPendingTrades(vwapScope).some((x) => noteKey(x) === noteKey(n)),
+      release: (s) => { if (vwapScope) releaseNote(s, vwapScope); },
+    },
+    onLanded: (sig, o, paid) => {
+      const done = CASH_MINTS.has(o.buy.mint) && !CASH_MINTS.has(o.pay.mint) ? 'Sold' : 'Bought';
+      raiseSwapReceipt(connection, sig, { wallet: o.wallet, done, pay: o.pay, buy: o.buy, sent: paid, route: { kind: 'site', feeOwner: SOLANA_FEE_ACCOUNT || null } });
+      recordActivity(o.wallet, { sig, ts: Date.now(), kind: 'swap', summary: `VWAP slice: ${amountText(paid, o.pay.decimals)} ${o.pay.symbol} → ${o.buy.symbol}` });
+    },
+  });
   // A note that stands up while a review is open (another tab sent from this wallet) closes
   // it: the hold card takes its place. Not under a Sign already pressed: the send path
   // reads the notes again before the wallet (useVenueSwap).
@@ -1882,7 +1917,8 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
       }}
     />
   ) : null;
-  const feePct = (SOLANA_PLATFORM_FEE_BPS / 100).toFixed(2);
+  // The pair's own rate: 0.05% when both sides are majors, else the standard rate.
+  const feePct = (platformFeeBpsFor(payToken.mint, buyToken.mint) / 100).toFixed(2);
   // The fee can only be collected on a pair touching SOL, USDC or USDT (pre-created
   // fee ATAs). Drive the UI off the SAME decision the quote/swap use.
   const feeMintForPair = isSolanaFeeConfigured() ? pickFeeMint(payToken.mint, buyToken.mint) : null;
@@ -2354,6 +2390,11 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
       const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
       const tx = VersionedTransaction.deserialize(bytes);
       const tradeWords = `≈${prettyAmount(fromBaseUnits(sent.outAmount, buyToken.decimals))} ${buyToken.symbol} with ${prettyAmount(tokenAmount)} ${payToken.symbol}${feeWaivedOnSend ? ' (no site fee on this route)' : ''}`;
+      // The moment for every coin (the island, 11-19): a buy's clip is asked of the island as the wallet opens,
+      // so the receipt's first tap carries the GIF even when the island is making it for the first time.
+      if (sideWords(payToken, buyToken).done === 'Bought' && momentWanted()) {
+        askMoment(momentClip({ action: 'bought', coin: { symbol: buyToken.symbol, mint: buyToken.mint }, island: bungalowByAddress('solana', buyToken.mint) !== null, unnamed: ownTickerOf(buyToken.mint, buyToken.symbol) === null }));
+      }
       // The wallet signs; this page sends, sends again until the chain answers, and says
       // a refusal in the network's words with nothing spent (lib/solana/swap/walletSwapSend.ts).
       // A signature's note holds Buy for this wallet, in every tab of this site, until the
@@ -2951,7 +2992,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
           {/* Mode tabs: not on the home's card, which is an instant swap only. */}
           {!home && (
           <div className="flex gap-1 mb-4">
-            {(['swap', 'limit', 'dca'] as const).map((mTab) => (
+            {(['swap', 'limit', 'dca', 'vwap'] as const).map((mTab) => (
               <button
                 key={mTab}
                 type="button"
@@ -2964,7 +3005,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
                   border: mode === mTab ? '1px solid var(--color-stan)' : '1px solid rgba(255,255,255,0.12)',
                 }}
               >
-                {mTab === 'swap' ? 'Instant swap' : mTab === 'limit' ? 'Limit order' : 'DCA'}
+                {mTab === 'swap' ? 'Instant swap' : mTab === 'limit' ? 'Limit order' : mTab === 'dca' ? 'DCA' : 'VWAP'}
               </button>
             ))}
           </div>
@@ -3291,12 +3332,31 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
               ? 'No platform fee is charged here today.'
               : feeWaived
                 ? 'No platform fee on this route.'
-                : `A ${feePct}% platform fee applies on pairs that include SOL, USDC or USDT.`}
+                : `A ${SOLANA_PLATFORM_FEE_BPS / 100}% platform fee applies on pairs that include SOL, USDC or USDT, and ${SOLANA_MAJOR_PAIR_FEE_BPS / 100}% between SOL, USDC, USDT and staked SOL.`}
               </>
             )}
           </p>
             </fieldset>
             </>
+          ) : mode === 'vwap' ? (
+            <VwapOrderTab
+              payToken={payToken}
+              buyToken={buyToken}
+              payBalance={payBalance.raw}
+              feePct={feePct}
+              feeMintSymbol={feeMintSymbol}
+              warnings={shieldWarnings.map((w, i) => (
+                <p key={`vsh-${i}`} className={`flex items-start gap-1 ${shieldIsAlarming(w, w.mint) ? 'text-red-300' : 'text-white/50'}`}>
+                  <span aria-hidden="true">⚠</span><span>{w.message}</span>
+                </p>
+              ))}
+              needsAck={needsAck}
+              ack={ack}
+              setAck={onAck}
+              onPickPay={() => setPicker('pay')}
+              onPickBuy={() => setPicker('buy')}
+              where={vwapWhere}
+            />
           ) : mode === 'limit' ? (
             <LimitTab payToken={payToken} buyToken={buyToken} shieldWarnings={shieldWarnings} needsAck={needsAck} ack={ack} setAck={onAck} onPickPay={() => setPicker('pay')} onPickBuy={() => setPicker('buy')} />
           ) : (
