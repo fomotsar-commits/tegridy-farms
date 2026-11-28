@@ -17,6 +17,8 @@ export interface SheetPlace {
   reopen?: () => void;
   /** Add on every pool (lib/sheet.ts SHEET_ALL). */
   all?: boolean;
+  /** Buy on its VWAP tab (lib/sheet.ts SHEET_VWAP): the swap page's VWAP order form. */
+  vwap?: boolean;
 }
 
 /**

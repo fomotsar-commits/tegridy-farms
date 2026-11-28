@@ -3,13 +3,16 @@ import { SOL_MINT } from './solana';
 
 /**
  * The sheet (island answer twenty-five, build 3): Add or Buy as one screen over the page,
- * the room staying behind it. It lives in the address, `?sheet=add` or `?sheet=buy` on the
- * page it rises over, so Back closes it and the page is still there. `coin` names the room
+ * the room staying behind it. It lives in the address, `?sheet=add` or `?sheet=buy` (or
+ * `?sheet=vwap`, Buy on its VWAP tab) on the page it rises over, so Back closes it and the
+ * page is still there. `coin` names the room
  * whose coin it acts on when that is not the room entered last (the bungalow row's pick);
  * with neither, the sheet opens on the bungalow row and the visitor picks the coin.
  */
 export type SheetKind = 'add' | 'buy';
 export const SHEET_PARAM = 'sheet';
+/** `?sheet=vwap`: the Buy sheet on its VWAP tab (owner, 2026-11-28), the swap page's VWAP order. Solana only. */
+export const SHEET_VWAP = 'vwap';
 export const SHEET_COIN_PARAM = 'coin';
 /** The sheet's own network (owner, 2026-11-11): a pick in its drop-down changes the form in place, and the address holds it. */
 export const SHEET_NET_PARAM = 'net';
@@ -29,6 +32,8 @@ export interface SheetAsk {
   net: SheetNet | null;
   /** Add's whole section instead of one room's pool: every pool, your positions, remove, claim, open (`coin=all`). */
   all: boolean;
+  /** Buy on its VWAP tab (`sheet=vwap`). The sheet draws it only on Solana. */
+  vwap: boolean;
 }
 
 /** `coin=all`: the Add sheet on every pool. */
@@ -47,11 +52,12 @@ export function sheetRoom(idOrMint: string | null | undefined): Bungalow | null 
 
 export function readSheet(search: string): SheetAsk | null {
   const params = new URLSearchParams(search);
-  const kind = params.get(SHEET_PARAM);
-  if (kind !== 'add' && kind !== 'buy') return null;
+  const said = params.get(SHEET_PARAM);
+  if (said !== 'add' && said !== 'buy' && said !== SHEET_VWAP) return null;
+  const kind: SheetKind = said === 'add' ? 'add' : 'buy';
   const net = params.get(SHEET_NET_PARAM);
   const all = kind === 'add' && params.get(SHEET_COIN_PARAM) === SHEET_ALL;
-  return { kind, all, coin: sheetRoom(params.get(SHEET_COIN_PARAM)), net: SHEET_NETS.find((n) => n === net) ?? null };
+  return { kind, all, vwap: said === SHEET_VWAP, coin: sheetRoom(params.get(SHEET_COIN_PARAM)), net: SHEET_NETS.find((n) => n === net) ?? null };
 }
 
 function withParams(pathname: string, params: URLSearchParams): string {
@@ -59,10 +65,13 @@ function withParams(pathname: string, params: URLSearchParams): string {
   return query ? `${pathname}?${query}` : pathname;
 }
 
-/** The address with the sheet open over the page; `coin` (a room id) when the sheet's coin is not the room's. */
-export function sheetHref(pathname: string, search: string, kind: SheetKind, coin?: string | null, net?: SheetNet | null): string {
+/**
+ * The address with the sheet open over the page; `coin` (a room id) when the sheet's coin is not the room's.
+ * `vwap`: Buy on its VWAP tab, kept only on Solana (a pick of another network is that network's swap).
+ */
+export function sheetHref(pathname: string, search: string, kind: SheetKind, coin?: string | null, net?: SheetNet | null, vwap = false): string {
   const params = new URLSearchParams(search);
-  params.set(SHEET_PARAM, kind);
+  params.set(SHEET_PARAM, vwap && kind === 'buy' && (!net || net === 'solana') ? SHEET_VWAP : kind);
   if (coin) params.set(SHEET_COIN_PARAM, coin);
   else params.delete(SHEET_COIN_PARAM);
   // Solana is the sheet's own network: the address names only another one.
