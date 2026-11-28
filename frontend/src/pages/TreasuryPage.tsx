@@ -46,33 +46,11 @@ function payeeLabel(payee: unknown): string {
 }
 
 /**
- * 🔄 2026-08-12 — THE OMISSION THIS PAGE WAS BUILT ON.
- *
- * The split above (stakers / POL / treasury) is real, but it is the SECOND
- * stage of the fee pipeline, and this page rendered it as if it were the whole
- * of it. Stage one is ReferralSplitter, which was not on this page at all —
- * not in the bar, not in the legend, not in the address list. That is the
- * contract holding 100% of every fee the protocol has ever collected.
- *
- * Read from mainnet 2026-08-12, and re-read live by this page:
- *   SwapFeeRouter.totalETHFees()        = 3,000,000,000,000 wei  (all of it)
- *   SwapFeeRouter.accumulatedETHFees()  = 0                      (stage two has never had anything to split)
- *   ReferralSplitter balance            = 3,000,000,000,000 wei  (all of it, still there)
- *     ├ callerCredit[SwapFeeRouter]     = 2,400,000,000,000 wei  (80% — owed back to the router, never pulled)
- *     └ accumulatedTreasuryETH          =   600,000,000,000 wei  (20% referral slice, no qualified referrer)
- *   RevenueDistributor.totalDistributed = 0                      (stakers have received nothing, ever)
- *
- * Every swap fee is forwarded to ReferralSplitter.recordFee() BEFORE it can
- * reach `accumulatedETHFees` (SwapFeeRouter.sol:571-593). The splitter keeps
- * `referralFeeBps` for the referrer and books the remainder as a pull-pattern
- * credit back to the router. Nobody has pulled it: `recoverCallerCredit()` is
- * permissionless with a 30s cooldown and `lastCallerCreditAt` is still 0. So
- * the stakers-get-100% bar was, in the only sense a visitor cares about,
- * describing a pipeline that has moved zero wei.
- *
- * The fix is additive: both stages are now shown, in order, with a live
- * reconciliation underneath that says where the money physically is. The
- * original bar is kept and relabelled, not replaced.
+ * The fee pipeline has two stages, and this page shows both, in order. Stage one is
+ * ReferralSplitter: every router fee lands there first (SwapFeeRouter.sol:571-593); it keeps
+ * `referralFeeBps` for the referrer and credits the rest back to the router, which moves only
+ * on a permissionless `recoverCallerCredit()`. Stage two is the router split. The live
+ * reconciliation under both says where the money physically is.
  */
 const SPLIT_COLORS = {
   stakers: '#22c55e',
@@ -310,7 +288,7 @@ export default function TreasuryPage() {
   const split = [
     { label: payeeLabel(routerPayee), bps: stakerBps, color: SPLIT_COLORS.stakers },
     { label: 'Protocol-Owned Liquidity', bps: polBps, color: SPLIT_COLORS.pol },
-    { label: 'Treasury', bps: treasuryBps, color: SPLIT_COLORS.treasury },
+    { label: 'Remainder, to the router’s treasury address', bps: treasuryBps, color: SPLIT_COLORS.treasury },
   ];
 
   // Stage one. Defaults match the live contract (referralFeeBps = 2000) so the
@@ -402,7 +380,7 @@ export default function TreasuryPage() {
     },
     {
       id: 'distributed',
-      label: 'Distributed to stakers, lifetime',
+      label: 'Paid to stakers, lifetime (no swap fee goes there now)',
       wei: distributedWei,
       note: 'RevenueDistributor.totalDistributed()',
       source: REVENUE_DISTRIBUTOR_ADDRESS,
@@ -555,7 +533,7 @@ export default function TreasuryPage() {
         </div>
         <p className="text-white/60 text-[12px] leading-relaxed mb-6 max-w-[640px]">
           A swap fee passes through two contracts, in this order, then goes to the address
-          the router pays.
+          the router pays: the treasury Safe, read live below.
         </p>
 
         {/* ── STAGE ONE — the contract this card used to leave out entirely. ── */}
@@ -586,9 +564,8 @@ export default function TreasuryPage() {
           ))}
         </div>
 
-        {/* ── STAGE TWO — the original bar. Unchanged in what it renders; the
-             heading and the caption below it are what changed, so nobody reads
-             "100% stakers" as "stakers were paid". ── */}
+        {/* Stage two: the router split. Its payee slice is named from the live read of
+             revenueDistributor(), never assumed. */}
         <p className="text-white/75 text-[11px] uppercase tracking-[0.16em] mb-1">Stage 2 · after recovery — SwapFeeRouter</p>
         <p className="text-white/50 text-[11px] leading-relaxed mb-3 max-w-[640px]">
           How the router divides whatever has actually reached its distributable pool

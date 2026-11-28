@@ -60,7 +60,8 @@ const VENUE_VOICE_DEBT: Record<string, number> = {
   '/pools': 0,
   '/nft-finance': 5,
   '/developers': 10,
-  '/risks': 3,
+  // 3 -> 2 on 2026-11-28: the treasury risk, rewritten for the 2-of-2 Safe, carries none.
+  '/risks': 2,
   '/copy-trading': 10,
   '/tax': 13,
   '/curve-launch': 0,

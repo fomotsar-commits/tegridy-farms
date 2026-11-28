@@ -112,9 +112,9 @@ jobs:
           UNCONFIGURED=""
 
           # --- EVM: eth_call returning a uint256 ---------------------------------
-          eth_call() { # name to selector
-            local name="$1" to="$2" sel="$3" out hex
-            out="$(curl -sS --max-time 20 -X POST "$ETH_RPC" \
+          eth_call() { # name to selector [rpc, default Ethereum]
+            local name="$1" to="$2" sel="$3" rpc="${4:-$ETH_RPC}" out hex
+            out="$(curl -sS --max-time 20 -X POST "$rpc" \
               -H 'Content-Type: application/json' \
               -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_call\",\"params\":[{\"to\":\"$to\",\"data\":\"$sel\"},\"latest\"]}" 2>/dev/null)" \
               || { UNKNOWN="$UNKNOWN\n- $name: RPC request failed"; return; }
@@ -145,8 +145,14 @@ jobs:
             return 0
           }
 
-          # Selector derived with `cast sig`, not recalled: totalETHFees() 0x6b3128c2
+          # Selector derived with `cast sig`, not recalled: totalETHFees() 0x6b3128c2. Each of the
+          # six fee routers, as charged; a treasury Safe sees a fee only once it is pulled and paid on.
           eth_call "SwapFeeRouter.totalETHFees()"          0x6d5791A660e79175F74C6D639584C98422d5956E 0x6b3128c2
+          eth_call "Ethereum opening-fee SwapFeeRouter.totalETHFees()"  0x15F3fF295DDE3D18CbB2b694E8aE197Be5013Df4 0x6b3128c2
+          eth_call "Base SwapFeeRouter.totalETHFees()"                  0xa24C7287eC56A7DEFDc70033803451240e267a52 0x6b3128c2 "$BASE_RPC"
+          eth_call "Base opening-fee SwapFeeRouter.totalETHFees()"      0xdDFAE1EA323FAbf7cd64f3fde84472eE8f4dD7bd 0x6b3128c2 "$BASE_RPC"
+          eth_call "Robinhood SwapFeeRouter.totalETHFees()"             0xE9F83A07b071748E795d2489651d5310fA098Db8 0x6b3128c2 "$ROBINHOOD_RPC"
+          eth_call "Robinhood opening-fee SwapFeeRouter.totalETHFees()" 0x85AB297793e14283b54347C92C6AEFBaa20d1492 0x6b3128c2 "$ROBINHOOD_RPC"
           # Every EVM venue fee lands in its chain's treasury Safe (owner ruling 2026-11-15;
           # Base and Robinhood share one address), not in the stakers' payout contract.
           eth_balance "Ethereum treasury Safe ETH balance"  0x7D2620243EdAd69Ec81A53c4A063B07995A4Bd7d
@@ -239,8 +245,8 @@ jobs:
           # up buried in a thread nobody opens any more.
           #
           # ⚠ It hashes STRANDED_FINGERPRINT, a field the classifier derives from the
-          # FACTS (state, credit, pullable, sorted blockers, sorted unreadable guards,
-          # opensEpoch). It must NOT hash the rendered report: that body embeds the live
+          # FACTS (state, credit, pullable, worth pulling, sorted blockers, sorted
+          # unreadable guards). It must NOT hash the rendered report: that body embeds the live
           # gas price, which moves every block, so hashing it made every run unique and
           # the dedupe could never fire once. The alert this was added to suppress
           # posted hourly anyway.

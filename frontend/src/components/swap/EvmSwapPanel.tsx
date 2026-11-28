@@ -675,7 +675,7 @@ export function SwapFeeLine({ name, islandV3, referral }: { name: string; island
       <CardArt pageId="trade" idx={6} />
       <p className="text-[13px] text-text-secondary leading-relaxed" data-testid="swap-fee-line">
         <span className="text-text-primary font-medium">Where the fee goes on {name}.</span>{' '}
-        A swap through our pools{islandV3 ? <>, or through an island coin&apos;s own Uniswap V3 pool,</> : null} pays the venue its fee{referral ? <>. After a referral share, it goes</> : <>, which goes</>} to the venue&apos;s treasury on {name}. A swap routed to Uniswap{islandV3 ? ' V2' : ''} pays the venue nothing.
+        A swap through our pools{islandV3 ? <>, or through an island coin&apos;s own Uniswap V3 pool,</> : null} pays the venue its fee (the quote shows it before you sign){referral ? <>. After a referral share, it goes</> : <>, which goes</>} to the venue&apos;s treasury on {name}. A swap routed to Uniswap{islandV3 ? ' V2' : ''} pays the venue nothing.
       </p>
     </div>
   );

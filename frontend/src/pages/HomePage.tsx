@@ -85,14 +85,11 @@ const coreLoopSteps = (toweli: boolean) => [
   toweli
     ? { label: 'People trade TOWELI', sub: 'on the venue DEX' }
     : { label: 'People trade here', sub: 'on the venue DEX' },
-  // F82: sub no longer just restates the label — it adds the "where" (router,
-  // in ETH). The exact fee bps is on-chain (a T3 read) so we keep it generic
-  // rather than hardcode a number that can drift.
-  { label: 'Every swap skims a fee',  sub: 'taken at the router, in ETH' },
-  // The router pays the treasury Safe (owner ruling 2026-11-15), not stakers; a lock's
-  // boost multiplies TOWELI rewards. This diagram explains the design, not a payment.
-  { label: 'Fees go to the treasury', sub: 'on-chain, in ETH' },
-  { label: 'Longer lock + NFT',       sub: 'bigger boost on rewards' },
+  // How the money moves on Ethereum. The fee bps is an on-chain read, so no number here; a swap
+  // routed to Uniswap pays the venue nothing. The router pays the treasury Safe, not stakers.
+  { label: 'A swap in our pools pays a fee', sub: 'taken at the router, in ETH' },
+  { label: 'The fee goes to the treasury',   sub: 'after a referral share, not to stakers' },
+  { label: 'Staking paid TOWELI',            sub: 'from a reward pool, never from fees' },
 ];
 
 const howItWorksSteps = (toweli: boolean) => toweli ? [
@@ -111,7 +108,7 @@ const howItWorksSteps = (toweli: boolean) => toweli ? [
   {
     step: '3',
     title: 'Harvest the Yield',
-    desc: 'Emissions pay you in TOWELI today.',
+    desc: 'Staking is closing: claim what you earned.',
     to: '/dashboard',
   },
 ] : [
@@ -130,7 +127,7 @@ const howItWorksSteps = (toweli: boolean) => toweli ? [
   {
     step: '3',
     title: 'Harvest, verified',
-    desc: 'Emissions pay in TOWELI today. Claim any time.',
+    desc: 'Staking is closing: claim what you earned.',
     to: '/dashboard',
   },
 ];
@@ -162,7 +159,7 @@ export default function HomePage() {
     bungalowIdentity
       ? `${bungalowIdentity.name} bungalow on Jungle Bay Island. ${bungalowIdentity.identity.museLine} ${bungalowTradeBlurb(bungalowIdentity, isSolanaSwapLive())}`
       : isToweliArrival
-        ? "Ethereum and Solana. Stake TOWELI on Ethereum; protocol swap fees go on-chain to the venue's treasury, verifiable on Etherscan. Swap Solana tokens in our own pools or through Jupiter, and scan any token on either chain."
+        ? "Ethereum and Solana. On Ethereum, the venue's swap fees go on-chain, after a referral share, to its treasury, verifiable on Etherscan. Swap Solana tokens in our own pools or through Jupiter, and scan any token on either chain."
         : VENUE.description,
   );
   const { address } = useAccount();
@@ -228,7 +225,7 @@ export default function HomePage() {
   // later correction we make to the site. So it describes what the protocol IS rather
   // than what it has paid.
   const shareTweetUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(
-    'Fee-routed staking, on-chain and in ETH, on @JungleBayAC \u{1F33F}',
+    'TOWELI on @JungleBayAC: 1B fixed supply, no mint function \u{1F33F}',
   )}&url=${encodeURIComponent(shareUrl)}`;
 
   // Rotating Towelie one-liner under the hero CTAs — pure personality surface,
@@ -395,12 +392,12 @@ export default function HomePage() {
               {TOWELI_HERO.heroTitle}{' '}<br /><span className="text-white">{TOWELI_HERO.heroLine}</span>
             </h1>
 
-            {/* The Solana sentence is separate from the staking claim, which is
+            {/* The Solana sentence is separate from the TOWELI sentence, which is
                 Ethereum-only and must keep saying so. It names only what is live (the
                 swap, in our pools or through Jupiter, and the two-chain scanner); the
                 launch rail is claimed by its own self-gating card further down. */}
             <p className="text-white text-base md:text-lg mb-6 max-w-md leading-relaxed">
-              Stake TOWELI on Ethereum. Protocol swap fees go on-chain: a referral share, the rest to the venue&apos;s treasury.
+              TOWELI staking paid TOWELI, never swap fees. Those go on-chain to the venue&apos;s treasury, after a referral share.
             </p>
 
             <div className="flex flex-wrap gap-3">
@@ -588,7 +585,7 @@ export default function HomePage() {
               // genuinely loading; once resolved, render the honest "0.0000 ETH"
               // (the value that backs the on-chain-verifiable pitch) instead of an
               // eternal skeleton. `loading: true` forces the shimmer branch below.
-              { l: 'ETH Distributed', v: (revenueStats.isDataError || revenueStats.globalUnread) ? '–' : `${revenueStats.totalDistributed.toFixed(4)} ETH`, loading: revenueStats.isDataLoading, sub: (!revenueStats.isDataLoading && !revenueStats.isDataError && !revenueStats.globalUnread && revenueStats.totalDistributed === 0) ? 'swap fees go to the treasury' : undefined },
+              { l: 'ETH Paid to Stakers', v: (revenueStats.isDataError || revenueStats.globalUnread) ? '–' : `${revenueStats.totalDistributed.toFixed(4)} ETH`, loading: revenueStats.isDataLoading, sub: (!revenueStats.isDataLoading && !revenueStats.isDataError && !revenueStats.globalUnread && revenueStats.totalDistributed === 0) ? 'swap fees go to the treasury' : undefined },
             ] as { l: string; v: string; sub?: string; showSparkline?: boolean; loading?: boolean }[]).map((s) => (
               <div key={s.l} className="flex items-center gap-3 px-4 py-2.5 rounded-lg"
                 style={{ background: 'rgba(0,0,0,0.78)', border: '1px solid rgba(76,175,80,0.35)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}>
@@ -879,7 +876,7 @@ export default function HomePage() {
                 <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ background: 'var(--color-weed)' }} />
                 {/* Scoped to Ethereum: the four steps are its fee economy (SwapFeeRouter ->
                     the treasury Safe) and its lock, and Solana has no part in them. */}
-                <span className="text-[10px] uppercase tracking-[0.18em] text-white/90" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>The Core Loop &middot; Ethereum</span>
+                <span className="text-[10px] uppercase tracking-[0.18em] text-white/90" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>How the money moves &middot; Ethereum</span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr_auto_1fr_auto_1fr] items-stretch gap-3 md:gap-2">
                 {coreLoop.flatMap((step, i) => {

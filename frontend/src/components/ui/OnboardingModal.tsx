@@ -55,11 +55,11 @@ const toweliSteps = [
   // (owner ruling 2026-11-15); no percentage the owner can retune is stated here.
   {
     title: 'Welcome to the TOWELI bungalow',
-    body: "An art-first protocol on Ethereum and Solana. Stake TOWELI on Ethereum; protocol swap fees go on-chain, after a referral share, to the venue's treasury. On Solana, swap in our own pools or through Jupiter and scan any token on either chain.",
+    body: "An art-first protocol on Ethereum and Solana. On Ethereum, the venue's swap fees go on-chain, after a referral share, to its treasury. On Solana, swap in our own pools or through Jupiter and scan any token on either chain.",
   },
   {
     title: 'How It Works',
-    body: '1. Buy TOWELI on our DEX or Uniswap\n2. Stake & lock for 7 days to 4 years\n3. Earn TOWELI rewards\n4. Longer locks = higher boost (up to 4.5x with NFT)',
+    body: '1. Buy TOWELI on our DEX or Uniswap\n2. TOWELI staking is closing: no new stakes\n3. Staked already? Claim your TOWELI on the Farm page\n4. Swap fees go to the treasury, not to stakers',
   },
   {
     title: 'Stay Safe',
@@ -67,7 +67,7 @@ const toweliSteps = [
   },
   {
     title: 'Your First Move',
-    body: 'Head to Farm to stake TOWELI, or Trade to buy TOWELI first. Lock for 90+ days to earn a meaningful boost. JBAC NFT holders get +0.5x on top.',
+    body: 'Head to Trade to buy TOWELI, or to Farm to claim what you staked. TOWELI staking takes no new stakes.',
     cta: true,
   },
 ];

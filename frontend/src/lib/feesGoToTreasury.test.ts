@@ -59,6 +59,27 @@ const SHAPES: { id: string; re: RegExp }[] = [
   // "The ETH fee-share is wired on-chain", "An ETH payout round needs 1 ETH of fees first"
   { id: 'ETH_FEE_SHARE', re: /\bETH fee[- ]share\b/i },
   { id: 'PAYOUT_ROUND_PROMISE', re: /\b(?:ETH payout round|payout round needs|a round needs 1 ETH)\b/i },
+  // The TOWELI room's prewritten tweet, "Fee-routed staking, on-chain and in ETH"
+  { id: 'STAKING_IN_ETH', re: /\b(?:fee[- ]routed staking|staking\b[^.;]{0,25}\bin ETH)\b/i },
+  // The Gold Card: "Bonus rewards for the loyal", "claim revenue", "revenue-share perks", "buys access"
+  { id: 'GOLD_CARD_PAYS', re: /\b(?:bonus rewards for|claim revenue|revenue[- ]share perks?|buys access)\b/i },
+  // "Referrers still earn their share": only a referrer who stakes enough earns it
+  { id: 'REFERRERS_ALWAYS_EARN', re: /\breferrers still earn\b/i },
+  // "Pulls all pending TOWELI/ETH": staking claims pay TOWELI
+  { id: 'CLAIM_PAYS_ETH', re: /\bpending TOWELI\s*\/\s*ETH\b/i },
+  // "a stake in a protocol funded by real fees", "rewards accrue off a revenue base"
+  { id: 'STAKE_IN_FEE_INCOME', re: /\b(?:a stake in a protocol funded by|revenue base)\b/i },
+  // ProtocolPulse's "fee distributions": no fee is distributed to anyone
+  { id: 'FEE_DISTRIBUTIONS', re: /\bfee distributions\b/i },
+];
+
+// TOWELI staking v1 is closing (lib/stakingBetaOver.ts): no new stakes, reward rate 0. No surface
+// may promise that staking pays today or invite a new stake.
+const STAKING_SHAPES: { id: string; re: RegExp }[] = [
+  // "you earn TOWELI today", "Emissions pay you in TOWELI today", "Rewards today are TOWELI emissions"
+  { id: 'PAYS_TODAY', re: /\b(?:earn|pay|pays|paid)\b[^.;:]{0,25}\bTOWELI\b[^.;:]{0,15}\btoday\b|\brewards today\b/i },
+  // "Stake TOWELI on Ethereum", "Stake TOWELI & LP tokens to earn rewards", "Head to Farm to stake TOWELI"
+  { id: 'STAKE_INVITE', re: /\b(?:Stake TOWELI (?:on|&|&amp;|and)|to stake TOWELI|hit Stake|Stake longer, earn more)\b/i },
 ];
 
 describe('no surface sends the swap fee to stakers', () => {
@@ -110,6 +131,12 @@ describe('no surface sends the swap fee to stakers', () => {
       SLICE_OF_THE_ETH: 'Longer lock, bigger slice of the ETH',
       ETH_FEE_SHARE: 'The ETH fee-share is wired on-chain',
       PAYOUT_ROUND_PROMISE: 'fee rail live · a round needs 1 ETH of fees',
+      STAKING_IN_ETH: 'Fee-routed staking, on-chain and in ETH, on @JungleBayAC',
+      GOLD_CARD_PAYS: "Randy's Gold Card. Bonus rewards for the loyal.",
+      REFERRERS_ALWAYS_EARN: 'Referrers still earn their share.',
+      CLAIM_PAYS_ETH: 'Pulls all pending TOWELI/ETH to your wallet.',
+      STAKE_IN_FEE_INCOME: 'a stake in a protocol funded by real fees, not inflation',
+      FEE_DISTRIBUTIONS: 'TOWELI trades, fee distributions & liquidity',
     };
     for (const s of SHAPES) {
       expect(samples[s.id], `no sample written for ${s.id}`).toBeTruthy();
@@ -125,6 +152,40 @@ describe('no surface sends the swap fee to stakers', () => {
     ];
     for (const line of legal) {
       const hit = SHAPES.find((s) => s.re.test(line));
+      expect(hit?.id, `true wording rejected by ${hit?.id}: ${line}`).toBeUndefined();
+    }
+  });
+});
+
+describe('no surface says TOWELI staking pays today or takes a new stake', () => {
+  it('walks every source file and finds none of the shapes', () => {
+    const offenders: string[] = [];
+    for (const file of walk(SRC)) {
+      const rel = file.split(sep).join('/');
+      if (EXEMPT.some((x) => rel.includes(x))) continue;
+      const text = rendered(file);
+      for (const s of STAKING_SHAPES) {
+        const hit = s.re.exec(text);
+        if (hit) offenders.push(`${rel.slice(rel.indexOf('/src/') + 1)} [${s.id}] ...${text.slice(Math.max(0, hit.index - 30), hit.index + hit[0].length + 20)}...`);
+      }
+    }
+    expect(offenders, `TOWELI staking v1 is closing:\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  it('every shape fires on its own wording, and lets the true wording through', () => {
+    const samples: Record<string, string> = {
+      PAYS_TODAY: 'Stake it and you earn TOWELI today.',
+      STAKE_INVITE: 'Stake TOWELI on Ethereum. Protocol swap fees go on-chain.',
+    };
+    for (const s of STAKING_SHAPES) {
+      expect(s.re.test(samples[s.id]!), `${s.id} no longer fires on its own shape`).toBe(true);
+    }
+    for (const line of [
+      'TOWELI staking is closing: it takes no new stakes, and its rewards have stopped.',
+      'Staked already? Claim your TOWELI on the Farm page.',
+      'Rewards are paid in TOWELI, never ETH.',
+    ]) {
+      const hit = STAKING_SHAPES.find((s) => s.re.test(line));
       expect(hit?.id, `true wording rejected by ${hit?.id}: ${line}`).toBeUndefined();
     }
   });

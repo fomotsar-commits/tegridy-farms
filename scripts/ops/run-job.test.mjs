@@ -411,6 +411,33 @@ describe('revenue-watch', () => {
       assert.ok(!wf.toLowerCase().includes(gone.toLowerCase()), `revenue-watch.yml still reads ${gone}`);
     }
   });
+
+  test("reads every SwapFeeRouter's fee counter on its own chain's RPC, in both twins", async () => {
+    // A fee reaches a treasury Safe only after recoverCallerCredit() and distributeFeesToStakers(),
+    // so the Safe balances lag; each router's totalETHFees() is the fee as it is charged.
+    const ROUTERS = [
+      ['0x6d5791A660e79175F74C6D639584C98422d5956E', 'ETH_RPC'],
+      ['0x15F3fF295DDE3D18CbB2b694E8aE197Be5013Df4', 'ETH_RPC'],
+      ['0xa24C7287eC56A7DEFDc70033803451240e267a52', 'BASE_RPC'],
+      ['0xdDFAE1EA323FAbf7cd64f3fde84472eE8f4dD7bd', 'BASE_RPC'],
+      ['0xE9F83A07b071748E795d2489651d5310fA098Db8', 'ROBINHOOD_RPC'],
+      ['0x85AB297793e14283b54347C92C6AEFBaa20d1492', 'ROBINHOOD_RPC'],
+    ];
+    const env = { ETH_RPC: 'https://eth.example', BASE_RPC: 'https://base.example', ROBINHOOD_RPC: 'https://rh.example' };
+    const seen = [];
+    const fetchImpl = async (url, init) => {
+      const b = JSON.parse(init.body);
+      if (b.method === 'eth_call' && b.params[0].data === '0x6b3128c2') seen.push([b.params[0].to, url]);
+      return new Response(JSON.stringify(b.method === 'getTokenAccountsByOwner' ? { result: { value: [] } } : { result: '0x0' }));
+    };
+    await readRails({ fetchImpl, env });
+    assert.deepEqual(seen, ROUTERS.map(([to, rpcEnv]) => [to, env[rpcEnv]]));
+    const wf = workflow('revenue-watch.yml');
+    for (const [to, rpcEnv] of ROUTERS) {
+      const rpcArg = rpcEnv === 'ETH_RPC' ? '' : `\\s+"\\$${rpcEnv}"`;
+      assert.ok(new RegExp(`^\\s*eth_call "[^"]+"\\s+${to}\\s+0x6b3128c2${rpcArg}[ \\t]*$`, 'm').test(wf), `revenue-watch.yml reads ${to} on ${rpcEnv}`);
+    }
+  });
 });
 
 describe('synthetic-monitor', () => {

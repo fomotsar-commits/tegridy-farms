@@ -38,12 +38,12 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
     // Stakers earn TOWELI. The router's fee, after the referral share, and the pair's
     // one-sixth cut both go to the treasury Safe (owner ruling 2026-11-15), not to stakers.
     keywords: ['toweli', 'token'],
-    answer: "TOWELI is the farm's token. 1B fixed supply, no mint function. Stake it and you earn TOWELI today. After a referral share, the venue's swap fee goes to the venue's treasury, not to stakers. That's the whole pitch.",
+    answer: "TOWELI is the farm's token. 1B fixed supply, no mint function. Its staking paid TOWELI, never swap fees, and is closing: no new stakes, and rewards have stopped. After a referral share, the venue's swap fee goes to the venue's treasury.",
   },
   {
     // Rewards are TOWELI emissions from a fixed launch seed; swap fees go to the treasury.
     keywords: ['tegridy', 'farms', 'protocol', 'project'],
-    answer: "memetics.finance is a yield farm where you stake TOWELI. Rewards today are TOWELI emissions from a fixed launch seed. Swap fees go to the venue's treasury, not to stakers. Supply's fixed, no printer.",
+    answer: "memetics.finance is a venue: swap, add liquidity and launch coins on Ethereum and Solana. TOWELI's staking is closing: no new stakes, and its rewards have stopped. Swap fees go to the venue's treasury, not to stakers. Supply's fixed, no printer.",
   },
   {
     keywords: ['supply', 'total', 'circulating', 'mint'],
@@ -57,19 +57,19 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
     // Supply is fixed, and today's rewards are emissions from a one-time 6.4M seed. Swap
     // fees go to the treasury Safe (owner ruling 2026-11-15), not to stakers.
     keywords: ['emission', 'inflation', 'distribution'],
-    answer: "Supply is fixed: no new TOWELI, ever. Staking rewards today come from a one-time 6.4M emissions seed funded at launch. Swap fees go to the venue's treasury, not to stakers. /tokenomics shows the breakdown.",
+    answer: "Supply is fixed: no new TOWELI, ever. Staking rewards came from TOWELI put into the reward pool, never from new tokens, and they have stopped: staking is closing. Swap fees go to the venue's treasury, not to stakers. /tokenomics shows the breakdown.",
   },
   {
     // HONESTY PASS 2026-06-11: treasury Safe is freshly rebuilt post-relaunch and
     // still being funded.
     keywords: ['treasury', 'dao', 'fund'],
-    answer: "Community treasury is a Safe multisig — rebuilt fresh at the relaunch, so it's still filling up. Protocol fee flows route to it on-chain as revenue ramps. Watch it at /treasury; every wei's on Etherscan.",
+    answer: "The venue's treasury is a 2-of-2 Safe. After a referral share, the venue's swap fee goes to it on-chain, and so do its pool cut and pool-opening fees. Watch it at /treasury; every wei's on Etherscan.",
   },
 
   // ── Staking ──────────────────────────────────────────────────
   {
     keywords: ['stake', 'staking', 'farm'],
-    answer: "Go to /earn/toweli, type how much TOWELI to lock, pick a duration (longer = bigger boost), hit Stake. The island demands it.",
+    answer: "TOWELI staking is closing, so it takes no new stakes. Staked already? /earn/toweli shows what you can claim.",
     priority: 2,
   },
   {
@@ -95,7 +95,7 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
   },
   {
     keywords: ['claim', 'rewards', 'harvest'],
-    answer: "Dashboard → Claim Rewards button. Pulls all pending TOWELI/ETH to your wallet. One tx, done.",
+    answer: "Dashboard → Claim Rewards. Pulls your pending TOWELI to your wallet. One tx, done.",
     priority: 2,
   },
   {
@@ -327,7 +327,7 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
     // it: it is timelock-mutable), and there is no points multiplier or fee discount. Swap
     // fees go to the treasury Safe (owner ruling 2026-11-15), so it carries no fee share.
     keywords: ['premium', 'gold', 'card', 'subscription'],
-    answer: "Randy's Gold Card is live at /premium. You pay in TOWELI; the monthly fee is read straight off the contract and shown on the page. It carries no share of swap fees: those go to the venue's treasury. JBAC holders get it free for life. Internally reviewed, no third-party audit yet.",
+    answer: "Randy's Gold Card is live at /premium. You pay in TOWELI; the monthly fee is read straight off the contract and shown on the page. It carries no share of swap fees: those go to the venue's treasury. It has no other benefit today. JBAC holders get it free for life. Internally reviewed, no third-party audit yet.",
   },
   {
     // AUDIT R073: prior copy said "no refund mid-period" — wrong. PremiumAccess

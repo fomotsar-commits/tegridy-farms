@@ -86,7 +86,7 @@ describe('RealYieldProof', () => {
   ])('in the %s state it sends the swap fee to the treasury and links the treasury Safe', (_state, seed) => {
     seed();
     const { container } = render(<RealYieldProof showWhenEmpty />);
-    expect(container.textContent).toMatch(/To the venue.s treasury, not to stakers/);
+    expect(container.textContent).toMatch(/After a referral share, to the venue.s treasury, not to stakers/);
     expect(container.querySelector(`a[href*="${TREASURY_ADDRESS}"]`)).not.toBeNull();
     expect(container.textContent).not.toMatch(/distributed to stakers|real yield|not yet paid/i);
     expect(container.textContent).not.toContain('—');

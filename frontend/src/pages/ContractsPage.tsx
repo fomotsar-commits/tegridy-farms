@@ -162,7 +162,7 @@ const GROUPS: ContractGroup[] = [
     // longer reach.
     description: "After the referral share, protocol swap fees go to the venue's treasury Safe, not to stakers.",
     entries: [
-      { label: 'Revenue Distributor', address: REVENUE_DISTRIBUTOR_ADDRESS, source: 'contracts/src/RevenueDistributor.sol' },
+      { label: 'Revenue Distributor', address: REVENUE_DISTRIBUTOR_ADDRESS, source: 'contracts/src/RevenueDistributor.sol', note: 'The stakers’ payout contract. Swap fees no longer reach it.' },
       { label: 'Swap Fee Router', address: SWAP_FEE_ROUTER_ADDRESS, source: 'contracts/src/SwapFeeRouter.sol' },
       { label: 'POL Accumulator', address: POL_ACCUMULATOR_ADDRESS, source: 'contracts/src/POLAccumulator.sol' },
     ],

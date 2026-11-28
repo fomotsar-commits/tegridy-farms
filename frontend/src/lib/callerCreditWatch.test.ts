@@ -59,6 +59,9 @@ const LIVE = {
   nowSeconds: 1_786_000_000n,
   wiredSplitter: ADDRESSES.referralSplitter,
   accumulatedETHFeesWei: 0n,
+  // revenueDistributor() as callAddress returns it (lowercase), and stakerShareBps().
+  routerPayee: ADDRESSES.treasury.toLowerCase(),
+  payeeShareBps: 10_000n,
   gasEstimate: 112_956n,
   gasPriceWei: 121_695_961n,
   errors: [] as string[],
@@ -152,7 +155,7 @@ describe('the report says where recovered ETH ends: the treasury Safe, with no m
   it('names the treasury Safe as the payee and makes no epoch or staker claim', () => {
     expect(ADDRESSES.treasury).toBe('0x7D2620243EdAd69Ec81A53c4A063B07995A4Bd7d');
     const c = classifyCallerCredit(reading());
-    expect(c.distribution.payee).toBe(ADDRESSES.treasury);
+    expect(c.distribution.payee?.toLowerCase()).toBe(ADDRESSES.treasury.toLowerCase());
     const text = renderReport(c);
     expect(text).toContain(`the treasury Safe ${ADDRESSES.treasury}`);
     expect(text).toMatch(/There is no minimum/);
@@ -164,6 +167,20 @@ describe('the report says where recovered ETH ends: the treasury Safe, with no m
     const c = classifyCallerCredit(reading({ creditWei: 7n, accumulatedETHFeesWei: 5n }));
     expect(c.distribution.afterRecoveryWei).toBe(12n);
     expect(renderReport(c)).toContain('It would then hold 12 wei.');
+  });
+
+  it('reads the payee: an unread one is said to be unread, never assumed', () => {
+    const c = classifyCallerCredit(reading({ routerPayee: null }));
+    expect(c.distribution.payee).toBeNull();
+    const text = renderReport(c);
+    expect(text).toMatch(/could not be read this run/);
+    expect(text).not.toContain('the treasury Safe');
+  });
+
+  it('says plainly when the router pays someone other than the treasury Safe, and how much', () => {
+    const other = '0x1111111111111111111111111111111111111111';
+    const text = renderReport(classifyCallerCredit(reading({ routerPayee: other, payeeShareBps: 9_000n })));
+    expect(text).toContain(`90% of it to the router's payee ${other}, which is not the treasury Safe`);
   });
 
   it('admits it does not know when accumulatedETHFees could not be read', () => {

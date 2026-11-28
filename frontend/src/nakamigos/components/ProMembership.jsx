@@ -73,7 +73,7 @@ export default function ProMembership({ wallet, onConnect }) {
           {/* Tense matters more than wording here: unqualified, this sentence
               describes a product you could go buy. The copy itself is untouched. */}
           {!PRO_PASS_LIVE && <strong style={{ color: "var(--text-muted)" }}>The plan: </strong>}
-          A membership Pass for the power users — flair, a referral cut, early tools, and a stake in a protocol funded by real fees, not inflation.
+          A membership Pass for the power users: flair, a referral cut and early tools, in a protocol funded by real fees, not inflation.
         </div>
         <StatusPill isPro={isPro} loading={loading} />
       </div>

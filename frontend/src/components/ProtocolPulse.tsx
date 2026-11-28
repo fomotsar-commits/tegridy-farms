@@ -137,7 +137,7 @@ export function ProtocolPulse({ limit = 8 }: { limit?: number }) {
           What&rsquo;s Moving
         </h2>
         <p className="text-white text-[13px]" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>
-          Real protocol activity &mdash; TOWELI trades, fee distributions &amp; liquidity, live from the chain.
+          Real protocol activity &mdash; TOWELI trades &amp; liquidity, live from the chain.
         </p>
       </div>
       <div className="relative isolate glass-card rounded-xl p-4 md:p-5">

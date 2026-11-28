@@ -43,8 +43,8 @@
  *   2. Non-zero credit is STRANDED even when the pull is currently blocked. Visibility
  *      and actionability are different questions; a blocked strand is still a strand.
  *   3. Say where recovered ETH ends: SwapFeeRouter.accumulatedETHFees, which anyone can pay
- *      on in full to the router's payee, the treasury Safe (owner ruling 2026-11-15), with
- *      distributeFeesToStakers(). There is no minimum on that path.
+ *      on with distributeFeesToStakers() to the router's payee, read live (the treasury Safe
+ *      since the owner ruling of 2026-11-15). There is no minimum on that path.
  */
 
 import { createHash } from 'node:crypto';
@@ -53,7 +53,7 @@ import { createHash } from 'node:crypto';
 export const ADDRESSES = {
   swapFeeRouter: '0x6d5791A660e79175F74C6D639584C98422d5956E',
   referralSplitter: '0x6B3442dAcB62d40BA39fCe9b3CDa350FEa6f7e4c',
-  // The router's payee, revenueDistributor(), since the owner's 2026-11-15 ruling.
+  // The treasury Safe: what the router's payee, revenueDistributor(), should read.
   treasury: '0x7D2620243EdAd69Ec81A53c4A063B07995A4Bd7d',
 };
 
@@ -72,6 +72,8 @@ export const SELECTORS = {
   recoverCooldown: '0x213b8aa9', // RECOVER_CALLER_CREDIT_COOLDOWN()
   accumulatedETHFees: '0x8696cb10', // accumulatedETHFees()
   referralSplitter: '0x06c29f11', // referralSplitter()
+  revenueDistributor: '0xeae0a488', // revenueDistributor(): the router's payee
+  stakerShareBps: '0x53dfb983', // stakerShareBps(): the payee's share of each payout
 };
 
 /** ABI-encode a single address argument onto a selector. */
@@ -127,6 +129,8 @@ function sameAddress(a, b) {
  * @property {bigint|null}  nowSeconds
  * @property {string|null}  wiredSplitter
  * @property {bigint|null}  accumulatedETHFeesWei
+ * @property {string|null}  routerPayee
+ * @property {bigint|null}  payeeShareBps
  * @property {bigint|null}  gasEstimate
  * @property {bigint|null}  gasPriceWei
  * @property {string[]}     [errors]
@@ -148,6 +152,8 @@ export function classifyCallerCredit(reading) {
     nowSeconds = null,
     wiredSplitter = null,
     accumulatedETHFeesWei = null,
+    routerPayee = null,
+    payeeShareBps = null,
     gasEstimate = null,
     gasPriceWei = null,
     errors = [],
@@ -288,7 +294,8 @@ export function classifyCallerCredit(reading) {
     economics,
     distribution: {
       landsIn: 'SwapFeeRouter.accumulatedETHFees',
-      payee: ADDRESSES.treasury,
+      payee: routerPayee,
+      payeeShareBps,
       afterRecoveryWei,
     },
   };
@@ -356,7 +363,15 @@ export function renderReport(classification) {
   const holds = c.distribution.afterRecoveryWei === null
     ? 'What it would then hold is unknown this run: accumulatedETHFees could not be read.'
     : `It would then hold ${c.distribution.afterRecoveryWei} wei.`;
-  lines.push(`  Recovered ETH lands in ${c.distribution.landsIn}. ${holds} Anyone can then call distributeFeesToStakers(), which pays all of it to the router's payee, the treasury Safe ${c.distribution.payee}. There is no minimum.`);
+  const { payee, payeeShareBps } = c.distribution;
+  const share = payeeShareBps === null ? 'its payee share (unread this run)'
+    : payeeShareBps === 10_000n ? 'all of it' : `${Number(payeeShareBps) / 100}% of it`;
+  const to = payee === null
+    ? "the router's payee, which could not be read this run"
+    : payee.toLowerCase() === ADDRESSES.treasury.toLowerCase()
+      ? `the router's payee, the treasury Safe ${ADDRESSES.treasury}`
+      : `the router's payee ${payee}, which is not the treasury Safe`;
+  lines.push(`  Recovered ETH lands in ${c.distribution.landsIn}. ${holds} Anyone can then call distributeFeesToStakers(), which pays ${share} to ${to}. There is no minimum.`);
 
   return lines.join('\n');
 }
@@ -403,6 +418,8 @@ export function renderGithubOutput(classification, { delimiter } = {}) {
     // Sorted so two runs that discover the same blockers in a different order agree.
     [...classification.blockers].sort().join('|'),
     [...classification.unreadableGuards].sort().join('|'),
+    // Who the router pays: a change of payee is news.
+    String(classification.distribution.payee ?? 'null').toLowerCase(),
   ].join('\n');
 
   return [

@@ -197,7 +197,7 @@ export default function TokenomicsPage() {
               ))}
               <div className="pt-3 accent-divider" />
               <p className="text-white text-[11px] leading-relaxed pt-2">
-                Emissions come from a one-time fixed seed, with no ongoing minting. After a referral
+                Staking rewards came from TOWELI put into the reward pool, never from new tokens. After a referral
                 share, the venue&apos;s swap fee goes on chain to the venue&apos;s treasury, not to stakers.
               </p>
             </div>
@@ -213,7 +213,7 @@ export default function TokenomicsPage() {
           </div>
           <div className="relative z-10 m-2 md:m-3 rounded-lg p-4 md:p-5" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(2px)', border: '1px solid rgba(255,255,255,0.08)' }}>
             <div className="flex items-center justify-between mb-3">
-              <h2 className="heading-luxury text-[15px] text-white">Community Treasury</h2>
+              <h2 className="heading-luxury text-[15px] text-white">The venue&apos;s treasury</h2>
               {/* HONESTY PASS 2026-06-11: link points at the actual treasury Safe,
                   not the staking contract. */}
               <a href={`https://etherscan.io/address/${TREASURY_ADDRESS}`} target="_blank" rel="noopener noreferrer"
@@ -222,7 +222,7 @@ export default function TokenomicsPage() {
               </a>
             </div>
             <p className="text-white text-[12px] mb-3">
-              The treasury is a Safe multisig, rebuilt fresh at the June 2026 relaunch — it starts lean and fills from on-chain protocol fee flows as revenue ramps. The staking emission stats below are held and paid by the staking contract, transparently on-chain.
+              The treasury is a 2-of-2 Safe, rebuilt at the June 2026 relaunch. After a referral share, the venue&apos;s swap fee goes to it on-chain, and so do its pool cut and pool-opening fees. The staking emission stats below are held and paid by the staking contract, transparently on-chain.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {/* HONESTY PASS 2026-06-11: "Rewards Remaining" now shows the true

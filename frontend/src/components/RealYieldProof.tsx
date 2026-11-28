@@ -83,7 +83,7 @@ export function RealYieldProof({ showWhenEmpty = false }: { showWhenEmpty?: bool
           Where swap fees go
         </h2>
         <p className="text-white text-[13px]" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>
-          To the venue&apos;s treasury, not to stakers.{' '}
+          After a referral share, to the venue&apos;s treasury, not to stakers.{' '}
           <a
             href={`https://etherscan.io/address/${TREASURY_ADDRESS}`}
             target="_blank"
@@ -98,7 +98,7 @@ export function RealYieldProof({ showWhenEmpty = false }: { showWhenEmpty?: bool
         <div className="relative isolate rounded-xl p-4" style={{ border: '1px solid var(--color-purple-75)', background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(2px)' }}>
           <CardArt pageId="real-yield-proof" idx={0} />
           <p className="text-[13px] leading-relaxed text-white" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>
-            Not read yet. This is not a zero.
+            What stakers were paid: not read yet. This is not a zero.
           </p>
           <FinePrint summary="Details">
             <p>
@@ -118,7 +118,7 @@ export function RealYieldProof({ showWhenEmpty = false }: { showWhenEmpty?: bool
           </p>
           <FinePrint summary="Details">
             <p>
-              The swap fee used to be routed to the {payoutLink}, which pays only in rounds of 1 ETH.
+              The swap fee used to be routed to the {payoutLink}, which opens a payout round only once 1 ETH has arrived.
               It never paid one out.
             </p>
           </FinePrint>

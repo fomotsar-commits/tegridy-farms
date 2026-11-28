@@ -184,11 +184,11 @@ afterEach(() => {
   window.history.replaceState({}, '', '/');
 });
 
-describe('logged-out ETH Distributed tile', () => {
+describe('logged-out ETH Paid to Stakers tile', () => {
   it('never prints a figure when the read FAILED', () => {
     state.isDataError = true;
     mount();
-    expect(screen.getByText('ETH Distributed')).toBeTruthy();
+    expect(screen.getByText('ETH Paid to Stakers')).toBeTruthy();
     // The fabricated zero, gone. Any digits at all would be a claim we did not
     // read, so the assertion is on the whole tile, not just "0.0000 ETH".
     expect(screen.queryByText(/[0-9.]+ ETH/)).toBeNull();

@@ -26,10 +26,10 @@ const NO_FEE_SHARE: GoldCardBenefit = {
 
 /** The /premium hero line. */
 export const GOLD_CARD_SUBHEAD =
-  "Back the protocol in TOWELI. Swap fees go to the venue's treasury, so the Gold Card buys access, not yield.";
+  "The Gold Card pays no ETH, and nothing on this site needs it. You pay in TOWELI, which goes to the venue's treasury, where swap fees go too.";
 
 /** The "Revenue Sharing" section's line, above the live payout and referral figures. */
 export const REVENUE_SHARING_SUBHEAD =
-  "Swap fees go to the venue's treasury, not to stakers. Referrers still earn their share.";
+  "Swap fees go to the venue's treasury, not to stakers. On Ethereum, 20% of each fee goes to the trader's referrer if that referrer stakes enough TOWELI, and to the treasury if not.";
 
 export const GOLD_CARD_BENEFITS: readonly GoldCardBenefit[] = Object.freeze([NO_FEE_SHARE, JBAC_BENEFIT]);

@@ -139,8 +139,8 @@ export const SWAP_FEE_ROUTER_ABI = [
   // NOTE: totalSwaps() does NOT exist on the deployed router (removed by gas fix
   // G-23 — swap count is derivable from SwapExecuted events via an indexer).
   // Do not re-add: the selector reverts with empty returndata on mainnet.
-  // F109: governable fee split — read live so the "100% to stakers" copy can't
-  // drift if governance retunes the split (TreasuryPage already reads this).
+  // F109: the split is governable, so copy naming the router's payee reads it live
+  // rather than drift if governance retunes it (TreasuryPage reads it too).
   { type: 'function', name: 'stakerShareBps', inputs: [], outputs: [{ name: '', type: 'uint256' }], stateMutability: 'view' },
   { type: 'function', name: 'getEffectiveFeeBps', inputs: [{ name: 'pairOrToken', type: 'address' }, { name: 'user', type: 'address' }], outputs: [{ name: '', type: 'uint256' }], stateMutability: 'view' },
   { type: 'function', name: 'premiumDiscountBps', inputs: [], outputs: [{ name: '', type: 'uint256' }], stateMutability: 'view' },

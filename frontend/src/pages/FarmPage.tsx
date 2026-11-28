@@ -226,7 +226,7 @@ function CropMarks() {
 }
 
 function ToweliFarm() {
-  usePageTitle('Farm', 'Stake TOWELI and provide liquidity to earn boosted yield on memetics.finance.');
+  usePageTitle('Farm', 'The TOWELI farm on memetics.finance. Staking is closing: claim what you earned.');
   const { isConnected } = useAccount();
   // Wrong-chain display delegated to <WrongChainBanner/>; button-level chain
   // checks still happen inside useFarmActions before any write.
@@ -589,7 +589,7 @@ function ToweliFarm() {
         <SheetRuler />
         <m.div className="mb-8 s01-hero dwg-grain" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
           <h1 className="dwg-word s01-word"><span data-echo="Farm">Farm</span></h1>
-          <p className="dwg-lede">Stake TOWELI and earn rewards &middot; <span className="text-white">FAFO</span></p>
+          <p className="dwg-lede">Staking is closing: claim what you earned &middot; <span className="text-white">FAFO</span></p>
         </m.div>
         <div className="dwg-band s01-classic">
 

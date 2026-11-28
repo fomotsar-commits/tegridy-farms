@@ -30,8 +30,8 @@ const DEFAULTS: Record<Surface, { title: string; description: string }> = {
   farm: {
     title: 'Connect to farm with held time',
     description:
-      // Staking pays TOWELI rewards; swap fees go to the treasury Safe (owner ruling 2026-11-15).
-      'Lock TOWELI up to 4 years for TOWELI rewards. Your staking position is an ERC-721 NFT.',
+      // TOWELI staking v1 is closing (lib/stakingBetaOver.ts): no new stakes, rewards stopped.
+      'TOWELI staking is closing. Connect to see and claim what you staked.',
   },
   trade: {
     title: 'Connect to swap on the native DEX',

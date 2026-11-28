@@ -7,13 +7,16 @@ import { GOLD_CARD_BENEFITS, GOLD_CARD_SUBHEAD, REVENUE_SHARING_SUBHEAD } from '
 const ALL = [GOLD_CARD_SUBHEAD, REVENUE_SHARING_SUBHEAD, ...GOLD_CARD_BENEFITS.flatMap((b) => [b.title, b.desc])];
 
 describe('Gold Card copy', () => {
-  it('the hero says swap fees go to the treasury and the card buys access, not yield', () => {
-    expect(GOLD_CARD_SUBHEAD).toMatch(/swap fees go to the venue's treasury/i);
-    expect(GOLD_CARD_SUBHEAD).toMatch(/access, not yield/i);
+  it('the hero says the card pays nothing, nothing needs it, and where the TOWELI goes', () => {
+    expect(GOLD_CARD_SUBHEAD).toMatch(/pays no ETH/i);
+    expect(GOLD_CARD_SUBHEAD).toMatch(/nothing on this site needs it/i);
+    expect(GOLD_CARD_SUBHEAD).toMatch(/TOWELI, which goes to the venue's treasury/i);
   });
 
   it('the Revenue Sharing line sends swap fees to the treasury, not to stakers', () => {
     expect(REVENUE_SHARING_SUBHEAD).toMatch(/treasury, not to stakers/i);
+    // A referrer earns the 20% only above ReferralSplitter's stake threshold.
+    expect(REVENUE_SHARING_SUBHEAD).toMatch(/if that referrer stakes enough TOWELI, and to the treasury if not/i);
   });
 
   it('the card where ETH yield stood says the card pays no ETH', () => {

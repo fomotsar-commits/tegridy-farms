@@ -17,8 +17,14 @@ export const RPC_DEFAULTS = Object.freeze({
 });
 
 export const EVM_CALLS = [
-  // Selector derived with `cast sig` (see the workflow): totalETHFees().
+  // Selector derived with `cast sig` (see the workflow): totalETHFees(). Each of the six fee
+  // routers' lifetime fee, as charged; a treasury Safe sees it only after it is pulled and paid on.
   { name: 'SwapFeeRouter.totalETHFees()', to: '0x6d5791A660e79175F74C6D639584C98422d5956E', data: '0x6b3128c2', rpcEnv: 'ETH_RPC' },
+  { name: 'Ethereum opening-fee SwapFeeRouter.totalETHFees()', to: '0x15F3fF295DDE3D18CbB2b694E8aE197Be5013Df4', data: '0x6b3128c2', rpcEnv: 'ETH_RPC' },
+  { name: 'Base SwapFeeRouter.totalETHFees()', to: '0xa24C7287eC56A7DEFDc70033803451240e267a52', data: '0x6b3128c2', rpcEnv: 'BASE_RPC' },
+  { name: 'Base opening-fee SwapFeeRouter.totalETHFees()', to: '0xdDFAE1EA323FAbf7cd64f3fde84472eE8f4dD7bd', data: '0x6b3128c2', rpcEnv: 'BASE_RPC' },
+  { name: 'Robinhood SwapFeeRouter.totalETHFees()', to: '0xE9F83A07b071748E795d2489651d5310fA098Db8', data: '0x6b3128c2', rpcEnv: 'ROBINHOOD_RPC' },
+  { name: 'Robinhood opening-fee SwapFeeRouter.totalETHFees()', to: '0x85AB297793e14283b54347C92C6AEFBaa20d1492', data: '0x6b3128c2', rpcEnv: 'ROBINHOOD_RPC' },
 ];
 // Every EVM venue fee lands in its chain's treasury Safe (owner ruling 2026-11-15; Base and
 // Robinhood share one address), not in the stakers' payout contract.
