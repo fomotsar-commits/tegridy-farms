@@ -2,7 +2,7 @@ import { useEffect, type Ref } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import type { PoolView } from '../../../lib/solana/lp/poolFinder';
 import type { TokenSafety } from '../../../lib/solana/lp/tokenSafety';
-import { LITTLE_MONEY_TEXT, byWorth, marketGap, offersRestart, pairSwapLink, poolTags, poolWorthUsd, refusesDeposits, tokenDecimalsOf, type MarketPrices, type PoolListRead } from '../../../lib/solana/lp/poolList';
+import { LITTLE_MONEY_TEXT, byWorth, marketGap, offersRestart, pairSwapLink, poolTags, poolWorthUsd, refusesDeposits, shownPools, tokenDecimalsOf, type MarketPrices, type PoolListRead } from '../../../lib/solana/lp/poolList';
 import { PRICE_TOLERANCE, poolPricePerToken } from '../../../lib/solana/lp/poolHealth';
 import { quoteText, tokenText, turnedDiff, usdText } from '../../../lib/solana/lp/format';
 import { pairLabel, siteNamed, tokenTicker } from '../../../lib/solana/lp/identity';
@@ -76,7 +76,7 @@ export function VenuePoolList({
   const usd = market.prices?.kind === 'ok' ? market.prices.usd : null;
   useEffect(() => {
     if (read?.kind !== 'ok') return;
-    publishFieldPools(fieldPoolsOf(listedPools(read.list.pools, usd, pricedIn), usd, read.list.safety));
+    publishFieldPools(fieldPoolsOf(listedPools(shownPools(read.list.pools), usd, pricedIn), usd, read.list.safety));
   }, [read, usd, pricedIn]);
   useEffect(() => () => publishFieldPools(null), []);
   useEffect(() => setFieldView(onView), [onView]);
@@ -130,7 +130,10 @@ export function VenuePoolList({
                 </p>
               </>
             )}
-            <p>Anyone can open a pool, at any price. View one to see its checks before adding to it. Swap opens the swap page on the pair.</p>
+            <p>
+              Anyone can open a pool, at any price. View one to see its checks before adding to it. Swap opens the swap page on the pair.
+              An empty pool, one nobody holds a share of, is left off when the same pair has a pool with money in it.
+            </p>
             <p>
               A coin that is not one of ours shows the ticker it gives itself, with its whole address under it. Anyone can give a coin
               any ticker: one that copies the ticker of one of ours, or of SOL, USDC or USDT, reads “fake”. Only the address says which
@@ -226,7 +229,9 @@ function PoolRows({
   onAdd?: (tokenMint: string, pool: string, quoteMint: string) => void;
   pricedIn: QuoteCoin | null;
 }) {
-  const { pools: read, unread, truncated, chainNow, safety } = list;
+  const { unread, truncated, chainNow, safety } = list;
+  // An empty pool whose pair has another with money in is left off (poolList.ts `emptyTwins`).
+  const read = shownPools(list.pools);
   const usd = prices?.kind === 'ok' ? prices.usd : null;
   const pools = listedPools(read, usd, pricedIn);
   const named = pricedIn
