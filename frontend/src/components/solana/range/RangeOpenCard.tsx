@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { PublicKey } from '@solana/web3.js';
-import { depositFrom, planFromCeiling, priceAtSqrt, type Pair, type TickRange } from '../../../lib/solana/clmm/rangeMath';
+import { depositFrom, planFromCeiling, priceAtSqrt, priceNumber, rangePrices, type Pair, type TickRange } from '../../../lib/solana/clmm/rangeMath';
+import type { RoomShape } from '../../../lib/solana/clmm/roomLayout';
 import type { RangePool } from '../../../lib/solana/clmm/read';
 import { CardArt } from '../../ui/CardArt';
 import { Card, Notice, Row, SlippagePicker } from '../curve/ui';
@@ -46,6 +47,8 @@ export function RangeOpenCard(p: {
   held: boolean;
   onBusy: (busy: boolean) => void;
   onFinished: () => void;
+  /** The Liquidity Room (a prototype), drawn above the fields and given the range to draw and to set. */
+  room?: (shape: RoomShape) => ReactNode;
 }) {
   // The pool's pair for the maths and the market read; `pair` adds the ticker every line names the token by.
   const { pool, pair: base, tokenLabel } = p;
@@ -105,6 +108,15 @@ export function RangeOpenCard(p: {
       {gap?.state === 'no-market' && (
         <Notice tone="warn">Jupiter has no route for this pair, so this pool’s price cannot be checked against a market price. Anyone can open a range pool at any price.</Notice>
       )}
+      {p.room?.({
+        now: priceNumber(now),
+        lo: r ? priceNumber(rangePrices(pair, r).min) : null,
+        hi: r ? priceNumber(rangePrices(pair, r).max) : null,
+        ticks: r ? { lower: r.tickLower, upper: r.tickUpper } : null,
+        setMin: pick.setMin,
+        setMax: pick.setMax,
+        disabled: busy,
+      })}
       <RangePickFields
         pair={pair}
         p={pick}

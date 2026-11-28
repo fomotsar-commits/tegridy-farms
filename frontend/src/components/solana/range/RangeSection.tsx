@@ -115,7 +115,8 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
   const [params, setParams] = useSearchParams();
   const raw = params.get('mint');
   // The room is a prototype behind a switch only its link sets: nobody meets it by accident.
-  const roomOn = params.get('room') === '1';
+  const roomLook = params.get('room') === 'farm' ? ('farm' as const) : ('terrain' as const);
+  const roomOn = params.get('room') === '1' || params.get('room') === 'farm';
   const parsed = raw ? parseMintInput(raw) : null;
   const tokenMint = parsed?.ok ? parsed.mint : BAYLA_MINT;
   // A coin pairs only with the coins ranked above it (quotesFor, as the Pools tab and the pool
@@ -331,12 +332,6 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
         {pool && <Row label="Pool" value={pool.pool.address} />}
       </Card>
 
-      {roomOn && pool && named && readers.room && (
-        <Suspense fallback={null}>
-          <LiquidityRoom key={pool.pool.address} readers={readers.room} pool={pool} pair={named} positions={positions.read?.kind === 'ok' ? positions.read.value.positions : null} />
-        </Suspense>
-      )}
-
       {pool && pair && (
         <RangeOpenCard
           key={pool.pool.address}
@@ -354,6 +349,15 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
           held={held || busyBy.positions}
           onBusy={openBusy}
           onFinished={finished}
+          room={
+            roomOn && named && readers.room
+              ? (shape) => (
+                  <Suspense fallback={null}>
+                    <LiquidityRoom readers={readers.room!} pool={pool} pair={named} positions={positions.read?.kind === 'ok' ? positions.read.value.positions : null} shape={shape} look={roomLook} />
+                  </Suspense>
+                )
+              : undefined
+          }
         />
       )}
 
