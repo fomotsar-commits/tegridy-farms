@@ -1,5 +1,5 @@
 /**
- * Gold Card copy. The card carries no share of swap fees: every venue fee goes to the treasury
+ * Gold Card copy. The card carries no share of swap fees: every swap fee goes to the treasury
  * Safe (owner ruling 2026-11-15). The Revenue Sharing section on /premium still reads, live,
  * what the stakers' payout contract has paid and what a referrer is owed.
  */

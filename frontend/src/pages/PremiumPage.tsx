@@ -33,9 +33,8 @@ const STAT_ART_SLOTS = 4;
 const BENEFIT_ART_SLOTS = 2;
 const PLAN_ART_SLOTS = 4;
 
-// HONESTY PASS 2026-07-18 cut the vapor benefits; 2026-07-31 moved the two survivors into
-// lib/premiumBenefits.ts so the "Real ETH yield" line is CONDITIONED on what
-// RevenueDistributor has actually distributed instead of being a flat literal.
+// The Gold Card's words live in lib/premiumBenefits.ts: it carries no share of swap fees,
+// which go to the treasury Safe (owner ruling 2026-11-15).
 
 /* Shimmer skeleton block */
 function Skeleton({ className = '' }: { className?: string }) {

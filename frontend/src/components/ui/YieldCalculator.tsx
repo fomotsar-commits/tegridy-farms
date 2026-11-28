@@ -121,7 +121,7 @@ export function YieldCalculator() {
         <div>
           <h3 className="text-white font-semibold text-[15px] tracking-tight">See what you'd earn</h3>
           <p className="text-white/50 text-[11px] mt-0.5">
-            Reference estimate. No wallet required. Real yield varies with total staked.
+            Reference estimate. No wallet required. What you earn varies with total staked.
           </p>
         </div>
         <span className="text-[10px] uppercase tracking-wider text-white/40 px-2 py-0.5 rounded-full border border-white/10">

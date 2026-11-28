@@ -52,6 +52,8 @@ const SHAPES: { id: string; re: RegExp }[] = [
   { id: 'ETH_SWAP_FEE_YIELD', re: /\bETH swap[- ]fee (?:share|revenue|rail|rewards?)\b/i },
   // "Real ETH yield", "ETH yield, not yet paid", "The farm (real ETH yield)"
   { id: 'ETH_YIELD', re: /\b(?:real )?ETH yield\b/i },
+  // "With real yield.": the term means yield paid from revenue, and stakers earn emissions only
+  { id: 'REAL_YIELD', re: /\breal yield\b/i },
   // "a bigger slice of the ETH" for a longer lock
   { id: 'SLICE_OF_THE_ETH', re: /\bslice of the ETH\b/i },
   // "The ETH fee-share is wired on-chain", "An ETH payout round needs 1 ETH of fees first"
@@ -104,6 +106,7 @@ describe('no surface sends the swap fee to stakers', () => {
       SHARE_OF_SWAP_FEES: 'Lock TOWELI up to 4 years for a share of swap fees.',
       ETH_SWAP_FEE_YIELD: 'The ETH swap-fee share is wired on-chain',
       ETH_YIELD: 'The farm (real ETH yield)',
+      REAL_YIELD: 'This is a real farm. With real yield. Earned with held time.',
       SLICE_OF_THE_ETH: 'Longer lock, bigger slice of the ETH',
       ETH_FEE_SHARE: 'The ETH fee-share is wired on-chain',
       PAYOUT_ROUND_PROMISE: 'fee rail live · a round needs 1 ETH of fees',

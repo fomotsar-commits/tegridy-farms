@@ -9,6 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-11-28
 
+- Swap fees: the venue's swap and pool fees on Ethereum, Base and Robinhood Chain now go to that chain's treasury Safe (on Ethereum, after a referral share), and the site says so wherever it said the fee went to TOWELI stakers: home, Earn, Gold Card, FAQ, the assistant, Treasury and Swap, which on Ethereum now shows where the fee goes as it already did on the other two chains. The Gold Card says it carries no share of swap fees, and Earn's Fee Share tile now reads Swap Fees: Treasury.
 - Solana pools: an empty pool (nobody holds a share, only its 100 locked shares are left) is no longer listed when the same pair has a pool with money in it. All pools, Every position and a token's search each showed BIG BRAIN / BAYLA twice, once at about $3,000 and once at under a cent; now they show it once. An empty pool with no such twin stays listed with its Restart, and a link to the empty pool still opens it.
 - BAYLA's room: a Liberation bar now heads her market. It fills with the BAYLA in our BAYLA/SOL pools, measured against the BAYLA in her pump.fun pool on PumpSwap (also BAYLA/SOL), and says Liberated the day ours hold more (20% on 2026-11-28). BAYLA in our pools with USDC or other coins is not counted. It counts BAYLA, not dollars, so no price move shifts it, and it is read from Solana when the page opens; when either side cannot be read it says so instead of showing an empty bar. Its link opens her Add SOL + BAYLA form.
 
@@ -110,7 +111,6 @@ The site's Changelog tab shows both files.
 - Earn: Harvest says a refused claim, a short reward vault and an older stake's caution in plainer words, and when a run is done it counts a refused claim as refused, as the claim's row does.
 - Earn: while a claim waits on your wallet, its row in Harvest says Check your wallet.
 - Earn: Harvest's drawing draws itself in the first time it comes into view and leans a little toward your pointer; with reduced motion it stands still.
-- Swap fees: on Ethereum, Base and Robinhood Chain every venue fee now goes to that chain's treasury Safe (after a referral share on Ethereum), and the site says so wherever it said the fee went to TOWELI stakers: home, Earn, Gold Card, FAQ, the assistant, Treasury and Swap, which on Ethereum now shows where the fee goes as it already did on the other two chains. The Gold Card says it carries no share of swap fees, and Earn's Fee Share tile now reads Swap Fees: Treasury.
 
 ### 2026-11-15
 

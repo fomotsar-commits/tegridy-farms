@@ -38,7 +38,7 @@ const PERK_TITLES = [
   "Earn on who you bring",
   "Early access to new tools",
   "A tradeable membership",
-  "Funds real yield, not inflation",
+  "Funds the treasury, not inflation",
 ];
 
 afterEach(() => {

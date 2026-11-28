@@ -29,7 +29,7 @@ interface StatItem { l: string; v: string; sub: string; icon: string }
  * "Total Swaps 0" pre-LP-seed — a wall of zeros that reads as a dead
  * protocol to exactly the DeFi-native audience the page courts. Live
  * metrics now render only once they're meaningful and are backfilled with
- * evergreen protocol guarantees (fee share, LP lock, fixed supply, audit
+ * evergreen protocol guarantees (fee routing, LP lock, fixed supply, audit
  * record) that are true on day zero. As volume/fees light up
  * post-seed they displace the evergreen cards automatically.
  */
