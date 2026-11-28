@@ -110,12 +110,14 @@ describe('POL Accumulator card', () => {
     expect(screen.getByText('POL Accumulator')).toBeTruthy();
   });
 
-  it('keeps the original promise copy instead of quietly dropping it', () => {
-    // HARD RULE: additive only. The "will automatically accumulate LP positions"
-    // paragraph is the promise being measured — it stays, and the status is
-    // added beside it.
+  it('says what the contract was built for, and that swap fees go to the treasury instead', () => {
+    // The card stays and its status is measured against its purpose. The future-tense promise
+    // went on 2026-11-28 (the owner's word): since the 2026-11-15 ruling no swap fee is planned
+    // for POL.
     render(<POLAccumulatorCard />);
-    expect(screen.getByText(/automatically accumulate LP positions from a share of swap fees/i)).toBeTruthy();
+    expect(screen.getByText(/was built to turn a share of swap fees into LP/i)).toBeTruthy();
+    expect(screen.getByText(/every swap fee goes to the treasury Safe instead/i)).toBeTruthy();
+    expect(screen.queryByText(/will automatically accumulate/i)).toBeNull();
   });
 
   it('states the true status: deployed, never funded, unfundable from fees as wired', () => {

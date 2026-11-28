@@ -216,21 +216,3 @@ test.describe('a section address opened directly', () => {
     expect(await jumpsTo(page, 'hall'), 'jumps to the hall made on Back').toBe(0);
   });
 });
-
-test.describe('the estimate link on the TOWELI farm', () => {
-  test('"See what you\'d earn" lands on the estimate, its page shown from the top while it loads', async ({ page }) => {
-    await prepare(page);
-    const hold = await holdChunk(page, HOME_CHUNK);
-    await page.goto('/earn/toweli');
-    const estimate = page.getByRole('link', { name: /See what you.d earn/ });
-    await expect(estimate).toBeVisible({ timeout: 20_000 });
-    await estimate.click();
-    await expect(page).toHaveURL((url) => url.hash === '#yield-calculator');
-    await expect.poll(hold.asked, { message: 'the home page code was asked for, and is held' }).toBeGreaterThan(0);
-    // The link sits far down the farm page; the page it opens starts at its top.
-    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY)), { message: 'the window, while the page loads' })
-      .toBe(0);
-    hold.release();
-    await expectLanded(page, 'yield-calculator');
-  });
-});

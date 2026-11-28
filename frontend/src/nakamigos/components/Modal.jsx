@@ -416,7 +416,7 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
                   background: nft.isNative ? "rgba(96,165,250,0.12)" : "rgba(255,255,255,0.05)",
                   color: nft.isNative ? "var(--naka-blue)" : "var(--text-dim)",
                 }}>
-                  {nft.isNative ? `Tegridy order book · incl. ${PLATFORM_FEE_BPS / 100}% fee` : "OpenSea listing"}
+                  {nft.isNative ? `Our order book · incl. ${PLATFORM_FEE_BPS / 100}% fee` : "OpenSea listing"}
                 </span>
                 <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)" }}>
                   + network gas
@@ -559,7 +559,7 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
               reachable from the "My NFTs" tab today, so surface it here where the
               owner is already looking at their token. Routes to the tested Bulk
               List wizard (pure navigation — no new money-path code). Fee is 0.5%,
-              half of OpenSea's 1%, and it funds the Tegridy treasury. */}
+              half of OpenSea's 1%, and it funds the venue's treasury. */}
           {/* Suppressed once the token already has a live order — "List for sale"
               on an active listing is redundant; cancelling lives in My Listings. */}
           {onList && wallet && nft?.owner && !nft.orderHash && wallet.toLowerCase() === nft.owner.toLowerCase() && (
@@ -567,10 +567,10 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
               type="button"
               className="btn-secondary"
               style={{ width: "100%", marginTop: 10, fontSize: 12 }}
-              aria-label="List this NFT for sale on the Tegridy order book"
+              aria-label="List this NFT for sale on our order book"
               onClick={onList}
             >
-              {"🏷"} List for sale on the Tegridy order book {"→"}
+              {"🏷"} List for sale on our order book {"→"}
             </button>
           )}
 

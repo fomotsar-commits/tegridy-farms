@@ -271,7 +271,7 @@ function NativeListingsTable({ wallet, onConnect, addToast, floorPrice }) {
           borderRadius: 4, padding: "8px 12px", textAlign: "center",
         }}>
           <div style={{ color: "var(--green)", fontWeight: 600 }}>Platform fee: {NATIVE_FEE_PCT}%</div>
-          <div style={{ color: "var(--text-muted)", fontSize: 11, marginTop: 2 }}>Funds the Tegridy treasury</div>
+          <div style={{ color: "var(--text-muted)", fontSize: 11, marginTop: 2 }}>Funds the venue's treasury</div>
         </div>
         <div style={{
           background: "rgba(255,255,255,0.042)", border: "1px solid rgba(255,255,255,0.16)",

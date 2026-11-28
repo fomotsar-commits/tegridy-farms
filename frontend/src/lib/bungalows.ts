@@ -220,7 +220,7 @@ export const BUNGALOWS: Bungalow[] = [
     chain: 'ethereum',
     address: TOWELI_ADDRESS,
     status: 'SETTLED',
-    tagline: 'The original bungalow. Classic Tegridy art.',
+    tagline: 'The original bungalow. Classic TOWELI art.',
     accent: '#6fd9a8',
     swapUrl: `https://app.uniswap.org/swap?outputCurrency=${TOWELI_ADDRESS}&chain=mainnet`,
     thumb: '/art/bobowelie.jpg',

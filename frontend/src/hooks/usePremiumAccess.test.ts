@@ -153,4 +153,42 @@ describe('usePremiumAccess — a partial batch failure is not a fact', () => {
     expect(result.current.quoteUnread).toBe(false);
     expect(result.current.statsUnread).toBe(false);
   });
+
+  it('stats nobody read are not known: a disconnected visitor sees no figure, never a zero', () => {
+    wagmiMock.setAccount({ address: undefined, isConnected: false });
+    const { result } = renderHook(() => usePremiumAccess());
+    expect(result.current.statsKnown).toBe(false);
+    stubAll();
+    wagmiMock.setAccount({ address: USER, isConnected: true });
+    const { result: read } = renderHook(() => usePremiumAccess());
+    expect(read.current.statsKnown).toBe(true);
+  });
+});
+
+describe('usePremiumAccess — the Gold Card is retired: a holder can end it', () => {
+  beforeEach(() => {
+    wagmiMock.reset();
+    wagmiMock.setChainId(CHAIN_ID);
+    wagmiMock.setAccount({ address: USER, isConnected: true });
+  });
+
+  it('cancelSubscription calls the contract with no arguments, on Ethereum', () => {
+    stubAll();
+    const { result } = renderHook(() => usePremiumAccess());
+    result.current.cancelSubscription();
+    expect(wagmiMock.writeContract()).toHaveBeenCalledWith(expect.objectContaining({
+      chainId: CHAIN_ID,
+      address: PREMIUM_ACCESS_ADDRESS,
+      functionName: 'cancelSubscription',
+    }));
+    expect(wagmiMock.writeContract().mock.calls[0][0].args).toBeUndefined();
+  });
+
+  it('sends nothing off Ethereum', () => {
+    stubAll();
+    wagmiMock.setChainId(8453);
+    const { result } = renderHook(() => usePremiumAccess());
+    result.current.cancelSubscription();
+    expect(wagmiMock.writeContract()).not.toHaveBeenCalled();
+  });
 });

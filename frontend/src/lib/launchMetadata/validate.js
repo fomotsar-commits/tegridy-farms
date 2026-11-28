@@ -638,7 +638,7 @@ export function detailsDigestInput(d) {
  */
 export function uploadAuthMessage(m) {
   return [
-    "Tegridy launch upload v1",
+    "memetics.finance launch upload v1",
     "Sign to put your token's picture and details on IPFS. This is not a transaction and costs nothing.",
     "",
     `Name: ${m.name}`,

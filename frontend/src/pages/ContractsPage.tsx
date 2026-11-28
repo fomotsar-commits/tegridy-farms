@@ -81,19 +81,19 @@ const GROUPS: ContractGroup[] = [
     entries: [
       // The live token came from a token-generator template; the repo's Toweli.sol is not it.
       { label: 'TOWELI Token', address: TOWELI_ADDRESS, source: 'not in this repo (token-generator template)' },
-      { label: 'Tegridy Staking', address: TEGRIDY_STAKING_ADDRESS, source: 'contracts/src/TegridyStaking.sol' },
+      { label: 'TOWELI Staking', address: TEGRIDY_STAKING_ADDRESS, source: 'contracts/src/TegridyStaking.sol' },
       { label: 'Treasury', address: TREASURY_ADDRESS, source: 'external (Safe multisig)' },
       // Retired pre-relaunch staking deployments that still hold positions.
       // Withdraw-only: the Farm page shows an exit card to affected wallets,
       // and both are Etherscan-verified for direct withdraw(tokenId) calls.
       {
-        label: 'Tegridy Staking (retired — withdraw only)',
+        label: 'TOWELI Staking (retired — withdraw only)',
         address: LEGACY_STAKING_ADDRESSES[0],
         source: 'external (retired deployment)',
         status: 'deprecated',
       },
       {
-        label: 'Tegridy Staking (retired — withdraw only)',
+        label: 'TOWELI Staking (retired — withdraw only)',
         address: LEGACY_STAKING_ADDRESSES[1],
         source: 'external (retired deployment)',
         status: 'deprecated',
@@ -104,13 +104,13 @@ const GROUPS: ContractGroup[] = [
     title: 'DEX',
     description: 'Native UniswapV2-fork AMM and LP farming.',
     entries: [
-      { label: 'Tegridy Factory', address: TEGRIDY_FACTORY_ADDRESS, source: 'contracts/src/TegridyFactory.sol' },
-      { label: 'Tegridy Router', address: TEGRIDY_ROUTER_ADDRESS, source: 'contracts/src/TegridyRouter.sol' },
-      { label: 'Tegridy LP (TOWELI/WETH)', address: TEGRIDY_LP_ADDRESS, source: 'contracts/src/TegridyPair.sol' },
+      { label: 'Factory', address: TEGRIDY_FACTORY_ADDRESS, source: 'contracts/src/TegridyFactory.sol' },
+      { label: 'Router', address: TEGRIDY_ROUTER_ADDRESS, source: 'contracts/src/TegridyRouter.sol' },
+      { label: 'TOWELI/WETH LP', address: TEGRIDY_LP_ADDRESS, source: 'contracts/src/TegridyPair.sol' },
       { label: 'LP Farming', address: LP_FARMING_ADDRESS, source: 'contracts/src/TegridyLPFarming.sol' },
-      { label: 'Tegridy TWAP Oracle', address: TEGRIDY_TWAP_ADDRESS, source: 'contracts/src/TegridyTWAP.sol' },
+      { label: 'TWAP Oracle', address: TEGRIDY_TWAP_ADDRESS, source: 'contracts/src/TegridyTWAP.sol' },
       {
-        label: 'Tegridy Fee Hook (V4)',
+        label: 'Fee Hook (V4)',
         address: TEGRIDY_FEE_HOOK_ADDRESS,
         source: 'not in this repo (source removed after deploy)',
         note: 'Owner stranded on Arachnid CREATE2 proxy.',
@@ -204,7 +204,7 @@ const GROUPS: ContractGroup[] = [
     description: 'NFT-collateralized lending, bonding-curve pools, and launchpad.',
     entries: [
       {
-        label: 'Tegridy Launchpad',
+        label: 'Launchpad',
         address: TEGRIDY_LAUNCHPAD_V2_ADDRESS,
         source: 'contracts/src/TegridyLaunchpadV2.sol',
         status: isDeployed(TEGRIDY_LAUNCHPAD_V2_ADDRESS) ? undefined : 'pending',

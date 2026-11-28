@@ -38,7 +38,7 @@ const UNLINKED = /^(external|not in this repo) \(.+\)$/;
 /** Our own live contracts whose deployed source the repo does not hold. */
 const NOT_IN_REPO: Array<[string, string]> = [
   ['TOWELI Token', TOWELI_ADDRESS],
-  ['Tegridy Fee Hook (V4)', TEGRIDY_FEE_HOOK_ADDRESS],
+  ['Fee Hook (V4)', TEGRIDY_FEE_HOOK_ADDRESS],
 ];
 
 /** On mainnet, never wired into this app; source retired 2026-10-27, so each row says so instead of linking. */
@@ -47,8 +47,8 @@ const RETIRED_SOURCE = ['Gauge Controller', 'Vote Incentives', 'Community Grants
 /** Rows that are not ours to publish: third-party contracts and retired deployments. */
 const EXTERNAL = [
   'Treasury',
-  'Tegridy Staking (retired — withdraw only)',
-  'Tegridy Staking (retired — withdraw only)',
+  'TOWELI Staking (retired — withdraw only)',
+  'TOWELI Staking (retired — withdraw only)',
   'JBAC NFT',
   'JBAY Gold',
   'Uniswap V2 Router',
@@ -151,7 +151,7 @@ describe('/contracts source links', () => {
 
   it('still says the fee hook owner is stranded', () => {
     const { container } = render(<ContractsPage />);
-    expect(rowOf(container, 'Tegridy Fee Hook (V4)').textContent).toMatch(/Owner stranded/);
+    expect(rowOf(container, 'Fee Hook (V4)').textContent).toMatch(/Owner stranded/);
   });
 
   it('does not promise a source link for every contract while an own row has none', () => {

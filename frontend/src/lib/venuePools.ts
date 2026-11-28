@@ -6,6 +6,7 @@
 import { BUNGALOWS, DEFAULT_BUNGALOW_ID } from './bungalows';
 import { TEGRIDY_STAKING_ADDRESS, isDeployed } from './constants';
 import { poolShape } from './poolShape';
+import { STAKING_V1_TAKES_NEW_STAKES } from './stakingBetaOver';
 
 export const CHAIN_LABEL: Record<string, string> = {
   ethereum: 'Ethereum',
@@ -63,7 +64,8 @@ export function venuePoolRows(): VenuePoolRow[] {
       name: toweli.name,
       chain: toweli.chain,
       accent: toweli.accent,
-      terms: poolShape({ poolKind: 'ladder', chain: toweli.chain }),
+      // Staking v1 takes no new stakes (stakingBetaOver.ts): the row offers the claim, not a lock.
+      terms: STAKING_V1_TAKES_NEW_STAKES ? poolShape({ poolKind: 'ladder', chain: toweli.chain }) : 'Closing: claim only',
     });
   }
   return rows;

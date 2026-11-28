@@ -103,7 +103,6 @@ export const PAGE_ROUTES: Record<string, string> = {
   'three-paths': '/',
   'venue-doors': '/',
   'island-dashboard': '/',
-  'yield-calculator': '/',
   'bungalow-dashboard': '/dashboard',
   portfolio: '/dashboard',
   'position-health': '/dashboard',
@@ -598,7 +597,6 @@ export const SURFACES: Surface[] = [
   { group: 'Home', pageId: 'three-paths', idx: 2, label: 'Paths card 2 (Launch)' },
   { group: 'Home', pageId: 'venue-doors', idx: 0, label: 'Hall of doors panel (venue home)' },
   { group: 'Home', pageId: 'island-dashboard', idx: 0, label: 'Dashboard panel (venue home, above the three cards; also /dashboard)' },
-  { group: 'Home', pageId: 'yield-calculator', idx: 0, label: 'Yield calculator (TOWELI room, not connected)' },
 
   // Dashboard
   { group: 'Dashboard', pageId: 'bungalow-dashboard', idx: 2, label: 'At the lighthouse card (Solana room with an open stake pool)' },

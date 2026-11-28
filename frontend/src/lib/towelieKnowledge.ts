@@ -74,7 +74,7 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
   },
   {
     keywords: ['lock', 'duration', 'period'],
-    answer: "Lock from 7 days to 4 years. 4 years = 4× boost on rewards. Math checks out.",
+    answer: "TOWELI staking is closing, so it takes no new locks. Locks ran from 7 days to 4 years, and a longer one earned a bigger boost, up to 4×.",
   },
   {
     // AUDIT R073: clarified — boost floor is 0.4× (not 1×), max is 4×, and
@@ -323,11 +323,10 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
     answer: "Smart-contract risk, market risk, IL risk for LPs. /risks has the honest version. Read it.",
   },
   {
-    // PremiumAccess is live. The fee is in TOWELI, read from the contract (never hardcode
-    // it: it is timelock-mutable), and there is no points multiplier or fee discount. Swap
-    // fees go to the treasury Safe (owner ruling 2026-11-15), so it carries no fee share.
+    // The Gold Card is no longer sold (2026-11-28): no fee share (swap fees go to the treasury
+    // Safe), nothing gated. A holder ends a paid term at /premium for a pro-rata TOWELI refund.
     keywords: ['premium', 'gold', 'card', 'subscription'],
-    answer: "Randy's Gold Card is live at /premium. You pay in TOWELI; the monthly fee is read straight off the contract and shown on the page. It carries no share of swap fees: those go to the venue's treasury. It has no other benefit today. JBAC holders get it free for life. Internally reviewed, no third-party audit yet.",
+    answer: "Randy's Gold Card is no longer sold. It carried no share of swap fees, which go to the venue's treasury, and nothing on the site needs it. Holding one? /premium lets you end it and get back the TOWELI for the time it has left.",
   },
   {
     // AUDIT R073: prior copy said "no refund mid-period" — wrong. PremiumAccess
@@ -352,7 +351,7 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
   },
   {
     keywords: ['lore', 'story'],
-    answer: "/lore has the whole saga — how Tegridy was lost, found, lost again, then locked down on-chain.",
+    answer: "/lore has the whole saga: how the farm was lost, found, lost again, then locked down on-chain.",
   },
   {
     keywords: ['changelog', 'updates', 'shipped', 'recent'],

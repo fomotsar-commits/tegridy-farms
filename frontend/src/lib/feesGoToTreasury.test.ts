@@ -80,6 +80,8 @@ const STAKING_SHAPES: { id: string; re: RegExp }[] = [
   { id: 'PAYS_TODAY', re: /\b(?:earn|pay|pays|paid)\b[^.;:]{0,25}\bTOWELI\b[^.;:]{0,15}\btoday\b|\brewards today\b/i },
   // "Stake TOWELI on Ethereum", "Stake TOWELI & LP tokens to earn rewards", "Head to Farm to stake TOWELI"
   { id: 'STAKE_INVITE', re: /\b(?:Stake TOWELI (?:on|&|&amp;|and)|to stake TOWELI|hit Stake|Stake longer, earn more)\b/i },
+  // The TOWELI room's estimate and its lock pitch: a projection for a pool that takes no stakes
+  { id: 'EARNINGS_PROJECTION', re: /\b(?:See what you(?:'|&apos;|&rsquo;|’)d earn|Start farming|From The Taste Test \(7d\)|Lock from 7 days to 4 years)/i },
 ];
 
 describe('no surface sends the swap fee to stakers', () => {
@@ -176,6 +178,7 @@ describe('no surface says TOWELI staking pays today or takes a new stake', () =>
     const samples: Record<string, string> = {
       PAYS_TODAY: 'Stake it and you earn TOWELI today.',
       STAKE_INVITE: 'Stake TOWELI on Ethereum. Protocol swap fees go on-chain.',
+      EARNINGS_PROJECTION: "See what you'd earn. Reference estimate. Start farming",
     };
     for (const s of STAKING_SHAPES) {
       expect(s.re.test(samples[s.id]!), `${s.id} no longer fires on its own shape`).toBe(true);

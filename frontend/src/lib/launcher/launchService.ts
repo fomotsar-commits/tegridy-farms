@@ -272,7 +272,7 @@ export function protocolFeeSink(numeraire: Address = ETH_NUMERAIRE): { address: 
   const isEth = numeraire.toLowerCase() === ETH_NUMERAIRE.toLowerCase();
   return {
     address: LOCKER_CLAIMER_ADDRESS,
-    recipient: isEth ? 'Tegridy stakers' : 'Tegridy treasury',
+    recipient: isEth ? "Stakers' payout contract" : 'Venue treasury',
   };
 }
 

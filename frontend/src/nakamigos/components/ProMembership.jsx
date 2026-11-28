@@ -67,7 +67,7 @@ export default function ProMembership({ wallet, onConnect }) {
     <section style={{ maxWidth: 760, margin: "0 auto", padding: "32px 16px" }}>
       <div style={{ textAlign: "center", marginBottom: 28 }}>
         <div style={{ fontFamily: "var(--pixel)", fontSize: 16, color: "var(--gold)", letterSpacing: "0.1em", marginBottom: 10 }}>
-          TEGRIDY PRO
+          MEMETICS PRO
         </div>
         <div style={{ fontFamily: "var(--display)", fontSize: 15, color: "var(--text-dim)", maxWidth: 480, margin: "0 auto 14px", lineHeight: 1.5 }}>
           {/* Tense matters more than wording here: unqualified, this sentence

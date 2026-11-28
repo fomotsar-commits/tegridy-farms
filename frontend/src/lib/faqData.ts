@@ -118,7 +118,7 @@ export const TOWELI_FAQ_DATA: FAQSection[] = [
   {
     category: 'Premium',
     items: [
-      { q: 'What is the Gold Card?', a: 'The Gold Card is a premium membership, live now on the Premium page. You pay in TOWELI (the monthly fee is read straight from the PremiumAccess contract and shown on that page), and you can prepay 1, 3, 6 or 12 months at the same flat rate. It carries no share of swap fees: those go to the venue\'s treasury. It has no other benefit today. The contract is internally reviewed, not third-party audited.' },
+      { q: 'What is the Gold Card?', a: 'The Gold Card was a premium membership paid in TOWELI. It is no longer sold: it carried no share of swap fees, which go to the venue\'s treasury, and nothing on this site needs it. If you hold one, the Premium page lets you end it and get back the TOWELI for the time it has left. The contract is internally reviewed, not third-party audited.' },
       { q: 'Do JBAC holders get free access?', a: 'Yes. JBAC NFT holders have lifetime Gold Card access at no cost — simply hold a JBAC in your connected wallet and premium unlocks automatically.' },
     ],
   },

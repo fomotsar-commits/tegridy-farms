@@ -1081,12 +1081,11 @@ export function POLAccumulatorCard() {
           <span className="px-2 py-0.5 rounded text-[9px] font-semibold tracking-wider uppercase" style={badgeStyle}>{badge}</span>
         </div>
 
-        {/* The original promise: it is still the design intent, and it is what the
-            status is measured against. Its first clause stays on screen with the badge,
-            which carries the status; the rest of the promise and the status's own
-            sentences sit one press away. */}
+        {/* What the contract was built for, and that the 2026-11-15 ruling sends every swap fee
+            to the treasury instead. The badge carries the status; its sentences sit one press
+            away, under Status. */}
         <p className="text-white text-[12px] leading-relaxed max-w-lg">
-          Protocol-Owned Liquidity will automatically accumulate LP positions from a share of swap fees. Since 2026-11-15 those fees go to the treasury Safe instead.
+          Protocol-Owned Liquidity was built to turn a share of swap fees into LP. Since 2026-11-15 every swap fee goes to the treasury Safe instead.
         </p>
 
         {deployed && (

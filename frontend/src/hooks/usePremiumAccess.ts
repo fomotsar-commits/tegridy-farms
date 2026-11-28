@@ -136,6 +136,8 @@ export function usePremiumAccess() {
 
   /** Display-only: the subscriber and revenue tiles. */
   const statsUnread = entryUnread(3) || entryUnread(4);
+  /** The global stats were read and landed. A visitor with no wallet never asks, so has no figure to show. */
+  const statsKnown = batchRan && !statsUnread;
 
   /** getSubscription did not land, so `isLifetime`, `expiresAt` and
    *  `daysRemaining` are not facts. Entry [1] was the one entry of the seven
@@ -183,6 +185,17 @@ export function usePremiumAccess() {
       abi: PREMIUM_ACCESS_ABI,
       functionName: 'subscribe',
       args: [BigInt(months), maxCost],
+    });
+  }
+
+  /** The Gold Card is no longer sold: a holder of a paid term ends it for the TOWELI left in escrow, pro rata. */
+  function cancelSubscription() {
+    if (chainId !== CHAIN_ID) { toast.error('Please switch to Ethereum Mainnet'); return; }
+    writeAction({
+      chainId: CHAIN_ID,
+      address: PREMIUM_ACCESS_ADDRESS,
+      abi: PREMIUM_ACCESS_ABI,
+      functionName: 'cancelSubscription',
     });
   }
 
@@ -290,6 +303,7 @@ export function usePremiumAccess() {
     subscriptionUnread,
     quoteUnread,
     statsUnread,
+    statsKnown,
     isActive,
     isLifetime,
     expiresAt,
@@ -308,6 +322,7 @@ export function usePremiumAccess() {
     approveToweli,
     subscribe,
     activateNFTPremium,
+    cancelSubscription,
     holdsJBAC,
     refetch,
     // TX state

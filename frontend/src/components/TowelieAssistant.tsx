@@ -96,7 +96,7 @@ const ROUTE_TIPS: Record<string, string> = {
   '/tokenomics':  "1B supply. Protocol fees go on-chain to the treasury, after the referral share.",
   '/security':    "Internally red-teamed to hell and back. Safer than my last job.",
   '/changelog':   "Every shipped feature, receipts and all.",
-  '/premium':     "Randy's Gold Card. It pays no ETH. Read the page before you pay.",
+  '/premium':     "Randy's Gold Card is retired. Holding one? End it here for your TOWELI back.",
   '/gallery':     "All the art. Look, don't lick.",
   '/history':     "Your tx receipts. The chain keeps the books.",
   '/faq':         "Got questions? I probably have shrugs.",
