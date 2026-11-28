@@ -220,6 +220,8 @@
     { "source": "/api/jupiter/:path*", "destination": "/api/aggregator?provider=jupiter&p=:path*" },
     { "source": "/api/pools", "destination": "/api/aggregator?resource=pools" },
     { "source": "/api/gt/:endpoint", "destination": "/api/aggregator?resource=gt&endpoint=:endpoint" },
+    { "source": "/api/dextools/asset/holders", "destination": "/api/aggregator?resource=dextools&endpoint=asset-holders" },
+    { "source": "/api/dextools/:endpoint", "destination": "/api/aggregator?resource=dextools&endpoint=:endpoint" },
     { "source": "/api/cardano/:op", "destination": "/api/cardano?op=:op" },
     { "source": "/record/:chain/:ca.json", "destination": "/api/aggregator?resource=record&chain=:chain&ca=:ca" },
     { "source": "/record/:path*", "destination": "/api/aggregator?resource=record&path=:path*" },
@@ -227,7 +229,7 @@
     { "source": "/position/:path*", "destination": "/api/aggregator?resource=position&path=:path*" },
     { "source": "/mint/:mint.json", "destination": "/api/aggregator?resource=mint&mint=:mint" },
     { "source": "/mint/(.*)", "destination": "/mint/default.json" },
-    { "source": "/share/moment/:file((?:shore|flash)-[a-z0-9]+\\.gif)", "has": [{ "type": "header", "key": "sec-fetch-dest", "value": "empty" }], "destination": "https://memetics.wtf/share/moment/:file" },
+    { "source": "/share/moment/:file((?:shore|flash)-(?:[a-z0-9]+|[1-9A-HJ-NP-Za-km-z]{32,44}(?:-(?:usdc|bayla|bobo|soy|brainlet|rizz))?)\\.gif)", "has": [{ "type": "header", "key": "sec-fetch-dest", "value": "empty" }], "destination": "https://memetics.wtf/share/moment/:file" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }
