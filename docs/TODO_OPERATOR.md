@@ -29,46 +29,31 @@ stop and say so — a surprise is information.
 
 ---
 
-## 🔴 2026-11-28: community pairing coins, phase 1 (draft PR #1245): five answers from you, then your merge word
+## 🔴 2026-11-28: community pairing coins, phase 1 (draft PR #1245): answered; you send the island message, then ready and merge
 
-On 2026-11-14 you said "Build phase 1". It is draft PR #1245, and on 2026-11-28 it merges cleanly
-with trunk. On 2026-11-28 you asked for everything it needs from you on this list. Nothing in it
-sends money or touches a vault. Each answer below is one word, and each is easy to change later.
+On 2026-11-14 you said "Build phase 1". It is draft PR #1245. On 2026-11-28 you gave your five
+answers (in the master session). Nothing in it sends money or touches a vault.
 
-**Money leak, live and tiny.** Our SOL/GROYPER pool `9wNsvpuV94Jc8BaSk25SHahzmrDs8DKqgVMm1AjeGVnQ`
-holds GROYPER `7QAn5wqkBcGuvfLLC16iLvX8fPyqXrzkMqnzHLS9NNna`, a coin that takes 3% of every transfer.
-Its fee authority `5KXDF6QnqhBj72hDtJNkkpFaQVUfbFXNybMsp3DiK6tD` can raise that to 100% at any time.
-The venue's cut of each trade is paid in the coin the trader pays in, so sells of GROYPER pay it in
-GROYPER, and collecting that cut pays GROYPER's fee to its authority. Read on mainnet 2026-11-28
-07:42 UTC: 663.96 GROYPER waits for the vault and 357.52 for the Workshop, about $0.37 together at
-Jupiter's $0.000359, so 3% is about 1 cent. The SOL side of the cut pays no such fee.
+**Money leak, live and tiny, and it stays possible.** Our SOL/GROYPER pool
+`9wNsvpuV94Jc8BaSk25SHahzmrDs8DKqgVMm1AjeGVnQ` holds GROYPER
+`7QAn5wqkBcGuvfLLC16iLvX8fPyqXrzkMqnzHLS9NNna`, a coin that takes 3% of every transfer. Its fee
+authority `5KXDF6QnqhBj72hDtJNkkpFaQVUfbFXNybMsp3DiK6tD`, which also withdraws the withheld fees,
+can raise that to 100% at any time. The venue's cut of each trade is paid in the coin the trader pays
+in, so sells of GROYPER pay it in GROYPER, and collecting that cut pays GROYPER's fee to that address.
+Read on mainnet 2026-11-28 07:42 UTC: 663.96 GROYPER waits for the vault and 357.52 for the Workshop,
+about $0.37 together at Jupiter's $0.000359, so 3% is about 1 cent. The SOL side of the cut pays no
+such fee. New pools of such coins stay open (answer 1), so a bigger one can appear.
 
-1. **Taxed coins: block new pools again, or keep them open?** On 2026-10-29 you said "remove" the
-   block on pools for coins with a transfer tax, and #1053 did that. #1245 puts the block back for
-   new pools: the form, the builder and the independent checker all refuse a coin with a transfer
-   fee, at any rate including 0%. Pools already open keep Add, Remove, Collect and Swap (on
-   2026-11-14 the only one was SOL/GROYPER). The reason is the leak above: an issuer can take up to
-   all of the venue's cut in its coin. I didn't name this in the PR as going against your 10-29 word,
-   and should have. If you keep them open, that part comes out of #1245 and the rest stands.
-   **Your answer:** "block" or "keep open".
-2. **Depth bar: $5,000.** An island coin's pools count toward the site's total value only while
-   Jupiter reports at least $5,000 of trading liquidity for that coin, so a thin market anywhere
-   can't set the price our total uses. (Before #1245 the price came from our own deepest pool of the
-   coin, which one lopsided pool could set.) Read 2026-11-28 07:41 UTC: BOBO $138,789, BAYLA $21,911,
-   BRAINLET $10,543, RIZZ $7,757, SOY $6,916. All five clear it; SOY is closest. A coin that drops
-   under has its pools left out, and the total says it is partial. **Your answer:** "$5,000" or
-   another figure.
-3. **Pool lookups per visitor: 120 scans a minute, or 60.** 120 is a fifth of the site's 600-a-minute
-   budget, about 17 lookups that miss the cache (each costs 7 scans). Before #1245 the limit was 30
-   requests a minute, whatever they cost. 60 halves what one visitor can use. **Your answer:** "120"
-   or "60".
-4. **The leak line on /pools: in the closed Details, or bold and visible?** The Rates card's Details
-   say that a taxed coin's issuer takes its fee as the venue's cut is collected. Visible would add
-   words to /pools, which is near its word cap. **Your answer:** "Details" or "visible".
-5. **Ask the island first?** The spec said to ask before "Priced in X" goes on island pages. #1245
-   puts it only on `/pools?priced=<coin>` links (USDC and the five island coins), but those are the
-   links a community would share. **Your answer:** "ask first" or "no need". If "ask first", this
-   is the message to send:
+**Your answers (2026-11-28):**
+1. Taxed coins: **"Keep open".** Your 2026-10-29 ruling (#1053) stands, and #1245 no longer blocks new
+   pools of a coin with a transfer fee.
+2. Depth bar: **"$5,000",** as built.
+3. Pool lookups per visitor: **"120"** scans a minute, as built.
+4. The leak line on /pools: **"Details",** as built. It stays because the leak is still real.
+5. The island: **"Ask first".** #1245 does not merge until the island has answered.
+
+**What is left, in order:**
+1. Send the island this message (you send it; a session never does):
 
    ```text
    A question before we ship one small thing on the venue.
@@ -78,10 +63,11 @@ Jupiter's $0.000359, so 3% is about 1 cent. The SOL side of the cut pays no such
    Because a community might share those links, we're asking first: are you happy for links like that to exist for your coins? If you'd rather we leave a coin out, or word the card differently, say which.
    ```
 
-**Then:** say "ready" to take #1245 out of draft, and "merge" to merge it. Each is your word, given
-for that PR. At the merge, a session moves #1245's three changelog lines to that day and reads the
-merge commit's Vercel status. PR #1360 (only BAYLA/SOL counts toward her bar) edits the same lines
-of the total-value reader, so whichever of the two lands second is merged by hand.
+2. When the island answers, tell a session what they said. If they want a coin left out or the card
+   worded differently, that goes into #1245 first.
+3. Say "ready" to take #1245 out of draft, then "merge" to merge it. Each is your word, given for that
+   PR. At the merge, a session moves #1245's three changelog lines to that day and reads the merge
+   commit's Vercel status.
 
 **Later, not now:** phase 2 adds up to three outside coins as pairing coins, each only with its own
 ruling from you, and only after #1245 is merged.
