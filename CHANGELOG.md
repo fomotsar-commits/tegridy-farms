@@ -9,6 +9,8 @@ The site's Changelog tab shows both files.
 
 ### 2026-11-28
 
+- BAYLA's room has thirteen new Jungle Bay pieces in its rotation, so most of its pictures change once. Each also has a fixed spot: the five pictures in the menu, her Market card, two Dashboard cards, the /island and Launch backgrounds, Launch's "Who may plant" card, the Pools "For liquidity providers" card and the Range pools "Pick a pool" card. Every picture someone chose before stays put, and the ape-in-bed piece stays off her pages.
+
 - Sharing an add on X: the GIF now says how much of each coin went in, in a line across its top ("0.5 SOL + 1.23M $BAYLA"), for an add to any pool. The figures are read from your add's own transaction, never from what you typed, and rounded down; no wallet address is shown. If they cannot be read, the GIF goes as it did before.
 - Solana pools: an empty pool (nobody holds a share, only its 100 locked shares are left) is no longer listed when the same pair has a pool with money in it. All pools, Every position and a token's search each showed BIG BRAIN / BAYLA twice, once at about $3,000 and once at under a cent; now they show it once. An empty pool with no such twin stays listed with its Restart, and a link to the empty pool still opens it.
 - BAYLA's room: a Liberation bar now heads her market. It fills with the BAYLA in our BAYLA/SOL pools, measured against the BAYLA in her pump.fun pool on PumpSwap (also BAYLA/SOL), and says Liberated the day ours hold more (20% on 2026-11-28). BAYLA in our pools with USDC or other coins is not counted. It counts BAYLA, not dollars, so no price move shifts it, and it is read from Solana when the page opens; when either side cannot be read it says so instead of showing an empty bar. Its link opens her Add SOL + BAYLA form.
@@ -386,28 +388,6 @@ The site's Changelog tab shows both files.
 - Opening a new pool on Ethereum, Base or Robinhood Chain: the form shows the market price from that network's Uniswap V2 pool, Match the market price fills the other amount at it, and a price you type off the market says how far off it is.
 - Base and Robinhood Chain: Liquidity lists the venue's own pools on that network, with what each holds and how its 0.3% fee is split; Add or Remove opens the form on that pool.
 - Solana pools: every coin shows its ticker. A coin that is not one of the island's shows the ticker it gives itself, with its whole address under it, on the All pools list, its pool card and Your positions. One that copies the ticker of one of ours, or of SOL, USDC or USDT, reads “fake”, as in “fake SOY”.
-
-### 2026-10-21
-
-- /island and /bayla have the home's Swap, Lock BAYLA and Add SOL + BAYLA cards.
-- A room's lore and the staking pool it has on record are one press away, under Read the story and its coin's staking.
-- Add with one coin on a Solana pool no longer says "Withdraw any time": it says there is no lock, but the team's vault can pause removing.
-- A pool's price, the one you press to flip every pool's price, is easier to tap: its press area is 44 px tall, and the price looks the same.
-- On a phone, a press on the bottom edge of the venue card's Program address on /pools and /solana-lp now copies that address; it copied the Config address under it.
-- Solana pools: the Risks drop-down on every add, open and review, and the pools page's small print, now say that each change the team's vault makes (pausing removals, changing fees, replacing the pool program) waits 48 hours after both its keys approve. They said it had no waiting period, which stopped being true on 2026-10-19.
-- The home shows the venue's all-time volume, counted every hour, with the time it was counted.
-- On a wide screen the page column steps up with the screen, from 1536px, and a room lays its cards on a grid: the price chart beside the burn, held time and holders, the lore across all.
-- Swap: one amount buys every island coin on the chain.
-- Room staking on Ethereum and Base: the card reads the early-exit penalty from the pool it shows instead of assuming 25%. Today's six pools still charge a flat 25%; the pools the owner deploys next keep the ladder's law, the time left on your lock over four years capped at 75%, and the card quotes each position the moment they go live.
-- The marketplace fee is now 0.5%, half OpenSea's 1%.
-
-### 2026-10-20
-
-- A room's numbered line on a phone now slides to show the section you are reading; it had lit Holders and Lore off its right edge.
-
-### 2026-10-19
-
-- The menu is the site's index: every section's word with its pages under it, a Jump to field (Ctrl+K opens it), and the word Menu beside the ☰ on a computer. A room's page gets a numbered line under the top bar, lit as you scroll, one tap to each section.
 
 ## Earlier
 
