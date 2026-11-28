@@ -129,7 +129,7 @@ export function isWithdrawOnly(coin: Pick<QuoteCoin, 'mint'>): boolean {
 }
 
 /** Said wherever a withdraw-only pool is shown, in one line; `withdrawOnlyWhy` goes in the small print under it. */
-export const WITHDRAW_ONLY_LINE = 'Withdraw only: you can take your liquidity out of this pool, nothing more.';
+export const WITHDRAW_ONLY_LINE = 'Withdraw only: you can take your liquidity and its fees out of this pool, nothing more.';
 
 /** Why, with the coin's whole address. */
 export const withdrawOnlyWhy = (coin: Pick<QuoteCoin, 'symbol' | 'mint'>): string =>
