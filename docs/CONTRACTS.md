@@ -234,9 +234,12 @@ structurally refuse to ship the contracts without one.
 
 > ⚠️ **Neither L2 pays staker yield.** Every swap and pool fee on Base and Robinhood lands in the
 > L2 treasury Safe `0x796c22ff58F24e4a5d07683d8A5c03Ec54dB38C0`. There is no TOWELI on either chain
-> and there never will be. Ownership handoffs to the multisig await the **2-of-2 accept ceremony**
-> on each chain: both role Safes are at `nonce() == 0`, and an N-of-M is unproven until something
-> has executed at the new threshold.
+> and there never will be. Ownership is only partly with the L2 multisig Safe
+> `0xBC4E8abe4b0F16FC65c5bCADd018b3C44c47Be5B` (2 of 2, read 2026-11-28). On Base it owns the old
+> fee router and its admin, the curve and the TWAP, sets both factories' fee address, and has
+> executed at its threshold (`nonce() == 10`). On Robinhood it owns the curve and sets the opening
+> factory's fee address, and has never executed (`nonce() == 0`). Every other fee contract on
+> either chain is still controlled by the deployer, with the multisig named as the one to take over.
 
 ### HyperEVM 999 — deployed 2026-11-25
 Our own Uniswap V3 venue: Uniswap's code unchanged, deployed with Uniswap's own HyperEVM kit
