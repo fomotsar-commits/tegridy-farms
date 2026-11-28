@@ -29,7 +29,7 @@ const EXEMPT = ['/pages/ChangelogPage.tsx', '/pages/RisksPage.tsx', '/lib/cowPro
 
 // The brand as a name: "Tegridy Farms", "Tegriddy", "@TegridyFarms", "TEGRIDY PRO", and "Tegridy"
 // naming a thing the venue owns ("the Tegridy treasury", "'Tegridy Router'").
-const BRAND = /\bTegridy Farms\b|\bTegriddy\b|@TegridyFarms|\bTEGRIDY PRO\b|\bTegridy (?:treasury|order book|router|stakers|art|launch upload)\b|['"`]Tegridy (?:Staking|Factory|Router|LP|TWAP|Fee Hook|Launchpad)\b/;
+const BRAND = /\bTegridy Farms\b|\bTegriddy\b|@TegridyFarms|\bTEGRIDY PRO\b|\bTegridy (?:treasury|order book|router|stakers|art|launch upload|revenue)\b|\bsaint of Tegridy\b|['"`]Tegridy (?:Staking|Factory|Router|LP|TWAP|Fee Hook|Launchpad)\b/;
 
 describe('the venue is called memetics.finance', () => {
   it('no shipped word names it Tegridy', () => {
@@ -45,7 +45,7 @@ describe('the venue is called memetics.finance', () => {
   });
 
   it('the shape fires on the old words and lets contract names through', () => {
-    for (const old of ["I'm farming on @TegridyFarms", 'paid to the Tegridy treasury', "{ label: 'Tegridy Router' }", 'Sign in to Tegriddy Farms', 'TEGRIDY PRO']) {
+    for (const old of ["I'm farming on @TegridyFarms", 'paid to the Tegridy treasury', "{ label: 'Tegridy Router' }", 'Sign in to Tegriddy Farms', 'TEGRIDY PRO', 'any Tegridy revenue distribution', 'the patron saint of Tegridy']) {
       expect(BRAND.test(old), old).toBe(true);
     }
     for (const kept of ['contracts/src/TegridyRouter.sol', 'TegridyStaking.paused() returned true', "headers['Tegridy-Token']"]) {

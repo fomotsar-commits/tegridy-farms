@@ -375,7 +375,7 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
   // ── South Park easter eggs ─────────────────────────────────
   {
     keywords: ['randy', 'marsh'],
-    answer: "Randy. He's the patron saint of Tegridy. Inspired the Gold Card. Don't ask too many questions.",
+    answer: "Randy. He's the patron saint of the farm. Don't ask too many questions.",
   },
   {
     keywords: ['stan', 'kyle', 'cartman', 'kenny', 'south', 'park'],
