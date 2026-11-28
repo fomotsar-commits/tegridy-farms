@@ -2,7 +2,7 @@
 // vault that holds the pool programs' admin keys (PR #1320). A pool's own account for a coin is
 // called that, never a vault, or a stranger reads two things under one name. A shown string
 // passes when each "vault" in it is "the team's vault", the Squads vault named as such, or "the
-// vault" acting as the team's (it can, switches, names) once the string or section has named it.
+// vault" in one of the team's vault's own phrases (TEAMS_VAULT_SAYS) once it has been named.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { SRC, fromSrc, shownTexts, sourceFiles } from './shownText';
@@ -13,6 +13,21 @@ const ALLOWED = new Set(['components/solana/lp/LpDisclosures.tsx', 'components/s
 // JSX text keeps its line breaks and entities, so any run of whitespace and either apostrophe.
 const TEAMS = /\bteam(?:’|'|&apos;|&rsquo;)s\s+$/i;
 const NAMED = /\bteam(?:’|'|&apos;|&rsquo;)s\s+vault/i;
+/** What "the vault" does in the copy, once the team's has been named: each the team's vault, word for word. */
+const TEAMS_VAULT_SAYS = new RegExp(
+  `^vault\\s+(?:${[
+    'can switch', // YourPositions, SolanaLpSection
+    'cannot collect', // SolanaLpSection
+    'switches them back on', // write/range.ts
+    'has the guard switched on', // LpDisclosures
+    'changes that tier', // LpDisclosures
+    'does\\.', // SolanaLpSection
+    'names the venue', // SolanaLpSection
+  ]
+    .map((p) => p.replace(/ /g, '\\s+'))
+    .join('|')})`,
+  'i',
+);
 
 /** Each "vault" in `text` that names something other than the team's vault. */
 export function strayVaults(text: string, file: string): string[] {
@@ -23,10 +38,10 @@ export function strayVaults(text: string, file: string): string[] {
     if (TEAMS.test(before)) continue;
     // The Squads vault, named as such: "the known Squads vault", "vault 0 of the Squads multisig".
     if (/\bSquads\s+$/.test(before) || /^vault\s+\d+\s+of\s+the\s+Squads\b/i.test(text.slice(m.index))) continue;
-    // "the vault" stays the team's only while it does what the team's vault does: switches,
-    // changes rates, names a keeper. A vault that holds coins or is frozen is a pool's.
-    const acts = /^vault\s+(?:can(?:not)?|could|does|has|changes|names|collects?|switch(?:es)?)\b/i.test(text.slice(m.index));
-    const theVault = m[0].toLowerCase() === 'vault' && /\bthe\s+$/i.test(before) && acts;
+    // "the vault" passes only as one of the team's vault's own phrases below: a verb list let
+    // "The vault has the pool's coins" through. A new one is added here, read as the team's.
+    const known = TEAMS_VAULT_SAYS.test(text.slice(m.index));
+    const theVault = m[0].toLowerCase() === 'vault' && /\bthe\s+$/i.test(before) && known;
     if (theVault && (NAMED.test(before) || ALLOWED.has(file))) continue;
     out.push(text.slice(Math.max(0, m.index - 50), m.index + 30).replace(/\s+/g, ' ').trim());
   }
@@ -63,5 +78,6 @@ describe('one name for the team’s vault', () => {
     // Once named, "the vault" is the team's only while it acts as the team's vault does.
     expect(strayVaults('The team’s vault holds admin keys. This pool holds its tokens in the vault.', f)).toHaveLength(1);
     expect(strayVaults('The vault is frozen.', 'components/solana/lp/SolanaLpSection.tsx')).toHaveLength(1);
+    expect(strayVaults('The team’s vault holds admin keys. The vault has the pool’s coins.', f)).toHaveLength(1);
   });
 });
