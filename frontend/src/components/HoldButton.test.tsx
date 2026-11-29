@@ -1,0 +1,221 @@
+// THE HOLD's button (the island, answer forty §1; the owner's words 11-17 and 11-28). A tap is refused in words; one
+// second by the clock, then let go, and the send runs once; let go early, wander off, or have the press taken away,
+// and nothing is sent and it says so; Space or Enter holds it; nothing waits for ever. The lines above light one by
+// one as the ring fills. No Confirm anywhere, reduced motion included.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useRef } from 'react';
+import { HoldButton, type HoldButtonProps } from './HoldButton';
+import { HOLD_MS, HOLD_WAIT_SAY_MS, HOLD_WORDS } from '../lib/hold';
+
+vi.mock('../lib/tick', () => ({ tick: vi.fn(), tickPattern: vi.fn() }));
+
+function Sheet(props: Partial<HoldButtonProps> & { onHeld: HoldButtonProps['onHeld'] }) {
+  const lines = useRef<HTMLDivElement>(null);
+  return (
+    <div>
+      <div ref={lines} data-testid="lines">
+        <div data-hold-line="">You pay</div>
+        <div data-hold-line="">You get</div>
+        <div data-ui-row="">Route</div>
+        <p data-hold-line="">Fee</p>
+      </div>
+      <HoldButton label="Hold to buy BAYLA" testId="go" lines={lines} {...props} />
+    </div>
+  );
+}
+
+const go = () => screen.getByTestId('go');
+const hint = () => screen.getByTestId('go-hint');
+const lit = () => screen.getByTestId('lines').querySelectorAll('[data-hold-lit]').length;
+const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+const down = () => act(() => void fireEvent.pointerDown(go(), { button: 0, pointerId: 1, clientX: 100, clientY: 20 }));
+const up = () => act(() => void fireEvent.pointerUp(go(), { button: 0, pointerId: 1, clientX: 100, clientY: 20 }));
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe('a tap', () => {
+  it('sends nothing, and the button says so in words, never in silence', () => {
+    const onHeld = vi.fn();
+    render(<Sheet onHeld={onHeld} />);
+    expect(hint()).toHaveTextContent('A tap does nothing. Hold for one second.');
+    down();
+    pass(90);
+    up();
+    expect(onHeld).not.toHaveBeenCalled();
+    expect(hint()).toHaveAttribute('data-said', 'short');
+    expect(hint()).toHaveTextContent('Too short. Keep it down until the ring closes, then let go. Nothing was sent.');
+  });
+
+  it('a click alone (a screen reader, a synthetic press) sends nothing and is refused in words', () => {
+    const onHeld = vi.fn();
+    render(<Sheet onHeld={onHeld} />);
+    fireEvent.click(go());
+    expect(onHeld).not.toHaveBeenCalled();
+    expect(hint()).toHaveAttribute('data-said', 'short');
+  });
+});
+
+describe('the hold', () => {
+  it('held one second by the clock, then let go: the send runs once, the wallet opens, and the button is whole again after', async () => {
+    let answer: () => void = () => {};
+    const onHeld = vi.fn(() => new Promise<void>((r) => (answer = r)));
+    render(<Sheet onHeld={onHeld} />);
+    down();
+    pass(500);
+    expect(go()).toHaveTextContent(HOLD_WORDS.keep);
+    pass(HOLD_MS - 500 + 20); // the next frame after the second
+    expect(go()).toHaveTextContent(HOLD_WORDS.letGo);
+    expect(go()).toHaveAttribute('data-full');
+    expect(onHeld).not.toHaveBeenCalled(); // a closed ring sends only when let go
+    up();
+    expect(onHeld).toHaveBeenCalledTimes(1);
+    expect(go()).toHaveTextContent(HOLD_WORDS.opening);
+    expect(go()).toBeDisabled();
+    await act(async () => answer());
+    expect(go()).toHaveTextContent('Hold to buy BAYLA');
+    expect(go()).toBeEnabled();
+    expect(hint()).toHaveAttribute('data-said', 'hint');
+  });
+
+  it('let go one frame short sends nothing, says so, and the ring drains back', () => {
+    const onHeld = vi.fn();
+    render(<Sheet onHeld={onHeld} />);
+    down();
+    pass(HOLD_MS - 20);
+    up();
+    expect(onHeld).not.toHaveBeenCalled();
+    expect(hint()).toHaveTextContent('Nothing was sent.');
+    const ring = () => Number(screen.getByTestId('go-hold').style.getPropertyValue('--p'));
+    expect(ring()).toBeGreaterThan(0.5);
+    pass(1_000);
+    expect(ring()).toBe(0);
+  });
+
+  it('a pointer that wanders off the button lets the press go: nothing is sent, however long it is held after', () => {
+    const onHeld = vi.fn();
+    render(<Sheet onHeld={onHeld} />);
+    down();
+    pass(400);
+    act(() => void fireEvent.pointerMove(go(), { pointerId: 1, clientX: 100, clientY: 400 }));
+    pass(1_200);
+    up();
+    expect(onHeld).not.toHaveBeenCalled();
+    expect(hint()).toHaveAttribute('data-said', 'short');
+  });
+
+  it('a press taken away (the browser cancels it) never sends, even with the ring closed', () => {
+    const onHeld = vi.fn();
+    render(<Sheet onHeld={onHeld} />);
+    down();
+    pass(HOLD_MS + 200);
+    act(() => void fireEvent.pointerCancel(go(), { pointerId: 1 }));
+    expect(onHeld).not.toHaveBeenCalled();
+  });
+
+  it('the keyboard holds Space or Enter; a key held down repeating is one press', () => {
+    const onHeld = vi.fn();
+    render(<Sheet onHeld={onHeld} />);
+    act(() => void fireEvent.keyDown(go(), { key: ' ' }));
+    pass(600);
+    act(() => void fireEvent.keyDown(go(), { key: ' ', repeat: true }));
+    pass(HOLD_MS - 600);
+    act(() => void fireEvent.keyUp(go(), { key: ' ' }));
+    expect(onHeld).toHaveBeenCalledTimes(1);
+    cleanup();
+    const onEnter = vi.fn();
+    render(<Sheet onHeld={onEnter} />);
+    act(() => void fireEvent.keyDown(go(), { key: 'Enter' }));
+    pass(300);
+    act(() => void fireEvent.keyUp(go(), { key: 'Enter' }));
+    expect(onEnter).not.toHaveBeenCalled();
+  });
+
+  it('lights the lines above one by one as the ring fills, keeps them lit while the wallet opens, and clears them after', async () => {
+    let answer: () => void = () => {};
+    render(<Sheet onHeld={() => new Promise<void>((r) => (answer = r))} />);
+    expect(lit()).toBe(0);
+    down();
+    pass(450);
+    expect(lit()).toBe(2);
+    pass(HOLD_MS);
+    expect(lit()).toBe(4);
+    up();
+    expect(lit()).toBe(4);
+    await act(async () => answer());
+    expect(lit()).toBe(0);
+  });
+});
+
+describe('what the button will not do', () => {
+  it('off, or busy with its own words: a press does nothing and the words are the sender’s', () => {
+    const onHeld = vi.fn();
+    const { rerender } = render(<Sheet onHeld={onHeld} disabled />);
+    expect(go()).toBeDisabled();
+    rerender(<Sheet onHeld={onHeld} busyLabel="Swapping…" />);
+    expect(go()).toHaveTextContent('Swapping…');
+    expect(go()).toBeDisabled();
+  });
+
+  it('turned off under a held press (the quote moved): the press is taken away and nothing is sent', () => {
+    const onHeld = vi.fn();
+    const { rerender } = render(<Sheet onHeld={onHeld} />);
+    down();
+    pass(HOLD_MS + 100);
+    rerender(<Sheet onHeld={onHeld} disabled />);
+    up();
+    expect(onHeld).not.toHaveBeenCalled();
+  });
+
+  it('nothing waits for ever: a wallet that never answers is said, and the button is not armed again while the send may land', () => {
+    const onHeld = vi.fn(() => new Promise<void>(() => {}));
+    render(<Sheet onHeld={onHeld} />);
+    down();
+    pass(HOLD_MS);
+    up();
+    pass(HOLD_WAIT_SAY_MS + 10);
+    expect(hint()).toHaveAttribute('data-said', 'waiting');
+    expect(hint()).toHaveTextContent('Still waiting for your wallet. Nothing is sent until you approve it there.');
+    expect(go()).toBeDisabled();
+    down();
+    pass(HOLD_MS);
+    up();
+    expect(onHeld).toHaveBeenCalledTimes(1);
+  });
+
+  it('a send that throws leaves the button whole again, nothing more sent', () => {
+    const onHeld = vi.fn(() => {
+      throw new Error('refused');
+    });
+    render(<Sheet onHeld={onHeld} />);
+    down();
+    pass(HOLD_MS);
+    up();
+    expect(onHeld).toHaveBeenCalledTimes(1);
+    expect(go()).toBeEnabled();
+    expect(go()).toHaveTextContent('Hold to buy BAYLA');
+  });
+
+  it('with reduced motion on it is still the hold: no Confirm, the same second', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), media: q, onchange: null, addListener: () => {}, removeListener: () => {}, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false }));
+    expect(window.matchMedia('(prefers-reduced-motion: reduce)').matches).toBe(true);
+    const onHeld = vi.fn();
+    render(<Sheet onHeld={onHeld} />);
+    expect(screen.queryByRole('button', { name: /confirm/i })).toBeNull();
+    down();
+    pass(200);
+    up();
+    expect(onHeld).not.toHaveBeenCalled();
+    down();
+    pass(HOLD_MS);
+    up();
+    expect(onHeld).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+});
