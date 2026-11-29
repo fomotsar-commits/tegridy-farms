@@ -15,6 +15,34 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-11-29: a Playwright count of zero inside a closed details means the button is gone
+
+**Believed:** `expect(row.getByRole('button', { name: 'Remove liquidity' })).toHaveCount(0)` proves the row
+offers no Remove, wherever in the row the button would sit.
+
+**Measured** (PR for island answer forty's add road, which folded each /pools position into a `<details>` row;
+Playwright on Chromium 151.0.7922.34 and WebKit 26.5, `page.setContent` of one closed `<details>` holding a
+`<button>` and a `<p>`, 2026-11-29): `getByRole` counted the button 0 in both engines (1 with `includeHidden:
+true`, 1 by a CSS locator, 1 after a click on the summary). `textContent` read the folded `<p>`; `innerText` read
+it empty; `isVisible` was false. So `toContainText` on a folded row still passes, and a count of zero passes for
+every button in it, there or not.
+
+**Do:** open the fold before asserting what it lacks (e2e-solana/fixtures/ui.ts `openShare`), or count with
+`includeHidden: true`. A press does not need it if the helper taps the row open first (`unfold`).
+
+## 2026-11-29: the mutation runner's STILL-GREEN can mean the mutant did not compile
+
+**Believed:** `tools/mutate.py` (island-handoff) reports STILL-GREEN only when the guard is loose or the mutant is
+equivalent, as its own docstring says.
+
+**Measured** (same PR, 29 mutants): one mutant moved a JSX element out of a ternary branch, leaving two siblings
+with no fragment. The test file failed to load: vitest printed `FAIL <file> [ <file> ]` and no test name, so the
+runner found no failing line naming the expected test and printed STILL-GREEN. Rewritten as valid JSX, the same
+defect went RED.
+
+**Do:** read a STILL-GREEN's captured lines before deciding it survived. A `FAIL <file> [ <file> ]` with no test
+name is a mutant that never ran.
+
 ## 2026-11-28: a changed pixel in someone else's GIF frame costs kilobytes, rows added above it cost nothing
 
 **Believed:** to write new words into frames of an animated GIF another tool encoded, decode each frame, change

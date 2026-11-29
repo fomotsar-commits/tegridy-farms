@@ -10,7 +10,7 @@
 //
 // MUTATION CHECK: in src/lib/navConfig.ts drop `heldTo: addRoute,` from Add: the first test fails, its
 // Add staying /pools. In src/lib/baylaLine.ts make the dark-brick line's `i.brick === 'dark'` false: it
-// fails at the sheet's line.
+// fails at her line.
 import { test, expect, type Page } from '@playwright/test';
 import { BAYLA_LADDER_RECORDING } from './fixtures/baylaLadderPool';
 import { CONNECT_ONLY_WALLET_ADDRESS, CONNECT_ONLY_WALLET_NAME, installConnectOnlySolanaWallet } from './fixtures/solanaConnectOnlyWallet';
@@ -29,13 +29,13 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-/** The island's reading of the test wallet: 42.50°, one row, $BAYLA held for a month. */
+/** The island's reading of the test wallet: 12.50°, a Drifter, under THE GLOW's first line (Observer, 30°) so no card rises; one row, $BAYLA held for a month. */
 function heatPayload() {
   const now = Math.floor(Date.now() / 1000);
   return {
-    address: CONNECT_ONLY_WALLET_ADDRESS, degrees: 42.5, tier: 'Observer', is_cold: false,
+    address: CONNECT_ONLY_WALLET_ADDRESS, degrees: 12.5, tier: 'Drifter', is_cold: false,
     held_since_unix: now - 30 * DAY, as_of_unix: now - 3_600, token_count: 1,
-    breakdown: [{ token_address: BAYLA_MINT, chain: 'solana', name: 'Bayla', symbol: 'BAYLA', heat_degrees: 42.5, first_seen_at_unix: now - 30 * DAY, last_transfer_at_unix: now - 30 * DAY }],
+    breakdown: [{ token_address: BAYLA_MINT, chain: 'solana', name: 'Bayla', symbol: 'BAYLA', heat_degrees: 12.5, first_seen_at_unix: now - 30 * DAY, last_transfer_at_unix: now - 30 * DAY }],
   };
 }
 
@@ -91,13 +91,15 @@ test.describe('the add road at 390', () => {
     await solanaRow(page).click();
     await solanaList(page).getByRole('button', { name: new RegExp(CONNECT_ONLY_WALLET_NAME) }).click();
     // The reading lands in Bayla's line, and the bar's Add follows it.
-    await expect(page.getByTestId('bayla-line-text')).toContainText('42.50°', { timeout: 30_000 });
+    await expect(page.getByTestId('bayla-line-text')).toContainText('12.50°', { timeout: 30_000 });
     await expect(barAdd(page)).toHaveAttribute('href', '/bayla?sheet=add');
 
     await barAdd(page).click();
     await expect(page).toHaveURL(/\/bayla\?sheet=add$/);
-    const sheet = page.getByRole('dialog').filter({ has: page.getByTestId('sheet-bayla') });
-    await expect(sheet.getByTestId('sheet-bayla')).toHaveText("Your brick in $BAYLA's floor is dark.", { timeout: 30_000 });
+    await expect(page.getByTestId('action-sheet')).toBeVisible({ timeout: 30_000 });
+    // Her line over the room the sheet rose on. The sheet quotes the same line once its form has read the pool
+    // (unit tests: BaylaLine.brick.test.tsx; the pool's reads are refused here).
+    await expect(page.getByTestId('bayla-line-text')).toHaveText("Your brick in $BAYLA's floor is dark.", { timeout: 30_000 });
     expect(reads.shareReads()).toBeGreaterThanOrEqual(1);
   });
 
