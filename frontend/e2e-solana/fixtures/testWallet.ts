@@ -212,6 +212,11 @@ export async function installTestWallet(context: BrowserContext, keypair: Keypai
     },
     { name, address: keypair.publicKey.toBase58(), pk: Array.from(keypair.publicKey.toBytes()), chains: CHAINS, icon: ICON, binding: BINDING, messageBinding: MESSAGE_BINDING, versions },
   );
+  // The glow card (src/lib/glow.ts, GLOW_SEEN_KEY) is a dialog the first time a wallet reads past a
+  // heat line. These specs drive the launch rail, so the test wallet has seen the top line, 800.
+  await context.addInitScript(({ key }) => {
+    try { localStorage.setItem(key, '800'); } catch { /* a browser that keeps nothing */ }
+  }, { key: `memetics.glow.${keypair.publicKey.toBase58()}` });
 
   return {
     keypair,
