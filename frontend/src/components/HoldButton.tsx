@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type KeyboardEvent, type Ref, type RefObject } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type KeyboardEvent, type Ref, type RefObject } from 'react';
 import { HOLD_ASSIST_GAP_MS, HOLD_SLOP_PX, HOLD_WAIT_SAY_MS, HOLD_WORDS, createHold, holdHue, linesLit } from '../lib/hold';
 import { drawHoldSparks } from '../lib/holdSparks';
 import { tick, tickPattern } from '../lib/tick';
@@ -178,6 +178,8 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
 
   const loop = useCallback(
     function step() {
+      // A frame already asked for when the button left the page sends nothing (the review of #1402).
+      if (!alive.current) return;
       const now = performance.now();
       const p = paint(now);
       // The ring filling for a click with no finger on the button sends by itself once it closes (the owner, 11-29).
@@ -234,22 +236,32 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     [fire, hold, loop, setPhase],
   );
 
+  // A press taken away leaves an empty ring, never one draining back that a new press would resume: the next press, for
+  // the new trade or wallet or once the button is on again, holds its own whole second (the review of #1402).
+  const takeAway = useCallback(() => {
+    finish('cancel');
+    hold.reset();
+    paint(performance.now());
+  }, [finish, hold, paint]);
+
   // Both take the press away in the commit that changed it (layout effects, the review of #1402): a passive effect runs
   // after the paint, and a ring filling for a click can close and send in a frame before that.
   // A button turned off under a held press (the quote moved, the sender got busy): the press is taken away, nothing sent.
   useLayoutEffect(() => {
-    if (off && hold.held() && phaseRef.current !== 'opening') finish('cancel');
-  }, [off, hold, finish]);
+    if (off && hold.held() && phaseRef.current !== 'opening') takeAway();
+  }, [off, hold, takeAway]);
 
   // What the press is for became another under it, the button still on (a link's coin landing late, another wallet
   // connected): the press is taken away, nothing sent, and it says Stopped (the review of #1402).
   useLayoutEffect(() => {
     if (!hold.held() || phaseRef.current === 'opening' || pressedFor.current === armedFor) return;
-    finish('cancel');
+    takeAway();
     setSaid('stopped');
-  }, [armedFor, hold, finish]);
+  }, [armedFor, hold, takeAway]);
 
-  useEffect(() => {
+  // Off the page in the commit that removes it (a layout effect, the review of #1402): no frame asked for before a
+  // passive cleanup would run can still close the ring and open the wallet after the review is gone.
+  useLayoutEffect(() => {
     alive.current = true;
     const ts = timers.current;
     return () => {

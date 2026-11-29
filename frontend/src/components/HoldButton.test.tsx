@@ -353,6 +353,38 @@ describe('what the button will not do', () => {
     expect(hint()).toHaveAttribute('data-said', 'stopped');
   });
 
+  // The review of #1402: a press taken away leaves no ring for the next one. A ring let go early still drains back and a
+  // quick re-grip resumes it; one taken away because what it was for changed (or the button turned off) is empty, so a
+  // press for the new trade or wallet needs its own whole second.
+  it('a press taken away for another trade leaves an empty ring: the next press needs the whole second', () => {
+    const onHeld = vi.fn();
+    const { rerender } = render(<Sheet onHeld={onHeld} armedFor="SOL|BAYLA|100" />);
+    down();
+    pass(800);
+    rerender(<Sheet onHeld={onHeld} armedFor="SOL|BAYLA|900" />);
+    down();
+    pass(HOLD_MS - 300);
+    up();
+    expect(onHeld).not.toHaveBeenCalled();
+    down();
+    pass(HOLD_MS + 20);
+    up();
+    expect(onHeld).toHaveBeenCalledTimes(1);
+  });
+
+  it('a press taken away by the button turning off leaves an empty ring too', () => {
+    const onHeld = vi.fn();
+    const { rerender } = render(<Sheet onHeld={onHeld} />);
+    down();
+    pass(800);
+    rerender(<Sheet onHeld={onHeld} disabled />);
+    rerender(<Sheet onHeld={onHeld} />);
+    down();
+    pass(HOLD_MS - 300);
+    up();
+    expect(onHeld).not.toHaveBeenCalled();
+  });
+
   it('a render that keeps what the press is for keeps the press: it sends once', () => {
     const onHeld = vi.fn();
     const { rerender } = render(<Sheet onHeld={onHeld} armedFor="SOL|BAYLA|100" />);
