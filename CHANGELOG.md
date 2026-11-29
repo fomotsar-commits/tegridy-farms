@@ -10,6 +10,7 @@ The site's Changelog tab shows both files.
 ### 2026-11-29
 
 - Buy: the press that opens your wallet is held for one second, never tapped (the green Buy on a Jupiter route; on our own pool's route, Sign on its review). A tap does nothing and says so. While you hold, the lines above light one by one and sparks rise. Let go early and nothing is sent. Space or Enter holds it too.
+- BAYLA's ladder card: The pool now shows Kept from early exits, the BAYLA stakers have given up by leaving before their lock ran out, all time, read live from the pool (390,050.44 BAYLA on 2026-11-29). It counts every penalty collected so far, including any later paid out as rewards, plus the penalties still waiting in the stake vault for a sweep. Its note says none of it can leave the pool except as rewards to stakers.
 - Heat: the first time the venue reads your connected wallet past a heat line (30°, 80°, 300° or 800°), a card rises with the line you crossed, your reading under it, the next line and Share on X. Each line plays once in a browser, a higher one plays again, and it never rises for a pasted wallet or over a receipt or the Buy and Add sheet.
 
 ### 2026-11-28
