@@ -27,7 +27,9 @@ export interface Glow {
   next: GlowLineRef | null;
 }
 
-const KEY = 'memetics.glow.';
+/** The localStorage prefix of each wallet's highest seen line. e2e-solana's test wallet seeds it. */
+export const GLOW_SEEN_KEY = 'memetics.glow.';
+const KEY = GLOW_SEEN_KEY;
 /** The lines seen this tab, kept here too: a browser that keeps nothing still plays a line once a page. */
 const seenHere = new Map<string, number>();
 /** Raised this tab (landed or not): a card closed before its landing does not rise again on this page. */
