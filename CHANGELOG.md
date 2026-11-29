@@ -9,6 +9,11 @@ The site's Changelog tab shows both files.
 
 ### 2026-11-28
 
+- Range pools: how a position earns now reads "Positions in range share" its part of each fee, split by the liquidity each has at the current price.
+- Pools: the Rates card's Details say the 1%, 0.84% and 0.16% split once instead of four times, and list everything the venue earns under "The venue earns:", the launch pools' 0.05% included.
+- Pools and Range pools: "vault" now means only the team's vault. Where a pool's own account for a coin is frozen or named wrong, the message calls it the pool's own account.
+- Range pools: messages that said "cannot" now say what is true and what to do, and call Jupiter's price the market price, as the rest of the page does.
+- Pools and Range pools: the Rates drawing's venue pipe no longer runs through "TO THE VENUE", and on the range strip neither price line runs through the other's label.
 - Home, total value: BAYLA, BOBO, SOY, BRAINLET and RIZZ in our pools are counted at Jupiter's market price, and only while Jupiter reports at least $5,000 of trading depth for the coin, never at a price in our own pools, so no pool can set the price it is counted at. The "$200 pool here" mark on the swap list follows the same prices.
 - Pools: a link to a pairing coin (/pools?priced= with the whole address of USDC, BAYLA, BOBO, SOY, BRAINLET or RIZZ) opens on a list of every pool here priced in that coin, the oldest first, under the coin's whole address. "Every pool" goes back to the full list. Picking a token in the search never changes the list.
 - Pools: the Rates details now say the venue's cut of each trade is paid in the coin the trader pays, and that when that coin charges a transfer fee, part of the cut goes to its fee collector as it is collected.
