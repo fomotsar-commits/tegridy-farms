@@ -152,6 +152,21 @@ export const ui = {
 };
 
 /**
+ * A position on /pools is one row, its long card one tap in (island answer forty, §3 piece 2): tap the row open,
+ * as a person does, before anything inside it is pressed or counted. A closed fold hides its controls from
+ * getByRole, so they can be neither found nor counted until it opens. Nothing for a row with no fold (a share
+ * not placed in a pool), or one already open.
+ */
+export async function openShare(row: Locator): Promise<void> {
+  const fold = row.getByTestId('lp-position-fold');
+  await expect(row).toBeAttached();
+  if ((await fold.count()) === 0) return;
+  if (await fold.evaluate((d) => (d as HTMLDetailsElement).open)) return;
+  await row.getByTestId('lp-position-row').click();
+  await expect(fold).toHaveAttribute('open', '');
+}
+
+/**
  * The element at the centre of `loc` must be `loc` or inside it. Returns nothing; fails
  * naming what covers it.
  */

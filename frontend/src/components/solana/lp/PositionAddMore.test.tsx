@@ -931,8 +931,11 @@ describe('a pool priced in a delisted coin', () => {
       expect(within(r).queryByRole('button', { name: ADD_MORE })).toBeNull();
       expect(within(r).getByRole('button', { name: 'Remove liquidity' })).toBeInTheDocument();
       const line = within(r).getByTestId('lp-position-withdraw-only');
-      expect(within(line).getByText(WITHDRAW_ONLY_LINE).closest('details')).toBeNull();
-      expect(within(line).getByText(withdrawOnlyWhy(USDC_QUOTE)).closest('details')).not.toBeNull();
+      // The line on the long card itself (its row's fold: island answer forty), the why in its small print.
+      expect(within(line).getByText(WITHDRAW_ONLY_LINE).closest('details')).toHaveAttribute('data-testid', 'lp-position-fold');
+      const why = within(line).getByText(withdrawOnlyWhy(USDC_QUOTE)).closest('details');
+      expect(why).not.toBeNull();
+      expect(why).not.toHaveAttribute('data-testid', 'lp-position-fold');
     });
   });
 });

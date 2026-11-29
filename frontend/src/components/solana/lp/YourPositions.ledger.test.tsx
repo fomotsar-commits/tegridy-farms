@@ -242,7 +242,8 @@ describe('the row, top to bottom', () => {
     const li = await rowOf(p);
     const check = within(li).getByText('Token check');
     expect(check.nextElementSibling).toHaveTextContent('allowed, with warnings');
-    expect(check.closest('details')).toBeNull();
+    // On the long card itself (its row's fold, one tap in: island answer forty), not in its small print.
+    expect(check.closest('details')).toHaveAttribute('data-testid', 'lp-position-fold');
     expect(within(li).getAllByText('Token check')).toHaveLength(1);
   });
 

@@ -3,7 +3,7 @@
 // page it owns, as the top bar's is: lit only on its own URL, a word went dark one press away from it.
 
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const account = vi.hoisted(() => ({ isConnected: false }));
@@ -11,6 +11,10 @@ vi.mock('wagmi', () => ({ useAccount: () => account }));
 
 import { BottomNav } from './BottomNav';
 import { LAUNCH_SECTION, EARN_SECTION, POOLS_SECTION, SWAP_SECTION } from '../../lib/navConfig';
+import { BAYLA_MINT } from '../../lib/bungalows';
+import { setLastReading } from '../../lib/heat/heatStore';
+import { setSolanaSurface } from '../../lib/solanaSurface';
+import type { HeatReading } from '../../lib/heat/heatOracle';
 
 function mount(path = '/', hash = '') {
   return render(
@@ -37,7 +41,50 @@ function lit(path: string, hash = ''): string[] {
 
 afterEach(() => {
   account.isConnected = false;
+  setLastReading(null);
+  setSolanaSurface(BAR, null);
   window.localStorage.clear();
+});
+
+const WALLET = 'Upmhw8i6RSLXoj4yGzq9ZYLXb4UzZMRm7BSX8BxCdEd';
+const BAR = {};
+/** The hand's Solana wallet, connected (as SolanaProviders reports it). */
+const connect = (address = WALLET) => setSolanaSurface(BAR, { open: () => undefined, address, connecting: false });
+/** The island's reading of a wallet: one row, $BAYLA held. */
+const holdsBayla = (address = WALLET): HeatReading => ({
+  address, degrees: 42, tier: 'Observer', isCold: false, heldSinceUnix: 1, asOfUnix: 2, tokenCount: 1, observedAt: 2, xHandle: null, daysToNextTier: null, daysToPlant: null,
+  breakdown: [{ tokenAddress: BAYLA_MINT, chain: 'solana', name: 'Bayla', symbol: 'BAYLA', degrees: 42, firstSeenAtUnix: 1, lastTransferAtUnix: 1, retired: false, roomRank: null, roomHolders: null }],
+});
+
+// Island answer forty, §3 piece 2 and §6 A: Add opens the floor of the coin the connected wallet holds.
+describe('BottomNav: Add opens the floor of the coin the wallet holds', () => {
+  const add = () => screen.getByRole('link', { name: 'Add' });
+  it('a connected wallet that holds $BAYLA, no room entered: her room with the Add sheet open', () => {
+    connect();
+    setLastReading(holdsBayla());
+    tabs();
+    expect(add().getAttribute('href')).toBe('/bayla?sheet=add');
+  });
+
+  it('follows the reading when it lands after the bar is drawn', () => {
+    connect();
+    tabs();
+    expect(add().getAttribute('href')).toBe('/pools');
+    act(() => setLastReading(holdsBayla()));
+    expect(add().getAttribute('href')).toBe('/bayla?sheet=add');
+  });
+
+  it('a pasted wallet’s coins never move it: /pools, as for a stranger', () => {
+    connect();
+    setLastReading(holdsBayla('6VHowW4pnD4WTGsXhqBp6yxGgC3EExVmYgebSrRNu2tY'));
+    tabs();
+    expect(add().getAttribute('href')).toBe('/pools');
+    cleanup();
+    act(() => setSolanaSurface(BAR, null));
+    setLastReading(holdsBayla());
+    tabs();
+    expect(add().getAttribute('href')).toBe('/pools');
+  });
 });
 
 describe('BottomNav: the five words', () => {
