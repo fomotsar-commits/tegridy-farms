@@ -235,10 +235,21 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     };
   }, []);
 
+  // A press beginning while the ring fills for a click (the review of #1398): "Press again to stop" stops it the moment
+  // the press begins, never at its release, which could come after the ring had closed and opened the wallet. That
+  // press's own click starts nothing: a finger's click lands within a second of its press (the tap rule in onClick),
+  // and a key's press sends no click at all.
+  const stopAssist = (): boolean => {
+    if (by.current !== 'assist') return false;
+    finish('cancel');
+    setSaid('stopped');
+    return true;
+  };
   const onPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
     lastPointerAt.current = performance.now();
     if (e.button !== 0) return;
     e.preventDefault();
+    if (stopAssist()) return;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
@@ -256,7 +267,8 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key !== ' ' && e.key !== 'Enter') return;
     e.preventDefault();
-    if (!e.repeat) start(`key:${e.key}`);
+    if (e.repeat || stopAssist()) return;
+    start(`key:${e.key}`);
   };
   const onKeyUp = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key !== ' ' && e.key !== 'Enter') return;
@@ -268,11 +280,7 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
   // (the owner's word 11-29). A finger's own tap is never this: its click follows its press, already refused in words.
   const onClick = (e: MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
-    if (by.current === 'assist') {
-      finish('cancel');
-      setSaid('stopped');
-      return;
-    }
+    if (stopAssist()) return;
     if (off || phaseRef.current !== 'idle' || hold.held()) return;
     if (performance.now() - lastPointerAt.current < HOLD_ASSIST_GAP_MS) return;
     start('assist');

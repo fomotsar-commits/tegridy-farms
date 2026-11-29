@@ -87,6 +87,38 @@ describe('a click with no finger on the button', () => {
     expect(go()).toHaveTextContent('Hold to buy BAYLA');
   });
 
+  it('a finger pressing again stops it the moment it touches, even a frame before the ring closes', () => {
+    const onHeld = vi.fn();
+    render(<Sheet onHeld={onHeld} />);
+    act(() => void fireEvent.click(go()));
+    pass(900);
+    down();
+    pass(300); // past the second: the ring must already be stopped
+    expect(onHeld).not.toHaveBeenCalled();
+    expect(hint()).toHaveAttribute('data-said', 'stopped');
+    up();
+    act(() => void fireEvent.click(go())); // that press's own click starts nothing
+    pass(2_000);
+    expect(onHeld).not.toHaveBeenCalled();
+    expect(go()).toHaveTextContent('Hold to buy BAYLA');
+  });
+
+  it('a key pressed again stops it the moment it goes down', () => {
+    const onHeld = vi.fn();
+    render(<Sheet onHeld={onHeld} />);
+    act(() => void fireEvent.click(go()));
+    pass(900);
+    act(() => void fireEvent.keyDown(go(), { key: 'Enter' }));
+    pass(300);
+    act(() => void fireEvent.keyUp(go(), { key: 'Enter' }));
+    pass(2_000);
+    expect(onHeld).not.toHaveBeenCalled();
+    expect(hint()).toHaveAttribute('data-said', 'stopped');
+    // The key sent no click, so nothing is left waiting to swallow one: the next click alone starts the ring again.
+    act(() => void fireEvent.click(go()));
+    expect(hint()).toHaveAttribute('data-said', 'assist');
+  });
+
   it('a finger’s own tap is never this: its click follows its press, and nothing starts', () => {
     const onHeld = vi.fn();
     render(<Sheet onHeld={onHeld} />);
