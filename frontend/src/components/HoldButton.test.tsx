@@ -87,6 +87,20 @@ describe('a click with no finger on the button', () => {
     expect(go()).toHaveTextContent('Hold to buy BAYLA');
   });
 
+  it('stopped and started again at once, it fills a whole second again: never from where it was stopped', () => {
+    const onHeld = vi.fn();
+    render(<Sheet onHeld={onHeld} />);
+    act(() => void fireEvent.click(go()));
+    pass(800);
+    act(() => void fireEvent.click(go())); // stop
+    act(() => void fireEvent.click(go())); // and start again
+    expect(hint()).toHaveAttribute('data-said', 'assist');
+    pass(HOLD_MS - 100);
+    expect(onHeld).not.toHaveBeenCalled();
+    pass(120);
+    expect(onHeld).toHaveBeenCalledTimes(1);
+  });
+
   it('a finger pressing again stops it the moment it touches, even a frame before the ring closes', () => {
     const onHeld = vi.fn();
     render(<Sheet onHeld={onHeld} />);

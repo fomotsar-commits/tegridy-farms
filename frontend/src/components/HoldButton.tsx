@@ -283,6 +283,8 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     if (stopAssist()) return;
     if (off || phaseRef.current !== 'idle' || hold.held()) return;
     if (performance.now() - lastPointerAt.current < HOLD_ASSIST_GAP_MS) return;
+    // A whole second every time (the review of #1398): never resumed from a ring still draining from a stop.
+    hold.reset();
     start('assist');
     if (by.current === 'assist') setSaid('assist');
   };
