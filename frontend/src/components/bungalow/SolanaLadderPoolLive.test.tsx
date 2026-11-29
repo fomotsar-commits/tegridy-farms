@@ -1671,3 +1671,45 @@ describe('an opened lock says it keeps earning at its own weight', () => {
     expect(screen.queryByText(/until you withdraw/)).toBeNull();
   });
 });
+
+// Owner, 2026-11-29: what early exits forfeit must be visible on the card. It sits in two
+// places: the reward vault (early_exit, and hatch penalties once swept) and the stake vault
+// (hatch penalties still waiting for the sweep). Either one alone under-counts.
+describe('what early exits left in the pool', () => {
+  it('adds the penalties already in the reward vault to the ones still waiting for a sweep', async () => {
+    reads.pool = {
+      ok: true,
+      value: poolView({ penaltyCollectedCumulative: 1_532_823_256n, orphanedPenaltyRaw: 388_517_620_080n }),
+    };
+    draw();
+    await statGrid();
+    const kept = stat('Kept from early exits');
+    expect(kept.getByText(fmtRaw(390_050_443_336n, 6))).toBeTruthy();
+    expect(kept.getByText('BAYLA')).toBeTruthy();
+    // An ALL-TIME total: rewards paid out later never lower it, so the note must not claim
+    // the pool still holds it, only that none of it can go anywhere but to stakers.
+    const note = noteFor('Kept from early exits');
+    expect(note).toMatch(/all time/);
+    expect(note).toMatch(/None of it can leave this pool except as rewards to stakers/);
+    expect(note).not.toMatch(/stays in this pool|still (holds|in)/);
+  });
+
+  it('counts a penalty only while it waits in the stake vault, and only once after it is swept', async () => {
+    // Before the sweep: all of it orphaned. After: all of it collected. The card says the same.
+    reads.pool = { ok: true, value: poolView({ penaltyCollectedCumulative: 0n, orphanedPenaltyRaw: 375_000_000n }) };
+    const before = draw();
+    await statGrid();
+    expect(stat('Kept from early exits').getByText(fmtRaw(375_000_000n, 6))).toBeTruthy();
+    before.unmount();
+    reads.pool = { ok: true, value: poolView({ penaltyCollectedCumulative: 375_000_000n, orphanedPenaltyRaw: 0n }) };
+    draw();
+    await statGrid();
+    expect(stat('Kept from early exits').getByText(fmtRaw(375_000_000n, 6))).toBeTruthy();
+  });
+
+  it('a pool nobody has left early shows a real zero, not a dash', async () => {
+    draw();
+    await statGrid();
+    expect(stat('Kept from early exits').getByText('0')).toBeTruthy();
+  });
+});
