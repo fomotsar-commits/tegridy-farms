@@ -35,7 +35,7 @@ import {
   signedTok, solExact, tok, units, waitPoolOpenByWallClock, withdrawPlan, type Actor, type Prices,
 } from './fixtures/lpPage';
 import { gapCostOf, lossAtMarketUp, marketIn, matchAtMarket, priceOf } from './fixtures/market';
-import { ui, expectPressableAtSizes, tokensToInput } from './fixtures/ui';
+import { ui, expectPressableAtSizes, openShare, tokensToInput } from './fixtures/ui';
 import { USDC_MINT, giveUsdc, usdc, usdcAccount, usdcAmount } from './fixtures/usdc';
 import { parseDecimalToBaseUnits } from '../src/lib/launcher/solana/curve/format';
 import { formatSolPrice } from '../src/lib/solana/lp/format';
@@ -384,6 +384,7 @@ test.describe('a BAYLA/USDC pool (chromium only)', () => {
     await expect(ui.lp.create.card(p).getByTestId('lp-create-opened')).toContainText(`You opened a USDC pool for this token just now (${pool.toBase58()}).`);
     const row = positionRow(p, pool);
     await expect(row).toHaveAttribute('data-remove', 'offer', { timeout: 60_000 });
+    await openShare(row);
     await expect(ui.lp.addMore(row)).toBeVisible();
     expect(a.wallet.signed()).toHaveLength(1);
     expect(a.rpc.violations).toEqual([]);

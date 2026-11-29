@@ -135,6 +135,8 @@ export const BAYLA_LINES = {
   doorDays: (degrees: string, days: number) => `${degrees}°. Resident in ${days} ${dayWord(days)}.`,
   doorWarming: (degrees: string) => `${degrees}°. Every held day counts toward the door.`,
   slow: (price: string, age: string) => `Jupiter is slow. The pool's own price is ${price}, read ${age} ago. Adding stays open.`,
+  /** In a room, for a wallet read to hold no share in its pool (island answer forty, §3 piece 2). One "$" of the coin's own is dropped. */
+  darkBrick: (coin: string) => `Your brick in $${coin.replace(/^\$/, '')}'s floor is dark.`,
   done: 'Done. Your fee went to the island. Read it.',
   intelFire: (bayla: string) => `The fire took ${bayla} $BAYLA this week.`,
   buttons: {

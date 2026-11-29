@@ -16,6 +16,7 @@ import { DEFAULT_SLIPPAGE_BPS } from '../curve/uiFormat';
 import { poolDays } from '../../../lib/solana/lp/poolDays';
 import { TRENCHER_WORDS } from '../../../lib/arrival';
 import { bungalowByAddress } from '../../../lib/bungalows';
+import { hueOf } from '../../../lib/floorMoment';
 import { tradesExplain } from '../../../lib/solana/lp/poolGrowth';
 import { lastTrade } from '../../../lib/solana/lp/poolPast';
 import { QUOTE_COINS_OR, WITHDRAW_ONLY_LINE, isWithdrawOnly, withdrawOnlyWhy } from '../../../lib/solana/lp/quotes';
@@ -146,6 +147,30 @@ function useTurns(): InTurn {
 
 const HEAD = 'text-white font-semibold text-[12px]';
 const HINT = 'text-white/70';
+
+/** The hue a share's brick is lit in: an island coin's own (Bayla's green on hers), any other coin's from its mint, so a copy never wears a real coin's colour. */
+const brickSeed = (view: PoolView) => bungalowByAddress('solana', view.tokenMint)?.symbol ?? view.tokenMint;
+
+/** The wallet's brick in a pool's floor, lit: the island's drawing of a share (answer forty), 17 by 9, in the coin's hue. */
+function Brick({ seed }: { seed: string }) {
+  const rgb = hueOf(seed).rgb.join(',');
+  return (
+    <i
+      aria-hidden="true"
+      data-testid="lp-brick"
+      data-lit="true"
+      className="inline-block shrink-0"
+      style={{
+        width: 17,
+        height: 9,
+        borderRadius: 2,
+        border: '1px solid rgba(255,255,255,0.85)',
+        background: `linear-gradient(90deg, rgb(20,241,149), #fff 50%, rgb(${rgb}))`,
+        boxShadow: `0 0 10px rgba(${rgb},0.7)`,
+      }}
+    />
+  );
+}
 
 export function YourPositions({
   readers,
@@ -441,26 +466,9 @@ function PositionRow({
       <Row label="You hold" value={tokenText(p.lpAmount, view ? view.snapshot.pool.lpMintDecimals : null, 'shares')} mono={false} />
     </>
   );
-  return (
-    <m.li
-      initial={landed ? { opacity: 0, y: 24, scale: 0.97 } : false}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-      className="rounded-lg p-3 space-y-1.5"
-      style={{
-        background: 'rgba(0,0,0,0.35)',
-        border: landed ? '1px solid rgba(49,208,170,0.65)' : '1px solid rgba(255,255,255,0.08)',
-        boxShadow: landed ? '0 0 24px rgba(49,208,170,0.25)' : undefined,
-      }}
-      data-testid="lp-position"
-      data-landed={landed ? 'true' : undefined}
-      data-pool={view?.address ?? ''}
-      data-lp-mint={p.lpMint}
-      data-placement={p.placement}
-      data-pool-kind={pool?.kind ?? 'none'}
-      data-remove={offer}
-    >
-      {view ? <h3 className={HEAD}>{pairLabel(view, safety)}</h3> : shareRows}
+  // The long card: everything about the share below its row (island answer forty, one tap in).
+  const card = (
+    <>
       {/* Day 0 is the deposit's own day: the doubling starts tomorrow, so there is nothing to say yet. */}
       {warmed && days !== null && days >= 1 && (
         <p className="text-[12.5px] font-semibold" style={{ color: '#31d0aa' }} data-testid="lp-double-days">
@@ -579,6 +587,43 @@ function PositionRow({
           )}
         </div>
       </details>
+    </>
+  );
+  return (
+    <m.li
+      initial={landed ? { opacity: 0, y: 24, scale: 0.97 } : false}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ type: 'spring', stiffness: 260, damping: 22 }}
+      className={view ? 'rounded-lg px-0.5 py-0.5' : 'rounded-lg p-3 space-y-1.5'}
+      style={{
+        background: 'rgba(0,0,0,0.35)',
+        border: landed ? '1px solid rgba(49,208,170,0.65)' : '1px solid rgba(255,255,255,0.08)',
+        boxShadow: landed ? '0 0 24px rgba(49,208,170,0.25)' : undefined,
+      }}
+      data-testid="lp-position"
+      data-landed={landed ? 'true' : undefined}
+      data-pool={view?.address ?? ''}
+      data-lp-mint={p.lpMint}
+      data-placement={p.placement}
+      data-pool-kind={pool?.kind ?? 'none'}
+      data-remove={offer}
+    >
+      {view ? (
+        // One short row: the brick, lit (the share is the wallet's own), the pair and the share. The rest is one tap in.
+        <details data-testid="lp-position-fold">
+          <LpSummary testId="lp-position-row" className="gap-2 text-white">
+            <Brick seed={brickSeed(view)} />
+            <h3 className={`${HEAD} min-w-0 truncate`}>{pairLabel(view, safety)}</h3>
+            {p.value && <span className="ml-auto shrink-0 text-[12px] text-white/70 tabular-nums">{p.value.sharePct.toFixed(4)}%</span>}
+          </LpSummary>
+          <div className="space-y-1.5 px-2.5 pb-2.5">{card}</div>
+        </details>
+      ) : (
+        <>
+          {shareRows}
+          {card}
+        </>
+      )}
     </m.li>
   );
 }

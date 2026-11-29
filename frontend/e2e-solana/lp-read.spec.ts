@@ -19,7 +19,7 @@ import { getAssociatedTokenAddressSync } from '@solana/spl-token';
 import { CP_SWAP_PROGRAM, chain, fundedKeypair, sol, tokenAmount } from './fixtures/chain';
 import { installRpcGuard, type RpcGuard } from './fixtures/rpcGuard';
 import { installTestWallet, type TestWallet } from './fixtures/testWallet';
-import { ui, SHOT_SIZES, clickReal, connectWallet, expectClickable, expectNoSidewaysScroll } from './fixtures/ui';
+import { ui, SHOT_SIZES, clickReal, connectWallet, expectClickable, expectNoSidewaysScroll, openShare } from './fixtures/ui';
 import {
   CREATE_POOL_FEE_RECEIVER, createClassicToken, createSolPool, createTransferHookToken, installJupiterStub, installPoolIndex, type CreatedPool,
 } from './fixtures/lp';
@@ -232,6 +232,14 @@ test('your positions: the wallet’s own pool share, read from its token account
   await expect(row).toContainText('no problems found');
   // Every coin is named by its own ticker (owner, 2026-10-22), a token the site has no room for too.
   await expect(row.getByRole('heading', { level: 3 })).toHaveText('ECLEAN / SOL · 1% tier');
+  // One short row (island answer forty, §3 piece 2): its brick lit, the share on it, the long card one tap in.
+  const fold = row.getByTestId('lp-position-fold');
+  await expect(row.getByTestId('lp-brick')).toHaveAttribute('data-lit', 'true');
+  await expect(row.getByTestId('lp-position-row')).toContainText(`${pct}%`);
+  await expect(fold).not.toHaveAttribute('open', '');
+  await expect(row.getByTestId('lp-fees-in-shares')).toBeHidden();
+  await openShare(row);
+  await expect(row.getByTestId('lp-fees-in-shares')).toBeVisible();
   expect(a.wallet!.records, 'reading positions put nothing in front of the wallet').toEqual([]);
   expect(a.rpc.violations).toEqual([]);
   await a.ctx.close();

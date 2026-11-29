@@ -150,10 +150,39 @@ export const ui = {
 };
 
 /**
+ * A position on /pools is one row, its long card one tap in (island answer forty, §3 piece 2): a control
+ * folded in a row is reached as a person reaches it, by a tap on the row. Nothing for a control outside a
+ * row's fold, or in one already open.
+ */
+export async function unfold(loc: Locator): Promise<void> {
+  const one = loc.first();
+  await expect(one).toBeAttached();
+  const folded = await one.evaluate((el) => {
+    const fold = el.closest('details[data-testid="lp-position-fold"]');
+    return fold instanceof HTMLDetailsElement && !fold.open;
+  });
+  if (!folded) return;
+  const fold = one.locator('xpath=ancestor::details[@data-testid="lp-position-fold"][1]');
+  await fold.locator('xpath=./summary').click();
+  await expect(fold).toHaveAttribute('open', '');
+}
+
+/** Tap a position's row open (its long card one tap in), unless it is open already. */
+export async function openShare(row: Locator): Promise<void> {
+  const fold = row.getByTestId('lp-position-fold');
+  await expect(row).toBeAttached();
+  if ((await fold.count()) === 0) return;
+  if (await fold.evaluate((d) => (d as HTMLDetailsElement).open)) return;
+  await row.getByTestId('lp-position-row').click();
+  await expect(fold).toHaveAttribute('open', '');
+}
+
+/**
  * The element at the centre of `loc` must be `loc` or inside it. Returns nothing; fails
  * naming what covers it.
  */
 export async function expectClickable(loc: Locator, what = 'element'): Promise<void> {
+  await unfold(loc);
   // Visible first (bounded by the expect timeout): a read of a missing element would wait
   // out the whole test.
   await expect(loc, `${what} should be visible`).toBeVisible();
@@ -252,6 +281,7 @@ export async function expectPressableAtSizes(p: Page, label: string, controls: A
     await p.setViewportSize({ width, height: heights[width] });
     await expectNoSidewaysScroll(p);
     for (const [loc, what] of controls) {
+      await unfold(loc);
       await expect(loc, `${what} should be visible (${label}, ${width}px)`).toBeVisible();
       await loc.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await expectClickable(loc, `${what} (${label}, ${width}px)`);

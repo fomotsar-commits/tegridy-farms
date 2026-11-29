@@ -166,6 +166,28 @@ describe("the venue's doors, a room's doors with no coin named", () => {
     expect(screen.getByRole('link', { name: 'Stake' }).getAttribute('href')).toBe(barTo('Earn'));
   });
 
+  // Island answer forty, §3 piece 2: the bar's Add opens the floor of the coin the connected wallet holds,
+  // and the hero's Add door is the same door.
+  it('Add opens the floor of the coin the connected wallet holds, as the bar’s word does', async () => {
+    const { setLastReading } = await import('../lib/heat/heatStore');
+    const { setSolanaSurface } = await import('../lib/solanaSurface');
+    const { BAYLA_MINT } = await import('../lib/bungalows');
+    const wallet = 'Upmhw8i6RSLXoj4yGzq9ZYLXb4UzZMRm7BSX8BxCdEd';
+    const hand = {};
+    setSolanaSurface(hand, { open: () => undefined, address: wallet, connecting: false });
+    setLastReading({
+      address: wallet, degrees: 42, tier: 'Observer', isCold: false, heldSinceUnix: 1, asOfUnix: 2, tokenCount: 1, observedAt: 2, xHandle: null, daysToNextTier: null, daysToPlant: null,
+      breakdown: [{ tokenAddress: BAYLA_MINT, chain: 'solana', name: 'Bayla', symbol: 'BAYLA', degrees: 42, firstSeenAtUnix: 1, lastTransferAtUnix: 1, retired: false, roomRank: null, roomHolders: null }],
+    });
+    try {
+      mount();
+      expect(screen.getByRole('link', { name: 'Add' }).getAttribute('href')).toBe('/bayla?sheet=add');
+    } finally {
+      setLastReading(null);
+      setSolanaSurface(hand, null);
+    }
+  });
+
   it('sends Scan, Marketplace and NFT loans where a room sends them', () => {
     mount();
     expect(screen.getByRole('link', { name: 'Scan' }).getAttribute('href')).toBe('/scan');
