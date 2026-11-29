@@ -34,6 +34,7 @@ import { quoteOwnPool } from '../../../solana/cpswap/read';
 import { refreshLaunchPool, type LaunchPool } from '../discover/pool';
 import { MAX_OWN_PRIORITY_LAMPORTS } from './budget';
 import { bodySteps, buildAndSimulate, notSent } from './prepare';
+import { SOL_QUOTE, isWithdrawOnly, withdrawOnlyRefusal } from '../../../solana/lp/quotes';
 import { slippageProblem } from './trade';
 import type { OpenGate, Prepared, TxSummary, TxVersion, WriteRpc } from './types';
 import { closeWsolIxs, openWsolIx, syncCredit, wrapIxs, wsolPlanFrom, type WsolPlan } from './wsol';
@@ -55,6 +56,8 @@ export async function preparePoolSwap(
   const bad = slippageProblem(a.slippageBps);
   if (bad) return notSent('build', bad);
   if (a.amountIn <= 0n) return notSent('build', 'Enter an amount above zero.');
+  // A launch's own pool is priced in SOL: once SOL is delisted it is withdraw-only, like every pool priced in it (quotes.ts).
+  if (isWithdrawOnly(SOL_QUOTE)) return notSent('build', withdrawOnlyRefusal(SOL_QUOTE));
 
   const cp = gate.cfg.cpSwapProgram;
   const poolKey = a.pool.address;
