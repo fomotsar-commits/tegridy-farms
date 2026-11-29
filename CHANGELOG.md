@@ -7,10 +7,13 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
-### 2026-11-28
+### 2026-11-29
 
 - The Gold Card: this site no longer sells it (it paid no ETH and nothing here needs it). If you hold a paid term, its page says about how much TOWELI ending it sends back and ends it in one transaction. The TOWELI room says its staking is closing wherever it invited a new stake or promised rewards, and its row on Earn reads Closing: claim only. Words that called the venue Tegridy, link previews included, now say memetics.finance.
 - Swap fees: on Ethereum, Base and Robinhood Chain the venue's swap fee and its cut of pool fees now go to that chain's treasury Safe (the Ethereum swap fee after a referral share). The TOWELI room says so wherever it said the fee went to stakers: its home, farm, Gold Card, FAQ, assistant and Treasury page, and Swap, which on Ethereum now shows where the fee goes. The Gold Card says it pays no ETH, and the room says TOWELI staking is closing instead of inviting new stakes.
+
+### 2026-11-28
+
 - Range pools: how a position earns now reads "Positions in range share" its part of each fee, split by the liquidity each has at the current price.
 - Pools: the Rates card's Details say the 1%, 0.84% and 0.16% split once instead of four times, and list everything the venue earns under "The venue earns:", the launch pools' 0.05% included.
 - Pools and Range pools: "vault" now means only the team's vault. Where a pool's own account for a coin is frozen or named wrong, the message calls it the pool's own account.

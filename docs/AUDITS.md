@@ -1,4 +1,4 @@
-# Tegridy Farms — Audit Index
+# memetics.finance: audit index
 
 One page, one truth. Every security review, where it came from, what's still open. Nothing is hidden.
 
@@ -24,7 +24,7 @@ A paid human audit by a recognised firm (OpenZeppelin / Trail of Bits / Spearbit
 
 | If you are… | Start with… | Then read… |
 |---|---|---|
-| **A depositor sizing risk** | [`RisksPage` on tegridyfarms.vercel.app](https://tegridyfarms.vercel.app/risks) | [`SPARTAN_AUDIT.txt`](./archive/SPARTAN_AUDIT.txt) + [`FIX_STATUS.md`](./archive/FIX_STATUS.md) |
+| **A depositor sizing risk** | [`RisksPage` on memetics.finance](https://memetics.finance/risks) | [`SPARTAN_AUDIT.txt`](./archive/SPARTAN_AUDIT.txt) + [`FIX_STATUS.md`](./archive/FIX_STATUS.md) |
 | **An auditor / researcher** | [`SECURITY.md`](../SECURITY.md) | [`SECURITY_AUDIT_300_AGENT.md`](./archive/SECURITY_AUDIT_300_AGENT.md) |
 | **A developer / integrator** | [`docs/ARCHITECTURE.md`](./ARCHITECTURE.md) | [`AUDIT_FINDINGS.md`](./archive/AUDIT_FINDINGS.md) |
 
