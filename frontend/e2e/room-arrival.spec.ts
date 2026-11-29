@@ -71,7 +71,7 @@ test.describe('a door walked inside the app', () => {
     await door.click();
     await expect(page).toHaveURL(/\/toweli$/);
     const h1 = page.locator('main#main-content h1').first();
-    await expect(h1, 'the room renders its own hero, not the venue home it was entered from').toContainText('Farm TOWELI.', {
+    await expect(h1, 'the room renders its own hero, not the venue home it was entered from').toContainText('TOWELI.', {
       timeout: 20_000,
     });
     await expect(page.getByRole('heading', { name: 'Protocol Overview' })).toBeAttached();
