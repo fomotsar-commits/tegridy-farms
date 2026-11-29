@@ -252,6 +252,7 @@ test.describe('group A (chromium and mobile-chrome)', () => {
     // The lock is per direction: the creator's share in pool A can still be taken out.
     await ensureConnected(p);
     await expect(positionRow(p, A.poolA.address)).toHaveAttribute('data-remove', 'offer', { timeout: 60_000 });
+    await openShare(positionRow(p, A.poolA.address));
     await pressable(ui.lp.removeButton(positionRow(p, A.poolA.address)), 'Remove liquidity on pool A');
 
     // The reload checks the note once on its own; released before that check is refused,
@@ -980,6 +981,7 @@ test.describe('group B (chromium only)', () => {
     for (const pool of [B.pu, B.pr]) {
       const row = positionRow(p, pool.address);
       await expect(row).toHaveAttribute('data-remove', 'offer', { timeout: 60_000 });
+      await openShare(row);
       await pressable(ui.lp.removeButton(row), 'Remove liquidity');
     }
     expect(a.wallet.signed()).toHaveLength(1);

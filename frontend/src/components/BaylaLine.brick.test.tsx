@@ -12,7 +12,7 @@ import { clearLanded, markLanded } from '../lib/landed';
 import { clearScreenMoves } from '../lib/screenMove';
 import { clearReceipt } from '../lib/receipt';
 import { setSolanaSurface } from '../lib/solanaSurface';
-import { resetBricksForTests, setBrickReaderForTests, type Brick } from '../lib/brick';
+import { forgetBricks, resetBricksForTests, setBrickReaderForTests, type Brick } from '../lib/brick';
 import { BAYLA_MINT, BUNGALOW_STORAGE_KEY, BUNGALOWS } from '../lib/bungalows';
 import type { HeatReading } from '../lib/heat/heatOracle';
 
@@ -111,5 +111,17 @@ describe('Bayla’s line on the add road: the brick', () => {
     expect(read).toHaveBeenCalledTimes(2);
     act(() => clearLanded());
     expect(text()).toBe('12.34° Observer. Every day in this pool counts double.');
+  });
+
+  // Review of #1400: a removal records no add, and a cached lit brick outlived the share it read.
+  it('asks again once a liquidity flow finishes (a removal, a claim): a brick lit before can be dark now', async () => {
+    answers = ['lit', 'dark'];
+    setLastReading(reading());
+    inBaylasRoom();
+    await act(async () => {});
+    expect(text()).toBe('12.34° Observer. Every day in this pool counts double.');
+    await act(async () => forgetBricks());
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(text()).toBe("Your brick in $BAYLA's floor is dark.");
   });
 });

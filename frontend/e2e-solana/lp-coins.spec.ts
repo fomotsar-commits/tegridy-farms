@@ -568,6 +568,7 @@ test.describe('a BAYLA/USDC pool (chromium only)', () => {
     await connect(p);
     const row = positionRow(p, S.pool);
     await expect(row).toHaveAttribute('data-remove', 'offer', { timeout: 60_000 });
+    await openShare(row);
     await expectPressableAtSizes(p, 'C4 position', [[ui.lp.removeButton(row), 'Remove liquidity'], [ui.lp.addMore(row), 'Add more liquidity']]);
     await press(ui.lp.addMore(row), 'Add more liquidity');
 

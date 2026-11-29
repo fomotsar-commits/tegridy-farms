@@ -9,7 +9,9 @@ The site's Changelog tab shows both files.
 
 ### 2026-11-29
 
-- Add: with a Solana wallet connected that holds an island coin, Add (the bar's and the home's) opens that coin's room with the Add sheet up, the warmest coin when it holds several. On /pools each of your positions is one short row with its brick lit, the full card one tap in. In a room whose pool you have no share in, Bayla's line says "Your brick in $COIN's floor is dark."
+- Add: with a Solana wallet connected that holds an island coin, Add (the bar's and the home's) opens that coin's room with the Add sheet up, the warmest coin when it holds several.
+- Pools: each of your positions is one short row with its brick lit, the full card one tap in.
+- Bayla's line: in a room whose pool you have no share in, she says "Your brick in $COIN's floor is dark."
 - Heat: the first time the venue reads your connected wallet past a heat line (30°, 80°, 300° or 800°), a card rises with the line you crossed, your reading under it, the next line and Share on X. Each line plays once in a browser, a higher one plays again, and it never rises for a pasted wallet or over a receipt or the Buy and Add sheet.
 
 ### 2026-11-28

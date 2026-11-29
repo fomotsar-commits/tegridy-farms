@@ -9,9 +9,11 @@ type Reader = (owner: string, pool: string) => Promise<Brick>;
 const chainRead: Reader = (owner, pool) => import('./solana/lp/brickRead').then((m) => m.readBrick(owner, pool));
 let reader: Reader = chainRead;
 
-// One answer per wallet, pool and add landed: a page asks once, and again after an add of its own lands. A read that
-// failed stays failed for its key, so a line never re-asks in a loop: it says nothing of the brick (law 8).
+// One answer per wallet, pool, add landed and finished liquidity flow: a page asks once, and again after an add lands
+// or any flow ends (a removal records no add). A read that failed stays failed for its key, so a line never re-asks in
+// a loop: it says nothing of the brick (law 8).
 const answers = new Map<string, Brick | 'reading' | 'unread'>();
+let flows = 0;
 const listeners = new Set<() => void>();
 const announce = () => listeners.forEach((l) => l());
 const subscribe = (l: () => void) => {
@@ -31,12 +33,20 @@ function ask(key: string, owner: string, pool: string): void {
 /** `owner`'s brick in `pool`, once read; null while reading, when the read failed, or with no wallet or pool. */
 export function useBrick(owner: string | null, pool: string | null): Brick | null {
   useLanded();
-  const key = owner && pool ? `${owner}|${pool}|${lastAddAt()}` : null;
+  const flow = useSyncExternalStore(subscribe, () => flows, () => 0);
+  const key = owner && pool ? `${owner}|${pool}|${lastAddAt()}|${flow}` : null;
   const value = useSyncExternalStore(subscribe, () => (key ? answers.get(key) ?? null : null), () => null);
   useEffect(() => {
     if (key && owner && pool) ask(key, owner, pool);
   }, [key, owner, pool]);
   return value === 'lit' || value === 'dark' ? value : null;
+}
+
+/** A liquidity flow finished (an add, a removal, a claim, an opening: useLpWrites' `finished`): every brick is read again when next asked. */
+export function forgetBricks(): void {
+  flows += 1;
+  answers.clear();
+  announce();
 }
 
 /** Tests only: another reader, or null for the chain's. */

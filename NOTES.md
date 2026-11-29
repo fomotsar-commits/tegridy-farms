@@ -27,8 +27,10 @@ true`, 1 by a CSS locator, 1 after a click on the summary). `textContent` read t
 it empty; `isVisible` was false. So `toContainText` on a folded row still passes, and a count of zero passes for
 every button in it, there or not.
 
-**Do:** open the fold before asserting what it lacks (e2e-solana/fixtures/ui.ts `openShare`), or count with
-`includeHidden: true`. A press does not need it if the helper taps the row open first (`unfold`).
+**Do:** open the fold before pressing or counting anything in it (e2e-solana/fixtures/ui.ts `openShare`), or count
+with `includeHidden: true`. A helper cannot find the fold from a getByRole locator of a folded control: that locator
+never resolves (`toBeAttached` times out), so a generic "open whatever fold holds this control" helper does not work
+for it. The first cut had one; the PR's review caught it. Pass the row and open it.
 
 ## 2026-11-29: the mutation runner's STILL-GREEN can mean the mutant did not compile
 
