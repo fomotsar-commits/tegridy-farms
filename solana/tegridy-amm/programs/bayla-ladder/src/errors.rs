@@ -57,7 +57,7 @@ pub enum LadderError {
     RewardRateTooSmall,
     #[msg("Mint carries a live mint authority — it could conjure the asset this pool prices")]
     MintHasMintAuthority,
-    #[msg("This pool has been declared degraded: it takes no new stakes, lock extensions or fresh reward tokens")]
+    #[msg("This pool has been declared degraded: it takes no new stakes, top-ups, lock extensions, combined locks or fresh reward tokens")]
     PoolDegraded,
     #[msg("This wallet already holds its maximum share of the pool")]
     WalletCapExceeded,
@@ -73,4 +73,10 @@ pub enum LadderError {
     LockNotExtended,
     #[msg("That lock would lower this position's boost: pick one at least as long as the lock it was opened with")]
     BoostWouldDrop,
+    // 6032-6033, added 2026-11-29 with add_to_position and merge_positions. APPENDED LAST,
+    // plain ASCII, as 6028.
+    #[msg("Fewer than 7 days are left on this lock: extend it first, then add")]
+    NotEnoughLockLeft,
+    #[msg("A lock cannot be combined with itself")]
+    SamePosition,
 }

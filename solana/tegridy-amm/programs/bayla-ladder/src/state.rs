@@ -226,6 +226,37 @@ pub struct LockExtended {
 }
 
 #[event]
+pub struct AmountAdded {
+    pub pool: Pubkey,
+    pub owner: Pubkey,
+    pub nonce: u32,
+    /// What ARRIVED in the stake vault (I-10), not what was asked for.
+    pub amount: u64,
+    /// The position's principal after the top-up.
+    pub total: u64,
+    /// Unchanged by a top-up: the added tokens are priced on the time left to it.
+    pub lock_end: i64,
+    pub previous_weight: u128,
+    pub weight: u128,
+}
+
+#[event]
+pub struct PositionsMerged {
+    pub pool: Pubkey,
+    pub owner: Pubkey,
+    /// The position that stays, holding both.
+    pub nonce: u32,
+    /// The position that was closed into it.
+    pub merged_nonce: u32,
+    /// The kept position's principal after the merge.
+    pub amount: u64,
+    /// The later of the two ends.
+    pub lock_end: i64,
+    /// The sum of the two weights. The pool's total does not move.
+    pub weight: u128,
+}
+
+#[event]
 pub struct RewardPaid {
     pub pool: Pubkey,
     pub owner: Pubkey,

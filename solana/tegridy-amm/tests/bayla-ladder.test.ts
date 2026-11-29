@@ -28,7 +28,9 @@
  * The same wall stands in front of two `extend_lock` refusals: `LockExpired` (an ended
  * lock) and `BoostWouldDrop` (a long position extended late onto a shorter rung) both
  * need time to pass. Both are proven on the host instead, in `math.rs`'s
- * `extended_lock` tests, against the one function the instruction calls.
+ * `extended_lock` tests, against the one function the instruction calls. So are
+ * `add_to_position`'s `NotEnoughLockLeft` and `LockExpired`, and `merge_positions`'
+ * `LockExpired` (the `added_to_lock` and `merged_locks` tests).
  *
  * ## Why the IDL is loaded at runtime
  *
@@ -1178,6 +1180,273 @@ describe("bayla-ladder", () => {
     });
   });
 
+  // ─────────────────────── add_to_position and merge_positions ───────────────────────
+
+  describe("add_to_position and merge_positions", () => {
+    const YEAR = 365 * 86_400;
+    const PRECISION = new BN(10).pow(new BN(12));
+    /** math.rs `boost_bps`, line for line. */
+    const boostBps = (secs: number) =>
+      secs <= MIN_LOCK
+        ? 4_000
+        : secs >= MAX_LOCK
+          ? 40_000
+          : 4_000 + Math.floor(((secs - MIN_LOCK) * 36_000) / (MAX_LOCK - MIN_LOCK));
+    const weightFor = (amount: BN, secs: number) =>
+      amount.mul(new BN(boostBps(secs))).div(new BN(10_000));
+
+    let ctx: Awaited<ReturnType<typeof makePool>>;
+    let gail: Keypair;
+    let gailAta: PublicKey;
+    let harry: Keypair;
+
+    /** Some refusals are Anchor's, and which constraint it checks first is its business. */
+    async function rejectsWithOneOf(p: Promise<unknown>, names: string[], what: string) {
+      let msg = "";
+      let succeeded = false;
+      try {
+        await p;
+        succeeded = true;
+      } catch (e) {
+        msg = String((e as Error)?.message ?? e);
+      }
+      if (succeeded) assert.fail(`${what}: expected one of ${names.join(", ")}, but the instruction SUCCEEDED`);
+      assert.isTrue(
+        names.some((n) => msg.includes(n)),
+        `${what}: expected one of ${names.join(", ")}, got a different failure: ${msg}`
+      );
+    }
+
+    const stake = (who: Keypair, ata: PublicKey, nonce: number, amount: BN, lock: number) =>
+      program.methods
+        .stake(amount, new BN(lock))
+        .accounts({
+          owner: who.publicKey,
+          pool: ctx.pool,
+          mint: ctx.mint,
+          userStats: userPda(ctx.pool, who.publicKey),
+          position: positionPda(ctx.pool, who.publicKey, nonce),
+          ownerAta: ata,
+          stakeVault: vaultPda(STAKE_VAULT_SEED, ctx.pool),
+          tokenProgram: ctx.programId,
+          systemProgram: SystemProgram.programId,
+        })
+        .signers([who]);
+    /** `signer` acts on GAIL's records: a stranger signing is the refusal under test. */
+    const add = (signer: Keypair, nonce: number, amount: BN) =>
+      program.methods
+        .addToPosition(amount)
+        .accounts({
+          owner: signer.publicKey,
+          pool: ctx.pool,
+          mint: ctx.mint,
+          userStats: userPda(ctx.pool, gail.publicKey),
+          position: positionPda(ctx.pool, gail.publicKey, nonce),
+          ownerAta: gailAta,
+          stakeVault: vaultPda(STAKE_VAULT_SEED, ctx.pool),
+          tokenProgram: ctx.programId,
+        })
+        .signers([signer]);
+    const merge = (signer: Keypair, keep: number, from: PublicKey) =>
+      program.methods
+        .mergePositions()
+        .accounts({
+          owner: signer.publicKey,
+          pool: ctx.pool,
+          userStats: userPda(ctx.pool, gail.publicKey),
+          position: positionPda(ctx.pool, gail.publicKey, keep),
+          from,
+        })
+        .signers([signer]);
+    const gails = (nonce: number) => positionPda(ctx.pool, gail.publicKey, nonce);
+
+    /** Wait for at least one chain second past `t`, so a checkpoint has accrual to settle. */
+    async function pastChainSecond(t: number) {
+      for (let i = 0; i < 40 && (await chainNow(conn)) <= t; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      const now = await chainNow(conn);
+      assert.isAbove(now, t, "the chain clock never advanced");
+      return now;
+    }
+
+    before(async () => {
+      ctx = await makePool({ nonce: 80 });
+      gail = await newWallet();
+      gailAta = await distribute(ctx.mint, ctx.userAta, gail, tok(600_000));
+      harry = await newWallet();
+      const harryAta = await distribute(ctx.mint, ctx.userAta, harry, tok(10_000));
+      await stake(gail, gailAta, 0, tok(10_000), YEAR).rpc();
+      await stake(gail, gailAta, 1, tok(2_000), MAX_LOCK).rpc();
+      await stake(gail, gailAta, 2, tok(3_000), MAX_LOCK).rpc();
+      await stake(harry, harryAta, 0, tok(1_000), MAX_LOCK).rpc();
+      // A live window, so "settle at the old weight first" has something to settle.
+      await program.methods
+        .notifyReward(tok(90_000), new BN(0))
+        .accounts({
+          authority: payer.publicKey,
+          pool: ctx.pool,
+          mint: ctx.mint,
+          funderAta: ctx.userAta,
+          rewardVault: vaultPda(REWARD_VAULT_SEED, ctx.pool),
+          tokenProgram: ctx.programId,
+        })
+        .rpc();
+    });
+
+    // ── add ──
+
+    it("add REFUSES a stranger: only the position's owner may add to it", async () =>
+      rejectsWithOneOf(
+        add(await newWallet(), 0, tok(1_000)).rpc(),
+        ["ConstraintSeeds", "ConstraintHasOne"],
+        "a stranger could otherwise lengthen nothing but reprice someone else's position"
+      ));
+
+    it("add REFUSES nothing", async () => rejectsWith(add(gail, 0, new BN(0)).rpc(), "ZeroAmount", ""));
+
+    it("add REFUSES below min_stake, measured on what ARRIVED", async () =>
+      rejectsWith(add(gail, 0, tok(99)).rpc(), "BelowMinStake", "dust top-ups are dust stakes"));
+
+    it("add REFUSES more than this wallet's share (audit M-4), counted with what it already holds", async () =>
+      // 15,000 staked + 490,000 = 505,000 > the 500,000 share, far under the 1,000,000 pool cap.
+      rejectsWith(add(gail, 0, tok(490_000)).rpc(), "WalletCapExceeded", "the share is the wallet's, not the stake's"));
+
+    it("POSITIVE CONTROL: add prices the new tokens on the time LEFT and settles at the OLD weight first", async () => {
+      const position = gails(0);
+      const before = await program.account.position.fetch(position);
+      const poolBefore = await program.account.pool.fetch(ctx.pool);
+      const usBefore = await program.account.userStats.fetch(userPda(ctx.pool, gail.publicKey));
+      const svBefore = await bal(vaultPda(STAKE_VAULT_SEED, ctx.pool));
+      const lo = await pastChainSecond(poolBefore.lastUpdateTime.toNumber());
+
+      await add(gail, 0, tok(5_000)).rpc();
+
+      const hi = await chainNow(conn);
+      const after = await program.account.position.fetch(position);
+      const poolAfter = await program.account.pool.fetch(ctx.pool);
+      const usAfter = await program.account.userStats.fetch(userPda(ctx.pool, gail.publicKey));
+      const end = before.lockEnd.toNumber();
+
+      assert.equal(after.lockEnd.toString(), before.lockEnd.toString(), "a top-up does not move the end");
+      assert.equal(after.amount.toString(), before.amount.add(tok(5_000)).toString());
+      // The old tokens keep their weight; the new ones get a fresh stake ending on the same day.
+      const added = after.weight.sub(before.weight);
+      assert.isTrue(added.gte(weightFor(tok(5_000), end - hi)), `added ${added.toString()}`);
+      assert.isTrue(added.lte(weightFor(tok(5_000), end - lo)), `added ${added.toString()}`);
+      assert.isTrue(added.lt(weightFor(tok(5_000), MAX_LOCK)), "not the top rung: the lock is a one-year one");
+      assert.equal(
+        poolAfter.totalWeighted.toString(),
+        poolBefore.totalWeighted.add(added).toString(),
+        "the divisor moves by exactly the added weight"
+      );
+      // Settled at the OLD weight.
+      const owed = before.weight
+        .mul(poolAfter.rewardPerWeightStored.sub(before.rewardPerWeightPaid))
+        .div(PRECISION)
+        .add(before.rewardsOwed);
+      assert.isTrue(owed.gt(new BN(0)), "precondition: there was accrual to settle");
+      assert.equal(after.rewardsOwed.toString(), owed.toString(), "settled at the OLD weight");
+      assert.equal(after.rewardPerWeightPaid.toString(), poolAfter.rewardPerWeightStored.toString());
+      // The money rules: pool, wallet and vault all agree, and no position was opened.
+      assert.equal(poolAfter.totalPrincipal.toString(), poolBefore.totalPrincipal.add(tok(5_000)).toString());
+      assert.equal(usAfter.principal.toString(), usBefore.principal.add(tok(5_000)).toString());
+      assert.equal(usAfter.openPositions, usBefore.openPositions);
+      assert.equal(usAfter.nextNonce, usBefore.nextNonce);
+      assert.equal(
+        (await bal(vaultPda(STAKE_VAULT_SEED, ctx.pool))).toString(),
+        svBefore.add(tok(5_000)).toString()
+      );
+      // The stamp: weight bought now is weight set now.
+      assert.isAtLeast(after.weightSetAt.toNumber(), lo);
+      assert.isAtMost(after.weightSetAt.toNumber(), hi);
+    });
+
+    // ── merge ──
+
+    it("merge REFUSES the same position twice: counted twice, its principal would double", async () =>
+      rejectsWithOneOf(
+        merge(gail, 1, gails(1)).rpc(),
+        ["SamePosition", "ConstraintDuplicateMutableAccount"],
+        "one position merged into itself"
+      ));
+
+    it("merge REFUSES a stranger", async () =>
+      rejectsWithOneOf(merge(await newWallet(), 1, gails(2)).rpc(), ["ConstraintSeeds", "ConstraintHasOne"], ""));
+
+    it("merge REFUSES another wallet's position", async () =>
+      rejectsWithOneOf(
+        merge(gail, 1, positionPda(ctx.pool, harry.publicKey, 0)).rpc(),
+        ["ConstraintSeeds", "ConstraintHasOne"],
+        "gail could otherwise take in harry's tokens"
+      ));
+
+    it("POSITIVE CONTROL: two four-year locks become one, nothing re-priced, a slot freed, the rent returned", async () => {
+      const keep = gails(1);
+      const gone = gails(2);
+      const a = await program.account.position.fetch(keep);
+      const b = await program.account.position.fetch(gone);
+      const poolBefore = await program.account.pool.fetch(ctx.pool);
+      const usBefore = await program.account.userStats.fetch(userPda(ctx.pool, gail.publicKey));
+      const sv = await bal(vaultPda(STAKE_VAULT_SEED, ctx.pool));
+      const rv = await bal(vaultPda(REWARD_VAULT_SEED, ctx.pool));
+      const rent = (await conn.getAccountInfo(gone))!.lamports;
+      const solBefore = await conn.getBalance(gail.publicKey);
+      await pastChainSecond(poolBefore.lastUpdateTime.toNumber());
+
+      await merge(gail, 1, gone).rpc();
+
+      assert.isNull(await conn.getAccountInfo(gone), "the merged-away position is deleted (I-7)");
+      const after = await program.account.position.fetch(keep);
+      const poolAfter = await program.account.pool.fetch(ctx.pool);
+      const usAfter = await program.account.userStats.fetch(userPda(ctx.pool, gail.publicKey));
+      assert.equal(after.amount.toString(), a.amount.add(b.amount).toString());
+      assert.equal(after.weight.toString(), a.weight.add(b.weight).toString(), "the sum, never re-priced");
+      assert.equal(after.lockEnd.toString(), BN.max(a.lockEnd, b.lockEnd).toString(), "the later end");
+      assert.equal(after.weightSetAt.toString(), BN.max(a.weightSetAt, b.weightSetAt).toString(), "the later stamp");
+      // Both settled at their own weight; both balances owed travel to the kept one.
+      const rpw = poolAfter.rewardPerWeightStored;
+      const owedOf = (p: typeof a) => p.weight.mul(rpw.sub(p.rewardPerWeightPaid)).div(PRECISION).add(p.rewardsOwed);
+      assert.isTrue(owedOf(b).gt(new BN(0)), "precondition: the closed one had rewards to carry");
+      assert.equal(after.rewardsOwed.toString(), owedOf(a).add(owedOf(b)).toString(), "nothing owed is lost");
+      // The ledger: only the count moves.
+      assert.equal(poolAfter.totalWeighted.toString(), poolBefore.totalWeighted.toString());
+      assert.equal(poolAfter.totalPrincipal.toString(), poolBefore.totalPrincipal.toString());
+      assert.equal(usAfter.principal.toString(), usBefore.principal.toString());
+      assert.equal(usAfter.openPositions, usBefore.openPositions - 1, "a slot freed");
+      assert.equal(usAfter.nextNonce, usBefore.nextNonce, "nonces never go back (L-9)");
+      assert.equal((await bal(vaultPda(STAKE_VAULT_SEED, ctx.pool))).toString(), sv.toString());
+      assert.equal((await bal(vaultPda(REWARD_VAULT_SEED, ctx.pool))).toString(), rv.toString());
+      assert.equal(await conn.getBalance(gail.publicKey), solBefore + rent, "the closed record's rent, to its owner");
+    });
+
+    it("merge REFUSES a position already merged away", async () =>
+      rejectsWithOneOf(merge(gail, 1, gails(2)).rpc(), ["AccountNotInitialized"], "a deleted record stays deleted"));
+
+    it("the combined lock prices the early exit on all of it: leaving now takes the 75% cap", async () => {
+      const before = await bal(gailAta);
+      await program.methods
+        .earlyExit()
+        .accounts({
+          owner: gail.publicKey,
+          pool: ctx.pool,
+          mint: ctx.mint,
+          userStats: userPda(ctx.pool, gail.publicKey),
+          position: gails(1),
+          ownerAta: gailAta,
+          stakeVault: vaultPda(STAKE_VAULT_SEED, ctx.pool),
+          rewardVault: vaultPda(REWARD_VAULT_SEED, ctx.pool),
+          tokenProgram: ctx.programId,
+        })
+        .signers([gail])
+        .rpc();
+      // Principal back = 25% of 5,000; rewards on top are a few seconds' worth.
+      const got = (await bal(gailAta)).sub(before);
+      assert.isTrue(got.gte(tok(1_250)), `got ${got.toString()}`);
+      assert.isTrue(got.lt(tok(1_260)), `got ${got.toString()}`);
+    });
+  });
+
   // ──────────────────────────── the admin surface ────────────────────────────
 
   describe("admin", () => {
@@ -1279,9 +1548,9 @@ describe("bayla-ladder", () => {
 
     it("declare_degraded is ONE-WAY, closes the pool, and frees only weight set before its notice (audit M-3)", async () => {
       const ctx2 = await makePool({ nonce: 61 });
-      const [dave, frank, mallory] = [await newWallet(), await newWallet(), await newWallet()];
+      const [dave, frank, mallory, gwen] = [await newWallet(), await newWallet(), await newWallet(), await newWallet()];
       const ata = new Map<Keypair, PublicKey>();
-      for (const w of [dave, frank, mallory]) {
+      for (const w of [dave, frank, mallory, gwen]) {
         ata.set(w, await distribute(ctx2.mint, ctx2.userAta, w, tok(10_000), ctx2.programId));
       }
       const stake = (who: Keypair, nonce: number, amount: BN, lock: number) =>
@@ -1306,6 +1575,31 @@ describe("bayla-ladder", () => {
             owner: who.publicKey,
             pool: ctx2.pool,
             position: positionPda(ctx2.pool, who.publicKey, nonce),
+          })
+          .signers([who]);
+      const addTo = (who: Keypair, nonce: number, amount: BN) =>
+        program.methods
+          .addToPosition(amount)
+          .accounts({
+            owner: who.publicKey,
+            pool: ctx2.pool,
+            mint: ctx2.mint,
+            userStats: userPda(ctx2.pool, who.publicKey),
+            position: positionPda(ctx2.pool, who.publicKey, nonce),
+            ownerAta: ata.get(who)!,
+            stakeVault: vaultPda(STAKE_VAULT_SEED, ctx2.pool),
+            tokenProgram: ctx2.programId,
+          })
+          .signers([who]);
+      const mergeInto = (who: Keypair, keep: number, from: number) =>
+        program.methods
+          .mergePositions()
+          .accounts({
+            owner: who.publicKey,
+            pool: ctx2.pool,
+            userStats: userPda(ctx2.pool, who.publicKey),
+            position: positionPda(ctx2.pool, who.publicKey, keep),
+            from: positionPda(ctx2.pool, who.publicKey, from),
           })
           .signers([who]);
       const degrade = (noticeStart: number) =>
@@ -1341,6 +1635,12 @@ describe("bayla-ladder", () => {
       await extend(dave, 0, 30 * 86_400).rpc();
       await stake(dave, 1, tok(1_000), MIN_LOCK).rpc();
       await stake(frank, 0, tok(1_000), MIN_LOCK).rpc();
+      // gwen: POSITIVE CONTROLS for the add and merge refusals, on her own records.
+      await stake(gwen, 0, tok(1_000), MAX_LOCK).rpc();
+      await stake(gwen, 1, tok(1_000), MAX_LOCK).rpc();
+      await stake(gwen, 2, tok(1_000), MAX_LOCK).rpc();
+      await addTo(gwen, 0, tok(1_000)).rpc();
+      await mergeInto(gwen, 1, 2).rpc();
 
       // The notice begins: the moment the authority's proposal is made public.
       const noticeStart = await chainNow(conn);
@@ -1380,6 +1680,12 @@ describe("bayla-ladder", () => {
         "PoolDegraded",
         "otherwise the 4.00x rung is buyable with no lock at all"
       );
+      await rejectsWith(
+        addTo(gwen, 0, tok(1_000)).rpc(),
+        "PoolDegraded",
+        "a top-up is new money, and the doors are free"
+      );
+      await rejectsWith(mergeInto(gwen, 0, 1).rpc(), "PoolDegraded", "a degraded pool takes no new commitment");
       await rejectsWith(degrade(noticeStart).rpc(), "AlreadyDegraded", "the flag is one-way");
 
       // Weight set during the notice keeps the normal penalty, through either door: four
@@ -1529,6 +1835,51 @@ describe("bayla-ladder", () => {
         .rpc();
       await measure("claim", s3);
 
+      const s5 = await program.methods
+        .addToPosition(tok(1_000))
+        .accounts({
+          owner: eve.publicKey,
+          pool: ctx.pool,
+          mint: ctx.mint,
+          userStats: userPda(ctx.pool, eve.publicKey),
+          position: positionPda(ctx.pool, eve.publicKey, 0),
+          ownerAta: eveAta,
+          stakeVault: vaultPda(STAKE_VAULT_SEED, ctx.pool),
+          tokenProgram: ctx.programId,
+        })
+        .signers([eve])
+        .rpc();
+      await measure("add_to_position", s5);
+
+      // A second position to merge in: it is opened with the same `stake`, not measured twice.
+      await program.methods
+        .stake(tok(1_000), new BN(MAX_LOCK))
+        .accounts({
+          owner: eve.publicKey,
+          pool: ctx.pool,
+          mint: ctx.mint,
+          userStats: userPda(ctx.pool, eve.publicKey),
+          position: positionPda(ctx.pool, eve.publicKey, 1),
+          ownerAta: eveAta,
+          stakeVault: vaultPda(STAKE_VAULT_SEED, ctx.pool),
+          tokenProgram: ctx.programId,
+          systemProgram: SystemProgram.programId,
+        })
+        .signers([eve])
+        .rpc();
+      const s6 = await program.methods
+        .mergePositions()
+        .accounts({
+          owner: eve.publicKey,
+          pool: ctx.pool,
+          userStats: userPda(ctx.pool, eve.publicKey),
+          position: positionPda(ctx.pool, eve.publicKey, 0),
+          from: positionPda(ctx.pool, eve.publicKey, 1),
+        })
+        .signers([eve])
+        .rpc();
+      await measure("merge_positions", s6);
+
       // Exit is the heaviest: three transfer_checked CPIs, a reload and a close.
       const s4 = await program.methods
         .earlyExit()
@@ -1557,7 +1908,7 @@ describe("bayla-ladder", () => {
       // than shrinking the report.
       assert.equal(
         Object.keys(used).length,
-        4,
+        6,
         "every instruction on the principal path must be measured"
       );
       // The default per-instruction budget is 200k. Anything close to it is a

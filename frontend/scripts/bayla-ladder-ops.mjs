@@ -245,6 +245,7 @@ const LADDER_ERRORS = Object.freeze({
   6025: 'MintHasMintAuthority', 6026: 'PoolDegraded', 6027: 'WalletCapExceeded',
   6028: 'RewardRateWouldDecrease',
   6029: 'LockExpired', 6030: 'LockNotExtended', 6031: 'BoostWouldDrop',
+  6032: 'NotEnoughLockLeft', 6033: 'SamePosition',
 });
 const errName = (code) => `${LADDER_ERRORS[code]} (${code})`;
 

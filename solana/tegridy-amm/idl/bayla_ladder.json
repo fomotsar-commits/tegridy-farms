@@ -32,6 +32,130 @@
       "args": []
     },
     {
+      "name": "add_to_position",
+      "docs": [
+        "Add tokens to a still-locked position IN PLACE (owner 2026-11-29). The rules are",
+        "`math::added_to_lock`'s: the added tokens are priced on the time left to this lock,",
+        "at least seven days of it, and the old tokens' weight and the end do not move. A",
+        "holder who wants the top rung for the new tokens extends first, in the same",
+        "transaction.",
+        "",
+        "Every rule `stake` applies to new tokens applies here, in the same order: credit",
+        "only what ARRIVED (I-10), the minimum stake on that, the pool cap (I-13), this",
+        "wallet's share (M-4), and the vault check after the reload (I-1). The weight change",
+        "obeys `extend_lock`'s order: checkpoint the pool, settle this position at its OLD",
+        "weight, THEN write the new one, or the added weight would be paid backwards over",
+        "time it was not staked for. No position is opened, so the count does not move."
+      ],
+      "discriminator": [
+        72,
+        12,
+        8,
+        117,
+        219,
+        61,
+        161,
+        105
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true,
+          "relations": [
+            "user_stats",
+            "position"
+          ]
+        },
+        {
+          "name": "pool",
+          "writable": true,
+          "relations": [
+            "user_stats",
+            "position"
+          ]
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "user_stats",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  115,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  115,
+                  105,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "account",
+                "path": "position.nonce",
+                "account": "Position"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_ata",
+          "writable": true
+        },
+        {
+          "name": "stake_vault",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "cancel_cap_raise",
       "docs": [
         "AUDIT L-7. `propose_cap_raise` requires `new_cap > deposit_cap`, so a pending",
@@ -694,6 +818,150 @@
       ]
     },
     {
+      "name": "merge_positions",
+      "docs": [
+        "Combine two still-locked positions of one owner into one (owner 2026-11-29: \"same",
+        "time locks should be consolidated into one\"). The rules are `math::merged_locks`':",
+        "the later of the two ends, the sum of the two weights, the later of the two stamps.",
+        "Nothing is re-priced, so the pool's total weight, its principal and this wallet's",
+        "share do not move. Only the position count drops by one, freeing a slot.",
+        "",
+        "`position` stays and `from` is CLOSED into it, rent back to the owner (I-7: a closed",
+        "position is deleted). Both are settled at their own weight first and `from`'s owed",
+        "rewards move into `position` before the close, so nothing owed is lost. It moves no",
+        "tokens and is handed no vault, so I-1 and I-12 cannot be reached from here.",
+        "",
+        "The same account passed twice is refused before anything else, by its accounts",
+        "constraint and again here: counted twice, one position's principal would be doubled",
+        "on the ledger of the position that stays."
+      ],
+      "discriminator": [
+        115,
+        76,
+        72,
+        172,
+        120,
+        248,
+        70,
+        208
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "user_stats",
+            "position",
+            "from"
+          ]
+        },
+        {
+          "name": "pool",
+          "writable": true,
+          "relations": [
+            "user_stats",
+            "position",
+            "from"
+          ]
+        },
+        {
+          "name": "user_stats",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  115,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  115,
+                  105,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "account",
+                "path": "position.nonce",
+                "account": "Position"
+              }
+            ]
+          }
+        },
+        {
+          "name": "from",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  115,
+                  105,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "account",
+                "path": "from.nonce",
+                "account": "Position"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "notify_reward",
       "docs": [
         "Open a four-year window: `REWARDS_DURATION_SECS`, equal to the maximum lock. Owner",
@@ -872,8 +1140,9 @@
     {
       "name": "stake",
       "docs": [
-        "Open a position. Every stake is its OWN position: no top-up, so no boost",
-        "blending and no way to buy a high multiplier for a short commitment."
+        "Open a position. Every stake is its OWN position. Topping one up is",
+        "`add_to_position`, which prices the new tokens on the time left, so there is still",
+        "no way to buy a high multiplier for a short commitment."
       ],
       "discriminator": [
         206,
@@ -1183,6 +1452,19 @@
   ],
   "events": [
     {
+      "name": "AmountAdded",
+      "discriminator": [
+        207,
+        154,
+        227,
+        143,
+        238,
+        181,
+        56,
+        145
+      ]
+    },
+    {
       "name": "AuthorityAccepted",
       "discriminator": [
         166,
@@ -1284,6 +1566,19 @@
         215,
         198,
         245
+      ]
+    },
+    {
+      "name": "PositionsMerged",
+      "discriminator": [
+        181,
+        167,
+        111,
+        107,
+        12,
+        194,
+        128,
+        231
       ]
     },
     {
@@ -1486,7 +1781,7 @@
     {
       "code": 6026,
       "name": "PoolDegraded",
-      "msg": "This pool has been declared degraded: it takes no new stakes, lock extensions or fresh reward tokens"
+      "msg": "This pool has been declared degraded: it takes no new stakes, top-ups, lock extensions, combined locks or fresh reward tokens"
     },
     {
       "code": 6027,
@@ -1512,9 +1807,68 @@
       "code": 6031,
       "name": "BoostWouldDrop",
       "msg": "That lock would lower this position's boost: pick one at least as long as the lock it was opened with"
+    },
+    {
+      "code": 6032,
+      "name": "NotEnoughLockLeft",
+      "msg": "Fewer than 7 days are left on this lock: extend it first, then add"
+    },
+    {
+      "code": 6033,
+      "name": "SamePosition",
+      "msg": "A lock cannot be combined with itself"
     }
   ],
   "types": [
+    {
+      "name": "AmountAdded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "nonce",
+            "type": "u32"
+          },
+          {
+            "name": "amount",
+            "docs": [
+              "What ARRIVED in the stake vault (I-10), not what was asked for."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "total",
+            "docs": [
+              "The position's principal after the top-up."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "lock_end",
+            "docs": [
+              "Unchanged by a top-up: the added tokens are priced on the time left to it."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "previous_weight",
+            "type": "u128"
+          },
+          {
+            "name": "weight",
+            "type": "u128"
+          }
+        ]
+      }
+    },
     {
       "name": "AuthorityAccepted",
       "type": {
@@ -2010,6 +2364,57 @@
                 56
               ]
             }
+          }
+        ]
+      }
+    },
+    {
+      "name": "PositionsMerged",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "nonce",
+            "docs": [
+              "The position that stays, holding both."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "merged_nonce",
+            "docs": [
+              "The position that was closed into it."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "amount",
+            "docs": [
+              "The kept position's principal after the merge."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "lock_end",
+            "docs": [
+              "The later of the two ends."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "weight",
+            "docs": [
+              "The sum of the two weights. The pool's total does not move."
+            ],
+            "type": "u128"
           }
         ]
       }

@@ -138,6 +138,9 @@ export const IX_DISCRIMINATOR = {
   notifyReward: Uint8Array.from([252, 51, 75, 132, 223, 48, 177, 213]),
   // Added 2026-10-29. Live only once the vault upgrade that carries it has executed.
   extendLock: Uint8Array.from([68, 151, 140, 144, 139, 122, 118, 170]),
+  // Added 2026-11-29. Live only once the vault upgrade that carries them has executed.
+  addToPosition: Uint8Array.from([72, 12, 8, 117, 219, 61, 161, 105]),
+  mergePositions: Uint8Array.from([115, 76, 72, 172, 120, 248, 70, 208]),
 } as const;
 
 export const ACCOUNT_DISCRIMINATOR = {
@@ -483,6 +486,129 @@ export function quoteExtend(
   const weight = weightForStake(position.amountRaw, lockSecs);
   if (weight < position.weight) return null;
   return { lockEnd, weight, boostBps: boostBpsForLock(lockSecs), raises: weight > position.weight };
+}
+
+/**
+ * `add_to_position`, decided LOCALLY by the program's own rules (math.rs `added_to_lock`,
+ * lib.rs's degraded check first, then `stake`'s money rules on the added amount). The
+ * added tokens are priced on the time LEFT to this lock, as a fresh stake ending on the
+ * same day; the old tokens and the end do not move. `boostBps` is the added tokens' rung.
+ *
+ * `reason` is one sentence when the program would refuse, empty when it would not. The
+ * time left is read at `nowSecs`, so a lock that crosses the 7-day line while the card
+ * sits open is refused on chain (6032) rather than here: nothing moves either way.
+ */
+export function quoteAdd(
+  position: Pick<LadderPositionView, 'amountRaw' | 'lockEnd' | 'weight'>,
+  pool: Pick<LadderPoolView, 'minStakeRaw' | 'depositCapRaw' | 'maxWalletPrincipalRaw' | 'totalPrincipalRaw' | 'degraded'>,
+  amountRaw: bigint,
+  walletPrincipalRaw: bigint,
+  nowSecs: number,
+): { amountRaw: bigint; weight: bigint; addedWeight: bigint; boostBps: number; reason: string } {
+  const now = BigInt(Math.floor(nowSecs));
+  const left = position.lockEnd - now;
+  const leftSecs = left > 0n ? Number(left) : 0;
+  const addedWeight = amountRaw > 0n && left > 0n ? weightForStake(amountRaw, leftSecs) : 0n;
+  const out = (reason: string) => ({
+    amountRaw: position.amountRaw + (amountRaw > 0n ? amountRaw : 0n),
+    weight: position.weight + addedWeight,
+    addedWeight,
+    boostBps: boostBpsForLock(leftSecs),
+    reason,
+  });
+  if (pool.degraded) return out('This pool has been declared degraded and takes no new tokens.');
+  if (amountRaw <= 0n) return out('Enter an amount.');
+  if (left <= 0n) return out('This lock has ended. Withdraw it (no penalty), then stake again.');
+  if (left < BigInt(MIN_LOCK_SECS)) return out('Fewer than 7 days are left on this lock. Extend it first.');
+  if (amountRaw < pool.minStakeRaw) return out('This is below this pool’s minimum stake.');
+  if (pool.totalPrincipalRaw + amountRaw > pool.depositCapRaw) return out('This would take the pool past its deposit cap.');
+  if (walletPrincipalRaw + amountRaw > pool.maxWalletPrincipalRaw) {
+    return out('This would take you past the per-wallet limit for this pool.');
+  }
+  return out('');
+}
+
+type MergeSide = Pick<LadderPositionView, 'nonce' | 'amountRaw' | 'lockEnd' | 'weight'>;
+
+/**
+ * `merge_positions`, once per `from`, into `keep`, decided LOCALLY (math.rs `merged_locks`,
+ * lib.rs's degraded and same-position checks first). The result ends at the LATEST of the
+ * ends and carries the SUM of the weights: nothing is re-priced, so the wallet's share of
+ * the rewards does not move. Returns null when the program would refuse any one of them.
+ *
+ * `penaltyNowRaw` is what leaving the combined lock right now would cost, against
+ * `penaltyApartRaw`, the locks left separately: combining moves the earlier locks' tokens
+ * to the later end, so leaving early can only cost the same or more. The card shows both
+ * before Confirm.
+ */
+export function quoteMerge(
+  keep: MergeSide,
+  froms: readonly MergeSide[],
+  pool: Pick<LadderPoolView, 'degraded'>,
+  nowSecs: number,
+): { lockEnd: bigint; amountRaw: bigint; weight: bigint; penaltyNowRaw: bigint; penaltyApartRaw: bigint } | null {
+  if (pool.degraded || froms.length === 0) return null;
+  const now = BigInt(Math.floor(nowSecs));
+  const seen = new Set([keep.nonce]);
+  let { lockEnd, amountRaw, weight } = keep;
+  if (now >= lockEnd) return null;
+  let penaltyApartRaw = penaltyFor(keep.amountRaw, keep.lockEnd, now);
+  for (const f of froms) {
+    if (seen.has(f.nonce) || now >= f.lockEnd) return null;
+    seen.add(f.nonce);
+    if (f.lockEnd > lockEnd) lockEnd = f.lockEnd;
+    amountRaw += f.amountRaw;
+    weight += f.weight;
+    penaltyApartRaw += penaltyFor(f.amountRaw, f.lockEnd, now);
+  }
+  return { lockEnd, amountRaw, weight, penaltyNowRaw: penaltyFor(amountRaw, lockEnd, now), penaltyApartRaw };
+}
+
+/**
+ * "Same time locks" (owner, 2026-11-29): locks that END within this of each other are
+ * offered as one. The program combines any two running locks; the card offers only these,
+ * so combining never moves a lock's end by more than ~3 months, and the price of that
+ * (the dearer early exit) is on screen before Confirm. A longer lock and a shorter one
+ * become "same time" by extending the shorter one first.
+ */
+export const COMBINE_WINDOW_SECS = 90 * 86_400;
+
+/**
+ * The most combines one transaction carries: each one past the first names one more
+ * position and adds a few dozen bytes, as a claim does (`LADDER_CLAIMS_PER_TX`).
+ */
+export const LADDER_MERGES_PER_TX = 6;
+
+/**
+ * Which locks the card offers to combine, as `keeper nonce -> the nonces that would join
+ * it`. Each running lock is offered at most once: it joins the latest-ending running lock
+ * that ends within `COMBINE_WINDOW_SECS` after it (on a tie, the lower nonce keeps), and
+ * only a lock with no such later partner is a keeper. At most `LADDER_MERGES_PER_TX` join
+ * a keeper in one go, the closest-ending first. Ended locks are never offered: they
+ * withdraw free.
+ */
+export function combinePlan(
+  positions: readonly Pick<LadderPositionView, 'nonce' | 'lockEnd'>[],
+  nowSecs: number,
+): Map<number, number[]> {
+  const now = BigInt(Math.floor(nowSecs));
+  const win = BigInt(COMBINE_WINDOW_SECS);
+  const running = positions.filter((p) => now < p.lockEnd);
+  // `a` would join `b`: b ends at or after a, within the window, and b outranks a on a tie.
+  const joins = (a: (typeof running)[number], b: (typeof running)[number]) =>
+    a.nonce !== b.nonce && b.lockEnd >= a.lockEnd && b.lockEnd - a.lockEnd <= win
+    && (b.lockEnd > a.lockEnd || b.nonce < a.nonce);
+  const plan = new Map<number, number[]>();
+  for (const k of running) {
+    if (running.some((q) => joins(k, q))) continue; // k joins someone later: not a keeper
+    const froms = running
+      .filter((o) => joins(o, k))
+      .sort((x, y) => (y.lockEnd > x.lockEnd ? 1 : y.lockEnd < x.lockEnd ? -1 : x.nonce - y.nonce))
+      .slice(0, LADDER_MERGES_PER_TX)
+      .map((o) => o.nonce);
+    if (froms.length) plan.set(k.nonce, froms);
+  }
+  return plan;
 }
 
 export function penaltyPct(penaltyRaw: bigint, amountRaw: bigint): string {

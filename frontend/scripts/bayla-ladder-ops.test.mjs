@@ -798,9 +798,10 @@ describe('the CLI against the COMMITTED IDL', () => {
   // "build it, or write it down" instead of silent non-coverage.
   it('every instruction in the IDL is either driven by the CLI or knowingly not', () => {
     const driven = Object.keys(IX).map(snake);
-    // extend_lock (2026-10-29) is a staker's action on their own position, taken from the
-    // site's ladder card. Nothing an operator runs needs it.
-    const notDriven = ['extend_lock'];
+    // extend_lock (2026-10-29), add_to_position and merge_positions (2026-11-29) are a
+    // staker's actions on their own positions, taken from the site's ladder card. Nothing
+    // an operator runs needs them.
+    const notDriven = ['extend_lock', 'add_to_position', 'merge_positions'];
     expect([...driven, ...notDriven].sort()).toEqual(need().instructions.map((i) => i.name).sort());
   });
 });
@@ -2115,11 +2116,12 @@ describe('program error codes', () => {
     expect(extra.filter((c) => !(c === '6028' && LADDER_ERRORS[c] === 'RewardRateWouldDecrease'))).toEqual([]);
   });
 
-  it('covers 6000..6031 with no gap, ending in extend_lock\'s three', () => {
-    expect(Object.keys(LADDER_ERRORS).map(Number)).toEqual(Array.from({ length: 32 }, (_, i) => 6000 + i));
+  it('covers 6000..6033 with no gap, ending in extend_lock\'s three and add/merge\'s two', () => {
+    expect(Object.keys(LADDER_ERRORS).map(Number)).toEqual(Array.from({ length: 34 }, (_, i) => 6000 + i));
     expect(LADDER_ERRORS[6028]).toBe('RewardRateWouldDecrease');
     expect([LADDER_ERRORS[6029], LADDER_ERRORS[6030], LADDER_ERRORS[6031]])
       .toEqual(['LockExpired', 'LockNotExtended', 'BoostWouldDrop']);
+    expect([LADDER_ERRORS[6032], LADDER_ERRORS[6033]]).toEqual(['NotEnoughLockLeft', 'SamePosition']);
   });
 
   it('a simulated failure is named only when the failing instruction is the ladder\'s', () => {

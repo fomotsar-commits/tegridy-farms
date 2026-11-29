@@ -103,6 +103,8 @@ const writes = vi.hoisted(() => ({
   hatch: vi.fn(async () => ({ ok: true as const, signature: 'SIG' })),
   carried: vi.fn(async () => ({ ok: true as const, signature: 'SIG' })),
   extend: vi.fn(async () => ({ ok: true as const, signature: 'SIG' })),
+  add: vi.fn(async () => ({ ok: true as const, signature: 'SIG' })),
+  merge: vi.fn(async () => ({ ok: true as const, signature: 'SIG' })),
 }));
 vi.mock('../../lib/ladder/write', () => ({
   ladderStake: writes.stake,
@@ -111,10 +113,12 @@ vi.mock('../../lib/ladder/write', () => ({
   ladderHatch: writes.hatch,
   ladderClaimCarried: writes.carried,
   ladderExtendLock: writes.extend,
+  ladderAddToPosition: writes.add,
+  ladderMergePositions: writes.merge,
 }));
 
 const { SolanaLadderPoolLive, SolanaLadderPoolCard } = await import('./SolanaLadderPoolLive');
-const { weightForStake } = await import('../../lib/ladder/program');
+const { weightForStake, penaltyFor, penaltyPct } = await import('../../lib/ladder/program');
 
 /* ─────────────────────────── fixtures ─────────────────────────── */
 
@@ -296,6 +300,106 @@ describe('extend lock', () => {
       const { unmount } = draw();
       await screen.findByText(/Emergency withdraw/);
       expect(screen.queryByTestId('ladder-extend'), what).toBeNull();
+      unmount();
+    }
+  });
+});
+
+/* ────────── adding to a lock, and combining locks (2026-11-29) ────────── */
+
+describe('add to lock', () => {
+  // A four-year position with 180 days left: new tokens take the 180-day rung, 0.83x.
+  const late = () => position({ lockEnd: BigInt(NOW + 180 * DAY) });
+
+  it('prices new tokens on the time left, keeps the unlock date, and asks before it sends', async () => {
+    reads.wallet = { ok: true, value: walletView({ open: [late()] }) };
+    draw();
+    const box = await screen.findByTestId('ladder-add');
+    expect(box.textContent).toMatch(/New BAYLA earn 0\.83×, the boost for the time left\. It still unlocks/);
+    fireEvent.change(within(box).getByRole('textbox'), { target: { value: '250' } });
+    fireEvent.click(within(box).getByText('Add BAYLA'));
+    expect(writes.add).not.toHaveBeenCalled();        // armed, not fired
+    const note = await within(box).findByRole('note');
+    expect(note.textContent).toContain(`Adds ${fmtRaw(250_000_000n, 6)} BAYLA at 0.83×, locked until`);
+    fireEvent.click(within(box).getByText('Confirm'));
+    await waitFor(() => expect(writes.add).toHaveBeenCalledTimes(1));
+    expect(writes.add).toHaveBeenCalledWith(expect.anything(), { positionNonce: 0, amountRaw: 250_000_000n });
+  });
+
+  it('says why it refuses, and offers no live Add', async () => {
+    reads.wallet = { ok: true, value: walletView({ open: [late()] }) };
+    draw();
+    const box = await screen.findByTestId('ladder-add');
+    const input = within(box).getByRole('textbox');
+    for (const [typed, why] of [
+      ['3000', /Your wallet holds/],
+      ['50', /below this pool’s minimum/],
+      ['abc', /Enter an amount/],
+    ] as const) {
+      fireEvent.change(input, { target: { value: typed } });
+      // The wallet's balance is its own read, so the first refusal can wait for it to land.
+      await waitFor(() => expect(within(box).getByRole('alert').textContent, typed).toMatch(why));
+      expect((within(box).getByText('Add BAYLA') as HTMLButtonElement).disabled, typed).toBe(true);
+    }
+  });
+
+  it('is not offered where the program would refuse it', async () => {
+    for (const [what, pool, pos] of [
+      ['an ended lock', poolView(), position({ lockEnd: BigInt(NOW - 1) })],
+      ['under seven days left', poolView(), position({ lockEnd: BigInt(NOW + 6 * DAY) })],
+      ['a degraded pool', poolView({ degraded: true }), late()],
+    ] as const) {
+      reads.pool = { ok: true, value: pool };
+      reads.wallet = { ok: true, value: walletView({ open: [pos] }) };
+      const { unmount } = draw();
+      await screen.findByText(/Emergency withdraw/);
+      expect(screen.queryByTestId('ladder-add'), what).toBeNull();
+      unmount();
+    }
+  });
+});
+
+describe('combine locks', () => {
+  const stats = (n: number) => ({
+    address: 'US', nextNonce: n, openPositions: n, rewardsCarriedRaw: 0n, principalRaw: 1_000_000_000n,
+  });
+  const a = () => position({ nonce: 0, address: 'POS0', lockEnd: BigInt(NOW + 1_000 * DAY) });
+  const b = () => position({
+    nonce: 1, address: 'POS1', lockEnd: BigInt(NOW + 970 * DAY), amountRaw: 300_000_000n, weight: 1_200_000_000n,
+  });
+  const far = () => position({ nonce: 2, address: 'POS2', lockEnd: BigInt(NOW + 30 * DAY), weight: weightForStake(500_000_000n, 30 * DAY) });
+
+  it('offers same-time locks once, on the latest, with the price of it before Confirm', async () => {
+    reads.wallet = { ok: true, value: walletView({ open: [a(), b(), far()], stats: stats(3) }) };
+    draw();
+    const boxes = await screen.findAllByTestId('ladder-combine');
+    expect(boxes).toHaveLength(1);
+    const box = boxes[0]!;
+    expect(box.textContent).toMatch(/Your other lock ending within 90 days of this one can join it/);
+    fireEvent.click(within(box).getByText(`Combine into ${fmtRaw(800_000_000n, 6)} BAYLA`));
+    expect(writes.merge).not.toHaveBeenCalled();      // armed, not fired
+    const note = await within(box).findByRole('note');
+    const now = BigInt(NOW);
+    const together = penaltyPct(penaltyFor(800_000_000n, a().lockEnd, now), 800_000_000n);
+    const apart = penaltyPct(penaltyFor(500_000_000n, a().lockEnd, now) + penaltyFor(300_000_000n, b().lockEnd, now), 800_000_000n);
+    expect(note.textContent).toContain(`One lock of ${fmtRaw(800_000_000n, 6)} BAYLA at 4.00×`);
+    expect(note.textContent).toContain(`would cost ${together} (apart: ${apart})`);
+    fireEvent.click(within(box).getByText('Confirm'));
+    await waitFor(() => expect(writes.merge).toHaveBeenCalledTimes(1));
+    expect(writes.merge).toHaveBeenCalledWith(expect.anything(), { keepNonce: 0, fromNonces: [1] });
+  });
+
+  it('offers nothing when no two running locks end within 90 days, or the pool is degraded', async () => {
+    for (const [what, pool, open] of [
+      ['locks far apart', poolView(), [a(), far()]],
+      ['one of them ended', poolView(), [a(), position({ nonce: 1, address: 'POS1', lockEnd: BigInt(NOW - 1) })]],
+      ['a degraded pool', poolView({ degraded: true }), [a(), b()]],
+    ] as const) {
+      reads.pool = { ok: true, value: pool };
+      reads.wallet = { ok: true, value: walletView({ open: [...open], stats: stats(2) }) };
+      const { unmount } = draw();
+      await screen.findAllByText(/Emergency withdraw/);
+      expect(screen.queryByTestId('ladder-combine'), what).toBeNull();
       unmount();
     }
   });

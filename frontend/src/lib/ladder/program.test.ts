@@ -28,6 +28,7 @@ import {
   poolPda, stakeVaultPda, rewardVaultPda, userStatsPda, positionPda,
   decodeLadderPool, decodeLadderPosition, decodeLadderUserStats,
   boostBpsForLock, weightForStake, penaltyFor, quoteExit, quoteExtend, checkDeposit,
+  quoteAdd, quoteMerge, combinePlan, COMBINE_WINDOW_SECS, LADDER_MERGES_PER_TX,
   MIN_LOCK_SECS, MAX_LOCK_SECS, MIN_BOOST_BPS, MAX_BOOST_BPS, MAX_POSITIONS,
   MAX_EARLY_EXIT_PENALTY_BPS, PENALTY_SCALE, MAX_PENALTY_RATIO, penaltyPct,
   PRECISION, minWeightFloor, lastTimeApplicable, rewardPerWeightNow, earnedNow,
@@ -58,6 +59,8 @@ describe('discriminators — transcribed from the built IDL', () => {
     expect(b(IX_DISCRIMINATOR.claimCarried)).toEqual([173, 173, 45, 126, 170, 32, 215, 248]);
     expect(b(IX_DISCRIMINATOR.notifyReward)).toEqual([252, 51, 75, 132, 223, 48, 177, 213]);
     expect(b(IX_DISCRIMINATOR.extendLock)).toEqual([68, 151, 140, 144, 139, 122, 118, 170]);
+    expect(b(IX_DISCRIMINATOR.addToPosition)).toEqual([72, 12, 8, 117, 219, 61, 161, 105]);
+    expect(b(IX_DISCRIMINATOR.mergePositions)).toEqual([115, 76, 72, 172, 120, 248, 70, 208]);
   });
   it('accounts', () => {
     expect(b(ACCOUNT_DISCRIMINATOR.Pool)).toEqual([241, 154, 109, 4, 17, 177, 109, 188]);
@@ -405,6 +408,135 @@ describe('quoteExtend — the program’s extend_lock rules, decided before sign
     expect(fn).toContain('if now >= lock_end');
     expect(fn).toContain('if new_end <= lock_end');
     expect(fn).toContain('if new_weight < weight');
+  });
+});
+
+// The same cases as math.rs's `added_to_lock` tests.
+describe('quoteAdd — the program’s add_to_position rules, decided before signing', () => {
+  const DAY = 86_400;
+  const YEAR = 365 * DAY;
+  const AMT = 1_000_000_000_000n;
+  const lockEnd = 1_900_000_000;
+  const fourYear = { amountRaw: AMT, lockEnd: BigInt(lockEnd), weight: weightForStake(AMT, MAX_LOCK_SECS) };
+  const pool = {
+    minStakeRaw: 100_000_000n,
+    depositCapRaw: 10n ** 18n,
+    maxWalletPrincipalRaw: 10n ** 16n,
+    totalPrincipalRaw: AMT,
+    degraded: false,
+  };
+
+  it('a week before the end, new tokens take the one-week price, not the four-year one', () => {
+    const q = quoteAdd(fourYear, pool, AMT, AMT, lockEnd - 7 * DAY);
+    expect(q.reason).toBe('');
+    expect(q.addedWeight).toBe(AMT * 4n / 10n);
+    expect(q.boostBps).toBe(MIN_BOOST_BPS);
+    expect(q.weight).toBe(fourYear.weight + AMT * 4n / 10n);
+    expect(q.amountRaw).toBe(2n * AMT);
+  });
+
+  it('prices the added tokens as a fresh stake ending on the same day', () => {
+    for (const left of [MAX_LOCK_SECS, 3 * YEAR + 100 * DAY, 249 * DAY, 8 * DAY]) {
+      const q = quoteAdd(fourYear, pool, 7_777_777_777n, AMT, lockEnd - left);
+      expect(q.addedWeight).toBe(weightForStake(7_777_777_777n, left));
+      expect(q.boostBps).toBe(boostBpsForLock(left));
+    }
+  });
+
+  it('refuses what the program refuses, in the program’s order', () => {
+    const at = lockEnd - 30 * DAY;
+    expect(quoteAdd(fourYear, { ...pool, degraded: true }, AMT, AMT, at).reason).toMatch(/degraded/);
+    expect(quoteAdd(fourYear, pool, 0n, AMT, at).reason).toMatch(/amount/);
+    expect(quoteAdd(fourYear, pool, AMT, AMT, lockEnd).reason).toMatch(/ended/);
+    expect(quoteAdd(fourYear, pool, AMT, AMT, lockEnd - MIN_LOCK_SECS + 1).reason).toMatch(/7 days/);
+    expect(quoteAdd(fourYear, pool, 99_999_999n, AMT, at).reason).toMatch(/minimum/);
+    expect(quoteAdd(fourYear, { ...pool, depositCapRaw: AMT + 1n }, AMT, AMT, at).reason).toMatch(/deposit cap/);
+    expect(quoteAdd(fourYear, { ...pool, maxWalletPrincipalRaw: 2n * AMT - 1n }, AMT, AMT, at).reason).toMatch(/per-wallet/);
+    // POSITIVE CONTROLS: exactly seven days left, exactly the minimum, exactly the caps.
+    expect(quoteAdd(fourYear, pool, AMT, AMT, lockEnd - MIN_LOCK_SECS).reason).toBe('');
+    expect(quoteAdd(fourYear, pool, 100_000_000n, AMT, at).reason).toBe('');
+    expect(quoteAdd(fourYear, { ...pool, depositCapRaw: 2n * AMT, maxWalletPrincipalRaw: 2n * AMT }, AMT, AMT, at).reason).toBe('');
+  });
+
+  it('decides the boundaries exactly as math.rs `added_to_lock` does', () => {
+    const src = readFileSync(MATH_RS, 'utf8');
+    const start = src.indexOf('pub fn added_to_lock');
+    expect(start).toBeGreaterThan(0);
+    const fn = src.slice(start, src.indexOf('\n}\n', start));
+    expect(fn).toContain('if now >= lock_end');
+    expect(fn).toContain('if left < MIN_LOCK_SECS');
+    expect(fn).toContain('weight_for(received, left)');
+  });
+});
+
+describe('quoteMerge — the program’s merge_positions rules, decided before signing', () => {
+  const DAY = 86_400;
+  const AMT = 1_000_000_000_000n;
+  const now = 1_800_000_000;
+  const lock = (nonce: number, amt: bigint, endIn: number, rung = MAX_LOCK_SECS) =>
+    ({ nonce, amountRaw: amt, lockEnd: BigInt(now + endIn), weight: weightForStake(amt, rung) });
+  const healthy = { degraded: false };
+
+  it('the later end, the summed amount and weight; leaving costs the same or more', () => {
+    const keep = lock(0, AMT, 3 * 365 * DAY);
+    const a = lock(1, 2n * AMT, 3 * 365 * DAY - 40 * DAY);
+    const c = lock(2, AMT, 200 * DAY, 365 * DAY);
+    const q = quoteMerge(keep, [a, c], healthy, now)!;
+    expect(q.lockEnd).toBe(keep.lockEnd);
+    expect(q.amountRaw).toBe(4n * AMT);
+    expect(q.weight).toBe(keep.weight + a.weight + c.weight);
+    expect(q.penaltyNowRaw >= q.penaltyApartRaw).toBe(true);
+    expect(q.penaltyApartRaw).toBe(
+      penaltyFor(AMT, keep.lockEnd, BigInt(now)) + penaltyFor(2n * AMT, a.lockEnd, BigInt(now))
+      + penaltyFor(AMT, c.lockEnd, BigInt(now)),
+    );
+    // the kept lock need not be the later one: the end is the latest of all
+    expect(quoteMerge(c, [keep], healthy, now)!.lockEnd).toBe(keep.lockEnd);
+  });
+
+  it('refuses what the program refuses: degraded, itself, a lock named twice, an ended lock, nothing', () => {
+    const keep = lock(0, AMT, 100 * DAY);
+    const other = lock(1, AMT, 90 * DAY);
+    expect(quoteMerge(keep, [other], { degraded: true }, now)).toBeNull();
+    expect(quoteMerge(keep, [keep], healthy, now)).toBeNull();
+    expect(quoteMerge(keep, [other, other], healthy, now)).toBeNull();
+    expect(quoteMerge(keep, [lock(2, AMT, 0)], healthy, now)).toBeNull();
+    expect(quoteMerge(lock(3, AMT, 0), [other], healthy, now)).toBeNull();
+    expect(quoteMerge(keep, [], healthy, now)).toBeNull();
+    expect(quoteMerge(keep, [other, lock(2, AMT, 1)], healthy, now)).not.toBeNull();
+  });
+});
+
+describe('combinePlan — same-time locks, each offered once, on the latest', () => {
+  const DAY = 86_400;
+  const now = 1_800_000_000;
+  const at = (nonce: number, endIn: number) => ({ nonce, lockEnd: BigInt(now + endIn) });
+
+  it('locks ending within 90 days join the latest one', () => {
+    const plan = combinePlan([at(0, 400 * DAY), at(1, 380 * DAY), at(2, 1_000 * DAY), at(3, 331 * DAY)], now);
+    expect([...plan.entries()]).toEqual([[0, [1, 3]]]);
+    expect(COMBINE_WINDOW_SECS).toBe(90 * DAY);
+  });
+
+  it('exactly 90 days apart joins; one second more does not', () => {
+    expect([...combinePlan([at(0, 100 * DAY), at(1, 10 * DAY)], now)]).toEqual([[0, [1]]]);
+    expect(combinePlan([at(0, 100 * DAY + 1), at(1, 10 * DAY)], now).size).toBe(0);
+  });
+
+  it('on a tie the lower nonce keeps, and nothing is offered twice', () => {
+    const plan = combinePlan([at(5, 50 * DAY), at(2, 50 * DAY), at(7, 50 * DAY)], now);
+    expect([...plan.entries()]).toEqual([[2, [5, 7]]]);
+  });
+
+  it('ended locks are never offered, either side', () => {
+    expect(combinePlan([at(0, 30 * DAY), at(1, 0), at(2, -5 * DAY)], now).size).toBe(0);
+  });
+
+  it('a keeper takes at most one transaction’s worth, the closest-ending first', () => {
+    const many = Array.from({ length: 10 }, (_, i) => at(i + 1, 60 * DAY - i * DAY));
+    const plan = combinePlan([at(0, 60 * DAY + 1), ...many], now);
+    expect(plan.get(0)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(plan.get(0)!.length).toBe(LADDER_MERGES_PER_TX);
   });
 });
 
