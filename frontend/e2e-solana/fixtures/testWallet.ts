@@ -83,14 +83,15 @@ export async function installTestWallet(context: BrowserContext, keypair: Keypai
   if (versions.length === 0) throw new Error('a wallet must sign at least one transaction version');
 
   if (!o.glow) {
-    // The glow's own key (src/lib/glow.ts): the highest line seen for this wallet in this browser. 800 is the last line.
-    await context.addInitScript((address: string) => {
+    // The glow's own key (src/lib/glow.ts, GLOW_SEEN_KEY): the highest line seen for this wallet in this browser.
+    // 800 is the last line. src/lib/glow.harness.test.ts holds this seed to that key, and to this switch.
+    await context.addInitScript(({ key }) => {
       try {
-        localStorage.setItem(`memetics.glow.${address}`, '800');
+        localStorage.setItem(key, '800');
       } catch {
         /* a page that keeps nothing: the glow then rises, and the spec says so */
       }
-    }, keypair.publicKey.toBase58());
+    }, { key: `memetics.glow.${keypair.publicKey.toBase58()}` });
   }
 
   await context.exposeBinding(BINDING, async (_source, txBase64: string): Promise<string> => {
