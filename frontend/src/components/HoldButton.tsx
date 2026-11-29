@@ -234,14 +234,16 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     [fire, hold, loop, setPhase],
   );
 
+  // Both take the press away in the commit that changed it (layout effects, the review of #1402): a passive effect runs
+  // after the paint, and a ring filling for a click can close and send in a frame before that.
   // A button turned off under a held press (the quote moved, the sender got busy): the press is taken away, nothing sent.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (off && hold.held() && phaseRef.current !== 'opening') finish('cancel');
   }, [off, hold, finish]);
 
   // What the press is for became another under it, the button still on (a link's coin landing late, another wallet
   // connected): the press is taken away, nothing sent, and it says Stopped (the review of #1402).
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!hold.held() || phaseRef.current === 'opening' || pressedFor.current === armedFor) return;
     finish('cancel');
     setSaid('stopped');
