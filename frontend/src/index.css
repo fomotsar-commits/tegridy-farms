@@ -685,6 +685,39 @@ body {
   .receipt-floor-line, .receipt-card[data-floor] { transition: none; }
 }
 
+/* ─── THE GLOW (the island, the owner's word 11-20) ───
+   The moment for held time: the first time the venue reads the connected wallet past a line, the receipt
+   card's shell rises with the shore's sand at night as its head, drawn by lib/glowMoment.ts (GlowCard.tsx).
+   The same measures as the pool's head. The ring holds a grain of sand until the warmth starts, then the
+   line's light (data-glow="lit", --glow-hue, set by the engine). The card's edge takes the line's colour at
+   the top line, white for its flash, flaring on each beat. */
+.receipt-glow { position: relative; height: 214px; margin: -24px -20px 0; border-radius: 19px 19px 0 0; background: #07090e; }
+.receipt-glow canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 19px 19px 0 0; display: block; }
+.glow-ring { position: absolute; left: 50%; bottom: -28px; width: 56px; height: 56px; margin-left: -28px; border-radius: 50%; z-index: 3;
+  background: radial-gradient(circle at 50% 55%, #12141c 0%, #07090e 70%); border: 1px solid rgba(255,214,150,0.3);
+  box-shadow: 0 0 0 4px var(--color-bg-surface); transition: border-color 0.6s ease, box-shadow 0.6s ease; }
+.glow-grain { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #d8c9a6; opacity: 0.85; transition: opacity 0.3s ease; }
+.glow-orb { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; opacity: 0;
+  background: radial-gradient(circle at 46% 40%, #fff 0, rgba(var(--glow-hue),0.95) 34%, rgba(var(--glow-hue),0.5) 64%, rgba(var(--glow-hue),0) 100%);
+  filter: drop-shadow(0 0 9px rgba(var(--glow-hue),0.75)); transition: opacity 0.5s ease 0.1s; animation: floor-breathe 3.4s ease-in-out infinite; }
+.glow-ring[data-glow="lit"] { border-color: rgba(var(--glow-hue),0.75); box-shadow: 0 0 0 4px var(--color-bg-surface), 0 0 28px rgba(var(--glow-hue),0.45); }
+.glow-ring[data-glow="lit"] .glow-grain { opacity: 0; }
+.glow-ring[data-glow="lit"] .glow-orb { opacity: 1; }
+.receipt-glow-fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 86; }
+.receipt-card[data-glow] { border: 1px solid rgba(139,92,246,0.45); box-shadow: 0 24px 64px rgba(0,0,0,0.65); transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1), transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.6s ease, box-shadow 0.6s ease; }
+.receipt-card[data-glow="lit"] { border-color: rgba(var(--glow-hue),0.6); box-shadow: 0 24px 64px rgba(0,0,0,0.65), 0 0 46px rgba(var(--glow-hue),0.18); }
+.receipt-card[data-glow].receipt-beat { border-color: rgba(var(--glow-hue),0.98); box-shadow: 0 24px 64px rgba(0,0,0,0.65), 0 0 70px rgba(var(--glow-hue),0.4); transition: border-color 0.08s ease, box-shadow 0.08s ease; }
+.receipt-card[data-glow].receipt-flash { border-color: #ffffff; box-shadow: 0 24px 64px rgba(0,0,0,0.65), 0 0 90px rgba(255,244,220,0.72); transition: none; }
+.glow-tier-word { color: rgb(var(--glow-hue)); opacity: 0; transition: opacity 0.35s ease; }
+.glow-tier-word[data-on="1"] { opacity: 1; }
+.receipt-glow-line { opacity: 0; transform: translateY(6px); transition: opacity 0.7s ease, transform 0.7s ease; }
+.receipt-glow-line[data-on="1"] { opacity: 1; transform: none; }
+.receipt-glow-line strong { color: rgb(var(--glow-hue)); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) {
+  .glow-orb { animation: none; }
+  .receipt-glow-line, .receipt-card[data-glow], .glow-tier-word { transition: none; }
+}
+
 /* ─── Deep Purple Glow Pulse (all cards) ─── */
 .glass-card-animated {
   position: relative;

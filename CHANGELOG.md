@@ -7,6 +7,10 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-11-29
+
+- Heat: the first time the venue reads your connected wallet past a heat line (30°, 80°, 300° or 800°), a card rises with the line you crossed, your reading under it, the next line and Share on X. Each line plays once in a browser, a higher one plays again, and it never rises for a pasted wallet or over a receipt or the Buy and Add sheet.
+
 ### 2026-11-28
 
 - Swap fees: on Ethereum, Base and Robinhood Chain the venue's swap fee and its cut of pool fees now go to that chain's treasury Safe (the Ethereum swap fee after a referral share). The TOWELI room says so wherever it said the fee went to stakers: its home, farm, Gold Card, FAQ, assistant and Treasury page, and Swap, which on Ethereum now shows where the fee goes. The Gold Card says it pays no ETH, and the room says TOWELI staking is closing instead of inviting new stakes.
