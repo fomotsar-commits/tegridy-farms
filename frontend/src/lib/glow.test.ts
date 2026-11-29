@@ -132,6 +132,9 @@ describe('the warmth the moment runs to (review of #1395)', () => {
   it('is the reading itself when the tier word and the degrees agree', () => {
     expect(glowWarmth(glowFor(reading(), SOL)!)).toBe(823.9);
     expect(glowWarmth(glowFor(reading({ tier: 'Resident', degrees: 82.3 }), SOL)!)).toBe(82.3);
+    // Right under the next line it is still the reading itself, to the last decimal (the review's second look).
+    expect(glowWarmth(glowFor(reading({ tier: 'Resident', degrees: 299.995 }), SOL)!)).toBe(299.995);
+    expect(glowWarmth(glowFor(reading({ tier: 'Resident', degrees: 299.9999 }), SOL)!)).toBe(299.9999);
   });
   it('is held between the card’s line and the next one when they do not: the word rules', () => {
     const low = glowWarmth(glowFor(reading({ tier: 'Resident', degrees: 61.2 }), SOL)!);

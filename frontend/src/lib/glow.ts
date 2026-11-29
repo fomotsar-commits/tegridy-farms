@@ -92,13 +92,14 @@ export function glowIsFor(g: Pick<Glow, 'wallet'>, connected: string | null): bo
 
 /**
  * How far the moment's warmth runs (review of #1395). The card takes its line from the tier word; the engine
- * (glowMoment.ts) takes its lines from the degrees. Where the two agree this is the reading itself. Where they do
- * not, it is held between the card's line and the next one, so the moment still crosses the line the card names
- * last, and shows the card's next line ahead. The reading under the title stays the reading as served.
+ * (glowMoment.ts) takes its lines from the degrees. Where the two agree this is the reading itself, to the last
+ * decimal. Where they do not, it is held between the card's line and the next one, so the moment still crosses the
+ * line the card names last, and shows the card's next line ahead. The reading under the title stays as served.
  */
 export function glowWarmth(g: Pick<Glow, 'degrees' | 'line' | 'next'>): number {
-  const below = g.next ? g.next.deg - 0.01 : Number.POSITIVE_INFINITY;
-  return Math.min(Math.max(g.degrees, g.line.deg), below);
+  const held = Math.max(g.degrees, g.line.deg);
+  // Only a reading at or past the next line is held under it: the engine crosses a line at deg >= its degrees.
+  return g.next && held >= g.next.deg ? g.next.deg - 0.01 : held;
 }
 
 const raiseKey = (g: Glow) => `${keyOf(g.wallet)}:${g.line.deg}`;
