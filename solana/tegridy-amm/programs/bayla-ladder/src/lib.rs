@@ -120,8 +120,8 @@
 //!
 //! `declare_degraded` cannot touch the penalty schedule. It waives the penalty on both
 //! early doors for a position whose weight was set at or before the notice start it is
-//! given, and closes the pool to new stakes, lock extensions and fresh reward tokens. It
-//! can only move in the direction that frees stakers.
+//! given, and closes the pool to new stakes, top-ups, lock extensions, combined locks and
+//! fresh reward tokens. It can only move in the direction that frees stakers.
 //!
 //! ## Two couplings a future change could break without noticing
 //!
@@ -281,9 +281,10 @@ fn checkpoint(pool: &mut Pool, now: i64) {
 /// every ledger decrement `saturating_sub` (I-8) — it is incoherent to tolerate a
 /// desynchronised ledger everywhere and then assert against it on the exit.
 ///
-/// Unreachable today: `total_weighted`'s only writers are the paired `saturating_add`
-/// in `stake` and `saturating_sub` in `debit_closed`, and `total_weighted <=
-/// 4 x u64::MAX ~ 7.4e19` cannot saturate a u128. This is defence-in-depth pointed the
+/// Unreachable today: `total_weighted`'s writers are `stake` and `add_to_position` (add),
+/// `extend_lock` (the old weight out, the new in) and `debit_closed` (out); `merge_positions`
+/// does not touch it. Every position's weight is at most 4x its amount, so `total_weighted
+/// <= 4 x u64::MAX ~ 7.4e19` cannot saturate a u128. This is defence-in-depth pointed the
 /// right way round, not a live fix.
 fn accrue_position_inner(pool: &Pool, position: &mut Position, strict: bool) -> Result<()> {
     if strict {
@@ -1226,9 +1227,11 @@ pub mod bayla_ladder {
     }
 
     /// ONE-WAY. `notice_start`: when the proposal to call this was made (unix seconds, in
-    /// the past and above 0). After this, `stake`, `extend_lock` and fresh reward tokens are
-    /// refused, and both early doors are free for a position whose weight was set at or
-    /// before `notice_start`; weight set later pays the normal penalty.
+    /// the past and above 0). After this, `stake`, `add_to_position`, `extend_lock`,
+    /// `merge_positions` and fresh reward tokens are refused, and both early doors are free
+    /// for a position whose weight was set at or before `notice_start`; weight set later pays
+    /// the normal penalty. A top-up or an extension re-stamps the WHOLE position, so one made
+    /// during the notice gives up the waiver for the tokens it already held.
     pub fn declare_degraded(ctx: Context<AuthorityOnly>, notice_start: i64) -> Result<()> {
         let pool = &mut ctx.accounts.pool;
         require!(!pool.degraded, LadderError::AlreadyDegraded);
