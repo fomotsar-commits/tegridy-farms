@@ -53,6 +53,8 @@ export const ui = {
   connectButton: (scope: Page | Locator) => scope.getByRole('button', { name: 'Connect Solana Wallet' }).first(),
   walletModal: (p: Page) => p.getByRole('dialog'),
   signButton: (p: Page) => p.getByRole('button', { name: 'Sign in wallet' }),
+  /** A review's Sign where it is held (THE HOLD: the Buy sheet's buy through our own pool). */
+  heldSign: (p: Page) => p.getByTestId('tx-sign-hold'),
   form: {
     // Each field is named by its visible label (WCAG 2.5.3), so these are the words on screen.
     name: (p: Page) => p.getByLabel('Name', { exact: true }),
@@ -193,6 +195,22 @@ export async function clickReal(loc: Locator, what: string): Promise<void> {
   // Fail with the reason, rather than let click() wait out the whole test on a disabled button.
   await expect(loc, `${what} is not enabled`).toBeEnabled({ timeout: 30_000 });
   await loc.click();
+}
+
+/**
+ * THE HOLD (the island, answer forty; components/HoldButton.tsx): the button that opens the wallet is held one second,
+ * never tapped. A real press on the middle of the button, held past the second by the clock, then let go.
+ */
+export async function holdReal(loc: Locator, what: string, ms = 1_200): Promise<void> {
+  await expectClickable(loc, what);
+  await expect(loc, `${what} is not enabled`).toBeEnabled({ timeout: 30_000 });
+  const box = await loc.boundingBox();
+  if (!box) throw new Error(`${what} has no box to hold`);
+  const p = loc.page();
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await p.mouse.down();
+  await p.waitForTimeout(ms);
+  await p.mouse.up();
 }
 
 /**

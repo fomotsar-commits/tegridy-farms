@@ -10,3 +10,15 @@ export function tick(): void {
     /* a blocked vibration changes nothing */
   }
 }
+
+/**
+ * A pattern of ticks (THE HOLD's closing ring: [14, 40, 26]; its release: 30). Its own function: `tick` is handed to
+ * click handlers as it is, so it must never read its first argument.
+ */
+export function tickPattern(pattern: number | number[]): void {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(pattern);
+  } catch {
+    /* a blocked vibration changes nothing */
+  }
+}
