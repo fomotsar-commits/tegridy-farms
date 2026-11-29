@@ -565,13 +565,22 @@ export function quoteMerge(
 }
 
 /**
- * "Same time locks" (owner, 2026-11-29): locks that END within this of each other are
- * offered as one. The program combines any two running locks; the card offers only these,
- * so combining never moves a lock's end by more than ~3 months, and the price of that
- * (the dearer early exit) is on screen before Confirm. A longer lock and a shorter one
- * become "same time" by extending the shorter one first.
+ * "Same time locks" (owner, 2026-11-29). The program combines any two running locks; the
+ * card offers only locks ON THE SAME RUNG (their boost, which the stake fixed, within
+ * `COMBINE_BOOST_TOLERANCE_BPS`) that END CLOSE TOGETHER: within `combineWindowSecs` of
+ * the later one. So a week-long lock is never offered into a three-month one, and an old
+ * four-year lock is never re-locked for years more for nothing. The price (the dearer
+ * early exit) is on screen before Confirm. A longer lock and a shorter one become "same
+ * time" by extending the shorter one first.
  */
-export const COMBINE_WINDOW_SECS = 90 * 86_400;
+export const COMBINE_MIN_WINDOW_SECS = 7 * 86_400;
+export const COMBINE_BOOST_TOLERANCE_BPS = 100;
+
+/** How far apart two same-rung locks may end: a week, or a tenth of the later one's time left. */
+export function combineWindowSecs(laterLockEnd: bigint, nowSecs: number): number {
+  const left = Number(laterLockEnd) - Math.floor(nowSecs);
+  return Math.max(COMBINE_MIN_WINDOW_SECS, Math.floor(left / 10));
+}
 
 /**
  * The most combines one transaction carries: each one past the first names one more
@@ -581,31 +590,39 @@ export const LADDER_MERGES_PER_TX = 6;
 
 /**
  * Which locks the card offers to combine, as `keeper nonce -> the nonces that would join
- * it`. Each running lock is offered at most once: it joins the latest-ending running lock
- * that ends within `COMBINE_WINDOW_SECS` after it (on a tie, the lower nonce keeps), and
- * only a lock with no such later partner is a keeper. At most `LADDER_MERGES_PER_TX` join
- * a keeper in one go, the closest-ending first. Ended locks are never offered: they
- * withdraw free.
+ * it`. A running lock joins a later-ending one on the same rung that ends within
+ * `combineWindowSecs` of it (on a tie, the lower nonce keeps); only a lock with no such
+ * partner keeps. Each lock is offered at most once, to the latest keeper first, and at most
+ * `LADDER_MERGES_PER_TX` join a keeper in one go, the closest-ending first. Ended locks are
+ * never offered: they withdraw free.
  */
 export function combinePlan(
-  positions: readonly Pick<LadderPositionView, 'nonce' | 'lockEnd'>[],
+  positions: readonly Pick<LadderPositionView, 'nonce' | 'lockEnd' | 'amountRaw' | 'weight'>[],
   nowSecs: number,
 ): Map<number, number[]> {
   const now = BigInt(Math.floor(nowSecs));
-  const win = BigInt(COMBINE_WINDOW_SECS);
-  const running = positions.filter((p) => now < p.lockEnd);
-  // `a` would join `b`: b ends at or after a, within the window, and b outranks a on a tie.
-  const joins = (a: (typeof running)[number], b: (typeof running)[number]) =>
-    a.nonce !== b.nonce && b.lockEnd >= a.lockEnd && b.lockEnd - a.lockEnd <= win
+  const running = positions.filter((p) => now < p.lockEnd && p.amountRaw > 0n);
+  type P = (typeof running)[number];
+  const boost = (p: P) => Number((p.weight * BigInt(BPS)) / p.amountRaw);
+  // `a` would join `b`: same rung, b ends at or after a and close to it, b outranks a on a tie.
+  const joins = (a: P, b: P) =>
+    a.nonce !== b.nonce
+    && Math.abs(boost(a) - boost(b)) <= COMBINE_BOOST_TOLERANCE_BPS
+    && b.lockEnd >= a.lockEnd
+    && Number(b.lockEnd - a.lockEnd) <= combineWindowSecs(b.lockEnd, nowSecs)
     && (b.lockEnd > a.lockEnd || b.nonce < a.nonce);
+  const keepers = running
+    .filter((k) => !running.some((q) => joins(k, q)))
+    .sort((x, y) => (y.lockEnd > x.lockEnd ? 1 : y.lockEnd < x.lockEnd ? -1 : x.nonce - y.nonce));
+  const offered = new Set<number>();
   const plan = new Map<number, number[]>();
-  for (const k of running) {
-    if (running.some((q) => joins(k, q))) continue; // k joins someone later: not a keeper
+  for (const k of keepers) {
     const froms = running
-      .filter((o) => joins(o, k))
+      .filter((o) => !offered.has(o.nonce) && joins(o, k))
       .sort((x, y) => (y.lockEnd > x.lockEnd ? 1 : y.lockEnd < x.lockEnd ? -1 : x.nonce - y.nonce))
       .slice(0, LADDER_MERGES_PER_TX)
       .map((o) => o.nonce);
+    for (const n of froms) offered.add(n);
     if (froms.length) plan.set(k.nonce, froms);
   }
   return plan;

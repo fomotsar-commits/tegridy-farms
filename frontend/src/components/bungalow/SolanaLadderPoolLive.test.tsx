@@ -375,7 +375,7 @@ describe('combine locks', () => {
     const boxes = await screen.findAllByTestId('ladder-combine');
     expect(boxes).toHaveLength(1);
     const box = boxes[0]!;
-    expect(box.textContent).toMatch(/Your other lock ending within 90 days of this one can join it/);
+    expect(box.textContent).toMatch(/Your other lock on this rung, ending within 3mo of this one, can join it/);
     fireEvent.click(within(box).getByText(`Combine into ${fmtRaw(800_000_000n, 6)} BAYLA`));
     expect(writes.merge).not.toHaveBeenCalled();      // armed, not fired
     const note = await within(box).findByRole('note');
@@ -389,7 +389,7 @@ describe('combine locks', () => {
     expect(writes.merge).toHaveBeenCalledWith(expect.anything(), { keepNonce: 0, fromNonces: [1] });
   });
 
-  it('offers nothing when no two running locks end within 90 days, or the pool is degraded', async () => {
+  it('offers nothing across rungs, for an ended lock, or in a degraded pool', async () => {
     for (const [what, pool, open] of [
       ['locks far apart', poolView(), [a(), far()]],
       ['one of them ended', poolView(), [a(), position({ nonce: 1, address: 'POS1', lockEnd: BigInt(NOW - 1) })]],

@@ -13,7 +13,7 @@ import {
   isLadderConfigured, ladderProgramId,
   boostBpsForLock, weightForStake, quoteExit, quoteExtend, quoteAdd, quoteMerge, combinePlan, checkDeposit,
   earnedNow, rewardRunwaySecs, minWeightFloor,
-  MAX_LOCK_SECS, MIN_LOCK_SECS, COMBINE_WINDOW_SECS, MAX_POSITIONS, MAX_EARLY_EXIT_PENALTY_BPS, MIN_BOOST_BPS,
+  MAX_LOCK_SECS, MIN_LOCK_SECS, combineWindowSecs, MAX_POSITIONS, MAX_EARLY_EXIT_PENALTY_BPS, MIN_BOOST_BPS,
   penaltyFor, penaltyPct, sharePct, perDayAtTodaysRate, aprLabel,
   type LadderPoolView, type LadderPositionView,
 } from '../../lib/ladder/program';
@@ -306,12 +306,9 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
   const identityMismatch = pool !== null && pool.mint !== (bungalow.address ?? '');
 
   const positions = useMemo(() => walletView?.open ?? [], [walletView]);
-  // Same-time locks offered as one (lib/ladder/program.ts `combinePlan`). A degraded pool
-  // takes no new commitment, so it offers none.
-  const combine = useMemo(
-    () => (pool && !pool.degraded ? combinePlan(positions, nowSec) : new Map<number, number[]>()),
-    [pool, positions, nowSec],
-  );
+  // Same-time locks offered as one (lib/ladder/program.ts `combinePlan`). Each row prices
+  // its offer with `quoteMerge`, which refuses a degraded pool as the program does.
+  const combine = useMemo(() => combinePlan(positions, nowSec), [positions, nowSec]);
   // `stats === null` on a LOADED view is a real zero (never staked here); no view at
   // all is not a count of anything.
   const openCount = walletView ? (walletView.stats?.openPositions ?? 0) : null;
@@ -1609,13 +1606,14 @@ function PositionRow({
         </div>
       )}
 
-      {/* COMBINE. Locks ending within 90 days of this one, offered once, on the latest. */}
+      {/* COMBINE. Same-rung locks that end close to this one, offered once, on the latest. */}
       {mergeQuote && (
         <div className="mt-4" data-testid="ladder-combine">
           <p className="text-white text-[13px] font-semibold m-0">Combine locks</p>
           <p className="text-white/70 text-[12px] m-0 mt-0.5 mb-2">
-            {mergeFroms.length === 1 ? 'Your other lock' : `${mergeFroms.length} of your other locks`} ending within{' '}
-            {Math.round(COMBINE_WINDOW_SECS / DAY)} days of this one can join it: one lock, the same share of rewards.
+            {mergeFroms.length === 1 ? 'Your other lock' : `${mergeFroms.length} of your other locks`} on this rung, ending
+            within {humanDuration(combineWindowSecs(position.lockEnd, nowSec))} of this one, can join it: one lock, the same
+            share of rewards.
           </p>
           <ExitButton
             label={`Combine into ${fmtRaw(mergeQuote.amountRaw, decimals)} ${sym}`}

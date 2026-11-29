@@ -28,7 +28,8 @@ import {
   poolPda, stakeVaultPda, rewardVaultPda, userStatsPda, positionPda,
   decodeLadderPool, decodeLadderPosition, decodeLadderUserStats,
   boostBpsForLock, weightForStake, penaltyFor, quoteExit, quoteExtend, checkDeposit,
-  quoteAdd, quoteMerge, combinePlan, COMBINE_WINDOW_SECS, LADDER_MERGES_PER_TX,
+  quoteAdd, quoteMerge, combinePlan, combineWindowSecs, COMBINE_MIN_WINDOW_SECS, COMBINE_BOOST_TOLERANCE_BPS,
+  LADDER_MERGES_PER_TX,
   MIN_LOCK_SECS, MAX_LOCK_SECS, MIN_BOOST_BPS, MAX_BOOST_BPS, MAX_POSITIONS,
   MAX_EARLY_EXIT_PENALTY_BPS, PENALTY_SCALE, MAX_PENALTY_RATIO, penaltyPct,
   PRECISION, minWeightFloor, lastTimeApplicable, rewardPerWeightNow, earnedNow,
@@ -507,20 +508,47 @@ describe('quoteMerge — the program’s merge_positions rules, decided before s
   });
 });
 
-describe('combinePlan — same-time locks, each offered once, on the latest', () => {
+describe('combinePlan — same-rung locks that end close together, each offered once, on the latest', () => {
   const DAY = 86_400;
   const now = 1_800_000_000;
-  const at = (nonce: number, endIn: number) => ({ nonce, lockEnd: BigInt(now + endIn) });
+  const AMT = 1_000_000_000n;
+  const at = (nonce: number, endIn: number, rung = MAX_LOCK_SECS) =>
+    ({ nonce, lockEnd: BigInt(now + endIn), amountRaw: AMT, weight: weightForStake(AMT, rung) });
 
-  it('locks ending within 90 days join the latest one', () => {
-    const plan = combinePlan([at(0, 400 * DAY), at(1, 380 * DAY), at(2, 1_000 * DAY), at(3, 331 * DAY)], now);
-    expect([...plan.entries()]).toEqual([[0, [1, 3]]]);
-    expect(COMBINE_WINDOW_SECS).toBe(90 * DAY);
+  it('the wallet that asked: 19 locks on five rungs become five', () => {
+    // The BAYLA wallet at 19 of 20 positions, read from chain 2026-11-29 (days left, by rung).
+    const w = [
+      ...[5, 6, 6, 7, 7, 7, 7, 7, 7].map((d, i) => at(i, d * DAY, 7 * DAY)),
+      at(9, 28 * DAY, 30 * DAY), at(10, 29 * DAY, 30 * DAY),
+      ...[88, 88, 89, 89, 90].map((d, i) => at(11 + i, d * DAY, 90 * DAY)),
+      at(16, 178 * DAY, 180 * DAY), at(17, 179 * DAY, 180 * DAY),
+      at(18, 1_426 * DAY),
+    ];
+    const plan = combinePlan(w, now);
+    // Seven-day locks: the latest (lowest nonce on the tie) keeps; six join on this approval.
+    expect(plan.get(3)).toEqual([4, 5, 6, 7, 8, 1]);
+    expect(plan.get(10)).toEqual([9]);
+    expect(plan.get(15)).toEqual([13, 14, 11, 12]);
+    expect(plan.get(17)).toEqual([16]);
+    expect(plan.size).toBe(4);
+    // The two seven-day locks left over wait for the next approval; none is offered to another rung.
+    for (const froms of plan.values()) for (const n of froms) expect(n === 2 || n === 0).toBe(false);
   });
 
-  it('exactly 90 days apart joins; one second more does not', () => {
-    expect([...combinePlan([at(0, 100 * DAY), at(1, 10 * DAY)], now)]).toEqual([[0, [1]]]);
-    expect(combinePlan([at(0, 100 * DAY + 1), at(1, 10 * DAY)], now).size).toBe(0);
+  it('never across rungs, however close the ends', () => {
+    expect(combinePlan([at(0, 30 * DAY, 30 * DAY), at(1, 29 * DAY, 7 * DAY)], now).size).toBe(0);
+    expect(COMBINE_BOOST_TOLERANCE_BPS).toBe(100);
+  });
+
+  it('close means a week, or a tenth of the later lock’s time left', () => {
+    expect(combineWindowSecs(BigInt(now + 30 * DAY), now)).toBe(COMBINE_MIN_WINDOW_SECS);
+    expect(combineWindowSecs(BigInt(now + 1_000 * DAY), now)).toBe(100 * DAY);
+    // A week apart joins; a second more does not.
+    expect([...combinePlan([at(0, 30 * DAY, 30 * DAY), at(1, 23 * DAY, 30 * DAY)], now)]).toEqual([[0, [1]]]);
+    expect(combinePlan([at(0, 30 * DAY + 1, 30 * DAY), at(1, 23 * DAY, 30 * DAY)], now).size).toBe(0);
+    // Two four-year locks a month apart join; one staked two years earlier does not.
+    expect([...combinePlan([at(0, 1_400 * DAY), at(1, 1_370 * DAY)], now)]).toEqual([[0, [1]]]);
+    expect(combinePlan([at(0, 1_400 * DAY), at(1, 700 * DAY)], now).size).toBe(0);
   });
 
   it('on a tie the lower nonce keeps, and nothing is offered twice', () => {
@@ -528,13 +556,21 @@ describe('combinePlan — same-time locks, each offered once, on the latest', ()
     expect([...plan.entries()]).toEqual([[2, [5, 7]]]);
   });
 
+  it('a lock within tolerance of two keepers that do not match each other is offered to one', () => {
+    // Boosts 0.99x and 1.01x are 0.02x apart (two keepers); 1.00x is within 0.01x of both.
+    const w = (nonce: number, endIn: number, bps: bigint) =>
+      ({ nonce, lockEnd: BigInt(now + endIn), amountRaw: AMT, weight: (AMT * bps) / 10_000n });
+    const plan = combinePlan([w(0, 105 * DAY, 9_900n), w(1, 106 * DAY, 10_100n), w(2, 100 * DAY, 10_000n)], now);
+    expect([...plan.entries()]).toEqual([[1, [2]]]);
+  });
+
   it('ended locks are never offered, either side', () => {
     expect(combinePlan([at(0, 30 * DAY), at(1, 0), at(2, -5 * DAY)], now).size).toBe(0);
   });
 
   it('a keeper takes at most one transaction’s worth, the closest-ending first', () => {
-    const many = Array.from({ length: 10 }, (_, i) => at(i + 1, 60 * DAY - i * DAY));
-    const plan = combinePlan([at(0, 60 * DAY + 1), ...many], now);
+    const many = Array.from({ length: 10 }, (_, i) => at(i + 1, 1_000 * DAY - i * DAY));
+    const plan = combinePlan([at(0, 1_000 * DAY + 1), ...many], now);
     expect(plan.get(0)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(plan.get(0)!.length).toBe(LADDER_MERGES_PER_TX);
   });

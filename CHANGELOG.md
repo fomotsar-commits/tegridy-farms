@@ -9,7 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-11-29
 
-- Lock ladder (BAYLA, BOBO, SOY, BRAINLET and RIZZ): an open lock takes more tokens (Add to lock), at the boost for the time it has left, and your locks that end within 90 days of each other combine into one (Combine locks), unlocking on the later date with the same share of rewards.
+- Lock ladder (BAYLA, BOBO, SOY, BRAINLET and RIZZ): an open lock takes more tokens (Add to lock), at the boost for the time it has left, and your locks on the same rung that end close together combine into one (Combine locks), unlocking on the later date with the same share of rewards.
 - Heat: the first time the venue reads your connected wallet past a heat line (30°, 80°, 300° or 800°), a card rises with the line you crossed, your reading under it, the next line and Share on X. Each line plays once in a browser, a higher one plays again, and it never rises for a pasted wallet or over a receipt or the Buy and Add sheet.
 
 ### 2026-11-28
