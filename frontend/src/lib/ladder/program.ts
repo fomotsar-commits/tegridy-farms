@@ -804,6 +804,22 @@ export function rewardRunwaySecs(
   return left > 0 ? left : 0;
 }
 
+/**
+ * Everything early exits have forfeited to this pool, ALL TIME, not what it holds now:
+ * `penalty_collected_cumulative` (early-exit penalties, moved to the reward vault in the
+ * same instruction, plus hatch penalties once swept; a counter that rewards paid out later
+ * never lower) and `orphaned_penalty` (hatch penalties still in the stake vault, waiting
+ * for the permissionless `sweep_orphaned_penalty`). A sweep moves an amount from the
+ * second to the first, so the sum does not change across it and nothing is counted twice.
+ * Neither is principal, and the program has no instruction that sends either one anywhere
+ * but rewards (lib.rs "Where the penalty goes").
+ */
+export function keptFromEarlyExits(
+  pool: Pick<LadderPoolView, 'penaltyCollectedCumulative' | 'orphanedPenaltyRaw'>,
+): bigint {
+  return pool.penaltyCollectedCumulative + pool.orphanedPenaltyRaw;
+}
+
 /* ─────────────────── what a position has actually earned ─────────────────── */
 
 /**

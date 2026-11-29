@@ -10,6 +10,7 @@ The site's Changelog tab shows both files.
 ### 2026-11-29
 
 - Lock ladder (BAYLA, BOBO, SOY, BRAINLET and RIZZ): an open lock takes more tokens (Add to lock), at the boost for the time it has left, and your locks on the same rung that end close together combine into one (Combine locks), unlocking on the later date with the same share of rewards.
+- BAYLA's ladder card: The pool now shows Kept from early exits, the BAYLA stakers have given up by leaving before their lock ran out, all time, read live from the pool (390,050.44 BAYLA on 2026-11-29). It counts every penalty collected so far, including any later paid out as rewards, plus the penalties still waiting in the stake vault for a sweep. Its note says none of it can leave the pool except as rewards to stakers.
 - Heat: the first time the venue reads your connected wallet past a heat line (30°, 80°, 300° or 800°), a card rises with the line you crossed, your reading under it, the next line and Share on X. Each line plays once in a browser, a higher one plays again, and it never rises for a pasted wallet or over a receipt or the Buy and Add sheet.
 
 ### 2026-11-28
