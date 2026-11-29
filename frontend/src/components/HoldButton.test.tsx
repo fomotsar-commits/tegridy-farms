@@ -74,6 +74,33 @@ describe('a click with no finger on the button', () => {
     expect(go()).toHaveTextContent(HOLD_WORDS.opening);
   });
 
+  // The review of #1402: the ring fills inside the frame loop made when it began. The send it opens is the one on the
+  // button when it closes (another wallet connected mid-ring signs as the wallet now connected), as a finger's release is.
+  it('a send changed while the ring fills (another wallet connected): the one on the button when it closes runs, never the old one', () => {
+    const before = vi.fn(() => new Promise<void>(() => {}));
+    const after = vi.fn(() => new Promise<void>(() => {}));
+    const { rerender } = render(<Sheet onHeld={before} />);
+    act(() => void fireEvent.click(go()));
+    pass(450);
+    rerender(<Sheet onHeld={after} />);
+    pass(HOLD_MS - 450 + 20);
+    expect(before).not.toHaveBeenCalled();
+    expect(after).toHaveBeenCalledTimes(1);
+  });
+
+  it('a finger held through the same change sends the new one too: the two ways in send alike', () => {
+    const before = vi.fn(() => new Promise<void>(() => {}));
+    const after = vi.fn(() => new Promise<void>(() => {}));
+    const { rerender } = render(<Sheet onHeld={before} />);
+    down();
+    pass(450);
+    rerender(<Sheet onHeld={after} />);
+    pass(HOLD_MS - 450 + 20);
+    up();
+    expect(before).not.toHaveBeenCalled();
+    expect(after).toHaveBeenCalledTimes(1);
+  });
+
   it('a second press stops it: nothing is sent, and it says so', () => {
     const onHeld = vi.fn();
     render(<Sheet onHeld={onHeld} />);
@@ -297,6 +324,44 @@ describe('what the button will not do', () => {
     rerender(<Sheet onHeld={onHeld} busyLabel="Swapping…" />);
     expect(go()).toHaveTextContent('Swapping…');
     expect(go()).toBeDisabled();
+  });
+
+  // The review of #1402: a press is for what was on screen when it began (the trade, the wallet that signs). If that is
+  // another by the time the ring closes, with the button still on (a link's coin landing late, another wallet), the
+  // press is taken away and nothing is sent, as when the button turns off; it says so.
+  it('what the press is for changes under a held finger (another trade, another wallet): nothing is sent, and it says Stopped', () => {
+    const onHeld = vi.fn();
+    const { rerender } = render(<Sheet onHeld={onHeld} armedFor="SOL|BAYLA|100" />);
+    down();
+    pass(450);
+    rerender(<Sheet onHeld={onHeld} armedFor="SOL|BAYLA|900" />);
+    pass(HOLD_MS);
+    up();
+    expect(onHeld).not.toHaveBeenCalled();
+    expect(hint()).toHaveAttribute('data-said', 'stopped');
+    expect(hint()).toHaveTextContent('Stopped. Nothing was sent.');
+  });
+
+  it('the same change under a ring filling for a click: nothing is sent when it would have closed', () => {
+    const onHeld = vi.fn();
+    const { rerender } = render(<Sheet onHeld={onHeld} armedFor="wallet-A" />);
+    act(() => void fireEvent.click(go()));
+    pass(450);
+    rerender(<Sheet onHeld={onHeld} armedFor="wallet-B" />);
+    pass(HOLD_MS + 200);
+    expect(onHeld).not.toHaveBeenCalled();
+    expect(hint()).toHaveAttribute('data-said', 'stopped');
+  });
+
+  it('a render that keeps what the press is for keeps the press: it sends once', () => {
+    const onHeld = vi.fn();
+    const { rerender } = render(<Sheet onHeld={onHeld} armedFor="SOL|BAYLA|100" />);
+    down();
+    pass(450);
+    rerender(<Sheet onHeld={onHeld} armedFor="SOL|BAYLA|100" />);
+    pass(HOLD_MS - 450 + 20);
+    up();
+    expect(onHeld).toHaveBeenCalledTimes(1);
   });
 
   it('turned off under a held press (the quote moved): the press is taken away and nothing is sent', () => {

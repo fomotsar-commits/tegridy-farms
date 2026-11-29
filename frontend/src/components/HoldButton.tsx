@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type KeyboardEvent, type Ref, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type KeyboardEvent, type Ref, type RefObject } from 'react';
 import { HOLD_ASSIST_GAP_MS, HOLD_SLOP_PX, HOLD_WAIT_SAY_MS, HOLD_WORDS, createHold, holdHue, linesLit } from '../lib/hold';
 import { drawHoldSparks } from '../lib/holdSparks';
 import { tick, tickPattern } from '../lib/tick';
@@ -18,6 +18,11 @@ export interface HoldButtonProps {
   disabled?: boolean;
   /** The send. Called once, when a press let go after the whole second; a promise is waited on. */
   onHeld: () => unknown;
+  /**
+   * What a press is for (the review of #1402): the trade on screen, the wallet that signs. Read when the press begins;
+   * if it is another before the ring closes, the press is taken away and nothing is sent, as when the button turns off.
+   */
+  armedFor?: string | null;
   /** Where the lines are that light one by one as the ring fills: the last look at what is about to be signed. */
   lines?: RefObject<HTMLElement | null>;
   testId?: string;
@@ -42,7 +47,7 @@ function setRef<T>(ref: Ref<T> | undefined, value: T | null): void {
  * and, after a while, says it is still waiting: it is never armed again while a send may still land (a second hold could
  * buy twice), and it is whole again the moment the send answers.
  */
-export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, lines, testId, className = '', style, wrapClassName = '', ref }: HoldButtonProps) {
+export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, armedFor = null, lines, testId, className = '', style, wrapClassName = '', ref }: HoldButtonProps) {
   const hintId = useId();
   // One clock for the button's life, made once.
   const [hold] = useState(createHold);
@@ -67,7 +72,16 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
   const by = useRef<string | null>(null);
   /** When a finger last pressed or let go here: a click soon after is that finger's tap, never an assisted one. */
   const lastPointerAt = useRef(Number.NEGATIVE_INFINITY);
+  /** What the press under way began for (`armedFor` then). */
+  const pressedFor = useRef<string | null>(null);
   const off = disabled || busyLabel !== null || phase === 'opening';
+  // The send as the newest render has it (the review of #1402). A ring filling for a click closes inside the frame loop
+  // made when it began, so it reads the send here, as a finger's release does: a wallet switched mid-ring signs as the
+  // wallet now connected, never the one from the render the ring started in.
+  const sendRef = useRef(onHeld);
+  useLayoutEffect(() => {
+    sendRef.current = onHeld;
+  }, [onHeld]);
 
   const later = (fn: () => void, ms: number) => {
     timers.current.push(window.setTimeout(fn, ms));
@@ -139,7 +153,7 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     tickPattern(30);
     let result: unknown;
     try {
-      result = onHeld();
+      result = sendRef.current();
     } catch {
       settle();
       return;
@@ -160,7 +174,7 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
         },
       );
     } else settle();
-  }, [onHeld, paint, settle, setPhase]);
+  }, [paint, settle, setPhase]);
 
   const loop = useCallback(
     function step() {
@@ -191,12 +205,13 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     litCount.current = 0;
     if (!hold.press(performance.now())) return;
     by.current = input;
+    pressedFor.current = armedFor;
     pressedAt.current = performance.now();
     setPhase('holding');
     setSaid('hint');
     cancelAnimationFrame(raf.current);
     raf.current = requestAnimationFrame(loop);
-  }, [hold, lines, loop, off, setPhase]);
+  }, [armedFor, hold, lines, loop, off, setPhase]);
 
   const finish = useCallback(
     (how: 'release' | 'cancel') => {
@@ -223,6 +238,14 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
   useEffect(() => {
     if (off && hold.held() && phaseRef.current !== 'opening') finish('cancel');
   }, [off, hold, finish]);
+
+  // What the press is for became another under it, the button still on (a link's coin landing late, another wallet
+  // connected): the press is taken away, nothing sent, and it says Stopped (the review of #1402).
+  useEffect(() => {
+    if (!hold.held() || phaseRef.current === 'opening' || pressedFor.current === armedFor) return;
+    finish('cancel');
+    setSaid('stopped');
+  }, [armedFor, hold, finish]);
 
   useEffect(() => {
     alive.current = true;

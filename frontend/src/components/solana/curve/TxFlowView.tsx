@@ -1499,6 +1499,7 @@ export function TxFlowView({
                 disabled={dead || signer === null || working}
                 lines={holdRows}
                 onHeld={() => (signer ? flow.confirm(signer, lines) : undefined)}
+                armedFor={signer ? signer.publicKey.toBase58() : null}
                 className="btn-primary min-h-[48px] w-full py-2.5 text-[14px] font-bold disabled:opacity-60"
                 style={{ borderRadius: 14 }}
               />

@@ -2960,6 +2960,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
                 disabled={actionDisabled}
                 lines={holdLines}
                 onHeld={() => handleSwap()}
+                armedFor={formKey}
                 wrapClassName="!mt-5"
                 className="btn-primary w-full disabled:opacity-50"
                 style={{ height: 56, fontSize: 16, fontWeight: 800, borderRadius: 16, ...go }}
