@@ -153,6 +153,46 @@ describe('the hold', () => {
   });
 });
 
+// The review of #1398: a press is ended only by the input that began it. A second finger's tap, or a key let up, while
+// the first finger holds, never opens the wallet; the first finger's own release still does.
+describe('only the input that began the press ends it', () => {
+  it('a second pointer tapping while the first holds a closed ring sends nothing; the first one letting go sends once', () => {
+    const onHeld = vi.fn();
+    render(<Sheet onHeld={onHeld} />);
+    down();
+    pass(HOLD_MS + 20);
+    act(() => void fireEvent.pointerDown(go(), { button: 0, pointerId: 2, clientX: 100, clientY: 20 }));
+    act(() => void fireEvent.pointerUp(go(), { button: 0, pointerId: 2, clientX: 100, clientY: 20 }));
+    act(() => void fireEvent.pointerCancel(go(), { pointerId: 2 }));
+    act(() => void fireEvent.pointerMove(go(), { pointerId: 2, clientX: 100, clientY: 900 }));
+    expect(onHeld).not.toHaveBeenCalled();
+    expect(go()).toHaveTextContent(HOLD_WORDS.letGo);
+    up();
+    expect(onHeld).toHaveBeenCalledTimes(1);
+  });
+
+  it('a key let up does not end a pointer’s hold, and a pointer let up does not end a key’s', () => {
+    const onHeld = vi.fn();
+    render(<Sheet onHeld={onHeld} />);
+    down();
+    pass(HOLD_MS + 20);
+    act(() => void fireEvent.keyUp(go(), { key: 'Enter' }));
+    expect(onHeld).not.toHaveBeenCalled();
+    up();
+    expect(onHeld).toHaveBeenCalledTimes(1);
+    cleanup();
+    const onKey = vi.fn();
+    render(<Sheet onHeld={onKey} />);
+    act(() => void fireEvent.keyDown(go(), { key: ' ' }));
+    pass(HOLD_MS + 20);
+    up();
+    act(() => void fireEvent.keyUp(go(), { key: 'Enter' }));
+    expect(onKey).not.toHaveBeenCalled();
+    act(() => void fireEvent.keyUp(go(), { key: ' ' }));
+    expect(onKey).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('what the button will not do', () => {
   it('off, or busy with its own words: a press does nothing and the words are the sender’s', () => {
     const onHeld = vi.fn();

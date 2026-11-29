@@ -63,6 +63,8 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
   const lineEls = useRef<HTMLElement[]>([]);
   const litCount = useRef(0);
   const pressedAt = useRef<number | null>(null);
+  /** The input that began the press (review of #1398): only it ends the press. A pointer by its id, a key by its name. */
+  const by = useRef<string | null>(null);
   const off = disabled || busyLabel !== null || phase === 'opening';
 
   const later = (fn: () => void, ms: number) => {
@@ -171,13 +173,14 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     } else settle();
   }, [onHeld, paint, settle, setPhase]);
 
-  const start = useCallback(() => {
+  const start = useCallback((input: string) => {
     if (off) return;
     const b = btn.current;
     const root = lines?.current ?? null;
     lineEls.current = root ? Array.from(root.querySelectorAll<HTMLElement>(LINE_SELECTOR)).filter((el) => !b || !el.contains(b)) : [];
     litCount.current = 0;
     if (!hold.press(performance.now())) return;
+    by.current = input;
     pressedAt.current = performance.now();
     setPhase('holding');
     setSaid('hint');
@@ -190,6 +193,7 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
       const now = performance.now();
       const end = how === 'release' ? hold.release(now) : hold.cancel(now);
       pressedAt.current = null;
+      by.current = null;
       if (end === 'none') return;
       if (end === 'sent') {
         fire();
@@ -229,22 +233,24 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     } catch {
       /* a pointer that cannot be captured still holds */
     }
-    start();
+    start(`pointer:${e.pointerId}`);
   };
+  /** This event is from the input that began the press. */
+  const own = (input: string) => hold.held() && by.current === input;
   const onPointerMove = (e: PointerEvent<HTMLButtonElement>) => {
-    if (!hold.held() || !btn.current) return;
+    if (!own(`pointer:${e.pointerId}`) || !btn.current) return;
     const r = btn.current.getBoundingClientRect();
     if (e.clientX < r.left - HOLD_SLOP_PX || e.clientX > r.right + HOLD_SLOP_PX || e.clientY < r.top - HOLD_SLOP_PX || e.clientY > r.bottom + HOLD_SLOP_PX) finish('cancel');
   };
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key !== ' ' && e.key !== 'Enter') return;
     e.preventDefault();
-    if (!e.repeat) start();
+    if (!e.repeat) start(`key:${e.key}`);
   };
   const onKeyUp = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key !== ' ' && e.key !== 'Enter') return;
     e.preventDefault();
-    finish('release');
+    if (own(`key:${e.key}`)) finish('release');
   };
   // A click alone (a screen reader's activation, a synthetic press) sends nothing; it is refused in words.
   const onClick = (e: MouseEvent<HTMLButtonElement>) => {
@@ -283,8 +289,8 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
         className={`${className} hold-btn`}
         style={style}
         onPointerDown={onPointerDown}
-        onPointerUp={() => finish('release')}
-        onPointerCancel={() => finish('cancel')}
+        onPointerUp={(e) => own(`pointer:${e.pointerId}`) && finish('release')}
+        onPointerCancel={(e) => own(`pointer:${e.pointerId}`) && finish('cancel')}
         onPointerMove={onPointerMove}
         onKeyDown={onKeyDown}
         onKeyUp={onKeyUp}
