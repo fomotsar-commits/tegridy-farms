@@ -11,7 +11,7 @@ import { useLastReading } from '../lib/heat/heatStore';
 import { reducedMotion } from '../lib/heat/ticks';
 import { tick } from '../lib/tick';
 import { GLOW_LINES, startGlowMoment, type GlowMomentOptions, type GlowState, type GlowTier } from '../lib/glowMoment';
-import { glowFor, glowHarborLine, glowPost, glowRaisedHere, markGlowRaised, markGlowSeen, type Glow } from '../lib/glow';
+import { glowFor, glowHarborLine, glowIsFor, glowPost, glowRaisedHere, glowWarmth, markGlowRaised, markGlowSeen, type Glow } from '../lib/glow';
 
 /** The veil first, then the card rises (its 300 ms transition), as the receipt card does. */
 const RISE_AFTER_MS = 250;
@@ -36,21 +36,31 @@ export function GlowCard() {
   const sheetUp = readSheet(search) !== null;
   // The glow on the page is held from the moment it rises: its landing marks the line seen, and the card stays.
   const [glow, setGlow] = useState<Glow | null>(null);
-  const candidate = glow || receiptUp || sheetUp ? null : glowFor(reading, connected);
+  // The card whose moment has landed: hidden by a receipt or the sheet, it comes back at rest (review of #1395).
+  const [playedKey, setPlayedKey] = useState<string | null>(null);
+  // The card is the connected wallet's own: a wallet switched or disconnected takes it down (review of #1395).
+  const own = glow !== null && glowIsFor(glow, connected) ? glow : null;
+  if (glow !== null && own === null) setGlow(null);
+  const candidate = own || receiptUp || sheetUp ? null : glowFor(reading, connected);
   if (candidate && !glowRaisedHere(candidate)) setGlow(candidate);
   useEffect(() => {
     if (glow) markGlowRaised(glow);
   }, [glow]);
-  if (!glow || receiptUp) return null;
-  return <OpenGlow key={`${glow.wallet}:${glow.line.deg}`} glow={glow} onClose={() => setGlow(null)} />;
+  // It waits behind a receipt and behind the sheet alike, raised or not (review of #1395).
+  if (!own || receiptUp || sheetUp) return null;
+  const key = `${own.wallet}:${own.line.deg}`;
+  return <OpenGlow key={key} glow={own} played={playedKey === key} onPlayed={() => setPlayedKey(key)} onClose={() => setGlow(null)} />;
 }
 
-function OpenGlow({ glow, onClose }: { glow: Glow; onClose: () => void }) {
+function OpenGlow({ glow, played, onPlayed, onClose }: { glow: Glow; played: boolean; onPlayed: () => void; onClose: () => void }) {
   const titleId = useId();
   useScreenMove('receipt', true);
+  // A card that comes back after its moment landed is drawn at rest, lit, its line shown (review of #1395).
+  // Fixed when this card mounts, so the landing itself never restarts the beats that follow it.
+  const [headState] = useState<GlowState>(played ? 'lit' : 'playing');
   const [risen, setRisen] = useState(false);
-  const [lit, setLit] = useState(false);
-  const [landed, setLanded] = useState(false);
+  const [lit, setLit] = useState(played);
+  const [landed, setLanded] = useState(played);
   const [edge, setEdge] = useState('');
   const edgeTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(edgeTimer.current), []);
@@ -108,7 +118,7 @@ function OpenGlow({ glow, onClose }: { glow: Glow; onClose: () => void }) {
       >
         {risen ? (
           <GlowHead
-            state="playing"
+            state={headState}
             glow={glow}
             onLine={(_tier, top) => {
               if (!top) return;
@@ -118,6 +128,7 @@ function OpenGlow({ glow, onClose }: { glow: Glow; onClose: () => void }) {
             onLanded={() => {
               markGlowSeen(glow.wallet, glow.line.deg);
               setLanded(true);
+              onPlayed();
             }}
             onBeat={() => flare('receipt-beat', BEAT_MS)}
           />
@@ -180,6 +191,8 @@ function GlowHead({ state, glow, onLine, onLanded, onBeat }: { state: GlowState;
   useEffect(() => {
     latest.current = { onLine, onLanded, onBeat };
   });
+  // The engine takes its lines from the degrees; the card from the tier word. Held to the card's line (review of #1395).
+  const warmth = glowWarmth(glow);
   useEffect(() => {
     if (!head.current || !fx.current || !ring.current) return;
     const m = startGlowMoment({
@@ -188,7 +201,7 @@ function GlowHead({ state, glow, onLine, onLanded, onBeat }: { state: GlowState;
       ring: ring.current,
       state,
       wallet: glow.wallet,
-      degrees: glow.degrees,
+      degrees: warmth,
       days: glow.days,
       reduced: reducedMotion(),
       onTick: () => tick(),
@@ -197,7 +210,7 @@ function GlowHead({ state, glow, onLine, onLanded, onBeat }: { state: GlowState;
       onBeat: (n) => latest.current.onBeat?.(n),
     });
     return () => m.stop();
-  }, [state, glow.wallet, glow.degrees, glow.days]);
+  }, [state, glow.wallet, warmth, glow.days]);
   return (
     <>
       <div className="receipt-glow" data-testid="glow-head">

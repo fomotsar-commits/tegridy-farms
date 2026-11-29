@@ -5,7 +5,8 @@
 // again. The engine needs a canvas, which jsdom has not: it is mocked here; its own tests are glowMoment.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { useEffect } from 'react';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -192,5 +193,94 @@ describe('its place', () => {
     const src = readFileSync(join(here, 'layout', 'AppLayout.tsx'), 'utf8');
     expect(src.split('<GlowCard />').length - 1).toBe(1);
     expect(src.indexOf('<GlowCard />')).toBeGreaterThan(src.indexOf('<ReceiptCard />'));
+  });
+});
+
+// ── The venue's review of #1395 (2026-11-29). The card belongs to the wallet that is connected; it waits for the
+// sheet the way it waits for a receipt; a moment that landed comes back at rest, never playing again; and the moment
+// crosses the line the card names, which is the tier word's, whatever the degrees say. ──
+function Go({ to }: { to: string }) {
+  const nav = useNavigate();
+  useEffect(() => {
+    nav(to);
+  }, [nav, to]);
+  return null;
+}
+const routed = (to: string) => (
+  <MemoryRouter initialEntries={['/']}>
+    <GlowCard />
+    <Go to={to} />
+  </MemoryRouter>
+);
+
+describe('held to the connected wallet and to what is over the page (review of #1395)', () => {
+  it('a wallet switched while the card is up takes the card down', () => {
+    const r = render(routed('/'));
+    act(() => setLastReading(reading()));
+    expect(card()).not.toBeNull();
+    subject.wallet = 'AnotherWa11etAnotherWa11etAnotherWa11etAno';
+    r.rerender(routed('/'));
+    expect(card()).toBeNull();
+  });
+
+  it('a wallet disconnected while the card is up takes the card down', () => {
+    const r = render(routed('/'));
+    act(() => setLastReading(reading()));
+    expect(card()).not.toBeNull();
+    subject.wallet = null;
+    r.rerender(routed('/'));
+    expect(card()).toBeNull();
+  });
+
+  it('a sheet opened over a card that landed hides it; closing the sheet brings it back at rest', () => {
+    const r = render(routed('/'));
+    act(() => setLastReading(reading()));
+    pass(250);
+    act(() => opts().onLine?.('Elder', true));
+    act(() => opts().onLanded?.());
+    r.rerender(routed('/?sheet=add'));
+    expect(card()).toBeNull();
+    r.rerender(routed('/'));
+    expect(card()).toHaveAttribute('data-glow', 'lit');
+    pass(250);
+    expect(engine.start).toHaveBeenCalledTimes(2);
+    expect(opts(1).state).toBe('lit');
+  });
+
+  it('a receipt that rises over a card that landed brings it back at rest, not playing again', () => {
+    mount();
+    act(() => setLastReading(reading()));
+    pass(250);
+    act(() => opts().onLine?.('Elder', true));
+    act(() => opts().onLanded?.());
+    act(() => raiseReceipt(receipt()));
+    expect(card()).toBeNull();
+    act(() => clearReceipt());
+    expect(card()).toHaveAttribute('data-glow', 'lit');
+    pass(250);
+    expect(engine.start).toHaveBeenCalledTimes(2);
+    expect(opts(1).state).toBe('lit');
+  });
+
+  it('a receipt that rises before the card landed brings it back playing, from the start', () => {
+    mount();
+    act(() => setLastReading(reading()));
+    pass(250);
+    act(() => raiseReceipt(receipt()));
+    expect(card()).toBeNull();
+    act(() => clearReceipt());
+    expect(card()).toHaveAttribute('data-glow', 'playing');
+    pass(250);
+    expect(opts(1).state).toBe('playing');
+  });
+
+  it('the moment crosses the line the card names, whatever the degrees say', () => {
+    mount();
+    act(() => setLastReading(reading({ tier: 'Resident', degrees: 61.2, heldSinceUnix: AS_OF - 120 * DAY, tokenCount: 1 })));
+    expect(screen.getByTestId('glow-title')).toHaveTextContent('80°. Resident.');
+    expect(screen.getByTestId('glow-under')).toHaveTextContent('You read 61.2°');
+    pass(250);
+    expect(opts().degrees).toBeGreaterThanOrEqual(80);
+    expect(opts().degrees).toBeLessThan(300);
   });
 });

@@ -104,6 +104,8 @@ export function startGlowMoment(o: GlowMomentOptions): GlowMoment {
   const WHITE = sprite(24, [[0, 'rgba(255,255,255,1)'], [0.3, 'rgba(255,250,235,.7)'], [1, 'rgba(255,240,210,0)']]);
   const WARM = sprite(96, [[0, 'rgba(255,214,150,.55)'], [0.35, 'rgba(255,170,90,.16)'], [1, 'rgba(255,140,60,0)']]);
   let W = 0, H = 0, WATER = 0, HORIZON = 0, FW = 0, FH = 0, raf = 0, stopped = false;
+  /** The loop has stopped on a still: a resize clears the canvases, so it draws that still again (review of #1395). */
+  let still = false;
   let bg: HTMLCanvasElement | null = null, speck: HTMLCanvasElement[] = [];
   const KP = 0.45, far = (Y: number) => (Y * (1 + KP)) / (1 + Y * KP);
   /** A place on the sand (how far from the ring, which way) to a place on the head. */
@@ -265,11 +267,11 @@ export function startGlowMoment(o: GlowMomentOptions): GlowMoment {
         f.globalAlpha = clamp(a * 0.35, 0, 1); f.drawImage(sp.h, m.x - sz * 2.2, m.y - sz * 2.2, sz * 4.4, sz * 4.4); f.globalAlpha = clamp(a, 0, 1); f.drawImage(sp.g, m.x - sz, m.y - sz, sz * 2, sz * 2); }
       f.globalAlpha = 1; }
 
-    if (atRest || (o.reduced && t > LAND + BEATS * BEAT_GAP + 1.2)) return; // a still
+    if (atRest || (o.reduced && t > LAND + BEATS * BEAT_GAP + 1.2)) { still = true; return; } // a still
     raf = requestAnimationFrame(frame);
   }
   size();
-  const onResize = () => { size(); if (atRest) frame(performance.now()); };
+  const onResize = () => { size(); if (atRest || still) frame(performance.now()); };
   window.addEventListener('resize', onResize);
   raf = requestAnimationFrame(frame);
   return {

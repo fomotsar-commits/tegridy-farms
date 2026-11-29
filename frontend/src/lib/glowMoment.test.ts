@@ -111,3 +111,57 @@ describe('at rest', () => {
     expect(running).toBe(false);
   });
 });
+
+// ── The venue's review of #1395 (2026-11-29): a resize clears a canvas, so the still is drawn again after one. ──
+describe('the reduced-motion still after a resize (review of #1395)', () => {
+  it('is drawn again once, and nothing plays again', () => {
+    let draws = 0;
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (_t, prop) =>
+        prop === 'createLinearGradient' || prop === 'createRadialGradient'
+          ? () => ({ addColorStop: () => undefined })
+          : prop === 'drawImage'
+            ? () => void draws++
+            : () => undefined,
+      set: () => true,
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ctx) as unknown as HTMLCanvasElement['getContext']);
+    vi.spyOn(performance, 'now').mockReturnValue(1_000_000);
+    let next: FrameRequestCallback | null = null;
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      next = cb;
+      return 1;
+    });
+    vi.stubGlobal('cancelAnimationFrame', () => {
+      next = null;
+    });
+    const calls = { lines: 0, landed: 0, beats: 0, ticks: 0 };
+    const m = startGlowMoment({
+      head: document.createElement('canvas'),
+      fx: document.createElement('canvas'),
+      ring: document.createElement('div'),
+      state: 'playing',
+      wallet: WALLET,
+      degrees: 823.9,
+      days: 949,
+      reduced: true,
+      onLine: () => void calls.lines++,
+      onLanded: () => void calls.landed++,
+      onBeat: () => void calls.beats++,
+      onTick: () => void calls.ticks++,
+    });
+    for (let now = 0; now <= 12_000 && next; now += 40) {
+      const cb: FrameRequestCallback = next;
+      next = null;
+      cb(now);
+    }
+    expect(next).toBeNull(); // the still: the loop has stopped
+    const played = { ...calls };
+    draws = 0;
+    window.dispatchEvent(new Event('resize'));
+    expect(draws).toBeGreaterThan(0);
+    expect(calls).toEqual(played);
+    expect(next).toBeNull();
+    m.stop();
+  });
+});

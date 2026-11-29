@@ -85,6 +85,22 @@ export function glowFor(reading: HeatReading | null, connected: string | null): 
   };
 }
 
+/** The card is the connected wallet's own: false once another wallet, or none, is connected (review of #1395). */
+export function glowIsFor(g: Pick<Glow, 'wallet'>, connected: string | null): boolean {
+  return connected !== null && keyOf(g.wallet) === keyOf(connected);
+}
+
+/**
+ * How far the moment's warmth runs (review of #1395). The card takes its line from the tier word; the engine
+ * (glowMoment.ts) takes its lines from the degrees. Where the two agree this is the reading itself. Where they do
+ * not, it is held between the card's line and the next one, so the moment still crosses the line the card names
+ * last, and shows the card's next line ahead. The reading under the title stays the reading as served.
+ */
+export function glowWarmth(g: Pick<Glow, 'degrees' | 'line' | 'next'>): number {
+  const below = g.next ? g.next.deg - 0.01 : Number.POSITIVE_INFINITY;
+  return Math.min(Math.max(g.degrees, g.line.deg), below);
+}
+
 const raiseKey = (g: Glow) => `${keyOf(g.wallet)}:${g.line.deg}`;
 /** Raised already in this tab (landed or not): a card closed before its landing does not rise again on this page. */
 export function glowRaisedHere(g: Glow): boolean {

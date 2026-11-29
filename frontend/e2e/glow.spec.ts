@@ -41,16 +41,17 @@ test('an Elder connects: the glow rises once, the line is the title, the post is
   await expect(card(page)).toHaveCount(0);
   // The next visit reads the same line: nothing rises.
   await page.reload();
-  await expect(page.getByTestId('bayla-line')).toBeVisible({ timeout: 30_000 });
-  await page.waitForTimeout(3_000);
+  // The review of #1395: no fixed wait. Bayla's line reads the same store the card does, so once it carries the
+  // reading the card has made its choice in that same render.
+  await expect(page.getByTestId('bayla-line')).toContainText('823.9', { timeout: 30_000 });
   await expect(card(page)).toHaveCount(0);
 });
 
-test('a stranger with no wallet never meets it', async ({ page, walletMock: _w }) => {
+test('a stranger with no wallet never meets it, even reading a wallet past a line', async ({ page, walletMock: _w }) => {
   await stubHeat(page, heatPayload());
-  await page.goto('/');
-  await expect(page.getByTestId('bayla-line')).toBeVisible({ timeout: 30_000 });
-  await page.waitForTimeout(3_000);
+  // The shared read (`/read/<address>` lands here): the reading is a pasted wallet's, never the visitor's own.
+  await page.goto(`/?heat=${WALLET}`);
+  await expect(page.getByTestId('bayla-line')).toContainText('823.9', { timeout: 30_000 });
   await expect(card(page)).toHaveCount(0);
 });
 
@@ -58,7 +59,6 @@ test('below 30° there is no line to cross', async ({ page, walletMock }) => {
   await stubHeat(page, heatPayload({ degrees: 12.4, tier: 'Drifter', days: 9 }));
   await walletMock.connect();
   await page.goto('/');
-  await expect(page.getByTestId('bayla-line')).toBeVisible({ timeout: 30_000 });
-  await page.waitForTimeout(3_000);
+  await expect(page.getByTestId('bayla-line')).toContainText('12.4', { timeout: 30_000 });
   await expect(card(page)).toHaveCount(0);
 });

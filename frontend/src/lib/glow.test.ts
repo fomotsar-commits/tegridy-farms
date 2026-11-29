@@ -3,7 +3,7 @@
 // headline is the line crossed, never the reading: the reading sits under it. The post carries the headline word
 // for word (his yes, 11-20 11:36 PM). Once a line has played for a wallet in this browser it never plays again.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearGlowForTests, glowFor, glowLine, glowPost, glowSeen, markGlowSeen } from './glow';
+import { clearGlowForTests, glowFor, glowIsFor, glowLine, glowPost, glowSeen, glowWarmth, markGlowSeen } from './glow';
 import type { HeatReading } from './heat/heatOracle';
 
 const SOL = '8SxYtKrtPZoEwtgpkXmn7TrS7VGa1qSiGPHnYjfFWQuv';
@@ -113,5 +113,31 @@ describe('the post: the headline word for word (his yes, 11-20)', () => {
   it('writes a thousand days with its comma', () => {
     const g = glowFor(reading({ heldSinceUnix: AS_OF - 1203 * DAY }), SOL)!;
     expect(glowPost(g).text).toContain('1,203 days held.');
+  });
+});
+
+// ── The venue's review of #1395 (2026-11-29): whose card it is, and how far the moment's warmth runs. ──
+describe('the card is the connected wallet’s own (review of #1395)', () => {
+  it('only while that wallet is connected, matched as glowFor matches it', () => {
+    const g = glowFor(reading(), SOL)!;
+    expect(glowIsFor(g, SOL)).toBe(true);
+    expect(glowIsFor(g, null)).toBe(false);
+    expect(glowIsFor(g, 'AnotherWa11etAnotherWa11etAnotherWa11etAno')).toBe(false);
+    const e = glowFor(reading({ address: EVM.toLowerCase() }), EVM)!;
+    expect(glowIsFor(e, EVM)).toBe(true);
+  });
+});
+
+describe('the warmth the moment runs to (review of #1395)', () => {
+  it('is the reading itself when the tier word and the degrees agree', () => {
+    expect(glowWarmth(glowFor(reading(), SOL)!)).toBe(823.9);
+    expect(glowWarmth(glowFor(reading({ tier: 'Resident', degrees: 82.3 }), SOL)!)).toBe(82.3);
+  });
+  it('is held between the card’s line and the next one when they do not: the word rules', () => {
+    const low = glowWarmth(glowFor(reading({ tier: 'Resident', degrees: 61.2 }), SOL)!);
+    expect(low).toBe(80);
+    const high = glowWarmth(glowFor(reading({ tier: 'Resident', degrees: 350 }), SOL)!);
+    expect(high).toBeGreaterThanOrEqual(80);
+    expect(high).toBeLessThan(300);
   });
 });
