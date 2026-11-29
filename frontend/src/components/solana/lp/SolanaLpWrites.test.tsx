@@ -27,6 +27,7 @@ import { recordedTier } from '../../../lib/solana/cpswap/mainnetVenueReplay.fixt
 import { isqrt } from '../../../lib/solana/lp/liquidityMath';
 import type { LedgerFigures, LedgerRead } from '../../../lib/solana/lp/ledger';
 import { claimSentOn, forgetClaimsSent } from '../../../lib/solana/lp/claimed';
+import { resetBricksForTests, setBrickReaderForTests, useBrick, type Brick } from '../../../lib/brick';
 
 const OWNER = key();
 const wallet = vi.hoisted(() => ({
@@ -1224,6 +1225,33 @@ describe('after a confirmed withdrawal', () => {
     expect(screen.getByRole('region', { name: 'All pools' })).toHaveFocus();
     // The pools and positions are read again, as Close has them read.
     await waitFor(() => expect(positions.mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  // Review of #1400 (the add road): Bayla's line holds the wallet's brick in a room pool. A removal confirmed, then
+  // "Swap it", leaves the panel before it goes back to idle, so a drop on `finished` alone never ran: the brick read
+  // lit before the removal stayed lit when the visitor came back to the room. It is dropped when the outcome lands.
+  it('a confirmed removal left by "Swap it" still has the brick read again', async () => {
+    let answers: Brick[] = ['lit', 'dark'];
+    const read = vi.fn(async (): Promise<Brick> => answers.shift() ?? 'dark');
+    resetBricksForTests();
+    setBrickReaderForTests(read);
+    try {
+      // Her line in the room, before the removal: the share there is read lit.
+      function Line() {
+        return <p data-testid="room-brick">{useBrick('Upmhw8i6RSLXoj4yGzq9ZYLXb4UzZMRm7BSX8BxCdEd', 'ErvzV1NMZmcfAqZtGH4AQhYAjn77nJEworKK1mYPz5w4') ?? 'not read'}</p>;
+      }
+      render(<Line />);
+      await waitFor(() => expect(screen.getByTestId('room-brick')).toHaveTextContent('lit'));
+      const { outcome } = await removeHalf();
+      // Left by the swap link, with no Close and no return to idle.
+      fireEvent.click(within(outcome).getByRole('link', { name: 'Swap it' }));
+      await waitFor(() => expect(screen.getByTestId('room-brick')).toHaveTextContent('dark'));
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      answers = [];
+      setBrickReaderForTests(null);
+      resetBricksForTests();
+    }
   });
 
   it('a section with no pool list offers no "Add to another pool"', async () => {
