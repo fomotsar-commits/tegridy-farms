@@ -1,12 +1,12 @@
 # API Reference
 
-Tegridy Farms exposes a small set of serverless HTTP endpoints for off-chain data (order book, quotes, subscriptions, notifications). On-chain interaction happens entirely via wagmi/viem against the deployed contracts — the API is **only** for data that doesn't belong on-chain.
+memetics.finance exposes a small set of serverless HTTP endpoints for off-chain data (order book, quotes, subscriptions, notifications). On-chain interaction happens entirely via wagmi/viem against the deployed contracts — the API is **only** for data that doesn't belong on-chain.
 
 All endpoints live under `frontend/api/*` (Vercel serverless functions) and are rate-limited via Upstash Redis.
 
 ## Base URL
 
-Production: `https://tegridyfarms.vercel.app/api`
+Production: `https://memetics.finance/api`
 
 In development, the API is served by Vercel's dev proxy at `http://localhost:3000/api` when running `vercel dev`.
 
