@@ -14,6 +14,7 @@ The site's Changelog tab shows both files.
 - Add: with a Solana wallet connected that holds an island coin, Add (the bar's and the home's) opens that coin's room with the Add sheet up, the warmest coin when it holds several.
 - Pools: each of your positions is one short row with its brick lit, the full card one tap in.
 - Bayla's line: in a room whose pool you have no share in, she says "Your brick in $COIN's floor is dark."
+- VWAP order: a finished order now says why each slice was skipped, under Slices: what the page said at that slice's last try (for example, the price was past your limit from the 24-hour average, or too little trading to work one out), or, for a slice never tried, that the order only runs while the page is open with your wallet connected. "Time is up" points there.
 - Heat: the first time the venue reads your connected wallet past a heat line (30°, 80°, 300° or 800°), a card rises with the line you crossed, your reading under it, the next line and Share on X. Each line plays once in a browser, a higher one plays again, and it never rises for a pasted wallet or over a receipt or the Buy and Add sheet.
 
 ### 2026-11-28
