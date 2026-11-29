@@ -101,7 +101,7 @@ import {
   baylaAccountOf,
 } from './plant';
 import type { CurveIntent, IntentContext, IntentStep, LpKind, PoolIntent, PoolPins, RangeIntent, SwapIntent, TxConfig, TxKind } from './types';
-import { canPair, quoteCoin, type QuoteCoin } from '../../../solana/lp/quotes';
+import { SOL_QUOTE, canPair, quoteCoin, type QuoteCoin } from '../../../solana/lp/quotes';
 
 /** Phantom's Lighthouse guard program: assertion-only instructions a wallet may append. */
 export const LIGHTHOUSE_PROGRAM_ID = new PublicKey('L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95');
@@ -568,24 +568,45 @@ function noPoolInstructionFor(_ctx: never): never {
   return refuse('it is a liquidity kind this page has no pool instruction for');
 }
 
+/**
+ * A pool priced in a delisted coin is withdraw-only (quotes.ts `delisted`): this refuses the
+ * kinds that put money in or trade in it (an opening, a deposit, a restart, a swap, a launch's own
+ * pool swap, a range opening or swap), from the site's own row, which `pinnedQuote` looked up again. Taking out
+ * never asks.
+ */
+function notWithdrawOnly(q: QuoteCoin): void {
+  if (q.delisted) refuse('the pool is priced in a coin this site no longer lists, so it is withdraw-only');
+}
+
 function cpswap(ix: TransactionInstruction, ctx: IntentContext): IntentStep {
   if (isPoolIntent(ctx)) {
     switch (ctx.kind) {
       case 'lp-deposit':
+        notWithdrawOnly(pinnedQuote(ctx));
         return poolDeposit(ix, ctx);
       case 'lp-withdraw':
         return poolWithdraw(ix, ctx);
       case 'lp-create':
+        // The coin first: the pins must name the site's own row, on the side they say.
+        notWithdrawOnly(pinnedQuote(ctx));
         return startsWith(ix.data, IX_CREATE_LP_METADATA) ? poolName(ix, ctx) : poolInitialize(ix, ctx);
       case 'lp-restart':
-        // The deposit, and the check-back that holds its price from below (restart.ts).
+        // A restart puts money in: never into a pool priced in a delisted coin. Every restart holds exactly one deposit,
+        // so this runs on each one. Then the deposit, and the check-back that holds its price from below (restart.ts).
+        notWithdrawOnly(pinnedQuote(ctx));
         return startsWith(ix.data, IX_WITHDRAW) ? poolWithdraw(ix, ctx) : poolDeposit(ix, ctx);
       default:
         return noPoolInstructionFor(ctx);
     }
   }
-  if (isSwapIntent(ctx)) return venueSwap(ix, ctx);
+  if (isSwapIntent(ctx)) {
+    notWithdrawOnly(pinnedQuote(ctx));
+    return venueSwap(ix, ctx);
+  }
   if (isRangeIntent(ctx)) return refuse('a range-position transaction never calls the constant-product pool program');
+  // What is left is a launch's own pool swap (pool-buy, pool-sell), priced in SOL: never once SOL is delisted, whatever
+  // the builder did.
+  notWithdrawOnly(SOL_QUOTE);
   const d = ix.data;
   if (!startsWith(d, IX_SWAP_BASE_INPUT) || d.length !== 24) refuse('a pool instruction other than a swap');
   expectKeyCount(ix, 13, 'pool swap');
@@ -870,7 +891,9 @@ function range(ix: TransactionInstruction, c: IntentContext): IntentStep {
   if (!isRangeIntent(c)) return refuse('it calls the range program, and this kind of transaction never does');
   const ctx = c;
   const p = ctx.pins;
-  pinnedQuote(ctx);
+  const quote = pinnedQuote(ctx);
+  // Putting money in or trading: never in a pool priced in a delisted coin. Taking out and closing stay open.
+  if (ctx.kind === 'range-open' || ctx.kind === 'range-create' || ctx.kind === 'range-swap') notWithdrawOnly(quote);
   const d = ix.data;
   const pool = rangePoolRef(ctx);
   const own0 = associatedTokenAddress(p.token0Mint, ctx.signer, p.token0Program);
