@@ -80,12 +80,12 @@ Every `@<handle>` below is that handle.
 
 ### Bio draft (under 160 chars)
 
-> TOWELI on Ethereum: 1B fixed supply, no mint. Swap fees go to the treasury. Self-audited, no firm review yet. memetics.finance
+> memetics.finance: swaps, pools and launches on Ethereum and Solana. Swap fees go to the treasury. Self-audited, no firm review yet.
 
 > ⚠️ **Everything in this section is copy a stranger will post under their own name**, which is why it
 > is held to the same standard as the app. Two claims must not come back. **(1)** Any claim that
 > lockers earn the swap fee: since the owner's ruling of 2026-11-15 it goes to the treasury Safe, and
-> lockers earn TOWELI only. **(2)** "Audited", which is false as an unqualified word: the reviews are internal, and
+> lockers earned TOWELI only (staking is closing). **(2)** "Audited", which is false as an unqualified word: the reviews are internal, and
 > [FAQ.md](FAQ.md) says plainly that no third-party audit has been commissioned. Say
 > "self-audited, findings published" or say nothing.
 
@@ -104,21 +104,21 @@ Pinned bio fields (the handle is the owner's pick, above):
 **Tweet 1 — launch**
 > We're live.
 >
-> memetics.finance: a DeFi venue on Ethereum and Solana. Swap fees are collected in ETH and go to the treasury.
+> memetics.finance: a DeFi venue on Ethereum and Solana. On Ethereum the swap fee is taken in ETH and goes to the treasury Safe, after a referral share.
 >
-> No new tokens, ever: 1B fixed supply.
+> TOWELI: 1B fixed supply, no mint.
 >
 > 🌾 memetics.finance
 > 📖 github.com/fomotsar-commits/tegridy-farms
 
 **Tweet 2 — audit**
-> memetics.finance has gone through 7 rounds of security review producing 14 audit artifacts — every single one is published on GitHub.
+> Its Ethereum contracts have gone through 7 rounds of security review producing 14 audit artifacts, every one published on GitHub.
 >
 > 300-agent full-stack audit.
-> External Spartan audit.
+> A review to the Spartan methodology.
 > Ingested into the canonical severity reference.
 >
-> github.com/fomotsar-commits/tegridy-farms/blob/main/AUDITS.md
+> github.com/fomotsar-commits/tegridy-farms/blob/mvp-launch/docs/AUDITS.md
 
 **Tweet 3 — mechanic**
 > Here's where a swap fee goes:

@@ -91,7 +91,7 @@ Key conventions:
 - All Solidity in `contracts/src/*.sol`; base contracts in `contracts/src/base/`; libraries in `contracts/src/lib/`.
 - All contract addresses in the frontend live in [`frontend/src/lib/constants.ts`](../frontend/src/lib/constants.ts) — nowhere else. If you need a new address, add it there.
 - All contract ABIs in the frontend live in [`frontend/src/lib/contracts.ts`](../frontend/src/lib/contracts.ts) or [`frontend/src/lib/abi-supplement.ts`](../frontend/src/lib/abi-supplement.ts) (auto-generated from `forge build` artifacts via [`frontend/scripts/extract-missing-abis.mjs`](../frontend/scripts/extract-missing-abis.mjs)).
-- In-app product copy with Randy/Tegridy voice is centralised in [`frontend/src/lib/copy.ts`](../frontend/src/lib/copy.ts) so brand changes are one-file diffs.
+- In-app product copy with Randy/TOWELI voice is centralised in [`frontend/src/lib/copy.ts`](../frontend/src/lib/copy.ts) so brand changes are one-file diffs.
 
 ## Developing a new feature
 

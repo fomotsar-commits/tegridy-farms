@@ -118,7 +118,7 @@ Read-only / safe first. **Foundry MCP is key-touching — Anvil / throwaway key 
   }
 }
 ```
-Also available first-party (already in your harness, underused): `mcp-builder` (build a **Tegridy on-chain MCP** so sessions read live TOWELI/pool/TWAP directly), `skill-creator` (codify your audit/go-live runbooks), `schedule` (cloud arb-monitor), `/security-review`, `deep-research`.
+Also available first-party (already in your harness, underused): `mcp-builder` (build a **memetics.finance on-chain MCP** so sessions read live TOWELI/pool/TWAP directly), `skill-creator` (codify your audit/go-live runbooks), `schedule` (cloud arb-monitor), `/security-review`, `deep-research`.
 
 ## Aderyn advisory CI workflow (add as `.github/workflows/aderyn.yml`)
 
