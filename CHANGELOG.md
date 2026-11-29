@@ -9,7 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-11-29
 
-- BAYLA's ladder card: The pool now shows Kept from early exits, all the BAYLA stakers have given up by leaving before their lock ran out, read live from the pool (390,050.44 BAYLA on 2026-11-29). It counts what is already in the reward vault and what still waits in the stake vault for a sweep. Its note says it stays in the pool, and only a reward window can pay it out, to stakers.
+- BAYLA's ladder card: The pool now shows Kept from early exits, the BAYLA stakers have given up by leaving before their lock ran out, all time, read live from the pool (390,050.44 BAYLA on 2026-11-29). It counts every penalty collected so far, including any later paid out as rewards, plus the penalties still waiting in the stake vault for a sweep. Its note says none of it can leave the pool except as rewards to stakers.
 
 ### 2026-11-28
 

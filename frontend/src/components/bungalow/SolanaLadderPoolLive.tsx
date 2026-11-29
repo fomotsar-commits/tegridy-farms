@@ -1164,8 +1164,8 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
                 )}
                 <li id={`${fid}-kept`}>
                   <strong className="font-semibold" style={{ color: '#fff' }}>Kept from early exits:</strong>{' '}
-                  what stakers gave up by leaving before their lock ran out, all time. It stays in this pool,
-                  and only a reward window can pay it out, to stakers.
+                  what stakers gave up by leaving before their lock ran out, all time. None of it can leave
+                  this pool except as rewards to stakers, paid out by a reward window.
                 </li>
                 <li id={`${fid}-min`}>
                   <strong className="font-semibold" style={{ color: '#fff' }}>Minimum stake:</strong>{' '}

@@ -1686,8 +1686,12 @@ describe('what early exits left in the pool', () => {
     const kept = stat('Kept from early exits');
     expect(kept.getByText(fmtRaw(390_050_443_336n, 6))).toBeTruthy();
     expect(kept.getByText('BAYLA')).toBeTruthy();
-    expect(noteFor('Kept from early exits')).toMatch(/stays in this pool/);
-    expect(noteFor('Kept from early exits')).toMatch(/only a reward window can pay it out, to stakers/);
+    // An ALL-TIME total: rewards paid out later never lower it, so the note must not claim
+    // the pool still holds it, only that none of it can go anywhere but to stakers.
+    const note = noteFor('Kept from early exits');
+    expect(note).toMatch(/all time/);
+    expect(note).toMatch(/None of it can leave this pool except as rewards to stakers/);
+    expect(note).not.toMatch(/stays in this pool|still (holds|in)/);
   });
 
   it('counts a penalty only while it waits in the stake vault, and only once after it is swept', async () => {
