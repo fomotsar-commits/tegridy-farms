@@ -38,9 +38,12 @@ export function GlowCard() {
   const [glow, setGlow] = useState<Glow | null>(null);
   // The card whose moment has landed: hidden by a receipt or the sheet, it comes back at rest (review of #1395).
   const [playedKey, setPlayedKey] = useState<string | null>(null);
-  // The card is the connected wallet's own: a wallet switched or disconnected takes it down (review of #1395).
+  // The card is the connected wallet's own (review of #1395). It shows only while that wallet is the one connected.
+  // Another wallet connected drops it. No wallet known (a disconnect, or a second wallet just connected and the
+  // pair still being weighed: useConnectedHeatSubject answers null for both) only hides it, so it comes back
+  // if the same wallet is the one connected again.
   const own = glow !== null && glowIsFor(glow, connected) ? glow : null;
-  if (glow !== null && own === null) setGlow(null);
+  if (glow !== null && connected !== null && own === null) setGlow(null);
   const candidate = own || receiptUp || sheetUp ? null : glowFor(reading, connected);
   if (candidate && !glowRaisedHere(candidate)) setGlow(candidate);
   useEffect(() => {

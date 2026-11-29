@@ -221,15 +221,46 @@ describe('held to the connected wallet and to what is over the page (review of #
     subject.wallet = 'AnotherWa11etAnotherWa11etAnotherWa11etAno';
     r.rerender(routed('/'));
     expect(card()).toBeNull();
+    // Dropped, not hidden: as a card closed before it landed, not again on this page.
+    subject.wallet = SOL;
+    r.rerender(routed('/'));
+    expect(card()).toBeNull();
   });
 
-  it('a wallet disconnected while the card is up takes the card down', () => {
+  it('a wallet disconnected while the card is up takes the card off the screen', () => {
     const r = render(routed('/'));
     act(() => setLastReading(reading()));
     expect(card()).not.toBeNull();
     subject.wallet = null;
     r.rerender(routed('/'));
     expect(card()).toBeNull();
+  });
+
+  // No wallet known is also the moment a second wallet connects and the pair is still being weighed
+  // (useConnectedHeatSubject answers null until warmestConnected does): the card waits, it is not dropped.
+  it('while no wallet is known the card waits hidden, and comes back when the same wallet is', () => {
+    const r = render(routed('/'));
+    act(() => setLastReading(reading()));
+    expect(card()).toHaveAttribute('data-glow', 'playing');
+    subject.wallet = null;
+    r.rerender(routed('/'));
+    expect(card()).toBeNull();
+    subject.wallet = SOL;
+    r.rerender(routed('/'));
+    expect(card()).toHaveAttribute('data-glow', 'playing');
+  });
+
+  it('a card that landed and waited while no wallet was known comes back at rest', () => {
+    const r = render(routed('/'));
+    act(() => setLastReading(reading()));
+    pass(250);
+    act(() => opts().onLanded?.());
+    subject.wallet = null;
+    r.rerender(routed('/'));
+    expect(card()).toBeNull();
+    subject.wallet = SOL;
+    r.rerender(routed('/'));
+    expect(card()).toHaveAttribute('data-glow', 'lit');
   });
 
   it('a sheet opened over a card that landed hides it; closing the sheet brings it back at rest', () => {
