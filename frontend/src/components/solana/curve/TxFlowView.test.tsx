@@ -397,10 +397,14 @@ describe('a review whose Sign is held', () => {
     render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} hold={{ label: 'Hold to buy BAYLA' }} />);
     expect(screen.queryByRole('button', { name: 'Sign in wallet' })).toBeNull();
     const go = screen.getByRole('button', { name: 'Hold to buy BAYLA' });
+    // A finger's tap: its press, let go at once, then its click.
+    fireEvent.pointerDown(go, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(go, { button: 0, pointerId: 1 });
     fireEvent.click(go);
     expect(flow.confirm).not.toHaveBeenCalled();
     expect(screen.getByTestId('tx-sign-hold-hint')).toHaveTextContent('Nothing was sent.');
     holdClock();
+    act(() => void vi.advanceTimersByTime(2_000)); // past the tap: the next press is a hold of its own
     act(() => void fireEvent.pointerDown(go, { button: 0, pointerId: 1 }));
     act(() => void vi.advanceTimersByTime(500));
     expect(screen.getByTestId('tx-review').querySelectorAll('[data-hold-lit]').length).toBeGreaterThan(0);

@@ -21,6 +21,11 @@ export const HOLD_SLOP_PX = 44;
 export const HOLD_DRAIN_PER_S = 3.6;
 /** How long a send may wait on the wallet before the button says it is still waiting. */
 export const HOLD_WAIT_SAY_MS = 20_000;
+/**
+ * A click that comes this long after a finger's own press is that finger's tap. A click with no finger on the button
+ * (a screen reader's, voice control's or a switch's: they send the click alone) starts the ring for them (the owner, 11-29).
+ */
+export const HOLD_ASSIST_GAP_MS = 1000;
 
 /**
  * The words, the island's pages' own (the call page and HOLD THE FLOOR, approved by the owner 11-28), not reworded.
@@ -38,6 +43,11 @@ export const HOLD_WORDS = {
   hint: { lead: 'A tap does nothing. ', strong: 'Hold for one second.', tail: '' },
   /** After a tap or a press let go early. */
   short: { lead: 'Too short. ', strong: 'Keep it down until the ring closes', tail: ', then let go. Nothing was sent.' },
+  /** The ring filling by itself for a click with no finger on the button (the owner's word 11-29): on the button, and under it. */
+  assistLabel: 'Press again to stop',
+  assist: { lead: 'Opening your wallet in a second. ', strong: 'Press again to stop.', tail: '' },
+  /** That ring stopped by a second press. */
+  stopped: { lead: 'Stopped. ', strong: 'Nothing was sent.', tail: '' },
   /** A send still waiting on the wallet: said, and nothing more is sent from here until it answers. */
   waiting: { lead: 'Still waiting for your wallet. ', strong: 'Nothing is sent until you approve it there.', tail: '' },
 } as const;

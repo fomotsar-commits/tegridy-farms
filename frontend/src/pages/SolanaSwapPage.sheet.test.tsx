@@ -214,8 +214,11 @@ describe('the sheet’s Buy', () => {
     // THE HOLD (the island, answer forty; the owner's ruling 11-29): this press opens the wallet, so it is held. A click sends nothing.
     const go = await screen.findByRole('button', { name: 'Hold to buy BAYLA' });
     await waitFor(() => expect(go).toBeEnabled(), { timeout: 5_000 });
+    // A finger's tap: its press, let go at once, then its click.
+    fireEvent.pointerDown(go, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(go, { button: 0, pointerId: 1 });
     fireEvent.click(go);
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 1_200));
     expect(wallet.sendTransaction).not.toHaveBeenCalled();
     expect(screen.getByTestId('sheet-go-hint')).toHaveTextContent('Nothing was sent.');
     await holdFor(go);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type KeyboardEvent, type Ref, type RefObject } from 'react';
-import { HOLD_SLOP_PX, HOLD_WAIT_SAY_MS, HOLD_WORDS, createHold, holdHue, linesLit } from '../lib/hold';
+import { HOLD_ASSIST_GAP_MS, HOLD_SLOP_PX, HOLD_WAIT_SAY_MS, HOLD_WORDS, createHold, holdHue, linesLit } from '../lib/hold';
 import { drawHoldSparks } from '../lib/holdSparks';
 import { tick, tickPattern } from '../lib/tick';
 
@@ -8,7 +8,7 @@ const LINE_SELECTOR = '[data-hold-line], [data-ui-row]';
 const NUDGE_MS = 320;
 
 type Phase = 'idle' | 'holding' | 'full' | 'opening';
-type Said = 'hint' | 'short' | 'waiting';
+type Said = 'hint' | 'short' | 'waiting' | 'assist' | 'stopped';
 
 export interface HoldButtonProps {
   /** What the button says before a press ("Hold to buy BAYLA"). */
@@ -65,6 +65,8 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
   const pressedAt = useRef<number | null>(null);
   /** The input that began the press (review of #1398): only it ends the press. A pointer by its id, a key by its name. */
   const by = useRef<string | null>(null);
+  /** When a finger last pressed or let go here: a click soon after is that finger's tap, never an assisted one. */
+  const lastPointerAt = useRef(Number.NEGATIVE_INFINITY);
   const off = disabled || busyLabel !== null || phase === 'opening';
 
   const later = (fn: () => void, ms: number) => {
@@ -121,19 +123,6 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     [hold, light],
   );
 
-  const loop = useCallback(
-    function step() {
-      const now = performance.now();
-      const p = paint(now);
-      if (hold.held() && p >= 1 && phaseRef.current === 'holding') {
-        setPhase('full');
-        tickPattern([14, 40, 26]);
-      }
-      if (hold.held() || (p > 0 && phaseRef.current !== 'opening')) raf.current = requestAnimationFrame(step);
-    },
-    [hold, paint, setPhase],
-  );
-
   const settle = useCallback(() => {
     if (!alive.current) return;
     hold.reset();
@@ -172,6 +161,27 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
       );
     } else settle();
   }, [onHeld, paint, settle, setPhase]);
+
+  const loop = useCallback(
+    function step() {
+      const now = performance.now();
+      const p = paint(now);
+      // The ring filling for a click with no finger on the button sends by itself once it closes (the owner, 11-29).
+      if (by.current === 'assist' && hold.held() && p >= 1) {
+        hold.release(now);
+        by.current = null;
+        pressedAt.current = null;
+        fire();
+        return;
+      }
+      if (hold.held() && p >= 1 && phaseRef.current === 'holding') {
+        setPhase('full');
+        tickPattern([14, 40, 26]);
+      }
+      if (hold.held() || (p > 0 && phaseRef.current !== 'opening')) raf.current = requestAnimationFrame(step);
+    },
+    [fire, hold, paint, setPhase],
+  );
 
   const start = useCallback((input: string) => {
     if (off) return;
@@ -226,6 +236,7 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
   }, []);
 
   const onPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
+    lastPointerAt.current = performance.now();
     if (e.button !== 0) return;
     e.preventDefault();
     try {
@@ -252,14 +263,34 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     e.preventDefault();
     if (own(`key:${e.key}`)) finish('release');
   };
-  // A click alone (a screen reader's activation, a synthetic press) sends nothing; it is refused in words.
+  // A click alone (a screen reader's, voice control's or a switch's: they send no press to hold) starts the ring for them:
+  // it fills for the same second, says so, and opens the wallet when it closes, which still asks; a second press stops it
+  // (the owner's word 11-29). A finger's own tap is never this: its click follows its press, already refused in words.
   const onClick = (e: MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
-    if (phaseRef.current === 'idle' && pressedAt.current === null && said === 'hint') setSaid('short');
+    if (by.current === 'assist') {
+      finish('cancel');
+      setSaid('stopped');
+      return;
+    }
+    if (off || phaseRef.current !== 'idle' || hold.held()) return;
+    if (performance.now() - lastPointerAt.current < HOLD_ASSIST_GAP_MS) return;
+    start('assist');
+    if (by.current === 'assist') setSaid('assist');
   };
 
   const text =
-    phase === 'opening' ? HOLD_WORDS.opening : busyLabel !== null ? busyLabel : phase === 'full' ? HOLD_WORDS.letGo : phase === 'holding' ? HOLD_WORDS.keep : label;
+    phase === 'opening'
+      ? HOLD_WORDS.opening
+      : busyLabel !== null
+        ? busyLabel
+        : phase === 'holding' && said === 'assist'
+          ? HOLD_WORDS.assistLabel
+          : phase === 'full'
+            ? HOLD_WORDS.letGo
+            : phase === 'holding'
+              ? HOLD_WORDS.keep
+              : label;
   const words = HOLD_WORDS[said];
   // The ring follows the button's own corners.
   const radius = typeof style?.borderRadius === 'number' ? `${style.borderRadius}px` : undefined;
@@ -289,7 +320,10 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
         className={`${className} hold-btn`}
         style={style}
         onPointerDown={onPointerDown}
-        onPointerUp={(e) => own(`pointer:${e.pointerId}`) && finish('release')}
+        onPointerUp={(e) => {
+          lastPointerAt.current = performance.now();
+          if (own(`pointer:${e.pointerId}`)) finish('release');
+        }}
         onPointerCancel={(e) => own(`pointer:${e.pointerId}`) && finish('cancel')}
         onPointerMove={onPointerMove}
         onKeyDown={onKeyDown}

@@ -53,12 +53,62 @@ describe('a tap', () => {
     expect(hint()).toHaveTextContent('Too short. Keep it down until the ring closes, then let go. Nothing was sent.');
   });
 
-  it('a click alone (a screen reader, a synthetic press) sends nothing and is refused in words', () => {
+});
+
+// The owner's word 11-29 (the review of #1398): a screen reader, voice control or a switch sends a click alone, with no
+// press to hold. That click starts the ring for them: the same second, said on the button and under it, and the wallet
+// opens when it closes (the wallet still asks). A second press stops it. A finger's own tap is never this.
+describe('a click with no finger on the button', () => {
+  it('starts the ring for them, says so, and opens the wallet once when it closes', () => {
+    const onHeld = vi.fn(() => new Promise<void>(() => {})); // a wallet still open
+    render(<Sheet onHeld={onHeld} />);
+    act(() => void fireEvent.click(go()));
+    expect(go()).toHaveTextContent(HOLD_WORDS.assistLabel);
+    expect(hint()).toHaveAttribute('data-said', 'assist');
+    expect(hint()).toHaveTextContent('Opening your wallet in a second. Press again to stop.');
+    pass(450);
+    expect(onHeld).not.toHaveBeenCalled();
+    expect(lit()).toBe(2);
+    pass(HOLD_MS - 450 + 20);
+    expect(onHeld).toHaveBeenCalledTimes(1);
+    expect(go()).toHaveTextContent(HOLD_WORDS.opening);
+  });
+
+  it('a second press stops it: nothing is sent, and it says so', () => {
     const onHeld = vi.fn();
     render(<Sheet onHeld={onHeld} />);
-    fireEvent.click(go());
+    act(() => void fireEvent.click(go()));
+    pass(400);
+    act(() => void fireEvent.click(go()));
+    pass(2_000);
+    expect(onHeld).not.toHaveBeenCalled();
+    expect(hint()).toHaveAttribute('data-said', 'stopped');
+    expect(hint()).toHaveTextContent('Stopped. Nothing was sent.');
+    expect(go()).toHaveTextContent('Hold to buy BAYLA');
+  });
+
+  it('a finger’s own tap is never this: its click follows its press, and nothing starts', () => {
+    const onHeld = vi.fn();
+    render(<Sheet onHeld={onHeld} />);
+    down();
+    pass(80);
+    up();
+    act(() => void fireEvent.click(go()));
+    pass(2_000);
     expect(onHeld).not.toHaveBeenCalled();
     expect(hint()).toHaveAttribute('data-said', 'short');
+  });
+
+  it('no finger or key ends the ring early; only a press stops it', () => {
+    const onHeld = vi.fn();
+    render(<Sheet onHeld={onHeld} />);
+    act(() => void fireEvent.click(go()));
+    pass(300);
+    up();
+    act(() => void fireEvent.keyUp(go(), { key: 'Enter' }));
+    expect(onHeld).not.toHaveBeenCalled();
+    pass(HOLD_MS);
+    expect(onHeld).toHaveBeenCalledTimes(1);
   });
 });
 
