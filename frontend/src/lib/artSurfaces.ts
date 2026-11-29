@@ -1065,10 +1065,10 @@ export const SURFACES: Surface[] = [
   { group: 'Home · TOWELI room', pageId: 'protocol-stats', idx: 3, label: 'Protocol stat tile 4' },
   { group: 'Home · TOWELI room', pageId: 'protocol-stats', idx: 4, label: 'Protocol stat tile 5' },
   { group: 'Home · TOWELI room', pageId: 'protocol-stats', idx: 5, label: 'Protocol stat tile 6' },
-  { group: 'Home · TOWELI room', pageId: 'real-yield-proof', idx: 0, label: 'Real yield status card (distribution read failed, or nothing paid…)' },
-  { group: 'Home · TOWELI room', pageId: 'real-yield-proof', idx: 1, label: 'Real yield stat tile 1' },
-  { group: 'Home · TOWELI room', pageId: 'real-yield-proof', idx: 2, label: 'Real yield stat tile 2' },
-  { group: 'Home · TOWELI room', pageId: 'real-yield-proof', idx: 3, label: 'Real yield stat tile 3' },
+  { group: 'Home · TOWELI room', pageId: 'real-yield-proof', idx: 0, label: 'Where swap fees go: notice card (stakers\' payout read failed, or nothing paid…)' },
+  { group: 'Home · TOWELI room', pageId: 'real-yield-proof', idx: 1, label: 'Where swap fees go: stakers\' payout tile 1' },
+  { group: 'Home · TOWELI room', pageId: 'real-yield-proof', idx: 2, label: 'Where swap fees go: stakers\' payout tile 2' },
+  { group: 'Home · TOWELI room', pageId: 'real-yield-proof', idx: 3, label: 'Where swap fees go: stakers\' payout tile 3' },
 
   // Admin
   { group: 'Admin', pageId: 'birth-queue-panel', idx: 0, label: 'Birth notifications card' },

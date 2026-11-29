@@ -213,9 +213,9 @@ export function useFarmActions() {
   const pendingEthGuard = (force: boolean): boolean => {
     if (pendingEth === null) {
       toast.error(
-        `Your unclaimed ETH revenue could not be read - the network did not answer. ` +
+        `Your unclaimed ETH from the stakers' payout contract could not be read: the network did not answer. ` +
         `This is not a statement that you have none: withdrawing now could forfeit ETH ` +
-        `you cannot see. Reload and try again, or claim your ETH revenue first.`,
+        `you cannot see. Reload and try again, or claim that ETH first.`,
         { duration: 8000 }
       );
       return false;
@@ -224,7 +224,7 @@ export function useFarmActions() {
     if (pendingEth > 0n) {
       toast.error(
         `You have ${Number(formatEther(pendingEth)).toFixed(6)} ETH unclaimed. ` +
-        `Claim ETH revenue first — withdrawing now forfeits it.`,
+        `Claim that ETH from the stakers' payout contract first: withdrawing now forfeits it.`,
         { duration: 8000 }
       );
       return false;

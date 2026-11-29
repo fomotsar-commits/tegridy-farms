@@ -122,7 +122,7 @@ describe("the footer's chrome follows the route", () => {
 describe("the footer on a venue route is the venue's, whatever door was opened last", () => {
   const VENUE_ROUTES = ['/start', '/leaderboard', '/launch', '/nb1', '/swap', '/earn'];
   const VENUE_SENTENCE = 'Memetic Finance on Jungle Bay Island. Bungalows for meme communities';
-  const FARM_SENTENCE = 'Stake TOWELI & LP tokens to earn rewards';
+  const FARM_SENTENCE = 'Art-first DeFi on Ethereum and Solana.';
   const FARM_MARKET_LINKS = ['Trade on Uniswap', 'Etherscan', 'GeckoTerminal'];
   const footerText = (path: string) => at(path, <Footer />).container.textContent ?? '';
 

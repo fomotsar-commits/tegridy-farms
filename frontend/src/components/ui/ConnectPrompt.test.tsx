@@ -46,7 +46,7 @@ describe('ConnectPrompt', () => {
     renderPrompt('farm');
     expect(screen.getByText(/Connect to farm with held time/i)).toBeInTheDocument();
     // Tegridy-voice touchpoint: staking NFT language in the description.
-    expect(screen.getByText(/staking position is an ERC-721/i)).toBeInTheDocument();
+    expect(screen.getByText(/TOWELI staking is closing/i)).toBeInTheDocument();
   });
 
   it('renders trade surface copy', () => {

@@ -325,6 +325,20 @@ lockfile's `packages` map, resolving each dependency name as Node does (the pack
 copies no audit lists, search the installed tree for a string from the flawed file:
 `grep -rl -F POSIX_REGEX_SOURCE node_modules`.
 
+## 2026-11-16: importing one helper from `lib/chains` loads only the registry
+
+**Believed:** `import { getChainConfig } from '../../lib/chains'` pulls in the chain records and
+nothing else.
+
+**Measured** (vitest, this worktree, 2026-11-16): `lib/chains/index.ts` also re-exports
+`./viemChains`, which imports `fallback` from wagmi. Once `EvmSwapPanel.tsx` imported the index,
+all three `TradePage.*.test.tsx` files failed before a test ran: each mocks `wagmi` without
+`fallback`, and vitest refuses the module ("No "fallback" export is defined on the "wagmi" mock").
+Importing `lib/chains/registry` instead, as `swapVenue.ts` does, made all three pass.
+
+**Do:** code that needs only chain records imports `lib/chains/registry`. Keep the index for code
+that also wants the wagmi chains and transports.
+
 ## 2026-11-16: a partial `vi.mock` of a module breaks code that merely imports a new export from it
 
 **Believed:** `vi.mock('../lib/analytics', () => ({ trackPageView: vi.fn() }))` matters only to
@@ -353,6 +367,21 @@ Uniswap.
 for tests that stayed green for the wrong reason, not just the ones that went red. A build guard in
 a Vite plugin is testable without bundling: `resolveConfig({ configFile }, 'build', 'production')`
 runs every plugin's `configResolved`, in about a second.
+
+## 2026-11-16: a guard that reads a doc line by line has read its claims
+
+**Believed:** `frontend/src/lib/docsClaimHonesty.test.ts`, testing each line of every published
+doc against its banned claim shapes, sees every claim in those docs.
+
+**Measured** (on trunk d8066da45): the README's fee bullet named where the swap fee went with the
+word for stakers wrapped onto the next line. Markdown wraps prose near 100 characters, so a
+claim's subject and its audience often sit on different lines, and a per-line regex sees neither
+half as a claim. Joining each wrapped paragraph
+(table rows, headings, list items and fences kept apart) caught it, and the 16 older shapes found
+nothing new in the 187 scanned files, so the switch cost nothing.
+
+A claim that a ruling made false, rather than one that was never true, also needs a history
+exemption for that shape alone (old plans, changelog lines), or the guard demands rewriting history.
 
 ## 2026-11-15: a scroll-to-top keyed on the navigation's type fires on a page's own query change
 

@@ -107,7 +107,7 @@ export const PENALTY_COPY = {
 export const FAQ_INTRO = {
   headline: 'Questions about the farm',
   subheading:
-    "Look. We're not gonna bullshit you. This is a real farm. With real yield. Earned with held time. Below are the questions we hear most.",
+    "Look. We're not gonna bullshit you. This is a real farm. Its rewards are earned with held time. Below are the questions we hear most.",
 } as const;
 
 /**

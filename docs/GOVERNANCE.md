@@ -1,10 +1,10 @@
 # Governance & Admin Keys
 
-This document describes who controls which parameter of the Tegridy Farms protocol, how changes are proposed and executed, and the ownership-migration roadmap.
+This document describes who controls which parameter of the memetics.finance protocol, how changes are proposed and executed, and the ownership-migration roadmap.
 
 ## Summary
 
-- Parameter changes on Tegridy Farms contracts are **timelocked** (24–48 hours depending on contract).
+- Parameter changes on the venue's contracts are **timelocked** (24–48 hours depending on contract).
 - Ownership is currently held by a **single EOA** using `OwnableNoRenounce` (prevents accidental brick; still a single key).
 - **Migration to multisig is on the roadmap** — see [ROADMAP.md](ROADMAP.md).
 - No contract has a backdoor, mint function, or emergency-unlock mechanism that bypasses the timelock.
