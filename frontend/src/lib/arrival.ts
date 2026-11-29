@@ -1,4 +1,4 @@
-import { getActiveBungalow, BAYLA_ART } from './bungalows';
+import { getActiveBungalow, BAYLA_ART, BAYLA_BED_PIECE_IDS } from './bungalows';
 import { SITE_URL } from './constants';
 import { roomSpeaksOn } from './routeVoice';
 // Type only, so this eagerly loaded module never pulls the heat oracle into the entry chunk.
@@ -295,7 +295,8 @@ const VENUE_LOADER: LoaderIdentity = {
   sub: VENUE.markSub,
   subliminal: ['MEMETICS', 'HEAT', 'HELD TIME', 'JUNGLE BAY'],
   // Bayla canon pieces lead; the last shatters into the vortex that forms the venue's name.
-  gallery: BAYLA_ART.map((a) => ({ src: a.src, title: a.title })),
+  // The ape-in-bed piece is left out (owner, 2026-11-28): see BAYLA_BED_PIECE_IDS.
+  gallery: BAYLA_ART.filter((a) => !BAYLA_BED_PIECE_IDS.has(a.id)).map((a) => ({ src: a.src, title: a.title })),
 };
 
 const TOWELI_LOADER: LoaderIdentity = {
