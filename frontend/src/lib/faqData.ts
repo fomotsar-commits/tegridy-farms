@@ -84,9 +84,9 @@ export const TOWELI_FAQ_DATA: FAQSection[] = [
     category: 'Staking',
     items: [
       { q: 'How does staking work?', a: 'TOWELI staking is closing: it takes no new stakes, and its rewards have stopped. If you staked, the Farm page shows what you can claim. It paid TOWELI, more for a longer lock. Swap fees go to the venue\'s treasury, not to stakers.' },
-      { q: 'What is the lock duration?', a: 'You can lock your TOWELI from 7 days up to 4 years. Contract bounds are MIN_LOCK_DURATION = 7 days and MAX_LOCK_DURATION = 4 years. Longer lock durations give you a higher boost multiplier, which means more rewards.' },
+      { q: 'What is the lock duration?', a: 'Locks ran from 7 days to 4 years (the contract bounds MIN_LOCK_DURATION and MAX_LOCK_DURATION), and a longer lock earned a bigger boost. TOWELI staking is closing and takes no new locks.' },
       { q: 'Can I withdraw early?', a: 'Yes, but with a 25% early withdrawal penalty. The penalty is sent to the protocol treasury — it is not redistributed to other stakers.' },
-      { q: 'What is a boost multiplier?', a: 'Your lock duration determines your yield boost on a linear scale: 0.4x at 7 days up to 4.0x at the full 4-year lock. With the JBAC NFT bonus stacked on top, the contract enforces a 4.5x ceiling (MAX_BOOST_BPS_CEILING = 45000). Higher multipliers mean a larger share of the reward pool.' },
+      { q: 'What is a boost multiplier?', a: 'Your lock duration determines your yield boost on a linear scale: 0.4x at 7 days up to 4.0x at the full 4-year lock. With the JBAC NFT bonus stacked on top, the contract enforces a 4.5x ceiling (MAX_BOOST_BPS_CEILING = 45000). Higher multipliers earned a larger share of the reward pool.' },
       { q: 'Do I get an NFT for staking?', a: 'Yes. Your staking position is represented as an ERC-721 NFT. This NFT tracks your deposit amount, lock duration, and boost.' },
       { q: 'What are NFT boosts?', a: 'Holders of a JBAC NFT receive a flat +0.5x bonus on top of their lock multiplier (capped at 4.5x by MAX_BOOST_BPS_CEILING). Simply hold the NFT in your connected wallet to activate the bonus.' },
     ],
@@ -95,7 +95,7 @@ export const TOWELI_FAQ_DATA: FAQSection[] = [
     category: 'Rewards',
     items: [
       { q: 'Where do rewards come from?', a: "From TOWELI put into the reward pool, never from new tokens: supply is fixed. Those rewards have stopped while staking closes. Swap fees are not a staker reward. A swap through the venue's own router pays a venue fee. On 16 November 2026 that fee was 0.5%, and 20% of it was the referral share, which goes to the trader's referrer if they stake enough TOWELI and to the treasury otherwise. The rest goes to the venue's treasury. The owner wallet can change those figures through a timelock, and the contract caps the fee at 1%. The router and the referral contract are both verifiable on Etherscan." },
-      { q: 'How often can I claim rewards?', a: 'Anytime. Rewards accrue continuously in real-time and can be claimed whenever you want with no minimum threshold.' },
+      { q: 'How often can I claim rewards?', a: "Rewards have stopped. Claim what you've earned now on the Farm page: the pool pauses soon, and claims can't be made while it's paused." },
     ],
   },
   {
@@ -119,7 +119,6 @@ export const TOWELI_FAQ_DATA: FAQSection[] = [
     category: 'Premium',
     items: [
       { q: 'What is the Gold Card?', a: 'The Gold Card was a premium membership paid in TOWELI. It is no longer sold: it carried no share of swap fees, which go to the venue\'s treasury, and nothing on this site needs it. If you hold one, the Premium page lets you end it and get back the TOWELI for the time it has left. The contract is internally reviewed, not third-party audited.' },
-      { q: 'Do JBAC holders get free access?', a: 'Yes. JBAC NFT holders have lifetime Gold Card access at no cost — simply hold a JBAC in your connected wallet and premium unlocks automatically.' },
     ],
   },
 ];

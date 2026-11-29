@@ -44,7 +44,7 @@ describe('ConnectPrompt', () => {
 
   it('renders farm-specific copy when surface="farm"', () => {
     renderPrompt('farm');
-    expect(screen.getByText(/Connect to farm with held time/i)).toBeInTheDocument();
+    expect(screen.getByText(/Connect to claim what you staked/i)).toBeInTheDocument();
     // Tegridy-voice touchpoint: staking NFT language in the description.
     expect(screen.getByText(/TOWELI staking is closing/i)).toBeInTheDocument();
   });

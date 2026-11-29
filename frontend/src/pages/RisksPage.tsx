@@ -52,7 +52,7 @@ const PROTOCOL_RISKS: Array<{
   {
     title: 'The treasury is a 2-of-2 Safe, governed off-chain',
     status: 'Active',
-    body: 'The treasury Safe receives the venue’s swap fee (after the referral share), its cut of pool fees, pool-opening fees, sweep destinations and the non-recycled portion of early-withdrawal penalties. It is a 2-of-2 Safe, not a Tegridy contract. There is no on-chain treasury policy, no withdrawal timelock at the treasury layer, and no on-chain audit trail of treasury outflows. Whatever entity controls the treasury key controls those funds outright. The protocol contracts use the standard 24–48h timelock to change the treasury address; the treasury itself is governed off-chain.',
+    body: 'The treasury Safe receives the venue’s swap fee (after the referral share), its cut of pool fees, pool-opening fees, sweep destinations and the non-recycled portion of early-withdrawal penalties. It is a 2-of-2 Safe, not one of the venue’s contracts. There is no on-chain treasury policy, no withdrawal timelock at the treasury layer, and no on-chain audit trail of treasury outflows. Whatever entity controls the treasury key controls those funds outright. The protocol contracts use the standard 24–48h timelock to change the treasury address; the treasury itself is governed off-chain.',
   },
   {
     title: 'Owner can cancel approved community-grant proposals',

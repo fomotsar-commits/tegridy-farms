@@ -299,9 +299,9 @@ const VENUE_LOADER: LoaderIdentity = {
 };
 
 const TOWELI_LOADER: LoaderIdentity = {
-  main: 'TEGRIDY',
-  sub: 'FARMS',
-  subliminal: ['TEGRIDY', 'FAFO', 'DM+T', 'WAGMI'],
+  main: 'TOWELI',
+  sub: 'FARM',
+  subliminal: ['TOWELI', 'FAFO', 'DM+T', 'WAGMI'],
   gallery: null,
 };
 

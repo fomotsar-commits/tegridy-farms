@@ -85,7 +85,7 @@ function useTypewriter(text: string | undefined, charMs = 18): string {
 const ROUTE_TIPS: Record<string, string> = {
   '/':            "Welcome to the farm. Don't forget your towel.",
   '/dashboard':   "This is your portfolio. Claim what you've earned.",
-  '/earn/toweli': "4× boost at max lock. Math checks out, I think.",
+  '/earn/toweli': "Staking's closing. Claim what you earned.",
   '/swap':        "Trade TOWELI here. Or whatever — I'm just a towel.",
   '/liquidity':   "Add liquidity, earn fees. Easy money. Probably.",
   '/community':   "Talk to the crew, then go see the art.",
@@ -96,7 +96,7 @@ const ROUTE_TIPS: Record<string, string> = {
   '/tokenomics':  "1B supply. Protocol fees go on-chain to the treasury, after the referral share.",
   '/security':    "Internally red-teamed to hell and back. Safer than my last job.",
   '/changelog':   "Every shipped feature, receipts and all.",
-  '/premium':     "Randy's Gold Card is retired. Holding one? End it here for your TOWELI back.",
+  '/premium':     "Randy's Gold Card is retired. Holding one? End it here for what its time left is worth.",
   '/gallery':     "All the art. Look, don't lick.",
   '/history':     "Your tx receipts. The chain keeps the books.",
   '/faq':         "Got questions? I probably have shrugs.",
@@ -127,7 +127,7 @@ function tipIsLive(pathname: string): boolean {
 
 const COMING_SOON_TIPS: Record<string, string> = {
   '/nft-finance': "NFT lending lands here soon. Contracts aren't live yet — sit tight.",
-  '/premium':     "Randy's Gold Card isn't open yet. I'll holler when it drops.",
+  '/premium':     "Randy's Gold Card is retired.",
 };
 
 const STORAGE_DISABLED = 'towelie:disabled';

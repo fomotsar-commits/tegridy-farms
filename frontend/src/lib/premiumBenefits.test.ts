@@ -7,16 +7,19 @@ import { GOLD_CARD_SUBHEAD, REVENUE_SHARING_SUBHEAD } from './premiumBenefits';
 const ALL = [GOLD_CARD_SUBHEAD, REVENUE_SHARING_SUBHEAD];
 
 describe('Gold Card copy', () => {
-  it('the hero says the card is no longer sold, paid nothing and is needed by nothing', () => {
-    expect(GOLD_CARD_SUBHEAD).toMatch(/no longer sold/i);
+  it('the hero says this site no longer sells the card, it paid nothing and nothing needs it', () => {
+    // "This site": PremiumAccess itself is not paused, so subscribe() still answers on Etherscan.
+    expect(GOLD_CARD_SUBHEAD).toMatch(/this site no longer sells the Gold Card/i);
     expect(GOLD_CARD_SUBHEAD).toMatch(/paid no ETH/i);
-    expect(GOLD_CARD_SUBHEAD).toMatch(/nothing on this site needs it/i);
+    expect(GOLD_CARD_SUBHEAD).toMatch(/nothing here needs it/i);
   });
 
   it('the Revenue Sharing line sends swap fees to the treasury, not to stakers', () => {
     expect(REVENUE_SHARING_SUBHEAD).toMatch(/treasury, not to stakers/i);
-    // A referrer earns the 20% only above ReferralSplitter's stake threshold.
-    expect(REVENUE_SHARING_SUBHEAD).toMatch(/if that referrer stakes enough TOWELI, and to the treasury if not/i);
+    // A referrer earns the 20% only above ReferralSplitter's MIN_REFERRAL_STAKE_POWER (1000e18),
+    // and staking v1 takes no new stakes, so only power already held counts.
+    expect(REVENUE_SHARING_SUBHEAD).toMatch(/already has 1,000 TOWELI of staking power, and to the treasury if not/i);
+    expect(REVENUE_SHARING_SUBHEAD).toMatch(/TOWELI staking takes no new stakes/i);
   });
 
   it('no line promises ETH income, a share of swap fees, or a purchase', () => {

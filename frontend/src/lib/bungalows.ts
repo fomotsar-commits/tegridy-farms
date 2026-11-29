@@ -107,7 +107,7 @@ export const DEFAULT_BUNGALOW_ID = 'toweli';
  *  static frame (scripts/render-bungalow-doors.mjs) and React fallback (DoorFrame) read
  *  the same two lines. Not an `identity`: one would swap that cluster for BungalowHero. */
 export const TOWELI_HERO: Pick<BungalowIdentity, 'heroTitle' | 'heroLine'> = {
-  heroTitle: 'Farm TOWELI.',
+  heroTitle: 'TOWELI.',
   heroLine: 'Check our work.',
 };
 

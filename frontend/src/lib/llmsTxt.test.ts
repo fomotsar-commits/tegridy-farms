@@ -229,7 +229,7 @@ describe('every generated number equals its source', () => {
       expect(facts.toweliStaking[field as keyof typeof terms], `${field} is not read from its constant`).toBe(constant);
     }
     expect(text).toContain(
-      `- TOWELI staking on Ethereum: locks from ${duration(MIN_LOCK_DURATION)} to ${duration(MAX_LOCK_DURATION)}; ` +
+      `- TOWELI staking on Ethereum: closing; it takes no new stakes and its rewards have stopped. Locks already held: locks from ${duration(MIN_LOCK_DURATION)} to ${duration(MAX_LOCK_DURATION)}; ` +
         `boost from ${multiplier(MIN_BOOST_BPS)} to ${multiplier(MAX_BOOST_BPS)}; plus ${multiplier(JBAC_BONUS_BPS)} with a JBAC NFT; ` +
         `leaving a lock early costs ${percent(EARLY_WITHDRAWAL_PENALTY_BPS)} of the amount staked.`,
     );

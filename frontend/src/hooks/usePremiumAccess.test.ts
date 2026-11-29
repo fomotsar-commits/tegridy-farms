@@ -4,176 +4,106 @@ import { parseEther } from 'viem';
 import { wagmiMock } from '../test-utils/wagmi-mocks';
 
 vi.mock('sonner', () => ({
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
 vi.mock('../lib/explorer', () => ({ getTxUrl: () => 'https://example.test/tx' }));
 
-import { usePremiumAccess } from './usePremiumAccess';
-import { PREMIUM_ACCESS_ADDRESS, TOWELI_ADDRESS, JBAC_NFT_ADDRESS, CHAIN_ID } from '../lib/constants';
+import { usePremiumAccess, refundEstimate, cancelErrorMessage } from './usePremiumAccess';
+import { PREMIUM_ACCESS_ADDRESS, CHAIN_ID } from '../lib/constants';
 
 const USER = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' as `0x${string}`;
+const NOW = BigInt(Math.floor(Date.now() / 1000));
+const DAY = 86_400n;
 
-/**
- * The batch is seven entries and `useReadContracts` defaults allowFailure to
- * TRUE, so ONE failed entry still resolves the query successfully — isDataError
- * stays false and every skeleton and error banner on PremiumPage stays hidden.
- * These helpers stub the six OTHER entries so each test isolates a SINGLE
- * unanswered read, which is the shape that hid this: a whole-batch outage would
- * have been caught by the banner that already exists.
- */
-function stubAll() {
+/** A paid term that started 38 days ago and runs 180 days, 60,000 TOWELI in escrow (the live shape). */
+function stubPaidTerm({ lifetime = false, startedDaysAgo = 38n } = {}) {
+  const started = NOW - startedDaysAgo * DAY;
+  const expires = started + 180n * DAY;
   wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'hasPremium', result: true });
-  wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'getSubscription', result: [0n, true, true] });
-  wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'monthlyFeeToweli', result: parseEther('100') });
-  wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'totalSubscribers', result: 42n });
-  wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'totalRevenue', result: parseEther('5000') });
-  wagmiMock.setReadResult({ address: TOWELI_ADDRESS, functionName: 'balanceOf', result: parseEther('9999') });
-  wagmiMock.setReadResult({ address: TOWELI_ADDRESS, functionName: 'allowance', result: parseEther('9999') });
+  wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'getSubscription', result: [expires, lifetime, true] });
+  wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'subscriptions', result: [expires, false, started] });
+  wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'userEscrow', result: parseEther('60000') });
 }
 
-describe('usePremiumAccess — a partial batch failure is not a fact', () => {
-  beforeEach(() => {
-    wagmiMock.reset();
-    wagmiMock.setChainId(CHAIN_ID);
-    wagmiMock.setAccount({ address: USER, isConnected: true });
+describe('refundEstimate: what cancelSubscription() pays back', () => {
+  it('is the escrow in proportion to the time left (PremiumAccess.sol)', () => {
+    // The live term, read 2026-11-28: started 1792652927, ends 1808204927, 60,000 TOWELI held.
+    const r = refundEstimate(parseEther('60000'), 1792652927n, 1808204927n, 1792652927n + 38n * DAY);
+    expect(r).toBe((parseEther('60000') * 142n) / 180n);
   });
-
-  it('an unread JBAC balance is not "you own no ape"', () => {
-    // THE LEG THE FIRST PASS MISSED. This is a SEPARATE useReadContract, not
-    // part of the seven-entry batch, and it originally destructured only
-    // `data` — so a failed read read as "owns zero apes".
-    //
-    // It LOOKS fail-closed because the collapse HIDES the Activate button. It
-    // is not: the copy beside that button still promises the access is free,
-    // and the paid grid is gated on `!hasPremium && !premiumUnread` — both
-    // false here — so Subscribe stays armed at a correct price. A holder is
-    // told it is free, given no way to take it, and sold it anyway.
-    stubAll();
-    wagmiMock.setReadResult({ functionName: 'balanceOf', address: JBAC_NFT_ADDRESS, result: null, status: 'failure' });
-    const { result } = renderHook(() => usePremiumAccess());
-    expect(result.current.jbacUnread).toBe(true);
-    expect(result.current.holdsJBAC).toBe(false);
-  });
-
-  it('a read JBAC balance of zero is not unread', () => {
-    stubAll();
-    wagmiMock.setReadResult({ functionName: 'balanceOf', address: JBAC_NFT_ADDRESS, result: 0n });
-    const { result } = renderHook(() => usePremiumAccess());
-    expect(result.current.jbacUnread).toBe(false);
-    expect(result.current.holdsJBAC).toBe(false);
-  });
-
-  it('an unread subscription does not downgrade a LIFETIME holder', () => {
-    // Entry [1] was the one entry of the seven covered by nothing. It renders
-    // only behind hasPremium, so the window is narrow — but inside it the
-    // collapse turns "LIFETIME GOLD CARD ACTIVE" into plain "GOLD CARD ACTIVE"
-    // and deletes the renewal countdown, the only on-screen prompt telling a
-    // monthly subscriber to renew before their access lapses.
-    stubAll();
-    wagmiMock.setReadResult({ functionName: 'getSubscription', result: null, status: 'failure' });
-    const { result } = renderHook(() => usePremiumAccess());
-    expect(result.current.subscriptionUnread).toBe(true);
-    expect(result.current.isLifetime).toBe(false);
-    expect(result.current.daysRemaining).toBe(0);
-    // Membership itself read fine — this is specifically the TERM that is dark.
-    expect(result.current.premiumUnread).toBe(false);
-    expect(result.current.hasPremium).toBe(true);
-  });
-
-  it('everything landed: nothing is unread', () => {
-    stubAll();
-    const { result } = renderHook(() => usePremiumAccess());
-    expect(result.current.premiumUnread).toBe(false);
-    expect(result.current.quoteUnread).toBe(false);
-    expect(result.current.statsUnread).toBe(false);
-    expect(result.current.subscriptionUnread).toBe(false);
-    expect(result.current.hasPremium).toBe(true);
-  });
-
-  it('an unread membership is not "no membership"', () => {
-    // THE EXPENSIVE ONE. A JBAC holder with free LIFETIME access, whose
-    // hasPremium entry alone fails, was shown the sales section and could buy
-    // 12 months of what they already own. The transaction SUCCEEDS, so the only
-    // recovery is a pro-rata refund that is net-lossy.
-    stubAll();
-    wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'hasPremium', result: null, status: 'failure' });
-    const { result } = renderHook(() => usePremiumAccess());
-    expect(result.current.premiumUnread).toBe(true);
-    // The collapse stays, as the house convention requires — the signal is what
-    // is new, not a changed default.
-    expect(result.current.hasPremium).toBe(false);
-    // And it is specifically NOT the quote that failed.
-    expect(result.current.quoteUnread).toBe(false);
-  });
-
-  it('an unread price is unread, and does not read as free', () => {
-    // monthlyFee collapses to 0n, which made PremiumPage's totalCostRaw 0n and
-    // `canAfford = userBalance >= 0n` unconditionally true — the "Insufficient
-    // TOWELI Balance" cap stopped capping for every wallet, empty ones included.
-    stubAll();
-    wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'monthlyFeeToweli', result: null, status: 'failure' });
-    const { result } = renderHook(() => usePremiumAccess());
-    expect(result.current.quoteUnread).toBe(true);
-    expect(result.current.monthlyFee).toBe(0n);
-    expect(result.current.premiumUnread).toBe(false);
-  });
-
-  it('an unread balance poisons the quote too', () => {
-    stubAll();
-    wagmiMock.setReadResult({ address: TOWELI_ADDRESS, functionName: 'balanceOf', result: null, status: 'failure' });
-    const { result } = renderHook(() => usePremiumAccess());
-    expect(result.current.quoteUnread).toBe(true);
-  });
-
-  it('an unread allowance poisons the quote too — it routes Approve vs Subscribe', () => {
-    stubAll();
-    wagmiMock.setReadResult({ address: TOWELI_ADDRESS, functionName: 'allowance', result: null, status: 'failure' });
-    const { result } = renderHook(() => usePremiumAccess());
-    expect(result.current.quoteUnread).toBe(true);
-  });
-
-  it('unread global stats are display-only and do not touch the quote', () => {
-    // The separation is the point: a failed totalRevenue read must not disable
-    // a purchase, and a failed price read must not be hidden behind a tile.
-    stubAll();
-    wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'totalRevenue', result: null, status: 'failure' });
-    const { result } = renderHook(() => usePremiumAccess());
-    expect(result.current.statsUnread).toBe(true);
-    expect(result.current.quoteUnread).toBe(false);
-    expect(result.current.premiumUnread).toBe(false);
-  });
-
-  it('a disconnected visitor is not an outage', () => {
-    // Nothing was asked, so nothing failed. A not-attempted read must never
-    // render as a failed one — the page would otherwise open on an amber
-    // banner for every logged-out visitor.
-    wagmiMock.setAccount({ address: undefined, isConnected: false });
-    const { result } = renderHook(() => usePremiumAccess());
-    expect(result.current.premiumUnread).toBe(false);
-    expect(result.current.quoteUnread).toBe(false);
-    expect(result.current.statsUnread).toBe(false);
-  });
-
-  it('stats nobody read are not known: a disconnected visitor sees no figure, never a zero', () => {
-    wagmiMock.setAccount({ address: undefined, isConnected: false });
-    const { result } = renderHook(() => usePremiumAccess());
-    expect(result.current.statsKnown).toBe(false);
-    stubAll();
-    wagmiMock.setAccount({ address: USER, isConnected: true });
-    const { result: read } = renderHook(() => usePremiumAccess());
-    expect(read.current.statsKnown).toBe(true);
+  it('is nothing after the term, the whole escrow for a zero-length term, never more than the escrow', () => {
+    expect(refundEstimate(100n, 0n, 10n, 10n)).toBe(0n);
+    expect(refundEstimate(100n, 10n, 10n, 5n)).toBe(100n);
+    expect(refundEstimate(100n, 0n, 10n, 0n)).toBe(100n);
   });
 });
 
-describe('usePremiumAccess — the Gold Card is retired: a holder can end it', () => {
+describe('usePremiumAccess: the retired Gold Card', () => {
   beforeEach(() => {
     wagmiMock.reset();
     wagmiMock.setChainId(CHAIN_ID);
     wagmiMock.setAccount({ address: USER, isConnected: true });
   });
 
+  it('a paid term can be ended, for about the escrow its time left is worth', () => {
+    stubPaidTerm();
+    const { result } = renderHook(() => usePremiumAccess());
+    expect(result.current.paidTermActive).toBe(true);
+    expect(result.current.canEndYet).toBe(true);
+    expect(result.current.paidDaysRemaining).toBe(142);
+    expect(result.current.refundFormatted).toBeGreaterThan(47_000);
+    expect(result.current.refundFormatted).toBeLessThan(47_700);
+  });
+
+  it('a JBAC lifetime holder who also paid still has the paid term to end', () => {
+    stubPaidTerm({ lifetime: true });
+    const { result } = renderHook(() => usePremiumAccess());
+    expect(result.current.isLifetime).toBe(true);
+    expect(result.current.paidTermActive).toBe(true);
+  });
+
+  it('a lifetime holder with no paid term has nothing to end', () => {
+    wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'hasPremium', result: true });
+    wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'getSubscription', result: [0n, true, true] });
+    wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'subscriptions', result: [0n, false, 0n] });
+    wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'userEscrow', result: 0n });
+    const { result } = renderHook(() => usePremiumAccess());
+    expect(result.current.paidTermActive).toBe(false);
+    expect(result.current.refund).toBeNull();
+  });
+
+  it('a term younger than 24 hours cannot be ended yet', () => {
+    stubPaidTerm({ startedDaysAgo: 0n });
+    const { result } = renderHook(() => usePremiumAccess());
+    expect(result.current.paidTermActive).toBe(true);
+    expect(result.current.canEndYet).toBe(false);
+  });
+
+  it('an unread escrow is unread: no refund figure is stated', () => {
+    stubPaidTerm();
+    wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'userEscrow', result: null, status: 'failure' });
+    const { result } = renderHook(() => usePremiumAccess());
+    expect(result.current.termUnread).toBe(true);
+    expect(result.current.refund).toBeNull();
+  });
+
+  it('an unread membership is not "no membership"', () => {
+    stubPaidTerm();
+    wagmiMock.setReadResult({ address: PREMIUM_ACCESS_ADDRESS, functionName: 'hasPremium', result: null, status: 'failure' });
+    const { result } = renderHook(() => usePremiumAccess());
+    expect(result.current.premiumUnread).toBe(true);
+  });
+
+  it('a disconnected visitor is not an outage', () => {
+    wagmiMock.setAccount({ address: undefined, isConnected: false });
+    const { result } = renderHook(() => usePremiumAccess());
+    expect(result.current.premiumUnread).toBe(false);
+    expect(result.current.termUnread).toBe(false);
+    expect(result.current.paidTermActive).toBe(false);
+  });
+
   it('cancelSubscription calls the contract with no arguments, on Ethereum', () => {
-    stubAll();
+    stubPaidTerm();
     const { result } = renderHook(() => usePremiumAccess());
     result.current.cancelSubscription();
     expect(wagmiMock.writeContract()).toHaveBeenCalledWith(expect.objectContaining({
@@ -185,10 +115,18 @@ describe('usePremiumAccess — the Gold Card is retired: a holder can end it', (
   });
 
   it('sends nothing off Ethereum', () => {
-    stubAll();
+    stubPaidTerm();
     wagmiMock.setChainId(8453);
     const { result } = renderHook(() => usePremiumAccess());
     result.current.cancelSubscription();
     expect(wagmiMock.writeContract()).not.toHaveBeenCalled();
+  });
+});
+
+describe('a refused cancel says why, in words', () => {
+  it('names the two reasons the contract gives', () => {
+    expect(cancelErrorMessage(new Error('reverted with the following signature: NoActiveSubscription()'))).toBe('This term has already ended.');
+    expect(cancelErrorMessage(new Error('The contract function "cancelSubscription" reverted. Error: MinHoldingNotMet()'))).toBe('A term can be ended 24 hours after it starts.');
+    expect(cancelErrorMessage(new Error('User rejected the request.'))).toBeNull();
   });
 });

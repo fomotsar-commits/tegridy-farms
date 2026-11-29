@@ -116,7 +116,8 @@ describe('POL Accumulator card', () => {
     // for POL.
     render(<POLAccumulatorCard />);
     expect(screen.getByText(/was built to turn a share of swap fees into LP/i)).toBeTruthy();
-    expect(screen.getByText(/every swap fee goes to the treasury Safe instead/i)).toBeTruthy();
+    expect(screen.getByText(/None goes to it: the swap fee goes to the treasury Safe \(on Ethereum after a referral share\)/i)).toBeTruthy();
+    expect(screen.queryByText(/as a plan, not a running feature/i)).toBeNull();
     expect(screen.queryByText(/will automatically accumulate/i)).toBeNull();
   });
 

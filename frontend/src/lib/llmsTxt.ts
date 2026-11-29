@@ -22,6 +22,7 @@ import * as ladder from './lighthouseLadder';
 import * as baylaLadder from './ladder/program';
 import { LAUNCH_FLOOR, tierAtFloor } from './heat/heatOracle';
 import { OPEN_DOOR_IDS } from '../components/VenueDoors';
+import { STAKING_V1_TAKES_NEW_STAKES } from './stakingBetaOver';
 
 /** The shape of frontend/scripts/addresses.json this module reads. */
 export interface AddressLedger {
@@ -262,7 +263,11 @@ export function renderLlmsTxt(f: LlmsFacts, meta: { date: string; commit?: strin
   out.push('');
 
   out.push('## Staking terms', '');
-  out.push(`- TOWELI staking on Ethereum: ${terms(f.toweliStaking)}.`);
+  // Staking v1 is closing (stakingBetaOver.ts): no new stakes, rewards stopped. A lock already held
+  // keeps its terms, the early-exit cost included, so they are still printed.
+  out.push(STAKING_V1_TAKES_NEW_STAKES
+    ? `- TOWELI staking on Ethereum: ${terms(f.toweliStaking)}.`
+    : `- TOWELI staking on Ethereum: closing; it takes no new stakes and its rewards have stopped. Locks already held: ${terms(f.toweliStaking)}.`);
   const ladderDoors = f.doors.filter((d) => d.stakeRail === 'ladder').map((d) => d.name);
   if (ladderDoors.length > 0) {
     out.push(`- Ladder pools (${ladderDoors.join(', ')}): ${terms(f.ladderStaking)}.`);

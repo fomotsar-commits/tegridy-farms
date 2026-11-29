@@ -28,7 +28,7 @@ interface ConnectPromptProps {
 
 const DEFAULTS: Record<Surface, { title: string; description: string }> = {
   farm: {
-    title: 'Connect to farm with held time',
+    title: 'Connect to claim what you staked',
     description:
       // TOWELI staking v1 is closing (lib/stakingBetaOver.ts): no new stakes, rewards stopped.
       'TOWELI staking is closing. Connect to see and claim what you staked.',

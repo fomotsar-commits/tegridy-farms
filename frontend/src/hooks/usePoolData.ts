@@ -157,7 +157,7 @@ export function usePoolData() {
      *  "unknown", not "this pool pays nothing". */
     aprUnread,
     /** Display alongside APR values */
-    aprDisclaimer: 'Bootstrap rate — falls as staking grows',
+    aprDisclaimer: 'Rewards have stopped',
     /** paused(): `null` when the read did not land, never read as "running". */
     paused,
     isDeployed,

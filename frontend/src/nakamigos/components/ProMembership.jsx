@@ -102,7 +102,7 @@ export default function ProMembership({ wallet, onConnect }) {
             intended design, not shipped behaviour — no Pro badge, referral payout, or
             Pro-only tool exists in the app today. Nothing here is for sale, and we
             are not taking deposits, allowlist spots, or pre-orders. If you are asked
-            to pay for a &ldquo;Tegridy Pro Pass&rdquo; anywhere right now, it is not us.
+            to pay for a Pro Pass under any name anywhere right now, it is not us.
           </div>
         </div>
       )}

@@ -329,7 +329,7 @@ export default function HomePage() {
                 // Above the voice branch, so in every room: TOWELI's own room goes to
                 // its farm, and anywhere else to the list, entering no room.
                 to={isToweliArrival && !bungalowIdentity ? '/earn/toweli' : '/earn'}
-                aria-label="Live on Ethereum: farm and stake TOWELI"
+                aria-label="Live on Ethereum: the TOWELI farm"
                 className="badge badge-primary relative before:absolute before:content-[''] before:inset-x-0 before:-inset-y-[11px] text-[10px] no-underline hover:brightness-110 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent focus-visible:ring-[#8b5cf6]"
               >
                 ETHEREUM
