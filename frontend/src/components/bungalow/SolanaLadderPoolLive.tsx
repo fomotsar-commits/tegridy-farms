@@ -12,7 +12,7 @@ import { LADDER_FUNDING_LINES, type Bungalow } from '../../lib/bungalows';
 import {
   isLadderConfigured, ladderProgramId,
   boostBpsForLock, weightForStake, quoteExit, quoteExtend, checkDeposit, earnedNow, rewardRunwaySecs,
-  minWeightFloor,
+  minWeightFloor, keptFromEarlyExits,
   MAX_LOCK_SECS, MAX_POSITIONS, MAX_EARLY_EXIT_PENALTY_BPS, MIN_BOOST_BPS,
   penaltyFor, penaltyPct, sharePct, perDayAtTodaysRate, aprLabel,
   type LadderPoolView, type LadderPositionView,
@@ -1129,6 +1129,15 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
                 ) : (
                   <Fact span2 label="Reward window" value={rewardWindow === 'ended' ? 'ended' : 'not started'} describedBy={`${fid}-window`} />
                 )}
+                {/* A full row at every width: the cells above always fill theirs (1 + 1 + 2 or
+                    four singles), so a fifth single cell would leave a blank tile beside it. */}
+                <Fact
+                  label="Kept from early exits"
+                  value={fmtRaw(keptFromEarlyExits(pool), decimals)}
+                  unit={sym}
+                  describedBy={`${fid}-kept`}
+                  className="@min-[30rem]:col-span-2 @min-[52rem]:col-span-4"
+                />
               </m.div>
               <FinePrint summary="Notes">
               <ul className="list-none m-0 p-0 flex flex-col gap-1 text-[11.5px] leading-relaxed" style={{ color: 'rgba(255,255,255,0.62)' }}>
@@ -1153,6 +1162,11 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
                       : 'no reward window has ever been scheduled, so no rewards are accruing'}.
                   </li>
                 )}
+                <li id={`${fid}-kept`}>
+                  <strong className="font-semibold" style={{ color: '#fff' }}>Kept from early exits:</strong>{' '}
+                  what stakers gave up by leaving before their lock ran out, all time. It stays in this pool,
+                  and only a reward window can pay it out, to stakers.
+                </li>
                 <li id={`${fid}-min`}>
                   <strong className="font-semibold" style={{ color: '#fff' }}>Minimum stake:</strong>{' '}
                   the deployed program has no setter for it.
