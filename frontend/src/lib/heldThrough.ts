@@ -8,7 +8,6 @@
 import { PublicKey } from '@solana/web3.js';
 import { toFunctionSelector } from 'viem';
 import { BUNGALOWS, RETIRED_STAKE_POOLS, poolReadByIsland, type Bungalow } from './bungalows';
-import { STAKING_V1_TAKES_NEW_STAKES } from './stakingBetaOver';
 import {
   SITE_URL,
   SOURCE_URL,
@@ -482,8 +481,8 @@ export function collectHeldThrough(opts: CollectOptions = {}): HeldThroughBody {
     readByIsland: poolReadByIsland('ethereum', address), tokens, read,
   });
   chains.ethereum.push(
-    evm('tegridy-staking', 'TOWELI staking (TegridyStaking)', 'tegridy-staking', TEGRIDY_STAKING_ADDRESS,
-      STAKING_V1_TAKES_NEW_STAKES ? 'open' : 'deposits-closed',
+    // Staking v1 takes no new stakes (stakingBetaOver.ts); its stakers can still claim and exit.
+    evm('tegridy-staking', 'TOWELI staking (TegridyStaking)', 'tegridy-staking', TEGRIDY_STAKING_ADDRESS, 'deposits-closed',
       [toweli], stakingRead(false)),
     ...LEGACY_STAKING_ADDRESSES.map((a, i) =>
       evm(`legacy-staking-v${i + 1}`, `TOWELI staking, earlier build v${i + 1}`, 'tegridy-staking-legacy', a,

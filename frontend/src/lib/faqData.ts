@@ -95,7 +95,7 @@ export const TOWELI_FAQ_DATA: FAQSection[] = [
     category: 'Rewards',
     items: [
       { q: 'Where do rewards come from?', a: "From TOWELI put into the reward pool, never from new tokens: supply is fixed. Those rewards have stopped while staking closes. Swap fees are not a staker reward. A swap through the venue's own router pays a venue fee. On 16 November 2026 that fee was 0.5%, and 20% of it was the referral share, which goes to the trader's referrer if they stake enough TOWELI and to the treasury otherwise. The rest goes to the venue's treasury. The owner wallet can change those figures through a timelock, and the contract caps the fee at 1%. The router and the referral contract are both verifiable on Etherscan." },
-      { q: 'How often can I claim rewards?', a: "Rewards have stopped. Claim what you've earned now on the Farm page: the pool pauses soon, and claims can't be made while it's paused." },
+      { q: 'How often can I claim rewards?', a: "Rewards have stopped. Claim what you've earned on the Farm page now: once the pool pauses, claims can't be made." },
     ],
   },
   {
