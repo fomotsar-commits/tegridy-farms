@@ -156,7 +156,7 @@ export function onboardingSteps(): OnboardingStep[] {
         // UNGATED variant of the /farm defect: not a wrong predicate, an
         // absent one.
         `${VENUE.name} is a DeFi venue on Ethereum and Solana. You can swap tokens, ${
-          isToweliVoice() ? 'stake TOWELI on Ethereum' : "stake a resident community’s token"
+          isToweliVoice() ? 'add to the TOWELI pool on Ethereum' : "stake a resident community’s token"
         }, and read a token’s holder concentration and deployer history before you touch it.`,
         'It is not a bank, a broker, or a custodian. Nothing here holds your funds: you sign transactions from your own wallet and they settle on-chain, where anyone can check them.',
       ],

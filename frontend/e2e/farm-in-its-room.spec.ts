@@ -6,7 +6,7 @@ import { gotoRoute, waitForQuiescence } from './fixtures/routes';
 //
 // One visit to /toweli stores that room, and the stored room used to speak on every
 // route after it: the farm's footer and contract card, Towelie in the corner, and
-// "stake TOWELI on Ethereum" in step one of /start. A venue route reads the venue's
+// its own sentence in step one of /start. A venue route reads the venue's
 // words whatever door was opened last. The room's art and trade route still follow it.
 //
 // Fixture-free, like arrival-voice.spec.ts: the wallet fixture stores the room itself.
@@ -15,7 +15,7 @@ test.use({ viewport: { width: 390, height: 844 } });
 
 const VENUE_ROUTES = ['/start', '/history', '/nb1', '/launch'];
 const VENUE_SENTENCE = 'Memetic Finance on Jungle Bay Island.';
-const FARM_SENTENCE = 'Stake TOWELI & LP tokens to earn rewards';
+const FARM_SENTENCE = 'Art-first DeFi on Ethereum and Solana.';
 const towelie = (page: Page) => page.getByRole('button', { name: 'Towelie says hi' });
 const stored = (page: Page) => page.evaluate(() => localStorage.getItem('tegridy-bungalow'));
 

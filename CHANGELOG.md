@@ -9,6 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-11-28
 
+- Swap fees: on Ethereum, Base and Robinhood Chain the venue's swap fee and its cut of pool fees now go to that chain's treasury Safe (the Ethereum swap fee after a referral share). The TOWELI room says so wherever it said the fee went to stakers: its home, farm, Gold Card, FAQ, assistant and Treasury page, and Swap, which on Ethereum now shows where the fee goes. The Gold Card says it pays no ETH, and the room says TOWELI staking is closing instead of inviting new stakes.
 - Range pools: how a position earns now reads "Positions in range share" its part of each fee, split by the liquidity each has at the current price.
 - Pools: the Rates card's Details say the 1%, 0.84% and 0.16% split once instead of four times, and list everything the venue earns under "The venue earns:", the launch pools' 0.05% included.
 - Pools and Range pools: "vault" now means only the team's vault. Where a pool's own account for a coin is frozen or named wrong, the message calls it the pool's own account.

@@ -18,13 +18,13 @@ import { TEGRIDY_PRO_PASS_ADDRESS } from "../../lib/constants";
 
 // Additive perks only — Pro NEVER paywalls a feature that's free today; it adds
 // flair, a referral cut, early access, and a tradeable membership NFT whose mint
-// proceeds are real ETH to the treasury (funding real-yield staking, not emissions).
+// proceeds are ETH to the venue's treasury. Stakers earn TOWELI only (owner ruling 2026-11-15).
 const PERKS = [
   ["✦", "Pro flair across the app", "A Pro badge on your profile, chat handle, and listings."],
   ["⇄", "Earn on who you bring", "A share of the platform fee on every buyer you refer."],
   ["⚡", "Early access to new tools", "Automation, smarter alerts, and Pro-only analytics first."],
   ["🪙", "A tradeable membership", "The Pass is an NFT — resell it anytime on the native book."],
-  ["♺", "Funds real yield, not inflation", "Mint proceeds are ETH to the treasury → staker yield, not TOWELI emissions."],
+  ["♺", "Funds the treasury, not inflation", "Mint proceeds are ETH to the venue's treasury, not new TOWELI."],
 ];
 
 function StatusPill({ isPro, loading }) {
@@ -73,7 +73,7 @@ export default function ProMembership({ wallet, onConnect }) {
           {/* Tense matters more than wording here: unqualified, this sentence
               describes a product you could go buy. The copy itself is untouched. */}
           {!PRO_PASS_LIVE && <strong style={{ color: "var(--text-muted)" }}>The plan: </strong>}
-          A membership Pass for the power users — flair, a referral cut, early tools, and a stake in a protocol funded by real fees, not inflation.
+          A membership Pass for the power users: flair, a referral cut and early tools, in a protocol funded by real fees, not inflation.
         </div>
         <StatusPill isPro={isPro} loading={loading} />
       </div>

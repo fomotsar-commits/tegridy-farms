@@ -115,6 +115,8 @@ async function read() {
   const cooldownSeconds = await callWord('SwapFeeRouter.RECOVER_CALLER_CREDIT_COOLDOWN', swapFeeRouter, SELECTORS.recoverCooldown);
   const accumulatedETHFeesWei = await callWord('SwapFeeRouter.accumulatedETHFees', swapFeeRouter, SELECTORS.accumulatedETHFees);
   const wiredSplitter = await callAddress('SwapFeeRouter.referralSplitter', swapFeeRouter, SELECTORS.referralSplitter);
+  const routerPayee = await callAddress('SwapFeeRouter.revenueDistributor', swapFeeRouter, SELECTORS.revenueDistributor);
+  const payeeShareBps = await callWord('SwapFeeRouter.stakerShareBps', swapFeeRouter, SELECTORS.stakerShareBps);
 
   let splitterBalanceWei = null;
   try {
@@ -159,6 +161,8 @@ async function read() {
     nowSeconds,
     wiredSplitter,
     accumulatedETHFeesWei,
+    routerPayee,
+    payeeShareBps,
     gasEstimate,
     gasPriceWei,
     errors,

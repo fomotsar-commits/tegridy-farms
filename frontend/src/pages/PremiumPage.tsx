@@ -12,7 +12,7 @@ import { getTxUrl } from '../lib/explorer';
 import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
 import { FeatureNotDeployed } from '../components/ui/FeatureNotDeployed';
-import { goldCardBenefits, goldCardSubhead, revenueSharingSubhead } from '../lib/premiumBenefits';
+import { GOLD_CARD_BENEFITS, GOLD_CARD_SUBHEAD, REVENUE_SHARING_SUBHEAD } from '../lib/premiumBenefits';
 
 // F375: the PremiumAccess contract charges monthlyFee × months with NO discount
 // (subscribe() = `monthlyFeeToweli * months`), and the hook approves/passes the
@@ -33,9 +33,8 @@ const STAT_ART_SLOTS = 4;
 const BENEFIT_ART_SLOTS = 2;
 const PLAN_ART_SLOTS = 4;
 
-// HONESTY PASS 2026-07-18 cut the vapor benefits; 2026-07-31 moved the two survivors into
-// lib/premiumBenefits.ts so the "Real ETH yield" line is CONDITIONED on what
-// RevenueDistributor has actually distributed instead of being a flat literal.
+// The Gold Card's words live in lib/premiumBenefits.ts: it carries no share of swap fees,
+// which go to the treasury Safe (owner ruling 2026-11-15).
 
 /* Shimmer skeleton block */
 function Skeleton({ className = '' }: { className?: string }) {
@@ -107,7 +106,7 @@ export default function PremiumPage() {
             pageId="premium"
             idx={0}
             title="Gold Card isn't live yet"
-            subtitle="Premium memberships and revenue-share perks return once the PremiumAccess contract is deployed for the relaunch."
+            subtitle="Premium memberships return once the PremiumAccess contract is deployed for the relaunch."
           />
         </div>
       </div>
@@ -157,7 +156,7 @@ export default function PremiumPage() {
             Gold <span style={{ color: '#d4a017' }}>Card</span>
           </h1>
           <p className="text-white text-base md:text-lg max-w-lg mx-auto">
-            {goldCardSubhead({ ethDistributed: revenue.totalDistributed, isLoading: revenue.isDataLoading })}
+            {GOLD_CARD_SUBHEAD}
           </p>
         </m.div>
 
@@ -171,7 +170,7 @@ export default function PremiumPage() {
             }}>
             <CardArt pageId="premium" idx={3} />
             <div className="text-white text-[14px] font-semibold mb-2">Connect your wallet to get started</div>
-            <p className="text-white text-[12px] mb-4">View your subscription status, subscribe, and claim revenue.</p>
+            <p className="text-white text-[12px] mb-4">View your subscription status or subscribe.</p>
             <div className="flex justify-center">
               <ConnectButton />
             </div>
@@ -251,7 +250,7 @@ export default function PremiumPage() {
               { label: 'Monthly Fee', value: premium.quoteUnread ? '\u2014' : premium.monthlyFeeFormatted > 0 ? `${localeUp(formatEther(premium.monthlyFee))} TOWELI` : '...' },
               { label: 'Active Subscribers', value: premium.statsUnread ? '—' : premium.totalSubscribers.toString() },
               { label: 'Total Revenue', value: premium.statsUnread ? '—' : premium.totalRevenueFormatted > 0 ? `${premium.totalRevenueFormatted.toLocaleString()} TOWELI` : '0' },
-              { label: 'Revenue Distributed', value: revenue.totalDistributed > 0 ? `${revenue.totalDistributed.toFixed(4)} ETH` : '0 ETH' },
+              { label: 'ETH Paid to Stakers', value: revenue.totalDistributed > 0 ? `${revenue.totalDistributed.toFixed(4)} ETH` : '0 ETH' },
             ].map((s, i) => (
               <div key={s.label} className="relative isolate glass-card p-3 text-center">
                 <CardArt pageId="premium" idx={6 + (i % STAT_ART_SLOTS)} />
@@ -264,10 +263,10 @@ export default function PremiumPage() {
 
         {/* Benefits Grid */}
         <m.div className="mb-10" initial={{ opacity: 0, y: 15 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
-          <h2 className="heading-luxury text-xl text-white tracking-tight mb-1">Gold Card Benefits</h2>
-          <p className="text-white text-[12px] mb-5">Everything included with your Gold Card membership</p>
+          <h2 className="heading-luxury text-xl text-white tracking-tight mb-1">What the Gold Card includes</h2>
+          <p className="text-white text-[12px] mb-5">No share of fees, and nothing on this site needs it.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {goldCardBenefits({ ethDistributed: revenue.totalDistributed, isLoading: revenue.isDataLoading }).map((b, i) => (
+            {GOLD_CARD_BENEFITS.map((b, i) => (
               <m.div key={b.title} className="relative isolate glass-card p-4"
                 initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }} transition={{ delay: i * 0.06 }}>
@@ -451,7 +450,7 @@ export default function PremiumPage() {
         <m.div className="mb-10" initial={{ opacity: 0, y: 15 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
           <h2 className="heading-luxury text-xl text-white tracking-tight mb-1">Revenue Sharing</h2>
           <p className="text-white text-[12px] mb-5">
-            {revenueSharingSubhead({ ethDistributed: revenue.totalDistributed, isLoading: revenue.isDataLoading })}
+            {REVENUE_SHARING_SUBHEAD}
           </p>
 
           {revenue.isDataLoading ? (
@@ -468,7 +467,7 @@ export default function PremiumPage() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div className="relative isolate glass-card p-4">
                 <CardArt pageId="premium" idx={18} />
-                <div className="text-white text-[11px] uppercase tracking-wider label-pill mb-1">Total Distributed</div>
+                <div className="text-white text-[11px] uppercase tracking-wider label-pill mb-1">Paid to Stakers</div>
                 <div className="stat-value text-white text-lg">{revenue.totalDistributed.toFixed(4)} ETH</div>
                 <div className="text-white text-[11px] mt-1">{revenue.globalUnread ? '–' : `${revenue.epochCount} epochs`}</div>
               </div>
