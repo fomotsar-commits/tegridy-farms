@@ -132,7 +132,9 @@ const PROGRAMDATA_HEADER = 45;
 /**
  * The ladder builds a reload may be sized for. A build is live when the first `len` bytes
  * after the header hash to `sha256` and every byte after them is zero. Anything else is
- * refused. A placeholder (`sha256` and `len` both null) never matches: the four-year build
+ * refused. `weightFloor`: whether that build's notify_reward also refuses a rate whose
+ * `rate x 1e12` is below `total_weighted` (6024). Every build before 0e7f1349 does; #1276
+ * (LDR-04) dropped it, because the carried remainder pays such a rate out. A placeholder (`sha256` and `len` both null) never matches: the four-year build
  * is pinned only after CI builds it and its hash is checked against that build.
  */
 const LADDER_BUILDS = Object.freeze([
@@ -141,6 +143,7 @@ const LADDER_BUILDS = Object.freeze([
     sha256: 'b21e1277e104817886a31d6f5b16ba2a35fa6732558cbd6d227e4fb8e21bb0a1',
     len: 515_352,
     windowSecs: 90 * 86_400,
+    weightFloor: true,
   }),
   // The four-year build of this source, built 2026-10-19 with CI's toolchain (solana 2.3.0,
   // anchor 0.32.1), which rebuilt the deployed tag byte for byte as b21e1277. It differs from
@@ -151,6 +154,7 @@ const LADDER_BUILDS = Object.freeze([
     sha256: 'e0fd775d59b2eed1d356fc341b1c0acdcf6254d3928e24cc46308fbc5654a6bd',
     len: 515_352,
     windowSecs: 4 * 365 * 86_400,
+    weightFloor: true,
   }),
   // The four-year window plus raise_wallet_cap, built 2026-10-27 with the same toolchain, which
   // rebuilt trunk 630efe647 as e0fd775d byte for byte first. 2,568 bytes longer than e0fd775d, so
@@ -160,6 +164,7 @@ const LADDER_BUILDS = Object.freeze([
     sha256: '0f127114695e405fd90a2bf52174e45874df71a1078a13dc6b39b352a647b1b8',
     len: 517_920,
     windowSecs: 4 * 365 * 86_400,
+    weightFloor: true,
   }),
   // 0f127114 plus extend_lock, built 2026-10-29 with the same toolchain, which rebuilt the
   // wallet-cap branch (3bd52f2fc) as 0f127114 byte for byte first. 14,424 bytes longer than
@@ -170,6 +175,7 @@ const LADDER_BUILDS = Object.freeze([
     sha256: '1b91609c5f565013d1da33cdd639e158e1e497510ef0f6c9d45dbcc4a7e384ef',
     len: 532_344,
     windowSecs: 4 * 365 * 86_400,
+    weightFloor: true,
   }),
   // 1b91609c plus add_to_position, merge_positions and #1276's audit fixes (PR #1401, commit ec25ba167).
   // GitHub built it with the mainnet identities (solana-deploy-artifact.yml run 46351067373, 2026-11-30)
@@ -180,6 +186,8 @@ const LADDER_BUILDS = Object.freeze([
     sha256: '0e7f134940d5d1fdcb0cf1dc3fbd261a9507aa9c03a7517c43f8c6ea0d086d96',
     len: 583_848,
     windowSecs: 4 * 365 * 86_400,
+    // #1276's LDR-04: notify_reward refuses only a rate of 0; the weight floor below is gone.
+    weightFloor: false,
   }),
 ]);
 /**
@@ -824,7 +832,7 @@ function fromBudgetMax({ pool, now, rewardVaultRaw, amount = 0n, margin = budget
  *   notes     printed only
  */
 function notifyPreview({ pool, now, rewardVaultRaw, amount, fromBudget, funder, allowEmptyPool = false,
-  slackSecs = LANDING_SLACK_SECS, windowSecs }) {
+  slackSecs = LANDING_SLACK_SECS, windowSecs, weightFloor = true }) {
   chainTime(now);
   const d = pool.decimals;
   // The LIVE build's window, required: there is no default, so a caller cannot size a
@@ -875,8 +883,9 @@ function notifyPreview({ pool, now, rewardVaultRaw, amount, fromBudget, funder, 
   }
   if (newRate === 0n) {
     program(6024, `the new rate floors to ZERO per second — the window would emit nothing`);
-  } else if (pool.totalWeighted !== 0n && satMul(newRate, PRECISION) < pool.totalWeighted) {
-    program(6024, `rate x 1e12 is below total_weighted ${pool.totalWeighted}: the accumulator floors to zero every second and the pool emits NOTHING`);
+  } else if (weightFloor && pool.totalWeighted !== 0n && satMul(newRate, PRECISION) < pool.totalWeighted) {
+    // Only on a build that still has this floor (LADDER_BUILDS `weightFloor`): 0e7f1349 does not.
+    program(6024, `rate x 1e12 is below total_weighted ${pool.totalWeighted}: the live build refuses such a rate (the accumulator would floor it to zero every second)`);
   }
   // THE RATE GUARD. floor((S + L) / D) >= r  iff  S + L >= r x D, so this is exact.
   const minScheduled = midWindow ? satSub(satMul(oldRate, DUR), leftover) : 0n;
@@ -1647,6 +1656,7 @@ async function notifyCommand(args, { conn, programId, broadcast, signer, log = c
     funder: decodeFunderAta(snap.extra[0], p),
     allowEmptyPool: args.allowEmptyPool === true,
     windowSecs,
+    weightFloor: live.build.weightFloor !== false,
   });
   log(`\nnotify-reward over ${windowLabel(windowSecs)}${max ? '  (--from-budget max)' : ''}${preview ? '  (--preview)' : ''}`);
   log(`  live build     ${live.build.name}  (sha256 ${live.build.sha256.slice(0, 16)}..., read in the snapshot's slot)`);

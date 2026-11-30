@@ -2018,6 +2018,20 @@ describe('notify preview — refused before a fee, and the rate it prints is the
     expect(tooHigh.problems.find((x) => x.code === 6014).text).toContain('over 4 years)');
     expect(programVerdict(preview(base({ periodFinish: 0n, totalWeighted: 3_970_000_000_000_000n }), 1000n * D))).toBe('RewardRateTooSmall');
   });
+
+  it('the weight floor is the LIVE build\'s: 1b91609c refuses a rate below it, 0e7f1349 (#1276 LDR-04) does not', () => {
+    // 1000/s x 1e12 = 1e15 is below a total weight of 3.97e15: the old floor's case.
+    const heavy = base({ periodFinish: 0n, totalWeighted: 3_970_000_000_000_000n });
+    const of = (sha) => LADDER_BUILDS.find((b) => b.sha256.startsWith(sha));
+    const old = preview(heavy, 1000n * D, 0n, { weightFloor: of('1b91609c').weightFloor });
+    const now = preview(heavy, 1000n * D, 0n, { weightFloor: of('0e7f1349').weightFloor });
+    expect(programVerdict(old)).toBe('RewardRateTooSmall');
+    expect(now.problems.some((x) => x.code === 6024)).toBe(false);
+    expect(now.newRate).toBe(1000n);
+    // A rate of 0 is refused on every build.
+    const idle = base({ periodFinish: 0n, rewardRate: 0n });
+    expect(programVerdict(preview(idle, D - 1n, 0n, { weightFloor: false }))).toBe('RewardRateTooSmall');
+  });
 });
 
 describe('--from-budget max', () => {
@@ -2716,6 +2730,7 @@ describe('notify --preview — no keypair, nothing built, and never with --broad
         sha256: 'b21e1277e104817886a31d6f5b16ba2a35fa6732558cbd6d227e4fb8e21bb0a1',
         len: 515_352,
         windowSecs: 7_776_000,
+        weightFloor: true,
       }]);
       // This source's build, as built 2026-10-19 with CI's toolchain (the same toolchain rebuilt b21e1277).
       const four = LADDER_BUILDS.filter((b) => b.windowSecs === REWARDS_DURATION_SECS);
@@ -2724,24 +2739,28 @@ describe('notify --preview — no keypair, nothing built, and never with --broad
         sha256: 'e0fd775d59b2eed1d356fc341b1c0acdcf6254d3928e24cc46308fbc5654a6bd',
         len: 515_352,
         windowSecs: 126_144_000,
+        weightFloor: true,
       }, {
         // The same window plus raise_wallet_cap (2026-10-27): a reload on it sizes exactly as on e0fd775d.
         name: expect.stringMatching(/0f127114/),
         sha256: '0f127114695e405fd90a2bf52174e45874df71a1078a13dc6b39b352a647b1b8',
         len: 517_920,
         windowSecs: 126_144_000,
+        weightFloor: true,
       }, {
         // ... plus extend_lock (2026-10-29): the same window again.
         name: expect.stringMatching(/1b91609c/),
         sha256: '1b91609c5f565013d1da33cdd639e158e1e497510ef0f6c9d45dbcc4a7e384ef',
         len: 532_344,
         windowSecs: 126_144_000,
+        weightFloor: true,
       }, {
         // ... plus add_to_position, merge_positions and #1276's fixes (2026-11-30): the same window again.
         name: expect.stringMatching(/0e7f1349/),
         sha256: '0e7f134940d5d1fdcb0cf1dc3fbd261a9507aa9c03a7517c43f8c6ea0d086d96',
         len: 583_848,
         windowSecs: 126_144_000,
+        weightFloor: false,
       }]);
       expect(LADDER_BUILDS.some((b) => b.sha256 === null)).toBe(false);
       expect(Object.isFrozen(LADDER_BUILDS) && LADDER_BUILDS.every(Object.isFrozen)).toBe(true);
