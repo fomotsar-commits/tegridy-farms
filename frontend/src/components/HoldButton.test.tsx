@@ -385,6 +385,46 @@ describe('what the button will not do', () => {
     expect(onHeld).not.toHaveBeenCalled();
   });
 
+  it('a ring still draining from an early let-go is emptied when what it was for changes: the next press needs the whole second', () => {
+    const onHeld = vi.fn();
+    const { rerender } = render(<Sheet onHeld={onHeld} armedFor="SOL|BAYLA|100" />);
+    down();
+    pass(800);
+    up();
+    rerender(<Sheet onHeld={onHeld} armedFor="SOL|BAYLA|900" />);
+    down();
+    pass(HOLD_MS - 300);
+    up();
+    expect(onHeld).not.toHaveBeenCalled();
+  });
+
+  it('a ring still draining is emptied when the button turns off and on again', () => {
+    const onHeld = vi.fn();
+    const { rerender } = render(<Sheet onHeld={onHeld} />);
+    down();
+    pass(800);
+    up();
+    rerender(<Sheet onHeld={onHeld} disabled />);
+    rerender(<Sheet onHeld={onHeld} />);
+    down();
+    pass(HOLD_MS - 300);
+    up();
+    expect(onHeld).not.toHaveBeenCalled();
+  });
+
+  it('nothing changed, a quick re-grip still resumes the draining ring and sends', () => {
+    const onHeld = vi.fn();
+    const { rerender } = render(<Sheet onHeld={onHeld} armedFor="SOL|BAYLA|100" />);
+    down();
+    pass(800);
+    up();
+    rerender(<Sheet onHeld={onHeld} armedFor="SOL|BAYLA|100" />);
+    down();
+    pass(250);
+    up();
+    expect(onHeld).toHaveBeenCalledTimes(1);
+  });
+
   it('a render that keeps what the press is for keeps the press: it sends once', () => {
     const onHeld = vi.fn();
     const { rerender } = render(<Sheet onHeld={onHeld} armedFor="SOL|BAYLA|100" />);

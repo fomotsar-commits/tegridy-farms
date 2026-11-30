@@ -238,26 +238,36 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
 
   // A press taken away leaves an empty ring, never one draining back that a new press would resume: the next press, for
   // the new trade or wallet or once the button is on again, holds its own whole second (the review of #1402).
-  const takeAway = useCallback(() => {
-    finish('cancel');
+  // The same for a ring still draining from an early let-go: a quick re-grip resumes it only while nothing changed.
+  const emptyRing = useCallback(() => {
     hold.reset();
     paint(performance.now());
-  }, [finish, hold, paint]);
+  }, [hold, paint]);
+  const takeAway = useCallback(() => {
+    finish('cancel');
+    emptyRing();
+  }, [finish, emptyRing]);
 
   // Both take the press away in the commit that changed it (layout effects, the review of #1402): a passive effect runs
   // after the paint, and a ring filling for a click can close and send in a frame before that.
   // A button turned off under a held press (the quote moved, the sender got busy): the press is taken away, nothing sent.
   useLayoutEffect(() => {
-    if (off && hold.held() && phaseRef.current !== 'opening') takeAway();
-  }, [off, hold, takeAway]);
+    if (!off || phaseRef.current === 'opening') return;
+    if (hold.held()) takeAway();
+    else emptyRing();
+  }, [off, hold, takeAway, emptyRing]);
 
   // What the press is for became another under it, the button still on (a link's coin landing late, another wallet
   // connected): the press is taken away, nothing sent, and it says Stopped (the review of #1402).
   useLayoutEffect(() => {
-    if (!hold.held() || phaseRef.current === 'opening' || pressedFor.current === armedFor) return;
+    if (phaseRef.current === 'opening' || pressedFor.current === armedFor) return;
+    if (!hold.held()) {
+      emptyRing();
+      return;
+    }
     takeAway();
     setSaid('stopped');
-  }, [armedFor, hold, takeAway]);
+  }, [armedFor, hold, takeAway, emptyRing]);
 
   // Off the page in the commit that removes it (a layout effect, the review of #1402): no frame asked for before a
   // passive cleanup would run can still close the ring and open the wallet after the review is gone.
