@@ -64,6 +64,12 @@ export interface TestWalletOptions {
    * it also REFUSES a versioned message, as such a wallet cannot sign one.
    */
   versions?: ('legacy' | 0)[];
+  /**
+   * THE GLOW (the island's answer forty, #1395) rises, as a dialog over the page, the first time the venue reads the
+   * connected wallet's heat past a line, and every heat stub here reads a wallet warm. So the wallet starts with every
+   * line already seen in its browser, and the card never rises over a flow under test. `true` lets it rise.
+   */
+  glow?: boolean;
 }
 
 /**
@@ -75,6 +81,18 @@ export async function installTestWallet(context: BrowserContext, keypair: Keypai
   const records: SignRecord[] = [];
   const versions = o.versions ?? ['legacy', 0];
   if (versions.length === 0) throw new Error('a wallet must sign at least one transaction version');
+
+  if (!o.glow) {
+    // The glow's own key (src/lib/glow.ts, GLOW_SEEN_KEY): the highest line seen for this wallet in this browser.
+    // 800 is the last line. src/lib/glow.harness.test.ts holds this seed to that key, and to this switch.
+    await context.addInitScript(({ key }) => {
+      try {
+        localStorage.setItem(key, '800');
+      } catch {
+        /* a page that keeps nothing: the glow then rises, and the spec says so */
+      }
+    }, { key: `memetics.glow.${keypair.publicKey.toBase58()}` });
+  }
 
   await context.exposeBinding(BINDING, async (_source, txBase64: string): Promise<string> => {
     const bytes = Uint8Array.from(Buffer.from(txBase64, 'base64'));
@@ -212,11 +230,6 @@ export async function installTestWallet(context: BrowserContext, keypair: Keypai
     },
     { name, address: keypair.publicKey.toBase58(), pk: Array.from(keypair.publicKey.toBytes()), chains: CHAINS, icon: ICON, binding: BINDING, messageBinding: MESSAGE_BINDING, versions },
   );
-  // The glow card (src/lib/glow.ts, GLOW_SEEN_KEY) is a dialog the first time a wallet reads past a
-  // heat line. These specs drive the launch rail, so the test wallet has seen the top line, 800.
-  await context.addInitScript(({ key }) => {
-    try { localStorage.setItem(key, '800'); } catch { /* a browser that keeps nothing */ }
-  }, { key: `memetics.glow.${keypair.publicKey.toBase58()}` });
 
   return {
     keypair,
