@@ -171,6 +171,16 @@ const LADDER_BUILDS = Object.freeze([
     len: 532_344,
     windowSecs: 4 * 365 * 86_400,
   }),
+  // 1b91609c plus add_to_position, merge_positions and #1276's audit fixes (PR #1401, commit ec25ba167).
+  // GitHub built it with the mainnet identities (solana-deploy-artifact.yml run 46351067373, 2026-11-30)
+  // and WSL rebuilt it byte for byte. 51,504 bytes longer than 1b91609c, so the program data account is
+  // enlarged before the upgrade. Same window: a reload sizes the same.
+  Object.freeze({
+    name: 'the four-year window with add_to_position and merge_positions (0e7f1349)',
+    sha256: '0e7f134940d5d1fdcb0cf1dc3fbd261a9507aa9c03a7517c43f8c6ea0d086d96',
+    len: 583_848,
+    windowSecs: 4 * 365 * 86_400,
+  }),
 ]);
 /**
  * math.rs's penalty schedule constants, mirrored exactly (the test reads the first two back

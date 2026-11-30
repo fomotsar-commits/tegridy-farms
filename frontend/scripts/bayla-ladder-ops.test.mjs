@@ -2736,6 +2736,12 @@ describe('notify --preview — no keypair, nothing built, and never with --broad
         sha256: '1b91609c5f565013d1da33cdd639e158e1e497510ef0f6c9d45dbcc4a7e384ef',
         len: 532_344,
         windowSecs: 126_144_000,
+      }, {
+        // ... plus add_to_position, merge_positions and #1276's fixes (2026-11-30): the same window again.
+        name: expect.stringMatching(/0e7f1349/),
+        sha256: '0e7f134940d5d1fdcb0cf1dc3fbd261a9507aa9c03a7517c43f8c6ea0d086d96',
+        len: 583_848,
+        windowSecs: 126_144_000,
       }]);
       expect(LADDER_BUILDS.some((b) => b.sha256 === null)).toBe(false);
       expect(Object.isFrozen(LADDER_BUILDS) && LADDER_BUILDS.every(Object.isFrozen)).toBe(true);
