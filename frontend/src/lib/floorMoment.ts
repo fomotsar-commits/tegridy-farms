@@ -15,12 +15,23 @@
  *
  * Framework free: two canvases and the ring element in, one stop function out. The island's own page
  * (the-flash v2, the owner's "Great" 11-07 11:52 PM) is this code with a stand-in card around it.
+ *
+ * HOLD THE FLOOR (the island's answer forty §3, piece 1; the owner's go 11-28): the add's sheet shows the pool at its
+ * head from the start, and the held button pours. The island's page carried this engine with its additions, each
+ * marked ISLAND PAGE there, taken here as the page has them: an idle start (the floor lit, your brick dark, nothing
+ * poured) and a living rest (the moment's rest that keeps moving); begin (the held button starts the pour), abort
+ * (let go early: nothing was sent, the water settles), go (the signature landed: the bubble may collapse; until then it
+ * waits at the edge of the collapse); cross (a trade crosses the floor and pays the bricks it passes); place and phase.
  */
 export type FloorState =
   /** Play the moment once, for this signature. */
   | 'playing'
   /** It played for this signature already (Bayla's Receipt raising the same card): the rest, at once, nothing moves. */
-  | 'lit';
+  | 'lit'
+  /** The moment's rest that keeps living: the floor lit, your brick glowing, the water moving (ISLAND PAGE). */
+  | 'rest'
+  /** Before anything is poured: the floor lit around your dark brick, waiting for `begin` (ISLAND PAGE). */
+  | 'idle';
 export interface FloorMomentOptions {
   /** The card's head: a canvas across the card's full width, 214 px tall, inside its top corners. */
   head: HTMLCanvasElement;
@@ -47,12 +58,28 @@ export interface FloorMomentOptions {
   onLanded?: () => void;
   /** Each of the three beats, 1 to 3: the card's edge flares for 240 ms. */
   onBeat?: (n: number) => void;
+  /** The floor lit before the moment (ISLAND PAGE): the LPs' bricks glow and breathe, and yours shows dark, its edge dashed and moving, until it lands. */
+  ambient?: boolean;
+  /** A trade's wave (`cross`) reached your brick: +1 a buy, -1 a sale (ISLAND PAGE). */
+  onPaid?: (dir: number) => void;
 }
 export interface FloorMoment {
   /** Stop drawing and clear the fx canvas. Call on unmount or close. */
   stop: () => void;
   /** The pool's LP count arrived after the start (the read is two RPC calls): the floor takes it before the landing; after the landing it is kept for a card raised again. */
   setLps: (n: number | null) => void;
+  /** The held button starts the pour (ISLAND PAGE). A moment already playing is left as it is. */
+  begin: () => void;
+  /** Let go early: nothing was sent, the water settles (ISLAND PAGE). After the flash it is too late to abort. */
+  abort: () => void;
+  /** The signature landed: the bubble, waiting at the edge of its collapse, may collapse (ISLAND PAGE). */
+  go: () => void;
+  /** A trade crosses the floor: +1 a buy from the left, -1 a sale from the right (ISLAND PAGE). */
+  cross: (dir: number) => void;
+  /** Where your brick sits on the head, in its pixels; null before the floor is built (ISLAND PAGE). */
+  place: () => { x: number; y: number; w: number; h: number } | null;
+  /** Seconds into the moment; -1 when none plays (ISLAND PAGE). */
+  phase: () => number;
 }
 type RGB = [number, number, number];
 interface Hue { h: number; rgb: RGB; mid: RGB; heart: RGB }
@@ -125,7 +152,8 @@ const point = (heart: RGB, mid: RGB, rgb: RGB) => sprite(32, [[0, `rgba(${heart}
 function blit(ctx: CanvasRenderingContext2D, img: HTMLCanvasElement, x: number, y: number, r: number, a: number): void { if (a <= 0.004 || r <= 0.2) return; ctx.globalAlpha = Math.min(1, a); ctx.drawImage(img, x - r, y - r, r * 2, r * 2); }
 export function startFloorMoment(o: FloorMomentOptions): FloorMoment {
   const hctx = o.head.getContext('2d'), fctx = o.fx.getContext('2d');
-  if (!hctx || !fctx) return { stop: () => undefined, setLps: () => undefined }; // jsdom and the like: nothing to draw on
+  // jsdom and the like: nothing to draw on
+  if (!hctx || !fctx) return { stop: () => undefined, setLps: () => undefined, begin: () => undefined, abort: () => undefined, go: () => undefined, cross: () => undefined, place: () => null, phase: () => -1 };
   const DPR = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
   const HUE = hueOf(o.symbol), POUR = pourOf(o.pairing);
   let seed = 1;
@@ -176,8 +204,12 @@ export function startFloorMoment(o: FloorMomentOptions): FloorMoment {
   }
   const surfY = (x: number, t: number): number => SURF + Math.sin(x * 0.045 + t * 1.1) * 1.6 + Math.sin(x * 0.11 - t * 1.7) * 0.8;
   const S = { t: 0 };
-  interface Moment { t0: number; lead: number; hit: boolean; tickN: number; flashed: boolean; landed: boolean; landAt: number; pulses: number; said: boolean; ripOnce: boolean; stopped: boolean }
+  /** `gate` (ISLAND PAGE): begun by a held button, the moment waits at the edge of the collapse until `go`. */
+  interface Moment { t0: number; lead: number; hit: boolean; tickN: number; flashed: boolean; landed: boolean; landAt: number; pulses: number; said: boolean; ripOnce: boolean; stopped: boolean; gate?: boolean }
   let M: Moment | null = null;
+  /** Trades crossing the floor (ISLAND PAGE): `paid` once their front has passed your brick. */
+  interface Wave { t0: number; dir: number; paid: boolean }
+  let waves: Wave[] = [];
   function drawHead(): void {
     const c = hctx!, T0 = HUE, s = M ? S.t - M.t0 - M.lead : -1;
     if (!you) return;
@@ -212,6 +244,20 @@ export function startFloorMoment(o: FloorMomentOptions): FloorMoment {
     c.globalCompositeOperation = 'lighter';
     for (let n = 0; n < 16; n++) { const ph = n * 0.9, depth = n / 16; c.strokeStyle = `rgba(200,230,255,${(0.07 + 0.05 * lit + 0.04 * pulse).toFixed(3)})`; c.lineWidth = 0.8 + depth * 1.2; c.beginPath();
       for (let xx = 0; xx <= HW; xx += 6) { const yy = FLOOR_Y - 2 + depth * depth * 100 + Math.sin(xx * (0.07 - 0.03 * depth) + S.t * 1.3 + ph) * (2 + 3 * depth) + Math.sin(xx * 0.023 - S.t * 0.9 + ph * 2) * (3 + 3 * depth); if (xx === 0) c.moveTo(xx, yy); else c.lineTo(xx, yy); } c.stroke(); }
+    // The floor lit before the moment (ISLAND PAGE): the LPs' bricks breathe in the token's hue; yours is dark, its edge dashed and moving.
+    if (o.ambient && s < T.land + 0.3) {
+      const amb = (landed ? clamp(1 - sinceLand / 0.3, 0, 1) : 1) * (1 - 0.75 * gather) * (flashed && !landed ? 0.5 : 1);
+      c.globalCompositeOperation = 'lighter';
+      for (const n2 of bricks) { if (!n2.laid || n2.you) continue;
+        const nw = n2.w, nh = n2.h, lvl = (0.62 + 0.16 * Math.sin(S.t * 1.3 + n2.c * 0.9 + n2.r)) * amb, hcol = hsl(T0.h + n2.c * 9, 95, 70); if (lvl <= 0.01) continue;
+        const wg = c.createRadialGradient(n2.x + nw / 2, n2.y + nh, 0, n2.x + nw / 2, n2.y + nh, nw * 0.75); wg.addColorStop(0, `rgba(${hcol},${(0.42 * lvl).toFixed(3)})`); wg.addColorStop(1, `rgba(${hcol},0)`); c.globalAlpha = 1; c.fillStyle = wg; rrect(c, n2.x, n2.y, nw, nh, 2); c.fill();
+        c.globalAlpha = 0.9 * lvl; c.strokeStyle = `rgba(${hcol},1)`; c.lineWidth = 1; c.beginPath(); c.moveTo(n2.x + 2, n2.y + 1.5); c.lineTo(n2.x + nw - 2, n2.y + 1.5); c.stroke();
+        blit(c, SP.tokHalo, n2.x + nw / 2, n2.y - 5, 9 + nw * 0.36, 0.26 * lvl); }
+      if (s < T.brick) { const pu = 0.5 + 0.5 * Math.sin(S.t * 2.6), da = (0.4 + 0.55 * pu) * (1 - 0.6 * gather);
+        c.globalAlpha = da; c.strokeStyle = 'rgba(255,255,255,1)'; c.lineWidth = 1.3; c.setLineDash([3, 3]); c.lineDashOffset = -S.t * 7; rrect(c, you.x + 0.5, you.y + 0.5, you.w - 1, you.h - 1, 2.5); c.stroke(); c.setLineDash([]);
+        blit(c, SP.white, you.x + you.w / 2, you.y + you.h / 2, 9 + 9 * pu, 0.12 * (1 - gather)); }
+      c.globalAlpha = 1; c.globalCompositeOperation = 'lighter';
+    }
     // 4. The pour: the two colors in the water, winding into each other.
     for (const bl of blobs) { const life = bl.life / bl.max; if (life >= 1) continue; blit(c, bl.img, bl.x, bl.y, bl.r0 + (bl.r1 - bl.r0) * easeOut(life), (1 - life) * bl.a); }
     // The surface from beneath, rippling where the streams hit and when the shock reaches it.
@@ -281,6 +327,23 @@ export function startFloorMoment(o: FloorMomentOptions): FloorMoment {
           c.globalAlpha = 0.9 * lvl; c.strokeStyle = `rgba(${hcol},1)`; c.lineWidth = 1; c.beginPath(); c.moveTo(n2.x + 2, n2.y + 1.5); c.lineTo(n2.x + nw - 2, n2.y + 1.5); c.stroke();
           blit(c, SP.tokHalo, n2.x + nw / 2, n2.y - 6, 10 + nw * 0.4, 0.3 * lvl); } }
     }
+    // A trade crossing the floor (ISLAND PAGE): a band of light runs across, and each brick it passes flares; yours once it has landed.
+    if (waves.length) {
+      c.globalCompositeOperation = 'lighter';
+      for (const w of waves) {
+        const age = S.t - w.t0, front = w.dir > 0 ? age * 250 - 30 : HW + 30 - age * 250, fade = clamp(1 - (age - 1.6) / 0.6, 0, 1);
+        const wcol = w.dir > 0 ? T0.mid : POUR.mid;
+        const band = c.createLinearGradient(front - 46, 0, front + 46, 0); band.addColorStop(0, `rgba(${wcol},0)`); band.addColorStop(0.5, `rgba(${wcol},${(0.2 * fade).toFixed(3)})`); band.addColorStop(1, `rgba(${wcol},0)`);
+        c.globalAlpha = 1; c.fillStyle = band; c.fillRect(front - 46, SURF, 92, HH - SURF);
+        for (const gb of bricks) { if (!gb.laid && !gb.you) continue; if (gb.you && !(M && M.landed)) continue;
+          const near = 1 - Math.abs(gb.x + gb.w / 2 - front) / 44; if (near <= 0) continue;
+          const k = near * fade * (gb.you ? 1 : 0.7);
+          const wg = c.createRadialGradient(gb.x + gb.w / 2, gb.y + gb.h / 2, 0, gb.x + gb.w / 2, gb.y + gb.h / 2, gb.w * 0.9); wg.addColorStop(0, `rgba(255,255,255,${(0.5 * k).toFixed(3)})`); wg.addColorStop(0.5, `rgba(${wcol},${(0.35 * k).toFixed(3)})`); wg.addColorStop(1, `rgba(${wcol},0)`);
+          c.globalAlpha = 1; c.fillStyle = wg; c.fillRect(gb.x - gb.w * 0.5, gb.y - gb.h, gb.w * 2, gb.h * 3);
+          c.globalAlpha = 0.95 * k; c.strokeStyle = 'rgba(255,255,255,1)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(gb.x + 2, gb.y + 1.5); c.lineTo(gb.x + gb.w - 2, gb.y + 1.5); c.stroke(); }
+      }
+      c.globalAlpha = 1;
+    }
     // 8. Bubbles rise, wobble, and break at the surface.
     for (const B of bubbles) { c.globalAlpha = 0.85; c.strokeStyle = 'rgba(220,240,255,.75)'; c.lineWidth = 0.8; c.beginPath(); c.arc(B.x, B.y, B.r, 0, Math.PI * 2); c.stroke(); c.fillStyle = '#fff'; c.globalAlpha = 0.9; c.fillRect(B.x - B.r * 0.4, B.y - B.r * 0.45, 1, 1); }
     c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
@@ -330,7 +393,15 @@ export function startFloorMoment(o: FloorMomentOptions): FloorMoment {
     if (M.landed && S.t - M.landAt > 1.8 && !o.reduced && rnd() < dt * 0.9) bubbles.push({ x: you.x + 6 + rnd() * (you.w - 12), y: you.y - 2, r: 1 + rnd() * 1.4, v: 18 + rnd() * 16, p: rnd() * 6.28 });
   }
   function tick(dt: number): void {
-    S.t += dt; const s = M ? S.t - M.t0 - M.lead : -1;
+    S.t += dt; let s = M ? S.t - M.t0 - M.lead : -1;
+    // ISLAND PAGE: a moment begun by a held button waits at the edge of the collapse until the signature lands (`go`).
+    if (M && M.gate && s > T.collapse - 0.07) { M.t0 += s - (T.collapse - 0.07); s = T.collapse - 0.07; }
+    // ISLAND PAGE: a trade's wave pays your brick as its front passes it.
+    if (you) for (const w of waves) { const front = w.dir > 0 ? (S.t - w.t0) * 250 - 30 : HW + 30 - (S.t - w.t0) * 250;
+      if (!w.paid && (w.dir > 0 ? front >= you.x + you.w / 2 : front <= you.x + you.w / 2)) { w.paid = true; o.onTick?.(9);
+        if (M && M.landed) for (let q = 0; q < 4; q++) bubbles.push({ x: you.x + 4 + rnd() * (you.w - 8), y: you.y + 2, r: 0.8 + rnd() * 1.2, v: 22 + rnd() * 20, p: rnd() * 6.28 });
+        o.onPaid?.(w.dir); } }
+    waves = waves.filter((w) => S.t - w.t0 < 2.2);
     if (M && you) {
       if (!M.hit && s >= T.hit) { M.hit = true; o.onTick?.(6); }
       if (s >= T.bubble && s < T.collapse) { const bt = s - T.bubble, f = bt / (T.collapse - T.bubble), period = 0.9 - 0.78 * f, n = Math.floor(bt / period); if (n !== M.tickN) { M.tickN = n; o.onTick?.(5 + Math.round(6 * f)); } }
@@ -342,6 +413,11 @@ export function startFloorMoment(o: FloorMomentOptions): FloorMoment {
         // Reduced motion: once the third beat has settled the loop stops; the rest is a still (nothing loops).
         if (o.reduced && sl > 2.6 && !M.stopped) { M.stopped = true; drawHead(); fctx!.setTransform(1, 0, 0, 1, 0, 0); fctx!.clearRect(0, 0, o.fx.width, o.fx.height); halt(); return; } }
       step(dt, s);
+    } else {
+      // ISLAND PAGE: no moment playing (idle, or let go early): the water still lives.
+      ripples = ripples.filter((rp) => S.t - rp.t0 <= rp.life);
+      blobs = blobs.filter((b) => { b.life += dt; b.x += b.vx * dt; b.y += b.vy * dt; return b.life <= b.max; });
+      bubbles = bubbles.filter((B) => { B.y -= B.v * dt; B.r += 0.6 * dt; if (B.y < surfY(B.x, S.t) + 2) { ripples.push({ x: B.x, t0: S.t, v: 60, a: 0.8, life: 0.7 }); return false; } return true; });
     }
     drawHead(); drawFx(s);
   }
@@ -360,11 +436,20 @@ export function startFloorMoment(o: FloorMomentOptions): FloorMoment {
   const onResize = (): void => { size(); paintCache(); };
   size(); buildPool();
   if (o.state === 'lit') { restAtOnce(); }
+  else if (o.state === 'rest') { restAtOnce(); M!.stopped = false; raf = requestAnimationFrame(frame); }
+  else if (o.state === 'idle') { M = null; raf = requestAnimationFrame(frame); }
   else { M = { t0: S.t, lead: 0.1, hit: false, tickN: -1, flashed: false, landed: false, landAt: 0, pulses: -1, said: false, ripOnce: false, stopped: false }; raf = requestAnimationFrame(frame); }
   window.addEventListener('resize', onResize);
   return {
     stop: () => { halt(); window.removeEventListener('resize', onResize); fctx.setTransform(1, 0, 0, 1, 0, 0); fctx.clearRect(0, 0, o.fx.width, o.fx.height); },
     setLps: (n) => { lps = n; layFloor(); if (M && M.stopped) drawHead(); },
+    begin: () => { if (M && !M.landed) return; delete o.ring.dataset.floor; shock = [];
+      M = { t0: S.t, lead: 0, hit: false, tickN: -1, flashed: false, landed: false, landAt: 0, pulses: -1, said: false, ripOnce: false, stopped: false, gate: true }; },
+    abort: () => { if (!M || M.flashed) return; M = null; for (const b of blobs) b.max = Math.min(b.max, b.life + 0.5); fctx.setTransform(1, 0, 0, 1, 0, 0); fctx.clearRect(0, 0, o.fx.width, o.fx.height); },
+    go: () => { if (M) M.gate = false; },
+    cross: (dir) => { waves.push({ t0: S.t, dir: dir < 0 ? -1 : 1, paid: false }); ripples.push({ x: dir < 0 ? HW - 4 : 4, t0: S.t, v: 250, a: 2.2, life: 1.5 }); },
+    place: () => (you ? { x: you.x, y: you.y, w: you.w, h: you.h } : null),
+    phase: () => (M ? S.t - M.t0 - M.lead : -1),
   };
 }
 
