@@ -1447,8 +1447,23 @@ export function TxFlowView({
   const signedBy = useRef<PreparedTx | null>(null);
   /** The review's rows, which a held Sign lights one by one. */
   const holdRows = useRef<HTMLDivElement | null>(null);
-  /** Which held press is the latest: an earlier one that ends late (Start over during its rebuild) settles nothing. */
+  /** Which held press is the latest, counted as each begins: an earlier one that ends late (Start over during its rebuild) settles nothing. */
   const heldPress = useRef(0);
+  /** The held press whose answer is still out: settled as this review leaves the screen, which no later answer can reach. */
+  const awaitingPress = useRef<number | null>(null);
+  const holdPress = useRef(hold?.onPress);
+  useEffect(() => {
+    holdPress.current = hold?.onPress;
+  });
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+      if (awaitingPress.current !== null) holdPress.current?.('abort');
+      awaitingPress.current = null;
+    };
+  }, []);
   const autoReview = signWhenReady && s.step === 'review' && !s.replaced && !s.expired && !s.checking && !s.renewing ? s.prepared : null;
   useEffect(() => {
     if (!autoReview || !signer || signedBy.current === autoReview) return;
@@ -1500,14 +1515,24 @@ export function TxFlowView({
                 label={hold.label}
                 disabled={dead || signer === null || working}
                 lines={holdRows}
-                onPress={hold.onPress}
+                onPress={(what) => {
+                  if (what === 'begin') {
+                    // An earlier press still unanswered (Start over during its rebuild) is settled first: this press pours its own.
+                    if (awaitingPress.current !== null) hold.onPress?.('abort');
+                    awaitingPress.current = null;
+                    heldPress.current += 1;
+                  }
+                  hold.onPress?.(what);
+                }}
                 // A held press the wallet never saw (the review built again and shown, or too old to sign) ended with
                 // nothing sent: said as a press let go early is, so what it started on screen settles (the floor's pour).
                 onHeld={() => {
                   if (!signer) return undefined;
-                  const mine = ++heldPress.current;
+                  const mine = heldPress.current;
+                  awaitingPress.current = mine;
                   return flow.confirm(signer, lines).then((reached) => {
-                    if (!reached && heldPress.current === mine) hold.onPress?.('abort');
+                    if (awaitingPress.current === mine) awaitingPress.current = null;
+                    if (!reached && shown.current && heldPress.current === mine) hold.onPress?.('abort');
                   });
                 }}
                 armedFor={signer ? signer.publicKey.toBase58() : null}

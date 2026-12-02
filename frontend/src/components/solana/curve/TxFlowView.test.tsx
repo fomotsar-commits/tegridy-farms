@@ -2307,6 +2307,65 @@ describe('a held Sign that never reached the wallet', () => {
     expect(onPress.mock.calls.map((c) => c[0])).toEqual(['abort']);
   });
 
+  it('a press still being held when the earlier one ends late is not settled by it', async () => {
+    const api = fakeApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
+    const answers: ((reached: boolean) => void)[] = [];
+    const confirm = vi.fn(() => new Promise<boolean>((r) => answers.push(r)));
+    const reviewing = { ...result.current, confirm };
+    const idle = { ...result.current, state: { step: 'idle' as const }, confirm };
+    const onPress = vi.fn();
+    const view = (flow: typeof reviewing) => <TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} hold={{ label: 'Hold the floor', onPress }} />;
+    const { rerender } = render(view(reviewing));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+    let go = screen.getByRole('button', { name: 'Hold the floor' });
+    act(() => void fireEvent.pointerDown(go, { button: 0, pointerId: 1 }));
+    act(() => void vi.advanceTimersByTime(1_020));
+    act(() => void fireEvent.pointerUp(go, { button: 0, pointerId: 1 }));
+    rerender(view(idle));
+    rerender(view(reviewing));
+    act(() => void vi.advanceTimersByTime(2_000));
+    // The next press has begun, and is still held, when the first one's rebuild comes back. As it begins, the first
+    // press, still unanswered, is settled: the new press pours its own.
+    go = screen.getByRole('button', { name: 'Hold the floor' });
+    onPress.mockClear();
+    act(() => void fireEvent.pointerDown(go, { button: 0, pointerId: 1 }));
+    act(() => void vi.advanceTimersByTime(300));
+    expect(onPress.mock.calls.map((c) => c[0])).toEqual(['abort', 'begin']);
+    onPress.mockClear();
+    await act(async () => {
+      answers[0]!(false);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onPress).not.toHaveBeenCalled();
+  });
+
+  it('a held review that leaves the screen before its press is answered settles that press as it goes, and says nothing after', async () => {
+    const api = fakeApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
+    let answer: (reached: boolean) => void = () => undefined;
+    const flow = { ...result.current, confirm: vi.fn(() => new Promise<boolean>((r) => (answer = r))) };
+    const onPress = vi.fn();
+    const { unmount } = render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} hold={{ label: 'Hold the floor', onPress }} />);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+    const go = screen.getByRole('button', { name: 'Hold the floor' });
+    act(() => void fireEvent.pointerDown(go, { button: 0, pointerId: 1 }));
+    act(() => void vi.advanceTimersByTime(1_020));
+    act(() => void fireEvent.pointerUp(go, { button: 0, pointerId: 1 }));
+    onPress.mockClear();
+    unmount();
+    expect(onPress.mock.calls.map((c) => c[0])).toEqual(['abort']);
+    await act(async () => {
+      answer(false);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
   it.each<[string, boolean, string[]]>([
     ['never reached the wallet: the press is said ended with nothing sent', false, ['begin', 'sent', 'abort']],
     ['reached the wallet: nothing more is said', true, ['begin', 'sent']],
