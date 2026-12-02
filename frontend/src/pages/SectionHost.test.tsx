@@ -6,6 +6,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+import type { ComponentType } from 'react';
 import type { NavSection } from '../lib/navConfig';
 import { SectionHost } from './SectionHost';
 
@@ -128,6 +129,38 @@ describe('SectionHost — a page under a tab', () => {
     expect(await screen.findByText('staking panel at /earn/bayla')).toBeInTheDocument();
     fireEvent.click(selected()!);
     expect(await screen.findByText('staking panel at /earn')).toBeInTheDocument();
+  });
+});
+
+describe('SectionHost: a press on the lit tab while another tab is on its way', () => {
+  // Island answer forty §6 D: the old page stays on screen until the next one's code is here. A press on the tab
+  // still lit there is the visitor taking that change back; it went nowhere (e2e/earn-navigation.spec.ts).
+  it('stays on the lit tab: the change on its way is taken back', async () => {
+    const { lazy } = await import('react');
+    const { act } = await import('@testing-library/react');
+    let arrive!: () => void;
+    const code = new Promise<{ default: ComponentType }>((resolve) => {
+      arrive = () => resolve({ default: () => <div>simulator panel</div> });
+    });
+    function Where() {
+      return <p data-testid="where">{useLocation().pathname}</p>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/launch']}>
+        <Where />
+        <SectionHost section={SECTION} idPrefix="launch" ariaLabel="Launch sections" panels={{ ...PANELS, '/launch-simulator': lazy(() => code) }} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('launchpad panel')).toBeInTheDocument();
+    const tab = (name: string) => screen.getAllByRole('tab').find((t) => t.textContent?.startsWith(name))!;
+    await act(async () => { fireEvent.click(tab('Simulator')); });
+    // Held: the launchpad is still on screen, its tab still lit.
+    expect(screen.getByText('launchpad panel')).toBeInTheDocument();
+    await act(async () => { fireEvent.click(tab('Launchpad')); });
+    await act(async () => { arrive(); await code; });
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/launch$/);
+    expect(screen.getByText('launchpad panel')).toBeInTheDocument();
+    expect(screen.queryByText('simulator panel')).toBeNull();
   });
 });
 

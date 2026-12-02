@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
+import { PageSuspense } from '../components/PageSuspense';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { RouteTabs } from '../components/layout/RouteTabs';
@@ -76,12 +77,12 @@ export default function InfoPage() {
       {/* Contracts needs extra top padding to clear the tab bar over its top; the
           other three already carry their own. */}
       <div role="tabpanel" id="info-panel" aria-labelledby={tabDomId('info', tab)}>
-        <Suspense fallback={<PageSkeleton />}>
+        <PageSuspense fallback={<PageSkeleton />}>
           {tab === '/contracts' && <div className="pt-14"><ContractsPage /></div>}
           {tab === '/risks' && <RisksPage />}
           {tab === '/terms' && <TermsPage />}
           {tab === '/privacy' && <PrivacyPage />}
-        </Suspense>
+        </PageSuspense>
       </div>
     </>
   );

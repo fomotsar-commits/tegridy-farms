@@ -39,6 +39,7 @@ const TowelieAssistant = lazy(() =>
 import { TowelieProvider } from '../../hooks/useTowelie';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { PageTransition } from '../motion';
+import { PageSkeleton } from '../PageSkeleton';
 import { OnboardingModal } from '../ui/OnboardingModal';
 import { BungalowPicker } from '../BungalowPicker';
 import { BungalowOnboarding } from '../bungalow/BungalowOnboarding';
@@ -221,11 +222,15 @@ export function AppLayout() {
           {/* WAVE SEVEN, row Q: TOWELI's protocol pages carry the room's band,
               in flow and first in main (ToweliRoomStrip says why). */}
           {isToweliRoomPage(location.pathname) && <ToweliRoomStrip />}
-          <PageTransition pathname={location.pathname}>
-            <ErrorBoundary resetKeys={[location.pathname]}>
-              <Outlet />
-            </ErrorBoundary>
-          </PageTransition>
+          {/* Mounted once, outside the page's keyed wrapper: a page still arriving on a navigation suspends here,
+              and React keeps the old page on screen meanwhile (PageSuspense.tsx). */}
+          <Suspense fallback={<PageSkeleton />}>
+            <PageTransition pathname={location.pathname}>
+              <ErrorBoundary resetKeys={[location.pathname]}>
+                <Outlet />
+              </ErrorBoundary>
+            </PageTransition>
+          </Suspense>
         </main>
         <Footer />
       </div>

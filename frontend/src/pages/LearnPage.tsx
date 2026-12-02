@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
+import { PageSuspense } from '../components/PageSuspense';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { RouteTabs } from '../components/layout/RouteTabs';
@@ -68,11 +69,11 @@ export default function LearnPage() {
       />
 
       <div role="tabpanel" id="learn-panel" aria-labelledby={tabDomId('learn', tab)}>
-        <Suspense fallback={<PageSkeleton />}>
+        <PageSuspense fallback={<PageSkeleton />}>
           {tab === '/lore' && <LorePage />}
           {tab === '/security' && <SecurityPage />}
           {tab === '/faq' && <FAQPage />}
-        </Suspense>
+        </PageSuspense>
       </div>
     </>
   );

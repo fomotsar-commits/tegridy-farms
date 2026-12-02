@@ -7,9 +7,10 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
-### 2026-12-01
+### 2026-12-02
 
 - Bayla's line and the heat card: with a Solana wallet saved, they wait for it and never read an empty Ethereum account beside it as "0° today" meanwhile, a page change included.
+- Moving between pages: the page you are on stays until the next one is ready, and the next one arrives whole, with no empty screen or loading ring between. The word you pressed in the bar lights at once.
 
 ### 2026-11-30
 

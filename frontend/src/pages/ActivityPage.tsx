@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
+import { PageSuspense } from '../components/PageSuspense';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { PREMIUM_LIVE, type NavItem } from '../lib/navConfig';
@@ -75,11 +76,11 @@ export default function ActivityPage() {
       />
 
       <div role="tabpanel" id="activity-panel" aria-labelledby={tabDomId('activity', effectiveTab)}>
-        <Suspense fallback={<PageSkeleton />}>
+        <PageSuspense fallback={<PageSkeleton />}>
           {effectiveTab === '/premium' && <PremiumPage />}
           {effectiveTab === '/history' && <HistoryPage />}
           {effectiveTab === '/changelog' && <ChangelogPage />}
-        </Suspense>
+        </PageSuspense>
       </div>
     </>
   );
