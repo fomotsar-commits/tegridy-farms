@@ -6,6 +6,7 @@
 // second check's 22 (A1 to A10 around the copies, B1 to B12 inside them) close the list.
 
 import { describe, it, expect, afterAll } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +19,7 @@ import {
   ancestorConfig,
   buildFlags,
   decodeKey,
+  encodeKey,
   // eslint-disable-next-line @typescript-eslint/ban-ts-comment
   // @ts-ignore -- plain .mjs guard script, deliberately untyped and outside src/
 } from '../../../solana/guards/key-guard.mjs';
@@ -274,6 +276,39 @@ describe('every tamper is refused by the guard whose field it is', () => {
       if (byProvenance) expect(provenance(root), 'provenance').not.toEqual([]);
     });
   }
+});
+
+// A guard's verdict is read from a log, which is a pipe. On Linux a write that does not fit the
+// pipe (64 KB) is finished by the event loop, so a guard that calls process.exit(1) after it
+// loses the rest of what it printed, the ::error:: line with it. Windows pipes block the writer, so
+// nothing is lost there and the tests skip. A child of spawnSync gets a socket pair, which holds
+// more than the pipe does, so each guard is run into a real pipe (`| cat`), as a CI step runs it.
+describe.skipIf(process.platform === 'win32')('a refusal reaches a log read through a pipe', () => {
+  const viaPipe = (cwd: string, script: string, args: string[]) =>
+    spawnSync('bash', ['-c', '"$0" "$@" | (sleep 0.3; cat); exit ${PIPESTATUS[0]}', process.execPath, join(GUARDS, script), ...args], { cwd, encoding: 'utf-8', maxBuffer: 1 << 26 });
+
+  it('provenance prints the whole reviewed patch, then why it refuses, and exits 1', () => {
+    const root = fresh();
+    write(root, `${CP}/build.rs`, 'fn main() {}\n');
+    const r = viaPipe(root, 'provenance.mjs', ['cp-swap']);
+    const patch = readFileSync(join(GUARDS, 'upstream', 'cp-swap.diff'), 'utf-8').trimEnd();
+    expect(patch.length, 'the patch is longer than a pipe holds, or this test proves nothing').toBeGreaterThan(65536);
+    expect(r.stdout).toContain(patch);
+    expect(r.stdout).toContain('::error::cp-swap: build.rs is in our copy');
+    expect(r.status).toBe(1);
+  });
+
+  it('key-guard names every key it refuses, and exits 1', () => {
+    const root = mkdtempSync(join(tmpdir(), 'guard-pipe-'));
+    made.push(root);
+    const N = 700;
+    const keys = Array.from({ length: N }, (_, i) => encodeKey(Uint8Array.from([0xc3, i >> 8, i & 255, ...new Array(29).fill(0x5a)])));
+    // 700 refusals of about 200 bytes each, with the long file name: well over what a pipe holds.
+    write(root, `ours/${'k'.repeat(100)}.rs`, keys.map((k) => `// ${k}\n`).join(''));
+    const r = viaPipe(root, 'key-guard.mjs', ['--allow', join(GUARDS, 'allowed-keys.json'), '--deny', join(GUARDS, 'upstream', 'deny-keys.txt'), '--ours', join(root, 'ours')]);
+    expect(r.stdout.match(/^::error::.* is on no allow-list: /gm)).toHaveLength(N);
+    expect(r.status).toBe(1);
+  });
 });
 
 describe('a pin, the reviewed patch or the allow-list changes in a pull request of its own', () => {
