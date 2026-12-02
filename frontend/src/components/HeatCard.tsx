@@ -276,6 +276,8 @@ export function HeatCard({
   // Frozen per lookup so every relative label on screen is measured from one instant.
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   const abortRef = useRef<AbortController | null>(null);
+  // The shared address while it is not the visitor's own wallet: its reading stays on this card.
+  const strangerRef = useRef<string | null>(null);
 
   const look = useCallback(async (raw: string) => {
     const addr = raw.trim();
@@ -289,8 +291,9 @@ export function HeatCard({
       const reading = await fetchHeat(addr, { signal: ac.signal });
       if (!ac.signal.aborted) {
         setState({ kind: 'ready', reading, asked: addr });
-        // Bayla's line under the nav speaks from the reading this card made (answer twenty-four, build 4).
-        setLastReading(reading);
+        // Bayla's line under the nav speaks from the reading this card made (answer twenty-four, build 4),
+        // never from a stranger's shared one: a visitor would take its number for theirs (owner, 12-02).
+        if (addr !== strangerRef.current) setLastReading(reading);
       }
     } catch (e) {
       if (ac.signal.aborted) return;
@@ -300,6 +303,12 @@ export function HeatCard({
       });
     }
   }, []);
+
+  // Before the auto-read below, so its first read already knows.
+  useEffect(() => {
+    const shared = initialAddress?.trim() || null;
+    strangerRef.current = shared && !isOwnWallet(shared, connected, solanaConnected) ? shared : null;
+  }, [initialAddress, connected, solanaConnected]);
 
   // Auto-read the subject wallet (pinned, else connected), so the common case needs no
   // typing. Keyed on the address itself, so switching accounts re-reads; guarded by a
@@ -321,8 +330,8 @@ export function HeatCard({
 
   // A shared read (`/read/<address>` lands on `?heat=`): while the number on screen is the
   // sharer's, and not the visitor's own wallet, the card says whose it is and asks for theirs
-  // (island answer forty §7 F). Asking reads the connected wallet, or empties the field for one
-  // and takes the sharer's number off the page, Bayla's line included.
+  // (island answer forty §7 F). Asking reads the connected wallet, or takes the sharer's number
+  // off the card and leaves the field to the visitor.
   const sharedBy =
     initialAddress && state.kind === 'ready' && state.asked === initialAddress.trim()
       && !isOwnWallet(state.asked, connected, solanaConnected)
@@ -340,7 +349,6 @@ export function HeatCard({
     }
     abortRef.current?.abort();
     setState({ kind: 'idle' });
-    setLastReading(null);
     fieldRef.current?.focus();
   };
 

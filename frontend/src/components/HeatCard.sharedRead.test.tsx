@@ -9,7 +9,7 @@ import { act, render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom';
 import { parseHeatReading } from '../lib/heat/heatOracle';
 import { setSolanaSurface } from '../lib/solanaSurface';
-import { lastReading } from '../lib/heat/heatStore';
+import { lastReading, setLastReading } from '../lib/heat/heatStore';
 
 const SHARER = '0x279e7cff2dbc93ff1f5cae6cbd072f98d75987ca';
 const VISITOR = '0xd71caf9fdbbd3dd7f974431edf7f9f2c7ba8f93a';
@@ -83,6 +83,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.spyOn(Date, 'now').mockReturnValue(NOW * 1000);
   h.address = undefined;
+  setLastReading(null);
   h.fetchHeat.mockImplementation(async (a: string) => reading(a));
 });
 
@@ -126,6 +127,8 @@ describe('a shared reading says whose it is', () => {
     await screen.findAllByText('Elder');
     expect(screen.queryByText(LINE)).toBeNull();
     expect(screen.queryByRole('heading', { name: HEADING })).toBeNull();
+    // A read the visitor asked for is still the one Bayla's line speaks from.
+    expect(lastReading()?.address).toBe(SHARER);
   });
 
   it('says nothing to the sharer opening their own link (Ethereum, any case)', async () => {
@@ -133,6 +136,7 @@ describe('a shared reading says whose it is', () => {
     mount({ initialAddress: SHARER });
     await screen.findAllByText('Elder');
     expect(screen.queryByText(LINE)).toBeNull();
+    expect(lastReading()?.address).toBe(SHARER);
   });
 
   it('says nothing to the sharer opening their own link (Solana)', async () => {
@@ -140,6 +144,13 @@ describe('a shared reading says whose it is', () => {
     mount({ initialAddress: SOL_SHARER });
     await screen.findAllByText('Elder');
     expect(screen.queryByText(LINE)).toBeNull();
+    expect(lastReading()?.address).toBe(SOL_SHARER);
+  });
+
+  it('keeps a stranger’s reading on its own card: Bayla’s line and the launch door never get it', async () => {
+    mount({ initialAddress: SHARER });
+    await screen.findByRole('heading', { name: HEADING });
+    expect(lastReading()).toBeNull();
   });
 
   it('still says it to a visitor whose connected wallet is another one', async () => {
@@ -173,7 +184,7 @@ describe('Read your own wallet', () => {
     expect(document.activeElement).toBe(field(container));
     expect(screen.queryByText(LINE)).toBeNull();
     expect(container.textContent).not.toMatch(/1,694/);
-    // Off the page everywhere: Bayla's line speaks from the same store.
+    // Never on the page anywhere: Bayla's line was never handed it.
     expect(lastReading()).toBeNull();
     // Nothing is read until the visitor gives a wallet.
     await new Promise((r) => setTimeout(r, 20));

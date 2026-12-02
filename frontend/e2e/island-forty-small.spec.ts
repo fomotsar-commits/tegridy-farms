@@ -33,6 +33,9 @@ test('a shared read says whose reading it is, and asks for the visitor’s own w
   const whose = main.getByRole('heading', { name: "0x71be63...6c5788's reading" });
   await expect(whose).toBeVisible({ timeout: 30_000 });
   await expect(main.getByText('Not yours?')).toBeVisible();
+  // The first words on the screen are Bayla's: she keeps her landing words, never the sharer's number.
+  await expect(page.getByTestId('bayla-line')).toContainText('Your held time already has a number.');
+  await expect(page.getByTestId('bayla-line')).not.toContainText('823.9');
   // Whose it is sits above the number it names.
   const days = main.getByText('949', { exact: true }).first();
   await expect(days).toBeVisible();
