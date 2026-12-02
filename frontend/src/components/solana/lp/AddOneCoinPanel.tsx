@@ -340,8 +340,10 @@ function OneCoinInner({
   const scope = ownerKey ? swapPendingScope(ownerKey) : null;
   // How many wallets hold a share of this pool: that many bricks lit on the sheet's floor (holders.ts). Null until read.
   const holdersRead = writes.readers.holders;
+  // Read for step 2's picture only, where the floor stands: a visit that never reaches step 2 reads none of it.
+  const atStepTwo = phase.kind === 'step2';
   useEffect(() => {
-    if (!sheet || !holdersRead) return;
+    if (!sheet || !atStepTwo || !holdersRead) return;
     let live = true;
     void holdersRead(view)
       .then((r) => {
@@ -351,7 +353,7 @@ function OneCoinInner({
     return () => {
       live = false;
     };
-  }, [sheet, holdersRead, view]);
+  }, [sheet, atStepTwo, holdersRead, view]);
   const floorHead = sheet ? (
     <FloorHead
       inSheet
@@ -712,9 +714,11 @@ function OneCoinInner({
         // The receipt card shows step 1's swap fee (island answer twenty-five, build 6).
         leg={{ signature: n.signature, paid: n.paid }}
         onSettled={(o) => {
-          // The signature landed: the bubble, waiting at the edge of its collapse, may collapse. Anything else settles the water.
+          // The signature landed: the bubble, waiting at the edge of its collapse, may collapse. Not confirmed yet but sent
+          // (a signature to check again), it keeps waiting there: a later check that finds it landed collapses it. Anything
+          // else settles the water.
           if (o.status === 'confirmed') floor.current?.go();
-          else floor.current?.abort();
+          else if (!(o.status === 'unknown' && 'signature' in o && o.signature)) floor.current?.abort();
           if (o.status !== 'confirmed' || !ownerKey) return;
           clearStepTwo(ownerKey, view.address);
           setPhase((was) => (was.kind === 'step2' ? { ...was, done: true } : was));

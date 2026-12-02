@@ -289,11 +289,15 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     const ts = timers.current;
     return () => {
       alive.current = false;
+      // A press still held when the button leaves (Cancel pressed mid-hold) ended with nothing sent: said so, as a
+      // press let go early is, so what it started on screen settles (the second review of #1412).
+      if (hold.held() && phaseRef.current !== 'opening') pressRef.current?.('abort');
       cancelAnimationFrame(raf.current);
       ts.forEach((t) => window.clearTimeout(t));
       lineEls.current.forEach((el) => el.removeAttribute('data-hold-lit'));
     };
-  }, []);
+    // `hold` is made once (useState), so this runs only as the button comes and goes.
+  }, [hold]);
 
   // A press beginning while the ring fills for a click (the review of #1398): "Press again to stop" stops it the moment
   // the press begins, never at its release, which could come after the ring had closed and opened the wallet. That

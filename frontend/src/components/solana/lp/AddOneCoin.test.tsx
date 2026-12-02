@@ -924,14 +924,14 @@ describe('Add with one coin: step 2 opens on its review', () => {
 describe('THE HOLD on the Add sheet', () => {
   const reviewing = (v: PoolView) =>
     fakeLpApi({ prepareLpDeposit: vi.fn(async (): Promise<Prepared> => ({ ok: true, prepared: prepared(lpDepositSummary(new PublicKey(v.address), MINT)) })) });
-  function inSheetWith(api: LpWriteApi, v: PoolView = view()) {
+  function inSheetWith(api: LpWriteApi, v: PoolView = view(), extra: Partial<LpReaders> = {}) {
     const room = { id: 'corn', name: 'Corn', symbol: 'CORN', chain: 'solana', address: M, venueSolPool: v.address, live: true } as unknown as Bungalow;
     const place: SheetPlace = { kind: 'add', room, bayla: <p data-testid="her-line">12.34° Observer.</p> };
     const writes: LpWritesOverrides = { mode: 'on', load: vi.fn(async () => api), gateRpc: unusedGateRpc };
     render(
       <MemoryRouter initialEntries={['/corn?sheet=add']}>
         <SheetContext.Provider value={place}>
-          <LpInner readers={readers(v)} writes={writes} home={{ mint: M, pool: v.address }} />
+          <LpInner readers={{ ...readers(v), ...extra }} writes={writes} home={{ mint: M, pool: v.address }} />
         </SheetContext.Provider>
       </MemoryRouter>,
     );
@@ -1029,5 +1029,41 @@ describe('THE HOLD on the Add sheet', () => {
     expect(pour.begin).toHaveBeenCalledTimes(2);
     expect(pour.abort).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(pour.go).toHaveBeenCalledTimes(1), { timeout: 5_000 });
+  });
+
+  it('a deposit that could not be confirmed keeps the pour at its edge: its signature can still be checked', async () => {
+    const v = view();
+    const api = reviewing(v);
+    api.submitPrepared = vi.fn(async () => ({ status: 'unknown' as const, signature: SENT_SIG, message: 'not seen yet' }));
+    inSheetWith(api, v);
+    const review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    await waitFor(() => expect(floor).toBeEnabled());
+    pour.abort.mockClear();
+    pour.go.mockClear();
+    await holdFor(floor);
+    await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+    expect(pour.abort).not.toHaveBeenCalled();
+    expect(pour.go).not.toHaveBeenCalled();
+  });
+
+  it('the pool’s holders are read for step 2’s picture, never on step 1’s form', async () => {
+    const v = view();
+    const api = reviewing(v);
+    api.submitPrepared = vi.fn(async () => ({ status: 'confirmed' as const, signature: SENT_SIG, slot: 1 }));
+    const holders = vi.fn(async () => ({ kind: 'ok' as const, holders: [] }));
+    inSheetWith(api, v, { holders } as unknown as Partial<LpReaders>);
+    const review = await toSheetReview();
+    expect(holders).not.toHaveBeenCalled();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    await waitFor(() => expect(holders).toHaveBeenCalledTimes(1));
   });
 });

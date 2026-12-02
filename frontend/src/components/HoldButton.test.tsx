@@ -528,6 +528,30 @@ describe('the press as it goes (onPress)', () => {
     expect(onHeld).not.toHaveBeenCalled();
   });
 
+  it('a press whose button leaves the page under it (Cancel pressed mid-hold): begin, then abort, nothing sent', () => {
+    const seen: string[] = [];
+    const onHeld = vi.fn();
+    const { unmount } = render(<Sheet onHeld={onHeld} onPress={(w) => void seen.push(w)} />);
+    down();
+    pass(500);
+    unmount();
+    expect(seen).toEqual(['begin', 'abort']);
+    expect(onHeld).not.toHaveBeenCalled();
+  });
+
+  it('a button that leaves the page with no press on it, or after its press was sent, says nothing more', () => {
+    const seen: string[] = [];
+    const first = render(<Sheet onHeld={vi.fn()} onPress={(w) => void seen.push(w)} />);
+    first.unmount();
+    expect(seen).toEqual([]);
+    const second = render(<Sheet onHeld={vi.fn(() => new Promise(() => {}))} onPress={(w) => void seen.push(w)} />);
+    down();
+    pass(HOLD_MS + 20);
+    up();
+    second.unmount();
+    expect(seen).toEqual(['begin', 'sent']);
+  });
+
   it('the ring filling for a click: begin, then sent when it closes; pressed again, abort', () => {
     const seen: string[] = [];
     render(<Sheet onHeld={vi.fn()} onPress={(w) => void seen.push(w)} />);
