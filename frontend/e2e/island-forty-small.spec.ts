@@ -41,14 +41,35 @@ test('a shared read says whose reading it is, and asks for the visitor’s own w
   await expect(days).toBeVisible();
   expect((await whose.boundingBox())!.y).toBeLessThan((await days.boundingBox())!.y);
 
-  // The only one-press road to the visitor's own number takes a thumb: 44 px tall, as drawn 20.
+  // The only one-press road to the visitor's own number takes a thumb: 44 px tall, as drawn ~19.
+  // Measured edge to edge by hit-testing; a 42 px control proves the measure can say no. Polled:
+  // a loaded run once caught the card mid-render (0 px), and 43.5 px never reaches 44.
   const ask = main.getByRole('button', { name: 'Read your own wallet' });
-  const box = (await ask.boundingBox())!;
-  const pressed = await page.evaluate(({ x, y }) => [y - 20, y + 20].map((at) => {
-    const el = document.elementFromPoint(x, at);
-    return el?.closest('button')?.textContent?.trim() ?? null;
-  }), { x: box.x + box.width / 2, y: box.y + box.height / 2 });
-  expect(pressed, 'the press is not 44 px tall').toEqual(['Read your own wallet', 'Read your own wallet']);
+  await ask.scrollIntoViewIfNeeded();
+  const measure = () => page.evaluate((name) => {
+    const tall = (el: Element): number => {
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      const y = r.top + r.height / 2;
+      const hits = (at: number) => document.elementFromPoint(x, at)?.closest('button') === el;
+      let up = 0;
+      let down = 0;
+      while (up < 80 && hits(y - up - 0.25)) up += 0.25;
+      while (down < 80 && hits(y + down + 0.25)) down += 0.25;
+      return up + down;
+    };
+    const button = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!;
+    const probe = document.createElement('button');
+    probe.style.cssText = 'position:fixed;left:8px;top:300px;width:120px;height:42px;z-index:2147483647';
+    document.body.append(probe);
+    const small = tall(probe);
+    probe.remove();
+    return [tall(button), small] as const;
+  }, 'Read your own wallet');
+  const [, control] = await measure();
+  expect(control, 'the measure cannot see a 42 px button').toBeGreaterThan(40);
+  expect(control).toBeLessThan(44);
+  await expect.poll(async () => (await measure())[0], { message: 'the press is under 44 px tall', timeout: 10_000 }).toBeGreaterThanOrEqual(44);
 
   await ask.click();
   const field = main.getByRole('textbox', { name: /Wallet address to read Heat for/ });

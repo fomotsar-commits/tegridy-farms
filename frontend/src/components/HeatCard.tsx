@@ -516,8 +516,8 @@ export function HeatCard({
                   <button
                     type="button"
                     onClick={readOwn}
-                    // A 44 px tall press on a phone, without moving the line.
-                    className="relative underline underline-offset-4 decoration-white/30 hover:decoration-white after:absolute after:inset-x-0 after:-inset-y-3 after:content-['']"
+                    // A 44 px tall press on a phone, centred on the line and whatever its height, without moving it.
+                    className="relative underline underline-offset-4 decoration-white/30 hover:decoration-white after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 after:content-['']"
                     style={{ color: 'var(--color-kyle)' }}
                   >
                     Read your own wallet
