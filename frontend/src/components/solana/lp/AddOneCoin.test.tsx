@@ -971,6 +971,7 @@ describe('THE HOLD on the Add sheet', () => {
   it('step 2’s Sign, the deposit, is “Hold the floor”: a tap submits nothing, a whole second submits it once', async () => {
     const v = view();
     const api = reviewing(v);
+    api.submitPrepared = vi.fn(async () => ({ status: 'confirmed' as const, signature: SENT_SIG, slot: 1 }));
     inSheetWith(api, v);
     const review = await toSheetReview();
     leg.send = vi.fn(sentOn('49000000', '48510000'));
