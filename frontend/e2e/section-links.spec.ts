@@ -128,7 +128,8 @@ test.describe('a section link to another page', () => {
     await page.keyboard.press('PageDown');
     hold.release();
     await expect.poll(() => placement(page, 'hall'), { message: '#hall is at the top of the screen', timeout: 20_000 }).toBe('landed');
-    await forgetJumps(page);
+    // The record starts at the key itself: until then the landing may still be holding the hall in place.
+    await page.evaluate(() => window.addEventListener('keydown', () => { (window as unknown as Recorded).__jumps.length = 0; }, { capture: true, once: true }));
     await page.keyboard.press('PageDown');
     await page.waitForTimeout(SETTLED_MS);
     expect(await jumpsTo(page, 'hall'), 'jumps to the hall after the visitor moved the drawn page').toBe(0);
@@ -207,6 +208,8 @@ test.describe('a section address opened directly', () => {
     await page.goto('/#hall');
     const toNftFinance = page.locator('section[aria-label="Paths"] a[href="/nft-finance"]');
     await expect(toNftFinance).toBeVisible({ timeout: 20_000 });
+    // The home's own title, set in an effect after it is drawn (before it, the document's first title).
+    await expect(page).toHaveTitle(/^Home \| /, { timeout: 20_000 });
     const homeTitle = await page.title();
     await toNftFinance.click();
     await expect(page.getByRole('heading', { name: 'NFT Finance', level: 1 })).toBeVisible({ timeout: 20_000 });
