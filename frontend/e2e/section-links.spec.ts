@@ -114,7 +114,10 @@ test.describe('a section link to another page', () => {
     await expectLanded(page, 'hall');
   });
 
-  test('a visitor who moves the page while it loads is not pulled away when it is drawn', async ({ page }) => {
+  // The page being left stays on screen until the next one's code is here (island answer forty §6 D), as a
+  // browser keeps the old page while the next loads. A move made there is on that page, and the link still
+  // lands. A move made once the next page is drawn is the visitor's: the landing lets go of it.
+  test('a move on the page being left does not stop the landing; a move once it is drawn is the visitor\'s', async ({ page }) => {
     await prepare(page);
     const hold = await holdChunk(page, HOME_CHUNK);
     await page.goto('/island');
@@ -122,13 +125,13 @@ test.describe('a section link to another page', () => {
     await expect(page).toHaveURL((url) => url.hash === '#hall');
     await expect.poll(hold.asked, { message: 'the home page code was asked for, and is held' }).toBeGreaterThan(0);
     await page.waitForTimeout(1_000);
-    // The page change put the window at the top already; what counts is what follows the move.
-    await forgetJumps(page);
     await page.keyboard.press('PageDown');
     hold.release();
-    await expect(page.locator('#hall')).toBeAttached({ timeout: 20_000 });
-    await twoFrames(page);
-    expect(await jumpsTo(page, 'hall'), 'jumps to the hall after the visitor moved the page').toBe(0);
+    await expect.poll(() => placement(page, 'hall'), { message: '#hall is at the top of the screen', timeout: 20_000 }).toBe('landed');
+    await forgetJumps(page);
+    await page.keyboard.press('PageDown');
+    await page.waitForTimeout(SETTLED_MS);
+    expect(await jumpsTo(page, 'hall'), 'jumps to the hall after the visitor moved the drawn page').toBe(0);
   });
 
   test('a second tap while it loads does not stop the landing', async ({ page }) => {
@@ -139,7 +142,7 @@ test.describe('a section link to another page', () => {
     await expect(page).toHaveURL((url) => url.hash === '#hall');
     await expect.poll(hold.asked, { message: 'the home page code was asked for, and is held' }).toBeGreaterThan(0);
     await page.waitForTimeout(1_000);
-    // On screen while the code is held: the home page's first frame. Its heading is no link.
+    // On screen while the code is held: the island lobby, the page being left. Its heading is no link.
     await page.locator('main h1').first().click();
     hold.release();
     await expectLanded(page, 'hall');
@@ -204,8 +207,11 @@ test.describe('a section address opened directly', () => {
     await page.goto('/#hall');
     const toNftFinance = page.locator('section[aria-label="Paths"] a[href="/nft-finance"]');
     await expect(toNftFinance).toBeVisible({ timeout: 20_000 });
+    const homeTitle = await page.title();
     await toNftFinance.click();
     await expect(page.getByRole('heading', { name: 'NFT Finance', level: 1 })).toBeVisible({ timeout: 20_000 });
+    // The away page sets its title in an effect of the commit that drew it, which can run a frame after its heading.
+    await expect(page).not.toHaveTitle(homeTitle, { timeout: 20_000 });
     const awayTitle = await page.title();
     await forgetJumps(page);
     await page.goBack();
@@ -218,7 +224,7 @@ test.describe('a section address opened directly', () => {
 });
 
 test.describe('the estimate link on the TOWELI farm', () => {
-  test('"See what you\'d earn" lands on the estimate, its page shown from the top while it loads', async ({ page }) => {
+  test('"See what you\'d earn" lands on the estimate: the farm stays where it was while the page loads, and the page is never drawn anywhere else first', async ({ page }) => {
     await prepare(page);
     const hold = await holdChunk(page, HOME_CHUNK);
     await page.goto('/earn/toweli');
@@ -227,10 +233,26 @@ test.describe('the estimate link on the TOWELI farm', () => {
     await estimate.click();
     await expect(page).toHaveURL((url) => url.hash === '#yield-calculator');
     await expect.poll(hold.asked, { message: 'the home page code was asked for, and is held' }).toBeGreaterThan(0);
-    // The link sits far down the farm page; the page it opens starts at its top.
-    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY)), { message: 'the window, while the page loads' })
-      .toBe(0);
+    // The link sits far down the farm page, and the farm stays on screen where it was until the next page is here.
+    const at = await page.evaluate(() => Math.round(window.scrollY));
+    expect(at, 'the farm page, scrolled to the link').toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => Math.round(window.scrollY)), 'the window, while the page loads').toBe(at);
+    // Every frame from here on: one that draws the estimate's page with the estimate off the top half of the screen
+    // (at the farm's old place, or at the page's top) is a jump the visitor sees.
+    await page.evaluate(() => {
+      const w = window as unknown as { __off: string[] };
+      w.__off = [];
+      const look = () => {
+        const estimate = document.getElementById('yield-calculator');
+        const top = estimate ? Math.round(estimate.getBoundingClientRect().top) : null;
+        if (top !== null && (top < 0 || top > document.documentElement.clientHeight / 2)) w.__off.push(`top ${top}, window ${Math.round(window.scrollY)}`);
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
     hold.release();
     await expectLanded(page, 'yield-calculator');
+    expect(await page.evaluate(() => (window as unknown as { __off: string[] }).__off), 'frames that drew the page before it landed').toEqual([]);
   });
 });
