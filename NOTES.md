@@ -32,7 +32,9 @@ time with no page on screen went to 0 in both engines. The page's own fade from 
 
 **Do:** a boundary that should hold the old page must sit ABOVE whatever is keyed by the route. A jsdom test of it
 must key the page by path as the app does, or it passes on the broken code. And with the old page held, show the press
-at once (a pressed tab in local state) and do not start the new page from opacity 0.
+at once (a pressed tab in local state) and do not start the new page from opacity 0. Any scroll the arriving page
+needs (its top, a `#section`) goes in a LAYOUT effect: a transition's passive effects can run after its first paint,
+and a passive one drew the home at the farm page's old place for a frame or two, then jumped (section-links.spec).
 
 ## 2026-12-02: `page.screenshot` in a loop stops a WebKit page, and the run then measures nothing
 
