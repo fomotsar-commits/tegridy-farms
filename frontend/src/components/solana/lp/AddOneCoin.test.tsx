@@ -68,6 +68,12 @@ vi.mock('../SolanaConnectButton', () => ({ SolanaConnectButton: () => <button ty
 // The sheet's green button connects a wallet when none is: the press is seen here.
 const connect = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('../useSolanaConnect', () => ({ useSolanaConnect: () => connect.open }));
+// HOLD THE FLOOR: the sheet's floor engine, its handle recorded, so a held press's pour is seen without a canvas.
+const pour = vi.hoisted(() => ({ begin: vi.fn(), abort: vi.fn(), go: vi.fn() }));
+vi.mock('../../../lib/floorMoment', async (orig) => {
+  const real = await orig<typeof import('../../../lib/floorMoment')>();
+  return { ...real, startFloorMoment: (o: Parameters<typeof real.startFloorMoment>[0]) => ({ ...real.startFloorMoment(o), begin: pour.begin, abort: pour.abort, go: pour.go }) };
+});
 
 // Jupiter's quotes, set in beforeEach. The send path's build and test run are the real ones
 // unless a test sets its own; the pair carries the site fee only where a test says so.
@@ -971,6 +977,7 @@ describe('THE HOLD on the Add sheet', () => {
   it('step 2’s Sign, the deposit, is “Hold the floor”: a tap submits nothing, a whole second submits it once', async () => {
     const v = view();
     const api = reviewing(v);
+    api.submitPrepared = vi.fn(async () => ({ status: 'confirmed' as const, signature: SENT_SIG, slot: 1 }));
     inSheetWith(api, v);
     const review = await toSheetReview();
     leg.send = vi.fn(sentOn('49000000', '48510000'));
@@ -986,5 +993,41 @@ describe('THE HOLD on the Add sheet', () => {
     expect(api.submitPrepared).not.toHaveBeenCalled();
     await holdFor(floor);
     await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
+  });
+
+  // HOLD THE FLOOR (island answer forty §3, piece 1): the pool stands at the sheet's head from the start, and step 2's
+  // held press pours: begin under the thumb, abort when let go early, go when the signature lands.
+  it('the form keeps its one screen: no floor head over it (the green button stays on the screen at 660 tall)', async () => {
+    inSheetWith(reviewing(view()));
+    const panel = await screen.findByTestId('lp-one-coin-panel');
+    await screen.findByTestId('sheet-amount');
+    expect(within(panel).queryByTestId('floor-head')).toBeNull();
+  });
+
+  it('step 2’s held press pours: begin under the thumb, abort when let go early, go when the signature lands', async () => {
+    const v = view();
+    const api = reviewing(v);
+    api.submitPrepared = vi.fn(async () => ({ status: 'confirmed' as const, signature: SENT_SIG, slot: 1 }));
+    inSheetWith(api, v);
+    const review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    // Step 2's screen: the pool at its head, the sheet's own (its corners round, room for its ring).
+    expect(screen.getByTestId('floor-head')).toHaveClass('sheet-floor');
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    await waitFor(() => expect(floor).toBeEnabled());
+    pour.begin.mockClear();
+    pour.abort.mockClear();
+    pour.go.mockClear();
+    tap(floor);
+    expect(pour.begin).toHaveBeenCalledTimes(1);
+    expect(pour.abort).toHaveBeenCalledTimes(1);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 1_200))));
+    await holdFor(floor);
+    expect(pour.begin).toHaveBeenCalledTimes(2);
+    expect(pour.abort).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(pour.go).toHaveBeenCalledTimes(1), { timeout: 5_000 });
   });
 });

@@ -25,6 +25,11 @@ export interface HoldButtonProps {
   armedFor?: string | null;
   /** Where the lines are that light one by one as the ring fills: the last look at what is about to be signed. */
   lines?: RefObject<HTMLElement | null>;
+  /**
+   * The press as it goes (HOLD THE FLOOR: the pour runs under the thumb): 'begin' when a press starts, 'abort' when it
+   * ends with nothing sent (let go early, taken away, stopped), 'sent' when the ring closed and the send runs.
+   */
+  onPress?: (what: 'begin' | 'abort' | 'sent') => void;
   testId?: string;
   /** The button's own classes and style: its size, colour and corners. */
   className?: string;
@@ -47,7 +52,7 @@ function setRef<T>(ref: Ref<T> | undefined, value: T | null): void {
  * and, after a while, says it is still waiting: it is never armed again while a send may still land (a second hold could
  * buy twice), and it is whole again the moment the send answers.
  */
-export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, armedFor = null, lines, testId, className = '', style, wrapClassName = '', ref }: HoldButtonProps) {
+export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, armedFor = null, lines, onPress, testId, className = '', style, wrapClassName = '', ref }: HoldButtonProps) {
   const hintId = useId();
   // One clock for the button's life, made once.
   const [hold] = useState(createHold);
@@ -82,6 +87,11 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
   useLayoutEffect(() => {
     sendRef.current = onHeld;
   }, [onHeld]);
+  // The press's watcher, the newest render's, read where the press goes (HOLD THE FLOOR's pour).
+  const pressRef = useRef(onPress);
+  useLayoutEffect(() => {
+    pressRef.current = onPress;
+  }, [onPress]);
 
   const later = (fn: () => void, ms: number) => {
     timers.current.push(window.setTimeout(fn, ms));
@@ -151,6 +161,7 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     cancelAnimationFrame(raf.current);
     paint(performance.now());
     tickPattern(30);
+    pressRef.current?.('sent');
     let result: unknown;
     try {
       result = sendRef.current();
@@ -211,6 +222,7 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     pressedAt.current = performance.now();
     setPhase('holding');
     setSaid('hint');
+    pressRef.current?.('begin');
     cancelAnimationFrame(raf.current);
     raf.current = requestAnimationFrame(loop);
   }, [armedFor, hold, lines, loop, off, setPhase]);
@@ -226,6 +238,7 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
         fire();
         return;
       }
+      pressRef.current?.('abort');
       setPhase('idle');
       setSaid('short');
       setNudge(true);

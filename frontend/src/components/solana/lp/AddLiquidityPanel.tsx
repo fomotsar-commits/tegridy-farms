@@ -85,7 +85,7 @@ interface AddPanelProps {
    */
   initial?: { side: LpSide; text: string; bps?: bigint; review?: boolean };
   /** THE HOLD (step 2b): the review's Sign is held, with these words. Only the Add sheet's step 2 passes it. */
-  hold?: { label: string };
+  hold?: { label: string; onPress?: (what: 'begin' | 'abort' | 'sent') => void };
   title?: string;
   lead?: ReactNode;
   onSettled?: OnSettled;

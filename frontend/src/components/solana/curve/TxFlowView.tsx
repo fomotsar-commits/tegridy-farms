@@ -1386,7 +1386,7 @@ export function TxFlowView({
    * wallet): Sign in wallet is held for one second, never tapped, with these words, and the review's rows light one
    * by one as it fills. Only a flow that passes it changes (the Buy sheet's own-pool buy); every other Sign is a tap.
    */
-  hold?: { label: string };
+  hold?: { label: string; onPress?: (what: 'begin' | 'abort' | 'sent') => void };
   /**
    * One press (owner, 2026-11-19: "claiming yield from lps is 3 different clicks just to
    * harvest"): a review whose test run passed goes to the wallet with no Sign press, and
@@ -1498,6 +1498,7 @@ export function TxFlowView({
                 label={hold.label}
                 disabled={dead || signer === null || working}
                 lines={holdRows}
+                onPress={hold.onPress}
                 onHeld={() => (signer ? flow.confirm(signer, lines) : undefined)}
                 armedFor={signer ? signer.publicKey.toBase58() : null}
                 className="btn-primary min-h-[48px] w-full py-2.5 text-[14px] font-bold disabled:opacity-60"

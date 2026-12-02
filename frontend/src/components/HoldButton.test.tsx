@@ -492,3 +492,47 @@ describe('what the button will not do', () => {
     vi.unstubAllGlobals();
   });
 });
+
+// HOLD THE FLOOR (island answer forty §3, piece 1): the pour runs under the thumb, so the press is said as it goes.
+describe('the press as it goes (onPress)', () => {
+  it('a press held through: begin, then sent; never abort', () => {
+    const seen: string[] = [];
+    render(<Sheet onHeld={vi.fn()} onPress={(w) => void seen.push(w)} />);
+    down();
+    pass(HOLD_MS + 20);
+    up();
+    expect(seen).toEqual(['begin', 'sent']);
+  });
+
+  it('a press let go early: begin, then abort; a tap the same', () => {
+    const seen: string[] = [];
+    render(<Sheet onHeld={vi.fn()} onPress={(w) => void seen.push(w)} />);
+    down();
+    pass(400);
+    up();
+    pass(2_000);
+    down();
+    pass(60);
+    up();
+    expect(seen).toEqual(['begin', 'abort', 'begin', 'abort']);
+  });
+
+  it('a press taken away (the button turned off under it): begin, then abort, nothing sent', () => {
+    const seen: string[] = [];
+    const onHeld = vi.fn();
+    const { rerender } = render(<Sheet onHeld={onHeld} onPress={(w) => void seen.push(w)} />);
+    down();
+    pass(500);
+    rerender(<Sheet onHeld={onHeld} onPress={(w) => void seen.push(w)} disabled />);
+    expect(seen).toEqual(['begin', 'abort']);
+    expect(onHeld).not.toHaveBeenCalled();
+  });
+
+  it('the ring filling for a click: begin, then sent when it closes; pressed again, abort', () => {
+    const seen: string[] = [];
+    render(<Sheet onHeld={vi.fn()} onPress={(w) => void seen.push(w)} />);
+    act(() => void fireEvent.click(go()));
+    pass(HOLD_MS + 40);
+    expect(seen).toEqual(['begin', 'sent']);
+  });
+});

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { HoldButton } from '../../HoldButton';
+import { FloorHead } from '../../FloorHead';
+import type { FloorMoment } from '../../../lib/floorMoment';
 import { HOLD_WORDS } from '../../../lib/hold';
 import { PublicKey } from '@solana/web3.js';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
@@ -163,6 +165,12 @@ function OneCoinInner({
   const sheet = useSheet();
   /** Step 1's review rows, which a held Sign lights one by one (THE HOLD, step 2b). */
   const reviewRows = useRef<HTMLDivElement | null>(null);
+  // HOLD THE FLOOR (island answer forty §3, piece 1): on the sheet the pool stands at the head of step 2, the deposit, lit
+  // around your dark brick, and its held press pours: the pour begins under the thumb, a press let go early settles the
+  // water, and the signature landing lets the bubble collapse. Not over the form: the sheet's green button stays on the
+  // screen with zero scroll at 844 and 660 tall (door-lands.spec.ts), and the head is 214 px. The moment, handed up.
+  const floor = useRef<FloorMoment | null>(null);
+  const [floorLps, setFloorLps] = useState<number | null>(null);
   const openConnect = useSolanaConnect();
   const [chip, setChip] = useState<number | null>(null);
   const pool = view.snapshot.pool;
@@ -330,6 +338,34 @@ function OneCoinInner({
   const flowStep = venueSwap.flow.state.step;
   const { target: reviewRef, fallback: headingRef } = useReturnFocus(flowStep);
   const scope = ownerKey ? swapPendingScope(ownerKey) : null;
+  // How many wallets hold a share of this pool: that many bricks lit on the sheet's floor (holders.ts). Null until read.
+  const holdersRead = writes.readers.holders;
+  useEffect(() => {
+    if (!sheet || !holdersRead) return;
+    let live = true;
+    void holdersRead(view)
+      .then((r) => {
+        if (live) setFloorLps(r.kind === 'ok' ? r.holders.length : null);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [sheet, holdersRead, view]);
+  const floorHead = sheet ? (
+    <FloorHead
+      inSheet
+      ambient
+      state="idle"
+      wallet={ownerKey ?? view.address}
+      symbol={ticker ?? sheet.room?.symbol ?? 'TOKEN'}
+      pairing={coin.symbol}
+      lps={floorLps}
+      onMoment={(m) => {
+        floor.current = m;
+      }}
+    />
+  ) : null;
   const notes = venueSwap.pending.notes;
   const held = notes.length > 0;
 
@@ -649,6 +685,8 @@ function OneCoinInner({
         ? `You chose ${exact(n.paid, n.total)}. Step 1 (${shortSig(n.signature)}) swapped ${exact(n.paid, n.total - n.kept)} of it for ${got}. That left ${exact(n.paid, n.kept)} and that ${name(other(n.paid))} for step 2: one more signature.`
         : `Step 1 is done (${shortSig(n.signature)}). It left you ${about(n.paid, n.kept)} and ${got} to add.`;
     return (
+      <>
+      {floorHead}
       <AddLiquidityPanel
         // Opened again on a figure read later (another tab's step 1): its form starts from that.
         key={`${n.signature}:${n.got}`}
@@ -660,10 +698,23 @@ function OneCoinInner({
         title="Step 2: add both coins"
         initial={phase.initial ?? undefined}
         // THE HOLD (step 2b): in the sheet, the deposit's Sign is held. It is the floor's own press.
-        hold={sheet ? { label: HOLD_WORDS.floor } : undefined}
+        hold={
+          sheet
+            ? {
+                label: HOLD_WORDS.floor,
+                onPress: (what) => {
+                  if (what === 'begin') floor.current?.begin();
+                  else if (what === 'abort') floor.current?.abort();
+                },
+              }
+            : undefined
+        }
         // The receipt card shows step 1's swap fee (island answer twenty-five, build 6).
         leg={{ signature: n.signature, paid: n.paid }}
         onSettled={(o) => {
+          // The signature landed: the bubble, waiting at the edge of its collapse, may collapse. Anything else settles the water.
+          if (o.status === 'confirmed') floor.current?.go();
+          else floor.current?.abort();
           if (o.status !== 'confirmed' || !ownerKey) return;
           clearStepTwo(ownerKey, view.address);
           setPhase((was) => (was.kind === 'step2' ? { ...was, done: true } : was));
@@ -688,6 +739,7 @@ function OneCoinInner({
           </div>
         }
       />
+      </>
     );
   }
 
