@@ -319,6 +319,8 @@ export const CALL_WORDS = {
   youPay: 'You pay',
   youPayCut: (bps: number) => `0.5% fee. ${CUT_SHARE[bps] ?? cutPct(bps)} of it is theirs, only while they hold.`,
   youPaySold: '0.5% fee. None of it goes to them: they sold.',
+  /** Until the caller's heat is read: no share is said that could change under the reader's eyes. */
+  youPayWaiting: '0.5% fee.',
   hold: 'Hold to buy with them',
   holdSold: 'Hold to buy',
   /** After "A tap does nothing. Hold for one second." (lib/hold.ts HOLD_WORDS.hint). */
@@ -366,7 +368,9 @@ export const CALL_WORDS = {
   // The page's own states (not on the island's page).
   reading: 'Reading the call from the chain…',
   notFound: 'No buy with this signature was found on Solana.',
-  notABuy: 'This signature is not a buy, so it is no call.',
+  notABuy: 'This signature is not a buy, so it is not a call.',
+  notACall: 'This coin is bought at the venue’s smaller fee, with no cut to share, so a buy of it is not a call.',
+  connectBuy: 'Buy with them',
   unread: 'The call could not be read just now.',
   readAgain: 'Read it again',
   unreadRow: 'could not be read',

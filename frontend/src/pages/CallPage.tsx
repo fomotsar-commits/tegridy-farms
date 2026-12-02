@@ -17,6 +17,7 @@ import { noteKey, readPendingTrades, swapPendingScope } from '../components/sola
 import { sendCalledBuy } from '../components/call/calledBuy';
 import { CALL_WORDS } from '../lib/arrival';
 import { callKey } from '../lib/call/callKey';
+import { callableCoin } from '../lib/call/callCoins';
 import { callCard, callCoinName, callerName } from '../lib/call/callCard';
 import { readAnswers, readBalance, readCallBuy, readSoldAt, type CallAnswers, type CallBuyRead } from '../lib/call/callRead';
 import { fetchHeat } from '../lib/heat/heatClient';
@@ -49,6 +50,8 @@ const AMOUNTS = [
   { label: '0.05 SOL', lamports: 50_000_000n },
   { label: '0.5 SOL', lamports: 500_000_000n },
 ] as const;
+/** The call's fire: above the page (AppLayout's content, 10), under the bars (50) and every card raised over the page. */
+const CALL_FIRE_LAYER = 20;
 /** Jupiter's price for the card is asked again this often while it is open. */
 const REQUOTE_MS = 30_000;
 const SLIPPAGE_BPS = Number(DEFAULT_SLIPPAGE_BPS);
@@ -98,7 +101,8 @@ function CallBody() {
     };
   }, [connection, signature, buyKey]);
   const buyRead: CallBuyRead | { kind: 'reading' } = valueFor(buyState, buyKey) ?? { kind: 'reading' };
-  const buy = buyRead.kind === 'buy' ? buyRead.buy : null;
+  // A buy of a major coin has no cut to share (its smaller fee): it is no call, and no card is drawn.
+  const buy = buyRead.kind === 'buy' && callableCoin(buyRead.buy.mint) ? buyRead.buy : null;
 
   // The caller: their heat, their balance now (and the day they sold), the coin's name.
   const callerKey = buy ? `${buyKey}|${buy.caller}|${buy.mint}` : '';
@@ -289,7 +293,7 @@ function CallBody() {
   }, [buy, reference, publicKey, shown, token, amount, total, connection, signTransaction, sendTransaction, holdsNow, holdNote, releaseNote, answers, who]);
 
   if (!buy) {
-    const said = buyRead.kind === 'reading' ? CALL_WORDS.reading : buyRead.kind === 'not-found' ? CALL_WORDS.notFound : buyRead.kind === 'not-a-buy' ? CALL_WORDS.notABuy : CALL_WORDS.unread;
+    const said = buyRead.kind === 'reading' ? CALL_WORDS.reading : buyRead.kind === 'not-found' ? CALL_WORDS.notFound : buyRead.kind === 'not-a-buy' ? CALL_WORDS.notABuy : buyRead.kind === 'buy' ? CALL_WORDS.notACall : CALL_WORDS.unread;
     return (
       <div className="mx-auto w-full max-w-[430px] px-4 pt-6 pb-24" data-testid="call-page">
         <h1 className="sr-only">A call</h1>
@@ -323,7 +327,7 @@ function CallBody() {
         }}
       >
         {/* The call's shore: each light a buyer who still holds; a caller who sold is an ember. Still while a receipt plays its own. */}
-        {receiptOpen ? <div aria-hidden="true" className="receipt-head" /> : <FlameCatch state={c.cold ? 'ember' : 'lit'} up wallet={buy.caller} holders={holders} layer={5} />}
+        {receiptOpen ? <div aria-hidden="true" className="receipt-head" /> : <FlameCatch state={c.cold ? 'ember' : 'lit'} up wallet={buy.caller} holders={holders} layer={CALL_FIRE_LAYER} />}
         <h1 className="mt-9 text-center text-white text-[22px] leading-[27px]" style={{ fontFamily: 'var(--font-family-heading)', fontWeight: 800, textWrap: 'balance' }} data-testid="call-title">
           {c.title}
         </h1>
@@ -397,7 +401,7 @@ function CallBody() {
           />
         ) : (
           <div className="mt-4">
-            <SolanaConnectButton />
+            <SolanaConnectButton label={CALL_WORDS.connectBuy} className="btn-primary w-full h-[60px] rounded-[18px] text-[18px] font-black" />
           </div>
         )}
       </section>

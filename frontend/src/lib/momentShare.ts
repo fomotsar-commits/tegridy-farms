@@ -12,6 +12,7 @@
 import { CALL_WORDS, RECEIPT_WORDS } from './arrival';
 import type { Receipt } from './receipt';
 import { sheetRoom } from './sheet';
+import { callableCoin } from './call/callCoins';
 
 export type MomentKind = 'shore' | 'flash';
 
@@ -46,7 +47,7 @@ export function momentClip(receipt: Pick<Receipt, 'action' | 'coin'> & Partial<P
   const pair = kind === 'flash' ? PAIR_IN_NAME[receipt.pairing ?? 'SOL'] : '';
   if (pair === undefined) return null;
   // THE CALL (the island's answer forty §2): a buy with its signature shares as its call, the post and link the page's.
-  const call = kind === 'shore' && receipt.signature ? receipt.signature : null;
+  const call = kind === 'shore' && receipt.signature && callableCoin(receipt.coin.mint) ? receipt.signature : null;
   if (room && pair === '') {
     const text = kind === 'flash'
       ? `${RECEIPT_WORDS.lpPost(room.symbol)} ${RECEIPT_WORDS.lpLink(room.id)}`

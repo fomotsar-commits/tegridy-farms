@@ -86,6 +86,12 @@ describe('a buy’s share is its call', () => {
     expect(clip?.text).toBe(`Calling $BIG BRAIN. If I sell, you’ll see it. ${SITE_URL}/call/${SIG}`);
   });
 
+  it('a buy of a major coin (its smaller fee has no cut to share) keeps the plain buy’s post, never a call', () => {
+    const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+    const clip = momentClip({ action: 'bought', coin: { symbol: 'USDC', mint: USDC }, island: false, signature: SIG });
+    expect(clip?.text).toBe(`Just bought $USDC. ${SITE_URL}/solana?out=${USDC}`);
+  });
+
   it('a copy is still no name to call under; an add keeps its own post', () => {
     expect(momentClip({ action: 'bought', coin: { symbol: 'BAYLA', mint: REAL }, unnamed: true, signature: SIG })).toBeNull();
     expect(momentClip({ action: 'added', coin: { symbol: 'BOBO', mint: BOBO }, signature: SIG })?.text).toBe(

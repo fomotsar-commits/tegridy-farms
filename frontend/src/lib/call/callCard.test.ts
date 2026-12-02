@@ -95,6 +95,8 @@ describe('what was not read is said as not read, never as nothing', () => {
     const reading_ = callCard(base({ heat: null, answers: undefined }));
     expect(reading_.rows[0]!.value).toBe('…');
     expect(reading_.rows[2]!.value).toBe('…');
+    // The share waits for the heat: never "A tenth" turning into "A fifth" under the reader's eyes (the Fable read, 12-02).
+    expect(reading_.rows[3]!.small).toBe('0.5% fee.');
     const unread = callCard(base({ heat: 'unread', answers: null }));
     expect(unread.rows[0]!.value).toBe('could not be read');
     expect(unread.rows[2]!.value).toBe('could not be read');

@@ -111,6 +111,15 @@ describe('BaylaLine', () => {
     expect(screen.queryByTestId('bayla-intel')).toBeNull();
   });
 
+  // THE CALL (the Fable read at 390, 12-02): with her line, only 17 px of the call's hold cleared the bottom bar at 664 px.
+  it('a call keeps its hold on the first screen: nothing on /call/<signature>', () => {
+    mount(`/call/${'5'.repeat(88)}`);
+    expect(screen.queryByTestId('bayla-line')).toBeNull();
+    cleanup();
+    mount('/');
+    expect(screen.getByTestId('bayla-line')).toBeInTheDocument();
+  });
+
   it('a room’s door keeps its first screen: nothing on /pools with a coin in the URL, the line on /pools itself', () => {
     mount('/pools?mint=7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump&task=add');
     expect(screen.queryByTestId('bayla-line')).toBeNull();

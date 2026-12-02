@@ -82,3 +82,51 @@ describe('the call’s page', () => {
     expect(typeof (read.rpc as { getTransaction?: unknown }).getTransaction).toBe('function');
   });
 });
+
+/** The page over a buy of `mint`, read from nothing else (every other read fails at once). */
+async function openOn(mint: string) {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('down', { status: 503 })));
+  vi.mocked(readCallBuy).mockResolvedValueOnce({
+    kind: 'buy',
+    buy: { signature: '1'.repeat(64), caller: '9WAugU3gHv4bPaJ5aD7x1d8m2KqyX4aZTq8f2Lr3dy2F', mint, at: 1, bought: 1n, decimals: 6, paid: 1n, account: null, tokenProgram: null },
+  });
+  render(
+    <MemoryRouter initialEntries={[`/call/${'1'.repeat(64)}`]}>
+      <Routes>
+        <Route path="/call/:signature" element={<CallPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+const BAYLA = '7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump';
+
+// The Fable read at 390, 12-02.
+describe('what a stranger meets first', () => {
+  it('with no wallet, the one green button keeps the call’s words: Buy with them', async () => {
+    await openOn(BAYLA);
+    await waitFor(() => expect(screen.getByTestId('call-card')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Buy with them' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Connect Solana Wallet' })).toBeNull();
+  });
+
+  it('the call’s fire burns above the page and under its bars, so it is seen and never covers a card raised over it', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const src = (f: string) => readFileSync(join(process.cwd(), 'src', f), 'utf8');
+    const page = Number(/className="min-h-screen relative z-(\d+) /.exec(src('components/layout/AppLayout.tsx'))?.[1]);
+    const bars = Number(/fixed bottom-0 left-0 right-0 z-(\d+) /.exec(src('components/layout/BottomNav.tsx'))?.[1]);
+    expect(page).toBeGreaterThan(0);
+    expect(bars).toBeGreaterThan(page);
+    await openOn(BAYLA);
+    await waitFor(() => expect(screen.getByTestId('call-card')).toBeInTheDocument());
+    const fx = document.querySelector('canvas.receipt-fx') as HTMLCanvasElement;
+    expect(Number(fx.style.zIndex)).toBeGreaterThan(page);
+    expect(Number(fx.style.zIndex)).toBeLessThan(bars);
+  });
+
+  it('a buy of a major coin (its smaller fee has no cut to share) is no call: it says so, and draws no card', async () => {
+    await openOn('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
+    await waitFor(() => expect(screen.getByTestId('call-state')).toHaveTextContent('so a buy of it is not a call'));
+    expect(screen.queryByTestId('call-card')).toBeNull();
+  });
+});
