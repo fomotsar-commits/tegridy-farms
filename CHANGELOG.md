@@ -7,7 +7,7 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
-### 2026-12-01
+### 2026-12-02
 
 - Transactions: waiting for a confirmation now ends after three minutes. If the venue has read no receipt by then, it says it could not confirm the transaction, not that it failed. Check it on the explorer before you send it again.
 
