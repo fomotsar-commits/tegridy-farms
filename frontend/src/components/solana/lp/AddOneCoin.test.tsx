@@ -1076,6 +1076,11 @@ describe('THE HOLD on the Add sheet', () => {
     fireEvent.click(within(card).getByRole('button', { name: how === 'check' ? 'Check again' : /I checked my wallet/ }));
     await waitFor(() => expect(pour[then]).toHaveBeenCalledTimes(1), { timeout: 5_000 });
     expect(pour[then === 'go' ? 'abort' : 'go']).not.toHaveBeenCalled();
+    if (then === 'go') {
+      // The panel follows the page's answer through its own settlement: its outcome, both steps done, the step-2 note gone.
+      await waitFor(() => expect(screen.getByTestId('lp-one-step2')).toHaveTextContent('Both steps are done.'), { timeout: 5_000 });
+      expect(readStepTwo(OWNER.toBase58(), v.address)).toBeNull();
+    }
   });
 
   it('the pool’s holders are read for step 2’s picture, never on step 1’s form', async () => {

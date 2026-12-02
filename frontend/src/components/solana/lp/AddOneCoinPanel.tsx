@@ -366,8 +366,15 @@ function OneCoinInner({
     const said = lpPending.answered?.[w.signature];
     if (said) {
       waitingDeposit.current = null;
-      if (said === 'confirmed') floor.current?.go();
-      else floor.current?.abort();
+      if (said !== 'confirmed') {
+        floor.current?.abort();
+        return;
+      }
+      // Landed: what this panel's own confirmed deposit does (the fifth review of #1412). The brick is laid, the saved
+      // step 2 is cleared, and step 2 says both steps are done, so another deposit is never offered for it.
+      floor.current?.go();
+      if (ownerKey) clearStepTwo(ownerKey, view.address);
+      setPhase((was) => (was.kind === 'step2' ? { ...was, done: true } : was));
       return;
     }
     if (lpPending.notes.some((n) => n.signature === w.signature)) w.seen = true;
@@ -375,7 +382,7 @@ function OneCoinInner({
       waitingDeposit.current = null;
       floor.current?.abort();
     }
-  }, [lpPending.answered, lpPending.notes]);
+  }, [lpPending.answered, lpPending.notes, ownerKey, view.address]);
   const floorHead = sheet ? (
     <FloorHead
       inSheet
