@@ -7,6 +7,11 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-01
+
+- Marketplace: the seven island collections that count toward your heat (GNSS Art, Jungle Bay Gold Cards, the memes by jungle bay x mfers artists, Seeds from the Memetic Garden, Junglets, Bojungles, RARE TOWELIE CARDS) each carry the mark "Counts toward your heat." on their own page, found by chain and address so a look-alike never wears it.
+- Heat: a shared read link (/read/ and an address) now says whose reading it is above their number, and asks "Not yours? Read your own wallet", which reads your connected wallet or empties the field for yours.
+
 ### 2026-11-30
 
 - Buy: the press that opens your wallet is held for one second, never tapped (the green Buy on a Jupiter route; on our own pool's route, Sign on its review). A tap does nothing and says so. While you hold, the lines above light one by one and sparks rise. Let go early and nothing is sent. Space or Enter holds it too.

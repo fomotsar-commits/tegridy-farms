@@ -15,6 +15,19 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-01: a mutant that does not compile reads RED, so a red is not a catch
+
+**Believed:** a mutation run that exits non-zero on the mutant's test file proves the test caught the defect.
+
+**Measured** (island answer forty §7 E and F, 25 mutants, a runner keyed on vitest's exit code): the mutant
+"the mark is a link" swapped `<span ...>` for `<a ...>` and left `</span>`. The file did not parse, vitest
+exited 1 with `Tests  no tests`, and the runner printed RED. Rewritten with both tags swapped, the same defect
+went red for its own reason: `1 failed | 10 passed`. This is the 2026-11-29 entry below turned over: there a
+mutant that never ran read STILL-GREEN.
+
+**Do:** count a mutant red only when its `Tests` line names a failed test. `no tests`, or a `FAIL <file> [ <file> ]`
+with no test name, is a mutant that never ran: fix the mutant and run it again.
+
 ## 2026-11-29: a Playwright count of zero inside a closed details means the button is gone
 
 **Believed:** `expect(row.getByRole('button', { name: 'Remove liquidity' })).toHaveCount(0)` proves the row

@@ -136,7 +136,13 @@ type State =
   | { kind: 'idle' }
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; reading: HeatReading };
+  | { kind: 'ready'; reading: HeatReading; asked: string };
+
+/** The visitor's own connected wallet: an Ethereum address in any case, a Solana one exactly. */
+function isOwnWallet(address: string, evm?: string | null, solana?: string | null): boolean {
+  if (address.startsWith('0x') && evm?.toLowerCase() === address.toLowerCase()) return true;
+  return address === solana;
+}
 
 export interface HeatCardProps {
   /** Read THIS wallet and hide the lookup form: the gate's COLD state shows the connected
@@ -282,7 +288,7 @@ export function HeatCard({
     try {
       const reading = await fetchHeat(addr, { signal: ac.signal });
       if (!ac.signal.aborted) {
-        setState({ kind: 'ready', reading });
+        setState({ kind: 'ready', reading, asked: addr });
         // Bayla's line under the nav speaks from the reading this card made (answer twenty-four, build 4).
         setLastReading(reading);
       }
@@ -312,6 +318,29 @@ export function HeatCard({
   }, [subject, pinned, draft, initialAddress, look]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  // A shared read (`/read/<address>` lands on `?heat=`): while the number on screen is the
+  // sharer's, and not the visitor's own wallet, the card says whose it is and asks for theirs
+  // (island answer forty §7 F). Asking reads the connected wallet, or empties the field for one
+  // and takes the sharer's number off the page, Bayla's line included.
+  const sharedBy =
+    initialAddress && state.kind === 'ready' && state.asked === initialAddress.trim()
+      && !isOwnWallet(state.asked, connected, solanaConnected)
+      ? state.asked
+      : null;
+  const fieldRef = useRef<HTMLInputElement>(null);
+  const readOwn = () => {
+    fieldWrites.current += 1;
+    setDraft(connectedSubject ?? '');
+    if (connectedSubject) {
+      void look(connectedSubject);
+      return;
+    }
+    abortRef.current?.abort();
+    setState({ kind: 'idle' });
+    setLastReading(null);
+    fieldRef.current?.focus();
+  };
 
   const valid = isSupportedHeatAddress(input);
 
@@ -366,6 +395,7 @@ export function HeatCard({
           }}
         >
           <input
+            ref={fieldRef}
             value={input}
             onChange={(e) => {
               fieldWrites.current += 1;
@@ -450,6 +480,24 @@ export function HeatCard({
 
         {state.kind === 'ready' && (
           <m.div key={state.reading.address} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+            {sharedBy && (
+              <div className="mb-3">
+                <h2 className="text-[13px] font-semibold text-white">
+                  <span className="font-mono">{shortenAddress(sharedBy, 6)}</span>&apos;s reading
+                </h2>
+                <p className="text-[12.5px] text-white/65 mt-0.5">
+                  Not yours?{' '}
+                  <button
+                    type="button"
+                    onClick={readOwn}
+                    className="underline underline-offset-4 decoration-white/30 hover:decoration-white"
+                    style={{ color: 'var(--color-kyle)' }}
+                  >
+                    Read your own wallet
+                  </button>
+                </p>
+              </div>
+            )}
             {scopeTo ? (
               <ScopedReading reading={state.reading} scopeTo={scopeTo} />
             ) : (
