@@ -34,6 +34,22 @@ Rules for entries, so this stays worth reading:
 **Do:** on a viem or wagmi bump, read `waitForTransactionReceipt`'s diff and print each chain's
 `pollingInterval` before and after. Bound a wait where it is made, and check the query client's retry too.
 
+## 2026-12-01: the advisory gate's "none published" does not mean no release fixes it
+
+**Believed:** a blocking row whose fix column reads `none published` names an advisory with no patched release, so
+the only way past it is a dated acceptance.
+
+**Measured** (GHSA-37g9-w4hg-h9qr, `ws`, on `df2d79886` with npm 11.6.2): the frontend row read `none published` and
+the indexer row `semver-major`. The advisory itself (`gh api advisories/GHSA-37g9-w4hg-h9qr`) named patched
+releases 8.23.0 and 7.5.14, both published 2026-11-12. The column prints npm's `fixAvailable`, which is about what
+npm can reach through the tree: `ethers` 6.17.0 and `viem` pin `ws` exactly, so npm answered `false` in one
+project, and offered a downgrade to `viem` 0.2.1 in the other. `overrides` on those parents moved both trees, and
+the gate passed.
+
+**Do:** before writing that an advisory has no fix, read its `first_patched_version` from the advisory. If a patched
+release exists, an `overrides` entry on the exact pin is usually the whole fix (read 2026-10-06 below first when it
+crosses a major).
+
 ## 2026-11-29: a Playwright count of zero inside a closed details means the button is gone
 
 **Believed:** `expect(row.getByRole('button', { name: 'Remove liquidity' })).toHaveCount(0)` proves the row
