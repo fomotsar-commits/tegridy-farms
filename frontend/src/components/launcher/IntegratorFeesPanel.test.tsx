@@ -10,6 +10,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { WaitForTransactionReceiptTimeoutError, type Address } from 'viem';
+import { RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 
 const INTEGRATOR = '0xD355A072d6bBbA275DBD83A3149f6347b06d1051' as Address;
 const OTHER = '0x00000000000000000000000000000000000000bb' as Address;
@@ -152,7 +153,7 @@ describe('withdrawing', () => {
       amount: 2n * 10n ** 18n,
     });
     // With onReplaced: viem says why a replaced withdrawal was replaced only there.
-    expect(waitForTransactionReceipt).toHaveBeenCalledWith({ hash: '0xhash', onReplaced: expect.any(Function) });
+    expect(waitForTransactionReceipt).toHaveBeenCalledWith({ hash: '0xhash', onReplaced: expect.any(Function), timeout: RECEIPT_WAIT_TIMEOUT_MS });
     expect(hookState.refetch).toHaveBeenCalled();
   });
 

@@ -107,16 +107,11 @@ export function surfaceTxError(err: unknown, toast: ToastLike, opts: SurfaceOpts
   toast.error(extractErrorMessage(err));
 }
 
-// A FAILED RECEIPT WAIT IS TWO DIFFERENT FACTS. A REVERT: wagmi's waitForTransactionReceipt
-// THROWS a reverted receipt (after replaying the tx with `call`), so it is `isError`, never
-// `isSuccess`; nothing moved, fix it and try again. AN UNREADABLE RECEIPT: the node errored or
-// never answered, so nothing is known; look before you resend, because if it landed a resend
-// pays twice. Pinned against the real library by txErrors.receipt.test.ts.
-//
-// Measured 2026-12-01 on viem 2.58.8 / @wagmi/core 3.6.9: a node that answers null for a mined
-// transaction's receipt, or refuses every call, ends NO wait by itself; it polls until the wait's
-// `timeout`, then throws WaitForTransactionReceiptTimeoutError. A receipt answered late
-// resolves as a success.
+// A FAILED RECEIPT WAIT IS TWO FACTS. A REVERT: wagmi THROWS a reverted receipt (after replaying
+// the tx with `call`), so it is `isError`, never `isSuccess`: nothing moved, fix it and retry. AN
+// UNREADABLE RECEIPT: nothing is known, so look before you resend; if it landed, a resend pays
+// twice. A node that answers no receipt, or refuses every call, ends no wait by itself, only the
+// wait's `timeout` does; a receipt answered late is a success. Pinned by txErrors.receipt.test.ts.
 
 // ONE BOUND FOR EVERY RECEIPT WAIT. viem 2.58 keeps polling when a node shows a
 // transaction mined and answers no receipt (2.56.8 threw TransactionReceiptNotFoundError

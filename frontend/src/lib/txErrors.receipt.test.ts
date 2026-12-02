@@ -161,8 +161,8 @@ describe('a receipt we could NOT read is never classified as a revert', () => {
 });
 
 // ─── A MINED transaction whose receipt the node cannot answer yet ────────────
-// With a fallback roster this is ordinary: one host has the block, the next is a block
-// behind. viem 2.58 waits for it; 2.56.8 threw.
+// A fallback roster can do this: one host has the block, the next is a block behind.
+// viem 2.58 waits for it; 2.56.8 threw.
 describe('a mined transaction whose receipt is not indexed yet', () => {
   // viem re-reads the receipt when the head moves, so the scripted node makes progress, as a live one does.
   const growing = (script: Script): Script => {

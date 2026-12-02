@@ -15,6 +15,25 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-01: a minor viem bump with one red test was one assertion to re-pin
+
+**Believed:** Dependabot's viem 2.56.8 to 2.58.8 (wagmi 3.7.7 to 3.7.11) changed one error shape, so one of the
+14 tests in `lib/txErrors.receipt.test.ts` needed a new expectation.
+
+**Measured** (the real actions against a scripted EIP-1193 provider, and `config.getClient()` per chain, 2026-12-01):
+- A mined transaction whose receipt reads `null`: 2.56.8 threw `TransactionReceiptNotFoundError`; 2.58.8 keeps
+  polling. wagmi's action passes `timeout: 0` unless told, which is no timer, so a hook wait had no end.
+- A `timeout` is per attempt: with a TanStack client on `retry: 2` the timed-out wait ran three times
+  (`failureCount` 3).
+- viem reads the receipt again only when the head moves. A scripted node with a fixed `eth_blockNumber` read it
+  twice in 600 ms and looks like a wait that stopped; with an advancing head, more than ten times.
+- Base's client polling went from 1000 ms to 500 ms (the chain gained `blockTime: 200`). Nothing failed over it.
+- `package-lock.json` is marked `binary` in `.gitattributes`, so a rebase conflicts on it even when the two sides
+  touch different packages. `git merge-file -p trunk base theirs` merged it, with the same changed lines as the bump.
+
+**Do:** on a viem or wagmi bump, read `waitForTransactionReceipt`'s diff and print each chain's
+`pollingInterval` before and after. Bound a wait where it is made, and check the query client's retry too.
+
 ## 2026-11-29: a Playwright count of zero inside a closed details means the button is gone
 
 **Believed:** `expect(row.getByRole('button', { name: 'Remove liquidity' })).toHaveCount(0)` proves the row

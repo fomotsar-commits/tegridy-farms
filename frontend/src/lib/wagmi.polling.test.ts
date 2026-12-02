@@ -3,13 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WAGMI_CHAINS, WAGMI_POLLING_INTERVAL, WAGMI_TRANSPORTS } from './chains/viemChains';
 
 /**
- * How often each chain's client polls, pinned so a library bump cannot move it.
- *
- * viem 2.58 gave Base `blockTime: 200`, and a client's default polling interval is derived
- * from its chain's block time, so Base went from every 1000 ms to every 500 ms with no
- * change here. Polling is a read against a free public roster, and a Base block is two
- * seconds. Ethereum, Robinhood Chain and HyperEVM stayed at 4000 across the bump (measured
- * 2026-12-01, viem 2.56.8 and 2.58.8) and are pinned at that too, so a change shows here.
+ * How often each chain's client polls, pinned so a library bump cannot move it. viem 2.58 gave
+ * Base `blockTime: 200`, which took its default from 1000 ms to 500 ms with no change here; the
+ * others stayed at 4000 (measured 2026-12-01 on 2.56.8 and 2.58.8) and are pinned too.
  */
 const MEASURED_ON_2_56_8: Record<number, number> = { 1: 4_000, 8453: 1_000, 4663: 4_000, 999: 4_000 };
 
