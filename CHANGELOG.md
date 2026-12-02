@@ -7,6 +7,10 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-02
+
+- Add sheet: the form opens sooner. The pool's checks start the moment the sheet rises instead of after the venue's own check, and that check asks its three accounts at once. Same checks, fewer waits in a row.
+
 ### 2026-11-30
 
 - Buy: the press that opens your wallet is held for one second, never tapped (the green Buy on a Jupiter route; on our own pool's route, Sign on its review). A tap does nothing and says so. While you hold, the lines above light one by one and sparks rise. Let go early and nothing is sent. Space or Enter holds it too.

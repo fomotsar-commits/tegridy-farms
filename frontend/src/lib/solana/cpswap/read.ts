@@ -135,16 +135,20 @@ export async function readVenue(
 ): Promise<VenueStatus> {
   if (!programId) return { kind: 'no-program-id' };
 
-  const deployment = await readDeployment(rpc, programId);
-  if (deployment.kind === 'unreadable') return { kind: 'unreadable', detail: deployment.detail };
-  if (deployment.kind !== 'deployed') return { kind: 'program', deployment };
-
+  // One round (island answer forty §6 B: the add form's wait is depth, not weight). The program,
+  // its ProgramData and the fee tier all follow from the program id, so they are asked together;
+  // the answers are taken in the order they always were, and a program that is not deployed still
+  // stops the read before any tier is said.
   const configAddress = deriveAmmConfig(programId, configIndex);
   // Asked for, the public tier is read alongside, not after: one more account, no more waiting.
-  const [raw, publicTier] = await Promise.all([
+  const [deployment, raw, publicTier] = await Promise.all([
+    readDeployment(rpc, programId, { programData: 'alongside' }),
     fetchAccount(rpc, configAddress),
     opts.publicTier ? readTier(rpc, publicTierConfig(programId)) : Promise.resolve<PublicTierRead>({ kind: 'not-asked' }),
   ]);
+  if (deployment.kind === 'unreadable') return { kind: 'unreadable', detail: deployment.detail };
+  if (deployment.kind !== 'deployed') return { kind: 'program', deployment };
+
   if (raw.kind === 'unreadable') return { kind: 'unreadable', detail: raw.detail };
   // An absent AmmConfig is NOT an outage — it is the operator's `create_amm_config`
   // step not having run. Naming it precisely is the difference between "come back
