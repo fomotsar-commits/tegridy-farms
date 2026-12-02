@@ -14,6 +14,7 @@ import { lastReading, setLastReading } from '../lib/heat/heatStore';
 const SHARER = '0x279e7cff2dbc93ff1f5cae6cbd072f98d75987ca';
 const VISITOR = '0xd71caf9fdbbd3dd7f974431edf7f9f2c7ba8f93a';
 const SOL_SHARER = 'Upmhw8i6RSLXoj4yGzq9ZYLXb4UzZMRm7BSX8BxCdEd';
+const SOL_VISITOR = 'So11111111111111111111111111111111111111112';
 const HEADING = "0x279e7c...5987ca's reading";
 const LINE = 'Not yours?';
 const ASK = 'Read your own wallet';
@@ -24,6 +25,7 @@ const AS_OF = NOW - 3600;
 const h = vi.hoisted(() => ({
   address: undefined as string | undefined,
   fetchHeat: vi.fn(),
+  warmest: (a: readonly string[]): Promise<string> => Promise.resolve(a[0]!),
 }));
 
 vi.mock('wagmi', () => ({ useAccount: () => ({ address: h.address }) }));
@@ -47,6 +49,11 @@ vi.mock('../lib/heat/heatClient', () => ({
   isSupportedHeatAddress: (a: string) => a.trim().length > 30,
   clearHeatCache: () => {},
   HeatUnavailableError: class HeatUnavailableError extends Error {},
+}));
+// Which of two connected wallets is warmer: settled at once unless a test holds it.
+vi.mock('../lib/heat/connectedHeat', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/heat/connectedHeat')>()),
+  warmestConnected: (a: readonly string[]) => h.warmest(a),
 }));
 vi.mock('../hooks/useIslandTorches', () => ({ useIslandTorches: () => ({ warming: 28 }) }));
 
@@ -83,6 +90,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.spyOn(Date, 'now').mockReturnValue(NOW * 1000);
   h.address = undefined;
+  h.warmest = (a) => Promise.resolve(a[0]!);
   setLastReading(null);
   h.fetchHeat.mockImplementation(async (a: string) => reading(a));
 });
@@ -201,6 +209,22 @@ describe('Read your own wallet', () => {
     expect(container.textContent).not.toMatch(/1,694/);
     await new Promise((r) => setTimeout(r, 20));
     expect(h.fetchHeat).toHaveBeenCalledTimes(1);
+  });
+
+  it('with two wallets connected and the warmer still being weighed: takes nothing away, then reads it', async () => {
+    let pick: (a: string) => void = () => {};
+    h.warmest = () => new Promise<string>((r) => { pick = r; });
+    h.address = VISITOR;
+    act(() => setSolanaSurface(surfaceOwner, { open: () => {}, address: SOL_VISITOR, connecting: false }));
+    const { container } = mount({ initialAddress: SHARER });
+    await screen.findByRole('heading', { name: HEADING });
+    fireEvent.click(screen.getByRole('button', { name: ASK }));
+    expect(field(container).value).toBe(SHARER);
+    expect(container.textContent).toMatch(/1,694/);
+    await act(async () => { pick(VISITOR); });
+    await waitFor(() => expect(h.fetchHeat).toHaveBeenLastCalledWith(VISITOR, expect.anything()));
+    await screen.findAllByText(/1,200/);
+    expect(field(container).value).toBe(VISITOR);
   });
 
   it('with a wallet connected: reads that wallet, the visitor’s own number', async () => {

@@ -41,8 +41,9 @@ exited 1 with `Tests  no tests`, and the runner printed RED. Rewritten with both
 went red for its own reason: `1 failed | 10 passed`. This is the 2026-11-29 entry below turned over: there a
 mutant that never ran read STILL-GREEN.
 
-**Do:** count a mutant red only when its `Tests` line names a failed test. `no tests`, or a `FAIL <file> [ <file> ]`
-with no test name, is a mutant that never ran: fix the mutant and run it again.
+**Do:** count a mutant red only when the output names a failed test (a `×` line, or `FAIL <file> > <test name>`)
+and its `Tests` line counts at least one failed; that line only counts, it names nothing. `no tests`, or a
+`FAIL <file> [ <file> ]` with no test name, is a mutant that never ran: fix the mutant and run it again.
 
 ## 2026-11-29: a Playwright count of zero inside a closed details means the button is gone
 

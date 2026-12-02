@@ -338,15 +338,31 @@ export function HeatCard({
       ? state.asked
       : null;
   const fieldRef = useRef<HTMLInputElement>(null);
+  const readWallet = useCallback((wallet: string) => {
+    fieldWrites.current += 1;
+    setDraft(wallet);
+    void look(wallet);
+  }, [look]);
+  // A press while two connected wallets are still being weighed waits for the warmer one.
+  const ownAsked = useRef(false);
+  useEffect(() => {
+    if (!ownAsked.current || !connectedSubject) return;
+    ownAsked.current = false;
+    readWallet(connectedSubject);
+  }, [connectedSubject, readWallet]);
   const readOwn = () => {
+    if (connectedSubject) {
+      readWallet(connectedSubject);
+      return;
+    }
+    if (connected || solanaConnected) {
+      ownAsked.current = true;
+      return;
+    }
     fieldWrites.current += 1;
     // An address the visitor already typed over the shared one stays in the field.
     const typed = draft !== null && draft.trim() !== '' && draft.trim() !== initialAddress?.trim();
-    setDraft(connectedSubject ?? (typed ? draft : ''));
-    if (connectedSubject) {
-      void look(connectedSubject);
-      return;
-    }
+    setDraft(typed ? draft : '');
     abortRef.current?.abort();
     setState({ kind: 'idle' });
     fieldRef.current?.focus();
