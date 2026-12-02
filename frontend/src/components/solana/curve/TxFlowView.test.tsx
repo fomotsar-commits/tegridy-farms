@@ -393,7 +393,7 @@ describe('a review whose Sign is held', () => {
     const api = fakeApi();
     const { result } = flowAt(api);
     await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
-    const flow = { ...result.current, confirm: vi.fn(async () => {}) };
+    const flow = { ...result.current, confirm: vi.fn(async () => true) };
     render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} hold={{ label: 'Hold to buy BAYLA' }} />);
     expect(screen.queryByRole('button', { name: 'Sign in wallet' })).toBeNull();
     const go = screen.getByRole('button', { name: 'Hold to buy BAYLA' });
@@ -418,7 +418,7 @@ describe('a review whose Sign is held', () => {
     const api = fakeApi();
     const { result } = flowAt(api);
     await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
-    const flow = { ...result.current, confirm: vi.fn(async () => {}) };
+    const flow = { ...result.current, confirm: vi.fn(async () => true) };
     render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} hold={{ label: 'Hold to buy BAYLA' }} />);
     holdClock();
     const go = screen.getByRole('button', { name: 'Hold to buy BAYLA' });
@@ -432,7 +432,7 @@ describe('a review whose Sign is held', () => {
     const api = fakeApi();
     const { result } = flowAt(api);
     await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
-    const flow = { ...result.current, confirm: vi.fn(async () => {}) };
+    const flow = { ...result.current, confirm: vi.fn(async () => true) };
     render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} />);
     expect(screen.queryByTestId('tx-sign-hold')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Sign in wallet' }));
@@ -514,7 +514,7 @@ describe('useTxFlow', () => {
     const { result } = flowAt(api);
     await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
     const confirm = result.current.confirm;
-    let p1: Promise<void> = Promise.resolve();
+    let p1: Promise<unknown> = Promise.resolve();
     act(() => {
       p1 = confirm(signer);
       void confirm(signer);
@@ -623,7 +623,7 @@ describe('useTxFlow', () => {
     const settled = vi.fn();
     const { result } = renderHook(() => useTxFlow(api, rpc, settled, sent));
     await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
-    let done: Promise<void> = Promise.resolve();
+    let done: Promise<unknown> = Promise.resolve();
     await act(async () => {
       done = result.current.confirm(signer);
       await vi.waitFor(() => expect(sent).toHaveBeenCalled());
@@ -692,7 +692,7 @@ describe('useTxFlow', () => {
     const api = fakeApi({ submitPrepared: vi.fn(async () => ({ status: 'confirmed' as const, signature: SIG, slot: 1 })) });
     const { result } = renderHook(() => useTxFlow(api, heightRpc));
     await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
-    let done: Promise<void> = Promise.resolve();
+    let done: Promise<unknown> = Promise.resolve();
     act(() => {
       done = result.current.confirm(signer);
     });
@@ -983,7 +983,7 @@ describe('a review left open past its blockhash', () => {
     const { result } = flowAt(api);
     await act(() => result.current.prepare(build, { repeatable: true }));
     pastItsClock();
-    let done: Promise<void> = Promise.resolve();
+    let done: Promise<unknown> = Promise.resolve();
     await act(async () => {
       done = result.current.confirm(signer, lines);
     });
@@ -1012,7 +1012,7 @@ describe('a review left open past its blockhash', () => {
     const { result } = renderHook(() => useTxFlow(api, rpc, settled));
     await act(() => result.current.prepare(build, { repeatable: true }));
     pastItsClock();
-    let done: Promise<void> = Promise.resolve();
+    let done: Promise<unknown> = Promise.resolve();
     await act(async () => {
       done = result.current.confirm(signer, lines);
     });
@@ -1034,7 +1034,7 @@ describe('a review left open past its blockhash', () => {
     const { result } = renderHook(() => useTxFlow(api, heightRpc));
     await act(() => result.current.prepare(builds(prepared(buySummary()), again()), { repeatable: true }));
     pastItsClock();
-    let done: Promise<void> = Promise.resolve();
+    let done: Promise<unknown> = Promise.resolve();
     await act(async () => {
       done = result.current.confirm(signer, lines);
     });
@@ -1056,7 +1056,7 @@ describe('a review left open past its blockhash', () => {
     const { result, unmount } = flowAt(api);
     await act(() => result.current.prepare(build, { repeatable: true }));
     pastItsClock();
-    let done: Promise<void> = Promise.resolve();
+    let done: Promise<unknown> = Promise.resolve();
     await act(async () => {
       done = result.current.confirm(signer, lines);
     });
@@ -1077,7 +1077,7 @@ describe('a review left open past its blockhash', () => {
     await act(() => result.current.prepare(build, { repeatable: true }));
     pastItsClock();
     const confirm = result.current.confirm;
-    let first: Promise<void> = Promise.resolve();
+    let first: Promise<unknown> = Promise.resolve();
     await act(async () => {
       first = confirm(signer, lines);
       void confirm(signer, lines);
@@ -2242,5 +2242,51 @@ describe('opening a pool: the review wraps sentences between words', () => {
       expect(valueOf(label).className, label).not.toMatch(/break-all/);
     }
     for (const label of ['Pool', 'Token (mint)']) expect(valueOf(label).className, label).toMatch(/break-all/);
+  });
+});
+
+// HOLD THE FLOOR: a held Sign starts a pour under the thumb. A press that ends with the wallet never asked (the
+// review built again and reading differently, or too old to sign) must settle it, as a press let go early does.
+describe('a held Sign that never reached the wallet', () => {
+  it('confirm says so: false for a review built again that reads differently, true once one is signed', async () => {
+    vi.useFakeTimers();
+    const api = confirmedApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(builds(prepared(buySummary()), again(buyWith({ minTokensOut: 2_900_000_000n }), txOf(CREATOR, ix([9])))), { repeatable: true }));
+    pastItsClock();
+    let reached: boolean | undefined;
+    await act(async () => {
+      reached = await result.current.confirm(signer, lines);
+    });
+    expect(api.submitPrepared).not.toHaveBeenCalled();
+    expect(reached).toBe(false);
+    await act(async () => {
+      reached = await result.current.confirm(signer, lines);
+    });
+    expect(api.submitPrepared).toHaveBeenCalledTimes(1);
+    expect(reached).toBe(true);
+  });
+
+  it.each<[string, boolean, string[]]>([
+    ['never reached the wallet: the press is said ended with nothing sent', false, ['begin', 'sent', 'abort']],
+    ['reached the wallet: nothing more is said', true, ['begin', 'sent']],
+  ])('a held Sign that %s', async (_what, reached, said) => {
+    const api = fakeApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
+    const flow = { ...result.current, confirm: vi.fn(async () => reached) };
+    const onPress = vi.fn();
+    render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} hold={{ label: 'Hold the floor', onPress }} />);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+    const go = screen.getByRole('button', { name: 'Hold the floor' });
+    act(() => void fireEvent.pointerDown(go, { button: 0, pointerId: 1 }));
+    act(() => void vi.advanceTimersByTime(1_020));
+    act(() => void fireEvent.pointerUp(go, { button: 0, pointerId: 1 }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(flow.confirm).toHaveBeenCalledTimes(1);
+    expect(onPress.mock.calls.map((c) => c[0])).toEqual(said);
   });
 });

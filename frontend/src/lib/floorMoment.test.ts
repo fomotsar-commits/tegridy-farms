@@ -261,4 +261,32 @@ describe('the held pour (ISLAND PAGE)', () => {
     expect(l.ring.dataset.floor).toBe('lit');
     expect(l.looping()).toBe(false);
   });
+
+  it('reduced motion: a second held pour runs too, though the first stopped the loop once it settled', () => {
+    const e = engine({ reduced: true });
+    e.m.begin();
+    e.run(3_000);
+    e.m.go();
+    e.run(8_000);
+    expect(e.calls.landed).toBe(1);
+    // Settled into its still: the loop is stopped, as reduced motion asks.
+    expect(e.looping()).toBe(false);
+    e.m.begin();
+    expect(e.looping()).toBe(true);
+    e.run(3_000);
+    expect(e.m.phase()).toBeGreaterThan(1);
+    e.m.go();
+    e.run(8_000);
+    expect(e.calls.landed).toBe(2);
+  });
+
+  it('a lit still starts its loop for a held pour; a stopped engine starts nothing', () => {
+    const l = engine({ state: 'lit' });
+    l.m.begin();
+    expect(l.looping()).toBe(true);
+    const s = engine();
+    s.m.stop();
+    s.m.begin();
+    expect(s.looping()).toBe(false);
+  });
 });

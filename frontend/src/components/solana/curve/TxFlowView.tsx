@@ -1499,7 +1499,15 @@ export function TxFlowView({
                 disabled={dead || signer === null || working}
                 lines={holdRows}
                 onPress={hold.onPress}
-                onHeld={() => (signer ? flow.confirm(signer, lines) : undefined)}
+                // A held press the wallet never saw (the review built again and shown, or too old to sign) ended with
+                // nothing sent: said as a press let go early is, so what it started on screen settles (the floor's pour).
+                onHeld={() =>
+                  signer
+                    ? flow.confirm(signer, lines).then((reached) => {
+                        if (!reached) hold.onPress?.('abort');
+                      })
+                    : undefined
+                }
                 armedFor={signer ? signer.publicKey.toBase58() : null}
                 className="btn-primary min-h-[48px] w-full py-2.5 text-[14px] font-bold disabled:opacity-60"
                 style={{ borderRadius: 14 }}

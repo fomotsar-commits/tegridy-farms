@@ -425,8 +425,10 @@ export function startFloorMoment(o: FloorMomentOptions): FloorMoment {
     W = window.innerWidth; H = window.innerHeight; o.fx.width = Math.round(W * DPR); o.fx.height = Math.round(H * DPR);
     const r = o.head.getBoundingClientRect(); HW = r.width || 358; HH = r.height || 214; o.head.width = Math.round(HW * DPR); o.head.height = Math.round(HH * DPR);
   }
-  let raf = 0, last: number | null = null, halted = false;
-  function frame(now: number): void { if (halted) return; if (last == null) last = now; const dt = Math.min(0.05, (now - last) / 1000); last = now; tick(dt); raf = requestAnimationFrame(frame); }
+  // `ended`: stop() was called (the head is gone), so nothing starts the loop again.
+  let raf = 0, last: number | null = null, halted = false, ended = false;
+  // A frame that finds the loop halted clears its id: halting inside tick() leaves one more frame asked for.
+  function frame(now: number): void { if (halted) { raf = 0; return; } if (last == null) last = now; const dt = Math.min(0.05, (now - last) / 1000); last = now; tick(dt); raf = requestAnimationFrame(frame); }
   function halt(): void { halted = true; if (raf) cancelAnimationFrame(raf); raf = 0; }
   function restAtOnce(): void {
     // A card raised again: the pool lit, your brick on the floor, the line on; one frame, nothing loops.
@@ -441,9 +443,11 @@ export function startFloorMoment(o: FloorMomentOptions): FloorMoment {
   else { M = { t0: S.t, lead: 0.1, hit: false, tickN: -1, flashed: false, landed: false, landAt: 0, pulses: -1, said: false, ripOnce: false, stopped: false }; raf = requestAnimationFrame(frame); }
   window.addEventListener('resize', onResize);
   return {
-    stop: () => { halt(); window.removeEventListener('resize', onResize); fctx.setTransform(1, 0, 0, 1, 0, 0); fctx.clearRect(0, 0, o.fx.width, o.fx.height); },
+    stop: () => { ended = true; halt(); window.removeEventListener('resize', onResize); fctx.setTransform(1, 0, 0, 1, 0, 0); fctx.clearRect(0, 0, o.fx.width, o.fx.height); },
     setLps: (n) => { lps = n; layFloor(); if (M && M.stopped) drawHead(); },
-    begin: () => { if (M && !M.landed) return; delete o.ring.dataset.floor; shock = [];
+    begin: () => { if (ended || (M && !M.landed)) return; delete o.ring.dataset.floor; shock = [];
+      // A still (lit, or a reduced-motion pour that settled and stopped the loop) moves again for the new pour.
+      halted = false; if (!raf) { last = null; raf = requestAnimationFrame(frame); }
       M = { t0: S.t, lead: 0, hit: false, tickN: -1, flashed: false, landed: false, landAt: 0, pulses: -1, said: false, ripOnce: false, stopped: false, gate: true }; },
     abort: () => { if (!M || M.flashed) return; M = null; for (const b of blobs) b.max = Math.min(b.max, b.life + 0.5); fctx.setTransform(1, 0, 0, 1, 0, 0); fctx.clearRect(0, 0, o.fx.width, o.fx.height); },
     go: () => { if (M) M.gate = false; },
