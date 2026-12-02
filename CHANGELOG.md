@@ -7,6 +7,10 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-02
+
+- Heat: the glow card's Share on X now carries the moving picture of your glow from the island (the number climbing to your line, the flash, your days). On a phone it goes to X with the post; on a computer the GIF is saved and X opens. On a short phone the whole card and its Back now fit on the screen.
+
 ### 2026-11-30
 
 - Buy: the press that opens your wallet is held for one second, never tapped (the green Buy on a Jupiter route; on our own pool's route, Sign on its review). A tap does nothing and says so. While you hold, the lines above light one by one and sparks rise. Let go early and nothing is sent. Space or Enter holds it too.
