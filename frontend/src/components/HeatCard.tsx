@@ -331,7 +331,9 @@ export function HeatCard({
   const fieldRef = useRef<HTMLInputElement>(null);
   const readOwn = () => {
     fieldWrites.current += 1;
-    setDraft(connectedSubject ?? '');
+    // An address the visitor already typed over the shared one stays in the field.
+    const typed = draft !== null && draft.trim() !== '' && draft.trim() !== initialAddress?.trim();
+    setDraft(connectedSubject ?? (typed ? draft : ''));
     if (connectedSubject) {
       void look(connectedSubject);
       return;
@@ -490,7 +492,8 @@ export function HeatCard({
                   <button
                     type="button"
                     onClick={readOwn}
-                    className="underline underline-offset-4 decoration-white/30 hover:decoration-white"
+                    // A 44 px tall press on a phone, without moving the line.
+                    className="relative underline underline-offset-4 decoration-white/30 hover:decoration-white after:absolute after:inset-x-0 after:-inset-y-3 after:content-['']"
                     style={{ color: 'var(--color-kyle)' }}
                   >
                     Read your own wallet

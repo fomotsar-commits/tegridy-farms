@@ -38,7 +38,16 @@ test('a shared read says whose reading it is, and asks for the visitor’s own w
   await expect(days).toBeVisible();
   expect((await whose.boundingBox())!.y).toBeLessThan((await days.boundingBox())!.y);
 
-  await main.getByRole('button', { name: 'Read your own wallet' }).click();
+  // The only one-press road to the visitor's own number takes a thumb: 44 px tall, as drawn 20.
+  const ask = main.getByRole('button', { name: 'Read your own wallet' });
+  const box = (await ask.boundingBox())!;
+  const pressed = await page.evaluate(({ x, y }) => [y - 20, y + 20].map((at) => {
+    const el = document.elementFromPoint(x, at);
+    return el?.closest('button')?.textContent?.trim() ?? null;
+  }), { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  expect(pressed, 'the press is not 44 px tall').toEqual(['Read your own wallet', 'Read your own wallet']);
+
+  await ask.click();
   const field = main.getByRole('textbox', { name: /Wallet address to read Heat for/ });
   await expect(field).toHaveValue('');
   await expect(field).toBeFocused();
@@ -47,10 +56,12 @@ test('a shared read says whose reading it is, and asks for the visitor’s own w
 });
 
 test('the marketplace: one mark on each of the seven collections’ own pages, none on the others', async ({ page }) => {
+  test.slow(); // ten pages in one test
   await gotoNakamigos(page);
   // The landing's cards stay as they are: /nakamigos is at its word ceiling (word-budget.spec.ts).
   await expect(page.locator('main').getByText(MARK, { exact: true })).toHaveCount(0);
-  for (const [slug, marks] of [['bojungles', 1], ['junglets', 1], ['gnssart', 1], ['junglebaygoldcards', 1], ['junglebay', 0], ['nakamigos', 0]] as const) {
+  const seven = ['gnssart', 'junglebaygoldcards', 'junglebaymemes', 'memeticseeds', 'junglets', 'bojungles', 'raretowelie'];
+  for (const [slug, marks] of [...seven.map((s) => [s, 1] as const), ['junglebay', 0], ['nakamigos', 0]] as const) {
     await page.goto(`/nakamigos/${slug}`);
     await expect(page.locator('main').getByRole('heading', { level: 1 }).first()).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('main').getByText(MARK, { exact: true }), slug).toHaveCount(marks);

@@ -180,6 +180,18 @@ describe('Read your own wallet', () => {
     expect(h.fetchHeat).toHaveBeenCalledTimes(1);
   });
 
+  it('with an address the visitor already typed: keeps it, takes the sharer’s number away, gives the field focus', async () => {
+    const { container } = mount({ initialAddress: SHARER });
+    await screen.findByRole('heading', { name: HEADING });
+    fireEvent.change(field(container), { target: { value: VISITOR } });
+    fireEvent.click(screen.getByRole('button', { name: ASK }));
+    expect(field(container).value).toBe(VISITOR);
+    expect(document.activeElement).toBe(field(container));
+    expect(container.textContent).not.toMatch(/1,694/);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.fetchHeat).toHaveBeenCalledTimes(1);
+  });
+
   it('with a wallet connected: reads that wallet, the visitor’s own number', async () => {
     h.address = VISITOR;
     const { container } = mount({ initialAddress: SHARER });
