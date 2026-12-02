@@ -3,7 +3,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { lazy, Suspense, type ComponentType } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 
 vi.mock('wagmi', () => ({ useAccount: () => ({ isConnected: false }) }));
 
@@ -18,6 +18,11 @@ function later(heading: string) {
   return { Page: lazy(() => code), arrive: () => act(async () => { arrive(); await code; }) };
 }
 
+function Back() {
+  const navigate = useNavigate();
+  return <button type="button" onClick={() => navigate(-1)}>Back</button>;
+}
+
 function mount(Pools: ComponentType, Earn: ComponentType = () => <h1>Earn</h1>) {
   return render(
     <MemoryRouter initialEntries={['/']}>
@@ -29,6 +34,7 @@ function mount(Pools: ComponentType, Earn: ComponentType = () => <h1>Earn</h1>) 
         </Routes>
       </Suspense>
       <BottomNav />
+      <Back />
     </MemoryRouter>,
   );
 }
@@ -73,6 +79,27 @@ describe('BottomNav: a press while the page it opens is on its way', () => {
   it('a press that opens the sheet over this page leaves this page’s word lit once the sheet is up', async () => {
     mount(later('Liquidity pools.').Page);
     await press('Swap');
+    expect(screen.getByRole('heading', { name: 'The home' })).toBeInTheDocument();
+    expect(lit()).toEqual(['Island']);
+  });
+
+  it('ends when the page it opened arrives: Back to the page it was made on lights that page’s word', async () => {
+    const pools = later('Liquidity pools.');
+    mount(pools.Page);
+    await press('Add');
+    await pools.arrive();
+    expect(lit()).toEqual(['Add']);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Back' })); });
+    expect(screen.getByRole('heading', { name: 'The home' })).toBeInTheDocument();
+    expect(lit()).toEqual(['Island']);
+  });
+
+  it('a press on the page’s own word while another page is on its way takes that change back', async () => {
+    const pools = later('Liquidity pools.');
+    mount(pools.Page);
+    await press('Add');
+    await press('Island');
+    await pools.arrive();
     expect(screen.getByRole('heading', { name: 'The home' })).toBeInTheDocument();
     expect(lit()).toEqual(['Island']);
   });

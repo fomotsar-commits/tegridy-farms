@@ -1,5 +1,6 @@
 import { lazy } from 'react';
 import { PageSuspense } from '../components/PageSuspense';
+import { useStayHere } from '../hooks/useStayHere';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { RouteTabs } from '../components/layout/RouteTabs';
@@ -49,8 +50,10 @@ export default function LearnPage() {
   // R007 Pattern A — derive `tab` directly from the URL.
   const tab = tabFromPath(location.pathname);
 
+  // The lit tab goes nowhere new; it takes back a change still on its way (useStayHere).
+  const stayHere = useStayHere();
   const handleTab = (to: string) => {
-    if (to === tab) return;
+    if (to === tab) return stayHere();
     navigate(to, { replace: false });
   };
 

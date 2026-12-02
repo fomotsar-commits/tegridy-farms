@@ -40,6 +40,7 @@ import { TowelieProvider } from '../../hooks/useTowelie';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { PageTransition } from '../motion';
 import { PageSkeleton } from '../PageSkeleton';
+import { useMarksPagesMounted } from '../../lib/pageMounted';
 import { OnboardingModal } from '../ui/OnboardingModal';
 import { BungalowPicker } from '../BungalowPicker';
 import { BungalowOnboarding } from '../bungalow/BungalowOnboarding';
@@ -51,6 +52,8 @@ import { useReferralAttribution } from '../../hooks/useReferralAttribution';
 
 export function AppLayout() {
   const location = useLocation();
+  // Any page drawn here, with PageSuspense or not (the 404 has none), means a later page holds it (PageSuspense.tsx).
+  useMarksPagesMounted();
   // Everything below that reads the skin re-renders when a door switches it.
   useActiveBungalowId();
   // A `?ref=0x…` or `?r=<code>` link is captured on whatever route the app is entered

@@ -57,12 +57,13 @@ export const BottomNav = React.memo(function BottomNav() {
   useActiveBungalowId();
   // Add opens the floor of the coin the hand holds (island answer forty): a reading that lands re-renders it.
   const held = useHeldFloor();
-  const { pathname, search, hash } = useLocation();
+  const { pathname, hash, key } = useLocation();
   // A press lights its word at once (island answer forty §6 D): the page it opens may still be on its way, with
-  // the old one held on screen until it is here. Only while the address is still the one the press was made on.
-  const here = `${pathname}${search}${hash}`;
-  const [pressed, setPressed] = useState<{ label: string; from: string } | null>(null);
-  const pressedHere = pressed !== null && pressed.from === here ? pressed.label : null;
+  // the old one held on screen until it is here. It ends with the next commit, whatever that is: the page it opened,
+  // a sheet over this one, or a press that took the change back. Back to that address later is not the press again.
+  const [pressed, setPressed] = useState<{ label: string; at: string } | null>(null);
+  if (pressed !== null && pressed.at !== key) setPressed(null);
+  const pressedHere = pressed !== null && pressed.at === key ? pressed.label : null;
   return (
     // Hides at >=800px, where TopNav's words appear; AppLayout's pb and index.css's
     // safe-area-content-bottom end at 799px to match. The inset keeps it above iOS's home bar.
@@ -85,7 +86,7 @@ export const BottomNav = React.memo(function BottomNav() {
               onClick={(e) => {
                 // A press the browser takes (a new tab or window) leaves this page where it is.
                 if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                setPressed({ label: word.label, from: here });
+                setPressed({ label: word.label, at: key });
               }}
               aria-current={lit ? 'page' : undefined}
               data-lit={lit}

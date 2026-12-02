@@ -1,5 +1,6 @@
 import { type ComponentType, type ReactNode } from 'react';
 import { PageSuspense } from '../components/PageSuspense';
+import { useStayHere } from '../hooks/useStayHere';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { RouteTabs } from '../components/layout/RouteTabs';
@@ -48,14 +49,11 @@ export function SectionHost({ section, idPrefix, ariaLabel, panels, chains, tabT
   const active = items.find((i) => matchesRoute(location.pathname, i.to))?.to ?? items[0]?.to ?? '';
 
   // Under the tab's own address (/earn/<id> lights the /earn tab) a click goes back up to it: the way out of a pool.
-  // ON it, the click goes nowhere new; it only takes back a change still on its way (PageSuspense.tsx: the page
-  // on screen is held while the next one's code arrives), with no new history entry.
+  // ON it, the click goes nowhere new; it only takes back a change still on its way (useStayHere).
+  const stayHere = useStayHere();
   const handleTab = (to: string) => {
     const target = tabTo ? tabTo(to) : to;
-    if (location.pathname === target) {
-      navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true });
-      return;
-    }
+    if (location.pathname === target) return stayHere();
     navigate(target, { replace: false });
   };
 
@@ -120,14 +118,11 @@ function ChainStrip({
   chains: SectionChainCopy & { label: string };
 }) {
   const navigate = useNavigate();
-  const { search, hash } = useLocation();
+  const stayHere = useStayHere();
   const network = useSectionChain(items, active, chains);
   // As SectionHost's own handler, with the network riding along on the way.
   const handleTab = (to: string) => {
-    if (pathname === to) {
-      navigate(`${pathname}${search}${hash}`, { replace: true });
-      return;
-    }
+    if (pathname === to) return stayHere();
     navigate(network.tabHref(to), { replace: false });
   };
   return (
