@@ -7,7 +7,7 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
-### 2026-12-01
+### 2026-12-02
 
 - The call: a buy shared from the venue opens as its call, at memetics.finance/call/ and the buy's signature: who called which coin, how long ago, whether they still hold, their heat and who bought through it, with one hold to buy with them. A buy through a call pays its caller 10% to 40% of the venue's 0.5% fee by their heat, in SOL in the same signature, only while they still hold the coin; you pay the same 0.5% in all. Share on X after a buy now posts your own call.
 
