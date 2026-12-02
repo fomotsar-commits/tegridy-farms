@@ -49,7 +49,7 @@ import { FinePrint } from '../ui/FinePrint';
 import { useTabListKeys } from '../../hooks/useTabListKeys';
 import { useSafeConnectModal } from '../../hooks/useSafeConnectModal';
 import { useReceiptOutcome } from '../../hooks/useReceiptOutcome';
-import { surfaceTxError, noteReplacement } from '../../lib/txErrors';
+import { surfaceTxError, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 import { artImgProps } from '../../lib/artSrcSet';
 import { useWalletCollectionNfts } from '../../lib/gondi/walletNfts';
 import { FLOOR_SHARES, floorShareAmount, lendLinkCollection, lenderLink, rateRank, requestAsLendForm } from '../../lib/gondi/lendDesk';
@@ -364,14 +364,14 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
   const step = wethShort === null || needsApproval === null ? 0 : wethShort > 0n ? 0 : needsApproval ? 1 : 2;
 
   const { writeContract: wrap, data: wrapTx, isPending: wrapping, reset: resetWrap } = useWriteContract();
-  const wrapQuery = useWaitForTransactionReceipt({ hash: wrapTx, onReplaced: noteReplacement });
+  const wrapQuery = useWaitForTransactionReceipt({ hash: wrapTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isSuccess: wrapOk, isReverted: wrapReverted } = useReceiptOutcome(wrapQuery, {
     hash: wrapTx,
     chainId: CHAIN_ID,
     repeatCost: 'wrapping again turns more of your ETH into WETH, which you can unwrap.',
   });
   const { writeContract: approve, data: approveTx, isPending: approving, reset: resetApprove } = useWriteContract();
-  const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement });
+  const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isSuccess: approveOk, isReverted: approveReverted } = useReceiptOutcome(approveQuery, {
     hash: approveTx,
     chainId: CHAIN_ID,
@@ -1008,7 +1008,7 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   const knownNotOwned = !!address && !!owner && !ownsPledged;
 
   const { writeContract: approveNft, data: approveTx, isPending: approving } = useWriteContract();
-  const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement });
+  const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isSuccess: approveOk, isReverted: approveReverted } = useReceiptOutcome(approveQuery, {
     hash: approveTx,
     chainId: CHAIN_ID,
@@ -1030,7 +1030,7 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   const owned = useWalletCollectionNfts(address, offer.nftCollateralAddress, isExpanded && anyToken && LENDING_LIVE);
 
   const { writeContract: emitLoan, data: borrowTx, isPending: borrowing } = useWriteContract();
-  const borrowQuery = useWaitForTransactionReceipt({ hash: borrowTx, onReplaced: noteReplacement });
+  const borrowQuery = useWaitForTransactionReceipt({ hash: borrowTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isSuccess: borrowOk, isReverted: borrowReverted } = useReceiptOutcome(borrowQuery, {
     hash: borrowTx,
     chainId: CHAIN_ID,

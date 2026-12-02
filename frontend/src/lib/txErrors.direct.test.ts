@@ -12,7 +12,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createPublicClient, custom } from 'viem';
 import { foundry } from 'viem/chains';
-import { readReceiptOutcome, surfaceReceiptNotice, waitForReceiptOutcome } from './txErrors';
+import { RECEIPT_WAIT_TIMEOUT_MS, readReceiptOutcome, surfaceReceiptNotice, waitForReceiptOutcome } from './txErrors';
 
 const BLOCK_HASH = '0x2222222222222222222222222222222222222222222222222222222222222222';
 const FROM = '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266';
@@ -143,7 +143,7 @@ describe('waitForReceiptOutcome, against the real viem client', () => {
     const hash = freshHash();
     const waitForTransactionReceipt = vi.fn(async () => ({ status: 'success', transactionHash: hash }));
     await waitForReceiptOutcome({ waitForTransactionReceipt }, hash);
-    expect(waitForTransactionReceipt).toHaveBeenCalledWith({ hash, onReplaced: expect.any(Function) });
+    expect(waitForTransactionReceipt).toHaveBeenCalledWith({ hash, onReplaced: expect.any(Function), timeout: RECEIPT_WAIT_TIMEOUT_MS });
   });
 });
 

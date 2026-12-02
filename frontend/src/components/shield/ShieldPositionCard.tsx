@@ -6,7 +6,7 @@ import { ERC20_ABI } from '../../lib/contracts';
 import { WETH_ADDRESS } from '../../lib/gondi/loanOffer.js';
 import type { RepayStep } from '../../lib/gondi/repay';
 import { getTxUrl } from '../../lib/explorer';
-import { noteReplacement, receiptOutcome } from '../../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome } from '../../lib/txErrors';
 import { BAND_LABEL, type ShieldHealthBand } from '../../lib/shield/health';
 import { prepareRepay } from '../../lib/shield/preparedAction';
 import { SHIELD_COPY } from '../../lib/shield/automation';
@@ -47,7 +47,7 @@ export function ShieldPositionCard({ position }: { position: ShieldPosition }) {
   const { address } = useAccount();
   const chainId = useChainId();
   const { sendTransaction, data: txHash, isPending, error, reset } = useSendTransaction();
-  const receipt = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement });
+  const receipt = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   // AUDIT (receipt-status, 2026-08-24): wagmi's isSuccess only means the receipt
   // was FETCHED. Only receipt.data.status === 'success' is an on-chain success.
   //

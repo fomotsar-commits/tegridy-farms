@@ -7,7 +7,7 @@ import { TEGRIDY_STAKING_ADDRESS, TOWELI_ADDRESS, REVENUE_DISTRIBUTOR_ADDRESS, C
 import { trackStake } from '../lib/analytics';
 import { getTxUrl } from '../lib/explorer';
 import { safeParseEtherPositive } from '../lib/safeParseEther';
-import { surfaceTxError, surfaceUnconfirmedTx, receiptOutcome, noteReplacement } from '../lib/txErrors';
+import { surfaceTxError, surfaceUnconfirmedTx, receiptOutcome, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../lib/txErrors';
 import { useReplacedTxNotice } from './useReceiptOutcome';
 
 export function useFarmActions() {
@@ -56,6 +56,7 @@ export function useFarmActions() {
     chainId: CHAIN_ID,
     hash,
     onReplaced: noteReplacement,
+    timeout: RECEIPT_WAIT_TIMEOUT_MS,
   });
   const { data: receipt, isLoading: isConfirming } = receiptQuery;
   // AUDIT (receipt-status): wagmi's `isSuccess` only means "the receipt was

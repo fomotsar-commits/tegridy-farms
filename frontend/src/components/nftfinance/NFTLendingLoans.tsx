@@ -30,7 +30,7 @@ import { LoanTimeline } from './LoanTimeline';
 import { FinePrint } from '../ui/FinePrint';
 import { useCountdown } from '../../hooks/useCountdown';
 import { useReceiptOutcome } from '../../hooks/useReceiptOutcome';
-import { surfaceTxError, noteReplacement } from '../../lib/txErrors';
+import { surfaceTxError, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 import {
   CARD_BG,
   CARD_BORDER,
@@ -248,7 +248,7 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
   const wethShort = next?.wethShort ?? null;
 
   const tx = useWriteContract();
-  const txQuery = useWaitForTransactionReceipt({ hash: tx.data, onReplaced: noteReplacement });
+  const txQuery = useWaitForTransactionReceipt({ hash: tx.data, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isSuccess: txOk, isReverted: txReverted } = useReceiptOutcome(txQuery, {
     hash: tx.data,
     chainId: CHAIN_ID,
@@ -537,7 +537,7 @@ function MyOfferRow({ row }: { row: BookOffer }) {
   const refreshBook = useRefreshBook();
   const o = row.offer;
   const cancel = useWriteContract();
-  const cancelQuery = useWaitForTransactionReceipt({ hash: cancel.data, onReplaced: noteReplacement });
+  const cancelQuery = useWaitForTransactionReceipt({ hash: cancel.data, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isSuccess: cancelled, isReverted } = useReceiptOutcome(cancelQuery, {
     hash: cancel.data,
     chainId: CHAIN_ID,

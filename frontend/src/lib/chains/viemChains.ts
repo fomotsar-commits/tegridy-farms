@@ -131,6 +131,12 @@ export const WAGMI_CHAINS: readonly [Chain, ...Chain[]] = (() => {
   return chains as unknown as readonly [Chain, ...Chain[]];
 })();
 
+// viem 2.58 gave Base `blockTime: 200`, and a client polls at half its chain's block time, so
+// Base went from every 1000 ms to every 500 ms with no change here. A Base block is 2 s and the
+// roster is free public RPC: keep the 1000 ms trunk measured. Other chains stay on viem's
+// default, which did not move (lib/wagmi.polling.test.ts).
+export const WAGMI_POLLING_INTERVAL: Record<number, number> = { [base.id]: 1_000 };
+
 export const WAGMI_TRANSPORTS: Record<number, Transport> = SERVED_IDS.reduce(
   (acc, id) => {
     acc[id] = TRANSPORTS[id]!; // presence proven by the WAGMI_CHAINS IIFE above

@@ -5,7 +5,7 @@ import { PREMIUM_ACCESS_ABI, ERC20_ABI } from '../lib/contracts';
 import { PREMIUM_ACCESS_ADDRESS, TOWELI_ADDRESS, JBAC_NFT_ADDRESS, CHAIN_ID, isDeployed } from '../lib/constants';
 import { formatWei } from '../lib/formatting';
 import { getTxUrl } from '../lib/explorer';
-import { surfaceUnconfirmedTx, receiptOutcome, noteReplacement } from '../lib/txErrors';
+import { surfaceUnconfirmedTx, receiptOutcome, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../lib/txErrors';
 import { useReplacedTxNotice } from './useReceiptOutcome';
 
 export function usePremiumAccess() {
@@ -19,8 +19,8 @@ export function usePremiumAccess() {
   const isPending = isApprovePending || isActionPending;
 
   // Track each tx independently so approve doesn't shadow the subsequent action tx
-  const approveQuery = useWaitForTransactionReceipt({ chainId: CHAIN_ID, hash: approveHash, onReplaced: noteReplacement });
-  const actionQuery = useWaitForTransactionReceipt({ chainId: CHAIN_ID, hash: actionHash, onReplaced: noteReplacement });
+  const approveQuery = useWaitForTransactionReceipt({ chainId: CHAIN_ID, hash: approveHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
+  const actionQuery = useWaitForTransactionReceipt({ chainId: CHAIN_ID, hash: actionHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
 
   // AUDIT (receipt-status, 2026-08-24): wagmi's `isSuccess` only means the receipt
   // was FETCHED, which fired the "confirmed!" toasts for a reverted approve/subscribe.

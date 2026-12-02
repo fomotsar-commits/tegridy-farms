@@ -34,7 +34,7 @@ import { useReceiptOutcome } from '../../hooks/useReceiptOutcome';
 import { artImgProps } from '../../lib/artSrcSet';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
-import { noteReplacement } from '../../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 
 // ─── Constants ────────────────────────────────────────────────────
 
@@ -572,7 +572,7 @@ function BuySellPanel({ deployed }: { deployed: boolean }) {
   const [approvalStep, setApprovalStep] = useState<'check' | 'approving' | 'approved'>('check');
 
   const { writeContract, data: txHash } = useWriteContract();
-  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement });
+  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isLoading: isConfirming } = receiptQuery;
   // AUDIT (receipt-status, 2026-08-24): wagmi's isSuccess only means the receipt
   // was FETCHED. 2026-09-17: and a revert never reaches it — wagmi THROWS on a
@@ -586,7 +586,7 @@ function BuySellPanel({ deployed }: { deployed: boolean }) {
   });
 
   const { writeContract: writeApproval, data: approvalTxHash } = useWriteContract();
-  const approvalQuery = useWaitForTransactionReceipt({ hash: approvalTxHash, onReplaced: noteReplacement });
+  const approvalQuery = useWaitForTransactionReceipt({ hash: approvalTxHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isLoading: isApproving } = approvalQuery;
   const {
     isSuccess: approvalSuccess,
@@ -1185,7 +1185,7 @@ export function PoolAdminPanel({
 
   const chainId = useChainId();
   const { writeContract, data: txHash, isPending } = useWriteContract();
-  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement });
+  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isLoading: isConfirming } = receiptQuery;
   // AUDIT (receipt-status, 2026-08-24): raw isSuccess means "receipt FETCHED".
   // 2026-09-17: and wagmi THROWS on a reverted receipt, so the `status` gate
@@ -1654,7 +1654,7 @@ function PoolCard({
   // isPending = wallet signing phase; isConfirming = on-chain confirmation.
   // Both must gate buttons to prevent double-submit during wallet prompt.
   const { writeContract, data: txHash, isPending } = useWriteContract();
-  const poolTxQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement });
+  const poolTxQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isLoading: isConfirming } = poolTxQuery;
   // AUDIT (receipt-status, 2026-08-24): raw isSuccess means "receipt FETCHED".
   // 2026-09-17: and wagmi THROWS on a reverted receipt, so the `status` gate never
@@ -2178,7 +2178,7 @@ function CreatePoolTab({ deployed }: { deployed: boolean }) {
   // one for the factory.createPool call. Keeping them separate means we
   // can watch receipts independently and react to each stage.
   const { writeContract: writeApprove, data: approveTx, isPending: isApprovePending } = useWriteContract();
-  const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement });
+  const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isLoading: isApproveConfirming } = approveQuery;
   // AUDIT (receipt-status, 2026-08-24): raw isSuccess means "receipt FETCHED".
   // 2026-09-17: and wagmi THROWS on a reverted receipt, so the `status` gate on
@@ -2190,7 +2190,7 @@ function CreatePoolTab({ deployed }: { deployed: boolean }) {
   });
 
   const { writeContract: writeDeploy, data: deployTx, isPending: isDeployPending } = useWriteContract();
-  const deployQuery = useWaitForTransactionReceipt({ hash: deployTx, onReplaced: noteReplacement });
+  const deployQuery = useWaitForTransactionReceipt({ hash: deployTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { data: deployReceipt, isLoading: isDeployConfirming } = deployQuery;
   const { isSuccess: isDeploySuccess, isReverted: isDeployReverted } = useReceiptOutcome(deployQuery, {
     hash: deployTx,

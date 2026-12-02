@@ -107,41 +107,28 @@ export function surfaceTxError(err: unknown, toast: ToastLike, opts: SurfaceOpts
   toast.error(extractErrorMessage(err));
 }
 
-// ─────────────────────────────────────────────────────────────────────────
-// A FAILED RECEIPT WAIT IS TWO DIFFERENT FACTS.
+// A FAILED RECEIPT WAIT IS TWO DIFFERENT FACTS. A REVERT: wagmi's waitForTransactionReceipt
+// THROWS a reverted receipt (after replaying the tx with `call`), so it is `isError`, never
+// `isSuccess`; nothing moved, fix it and try again. AN UNREADABLE RECEIPT: the node errored or
+// never answered, so nothing is known; look before you resend, because if it landed a resend
+// pays twice. Pinned against the real library by txErrors.receipt.test.ts.
 //
-// `useWaitForTransactionReceipt().isError` covers two outcomes that need
-// OPPOSITE advice, and every hook here used to treat them as one:
-//
-//   1. THE TRANSACTION REVERTED. @wagmi/core's waitForTransactionReceipt does
-//      not return a reverted receipt, it THROWS: on `status === 'reverted'` it
-//      replays the tx with `call` to recover a reason and throws the result.
-//      So a real revert never reaches `isSuccess` / `data.status`, and every
-//      `receipt.status !== 'success'` branch keyed off `isSuccess` was dead
-//      code. Advice: nothing moved, fix it and try again.
-//
-//   2. WE COULD NOT READ THE RECEIPT. The node was down, rate-limited, or had
-//      not indexed the tx; viem gave up. Nothing is known about what the
-//      transaction did. Advice: look before you resend, because if it landed a
-//      resend pays twice.
-//
-// Measured 2026-09-17 against the installed @wagmi/core 3.6.5 / viem 2.56.5 on
-// a local anvil, driving the real action through a proxy:
-//
-//   genuine revert                           -> CallExecutionError
-//   genuine revert, state moved since        -> CallExecutionError (replay is
-//                                               pinned to the tx's own block)
-//   genuine revert, replay slower than 10s   -> Error('unknown reason')
-//   success, receipts answered {result:null} -> TransactionReceiptNotFoundError
-//   REVERT,  receipts answered {result:null} -> TransactionReceiptNotFoundError
-//   success, receipt/tx reads HTTP 500       -> HttpRequestError
-//   revert, getTransaction 500s mid-replay   -> HttpRequestError
-//   node down / 429 on every call            -> never errors (stays loading)
-//
-// Rows 3, 5 and 7 are real reverts that land on the unreadable side (row 3 by
-// choice, below), which is why the unconfirmed copy never says the transaction
-// "may have succeeded". It says we cannot tell.
-// ─────────────────────────────────────────────────────────────────────────
+// Measured 2026-12-01 on viem 2.58.8 / @wagmi/core 3.6.9: a node that answers null for a mined
+// transaction's receipt, or refuses every call, ends NO wait by itself; it polls until the wait's
+// `timeout`, then throws WaitForTransactionReceiptTimeoutError. A receipt answered late
+// resolves as a success.
+
+// ONE BOUND FOR EVERY RECEIPT WAIT. viem 2.58 keeps polling when a node shows a
+// transaction mined and answers no receipt (2.56.8 threw TransactionReceiptNotFoundError
+// before), and wagmi's `timeout` defaults to 0, so a hook wait had no end. Three
+// minutes is viem's own default for a direct wait; hooks and waitForReceiptOutcome pass it.
+export const RECEIPT_WAIT_TIMEOUT_MS = 180_000;
+
+// The app's query client retries a failed query twice, and a retried wait starts its
+// whole timeout again. A wait that ran out is not retried: the bound is then the bound.
+export function retryUnlessReceiptTimedOut(failureCount: number, error: unknown): boolean {
+  return failureCount < 2 && (error as { name?: unknown } | null)?.name !== 'WaitForTransactionReceiptTimeoutError';
+}
 
 /**
  * True only on POSITIVE evidence that the receipt was read and said `reverted`.
@@ -366,8 +353,8 @@ export function surfaceReplacedTx(
 // through wagmi's hook) differs from the hook once and matches it once:
 //
 //   - It RETURNS a reverted receipt, where wagmi's action throws it. So its promise
-//     rejects only when no receipt was read (its 180s timeout, a receipt the node has
-//     not indexed, a transport error), and then nothing at all is known.
+//     rejects only when no receipt was read (its timeout, a transport error), and
+//     then nothing at all is known.
 //   - A replaced transaction RESOLVES it with the replacement's receipt, exactly as
 //     through the hook, and only `onReplaced` says why. A wallet cancel's receipt
 //     says success.
@@ -398,12 +385,14 @@ function directOutcome<R extends DirectReceipt>(receipt: R, hash: `0x${string}`)
 
 /** The receipt wait every direct caller uses: with `onReplaced`, and checked against `hash`. */
 export async function waitForReceiptOutcome<R extends DirectReceipt>(
-  client: { waitForTransactionReceipt(args: { hash: `0x${string}`; onReplaced: typeof noteReplacement }): Promise<R> },
+  client: {
+    waitForTransactionReceipt(args: { hash: `0x${string}`; onReplaced: typeof noteReplacement; timeout: number }): Promise<R>;
+  },
   hash: `0x${string}`,
 ): Promise<DirectReceiptOutcome<R>> {
   let receipt: R;
   try {
-    receipt = await client.waitForTransactionReceipt({ hash, onReplaced: noteReplacement });
+    receipt = await client.waitForTransactionReceipt({ hash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   } catch (error) {
     return { kind: 'unreadable', error };
   }

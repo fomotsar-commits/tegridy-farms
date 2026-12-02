@@ -115,6 +115,24 @@ describe('every useWaitForTransactionReceipt consumer reads the thrown revert', 
     ).toEqual([]);
   });
 
+  it('passes timeout: RECEIPT_WAIT_TIMEOUT_MS on every receipt wait', () => {
+    const unbounded = consumers.flatMap(({ file, src }) =>
+      waitCalls(src)
+        .filter((call) => !/\btimeout:\s*RECEIPT_WAIT_TIMEOUT_MS\b/.test(call))
+        .map((call) => `${file}: ${call.replace(/\s+/g, ' ').slice(0, 90)}`),
+    );
+    expect(
+      unbounded,
+      "wagmi's timeout defaults to 0, and viem 2.58 keeps polling for a mined receipt the node cannot answer: these waits never end",
+    ).toEqual([]);
+  });
+
+  it("gives the app's query client the retry rule that does not run a timed-out wait again", () => {
+    const app = code(join(SRC, 'App.tsx'));
+    expect(app).toMatch(/\bretry:\s*retryUnlessReceiptTimedOut\b/);
+    expect(app).not.toMatch(/\bretry:\s*\d/);
+  });
+
   it('derives no revert from `isSuccess && receipt.status !== "success"` alone', () => {
     const dead = consumers
       .filter(({ src }) => count(src, DEAD_REVERT) > 0)
@@ -177,6 +195,12 @@ describe('every direct receipt wait goes through the one split', () => {
       (file) => count(sources.find((s) => s.file === file)?.src ?? '', DIRECT_READ) === 0,
     );
     expect(stale).toEqual([]);
+  });
+
+  it("the helper's own wait passes timeout: RECEIPT_WAIT_TIMEOUT_MS, the one bound every receipt wait shares", () => {
+    const helper = sources.find(({ file }) => file === HELPERS_FILE)?.src ?? '';
+    const real = /\bclient\.waitForTransactionReceipt\(\{[^}]*\}\)/.exec(helper)?.[0] ?? '';
+    expect(real).toMatch(/\btimeout:\s*RECEIPT_WAIT_TIMEOUT_MS\b/);
   });
 
   it("the helper's own wait passes onReplaced: noteReplacement, and its receipts go through receiptOutcome()", () => {

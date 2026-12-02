@@ -11,7 +11,7 @@ import {
 import { toast } from 'sonner';
 import { ERC20_ABI } from '../lib/contracts';
 import { getTxUrl } from '../lib/explorer';
-import { noteReplacement, receiptOutcome, surfaceReplacedTx, surfaceTxError, surfaceUnconfirmedTx } from '../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome, surfaceReplacedTx, surfaceTxError, surfaceUnconfirmedTx } from '../lib/txErrors';
 import {
   depositPlan,
   YIELD_CHAIN_ID,
@@ -182,6 +182,7 @@ export function useYieldDeposit({ venue, amountText, rocket }: UseYieldDepositAr
     chainId: YIELD_CHAIN_ID,
     hash,
     onReplaced: noteReplacement,
+    timeout: RECEIPT_WAIT_TIMEOUT_MS,
   });
   const { data: receipt, isSuccess: receiptFetched, isError: receiptError } = receiptQuery;
   const { isReverted: receiptReverted, isReceiptUnreadable, isReplaced, replacement } =

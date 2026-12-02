@@ -29,6 +29,7 @@ import { StaleBuildFallback } from './components/StaleBuildFallback';
 import { rangePoolsVisible } from './lib/solana/clmm/programId';
 import { cardanoOwnPoolsVisible, cardanoSwapVisible } from './lib/cardano/flags';
 import { hyperEvmLive } from './lib/chains/hyperEvm';
+import { retryUnlessReceiptTimedOut } from './lib/txErrors';
 
 const HomePage = lazy(() => import('./pages/HomePage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
@@ -121,7 +122,7 @@ class RouteErrorBoundary extends Component<{ children: ReactNode; resetKey?: str
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 2,
+      retry: retryUnlessReceiptTimedOut,
       staleTime: 30_000,
       gcTime: 300_000,
     },
