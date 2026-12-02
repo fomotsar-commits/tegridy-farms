@@ -1052,6 +1052,32 @@ describe('THE HOLD on the Add sheet', () => {
     expect(pour.go).not.toHaveBeenCalled();
   });
 
+  it.each<[string, 'check' | 'dismiss', 'go' | 'abort']>([
+    ['the page’s own Check again finds it landed: the brick is laid', 'check', 'go'],
+    ['“I checked my wallet”: no answer, so the water settles', 'dismiss', 'abort'],
+  ])('a deposit that could not be confirmed, then %s', async (_what, how, then) => {
+    const v = view();
+    const api = reviewing(v);
+    api.submitPrepared = vi.fn(async () => ({ status: 'unknown' as const, signature: SENT_SIG, message: 'not seen yet' }));
+    inSheetWith(api, v);
+    const review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    await waitFor(() => expect(floor).toBeEnabled());
+    await holdFor(floor);
+    await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
+    const card = await screen.findByTestId('lp-pending', {}, { timeout: 5_000 });
+    pour.abort.mockClear();
+    pour.go.mockClear();
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'confirmed', signature: SENT_SIG, slot: 1 });
+    fireEvent.click(within(card).getByRole('button', { name: how === 'check' ? 'Check again' : /I checked my wallet/ }));
+    await waitFor(() => expect(pour[then]).toHaveBeenCalledTimes(1), { timeout: 5_000 });
+    expect(pour[then === 'go' ? 'abort' : 'go']).not.toHaveBeenCalled();
+  });
+
   it('the pool’s holders are read for step 2’s picture, never on step 1’s form', async () => {
     const v = view();
     const api = reviewing(v);

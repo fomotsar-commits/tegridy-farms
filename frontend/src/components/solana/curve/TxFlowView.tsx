@@ -1447,6 +1447,8 @@ export function TxFlowView({
   const signedBy = useRef<PreparedTx | null>(null);
   /** The review's rows, which a held Sign lights one by one. */
   const holdRows = useRef<HTMLDivElement | null>(null);
+  /** Which held press is the latest: an earlier one that ends late (Start over during its rebuild) settles nothing. */
+  const heldPress = useRef(0);
   const autoReview = signWhenReady && s.step === 'review' && !s.replaced && !s.expired && !s.checking && !s.renewing ? s.prepared : null;
   useEffect(() => {
     if (!autoReview || !signer || signedBy.current === autoReview) return;
@@ -1501,13 +1503,13 @@ export function TxFlowView({
                 onPress={hold.onPress}
                 // A held press the wallet never saw (the review built again and shown, or too old to sign) ended with
                 // nothing sent: said as a press let go early is, so what it started on screen settles (the floor's pour).
-                onHeld={() =>
-                  signer
-                    ? flow.confirm(signer, lines).then((reached) => {
-                        if (!reached) hold.onPress?.('abort');
-                      })
-                    : undefined
-                }
+                onHeld={() => {
+                  if (!signer) return undefined;
+                  const mine = ++heldPress.current;
+                  return flow.confirm(signer, lines).then((reached) => {
+                    if (!reached && heldPress.current === mine) hold.onPress?.('abort');
+                  });
+                }}
                 armedFor={signer ? signer.publicKey.toBase58() : null}
                 className="btn-primary min-h-[48px] w-full py-2.5 text-[14px] font-bold disabled:opacity-60"
                 style={{ borderRadius: 14 }}

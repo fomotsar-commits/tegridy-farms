@@ -170,6 +170,9 @@ function OneCoinInner({
   // water, and the signature landing lets the bubble collapse. Not over the form: the sheet's green button stays on the
   // screen with zero scroll at 844 and 660 tall (door-lands.spec.ts), and the head is 214 px. The moment, handed up.
   const floor = useRef<FloorMoment | null>(null);
+  // A deposit sent but not confirmed yet keeps the pour at its edge: the signature it waits on, and whether its note was
+  // seen on the page's pending list. The page's own card (Check again, "I checked my wallet") can end it there.
+  const waitingDeposit = useRef<{ signature: string; seen: boolean } | null>(null);
   const [floorLps, setFloorLps] = useState<number | null>(null);
   const openConnect = useSolanaConnect();
   const [chip, setChip] = useState<number | null>(null);
@@ -354,6 +357,25 @@ function OneCoinInner({
       live = false;
     };
   }, [sheet, atStepTwo, holdersRead, view]);
+  // The page's own pending card ended the deposit the pour waits on (the third review of #1412): a landed one lays the
+  // brick; anything else (refused, expired, or let go with no answer: "I checked my wallet", its ten minutes) settles it.
+  const lpPending = writes.pending;
+  useEffect(() => {
+    const w = waitingDeposit.current;
+    if (!w) return;
+    const said = lpPending.answered?.[w.signature];
+    if (said) {
+      waitingDeposit.current = null;
+      if (said === 'confirmed') floor.current?.go();
+      else floor.current?.abort();
+      return;
+    }
+    if (lpPending.notes.some((n) => n.signature === w.signature)) w.seen = true;
+    else if (w.seen) {
+      waitingDeposit.current = null;
+      floor.current?.abort();
+    }
+  }, [lpPending.answered, lpPending.notes]);
   const floorHead = sheet ? (
     <FloorHead
       inSheet
@@ -717,8 +739,10 @@ function OneCoinInner({
           // The signature landed: the bubble, waiting at the edge of its collapse, may collapse. Not confirmed yet but sent
           // (a signature to check again), it keeps waiting there: a later check that finds it landed collapses it. Anything
           // else settles the water.
+          const sent = o.status === 'unknown' && 'signature' in o && o.signature ? o.signature : null;
+          waitingDeposit.current = sent ? { signature: sent, seen: false } : null;
           if (o.status === 'confirmed') floor.current?.go();
-          else if (!(o.status === 'unknown' && 'signature' in o && o.signature)) floor.current?.abort();
+          else if (!sent) floor.current?.abort();
           if (o.status !== 'confirmed' || !ownerKey) return;
           clearStepTwo(ownerKey, view.address);
           setPhase((was) => (was.kind === 'step2' ? { ...was, done: true } : was));

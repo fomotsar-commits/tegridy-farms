@@ -56,6 +56,19 @@ describe('pending trade notes', () => {
     expect(resolved).toHaveBeenCalledTimes(1);
   });
 
+  it('what the chain answered for a note it let go is kept, by its signature; a note still standing has none', async () => {
+    savePendingTrade(MINT_A, { kind: 'sell', signature: SIG, lastValidBlockHeight: 99 });
+    let answer: TxOutcome = { status: 'unknown', signature: SIG, message: 'The network has no record of it yet.' };
+    const check = vi.fn<CheckSignature>(async () => answer);
+    const { result } = renderHook(() => usePendingTrades(MINT_A, check, vi.fn()));
+    await waitFor(() => expect(result.current.checking).toBe(false));
+    expect(result.current.answered?.[SIG]).toBeUndefined();
+    answer = { status: 'confirmed', signature: SIG, slot: 1 };
+    await act(async () => result.current.recheck());
+    await waitFor(() => expect(result.current.notes).toHaveLength(0));
+    expect(result.current.answered?.[SIG]).toBe('confirmed');
+  });
+
   it('a check that throws keeps the note: a failed read is not an answer', async () => {
     savePendingTrade(MINT_A, { kind: 'pool-buy', signature: SIG, lastValidBlockHeight: null });
     const check = vi.fn<CheckSignature>(async () => Promise.reject(new Error('HTTP 429')));
