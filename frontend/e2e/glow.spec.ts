@@ -62,3 +62,74 @@ test('below 30° there is no line to cross', async ({ page, walletMock }) => {
   await expect(page.getByTestId('bayla-line')).toContainText('12.4', { timeout: 30_000 });
   await expect(card(page)).toHaveCount(0);
 });
+
+// The post carries the moment (answer forty-one): on a phone, Share on X hands the share sheet the glow's GIF from the
+// island's maker (kind "glow"), asked by the wallet and the line crossed, with the post's words. The island's answer is
+// stubbed here (a 1 by 1 GIF); a computer saves the GIF and opens X's composer (GlowCard.test.tsx).
+const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+test('a phone shares the glow’s GIF with the post', async ({ page, walletMock, isMobile }) => {
+  test.skip(!isMobile, 'a phone’s share sheet');
+  await stubHeat(page, heatPayload());
+  const asked: string[] = [];
+  await page.route('**/share/moment/glow-*.gif', async (route) => {
+    asked.push(new URL(route.request().url()).pathname);
+    await route.fulfill({ status: 200, contentType: 'image/gif', body: GIF });
+  });
+  await page.addInitScript(() => {
+    const w = window as unknown as { __shared: { text?: string; names: string[]; types: string[] }[] };
+    w.__shared = [];
+    Object.defineProperty(navigator, 'canShare', { value: () => true, configurable: true });
+    Object.defineProperty(navigator, 'share', {
+      value: async (d: ShareData) => {
+        w.__shared.push({ text: d.text, names: (d.files ?? []).map((f) => f.name), types: (d.files ?? []).map((f) => f.type) });
+      },
+      configurable: true,
+    });
+  });
+  await walletMock.connect();
+  await page.goto('/');
+  await expect(card(page)).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => asked, { timeout: 10_000 }).toEqual([`/share/moment/glow-${WALLET}-800.gif`]);
+  await page.getByTestId('glow-share').click();
+  const text = `800°. Elder on Jungle Bay Island.\n949 days held. Nobody can buy a day. https://memetics.wtf/card/${WALLET}`;
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared), { timeout: 10_000 })
+    .toEqual([{ text, names: ['memetics-finance-glow-elder.gif'], types: ['image/gif'] }]);
+});
+
+// THE FIT (answer forty-one). Green's walk of 11-29: on an iPhone 15 the Elder's card ran a little past the screen, so
+// "Back to the room" sat just below the fold and the card scrolled. The whole card and its Back stand inside the screen
+// on every device this suite walks: at rest, and on a phone with the line under Share on X ("Getting your GIF…") while the
+// island is still making the GIF. Once as the suite runs (reduced motion, as the owner's phone asks) and once with motion.
+for (const motion of ['reduce', 'no-preference'] as const) {
+  test.describe(`motion: ${motion}`, () => {
+    test.use({ contextOptions: { reducedMotion: motion } });
+    test('the whole card and its Back stand inside the screen', async ({ page, walletMock, isMobile }) => {
+      await stubHeat(page, heatPayload());
+      // The island is still making the GIF: its answer never comes here, so a tap on a phone shows the line under the button.
+      await page.route('**/share/moment/glow-*.gif', () => {});
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'canShare', { value: () => true, configurable: true });
+        Object.defineProperty(navigator, 'share', { value: async () => undefined, configurable: true });
+      });
+      await walletMock.connect();
+      await page.goto('/');
+      await expect(card(page)).toHaveAttribute('data-glow', 'lit', { timeout: 30_000 });
+      const foot = async () => {
+        const vh = page.viewportSize()!.height;
+        const c = (await card(page).boundingBox())!;
+        const back = (await page.getByTestId('glow-back').boundingBox())!;
+        return { top: Math.round(c.y), card: Math.round(c.y + c.height), back: Math.round(back.y + back.height), vh };
+      };
+      const rest = await foot();
+      expect(rest.top, 'the card’s top').toBeGreaterThanOrEqual(0);
+      expect(rest.card, `the card’s foot on a ${rest.vh} px screen`).toBeLessThanOrEqual(rest.vh);
+      if (!isMobile) return; // a computer saves the GIF and opens X's composer; the line under the button is a phone's
+      await page.getByTestId('glow-share').click();
+      await expect(page.getByTestId('glow-moment-note')).toHaveText('Getting your GIF…');
+      const noted = await foot();
+      expect(noted.card, `the card’s foot with the line under the button, on a ${noted.vh} px screen`).toBeLessThanOrEqual(noted.vh);
+      expect(noted.back, 'Back to the room').toBeLessThanOrEqual(noted.vh);
+    });
+  });
+}

@@ -43,6 +43,8 @@ function receipt(): Receipt {
     fee: { kind: 'reading' }, clock: null, holders: null, lps: null,
   };
 }
+// The glow's GIF comes from the island's maker (kind "glow", answer forty-one): none, unless a test hands one.
+const fetchClip = vi.fn(async (_url: string, _init?: RequestInit) => new Response('none', { status: 404 }));
 const card = () => screen.queryByTestId('glow-card');
 const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 const opts = (n = 0) => engine.start.mock.calls[n]![0] as GlowMomentOptions;
@@ -57,10 +59,14 @@ beforeEach(() => {
   engine.start.mockClear();
   engine.stop.mockClear();
   subject.wallet = SOL;
+  fetchClip.mockClear();
+  fetchClip.mockImplementation(async () => new Response('none', { status: 404 }));
+  vi.stubGlobal('fetch', fetchClip);
   act(() => setLastReading(null));
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -313,5 +319,95 @@ describe('held to the connected wallet and to what is over the page (review of #
     pass(250);
     expect(opts().degrees).toBeGreaterThanOrEqual(80);
     expect(opts().degrees).toBeLessThan(300);
+  });
+});
+
+describe('the post carries the moment: the glow’s GIF from the island’s maker (answer forty-one)', () => {
+  const GIF = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0, 0, 0, 0x3b]);
+  const gifAnswer = () => new Response(GIF, { status: 200, headers: { 'content-type': 'image/gif' } });
+  const POST = `800°. Elder on Jungle Bay Island.\n949 days held. Nobody can buy a day. https://memetics.wtf/card/${SOL}`;
+  const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(20); });
+  let restore: (() => void) | null = null;
+  // A phone: a touch screen whose share sheet takes a GIF (as ReceiptCard.test.tsx's).
+  function phone() {
+    const share = vi.fn(async (_data: ShareData) => undefined);
+    const had = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q === '(pointer: coarse)', media: q, onchange: null, addListener: () => {}, removeListener: () => {}, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false })) as unknown as typeof window.matchMedia;
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+    Object.defineProperty(navigator, 'canShare', { value: () => true, configurable: true });
+    restore = () => {
+      window.matchMedia = had;
+      delete (navigator as { share?: unknown }).share;
+      delete (navigator as { canShare?: unknown }).canShare;
+    };
+    return share;
+  }
+  afterEach(() => {
+    restore?.();
+    restore = null;
+  });
+
+  it('asks the island for the glow by the wallet and the line crossed, as it rises', async () => {
+    mount();
+    act(() => setLastReading(reading()));
+    await flush();
+    expect(fetchClip).toHaveBeenCalledWith(`/share/moment/glow-${SOL}-800.gif`);
+  });
+
+  it('a phone: one tap hands X the glow’s GIF and the post', async () => {
+    const share = phone();
+    fetchClip.mockImplementation(async () => gifAnswer());
+    mount();
+    act(() => setLastReading(reading()));
+    await flush();
+    fireEvent.click(screen.getByTestId('glow-share'));
+    await flush();
+    expect(share).toHaveBeenCalledTimes(1);
+    const data = share.mock.calls[0]![0];
+    expect(data.text).toBe(POST);
+    expect(data.files?.[0]?.name).toBe('memetics-finance-glow-elder.gif');
+    expect(data.files?.[0]?.type).toBe('image/gif');
+    expect(screen.queryByTestId('glow-moment-note')).toBeNull();
+  });
+
+  it('a phone tapped before the GIF is in hand: it says so, and the next tap shares it', async () => {
+    const share = phone();
+    let answer: (r: Response) => void = () => {};
+    fetchClip.mockImplementation(() => new Promise<Response>((r) => { answer = r; }));
+    mount();
+    act(() => setLastReading(reading()));
+    await flush();
+    fireEvent.click(screen.getByTestId('glow-share'));
+    expect(screen.getByTestId('glow-moment-note')).toHaveTextContent('Getting your GIF…');
+    expect(share).not.toHaveBeenCalled();
+    await act(async () => {
+      answer(gifAnswer());
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(screen.getByTestId('glow-moment-note')).toHaveTextContent('Your GIF is ready. Tap Share on X.');
+    fireEvent.click(screen.getByTestId('glow-share'));
+    await flush();
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(share.mock.calls[0]![0].files?.[0]?.name).toBe('memetics-finance-glow-elder.gif');
+  });
+
+  it('no GIF on the island: the composer with the words, as before, and nothing else', async () => {
+    phone();
+    mount();
+    act(() => setLastReading(reading()));
+    await flush();
+    expect(fetchClip.mock.calls).toEqual([[`/share/moment/glow-${SOL}-800.gif`], [`/share/moment/glow-${SOL}-800.gif`, { cache: 'reload' }]]);
+    fireEvent.click(screen.getByTestId('glow-share'));
+    expect(screen.queryByTestId('glow-moment-note')).toBeNull();
+    expect(screen.getByTestId('glow-share')).toHaveAttribute('href', `https://x.com/intent/post?text=${encodeURIComponent(POST)}`);
+  });
+
+  it('an Ethereum account is asked in lower case, as the island names its file', async () => {
+    const EVM = '0x2c0000000000000000000000000000000000620E';
+    subject.wallet = EVM;
+    mount();
+    act(() => setLastReading(reading({ address: EVM })));
+    await flush();
+    expect(fetchClip).toHaveBeenCalledWith('/share/moment/glow-0x2c0000000000000000000000000000000000620e-800.gif');
   });
 });
