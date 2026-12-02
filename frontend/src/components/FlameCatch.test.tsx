@@ -273,6 +273,18 @@ describe('the head', () => {
     // Waiting: nothing struck yet.
     expect(start).not.toHaveBeenCalled();
   });
+
+  // THE CALL's card stands in a page (the island's page: its fire canvas on layer 5): any card raised over the page
+  // (a receipt, the glow) stays over its fire. A receipt's own fire keeps the stylesheet's layer, above its card.
+  it('a head standing in a page draws its fire under whatever rises over the page', () => {
+    cleanup();
+    render(<FlameCatch state="lit" up wallet={WALLET} holders={3} layer={5} />);
+    expect(fxOnBody()).toHaveLength(1);
+    expect((fxOnBody()[0] as HTMLCanvasElement).style.zIndex).toBe('5');
+    cleanup();
+    render(<FlameCatch state="lit" up wallet={WALLET} holders={3} />);
+    expect((fxOnBody()[0] as HTMLCanvasElement).style.zIndex).toBe('');
+  });
 });
 
 /** The look is CSS (index.css, "The shore answers"). Scanned as rules, not prose. */

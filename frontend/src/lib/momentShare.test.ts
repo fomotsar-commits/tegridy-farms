@@ -66,6 +66,42 @@ describe('the clip for a receipt', () => {
   });
 });
 
+// THE CALL (the island's answer forty §2, the owner's yes 11-28): a buy shared from the venue is a call. Its post is the
+// page's, "Calling $COIN. If I sell, you'll see it.", and its one link the call: the buy's own signature. The clip is the same
+// shore. Before the signature exists (the GIF asked early, as the press begins) the clip is asked by its file alone.
+describe('a buy’s share is its call', () => {
+  const SIG = '5'.repeat(88);
+  const REAL = 'J9zjM2nn4DBYpFy3qrReaUzY66g4EFMwLa61YSGCpump';
+
+  it('a buy in a room: the room’s shore, the call’s words and the call’s link', () => {
+    const clip = momentClip({ action: 'bought', coin: { symbol: 'BAYLA', mint: BAYLA }, signature: SIG });
+    expect(clip?.url).toBe(`${MOMENT_PATH}/shore-bayla.gif`);
+    expect(clip?.text).toBe(`Calling $BAYLA. If I sell, you’ll see it. ${SITE_URL}/call/${SIG}`);
+    expect(posted(clip!.intent)).toBe(clip!.text);
+  });
+
+  it('a buy of any coin with a ticker of its own', () => {
+    const clip = momentClip({ action: 'bought', coin: { symbol: 'BIG BRAIN', mint: REAL }, island: false, signature: SIG });
+    expect(clip?.url).toBe(`${MOMENT_PATH}/shore-${REAL}.gif`);
+    expect(clip?.text).toBe(`Calling $BIG BRAIN. If I sell, you’ll see it. ${SITE_URL}/call/${SIG}`);
+  });
+
+  it('a copy is still no name to call under; an add keeps its own post', () => {
+    expect(momentClip({ action: 'bought', coin: { symbol: 'BAYLA', mint: REAL }, unnamed: true, signature: SIG })).toBeNull();
+    expect(momentClip({ action: 'added', coin: { symbol: 'BOBO', mint: BOBO }, signature: SIG })?.text).toBe(
+      `Just added liquidity to $BOBO. I'm part of the floor now. Every trade in the pool pays me. ${SITE_URL}/lp/bobo`,
+    );
+  });
+
+  it('every room’s call fits X with its link, with no em dash', () => {
+    for (const r of sheetRooms()) {
+      const clip = momentClip({ action: 'bought', coin: { symbol: r.symbol, mint: r.address! }, signature: SIG })!;
+      expect(clip.text.length - (SITE_URL.length + 6 + SIG.length) + 23).toBeLessThanOrEqual(280);
+      expect(clip.text).not.toMatch(/—/);
+    }
+  });
+});
+
 // The moment for every coin (the owner, 11-19 1:29 PM: his $BIGBRAIN share posted words only, on his phone; his 11-10 word:
 // every swap plays the flame and the shoreline, every add the pour and the flash, any coin). The island makes a coin's two
 // clips the first time anyone asks and keeps them (memetics.wtf/share/moment/<shore|flash>-<mint>[-<pairing>].gif).

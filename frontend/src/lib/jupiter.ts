@@ -25,6 +25,8 @@ import { LST_TOKENS, SOL, USDC, USDT } from './solanaTokenList';
 import { JupiterBusyError, jupiterBusy } from './solana/swap/jupiterBusy';
 import { JupiterTxRefused, jupiterTxRefusal, type JupiterTxExpectation } from './solana/swap/jupiterTxGuard';
 import { withWalletGuardRoom } from './solana/swap/walletGuardRoom';
+import { fitsOneTx, withCallTransfer } from './solana/swap/callTransfer';
+import type { CallCutWhy } from './call/callMoney';
 
 /** Every transaction Jupiter returns is read against the trade on screen before any caller can sign it. */
 function checked(b64: string, expect: JupiterTxExpectation): string {
@@ -166,6 +168,10 @@ export async function getQuote(params: {
    * it names (lib/solana/swap/islandBasketSol.ts checks the pool Jupiter answers with).
    */
   pin?: { dex: string };
+  /** A buy through a call (lib/call/callMoney.ts): the venue's fee is asked less the caller's cut, which the build pays beside it. */
+  call?: { cutBps: number };
+  /** Jupiter's own cap on the route's accounts: asked lower when a called buy's cut did not fit. */
+  maxAccounts?: number;
 }): Promise<JupiterQuote> {
   const qs = new URLSearchParams({
     inputMint: params.inputMint,
@@ -186,9 +192,12 @@ export async function getQuote(params: {
   // Attach the platform fee ONLY when a leg of the pair is fee-supported. The
   // SAME decision drives /swap, so platformFeeBps is never sent without a
   // matching feeAccount (which Jupiter rejects) and the fee account always exists.
-  if (!params.noPlatformFee && feeEnabled() && pickFeeMint(params.inputMint, params.outputMint)) {
-    qs.set('platformFeeBps', String(platformFeeBpsFor(params.inputMint, params.outputMint)));
+  const feeBps = !params.noPlatformFee && feeEnabled() && pickFeeMint(params.inputMint, params.outputMint) ? platformFeeBpsFor(params.inputMint, params.outputMint) : 0;
+  if (params.call && (feeBps !== SOLANA_PLATFORM_FEE_BPS || params.call.cutBps <= 0 || params.call.cutBps >= feeBps)) {
+    throw new Error('A call’s cut was asked on a swap that carries no venue fee to cut it from.');
   }
+  if (feeBps > 0) qs.set('platformFeeBps', String(feeBps - (params.call?.cutBps ?? 0)));
+  if (params.maxAccounts !== undefined) qs.set('maxAccounts', String(params.maxAccounts));
   const res = await fetch(`${JUPITER_PROXY_BASE}/quote?${qs.toString()}`, {
     headers: { Accept: 'application/json' },
     signal: params.signal,
@@ -210,6 +219,28 @@ export type PriorityLevel = 'medium' | 'high' | 'veryHigh';
 export const MAX_PRIORITY_LAMPORTS = 5_000_000; // 0.005 SOL — disclosed in the UI
 
 /**
+ * A called buy's cut was left out of the swap, so nothing was built with it: the route did not fit one
+ * transaction with it ('too-long'), or the transfer could not be added exactly ('not-added'). The send
+ * asks again for fewer accounts, then goes without the cut and says so (lib/call/calledBuy.ts).
+ */
+export class CallCutLeftOut extends Error {
+  readonly why: Extract<CallCutWhy, 'too-long' | 'not-added'>;
+  constructor(why: Extract<CallCutWhy, 'too-long' | 'not-added'>) {
+    super(why === 'too-long' ? 'With the caller’s cut this route does not fit one transaction.' : 'The caller’s cut could not be added to this swap.');
+    this.name = 'CallCutLeftOut';
+    this.why = why;
+  }
+}
+
+/** The cut a called buy's swap carries: `lamports` to `caller`, with the call's key; the quote was asked `cutBps` under the venue fee. */
+export interface SwapCall {
+  caller: string;
+  reference: string;
+  cutBps: number;
+  lamports: bigint;
+}
+
+/**
  * Build the (unsigned) swap transaction from a quote. Returns the base64
  * `swapTransaction` (a serialized VersionedTransaction) for the wallet to sign.
  */
@@ -220,12 +251,18 @@ export async function buildSwapTransaction(params: {
   priorityLevel?: PriorityLevel;
   /** Build with NO fee account. Must be paired with a quote taken with noPlatformFee. */
   noPlatformFee?: boolean;
+  /** A buy through a call: its cut is added after Jupiter's swap, in the same transaction (callTransfer.ts). */
+  call?: SwapCall;
 }): Promise<string> {
   // A no-fee build of a quote that was priced WITH a fee would hand Jupiter
   // platformFeeBps and no feeAccount, which it rejects. Refuse it here so the
   // two halves cannot drift apart.
   if (params.noPlatformFee && quoteHasPlatformFee(params.quote)) {
     throw new Error('Could not build swap (the no-fee build was given a fee-bearing quote)');
+  }
+  // The cut comes out of the venue's fee: a build that carries none has nothing to cut it from.
+  if (params.call && (params.noPlatformFee || !swapCarriesPlatformFee(params.quote.inputMint, params.quote.outputMint, params.quote.swapMode))) {
+    throw new Error('Could not build swap (a call’s cut on a swap that carries no venue fee)');
   }
   // Derive the fee account from the SAME pair-aware decision as the quote, so
   // platformFeeBps + feeAccount stay coupled (both present, or neither).
@@ -259,14 +296,23 @@ export async function buildSwapTransaction(params: {
   }
   const json = (await res.json()) as { swapTransaction?: string };
   if (!json.swapTransaction) throw new Error('No swap transaction returned');
+  const call = params.call;
+  let tx = json.swapTransaction;
+  if (call) {
+    const withCut = withCallTransfer(tx, { payer: params.userPublicKey, caller: call.caller, reference: call.reference, lamports: call.lamports });
+    if (!withCut) throw new CallCutLeftOut('not-added');
+    if (!fitsOneTx(withCut)) throw new CallCutLeftOut('too-long');
+    tx = withCut;
+  }
   // Room for the wallet's own safety check, then read like any answer from Jupiter.
-  return checked(withWalletGuardRoom(json.swapTransaction, MAX_PRIORITY_LAMPORTS), {
+  return checked(withWalletGuardRoom(tx, MAX_PRIORITY_LAMPORTS), {
     kind: 'swap',
     user: params.userPublicKey,
     quote: params.quote,
     feeBps: feeAccount ? SOLANA_PLATFORM_FEE_BPS : 0,
     feeAccount,
     maxPriorityLamports: MAX_PRIORITY_LAMPORTS,
+    ...(call ? { call: { caller: call.caller, reference: call.reference, cutBps: call.cutBps, lamports: call.lamports.toString() } } : {}),
   });
 }
 

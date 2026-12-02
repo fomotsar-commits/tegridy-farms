@@ -7,9 +7,10 @@ import { useEffect, useSyncExternalStore } from 'react';
  * countdown's "Start the clock" starts the clock, the receipt card is the receipt, and the sheet
  * ('sheet') is her move whatever her line says: its own green button is hers, and the header is
  * under its veil. So is the launch door's own screen ('door', answer twenty-six, §2.7), which also
- * gives her its own words. In memory only; the last screen mounted wins.
+ * gives her its own words. So is a call's card ('call', answer forty §2): its hold buys with the caller.
+ * In memory only; the last screen mounted wins.
  */
-export type ScreenMove = 'start' | 'add' | 'receipt' | 'sheet' | 'door';
+export type ScreenMove = 'start' | 'add' | 'receipt' | 'sheet' | 'door' | 'call';
 
 const held: { move: ScreenMove; key: symbol }[] = [];
 const listeners = new Set<() => void>();

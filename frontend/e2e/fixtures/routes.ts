@@ -727,6 +727,9 @@ export const ROUTES: readonly RouteSpec[] = [
     redirectsTo: '/',
     knownViolations: [],
   },
+  // THE CALL (island answer forty §2): a buy shared from the venue opens as its call. Audited with a
+  // signature no chain holds, the page's "no buy found" state, which keeps its heading.
+  { path: '/call/:signature', voice: 'venue', owner: 'pages/CallPage.tsx', gate: null, knownViolations: [] },
   {
     path: '/read',
     voice: null,
@@ -1081,6 +1084,8 @@ export function navigablePath(route: RouteSpec): string {
   // Any well-formed address works: this leg only redirects to /?heat=<address>,
   // and the instrument's own invalid-address state is covered by HeatCard's suite.
   if (route.path === '/read/:address') return '/read/0x0000000000000000000000000000000000000000';
+  // A signature's shape that no chain holds: the page says no buy was found, and keeps its heading.
+  if (route.path === '/call/:signature') return `/call/${'1'.repeat(64)}`;
   // Any well-formed base58 key: with writes off the page never reads the chain for it.
   if (route.path === '/curve-launch/:mint') return '/curve-launch/So11111111111111111111111111111111111111112';
   return route.path;

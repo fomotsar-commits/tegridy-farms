@@ -7,6 +7,10 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-01
+
+- The call: a buy shared from the venue opens as its call, at memetics.finance/call/ and the buy's signature: who called which coin, how long ago, whether they still hold, their heat and who bought through it, with one hold to buy with them. A buy through a call pays its caller 10% to 40% of the venue's 0.5% fee by their heat, in SOL in the same signature, only while they still hold the coin; you pay the same 0.5% in all. Share on X after a buy now posts your own call.
+
 ### 2026-11-30
 
 - Buy: the press that opens your wallet is held for one second, never tapped (the green Buy on a Jupiter route; on our own pool's route, Sign on its review). A tap does nothing and says so. While you hold, the lines above light one by one and sparks rise. Let go early and nothing is sent. Space or Enter holds it too.

@@ -71,6 +71,8 @@ export const SENDERS: Record<string, How> = {
   'components/swap/useVenueSwap.ts': { ends: 'submitPrepared' },
   // The island basket: each coin on its own approval, through the swap's send or the write layer's.
   'components/swap/IslandBasketSolana.tsx': { passes: 'lib/solana/swap/walletSwapSend.ts' },
+  // THE CALL: a buy through a call, the swap's Jupiter send rule for rule (calledBuy.ts, oneCoinSwap.ts sendJupiterLeg).
+  'pages/CallPage.tsx': { passes: 'lib/solana/swap/walletSwapSend.ts' },
   // Add, remove, open a pool, range pools, the launch curve: the review screen's one writer.
   'lib/launcher/solana/write/submit.ts': { ends: 'submitPrepared' },
   'components/solana/curve/ports.ts': { ends: 'submitPrepared' },
@@ -99,6 +101,7 @@ export const WALLET_SEND_FALLBACK: Record<string, string> = {
   'pages/SolanaSwapPage.tsx': 'the swap\'s signAndSend, for a wallet with no signTransaction',
   'components/swap/IslandBasketSolana.tsx': 'a basket coin\'s signAndSend, for a wallet with no signTransaction',
   'components/solana/lp/AddOneCoinPanel.tsx': 'the one-coin add\'s swap step, for a wallet with no signTransaction',
+  'pages/CallPage.tsx': 'a buy through a call\'s signAndSend, for a wallet with no signTransaction',
 };
 const PLUMBING = new Set(Object.entries(SENDERS).filter(([, h]) => 'plumbing' in h).map(([f]) => f));
 

@@ -9,7 +9,7 @@
  * an add paired with anything but SOL names its pairing coin, `flash-<mint>-usdc.gif`. The island makes a coin's
  * two clips the first time anyone asks and keeps them; while it makes one it answers 202 with Retry-After.
  */
-import { RECEIPT_WORDS } from './arrival';
+import { CALL_WORDS, RECEIPT_WORDS } from './arrival';
 import type { Receipt } from './receipt';
 import { sheetRoom } from './sheet';
 
@@ -38,17 +38,21 @@ const PAIR_IN_NAME: Readonly<Record<string, string>> = { SOL: '', USDC: '-usdc',
  * named by a ticker of the coin's own (identity.ts): a copy's "fake X", an add left unnamed, or a pairing coin the
  * island makes no clip for, has none. A sale has none: its card shares as it did.
  */
-export function momentClip(receipt: Pick<Receipt, 'action' | 'coin'> & Partial<Pick<Receipt, 'island' | 'pairing' | 'unnamed'>>): MomentClip | null {
+export function momentClip(receipt: Pick<Receipt, 'action' | 'coin'> & Partial<Pick<Receipt, 'island' | 'pairing' | 'unnamed' | 'signature'>>): MomentClip | null {
   if (receipt.action === 'sold') return null;
   const kind: MomentKind = receipt.action === 'added' ? 'flash' : 'shore';
   const mint = receipt.coin.mint;
   const room = sheetRoom(mint);
   const pair = kind === 'flash' ? PAIR_IN_NAME[receipt.pairing ?? 'SOL'] : '';
   if (pair === undefined) return null;
+  // THE CALL (the island's answer forty §2): a buy with its signature shares as its call, the post and link the page's.
+  const call = kind === 'shore' && receipt.signature ? receipt.signature : null;
   if (room && pair === '') {
     const text = kind === 'flash'
       ? `${RECEIPT_WORDS.lpPost(room.symbol)} ${RECEIPT_WORDS.lpLink(room.id)}`
-      : `${RECEIPT_WORDS.buyPost(room.symbol)} ${RECEIPT_WORDS.buyLink(room.id)}`;
+      : call
+        ? `${CALL_WORDS.post(room.symbol)} ${CALL_WORDS.link(call)}`
+        : `${RECEIPT_WORDS.buyPost(room.symbol)} ${RECEIPT_WORDS.buyLink(room.id)}`;
     return clipOf(kind, `${kind}-${room.id}`, room.id, text);
   }
   // Whether the ticker is the coin's own was read where the receipt was raised (identity.ts, Solana-side; this module
@@ -57,7 +61,9 @@ export function momentClip(receipt: Pick<Receipt, 'action' | 'coin'> & Partial<P
   if (!ticker) return null;
   const text = kind === 'flash'
     ? `${RECEIPT_WORDS.lpPost(ticker)} ${RECEIPT_WORDS.lpLink(room?.id ?? mint)}`
-    : `${receipt.island ? RECEIPT_WORDS.buyPost(ticker) : RECEIPT_WORDS.buyPostAny(ticker)} ${RECEIPT_WORDS.buyLinkAny(mint)}`;
+    : call
+      ? `${CALL_WORDS.post(ticker)} ${CALL_WORDS.link(call)}`
+      : `${receipt.island ? RECEIPT_WORDS.buyPost(ticker) : RECEIPT_WORDS.buyPostAny(ticker)} ${RECEIPT_WORDS.buyLinkAny(mint)}`;
   const named = ticker.toLowerCase().replace(/[^a-z0-9]/g, '') || mint;
   return clipOf(kind, `${kind}-${mint}${pair}`, named + pair, text);
 }

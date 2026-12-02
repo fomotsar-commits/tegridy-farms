@@ -25,6 +25,8 @@ export interface HoldButtonProps {
   armedFor?: string | null;
   /** Where the lines are that light one by one as the ring fills: the last look at what is about to be signed. */
   lines?: RefObject<HTMLElement | null>;
+  /** A page's own words after the hint before a press (THE CALL: " Your buy becomes your own call."); never after any other line. */
+  hintTail?: string;
   testId?: string;
   /** The button's own classes and style: its size, colour and corners. */
   className?: string;
@@ -47,7 +49,7 @@ function setRef<T>(ref: Ref<T> | undefined, value: T | null): void {
  * and, after a while, says it is still waiting: it is never armed again while a send may still land (a second hold could
  * buy twice), and it is whole again the moment the send answers.
  */
-export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, armedFor = null, lines, testId, className = '', style, wrapClassName = '', ref }: HoldButtonProps) {
+export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, armedFor = null, lines, hintTail = '', testId, className = '', style, wrapClassName = '', ref }: HoldButtonProps) {
   const hintId = useId();
   // One clock for the button's life, made once.
   const [hold] = useState(createHold);
@@ -397,6 +399,7 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
         {words.lead}
         <b>{words.strong}</b>
         {words.tail}
+        {said === 'hint' ? hintTail : null}
       </p>
     </div>
   );
