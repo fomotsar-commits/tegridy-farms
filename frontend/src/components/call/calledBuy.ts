@@ -1,4 +1,4 @@
-import { CallCutLeftOut, pickFeeMint, platformFeeBpsFor, type JupiterQuote, type SwapCall, type buildSwapTransaction, type getQuote } from '../../lib/jupiter';
+import { CallCutLeftOut, NoRouteError, pickFeeMint, platformFeeBpsFor, type JupiterQuote, type SwapCall, type buildSwapTransaction, type getQuote } from '../../lib/jupiter';
 import { callCut, callSplit, type CallCutWhy } from '../../lib/call/callMoney';
 import { sendJupiterLeg, type JupiterLegArgs, type JupiterLegDeps, type JupiterLegEnd } from '../solana/lp/oneCoinSwap';
 
@@ -26,10 +26,12 @@ export interface CalledBuyDeps extends Omit<JupiterLegDeps, 'getQuote' | 'buildS
   readCaller(): Promise<{ tier: string | null; holds: boolean | null }>;
 }
 
-export interface CalledBuyArgs extends Omit<JupiterLegArgs, 'inputMint' | 'amount' | 'onNoFee'> {
+export interface CalledBuyArgs extends Omit<JupiterLegArgs, 'inputMint' | 'amount'> {
   call: { caller: string; reference: string };
   /** What the buyer pays, in lamports: the cut comes out of it. */
   total: bigint;
+  /** This route takes no venue fee (learned on an earlier press): no cut is asked. */
+  noFee?: boolean;
 }
 
 export interface CalledBuyEnd {
@@ -47,7 +49,7 @@ export async function sendCalledBuy(d: CalledBuyDeps, a: CalledBuyArgs): Promise
     caller: a.call.caller,
     holds: reads.holds,
     tier: reads.tier,
-    venueBps: d.swapCarriesPlatformFee(SOL, coin) ? platformFeeBpsFor(SOL, coin) : 0,
+    venueBps: !a.noFee && d.swapCarriesPlatformFee(SOL, coin) ? platformFeeBpsFor(SOL, coin) : 0,
     payMint: SOL,
     coinMint: coin,
     feeMint: pickFeeMint(SOL, coin),
@@ -63,7 +65,15 @@ export async function sendCalledBuy(d: CalledBuyDeps, a: CalledBuyArgs): Promise
     const leg: JupiterLegDeps = {
       ...d,
       // The no-fee retry (jupiterFeeRetry.ts) carries no fee, so no cut: it is asked and built plain.
-      getQuote: (p) => d.getQuote({ ...p, ...(call && !p.noPlatformFee ? { call: { cutBps: call.cutBps } } : {}), ...(call && fewer !== undefined && fewer !== null ? { maxAccounts: fewer } : {}) }),
+      getQuote: async (p) => {
+        try {
+          return await d.getQuote({ ...p, ...(call && !p.noPlatformFee ? { call: { cutBps: call.cutBps } } : {}), ...(call && fewer !== undefined && fewer !== null ? { maxAccounts: fewer } : {}) });
+        } catch (e) {
+          // No shorter route, after the full one did not fit with the cut: the same dead end, so the buy goes without it.
+          if (e instanceof NoRouteError && call && typeof fewer === 'number') leftOut = 'too-long';
+          throw e;
+        }
+      },
       buildSwapTransaction: async (p) => {
         try {
           return await d.buildSwapTransaction({ ...p, ...(call && !p.noPlatformFee ? { call } : {}) });

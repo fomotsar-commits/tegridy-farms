@@ -276,7 +276,8 @@ function CallShoreWords({ call }: { call: ReceiptCall }) {
     <>
       {CALL_WORDS.shoreLead}
       <strong style={{ color: '#a0f8d0', fontWeight: 700 }}>{CALL_WORDS.shoreMark}</strong>
-      {call.why === 'paid' ? CALL_WORDS.wasPaid(call.who) : CALL_WORDS.nobodyPaid[call.why]}
+      {/* Paid is said from the transaction once it is read, never before. */}
+      {call.why !== 'paid' ? CALL_WORDS.nobodyPaid[call.why] : call.paid ? CALL_WORDS.wasPaid(call.who) : null}
     </>
   );
 }

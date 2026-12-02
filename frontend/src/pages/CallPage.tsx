@@ -18,7 +18,7 @@ import { sendCalledBuy } from '../components/call/calledBuy';
 import { CALL_WORDS } from '../lib/arrival';
 import { callKey } from '../lib/call/callKey';
 import { callableCoin } from '../lib/call/callCoins';
-import { callCard, callCoinName, callerName } from '../lib/call/callCard';
+import { callCard, callCoinName, callHoldWait, callToken, callerName } from '../lib/call/callCard';
 import { readAnswers, readBalance, readCallBuy, readSoldAt, type CallAnswers, type CallBuyRead } from '../lib/call/callRead';
 import { fetchHeat } from '../lib/heat/heatClient';
 import { lastReading } from '../lib/heat/heatStore';
@@ -168,13 +168,16 @@ function CallBody() {
   const total = AMOUNTS[amount]!.lamports;
 
   // Jupiter's price for the amount on the card: the figure a press holds the buy to.
-  const shownKey = buy && !own ? `${buy.mint}|${total}` : '';
+  // A route Jupiter's own program refused the venue's fee on (6014), learned on a press: priced, and bought, with none.
+  const [noFeeMints, setNoFeeMints] = useState<ReadonlySet<string>>(() => new Set());
+  const noFee = buy !== null && noFeeMints.has(buy.mint);
+  const shownKey = buy && !own ? `${buy.mint}|${total}|${noFee ? 'no-fee' : 'fee'}` : '';
   const [shownState, setShownState] = useState<Keyed<JupiterQuote | null>>(null);
   useEffect(() => {
     if (!buy || own) return;
     let live = true;
     const ask = () =>
-      quoteFor({ inputMint: SOL_MINT, outputMint: buy.mint, amount: total.toString(), slippageBps: SLIPPAGE_BPS }).then(
+      quoteFor({ inputMint: SOL_MINT, outputMint: buy.mint, amount: total.toString(), slippageBps: SLIPPAGE_BPS, ...(noFee ? { noPlatformFee: true } : {}) }).then(
         (q) => live && setShownState({ key: shownKey, value: q }),
         () => live && setShownState({ key: shownKey, value: null }),
       );
@@ -184,8 +187,11 @@ function CallBody() {
       live = false;
       window.clearInterval(t);
     };
-  }, [buy, own, total, shownKey]);
-  const shown = valueFor(shownState, shownKey) ?? null;
+  }, [buy, own, total, noFee, shownKey]);
+  const shownRead = valueFor(shownState, shownKey);
+  const shown = shownRead ?? null;
+  // Jupiter's row for the coin, else the buy's own decimals and the address: the hold never waits on the search.
+  const coinToken = buy ? callToken(buy.mint, token, buy.decimals) : null;
 
   const reading = heat !== null && heat !== 'unread' ? heat : null;
   const who = buy ? callerName(buy.caller, reading) : '';
@@ -202,10 +208,12 @@ function CallBody() {
         soldAt,
         answers,
         priceNow: shown ? { total, out: BigInt(shown.outAmount) } : null,
+        noFee,
       })
     : null;
 
   const send = useCallback(async () => {
+    const token = coinToken;
     if (!buy || !reference || !publicKey || !shown || !token) return;
     const user = publicKey.toBase58();
     const scope = swapPendingScope(user);
@@ -233,7 +241,8 @@ function CallBody() {
           send: (t) => sendTransaction(t, connection),
           rpc: connection,
         },
-        { call: { caller: buy.caller, reference }, shown, outputMint: buy.mint, total, slippageBps: SLIPPAGE_BPS, user, priority: 'high', uncheckedBefore: uncheckedRun.current, words },
+        { call: { caller: buy.caller, reference }, shown, outputMint: buy.mint, total, slippageBps: SLIPPAGE_BPS, user, priority: 'high', uncheckedBefore: uncheckedRun.current, words, noFee,
+          onNoFee: (waived) => setNoFeeMints((was) => { const next = new Set(was); if (waived) next.add(buy.mint); else next.delete(buy.mint); return next; }) },
       );
       const end = r.end;
       if (end.kind === 'not-sent') {
@@ -290,7 +299,7 @@ function CallBody() {
     } finally {
       setBusy(false);
     }
-  }, [buy, reference, publicKey, shown, token, amount, total, connection, signTransaction, sendTransaction, holdsNow, holdNote, releaseNote, answers, who]);
+  }, [buy, reference, publicKey, shown, coinToken, amount, total, noFee, connection, signTransaction, sendTransaction, holdsNow, holdNote, releaseNote, answers, who]);
 
   if (!buy) {
     const said = buyRead.kind === 'reading' ? CALL_WORDS.reading : buyRead.kind === 'not-found' ? CALL_WORDS.notFound : buyRead.kind === 'not-a-buy' ? CALL_WORDS.notABuy : buyRead.kind === 'buy' ? CALL_WORDS.notACall : CALL_WORDS.unread;
@@ -389,8 +398,8 @@ function CallBody() {
           <HoldButton
             testId="call-go"
             label={c.hold}
-            busyLabel={busy ? 'Buying…' : null}
-            disabled={!shown || !token || !reference || busy || venueSwap.pending.notes.length > 0}
+            busyLabel={busy ? 'Buying…' : callHoldWait(shownRead)}
+            disabled={!shown || !reference || busy || venueSwap.pending.notes.length > 0}
             lines={lines}
             hintTail={c.hintTail}
             onHeld={() => send()}

@@ -180,4 +180,53 @@ describe('a route too long for the cut', () => {
     expect(d.getQuote).toHaveBeenCalledTimes(1);
     expect(d.send).not.toHaveBeenCalled();
   });
+
+  // The review of #1418 (CodeRabbit): a shorter route that Jupiter cannot find is the same dead end as one too long.
+  it('too long, and no route at fewer accounts: the buy goes without the cut', async () => {
+    const { NoRouteError } = await import('../../lib/jupiter');
+    const d = deps();
+    vi.mocked(d.buildSwapTransaction).mockRejectedValueOnce(new CallCutLeftOut('too-long'));
+    vi.mocked(d.getQuote).mockImplementation(async (p) => {
+      if (p.maxAccounts !== undefined) throw new NoRouteError();
+      return quote({ inAmount: p.amount });
+    });
+    const r = await sendCalledBuy(d, args());
+    expect(r.end.kind).toBe('sent');
+    expect(r.cut).toBeNull();
+    expect(r.why).toBe('too-long');
+    expect(quoteAsk(d, 2).call).toBeUndefined();
+    expect(quoteAsk(d, 2).amount).toBe(TOTAL.toString());
+  });
+
+  it('no route at all, with no cut asked, is said as no route', async () => {
+    const { NoRouteError } = await import('../../lib/jupiter');
+    const d = deps({ tier: 'Resident', holds: false });
+    vi.mocked(d.getQuote).mockRejectedValue(new NoRouteError());
+    const r = await sendCalledBuy(d, args());
+    expect(r.end.kind === 'not-sent' && r.end.title).toBe('No route');
+    expect(d.getQuote).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The review of #1418 (CodeRabbit): when Jupiter's own program refuses the fee on a route (6014), the swap goes out with
+// no fee only after the buyer sees figures that say so; the page learns it from here, as the swap page does.
+describe('a route that takes no venue fee', () => {
+  it('once known, the next press asks no cut on it: the buy goes as the figures say, with nobody paid', async () => {
+    const d = deps();
+    const r = await sendCalledBuy(d, { ...args(), noFee: true });
+    expect(r.cut).toBeNull();
+    expect(r.why).toBe('no-fee');
+    expect(quoteAsk(d).call).toBeUndefined();
+    expect(quoteAsk(d).amount).toBe(TOTAL.toString());
+  });
+
+  it('tells the page, so its next figures are the no-fee ones', async () => {
+    const d = deps();
+    const onNoFee = vi.fn();
+    vi.mocked(d.simulateSwap).mockResolvedValueOnce({ ok: false, reason: '6014', jupiterIncorrectTokenProgram: true });
+    vi.mocked(d.getQuote).mockImplementation(async (p) => quote({ inAmount: p.amount, ...(p.noPlatformFee ? { platformFee: null } : {}) }));
+    const r = await sendCalledBuy(d, { ...args(), onNoFee });
+    expect(onNoFee).toHaveBeenCalledWith(true);
+    expect(r.end.kind === 'not-sent' && r.end.title).toBe('Quote changed');
+  });
 });

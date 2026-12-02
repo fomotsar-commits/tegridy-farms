@@ -84,6 +84,17 @@ describe('a buy through a call that paid its caller', () => {
     expect(screen.getByText('this call’s shore.').tagName).toBe('STRONG');
   });
 
+  // The review of #1418 (CodeRabbit): "was just paid" is said from the transaction, never before it is read.
+  it('says the caller was paid only once the transaction shows it', async () => {
+    act(() => raiseReceipt(called()));
+    await land();
+    expect(screen.getByTestId('receipt-shore-line').textContent).toBe('Your light is on this call’s shore.');
+    act(() => settleReceipt(SIG, { fee: { kind: 'site', venue: '0.001998 SOL' }, call: { who: '@caller', why: 'paid', paid: null } }));
+    expect(screen.getByTestId('receipt-shore-line').textContent).toBe('Your light is on this call’s shore.');
+    act(() => settleReceipt(SIG, { call: { who: '@caller', why: 'paid', paid: { fee: '0.002498', cut: '0.0005' } } }));
+    expect(screen.getByTestId('receipt-shore-line').textContent).toBe('Your light is on this call’s shore. @caller was just paid.');
+  });
+
   it('shares as the buyer’s own call', () => {
     act(() => raiseReceipt(called()));
     const href = screen.getByTestId('receipt-share').getAttribute('href')!;

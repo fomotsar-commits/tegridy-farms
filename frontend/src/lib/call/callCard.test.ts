@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { callCard, callCoinName, callerName, type CallCardIn } from './callCard';
+import { callCard, callCoinName, callHoldWait, callToken, callerName, type CallCardIn } from './callCard';
 import type { HeatReading } from '../heat/heatOracle';
 
 const DAY = 86_400;
@@ -155,5 +155,24 @@ describe('names', () => {
     expect(callCoinName(MINT, 'BIG BRAIN')).toBe('$BIG BRAIN');
     expect(callCoinName('7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump', 'BAYLA')).toBe('$BAYLA');
     expect(callCoinName(MINT, null)).toBe('J9zj…pump');
+  });
+});
+
+// The review of #1418 (CodeRabbit).
+describe('what the page says while it cannot buy yet', () => {
+  it('a route that takes no venue fee says so: nobody is paid on it', () => {
+    expect(callCard(base({ noFee: true })).rows.at(-1)!.small).toBe('No fee on this route, so nobody is paid.');
+  });
+
+  it('the hold says why it waits: the price on its way, or none just now', () => {
+    expect(callHoldWait(undefined)).toBe('Reading the price…');
+    expect(callHoldWait(null)).toBe('No price just now');
+    expect(callHoldWait({ outAmount: '1' })).toBeNull();
+  });
+
+  it('a coin Jupiter’s search does not know is bought by the buy’s own decimals and named by its address', () => {
+    expect(callToken(MINT, null, 6)).toEqual({ mint: MINT, symbol: 'J9zj…pump', name: 'J9zj…pump', decimals: 6 });
+    const known = { mint: MINT, symbol: 'BIG BRAIN', name: 'Big Brain', decimals: 6 };
+    expect(callToken(MINT, known, 9)).toBe(known);
   });
 });

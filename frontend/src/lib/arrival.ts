@@ -321,6 +321,10 @@ export const CALL_WORDS = {
   youPaySold: '0.5% fee. None of it goes to them: they sold.',
   /** Until the caller's heat is read: no share is said that could change under the reader's eyes. */
   youPayWaiting: '0.5% fee.',
+  /** Jupiter's own program refused the venue's fee on this route (6014): the buy goes with none, so no cut. */
+  youPayNoFee: 'No fee on this route, so nobody is paid.',
+  readingPrice: 'Reading the price…',
+  noPrice: 'No price just now',
   hold: 'Hold to buy with them',
   holdSold: 'Hold to buy',
   /** After "A tap does nothing. Hold for one second." (lib/hold.ts HOLD_WORDS.hint). */

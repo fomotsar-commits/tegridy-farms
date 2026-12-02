@@ -35,6 +35,8 @@ export interface CallCardIn {
   answers: CallAnswers | null | undefined;
   /** Jupiter's quote now for the amount on the card: what it pays, and what it would get. Null when there is none. */
   priceNow: { total: bigint; out: bigint } | null;
+  /** This route takes no venue fee (Jupiter's 6014, learned on a press): nobody is paid on it. */
+  noFee?: boolean;
 }
 
 export interface CallCardRow {
@@ -59,6 +61,18 @@ export interface CallCardOut {
 /** The caller: their X handle from their own reading, else their address's head and tail. */
 export function callerName(caller: string, reading: HeatReading | null): string {
   return reading && reading.address === caller && reading.xHandle ? `@${reading.xHandle}` : shortAddress(caller);
+}
+
+/** Why the hold waits, on the button: the price on its way (undefined), none just now (null); null when it can buy. */
+export function callHoldWait(shown: object | null | undefined): string | null {
+  return shown === undefined ? CALL_WORDS.readingPrice : shown === null ? CALL_WORDS.noPrice : null;
+}
+
+/** The coin as the buy needs it: Jupiter's row when its search knows the coin, else the buy's own decimals and the address. */
+export function callToken<T extends { mint: string; symbol: string; name: string; decimals: number }>(mint: string, resolved: T | null, decimals: number): T | { mint: string; symbol: string; name: string; decimals: number } {
+  if (resolved) return resolved;
+  const named = claimedTicker(mint, null) ?? shortAddress(mint);
+  return { mint, symbol: named, name: named, decimals };
 }
 
 /** The coin: a ticker of its own after a "$", a copy as the venue names it ("fake SOY"), else its address's head and tail. */
@@ -127,7 +141,7 @@ export function callCard(i: CallCardIn): CallCardOut {
     { label: CALL_WORDS.heat, value: i.heat === null ? '…' : i.heat === 'unread' ? CALL_WORDS.unreadRow : heatLine(i.heat, i.now) },
     ...(change === null ? [] : [{ label: CALL_WORDS.since, value: change }]),
     answered,
-    { label: CALL_WORDS.youPay, value: null, small: cold ? CALL_WORDS.youPaySold : i.heat === null ? CALL_WORDS.youPayWaiting : CALL_WORDS.youPayCut(rate) },
+    { label: CALL_WORDS.youPay, value: null, small: cold ? CALL_WORDS.youPaySold : i.noFee ? CALL_WORDS.youPayNoFee : i.heat === null ? CALL_WORDS.youPayWaiting : CALL_WORDS.youPayCut(rate) },
   ];
   return {
     own,
