@@ -36,6 +36,7 @@ const receipt = {
  */
 function node() {
   const state = {
+    head: '0x6',
     tx: mined as object,
     block: [] as object[],
     receipt: null as object | null,
@@ -51,7 +52,7 @@ function node() {
         async request({ method, params }: { method: string; params?: unknown[] }) {
           state.asked += 1;
           if (method === 'eth_chainId') return '0x7a69';
-          if (method === 'eth_blockNumber') return '0x6';
+          if (method === 'eth_blockNumber') return state.head;
           if (method === 'eth_getTransactionByHash') {
             if (state.txReadFails) throw Object.assign(new Error('limit exceeded'), { code: -32005 });
             return state.tx;
@@ -84,8 +85,11 @@ function follow(wait: Promise<{ status: string }>) {
   return () => now;
 }
 
-const screenWait = (config: ReturnType<typeof node>['config']) =>
-  follow(waitForTransactionReceipt(config, { hash: HASH, timeout: RECEIPT_WAIT_TIMEOUT_MS }));
+const screenWait = (config: ReturnType<typeof node>['config'], confirmations?: number) =>
+  follow(waitForTransactionReceipt(config, { hash: HASH, confirmations, timeout: RECEIPT_WAIT_TIMEOUT_MS }));
+
+/** A receipt read the node refuses, as a rate limit does: neither a receipt nor an empty answer. */
+const refused = () => { throw Object.assign(new Error('limit exceeded'), { code: -32005 }); };
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -129,6 +133,67 @@ describe('a mined transaction whose receipt reads as nothing', () => {
     state.txReadFails = true;
     await vi.advanceTimersByTimeAsync(48_000);
     expect(now()).toBe('WaitForTransactionReceiptTimeoutError');
+  });
+});
+
+describe('a receipt the node does give, late or unevenly', () => {
+  // The head stays: viem asks again only on a new block, so the receipt the watch read must count.
+  it('answered after the first reads: the wait confirms without waiting for another block', async () => {
+    vi.useFakeTimers();
+    const { config, state } = node();
+    const now = screenWait(config);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(now()).toBe('waiting');
+    state.receipt = receipt;
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(now()).toBe('success');
+  });
+
+  it('reads of the receipt that are refused say nothing: the wait goes on and then confirms', async () => {
+    vi.useFakeTimers();
+    const { config, state } = node();
+    const now = screenWait(config);
+    await vi.advanceTimersByTimeAsync(1_000);
+    state.receiptFor = refused;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(now()).toBe('waiting');
+    state.receiptFor = undefined;
+    state.receipt = receipt;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(now()).toBe('success');
+  });
+
+  it('one empty answer is not enough, however long the reads before it were refused', async () => {
+    vi.useFakeTimers();
+    const { config, state } = node();
+    const now = screenWait(config);
+    await vi.advanceTimersByTimeAsync(1_000);
+    state.receiptFor = refused;
+    await vi.advanceTimersByTimeAsync(11_000);
+    state.receiptFor = undefined; // empty again, from 12 s
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(now()).toBe('waiting');
+    state.receipt = receipt;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(now()).toBe('success');
+  });
+
+  it('a wait for two confirmations that has had the receipt is not unread when it then reads empty', async () => {
+    vi.useFakeTimers();
+    const { config, state } = node();
+    const inHead = { ...receipt, blockNumber: '0x6' };
+    state.tx = { ...mined, blockNumber: '0x6' };
+    state.receipt = inHead;
+    const now = screenWait(config, 2);
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(now()).toBe('waiting'); // one confirmation is not two
+    state.receipt = null;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(now()).toBe('waiting');
+    state.receipt = inHead;
+    state.head = '0x7';
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(now()).toBe('success');
   });
 });
 

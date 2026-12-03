@@ -2,7 +2,7 @@ import { getDefaultWallets, connectorsForWallets } from '@rainbow-me/rainbowkit'
 import { createConfig } from 'wagmi';
 import { injected, coinbaseWallet } from 'wagmi/connectors';
 import { coinbaseWalletFromBase, phantomWallet, trustWallet, tangemWallet, rabbyWallet } from './rainbowkitWallets';
-import { WAGMI_CHAINS, WAGMI_POLLING_INTERVAL, WAGMI_TRANSPORTS } from './chains/viemChains';
+import { WAGMI_CACHE_TIME, WAGMI_CHAINS, WAGMI_POLLING_INTERVAL, WAGMI_TRANSPORTS } from './chains/viemChains';
 import { watchReceiptWaits } from './minedUnread';
 
 const projectId = import.meta.env.VITE_WALLETCONNECT_PROJECT_ID as string | undefined;
@@ -155,6 +155,7 @@ function buildConfig() {
       chains: WAGMI_CHAINS as never,
       transports,
       pollingInterval: WAGMI_POLLING_INTERVAL,
+      cacheTime: WAGMI_CACHE_TIME,
     });
   }
 
@@ -178,6 +179,7 @@ function buildConfig() {
     chains: WAGMI_CHAINS as never,
     transports,
     pollingInterval: WAGMI_POLLING_INTERVAL,
+    cacheTime: WAGMI_CACHE_TIME,
   });
 }
 

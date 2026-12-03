@@ -1,4 +1,4 @@
-import { WaitForTransactionReceiptTimeoutError, type Client, type Hash, type WaitForTransactionReceiptParameters } from 'viem';
+import { TransactionReceiptNotFoundError, WaitForTransactionReceiptTimeoutError, type Client, type TransactionReceipt, type WaitForTransactionReceiptParameters } from 'viem';
 import { getTransaction, getTransactionReceipt, waitForTransactionReceipt } from 'viem/actions';
 import type { Config } from 'wagmi';
 
@@ -10,22 +10,37 @@ import type { Config } from 'wagmi';
 // about twenty: a swap quote older than thirty only refreshes on the next press.
 export const MINED_UNREAD_AFTER_MS = 10_000;
 const LOOK_EVERY_MS = 5_000;
+// One empty answer can be one node of the roster running a block behind the others.
+const EMPTY_ANSWERS = 2;
 
 /**
- * Never resolves. Rejects once `hash` has been in a block for MINED_UNREAD_AFTER_MS and its
- * receipt still reads as nothing, with the error of the wait's own timeout: every surface
- * reads that as unread, and the app does not retry it. A pending transaction is not ended.
+ * Rejects with the timeout's own error, which every surface reads as unread and the query client
+ * does not retry, when a mined transaction's receipt keeps being answered empty. A receipt it
+ * reads settles a one-confirmation wait (viem would hold it for another block) and ends the watch
+ * on a deeper one: a transaction whose receipt has been read is never reported unread.
  */
-function unreadOnceMined(client: Client, hash: Hash, ended: AbortSignal): Promise<never> {
-  return new Promise((_, reject) => {
+function watchMined(client: Client, wait: WaitForTransactionReceiptParameters, ended: AbortSignal): Promise<TransactionReceipt> {
+  const { hash, confirmations = 1 } = wait;
+  return new Promise((resolve, reject) => {
     let minedSince: number | undefined;
+    let empty = 0;
     const look = async () => {
       const tx = await getTransaction(client, { hash }).catch(() => undefined);
-      // A read that failed says nothing: only a transaction read as in no block restarts the clock.
-      if (tx) minedSince = tx.blockNumber === null ? undefined : (minedSince ?? Date.now());
-      if (minedSince !== undefined && Date.now() - minedSince >= MINED_UNREAD_AFTER_MS) {
-        const receipt = await getTransactionReceipt(client, { hash }).catch(() => undefined);
-        if (!receipt) return reject(new WaitForTransactionReceiptTimeoutError({ hash }));
+      // A read that failed says nothing: only a transaction read as in no block starts over.
+      if (tx?.blockNumber === null) {
+        minedSince = undefined;
+        empty = 0;
+      } else if (tx) minedSince ??= Date.now();
+      if (minedSince !== undefined) {
+        // null: the node answered, and has no receipt. undefined: the read failed.
+        const receipt = await getTransactionReceipt(client, { hash }).catch((error: unknown) =>
+          error instanceof TransactionReceiptNotFoundError ? null : undefined,
+        );
+        if (receipt) return confirmations <= 1 ? resolve(receipt) : undefined;
+        if (receipt === null) empty += 1;
+        if (empty >= EMPTY_ANSWERS && Date.now() - minedSince >= MINED_UNREAD_AFTER_MS) {
+          return reject(new WaitForTransactionReceiptTimeoutError({ hash }));
+        }
       }
       if (!ended.aborted) timer = setTimeout(look, LOOK_EVERY_MS);
     };
@@ -41,17 +56,17 @@ async function watchedWait(client: Client, parameters: WaitForTransactionReceipt
   try {
     return await Promise.race([
       waitForTransactionReceipt(client, { ...parameters, signal: ended.signal }),
-      unreadOnceMined(client, parameters.hash, ended.signal),
+      watchMined(client, parameters, ended.signal),
     ]);
   } finally {
+    // Stops both: viem's polling is cancelled by the signal, the watch by its listener.
     ended.abort();
   }
 }
 
 /**
- * Puts the watch on every client `config` hands out. wagmi's action calls a client's own
- * `waitForTransactionReceipt` when it has one, and a public client built from that client
- * keeps it, so hook waits and direct waits both pass through here.
+ * wagmi's waitForTransactionReceipt calls the client's own method of that name, and a public
+ * client built from it keeps it, so hook waits and direct waits both pass through here.
  */
 export function watchReceiptWaits<C extends Pick<Config, 'getClient'>>(config: C): C {
   const getClient = config.getClient;
