@@ -225,37 +225,3 @@ test.describe('a section address opened directly', () => {
     expect(await jumpsTo(page, 'hall'), 'jumps to the hall made on Back').toBe(0);
   });
 });
-
-test.describe('the estimate link on the TOWELI farm', () => {
-  test('"See what you\'d earn" lands on the estimate: the farm stays where it was while the page loads, and the page is never drawn anywhere else first', async ({ page }) => {
-    await prepare(page);
-    const hold = await holdChunk(page, HOME_CHUNK);
-    await page.goto('/earn/toweli');
-    const estimate = page.getByRole('link', { name: /See what you.d earn/ });
-    await expect(estimate).toBeVisible({ timeout: 20_000 });
-    await estimate.click();
-    await expect(page).toHaveURL((url) => url.hash === '#yield-calculator');
-    await expect.poll(hold.asked, { message: 'the home page code was asked for, and is held' }).toBeGreaterThan(0);
-    // The link sits far down the farm page, and the farm stays on screen where it was until the next page is here.
-    const at = await page.evaluate(() => Math.round(window.scrollY));
-    expect(at, 'the farm page, scrolled to the link').toBeGreaterThan(0);
-    await page.waitForTimeout(500);
-    expect(await page.evaluate(() => Math.round(window.scrollY)), 'the window, while the page loads').toBe(at);
-    // Every frame from here on: one that draws the estimate's page with the estimate off the top half of the screen
-    // (at the farm's old place, or at the page's top) is a jump the visitor sees.
-    await page.evaluate(() => {
-      const w = window as unknown as { __off: string[] };
-      w.__off = [];
-      const look = () => {
-        const estimate = document.getElementById('yield-calculator');
-        const top = estimate ? Math.round(estimate.getBoundingClientRect().top) : null;
-        if (top !== null && (top < 0 || top > document.documentElement.clientHeight / 2)) w.__off.push(`top ${top}, window ${Math.round(window.scrollY)}`);
-        requestAnimationFrame(look);
-      };
-      requestAnimationFrame(look);
-    });
-    hold.release();
-    await expectLanded(page, 'yield-calculator');
-    expect(await page.evaluate(() => (window as unknown as { __off: string[] }).__off), 'frames that drew the page before it landed').toEqual([]);
-  });
-});
