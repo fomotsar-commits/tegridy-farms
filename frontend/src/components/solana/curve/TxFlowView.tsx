@@ -17,6 +17,7 @@ import { PLATFORM_TREASURY_VAULT } from '../../../lib/launcher/solana/curve/prog
 import type { ReviewState, TxFlow } from './useTxFlow';
 import { quoteCoin, type QuoteCoin } from '../../../lib/solana/lp/quotes';
 import { NOTHING_WHY, type PriceReference } from '../../../lib/solana/lp/poolHealth';
+import { holdPress } from '../../../lib/bringIntoView';
 
 // What the user sees between pressing a Review button and the chain's answer.
 // Every word here is about THIS transaction, and the numbers come from the
@@ -1254,6 +1255,9 @@ export function TxOutcomeCard({
   /** Under "Done" on a confirmed one: what landed and where to go next, from a panel that says so. */
   confirmedNext?: ReactNode;
 }) {
+  // Every button here ends the outcome and the form is drawn where this card was: a double tap's
+  // second tap must not press what slides under the finger (often Review, which builds again).
+  const reset = () => { holdPress(); onReset(); };
   // Done is news; everything else needs the user to read it before acting.
   const a11y = {
     ref: boxRef,
@@ -1269,7 +1273,7 @@ export function TxOutcomeCard({
           {confirmedNext}
           <SignatureRow signature={outcome.signature} />
           {explorerUrl && <ExplorerLink href={explorerUrl} />}
-          <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
+          <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
             Close
           </button>
         </div>
@@ -1282,7 +1286,7 @@ export function TxOutcomeCard({
           <Notice>{feesSpentText(fees)}</Notice>
           <SignatureRow signature={outcome.signature} />
           {explorerUrl && <ExplorerLink href={explorerUrl} />}
-          <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
+          <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
             Start over
           </button>
         </div>
@@ -1292,7 +1296,7 @@ export function TxOutcomeCard({
         <div {...a11y} data-testid="tx-outcome" data-status="expired">
           <Notice tone="warn">{EXPIRED_TEXT}</Notice>
           {outcome.signature && <SignatureRow signature={outcome.signature} />}
-          <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
+          <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
             Start over
           </button>
         </div>
@@ -1330,7 +1334,7 @@ export function TxOutcomeCard({
             >
               Check again
             </button>
-            <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px]">
+            <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px]">
               I checked my wallet: start over
             </button>
             {resetMeans && <p className="text-white/55">{resetMeans}</p>}
@@ -1341,7 +1345,7 @@ export function TxOutcomeCard({
         <div {...a11y} data-testid="tx-outcome" data-status="unknown">
           <Notice tone="warn">We cannot tell whether this was sent.</Notice>
           <Notice>{outcome.message}</Notice>
-          <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
+          <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
             I checked my wallet: start over
           </button>
         </div>
@@ -1352,7 +1356,7 @@ export function TxOutcomeCard({
           <Notice tone="warn">{outcome.retry ? NOT_READ_COPY : NOT_SENT_COPY[outcome.stage]}</Notice>
           {outcome.message && <Notice>{outcome.message}</Notice>}
           <Notice>Nothing was charged.</Notice>
-          <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
+          <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
             Start over
           </button>
         </div>
@@ -1515,7 +1519,7 @@ export function TxFlowView({
             Sign in wallet
           </button>
           )}
-          <button type="button" className="btn-secondary min-h-[44px] w-full py-2.5 text-[13px]" onClick={flow.reset}>
+          <button type="button" className="btn-secondary min-h-[44px] w-full py-2.5 text-[13px]" onClick={() => { holdPress(); flow.reset(); }}>
             {s.expired || s.renewing ? 'Start over' : 'Cancel'}
           </button>
         </div>

@@ -11,6 +11,7 @@ The site's Changelog tab shows both files.
 
 - The transaction receipt card shows its chain and status (Pending, Confirmed, Unconfirmed and the rest) whole, on their own line under the venue's name. Before, the status ran off the card's right edge, nearly all of it on a phone.
 - Phones: pop-up notices now appear below the header instead of over it and the wallet button, and a notice's button, such as Check on Explorer, is tall enough for a thumb.
+- Swap, launch and Range on Solana: a double tap on Cancel, Start over or Close no longer presses what appears under your finger as the form comes back (often Review, which built the transaction again).
 
 ### 2026-11-30
 

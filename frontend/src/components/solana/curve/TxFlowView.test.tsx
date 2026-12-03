@@ -26,6 +26,10 @@ function outcome(o: TxOutcome) {
 
 afterEach(() => {
   vi.useRealTimers();
+  // A key press forgets the last finger (bringIntoView). fireEvent.click sends no pointerdown and
+  // lands at 0,0, so a pointerdown left at 0,0 by one test made the next test's Start over hold
+  // its own next click there. On a real screen every tap brings its own pointerdown.
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
 });
 
 // ---------------------------------------------------------------------------
@@ -1168,6 +1172,44 @@ describe('one press (signWhenReady): a claim goes to the wallet once its test ru
       await vi.waitFor(() => expect(api.submitPrepared).toHaveBeenCalled());
     });
     expect(signed(api)).toEqual([fresh]);
+  });
+});
+
+// #1301 held a double tap's second tap on the Pools page when a press moved the screen; the
+// swap, launcher and Range flows were left out. Cancel, Start over and the outcome's buttons
+// take the flow back to its form: the button pressed is gone and the form is drawn where it
+// was, so a double tap's second tap pressed what slid under the finger (often Review again).
+describe('a double tap on a button that ends the flow presses nothing that appears under it', () => {
+  const at = { clientX: 140, clientY: 320 };
+  const tap = (el: HTMLElement) => {
+    fireEvent.pointerDown(el, { ...at, pointerType: 'touch' });
+    fireEvent.click(el, at);
+  };
+
+  it('Cancel on the review: the second tap does not open the review again', async () => {
+    const build = builds(prepared(buySummary()), again());
+    render(<Flow api={confirmedApi()} build={build} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Review' }), { clientX: 10, clientY: 10 });
+    });
+    expect(build).toHaveBeenCalledTimes(1);
+    await act(async () => tap(screen.getByRole('button', { name: 'Cancel' })));
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    await act(async () => tap(screen.getByRole('button', { name: 'Review' })));
+    expect(build).toHaveBeenCalledTimes(1);
+  });
+
+  it('Start over on an outcome: the second tap does not start the next review', async () => {
+    const api = fakeApi({ submitPrepared: vi.fn(async (): Promise<TxOutcome> => ({ status: 'not-sent', stage: 'sign', message: 'User rejected the request.' })) });
+    const build = builds(prepared(buySummary()), again());
+    render(<Flow api={api} build={build} signWhenReady />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Review' }), { clientX: 10, clientY: 10 });
+    });
+    await vi.waitFor(() => expect(screen.getByTestId('tx-outcome')).toHaveAttribute('data-status', 'not-sent'));
+    await act(async () => tap(screen.getByRole('button', { name: 'Start over' })));
+    await act(async () => tap(screen.getByRole('button', { name: 'Review' })));
+    expect(build).toHaveBeenCalledTimes(1);
   });
 });
 
