@@ -548,18 +548,6 @@ function ToweliFarm() {
               <BoostScheduleTable selectedLockLabel={selectedLock.label} aprNum={pool.aprNum} />
             </div>
 
-            {/* The wallet-less estimate is on the TOWELI room's own home: HomePage
-                draws <YieldCalculator/> only in the TOWELI voice and only with no
-                wallet, as here. Never `/`: that is the venue's door, which leaves
-                the room and has no estimate. e2e/section-links.spec.ts walks it. */}
-            <div className="mb-6">
-              <Link
-                to="/toweli#yield-calculator"
-                className="inline-flex items-center gap-1.5 text-[12px] text-white/70 hover:text-white transition-colors"
-              >
-                See what you&rsquo;d earn before connecting &#8594;
-              </Link>
-            </div>
             </div>
             <ToweliTitleBlock />
             </div>

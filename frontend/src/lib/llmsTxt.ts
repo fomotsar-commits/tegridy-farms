@@ -262,7 +262,9 @@ export function renderLlmsTxt(f: LlmsFacts, meta: { date: string; commit?: strin
   out.push('');
 
   out.push('## Staking terms', '');
-  out.push(`- TOWELI staking on Ethereum: ${terms(f.toweliStaking)}.`);
+  // Staking v1 is closing (stakingBetaOver.ts): no new stakes, rewards stopped. A lock already held
+  // keeps its terms, the early-exit cost included, so they are still printed.
+  out.push(`- TOWELI staking on Ethereum: closing; it takes no new stakes and its rewards have stopped. Locks already held: ${terms(f.toweliStaking)}.`);
   const ladderDoors = f.doors.filter((d) => d.stakeRail === 'ladder').map((d) => d.name);
   if (ladderDoors.length > 0) {
     out.push(`- Ladder pools (${ladderDoors.join(', ')}): ${terms(f.ladderStaking)}.`);

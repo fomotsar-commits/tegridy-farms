@@ -23,6 +23,7 @@ on:
       - frontend/src/components/solana/**
       - frontend/src/lib/solana/**
       - frontend/src/lib/launcher/solana/**
+      - frontend/src/lib/launchMetadata/**
   schedule:
     # Mondays: mainnet's programs or the page can move under the specs with no PR here.
     - cron: '23 7 * * 1'
@@ -82,7 +83,8 @@ jobs:
             'frontend/api/solrpc.js' \
             'frontend/src/components/solana/**' \
             'frontend/src/lib/solana/**' \
-            'frontend/src/lib/launcher/solana/**')
+            'frontend/src/lib/launcher/solana/**' \
+            'frontend/src/lib/launchMetadata/**')
           case "$verdict" in
             true|false) say "$verdict" ;;
             *) echo "::warning::diff-scope returned '$verdict', running the real job"; say true ;;
