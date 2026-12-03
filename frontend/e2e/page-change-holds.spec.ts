@@ -61,3 +61,34 @@ test('a tap on Add keeps the home on screen until the pools page is here, with n
   const shown = await page.evaluate(() => (window as unknown as { __shown: string[] }).__shown);
   expect(shown).toEqual(['home', 'pools']);
 });
+
+// Review of #1416: the router writes the change's history entry at the press. Taking it back by replacing that
+// entry left two of this page, and the next Back seemed to do nothing.
+test('the page’s own word takes back a change on its way, and Back then leaves the page', async ({ page }) => {
+  await page.goto('/');
+  const bar = page.locator('nav[aria-label="Main navigation"]');
+  const earn = bar.getByRole('link', { name: 'Earn' });
+  await earn.waitFor({ timeout: 30_000 });
+  await earn.click();
+  // The address changes at the press; the page on screen is Earn only once its heading is drawn.
+  const heading = page.locator('#main-content h1').first();
+  await expect(heading).toHaveText(/^Earn/, { timeout: 30_000 });
+
+  await page.route(CHUNK, async (route) => {
+    await new Promise((r) => setTimeout(r, 1_000));
+    await route.continue();
+  });
+  await bar.getByRole('link', { name: 'Add' }).click();
+  await expect(page).toHaveURL(/\/pools$/);
+  await expect(heading).toHaveText(/^Earn/);
+  await earn.click();
+  await expect(page).toHaveURL(/\/earn$/);
+  // The pools page's code arrives and changes nothing: the change was taken back.
+  await page.waitForTimeout(2_500);
+  await expect(page).toHaveURL(/\/earn$/);
+  await expect(page.locator('#pools-panel')).toHaveCount(0);
+  await expect(earn).toHaveAttribute('aria-current', 'page');
+
+  await page.goBack();
+  await expect(page).toHaveURL(/^https?:\/\/[^/]+\/$/);
+});

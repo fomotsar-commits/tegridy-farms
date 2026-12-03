@@ -183,6 +183,13 @@ describe('where the app draws its pages', () => {
     }
   });
 
+  it('both bars’ words take back a change on its way as the lit tab does', () => {
+    for (const bar of ['components/layout/BottomNav.tsx', 'components/layout/TopNav.tsx']) {
+      expect(read(bar), bar).toContain('useOwnLinkPress()');
+      expect(read(bar), bar).toContain('ownLink(to, e)');
+    }
+  });
+
   it('a tab host’s panel arrives through PageSuspense', () => {
     for (const host of ['pages/SectionHost.tsx', 'pages/TradeHostPage.tsx', 'pages/LearnPage.tsx', 'pages/InfoPage.tsx', 'pages/ActivityPage.tsx']) {
       const source = read(host);

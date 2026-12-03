@@ -1,9 +1,9 @@
 // Island answer forty §6 D: the old page stays on screen until the next one's code is here (PageSuspense.tsx).
 // A press on the bar must not look dead meanwhile: its word lights at once, and the page it opens follows.
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { lazy, Suspense, type ComponentType } from 'react';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 
 vi.mock('wagmi', () => ({ useAccount: () => ({ isConnected: false }) }));
 
@@ -38,6 +38,25 @@ function mount(Pools: ComponentType, Earn: ComponentType = () => <h1>Earn</h1>) 
     </MemoryRouter>,
   );
 }
+
+/** In the browser's own history, where the router writes a change's entry at the press (useStayHere.ts). */
+function mountInBrowser(Pools: ComponentType) {
+  window.history.replaceState(null, '', '/');
+  render(
+    <BrowserRouter>
+      <Suspense fallback={<p>layout fallback</p>}>
+        <Routes>
+          <Route path="/" element={<h1>The home</h1>} />
+          <Route path="/pools" element={<Pools />} />
+          <Route path="/earn" element={<h1>Earn</h1>} />
+        </Routes>
+      </Suspense>
+      <BottomNav />
+    </BrowserRouter>,
+  );
+  return slot();
+}
+const slot = () => (window.history.state as { idx: number }).idx;
 
 const lit = () =>
   screen
@@ -102,6 +121,39 @@ describe('BottomNav: a press while the page it opens is on its way', () => {
     await pools.arrive();
     expect(screen.getByRole('heading', { name: 'The home' })).toBeInTheDocument();
     expect(lit()).toEqual(['Island']);
+  });
+
+  it('Back before the page it opened arrives takes the press away', async () => {
+    const pools = later('Liquidity pools.');
+    mountInBrowser(pools.Page);
+    await press('Add');
+    expect(lit()).toEqual(['Add']);
+    await act(async () => { window.history.back(); });
+    await waitFor(() => expect(lit()).toEqual(['Island']));
+    expect(screen.getByRole('heading', { name: 'The home' })).toBeInTheDocument();
+  });
+
+  it('the page’s own word takes the change back through history: Back after it is never this page again', async () => {
+    const pools = later('Liquidity pools.');
+    const start = mountInBrowser(pools.Page);
+    await press('Add');
+    expect(slot()).toBe(start + 1);
+    await press('Island');
+    await waitFor(() => expect(slot()).toBe(start));
+    expect(window.location.pathname).toBe('/');
+    expect(screen.getByRole('heading', { name: 'The home' })).toBeInTheDocument();
+    expect(lit()).toEqual(['Island']);
+  });
+
+  it('a press on another word while a change is on its way goes there, through history', async () => {
+    const pools = later('Liquidity pools.');
+    const start = mountInBrowser(pools.Page);
+    await press('Add');
+    await press('Earn');
+    expect(slot()).toBe(start + 2);
+    expect(window.location.pathname).toBe('/earn');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Earn' })).toBeInTheDocument());
+    expect(lit()).toEqual(['Earn']);
   });
 
   it('a press that opens a new tab instead lights nothing here', async () => {
