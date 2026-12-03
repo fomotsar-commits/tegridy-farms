@@ -29,7 +29,7 @@
 import { expect, test, type Browser, type Page, type Route } from '@playwright/test';
 import { PublicKey, type Keypair } from '@solana/web3.js';
 import { TOKEN_2022_PROGRAM_ID } from '@solana/spl-token';
-import { RECEIPT_WORDS } from '../src/lib/arrival';
+import { CALL_WORDS, RECEIPT_WORDS } from '../src/lib/arrival';
 import { deriveAmmConfig, derivePool, sortMints } from '../src/lib/solana/cpswap/program';
 import { BAYLA_MINT, bayla, giveBayla } from './fixtures/bayla';
 import { CP_SWAP_PROGRAM, WSOL, accountOwner, fundedKeypair, poolFacts, sol } from './fixtures/chain';
@@ -58,6 +58,13 @@ const shoreLine = (p: Page) => card(p).getByTestId('receipt-shore-line');
 const floorLine = (p: Page) => card(p).getByTestId('receipt-floor-line');
 /** Every canvas a moment puts on the body, outside the card: the shore's fire and the pool's fx. */
 const bodyCanvases = (p: Page) => p.locator('body > canvas.receipt-fx, body > canvas.receipt-floor-fx');
+/** The card's signature, read whole from its explorer link's name: a buy's call is this signature's page. */
+async function signatureOf(p: Page): Promise<string> {
+  const label = await card(p).getByRole('link', { name: /^The transaction \S+ on the explorer/ }).getAttribute('aria-label');
+  const signature = label?.match(/^The transaction (\S+) on the explorer/)?.[1] ?? '';
+  expect(signature, 'the card names its whole signature').toMatch(/^[1-9A-HJ-NP-Za-km-z]{64,88}$/);
+  return signature;
+}
 
 /**
  * The moment's last beat lands about five seconds after the card is raised (the shore's at
@@ -209,16 +216,15 @@ for (const motion of MOTIONS) {
     // This coin has no room on the island: no slot is kept for a line, and none is said.
     await expect(card(p).getByTestId('receipt-shore-slot')).toHaveCount(0);
 
-    // At rest, after the beats: still lit, still no line, and Share on X with the coin's own post (the moment for every
-    // coin: its ticker is its own, so it is a name to post it under). Built from the words alone, as below.
+    // At rest, after the beats: still lit, still no line, and Share on X with the buy's call under the coin's own
+    // ticker (island answer forty §2: a shared buy opens as its call). Built from the words alone, as below.
     await p.waitForTimeout(AFTER_THE_BEATS_MS + 3_000);
     await expect(flameRing(p)).toHaveAttribute('data-shore', 'lit');
     await expect(shoreLine(p)).toHaveCount(0);
     await expect(card(p)).not.toContainText(RECEIPT_WORDS.shoreMark(SYMBOL));
     const share = card(p).getByTestId('receipt-share');
     await expect(share).toHaveText(RECEIPT_WORDS.shareX);
-    const post = `${RECEIPT_WORDS.buyPostAny(SYMBOL)} ${RECEIPT_WORDS.buyLinkAny(mint.toBase58())}`;
-    await expect(share).toHaveAttribute('href', `https://x.com/intent/post?text=${encodeURIComponent(post)}`);
+    await expect(share).toHaveAttribute('href', CALL_WORDS.intent(SYMBOL, await signatureOf(p)));
     await expect(card(p).getByTestId('receipt-title')).toHaveText(new RegExp(`^Bought (.+ )?${SYMBOL}$`));
     await headOnScreen(p);
 
@@ -315,7 +321,7 @@ test("a buy of an island coin at 390, through its room's Buy sheet: the shore, t
   await expect(shoreLine(p)).toHaveText(RECEIPT_WORDS.shore('BAYLA'), { timeout: 15_000 });
 
   // At rest, after the beats: still lit, the line and its marked words, the clock line, and Share on X with
-  // the shore's post (island answer thirty-six: a buy in a room shares its moment).
+  // the buy's call (island answer forty §2: a shared buy, a room's too, opens as its call).
   await p.waitForTimeout(AFTER_THE_BEATS_MS + 3_000);
   await expect(flameRing(p)).toHaveAttribute('data-shore', 'lit');
   await expect(shoreLine(p)).toHaveText(RECEIPT_WORDS.shore('BAYLA'));
@@ -325,8 +331,7 @@ test("a buy of an island coin at 390, through its room's Buy sheet: the shore, t
   await expect(share).toHaveText(RECEIPT_WORDS.shareX);
   // Built from the words alone: lib/momentShare.ts reaches lib/solana.ts, which reads Vite's import.meta.env and
   // cannot load in Playwright's Node.
-  const post = `${RECEIPT_WORDS.buyPost('BAYLA')} ${RECEIPT_WORDS.buyLink('bayla')}`;
-  await expect(share).toHaveAttribute('href', `https://x.com/intent/post?text=${encodeURIComponent(post)}`);
+  await expect(share).toHaveAttribute('href', CALL_WORDS.intent('BAYLA', await signatureOf(p)));
   await expect(card(p).getByTestId('receipt-title')).toHaveText(/^Bought (.+ )?BAYLA$/);
   await headOnScreen(p);
 
