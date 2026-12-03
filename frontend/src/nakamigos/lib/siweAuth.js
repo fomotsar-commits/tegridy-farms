@@ -50,7 +50,7 @@ export function buildSiweMessage(address, nonce) {
   return new SiweMessage({
     domain: window.location.host,
     address,
-    statement: "Sign in to Tegriddy Farms",
+    statement: "Sign in to memetics.finance",
     uri: window.location.origin,
     version: "1",
     chainId: SIWE_CHAIN_ID,

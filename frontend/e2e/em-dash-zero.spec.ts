@@ -272,8 +272,9 @@ const ROOM_VOICE_DEBT: Record<string, number> = {
   // the same sources on every push). The TOWELI-skin doors carry the protocol cluster.
   // 11 -> 9 on 2026-11-08: NFT lending's move to Gondi rewrote copy TOWELI's room shows.
   // 9 -> 8 on 2026-11-16: the swap fee copy, rewritten for the treasury Safe, carries none.
-  '/toweli': 8,
-  '/towelie': 8,
+  // 8 -> 7 on 2026-11-28: the closed farm's APR note ("Rewards have stopped") carries none.
+  '/toweli': 7,
+  '/towelie': 7,
   '/bayla': 0,
   '/pepe': 0,
   '/mfer': 0,

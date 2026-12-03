@@ -129,5 +129,6 @@ export interface UploadAuthFields {
   expiresAt: string;
 }
 export declare function detailsDigestInput(d: { name: string; symbol: string; description: string; links: LaunchLinks }): string;
+export declare const UPLOAD_AUTH_HEAD: string;
 export declare function uploadAuthMessage(m: UploadAuthFields): string;
 export declare function sha256Hex(input: Uint8Array | string): Promise<string>;
