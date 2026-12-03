@@ -59,7 +59,7 @@ search for the words an outcome is told in (`unreadable`, "could not be confirme
   neither; script the node to answer late, empty once, and refused. Base's `cacheTime` had moved too (1000 to 100).
 
 **Do:** on a viem or wagmi bump, read `waitForTransactionReceipt`'s diff, print each chain's
-`pollingInterval` and `cacheTime` before and after, and run the fork specs (`npm run e2e`) before calling it safe.
+`pollingInterval` and `cacheTime` before and after, and run the fork specs (`CI=1 npm run e2e`) before calling it safe.
 Bound a wait where it is made, check the query client's retry, and ask what a caller does at the bound for a
 pending one.
 
