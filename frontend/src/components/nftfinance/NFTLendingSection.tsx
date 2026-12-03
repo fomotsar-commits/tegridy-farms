@@ -365,19 +365,27 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
 
   const { writeContract: wrap, data: wrapTx, isPending: wrapping, reset: resetWrap } = useWriteContract();
   const wrapQuery = useWaitForTransactionReceipt({ hash: wrapTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
-  const { isSuccess: wrapOk, isReverted: wrapReverted } = useReceiptOutcome(wrapQuery, {
+  const { isSuccess: wrapOk, isReverted: wrapReverted, isReceiptUnreadable: wrapUnread } = useReceiptOutcome(wrapQuery, {
     hash: wrapTx,
     chainId: CHAIN_ID,
     repeatCost: 'wrapping again turns more of your ETH into WETH, which you can unwrap.',
   });
   const { writeContract: approve, data: approveTx, isPending: approving, reset: resetApprove } = useWriteContract();
   const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
-  const { isSuccess: approveOk, isReverted: approveReverted } = useReceiptOutcome(approveQuery, {
+  const { isSuccess: approveOk, isReverted: approveReverted, isReceiptUnreadable: approveUnread } = useReceiptOutcome(approveQuery, {
     hash: approveTx,
     chainId: CHAIN_ID,
     repeatCost: 'a second approval only costs gas.',
   });
   const { signTypedDataAsync } = useSignTypedData();
+
+  // An unread wrap or approval may have landed: read again, or the form still offers it.
+  useEffect(() => {
+    if (wrapUnread) void refetchWeth();
+  }, [wrapUnread, refetchWeth]);
+  useEffect(() => {
+    if (approveUnread) void refetchAllowance();
+  }, [approveUnread, refetchAllowance]);
 
   useEffect(() => {
     if (wrapOk) {

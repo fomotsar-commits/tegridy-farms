@@ -39,6 +39,13 @@ const STEP_CONFIRMED: Record<RepayStep, string> = {
   repay: 'Repayment confirmed on-chain. The collateral returns to this wallet in the same transaction.',
 };
 
+/** What sending each step a second time does, for the unread-receipt line. */
+const REPEAT_COST: Record<RepayStep, string> = {
+  wrap: 'if the wrap landed, wrapping again turns more of your ETH into WETH, which you can unwrap.',
+  approve: 'if the approval landed, a second one only costs gas.',
+  repay: 'if a repayment landed, a second one reverts and only costs gas.',
+};
+
 function short(a: string): string {
   return `${a.slice(0, 6)}…${a.slice(-4)}`;
 }
@@ -104,6 +111,13 @@ export function ShieldPositionCard({ position }: { position: ShieldPosition }) {
     void allowance.refetch();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once per confirmed step
   }, [isConfirmed]);
+  // An unread step may have landed: read again, or the card still offers it.
+  useEffect(() => {
+    if (!isReceiptUnreadable) return;
+    void weth.refetch();
+    void allowance.refetch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once per unread receipt
+  }, [isReceiptUnreadable]);
 
   const color = BAND_COLOR[health.band];
 
@@ -195,7 +209,7 @@ export function ShieldPositionCard({ position }: { position: ShieldPosition }) {
               <a href={getTxUrl(CHAIN_ID, txHash)} target="_blank" rel="noopener noreferrer" className="underline">
                 Check it on the explorer
               </a>{' '}
-              before you send it again: if a repayment landed, a second one reverts and only costs gas.{' '}
+              before you send it again: {REPEAT_COST[sentKind ?? 'repay']}{' '}
               {STILL_PENDING_ADVICE}
             </p>
           )}

@@ -196,6 +196,16 @@ function LoanTotals({
 /* ─── Loan Card ─────────────────────────────────────────────────── */
 type LoanView = 'active' | 'overdue' | 'repaid' | 'defaulted' | 'closed' | 'moved' | 'unknown';
 
+type LoanStep = 'wrap' | 'approve' | 'repay' | 'claim';
+const SETTLED_COST = 'sending it again reverts if the loan is already settled.';
+/** What sending each step a second time does, for the unread-receipt warning. */
+const REPEAT_COST: Record<LoanStep, string> = {
+  wrap: 'wrapping again turns more of your ETH into WETH, which you can unwrap.',
+  approve: 'a second approval only costs gas.',
+  repay: SETTLED_COST,
+  claim: SETTLED_COST,
+};
+
 function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: Hex | 'unread' | undefined; userAddress: Address }) {
   const chainId = useChainId();
   const refreshBook = useRefreshBook();
@@ -249,14 +259,22 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
 
   const tx = useWriteContract();
   const txQuery = useWaitForTransactionReceipt({ hash: tx.data, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
-  const { isSuccess: txOk, isReverted: txReverted } = useReceiptOutcome(txQuery, {
+  // The last step sent: the unread warning prices a repeat of that step.
+  const [sent, setSent] = useState<LoanStep>('repay');
+  const { isSuccess: txOk, isReverted: txReverted, isReceiptUnreadable: txUnread } = useReceiptOutcome(txQuery, {
     hash: tx.data,
     chainId: CHAIN_ID,
-    repeatCost: 'sending it again reverts if the loan is already settled.',
+    repeatCost: REPEAT_COST[sent],
   });
+  // An unread step may have landed: read the WETH again, or the button still offers it.
+  useEffect(() => {
+    if (!txUnread) return;
+    void refetchWeth();
+    void refetchAllowance();
+  }, [txUnread, refetchWeth, refetchAllowance]);
   // Which step the one transaction hook is carrying, for its confirmation toast. A ref: it
-  // changes nothing on screen (the buttons read the hook's own pending state).
-  const pending = useRef<'wrap' | 'approve' | 'repay' | 'claim' | null>(null);
+  // is read once, when that transaction settles.
+  const pending = useRef<LoanStep | null>(null);
 
   useEffect(() => {
     const step = pending.current;
@@ -297,6 +315,7 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
   const handleRepayStep = () => {
     if (!preflight() || !repayStep) return;
     pending.current = repayStep;
+    setSent(repayStep);
     if (repayStep === 'wrap') {
       tx.writeContract({ chainId: CHAIN_ID, address: WETH_ADDRESS, abi: WETH_DEPOSIT_ABI, functionName: 'deposit', value: wethShort! }, onError('NFTLendingLoans.wrap'));
     } else if (repayStep === 'approve') {
@@ -318,6 +337,7 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
   const handleClaim = () => {
     if (!preflight()) return;
     pending.current = 'claim';
+    setSent('claim');
     tx.writeContract(
       { chainId: CHAIN_ID, address: GONDI_LOAN_ADDRESS, abi: GONDI_LOAN_ABI, functionName: 'liquidateLoan', args: [BigInt(row.loanId), loan] },
       onError('NFTLendingLoans.claim'),

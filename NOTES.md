@@ -29,6 +29,10 @@ the shared receipt helpers are all the screens that word an unread receipt.
 **Do:** render the real toaster for anything about what survives a press, and when changing what a warning says,
 search for the words an outcome is told in (`unreadable`, "could not be confirmed"), not only for the helper.
 
+**Also believed:** an unread warning ends a transaction's story. It does not: a return to the tab starts the wait
+again. `useYieldDeposit` marked the hash settled when it warned, so the later success was thrown away. **Do:** give
+"warned unread" its own marker, and test unread followed by a receipt, not only unread on its own.
+
 ## 2026-12-01: a minor viem bump with one red test was one assertion to re-pin
 
 **Believed:** Dependabot's viem 2.56.8 to 2.58.8 (wagmi 3.7.7 to 3.7.11) changed one error shape, so one of the

@@ -9,7 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-03
 
-- Transactions: a screen now waits up to 30 minutes for a pending transaction to confirm. If the venue has read no receipt by then, it says it could not confirm the transaction, not that it failed. Check it on the explorer before you send it again. A screen that could not confirm a transaction now also says what to do if it is still pending: don't send it again, speed it up or cancel it in your wallet.
+- Transactions: a screen now waits up to 30 minutes for a pending transaction to confirm. If the venue has read no receipt by then, it says it could not confirm the transaction, not that it failed. Check it on the explorer before you send it again. A screen that could not confirm a transaction now also says what to do if it is still pending: don't send it again, speed it up or cancel it in your wallet. After that warning, the loan screens read your WETH again and say what sending that step twice would do, and a stake that is read as confirmed later now says so.
 - Swap, launch and Range on Solana: a double tap on Cancel, Start over or Close no longer presses what appears under your finger as the form comes back (often Review, which built the transaction again).
 - The Gold Card: this site no longer sells it (it paid no ETH and nothing here needs it). If you hold a paid term, its page says about how much TOWELI ending it sends back and ends it in one transaction. The TOWELI room says its staking is closing wherever it invited a new stake or promised rewards, and its row on Earn reads Closing: claim only. Words that called the venue Tegridy, link previews included, now say memetics.finance.
 

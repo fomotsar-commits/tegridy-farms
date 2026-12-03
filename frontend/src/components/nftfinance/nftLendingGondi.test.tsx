@@ -6,7 +6,8 @@
 // repay only for a loan whose record matches the contract's stored hash.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { parseEther } from 'viem';
+import { parseEther, TransactionReceiptNotFoundError } from 'viem';
+import { toast } from 'sonner';
 import { wagmiMock } from '../../test-utils/wagmi-mocks';
 import { renderWithProviders } from '../../test-utils/render';
 
@@ -311,6 +312,15 @@ describe('borrow: taking an offer', () => {
 });
 
 describe('lend: what the offer means and where it stands', () => {
+  // An unread wrap or approval may have landed: without a fresh read the form offers it again.
+  it('an unread wrap or approval reads the WETH again', async () => {
+    weth(0n, 0n);
+    const sent = `0x${'9'.repeat(64)}` as const;
+    wagmiMock.setWriteStatus({ hash: sent, receiptError: new TransactionReceiptNotFoundError({ hash: sent }) });
+    renderWithProviders(<NFTLendingSection />);
+    await waitFor(() => expect(wagmiMock.refetched()).toEqual(expect.arrayContaining(['balanceOf', 'allowance'])));
+  });
+
   it('says what the lender owns if it is not repaid, and that an empty book makes it the first offer', async () => {
     weth(parseEther('5'), parseEther('5'));
     renderWithProviders(<NFTLendingSection />);
@@ -371,9 +381,9 @@ describe('my loans: only a loan the chain confirms gets a button', () => {
     lenderRefinanceDisabled: false,
   };
 
-  async function openMyLoans(chainHash: string | 'failure', loan: LoanJson = loanJson) {
+  async function openMyLoans(chainHash: string | 'failure', loan: LoanJson = loanJson, held = parseEther('5'), approved = parseEther('5')) {
     book.loans = [{ loanId: '3', loan, status: 'open', emitTx: `0x${'1'.repeat(64)}`, closeTx: null }];
-    weth(parseEther('5'), parseEther('5'));
+    weth(held, approved);
     if (chainHash === 'failure') wagmiMock.setReadResult({ functionName: 'getLoanHash', address: LOAN, result: undefined, status: 'failure' });
     else wagmiMock.setReadResult({ functionName: 'getLoanHash', address: LOAN, result: chainHash });
     renderWithProviders(<NFTLendingSection />);
@@ -442,6 +452,27 @@ describe('my loans: only a loan the chain confirms gets a button', () => {
     const arg = (call.args as [RepayArg])[0];
     expect(arg.data).toEqual({ loanId: 3n, callbackData: '0x', shouldDelegate: false });
     expect(arg.loan).toEqual(loanFromJson(loanJson));
+  });
+
+  // An unread step may have landed. The warning prices a repeat of THAT step, and the card
+  // reads the WETH again, or its button still offers the step.
+  it.each([
+    ['wrap', 0n, parseEther('5'), /^Wrap .* ETH to WETH$/, /wrapping again turns more of your ETH into WETH/],
+    ['approval', parseEther('5'), 0n, /^Approve WETH to repay$/, /a second approval only costs gas/],
+    ['repayment', parseEther('5'), parseEther('5'), /^Repay Loan$/, /sending it again reverts if the loan is already settled/],
+  ])('an unread %s is priced as itself, and the WETH is read again', async (_, held, approved, button, cost) => {
+    const sent = `0x${'9'.repeat(64)}` as const;
+    vi.mocked(toast.warning).mockClear();
+    // The double has one write for the page and no state of its own, so the unread receipt is
+    // there from the start and the press is what tells the card which step it was.
+    wagmiMock.setWriteStatus({ hash: sent, receiptError: new TransactionReceiptNotFoundError({ hash: sent }) });
+    const card = (await openMyLoans(loanHash(loanFromJson(loanJson)), loanJson, held, approved)).closest('div.relative') as HTMLElement;
+    fireEvent.click(within(card).getByRole('button', { name: button }));
+    await waitFor(() => {
+      const [, shown] = vi.mocked(toast.warning).mock.lastCall as unknown as [string, { description: string }];
+      expect(shown.description).toMatch(cost);
+    });
+    expect(wagmiMock.refetched()).toEqual(expect.arrayContaining(['balanceOf', 'allowance']));
   });
 
   // Gondi's repayLoan reverts with LoanExpiredError from startTime + duration on

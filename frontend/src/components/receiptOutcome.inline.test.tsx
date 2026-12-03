@@ -31,6 +31,8 @@ const w = vi.hoisted(() => ({
   reads: new Map<string, unknown>(),
   /** useReadContract answers, by functionName (the shield card's WETH reads). */
   single: new Map<string, unknown>(),
+  /** The functionName of each of those reads that was asked for again. */
+  refetched: [] as string[],
 }));
 
 vi.mock('wagmi', async () => {
@@ -40,7 +42,13 @@ vi.mock('wagmi', async () => {
     useAccount: () => ({ address: USER, isConnected: true }),
     useChainId: () => w.chainId,
     useSwitchChain: () => ({ switchChain: () => {} }),
-    useReadContract: ({ functionName }: { functionName: string }) => ({ data: w.single.get(functionName), refetch: v.fn() }),
+    useReadContract: ({ functionName }: { functionName: string }) => ({
+      data: w.single.get(functionName),
+      refetch: () => {
+        w.refetched.push(functionName);
+        return Promise.resolve();
+      },
+    }),
     useReadContracts: ({ contracts }: { contracts: { functionName: string }[] }) => ({
       data: contracts.map((q) =>
         w.reads.has(q.functionName)
@@ -97,6 +105,7 @@ beforeEach(() => {
   w.replacedReason = undefined;
   w.reads = new Map();
   w.single = new Map();
+  w.refetched = [];
 });
 
 describe('ShieldPositionCard', () => {
@@ -151,6 +160,24 @@ describe('ShieldPositionCard', () => {
     expect(text()).toContain(STILL_PENDING);
     expect(text()).not.toMatch(/reverted on-chain/i);
     expect(text()).not.toMatch(/Repayment confirmed/i);
+  });
+
+  it('an unread step reads the WETH again, so the card does not offer a step that landed', () => {
+    w.receiptError = UNREAD();
+    render(<ShieldPositionCard position={position} />);
+    expect(w.refetched).toEqual(expect.arrayContaining(['balanceOf', 'allowance']));
+  });
+
+  it.each([
+    ['wrap', 0n, parseEther('5'), 'Review and sign: wrap ETH to WETH', 'if the wrap landed, wrapping again turns more of your ETH into WETH, which you can unwrap.'],
+    ['approval', parseEther('5'), 0n, 'Review and sign: approve WETH', 'if the approval landed, a second one only costs gas.'],
+  ])('an unread %s is priced as itself, not as a repayment', (_, held, approved, button, cost) => {
+    w.single = new Map<string, unknown>([['balanceOf', held], ['allowance', approved]]);
+    w.receiptError = UNREAD();
+    render(<ShieldPositionCard position={position} />);
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    expect(text()).toContain(cost);
+    expect(text()).not.toContain('if a repayment landed');
   });
 
   it('a repay the wallet cancelled says it did not happen, never "Repayment confirmed"', () => {

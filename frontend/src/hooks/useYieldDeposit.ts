@@ -163,6 +163,8 @@ export function useYieldDeposit({ venue, amountText, rocket }: UseYieldDepositAr
   const stepCountRef = useRef(1);
   /** One terminal handling per transaction hash, whatever re-renders happen. */
   const settledHashRef = useRef<`0x${string}` | undefined>(undefined);
+  /** One unread warning per hash. Not a settlement: a later read of this hash still counts. */
+  const unreadHashRef = useRef<`0x${string}` | undefined>(undefined);
 
   // The wallet that is connected is an EXTERNAL system, and this effect
   // synchronises to a change in it. The state writes are queued rather than run
@@ -279,7 +281,9 @@ export function useYieldDeposit({ venue, amountText, rocket }: UseYieldDepositAr
   useEffect(() => {
     if (!hash || !(receiptReverted || isReceiptUnreadable)) return;
     if (settledHashRef.current === hash) return;
-    settledHashRef.current = hash;
+    const marker = receiptReverted ? settledHashRef : unreadHashRef;
+    if (marker.current === hash) return;
+    marker.current = hash;
     // Same rule as the receipt effect: say nothing about a transaction this
     // account did not send.
     if (txAccountRef.current && txAccountRef.current !== address) return;
@@ -337,6 +341,7 @@ export function useYieldDeposit({ venue, amountText, rocket }: UseYieldDepositAr
     setPhase('idle');
     setReceiptBalances(null);
     settledHashRef.current = undefined;
+    unreadHashRef.current = undefined;
     resetWrite();
   }, [resetWrite]);
 
