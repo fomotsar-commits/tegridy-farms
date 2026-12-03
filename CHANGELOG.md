@@ -7,8 +7,9 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
-### 2026-12-02
+### 2026-12-03
 
+- Swap, launch and Range on Solana: a double tap on Cancel, Start over or Close no longer presses what appears under your finger as the form comes back (often Review, which built the transaction again).
 - Heat: the glow card's Share on X now carries the moving picture of your glow from the island (the number climbing to your line, the flash, your days). On a phone it goes to X with the post; on a computer the GIF is saved and X opens. On a short phone the whole card and its Back now fit on the screen.
 
 ### 2026-11-30
