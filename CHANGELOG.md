@@ -7,9 +7,10 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
-### 2026-12-02
+### 2026-12-03
 
 - Transactions: a screen now waits up to 30 minutes for a pending transaction to confirm. If the venue has read no receipt by then, it says it could not confirm the transaction, not that it failed. Check it on the explorer before you send it again. A screen that could not confirm a transaction now also says what to do if it is still pending: don't send it again, speed it up or cancel it in your wallet.
+- Swap, launch and Range on Solana: a double tap on Cancel, Start over or Close no longer presses what appears under your finger as the form comes back (often Review, which built the transaction again).
 
 ### 2026-11-30
 
