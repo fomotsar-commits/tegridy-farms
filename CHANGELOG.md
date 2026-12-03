@@ -7,6 +7,10 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-02
+
+- Add sheet: the form opens sooner. The pool's checks start the moment the sheet rises instead of after the venue's own check, and that check asks its three accounts at once. Same checks, fewer waits in a row.
+
 ### 2026-12-01
 
 - Add sheet, step 2: the pool stands over the deposit, your brick dark in its floor, and holding "Hold the floor" starts the pour under your thumb. Let go early and the water settles with nothing sent; the pour finishes only when the deposit lands.

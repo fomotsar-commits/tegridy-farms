@@ -1,4 +1,4 @@
-import type { PublicKey } from '@solana/web3.js';
+import { PublicKey } from '@solana/web3.js';
 import { browserRpc } from '../../../lib/launcher/solana/curve/rpc';
 import { PROGRAM_ID as LAUNCH_PROGRAM_ID } from '../../../lib/launcher/solana/curve/program';
 import { LIVE_PROGRAM_ID } from '../../../lib/solana/cpswap/program';
@@ -17,6 +17,8 @@ import { READ_TIMEOUT_MS, lpFetch } from '../../../lib/solana/lp/readFetch';
 import { getUsdPrices } from '../../../lib/jupiter';
 import { noteResponse } from '../../../lib/solana/lp/rpcBudget';
 import { readWalletFacts, type WalletFacts } from '../../../lib/solana/lp/walletFacts';
+import { readSharedPrices } from '../../../lib/solana/lp/sharedPrices';
+import { primedOnce } from '../../../lib/solana/lp/primed';
 
 /**
  * Everything the LP section reads, behind one interface so a component test can hand
@@ -32,6 +34,14 @@ export interface LpReaders {
    * as what the index names, under the same this-token-only filter (poolFinder.ts).
    */
   findPools(mint: PublicKey, also?: readonly string[]): Promise<PoolSearchRead>;
+  /**
+   * Start one pool's search now, before anyone asks (island answer forty §6 B: the room's Add
+   * sheet, while the venue is still read): the token's check, its lookup with `pool` read
+   * whatever the index says, and the shared price list. The first `safety([mint])` and
+   * `findPools(mint, [pool])` take those reads, once (primed.ts); every later ask reads anew.
+   * Optional: a reader without it reads when asked, and every existing fake still fits.
+   */
+  prime?(mint: string, pool: string): void;
   /**
    * Every pool on the venue, for the list shown before a token is picked (poolList.ts).
    * Optional: a reader without it shows no list, and every existing fake still fits.
@@ -117,10 +127,21 @@ export function browserLpReaders(): LpReaders | null {
   const jupiter = lpFetch({ what: 'Jupiter' });
   // All pools and Every position ask for the list together: they share the one read in flight.
   let listing: Promise<PoolListRead> | null = null;
+  // The sheet's search, started beside the venue read (prime below), taken by the first ask once.
+  const primedSafety = primedOnce<Map<string, TokenSafety>>();
+  const primedPools = primedOnce<PoolSearchRead>();
+  const poolsKey = (mint: string, also: readonly string[] | undefined) => `${mint}|${(also ?? []).join(',')}`;
   return {
     programId: programId.toBase58(),
-    safety: (mints) => readTokenSafety(rpc, mints),
-    findPools: (mint, also) => findPools(rpc, mint, also?.length ? { ...indexOpts, also } : indexOpts),
+    safety: (mints) => primedSafety.take(mints.join(',')) ?? readTokenSafety(rpc, mints),
+    findPools: (mint, also) =>
+      primedPools.take(poolsKey(mint.toBase58(), also)) ?? findPools(rpc, mint, also?.length ? { ...indexOpts, also } : indexOpts),
+    prime: (mint, pool) => {
+      primedSafety.put(mint, readTokenSafety(rpc, [mint]));
+      primedPools.put(poolsKey(mint, [pool]), findPools(rpc, new PublicKey(mint), { ...indexOpts, also: [pool] }));
+      // The list needs only the token's address; the form asks it once the search is done (outsidePrice.ts).
+      void readSharedPrices(jupiter);
+    },
     listPools: (o) => {
       // A fresh read becomes the one in flight, so a card asking meanwhile shares it too; a read
       // it replaced clears nothing when it settles.
