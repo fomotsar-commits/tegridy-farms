@@ -26,6 +26,10 @@ function outcome(o: TxOutcome) {
 
 afterEach(() => {
   vi.useRealTimers();
+  // A key press forgets the last finger (bringIntoView). fireEvent.click sends no pointerdown and
+  // lands at 0,0, so a pointerdown left at 0,0 by one test made the next test's Start over hold
+  // its own next click there. On a real screen every tap brings its own pointerdown.
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
 });
 
 // ---------------------------------------------------------------------------
@@ -383,6 +387,62 @@ describe('review', () => {
 // so the Review button that had focus is gone: each step takes focus, and says
 // what it is.
 // ---------------------------------------------------------------------------
+
+// THE HOLD (the island, answer forty §1; the owner's ruling 11-29): the button that opens the wallet is held for one
+// second. On a review that button is Sign in wallet, held only where a flow asks for it (the Buy sheet's own-pool buy).
+describe('a review whose Sign is held', () => {
+  const holdClock = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+
+  it('a click sends nothing and says so; held one second, it asks the wallet once, and the review rows light one by one', async () => {
+    const api = fakeApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
+    const flow = { ...result.current, confirm: vi.fn(async () => {}) };
+    render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} hold={{ label: 'Hold to buy BAYLA' }} />);
+    expect(screen.queryByRole('button', { name: 'Sign in wallet' })).toBeNull();
+    const go = screen.getByRole('button', { name: 'Hold to buy BAYLA' });
+    // A finger's tap: its press, let go at once, then its click.
+    fireEvent.pointerDown(go, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(go, { button: 0, pointerId: 1 });
+    fireEvent.click(go);
+    expect(flow.confirm).not.toHaveBeenCalled();
+    expect(screen.getByTestId('tx-sign-hold-hint')).toHaveTextContent('Nothing was sent.');
+    holdClock();
+    act(() => void vi.advanceTimersByTime(2_000)); // past the tap: the next press is a hold of its own
+    act(() => void fireEvent.pointerDown(go, { button: 0, pointerId: 1 }));
+    act(() => void vi.advanceTimersByTime(500));
+    expect(screen.getByTestId('tx-review').querySelectorAll('[data-hold-lit]').length).toBeGreaterThan(0);
+    act(() => void vi.advanceTimersByTime(520));
+    act(() => void fireEvent.pointerUp(go, { button: 0, pointerId: 1 }));
+    expect(flow.confirm).toHaveBeenCalledTimes(1);
+    expect(flow.confirm).toHaveBeenCalledWith(signer, expect.any(Function));
+  });
+
+  it('let go early: the wallet is never asked', async () => {
+    const api = fakeApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
+    const flow = { ...result.current, confirm: vi.fn(async () => {}) };
+    render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} hold={{ label: 'Hold to buy BAYLA' }} />);
+    holdClock();
+    const go = screen.getByRole('button', { name: 'Hold to buy BAYLA' });
+    act(() => void fireEvent.pointerDown(go, { button: 0, pointerId: 1 }));
+    act(() => void vi.advanceTimersByTime(700));
+    act(() => void fireEvent.pointerUp(go, { button: 0, pointerId: 1 }));
+    expect(flow.confirm).not.toHaveBeenCalled();
+  });
+
+  it('every other review keeps its tapped Sign in wallet', async () => {
+    const api = fakeApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
+    const flow = { ...result.current, confirm: vi.fn(async () => {}) };
+    render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} />);
+    expect(screen.queryByTestId('tx-sign-hold')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in wallet' }));
+    expect(flow.confirm).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('announced and focused', () => {
   it('building is a status that takes focus', async () => {
@@ -1112,6 +1172,44 @@ describe('one press (signWhenReady): a claim goes to the wallet once its test ru
       await vi.waitFor(() => expect(api.submitPrepared).toHaveBeenCalled());
     });
     expect(signed(api)).toEqual([fresh]);
+  });
+});
+
+// #1301 held a double tap's second tap on the Pools page when a press moved the screen; the
+// swap, launcher and Range flows were left out. Cancel, Start over and the outcome's buttons
+// take the flow back to its form: the button pressed is gone and the form is drawn where it
+// was, so a double tap's second tap pressed what slid under the finger (often Review again).
+describe('a double tap on a button that ends the flow presses nothing that appears under it', () => {
+  const at = { clientX: 140, clientY: 320 };
+  const tap = (el: HTMLElement) => {
+    fireEvent.pointerDown(el, { ...at, pointerType: 'touch' });
+    fireEvent.click(el, at);
+  };
+
+  it('Cancel on the review: the second tap does not open the review again', async () => {
+    const build = builds(prepared(buySummary()), again());
+    render(<Flow api={confirmedApi()} build={build} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Review' }), { clientX: 10, clientY: 10 });
+    });
+    expect(build).toHaveBeenCalledTimes(1);
+    await act(async () => tap(screen.getByRole('button', { name: 'Cancel' })));
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    await act(async () => tap(screen.getByRole('button', { name: 'Review' })));
+    expect(build).toHaveBeenCalledTimes(1);
+  });
+
+  it('Start over on an outcome: the second tap does not start the next review', async () => {
+    const api = fakeApi({ submitPrepared: vi.fn(async (): Promise<TxOutcome> => ({ status: 'not-sent', stage: 'sign', message: 'User rejected the request.' })) });
+    const build = builds(prepared(buySummary()), again());
+    render(<Flow api={api} build={build} signWhenReady />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Review' }), { clientX: 10, clientY: 10 });
+    });
+    await vi.waitFor(() => expect(screen.getByTestId('tx-outcome')).toHaveAttribute('data-status', 'not-sent'));
+    await act(async () => tap(screen.getByRole('button', { name: 'Start over' })));
+    await act(async () => tap(screen.getByRole('button', { name: 'Review' })));
+    expect(build).toHaveBeenCalledTimes(1);
   });
 });
 

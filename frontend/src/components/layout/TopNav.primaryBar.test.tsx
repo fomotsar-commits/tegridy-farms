@@ -33,6 +33,9 @@ vi.mock('../ArtImg', () => ({ ArtImg: () => null }));
 import { TopNav } from './TopNav';
 import { ThemeProvider } from '../../contexts/ThemeContext';
 import { BAR_NAV, INDEX_GROUPS, indexName } from '../../lib/navConfig';
+import { BAYLA_MINT } from '../../lib/bungalows';
+import { setLastReading } from '../../lib/heat/heatStore';
+import { setSolanaSurface } from '../../lib/solanaSurface';
 
 const WORDS = ['Island', 'Swap', 'Add', 'Earn', 'Launch'];
 
@@ -116,6 +119,25 @@ describe('TopNav: the bar', () => {
       .getAllByRole('link')
       .filter((l) => l.className.split(/\s+/).includes('active') || l.hasAttribute('aria-current'));
     expect(lit).toEqual([]);
+  });
+
+  // Island answer forty, §3 piece 2: the phone bar's Add opens the floor of the coin the wallet holds, and
+  // the wide screen's word is the same word.
+  it('Add opens the floor of the coin the connected wallet holds, as the phone bar does', () => {
+    const wallet = 'Upmhw8i6RSLXoj4yGzq9ZYLXb4UzZMRm7BSX8BxCdEd';
+    const hand = {};
+    setSolanaSurface(hand, { open: () => undefined, address: wallet, connecting: false });
+    setLastReading({
+      address: wallet, degrees: 42, tier: 'Observer', isCold: false, heldSinceUnix: 1, asOfUnix: 2, tokenCount: 1, observedAt: 2, xHandle: null, daysToNextTier: null, daysToPlant: null,
+      breakdown: [{ tokenAddress: BAYLA_MINT, chain: 'solana', name: 'Bayla', symbol: 'BAYLA', degrees: 42, firstSeenAtUnix: 1, lastTransferAtUnix: 1, retired: false, roomRank: null, roomHolders: null }],
+    });
+    try {
+      mount();
+      expect(within(bar()).getByRole('link', { name: 'Add' }).getAttribute('href')).toBe('/bayla?sheet=add');
+    } finally {
+      setLastReading(null);
+      setSolanaSurface(hand, null);
+    }
   });
 });
 

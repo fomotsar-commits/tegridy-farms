@@ -26,6 +26,8 @@ import { useSheetOpen } from '../lib/sheetStore';
 import { SheetPickLine } from '../components/sheet/SheetBaylaRow';
 import { useSolanaConnect } from '../components/solana/useSolanaConnect';
 import { SHEET_WORDS } from '../lib/arrival';
+import { HOLD_WORDS } from '../lib/hold';
+import { HoldButton } from '../components/HoldButton';
 import { feeSplitText } from '../lib/solana/cpswap/venue';
 import { poolPricePerToken } from '../lib/solana/lp/poolHealth';
 import { formatSolPrice } from '../lib/solana/lp/format';
@@ -1546,6 +1548,8 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   // When Jupiter answered each quote the form asked for (SHOWN_QUOTE_FRESH_MS).
   const quoteSeenAt = useRef(new WeakMap<JupiterQuote, number>());
   const [swapping, setSwapping] = useState(false);
+  /** The sheet's lines a held Buy lights one by one (THE HOLD, the island's answer forty). */
+  const holdLines = useRef<HTMLFieldSetElement | null>(null);
   const [picker, setPicker] = useState<'pay' | 'buy' | null>(null);
   const [mode, setMode] = useState<'swap' | 'limit' | 'dca' | 'vwap'>('swap');
   const [ack, setAck] = useState(false);
@@ -2748,7 +2752,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
     );
     const quoted = shownOut !== null && !quoteLoading;
     const row = (label: string, value: ReactNode, testId?: string) => (
-      <div className="flex items-baseline justify-between gap-3 min-h-[24px] text-[13px]" data-testid={testId}>
+      <div className="flex items-baseline justify-between gap-3 min-h-[24px] text-[13px]" data-testid={testId} data-hold-line="">
         <span className="shrink-0" style={{ color: 'var(--color-text-secondary)' }}>{label}</span>
         <span className="text-right [overflow-wrap:anywhere]" style={{ color: 'var(--color-text-primary)' }}>{value}</span>
       </div>
@@ -2798,15 +2802,19 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
       const part = (payBalance.raw * BigInt(pct)) / 100n;
       setAmount(part > 0n ? fromBaseUnits(part.toString(), payToken.decimals) : '');
     };
+    // The held press's words, and where it is held: here when this button opens the wallet (a wallet, a coin, Jupiter's route).
+    const holdLabel = selling ? HOLD_WORDS.sell(payToken.symbol) : HOLD_WORDS.buy(buyToken.symbol);
+    const holdHere = !!publicKey && !unpicked && !ownBest;
     const go = selling ? { background: 'linear-gradient(135deg, #e5484d 0%, #b4232a 100%)', boxShadow: '0 8px 24px rgba(229,72,77,0.28)' } : { boxShadow: '0 8px 24px rgba(76,175,80,0.28)' };
     const form = (
       <div data-testid="sheet-buy" className="space-y-3 text-white/75 text-[12px]">
         {ownFlowOpen ? (
           <Suspense fallback={<p role="status" className="text-white/55 text-[11px]">One moment…</p>}>
-            <VenueSwapFlow swap={venueSwap} extraReview={reviewAverage} />
+            {/* The own pool's review opens the wallet, so its Sign is the held press (the owner's ruling 11-29). */}
+            <VenueSwapFlow swap={venueSwap} extraReview={reviewAverage} hold={{ label: holdLabel }} />
           </Suspense>
         ) : (
-          <fieldset disabled={held} className="border-0 p-0 m-0 min-w-0 space-y-3">
+          <fieldset ref={holdLines} disabled={held} className="border-0 p-0 m-0 min-w-0 space-y-3">
             {/* The row's last item, where "Any coin" stood (owner, 2026-11-07): the home card's network drop-down, its list opening leftward. */}
             <SheetBuyRow
               coin={sheetCoin}
@@ -2896,6 +2904,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
                   className="flex items-center gap-3 min-h-[64px] pl-4 pr-2.5 mb-2 rounded-2xl"
                   style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--color-border)' }}
                   data-testid="sheet-you-get"
+                  data-hold-line=""
                 >
                   <div className="flex-1 min-w-0">
                     <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>{SHEET_WORDS.youGet}</div>
@@ -2909,7 +2918,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
                 </div>
               )}
               {quoted && (
-                <div className="text-[12px]">
+                <div className="text-[12px]" data-hold-line="">
                   <SolanaRouteLine route={route} ownUnavailable={venueSwap.unavailable} aggregatorFail={quoteFail} refusedWhy={route.aggregatorRefused ? (refusedTrade?.why ?? null) : null} />
                 </div>
               )}
@@ -2917,7 +2926,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
             {/* What the page says under its quote, said here too: the trade's own price impact. */}
             {quoted && priceImpact !== null && row('Price impact', `${priceImpact < 0.01 ? '<0.01' : priceImpact.toFixed(2)}%`, 'sheet-impact')}
             {feeLine && (
-              <p data-testid="sheet-fee-line" className="text-[12px]" style={{ color: 'var(--color-text-secondary)' }}>
+              <p data-testid="sheet-fee-line" data-hold-line="" className="text-[12px]" style={{ color: 'var(--color-text-secondary)' }}>
                 {feeLine}
               </p>
             )}
@@ -2938,7 +2947,25 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
             )}
             {!unpicked && <div data-testid="sheet-settings" className="[&>details]:mb-0">{settings}</div>}
             {unpicked ? <SheetPickLine /> : look.bayla}
-            {/* The green button, 20 px under her line: with a wallet it buys, as Buy does on the page; without one it connects. Off until a coin is picked. */}
+            {/* The green button, 20 px under her line: with a wallet it buys, as Buy does on the page; without one it connects. Off until a coin is picked.
+                THE HOLD (the island, answer forty; the owner's ruling 11-29): when this press opens the wallet (a buy through
+                Jupiter) it is held for one second, never tapped. A buy through our own pool opens its review first, and the
+                review's Sign is the held one; connecting a wallet stays a tap. */}
+            {holdHere ? (
+              <HoldButton
+                ref={buyRef}
+                testId="sheet-go"
+                label={holdLabel}
+                busyLabel={swapping ? 'Swapping…' : ownBusy}
+                disabled={actionDisabled}
+                lines={holdLines}
+                onHeld={() => handleSwap()}
+                armedFor={`${refusalKey}|${speed}|${feeWaived ? 'waived' : 'fee'}`}
+                wrapClassName="!mt-5"
+                className="btn-primary w-full disabled:opacity-50"
+                style={{ height: 56, fontSize: 16, fontWeight: 800, borderRadius: 16, ...go }}
+              />
+            ) : (
             <button
               ref={buyRef}
               type="button"
@@ -2954,6 +2981,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
             >
               {buyLabel}
             </button>
+            )}
           </fieldset>
         )}
         {pickers}

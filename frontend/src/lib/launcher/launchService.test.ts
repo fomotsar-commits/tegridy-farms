@@ -104,14 +104,14 @@ describe('resolveFeeConstitution — protocol sink must be claimable', () => {
     // TWO currencies: on an ETH pair the numeraire leg reaches RevenueDistributor through
     // LockerClaimer, so "stakers" is true; on an exotic pair BOTH legs are ERC20 and sweep
     // to the Safe, so claiming staker yield there would be false.
-    expect(protocolLine(ETH_NUMERAIRE).recipient).toBe('Tegridy stakers');
-    expect(protocolLine(TOWELI_NUMERAIRE).recipient).toBe('Tegridy treasury');
+    expect(protocolLine(ETH_NUMERAIRE).recipient).toBe("Stakers' payout contract");
+    expect(protocolLine(TOWELI_NUMERAIRE).recipient).toBe('Venue treasury');
     expect(protocolLine(TOWELI_NUMERAIRE).recipient).not.toMatch(/staker/i);
   });
 
   it('protocolFeeSink is the single source of truth for both sink + label', () => {
-    expect(protocolFeeSink(ETH_NUMERAIRE)).toEqual({ address: LOCKER_CLAIMER_ADDRESS, recipient: 'Tegridy stakers' });
-    expect(protocolFeeSink(TOWELI_NUMERAIRE)).toEqual({ address: LOCKER_CLAIMER_ADDRESS, recipient: 'Tegridy treasury' });
+    expect(protocolFeeSink(ETH_NUMERAIRE)).toEqual({ address: LOCKER_CLAIMER_ADDRESS, recipient: "Stakers' payout contract" });
+    expect(protocolFeeSink(TOWELI_NUMERAIRE)).toEqual({ address: LOCKER_CLAIMER_ADDRESS, recipient: 'Venue treasury' });
   });
 });
 
@@ -197,7 +197,7 @@ describe('beneficiariesToFeeConstitution — reverse of the on-chain locker spli
     const recovered = beneficiariesToFeeConstitution(bens, exoticRoles);
     const protocol = recovered.find((l) => l.role === 'protocol-stakers');
     expect(protocol?.shareBps).toBe(1500);
-    expect(protocol?.recipient).toBe('Tegridy treasury');
+    expect(protocol?.recipient).toBe('Venue treasury');
     expect(recovered.reduce((n, l) => n + l.shareBps, 0)).toBe(10000);
   });
 

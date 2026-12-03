@@ -4,6 +4,7 @@ import { formatSol, formatTokenAmount } from '../../../lib/launcher/solana/curve
 import { LOCKED_SHARES_TEXT } from '../../../lib/solana/lp/liquidityMath';
 import { SOL_QUOTE, type QuoteCoin } from '../../../lib/solana/lp/quotes';
 import type { WalletFacts } from '../../../lib/solana/lp/walletFacts';
+import { forgetBricks } from '../../../lib/brick';
 import type { TxFlowState } from '../curve/useTxFlow';
 import type { LpWrites } from './useLpWrites';
 
@@ -238,6 +239,9 @@ export function useFlowReports(writes: LpWrites, step: TxFlowState['step'], lock
   useEffect(() => {
     const was = prev.current;
     prev.current = step;
+    // The moment the outcome lands, not when the panel goes back to idle: a visitor can leave from the outcome
+    // ("Swap it", the bar) and never close it, and Bayla's line holds the wallet's brick (lib/brick.ts).
+    if (was !== 'outcome' && step === 'outcome') forgetBricks();
     if (was === 'outcome' && step === 'idle') {
       after.current();
       finished();

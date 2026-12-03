@@ -13,6 +13,7 @@
 // Node through an exposed binding; Node runs walletGuard.checkTransaction on the exact
 // bytes, signs only if it passes, and records everything (signed or refused) so a spec
 // can prove what was signed, and that nothing was asked for when nothing should have been.
+import { UPLOAD_AUTH_HEAD } from '../../src/lib/launchMetadata/validate.js';
 import crypto from 'node:crypto';
 import type { BrowserContext } from '@playwright/test';
 import { Keypair, VersionedTransaction } from '@solana/web3.js';
@@ -22,7 +23,7 @@ export const TEST_WALLET_NAME = 'E2E Test Wallet';
 const BINDING = '__tegridyE2eWalletSign';
 const MESSAGE_BINDING = '__tegridyE2eWalletSignMessage';
 /** The only message this wallet signs: src/lib/launchMetadata/validate.js uploadAuthMessage. */
-const UPLOAD_MESSAGE_HEAD = 'Tegridy launch upload v1\n';
+const UPLOAD_MESSAGE_HEAD = `${UPLOAD_AUTH_HEAD}\n`;
 const CHAINS = ['solana:mainnet', 'solana:devnet', 'solana:localnet'];
 // A plain square; Wallet Standard requires a data: URI icon.
 const ICON = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#3b7a57"/><text x="16" y="21" font-size="12" text-anchor="middle" fill="#fff">E2E</text></svg>').toString('base64')}`;
@@ -64,6 +65,12 @@ export interface TestWalletOptions {
    * it also REFUSES a versioned message, as such a wallet cannot sign one.
    */
   versions?: ('legacy' | 0)[];
+  /**
+   * THE GLOW (the island's answer forty, #1395) rises, as a dialog over the page, the first time the venue reads the
+   * connected wallet's heat past a line, and every heat stub here reads a wallet warm. So the wallet starts with every
+   * line already seen in its browser, and the card never rises over a flow under test. `true` lets it rise.
+   */
+  glow?: boolean;
 }
 
 /**
@@ -75,6 +82,18 @@ export async function installTestWallet(context: BrowserContext, keypair: Keypai
   const records: SignRecord[] = [];
   const versions = o.versions ?? ['legacy', 0];
   if (versions.length === 0) throw new Error('a wallet must sign at least one transaction version');
+
+  if (!o.glow) {
+    // The glow's own key (src/lib/glow.ts, GLOW_SEEN_KEY): the highest line seen for this wallet in this browser.
+    // 800 is the last line. src/lib/glow.harness.test.ts holds this seed to that key, and to this switch.
+    await context.addInitScript(({ key }) => {
+      try {
+        localStorage.setItem(key, '800');
+      } catch {
+        /* a page that keeps nothing: the glow then rises, and the spec says so */
+      }
+    }, { key: `memetics.glow.${keypair.publicKey.toBase58()}` });
+  }
 
   await context.exposeBinding(BINDING, async (_source, txBase64: string): Promise<string> => {
     const bytes = Uint8Array.from(Buffer.from(txBase64, 'base64'));
@@ -212,11 +231,6 @@ export async function installTestWallet(context: BrowserContext, keypair: Keypai
     },
     { name, address: keypair.publicKey.toBase58(), pk: Array.from(keypair.publicKey.toBytes()), chains: CHAINS, icon: ICON, binding: BINDING, messageBinding: MESSAGE_BINDING, versions },
   );
-  // The glow card (src/lib/glow.ts, GLOW_SEEN_KEY) is a dialog the first time a wallet reads past a
-  // heat line. These specs drive the launch rail, so the test wallet has seen the top line, 800.
-  await context.addInitScript(({ key }) => {
-    try { localStorage.setItem(key, '800'); } catch { /* a browser that keeps nothing */ }
-  }, { key: `memetics.glow.${keypair.publicKey.toBase58()}` });
 
   return {
     keypair,

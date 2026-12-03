@@ -9,8 +9,8 @@ import { isSolanaSwapLive } from './solana';
 // Plain text only, like rangePoolsVisible below: the Cardano swap's and own pools' switches (lib/cardano/flags.ts).
 import { cardanoOwnPoolsVisible, cardanoSwapVisible } from './cardano/flags';
 import { hyperEvmLive } from './chains/hyperEvm';
-import { BUNGALOWS, getActiveBungalow } from './bungalows';
-import { sheetHref, type SheetKind } from './sheet';
+import { BUNGALOWS, getActiveBungalow, type Bungalow } from './bungalows';
+import { roomSheetHref, sheetHref, type SheetKind } from './sheet';
 import { roomSheetOr } from './sheetRooms';
 import { EARN_PATH, earnPoolPath, isEarnPoolId } from './earnRoutes';
 import { hasRoutableYieldVenue } from './yield/venues';
@@ -266,8 +266,15 @@ export const CHECK_SECTION = requireSection('Check');
 export interface BarWord {
   label: string;
   readonly to: string;
+  /** Where the word goes for a hand holding an island coin (`held`, lib/addRoad.ts); `to` is the stranger's. */
+  heldTo?: (held: Bungalow | null) => string;
   /** This word owns the page: lit, and aria-current. At most one word owns any page. */
   lit: (pathname: string, hash: string) => boolean;
+}
+
+/** A bar word's address for this hand: the bars and the hero's doors read it, so a door and its word never part. */
+export function barWordTo(word: BarWord, held: Bungalow | null): string {
+  return word.heldTo ? word.heldTo(held) : word.to;
 }
 
 /** A room's own door: one route per island slug, plus /towelie (App.tsx). */
@@ -314,6 +321,16 @@ function sheetOr(kind: SheetKind, fallback: string): string {
 }
 
 /**
+ * Where Add opens (island answer forty, §3 piece 2 and §6 A: the owner met his positions burying the
+ * pools). In a room, as before: its own sheet, or its coin on /pools. With none, the floor of the coin
+ * the hand holds (`held`): that room with the Add sheet over it. With neither, the pools list.
+ */
+export function addRoute(held: Bungalow | null): string {
+  if (held && !getActiveBungalow()) return roomSheetHref(held, 'add');
+  return sheetOr('add', POOLS_SECTION.primaryTo ?? POOLS_SECTION.hub);
+}
+
+/**
  * The bar, phone and wide screen alike: Island · Swap · Add · Earn · Launch (build 2,
  * 2026-11-01; Lock became Yield 2026-11-11, and Yield became Earn 2026-11-14). Island is the home, with its read field and its
  * hall of doors, or inside a room that room's own page (owner, 2026-10-18: Heat and Rooms "are the same"; one word stays, named
@@ -340,8 +357,9 @@ export const BAR_NAV: readonly BarWord[] = [
   {
     label: 'Add',
     get to() {
-      return sheetOr('add', POOLS_SECTION.primaryTo ?? POOLS_SECTION.hub);
+      return addRoute(null);
     },
+    heldTo: addRoute,
     lit: (pathname) => sectionIsActive(POOLS_SECTION, pathname),
   },
   sectionWord(EARN_SECTION),

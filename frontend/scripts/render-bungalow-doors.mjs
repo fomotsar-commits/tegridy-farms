@@ -191,14 +191,14 @@ export const DOORS = [
     aliases: ['towelie'],
     title: 'TOWELI | Jungle Bay Island',
     description:
-      'Toweli has the original bungalow on Jungle Bay Island, in classic Tegridy art, ' +
-      'living on Ethereum. Farm TOWELI, and check our work. Dank Memes + Time = Memetic Finance.',
+      'Toweli has the original bungalow on Jungle Bay Island, living on Ethereum. ' +
+      'Its staking is closing: claim what you earned. Dank Memes + Time = Memetic Finance.',
     image: '/art/iphone/IMG_0148.jpg',
     imageType: 'image/jpeg',
     imageWidth: '2048',
     imageHeight: '1448',
-    imageAlt: "Toweli's bungalow door on Jungle Bay Island, in classic Tegridy art",
-    heroTitle: 'Farm TOWELI.',
+    imageAlt: "Toweli's bungalow door on Jungle Bay Island",
+    heroTitle: 'TOWELI.',
     heroLine: 'Check our work.',
     heroArt: '/art/iphone/IMG_0148.jpg',
     heroPosition: '4% 85%',

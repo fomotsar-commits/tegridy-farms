@@ -539,7 +539,8 @@ function main() {
   console.log(`checked ${counts.found} distinct key(s) in our copies against ${counts.allowed} allowed and ${counts.deny} denied`);
   if (problems.length) {
     for (const p of problems) console.log(`::error::${p}`);
-    process.exit(1);
+    process.exitCode = 1; // not process.exit(): it drops what a piped stdout still has queued
+    return;
   }
   console.log(`no outside key in our copies${a.workflows.length ? `, and no build flag in ${a.workflows.length} workflows` : ''}`);
 }

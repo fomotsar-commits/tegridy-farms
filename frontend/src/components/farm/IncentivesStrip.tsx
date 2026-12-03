@@ -67,7 +67,8 @@ export function IncentivesStrip({ apr, aprNum, rewardPool, dailyEmissions, rewar
       sub: reserveEmpty ? drySub : runway ? `≈ ${runway} left at this rate` : undefined,
     },
     { l: 'Daily Emissions', v: reserveEmpty ? '0 / day' : dailyEmissions === '–' ? '–' : `${dailyEmissions} / day`, icon: '⚡' },
-    { l: 'Max Boost', v: '4.0× · 4-yr lock', icon: '🚀' },
+    // The farm is closing: no new locks, so no boost is on offer (Fable read of #1393, 2026-12-03).
+    { l: 'New Locks', v: 'Closed', icon: '🔒' },
     // Every router pays the treasury Safe (owner ruling 2026-11-15): no swap fee reaches a staker.
     { l: 'Swap Fees', v: 'Treasury', icon: '💎', sub: 'not shared with stakers' },
   ];

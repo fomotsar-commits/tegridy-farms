@@ -260,7 +260,7 @@ const CREATOR_ATTENTION_POOL_BPS = DEFAULT_FEE_CONSTITUTION.filter(
  * ## Why the LABEL stays numeraire-aware even though the ADDRESS no longer is
  *
  * A locker position carries TWO currencies. On an ETH launch the numeraire leg is ETH, so it
- * reaches stakers and "Tegridy stakers" is true. On an exotic (TOWELI) launch BOTH legs are
+ * reaches the stakers' payout contract, which is what its label says. On an exotic (TOWELI) launch BOTH legs are
  * ERC20, so everything sweeps to the Safe and claiming staker yield would be false. Same
  * address, honest label per pair.
  *
@@ -272,7 +272,7 @@ export function protocolFeeSink(numeraire: Address = ETH_NUMERAIRE): { address: 
   const isEth = numeraire.toLowerCase() === ETH_NUMERAIRE.toLowerCase();
   return {
     address: LOCKER_CLAIMER_ADDRESS,
-    recipient: isEth ? 'Tegridy stakers' : 'Tegridy treasury',
+    recipient: isEth ? "Stakers' payout contract" : 'Venue treasury',
   };
 }
 
@@ -385,7 +385,7 @@ export interface FeeRoleAddresses {
    *  the reverse label matches the address that was actually streamed on-chain. */
   protocolStakers: Address;
   /** Display label for the protocol line, matching the sink. Defaults to the ETH-pair
-   *  "Tegridy stakers"; an exotic launch passes "Tegridy treasury". */
+   *  "Stakers' payout contract"; an exotic launch passes "Venue treasury". */
   protocolRecipient?: string;
   /** Doppler / Airlock owner — the 'doppler' line. */
   doppler: Address;
@@ -411,7 +411,7 @@ const WAD_NUMBER = 1e18;
  * intended bps, whereas truncation would drop a whole basis point.
  *
  * Labelling mirrors the forward resolver EXACTLY (case-insensitive address match):
- *   protocolStakers -> 'Tegridy stakers' / protocol-stakers
+ *   protocolStakers -> "Stakers' payout contract" / protocol-stakers
  *   doppler         -> 'Doppler' / doppler
  *   creator         -> 'Creator' / creator
  *   anything else   -> the address itself / attention-beneficiary
@@ -430,7 +430,7 @@ export function beneficiariesToFeeConstitution(
     const key = beneficiary.toLowerCase();
     // Default to protocolFeeSink()'s label, never a hardcoded one. This function feeds the
     // POST-GRADUATION re-attestation — a permanent on-chain disclosure — so a stale literal
-    // here republishes a false recipient forever. (It did: this read 'Tegridy stakers' while
+    // here republishes a false recipient forever. (It did: this read the stakers' label while
     // the sink was Treasury.) Caller may still override via roles.protocolRecipient.
     if (key === protocolStakers) return { recipient: roles.protocolRecipient ?? protocolFeeSink().recipient, role: 'protocol-stakers', shareBps };
     if (key === doppler) return { recipient: 'Doppler', role: 'doppler', shareBps };

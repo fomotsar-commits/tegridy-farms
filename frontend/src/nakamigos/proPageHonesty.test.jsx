@@ -135,7 +135,7 @@ describe("pro page — nothing was deleted to achieve the above", () => {
 
     // "Tegridy Pro" also appears inside the disclosure copy — the hero wordmark
     // is the exact-match node.
-    expect(screen.getByText("TEGRIDY PRO")).toBeInTheDocument();
+    expect(screen.getByText("MEMETICS PRO")).toBeInTheDocument();
     for (const title of PERK_TITLES) {
       expect(screen.getByText(title)).toBeInTheDocument();
     }

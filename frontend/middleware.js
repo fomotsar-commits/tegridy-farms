@@ -251,14 +251,14 @@ async function trustCard(url) {
   // The PATH is the crawler's; the HOST is ours. See CANONICAL_ORIGIN.
   const pageUrl = CANONICAL_ORIGIN + url.pathname + url.search;
   const image = VENUE_CARD;
-  const siteName = "Tegridy Farms";
+  const siteName = "memetics.finance";
 
   if (url.pathname === "/scan") {
     const token = (url.searchParams.get("token") || "").trim();
     const valid = EVM_ADDRESS_RE.test(token) || SOLANA_MINT_RE.test(token);
     if (!valid) {
       return respond(ogHtml({
-        title: "Token Scanner — Tegridy Farms",
+        title: "Token Scanner | memetics.finance",
         description:
           "Paste any Ethereum or Solana token address for a holder-concentration and distribution read: effective holder count, top-holder shares, every exclusion listed, and a timestamp. A descriptive measurement, not a verdict.",
         image, url: `${CANONICAL_ORIGIN}/scan`, siteName,
@@ -268,7 +268,7 @@ async function trustCard(url) {
     const label = id ? `${id.name || id.symbol}${id.symbol && id.name ? ` (${id.symbol})` : ""}` : shortAddr(token);
     return respond(ogHtml({
       // NO verdict in the title — identity only. The read itself lives on the page.
-      title: `${label} — token scan`,
+      title: `${label}: token scan`,
       description:
         "Holder concentration and distribution, measured on-chain: effective holder count, top-holder shares, HHI and Nakamoto, with burns and contracts excluded and every exclusion listed. Open the scan for the full method and timestamp.",
       image, url: pageUrl, siteName,
@@ -279,14 +279,14 @@ async function trustCard(url) {
   const address = (url.searchParams.get("address") || "").trim();
   if (!EVM_ADDRESS_RE.test(address)) {
     return respond(ogHtml({
-      title: "Deployer Graph — Tegridy Farms",
+      title: "Deployer Graph | memetics.finance",
       description:
         "Look up any wallet to see the tokens it deployed directly and where each one stands today. Gaps are stated plainly — factory-launched tokens and launch-time baselines are not covered.",
       image, url: `${CANONICAL_ORIGIN}/deployer`, siteName,
     }));
   }
   return respond(ogHtml({
-    title: `Deployer report — ${shortAddr(address)}`,
+    title: `Deployer report: ${shortAddr(address)}`,
     description:
       "The tokens this wallet deployed directly, and each one's current market state. A descriptive, method-disclosed read — not a fraud verdict — with its gaps stated plainly.",
     image, url: pageUrl, siteName,
