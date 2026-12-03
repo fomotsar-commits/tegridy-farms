@@ -7,6 +7,10 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-03
+
+- Swap, launch and Range on Solana: a double tap on Cancel, Start over or Close no longer presses what appears under your finger as the form comes back (often Review, which built the transaction again).
+
 ### 2026-11-30
 
 - Buy: the press that opens your wallet is held for one second, never tapped (the green Buy on a Jupiter route; on our own pool's route, Sign on its review). A tap does nothing and says so. While you hold, the lines above light one by one and sparks rise. Let go early and nothing is sent. Space or Enter holds it too.
