@@ -70,7 +70,7 @@
     "papaparse": "^5.7.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.3",
+    "react-router-dom": "^7.18.7",
     "siwe": "^3.0.0",
     "sonner": "^2.0.8",
     "three": "^0.187.0",
@@ -107,8 +107,14 @@
   },
   "overrides": {
     "@ethersproject/providers": {
-      "ws": "~8.21.1"
+      "ws": "~8.23.0"
     },
-    "toml": "^5.0.1"
+    "ethers": {
+      "ws": "~8.23.0"
+    },
+    "toml": "^5.0.1",
+    "viem": {
+      "ws": "~8.23.0"
+    }
   }
 }
