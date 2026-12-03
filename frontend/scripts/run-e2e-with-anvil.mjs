@@ -227,19 +227,40 @@ async function main() {
     process.exit(1);
   }
 
+  const rpcUrl = `http://127.0.0.1:${ANVIL_PORT}`;
+  const rpc = async (method) => {
+    const res = await fetch(rpcUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: [] }),
+    });
+    return res.json();
+  };
+
+  // The port can change hands during the startup wait. Only this run's anvil forks from the
+  // URL this run gave it (the relay's, unique per run), so a listener whose node info names
+  // another is someone else's node, and Playwright's writes must not reach it.
+  const info = anvilDied ? null : await rpc('anvil_nodeInfo').catch(() => null);
+  if (info?.result?.forkConfig?.forkUrl !== relay.url) {
+    const why = anvilDied
+      ? `this run's anvil exited (code=${anvilDied.code} signal=${anvilDied.signal})`
+      : info?.result ? 'it forks from a different URL' : 'it did not answer anvil_nodeInfo';
+    console.error(
+      `::error title=Not this run's anvil::Something answered on :${ANVIL_PORT}, but ${why}, so it is ` +
+        'not provably the anvil this run started. NO TEST RAN. If another process holds the port, stop it ' +
+        'or set ANVIL_PORT.',
+    );
+    anvil.kill('SIGTERM');
+    process.exit(1);
+  }
+
   // Binding is not the same as forking. `anvil` listens before the fork
   // handshake completes, so a dead / rate-limited upstream produces a node
   // that answers on the port and errors on every call — under which the suite
   // would fail with a wall of confusing DOM timeouts instead of the real
   // cause. Prove the fork serves real state before handing it to Playwright.
-  const rpcUrl = `http://127.0.0.1:${ANVIL_PORT}`;
   try {
-    const res = await fetch(rpcUrl, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }),
-    });
-    const body = await res.json();
+    const body = await rpc('eth_blockNumber');
     const height = Number.parseInt(body?.result ?? '0x0', 16);
     if (!Number.isFinite(height) || height < 1_000_000) {
       throw new Error(`fork head is ${body?.result} — that is not mainnet state`);

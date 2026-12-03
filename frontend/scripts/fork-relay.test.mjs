@@ -6,6 +6,7 @@
 // refused endpoint for 40s and buries the verdict.
 import { afterEach, describe, expect, it } from 'vitest';
 import { createServer } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 import { DEADLINE_MS, startForkRelay } from './fork-relay.mjs';
 
 // Verbatim from CI run 34558450845, job 103138223493 (drpc, free plan).
@@ -117,6 +118,21 @@ describe('startForkRelay', () => {
     expect(Date.now() - started).toBeLessThan(1_000);
     expect(up.seen).toHaveLength(1);
     expect(relay.stats).toMatchObject({ exhausted: 1, answers: { 'HTTP 429': 1 } });
+  });
+
+  it('stops retrying a read once anvil has hung up on it', async () => {
+    // A read nobody waits for still spends the shared rate limit, for up to the whole deadline.
+    const up = await fakeUpstream([{ status: 429, body: DRPC_429 }]);
+    const relay = await relayTo(up.url, { deadlineMs: 5_000 });
+    const caller = new AbortController();
+    const pending = fetch(relay.url, { method: 'POST', body: CALL, signal: caller.signal }).catch(() => {});
+    await expect.poll(() => up.seen.length).toBeGreaterThan(0);
+    caller.abort();
+    await pending;
+    await expect.poll(() => relay.stats.retrying).toBe(0);
+    const asked = up.seen.length;
+    await delay(300);
+    expect(up.seen.length).toBeLessThanOrEqual(asked + 1);
   });
 
   it.each([502, 504])('treats a gateway %i like the 408: no answer in time, so ask again', async (status) => {

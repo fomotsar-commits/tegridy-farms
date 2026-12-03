@@ -51,13 +51,13 @@ export async function startForkRelay({ upstream, deadlineMs = DEADLINE_MS, backo
   }
   const host = new URL(upstream).host; // never the path or query: that is where keys live
 
-  async function attempt(body, headers, deadline) {
+  async function attempt(body, headers, deadline, gone) {
     try {
       const res = await fetch(upstream, {
         method: 'POST',
         headers,
         body,
-        signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+        signal: AbortSignal.any([AbortSignal.timeout(Math.max(1, deadline - Date.now())), gone]),
       });
       const buf = Buffer.from(await res.arrayBuffer());
       const answerHeaders = {};
@@ -100,14 +100,22 @@ export async function startForkRelay({ upstream, deadlineMs = DEADLINE_MS, backo
       if (!HOP_BY_HOP.has(name) && value !== undefined) headers[name] = Array.isArray(value) ? value.join(', ') : value;
     }
 
+    // anvil hanging up (its own timeout, or its exit) ends the read: a retry nobody waits for
+    // still spends the shared rate limit.
+    const gone = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) gone.abort();
+    });
+
     const deadline = Date.now() + deadlineMs;
     stats.requests++;
     let answer;
     let attempts = 0;
     let retrying = false;
     for (;;) {
-      const next = await attempt(body, headers, deadline);
+      const next = await attempt(body, headers, deadline, gone.signal);
       attempts++;
+      if (gone.signal.aborted) break;
       // The deadline cutting a RETRY short says nothing new about the upstream. Hand anvil
       // the last answer the upstream actually gave, in its own words, not a relay-made 504.
       if (next.why === 'deadline' && answer) break;
@@ -121,9 +129,11 @@ export async function startForkRelay({ upstream, deadlineMs = DEADLINE_MS, backo
       const step = backoffMs[Math.min(attempts - 1, backoffMs.length - 1)];
       const wait = Math.max(retryAfterMs(answer.headers['retry-after']), step * (0.5 + Math.random() / 2));
       if (Date.now() + wait >= deadline) break;
-      await delay(wait);
+      await delay(wait, undefined, { signal: gone.signal }).catch(() => {});
+      if (gone.signal.aborted) break;
     }
     if (retrying) stats.retrying--;
+    if (gone.signal.aborted) return; // nobody left to answer
     if (attempts > 1) stats.retried++;
     if (answer.retry) stats.exhausted++;
     else if (attempts > 1) stats.recovered++;

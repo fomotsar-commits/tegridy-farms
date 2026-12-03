@@ -4,9 +4,10 @@
 // runs for real only while an upstream fails in exactly that way, so these pins are what
 // exercises them. They shipped dead once: `\b` saved as raw 0x08 bytes, hidden behind a
 // green archive-branch test.
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import { spawn } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -110,44 +111,75 @@ const freePort = () => new Promise((resolve) => {
   });
 });
 
-describe('an interrupted run', () => {
-  // POSIX only: on Windows a SIGTERM ends the process outright, and no handler runs.
-  it.skipIf(process.platform === 'win32')('stops anvil when the signal lands during the startup wait', async () => {
-    // A fake anvil that never binds holds the run inside the 90s wait. A runner that exits
-    // alone there leaves anvil alive, and a later bind blocks the next run's port.
-    const dir = mkdtempSync(join(tmpdir(), 'fake-anvil-'));
-    const pidFile = join(dir, 'pid');
-    writeFileSync(
-      join(dir, 'anvil'),
-      `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1e6);\n`,
-    );
-    chmodSync(join(dir, 'anvil'), 0o755);
-    const runner = spawn(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'run-e2e-with-anvil.mjs')], {
-      env: {
-        ...process.env,
-        PATH: `${dir}:${process.env.PATH}`,
-        ANVIL_PORT: String(await freePort()),
-        ANVIL_FORK_URL: 'http://127.0.0.1:9',
-        E2E_REQUIRE_ANVIL: '1',
-      },
-      stdio: 'ignore',
-    });
-    const exited = new Promise((resolve) => runner.once('exit', resolve));
-    let pid = 0;
+/**
+ * Run the real runner with a fake `anvil` that never binds (so the run sits in the startup
+ * wait) and a fake `npx` that only records that Playwright was launched. Resolves once the
+ * fake anvil is up, with its pid. POSIX only: the fakes are shebang scripts on PATH.
+ */
+async function startRun(cleanup) {
+  const dir = mkdtempSync(join(tmpdir(), 'fake-anvil-'));
+  const bin = (name, body) => {
+    writeFileSync(join(dir, name), `#!/usr/bin/env node\n${body}\n`);
+    chmodSync(join(dir, name), 0o755);
+  };
+  bin('anvil', `require('node:fs').writeFileSync(${JSON.stringify(join(dir, 'pid'))}, String(process.pid));\nsetInterval(() => {}, 1e6);`);
+  bin('npx', `require('node:fs').writeFileSync(${JSON.stringify(join(dir, 'npx-ran'))}, '');`);
+  const port = await freePort();
+  const runner = spawn(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'run-e2e-with-anvil.mjs')], {
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ANVIL_PORT: String(port), ANVIL_FORK_URL: 'http://127.0.0.1:9', E2E_REQUIRE_ANVIL: '1' },
+    stdio: 'ignore',
+  });
+  const exited = new Promise((resolve) => runner.once('exit', (code) => resolve(code)));
+  const run = { dir, port, runner, exited, pid: 0 };
+  cleanup.push(() => {
+    runner.kill('SIGKILL');
+    if (run.pid > 0 && alive(run.pid)) process.kill(run.pid, 'SIGKILL');
+    rmSync(dir, { recursive: true, force: true });
+  });
+  await expect.poll(() => {
     try {
-      await expect.poll(() => {
-        try {
-          pid = Number(readFileSync(pidFile, 'utf8'));
-        } catch { /* not started yet */ }
-        return pid > 0;
-      }, { timeout: 10_000 }).toBe(true);
-      runner.kill('SIGTERM');
-      await exited;
-      await expect.poll(() => alive(pid), { timeout: 5_000 }).toBe(false);
-    } finally {
-      runner.kill('SIGKILL');
-      if (pid > 0 && alive(pid)) process.kill(pid, 'SIGKILL');
-      rmSync(dir, { recursive: true, force: true });
-    }
+      run.pid = Number(readFileSync(join(dir, 'pid'), 'utf8'));
+    } catch { /* not started yet */ }
+    return run.pid > 0;
+  }, { timeout: 10_000 }).toBe(true);
+  return run;
+}
+
+// On Windows a SIGTERM ends a process outright (no handler runs), and the fakes need a shebang.
+describe.skipIf(process.platform === 'win32')('the runner, inside the startup wait', () => {
+  const cleanup = [];
+  afterEach(() => {
+    while (cleanup.length) cleanup.pop()();
+  });
+
+  it('stops anvil when a signal lands there', async () => {
+    // A runner that exits alone leaves anvil alive, and a later bind blocks the next run's port.
+    const run = await startRun(cleanup);
+    run.runner.kill('SIGTERM');
+    await run.exited;
+    await expect.poll(() => alive(run.pid), { timeout: 5_000 }).toBe(false);
+  }, 20_000);
+
+  it('refuses a listener that took the port, and never launches Playwright at it', async () => {
+    // Another node can bind the port while this run's anvil waits on genesis. It passes the
+    // block-height probe, so without an identity check Playwright's writes would land on it.
+    const run = await startRun(cleanup);
+    const intruder = createHttpServer(async (req, res) => {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      const { id, method } = JSON.parse(body);
+      const result = method === 'anvil_nodeInfo'
+        ? { forkConfig: { forkUrl: 'http://127.0.0.1:1', forkBlockNumber: 26_550_072 } }
+        : '0x1950000';
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
+    });
+    await new Promise((resolve) => intruder.listen(run.port, '127.0.0.1', resolve));
+    cleanup.push(() => {
+      intruder.closeAllConnections();
+      intruder.close();
+    });
+    expect(await run.exited).toBe(1);
+    expect(existsSync(join(run.dir, 'npx-ran'))).toBe(false);
   }, 20_000);
 });
