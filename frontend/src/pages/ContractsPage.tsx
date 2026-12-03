@@ -87,13 +87,13 @@ const GROUPS: ContractGroup[] = [
       // Withdraw-only: the Farm page shows an exit card to affected wallets,
       // and both are Etherscan-verified for direct withdraw(tokenId) calls.
       {
-        label: 'TOWELI Staking (retired — withdraw only)',
+        label: 'TOWELI Staking (retired, withdraw only)',
         address: LEGACY_STAKING_ADDRESSES[0],
         source: 'external (retired deployment)',
         status: 'deprecated',
       },
       {
-        label: 'TOWELI Staking (retired — withdraw only)',
+        label: 'TOWELI Staking (retired, withdraw only)',
         address: LEGACY_STAKING_ADDRESSES[1],
         source: 'external (retired deployment)',
         status: 'deprecated',

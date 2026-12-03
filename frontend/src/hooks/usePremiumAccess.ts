@@ -15,7 +15,9 @@ export const MIN_HOLDING_SECONDS = 86_400n;
 /**
  * What cancelSubscription() pays back (PremiumAccess.sol): the escrowed TOWELI in proportion
  * to the time left, never more than the escrow. The contract also caps it at its own balance
- * and records any gap as a shortfall; the page reads its balance separately.
+ * and records any gap as a shortfall owed. That cap cannot fire: the only other ways TOWELI
+ * leaves are claimShortfall() and withdrawToTreasury(), which keeps every escrow
+ * (totalRefundEscrow) in the contract. So the page does not read the balance.
  */
 export function refundEstimate(escrow: bigint, startedAt: bigint, expiresAt: bigint, now: bigint): bigint {
   if (expiresAt <= now) return 0n;
@@ -82,14 +84,21 @@ export function usePremiumAccess() {
 
   // The paid term is `subscriptions(user).expiresAt`, also for a wallet whose JBAC made it a
   // lifetime holder: that wallet may still have TOWELI in escrow, and ending the term returns it.
-  // The clock at mount: a term counts in days, and the reads refresh every 30 s anyway.
-  const [now] = useState(() => BigInt(Math.floor(Date.now() / 1000)));
+  // The clock moves with the reads (every 30 s): the refund falls about 333 TOWELI a day, and a
+  // clock read once at mount showed a tab left open more than the contract would send.
+  const [now, setNow] = useState(() => BigInt(Math.floor(Date.now() / 1000)));
+  useEffect(() => {
+    const tick = setInterval(() => setNow(BigInt(Math.floor(Date.now() / 1000))), 30_000);
+    return () => clearInterval(tick);
+  }, []);
   const termExpiresAt = term ? term[0] : 0n;
   const termStartedAt = term ? term[2] : 0n;
   const paidTermActive = !!term && termExpiresAt > now;
   const paidDaysRemaining = paidTermActive ? Number((termExpiresAt - now + 86_399n) / 86_400n) : 0;
   const canEndYet = paidTermActive && now >= termStartedAt + MIN_HOLDING_SECONDS;
-  const refund = paidTermActive && escrow !== null ? refundEstimate(escrow, termStartedAt, termExpiresAt, now) : null;
+  // Stated as of the next tick. The refund only falls, so a cancel that lands before that tick
+  // gets at least this much back.
+  const refund = paidTermActive && escrow !== null ? refundEstimate(escrow, termStartedAt, termExpiresAt, now + 30n) : null;
 
   /** End the paid term: the contract sends the TOWELI for the time left to this wallet. */
   function cancelSubscription() {
@@ -114,7 +123,7 @@ export function usePremiumAccess() {
       } catch { /* another event of this contract */ }
     }
     const url = getTxUrl(chainId, actionHash);
-    toast.success('Your Gold Card has ended.', {
+    toast.success('Your paid Gold Card term has ended.', {
       description: sent === null
         ? 'The TOWELI for its time left went back to your wallet in the same transaction.'
         : `${Number(formatWei(sent, 18, 2)).toLocaleString()} TOWELI went back to your wallet.`,
@@ -131,7 +140,7 @@ export function usePremiumAccess() {
         surfaceUnconfirmedTx(toast, {
           hash: actionHash,
           explorerUrl: getTxUrl(chainId, actionHash),
-          repeatCost: 'if it landed, your Gold Card has ended and its TOWELI is in your wallet; a second one only fails.',
+          repeatCost: 'if it landed, your paid term has ended and its TOWELI is in your wallet; a second one only fails.',
         });
       }
       const t = setTimeout(() => { resetAction(); }, 0);

@@ -134,7 +134,7 @@ export default function PremiumPage() {
               border: '1px solid var(--color-purple-25)',
             }}>
             <CardArt pageId="premium" idx={3} />
-            <div className="text-white text-[14px] font-semibold mb-2">Connect your wallet to get started</div>
+            <div className="text-white text-[14px] font-semibold mb-2">Hold a Gold Card?</div>
             <p className="text-white text-[12px] mb-4">Connect to see your Gold Card, or to end it and get back the TOWELI for the time left.</p>
             <div className="flex justify-center">
               <ConnectButton />

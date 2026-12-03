@@ -341,7 +341,7 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
     // splitter credits the REFERRER only (ReferralSplitter.sol). This was the
     // last surface still promising the friend a cut.
     keywords: ['referral', 'invite', 'friend', 'code'],
-    answer: "Dashboard has your referral link. When someone you refer trades, the referral share of their fee is credited to YOU — the joiner gets no discount or bonus, and /referrals says so up front.",
+    answer: "Dashboard has your referral link. When someone you refer trades, the referral share of their fee is credited to you. The joiner gets no discount or bonus, and /referrals says so up front.",
   },
 
   // ── Misc ────────────────────────────────────────────────────

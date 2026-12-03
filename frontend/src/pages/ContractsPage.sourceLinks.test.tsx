@@ -47,8 +47,8 @@ const RETIRED_SOURCE = ['Gauge Controller', 'Vote Incentives', 'Community Grants
 /** Rows that are not ours to publish: third-party contracts and retired deployments. */
 const EXTERNAL = [
   'Treasury',
-  'TOWELI Staking (retired — withdraw only)',
-  'TOWELI Staking (retired — withdraw only)',
+  'TOWELI Staking (retired, withdraw only)',
+  'TOWELI Staking (retired, withdraw only)',
   'JBAC NFT',
   'JBAY Gold',
   'Uniswap V2 Router',

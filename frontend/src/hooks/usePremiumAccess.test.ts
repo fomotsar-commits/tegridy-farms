@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { parseEther } from 'viem';
 import { wagmiMock } from '../test-utils/wagmi-mocks';
 
@@ -53,6 +53,26 @@ describe('usePremiumAccess: the retired Gold Card', () => {
     expect(result.current.paidDaysRemaining).toBe(142);
     expect(result.current.refundFormatted).toBeGreaterThan(47_000);
     expect(result.current.refundFormatted).toBeLessThan(47_700);
+  });
+
+  // Fable read of #1393, 2026-12-03: the clock was read once at mount, so a tab left open a day
+  // showed about 333 TOWELI more than the contract would send.
+  it('a tab left open: the refund falls with the clock and is never more than a cancel now gets', () => {
+    vi.useFakeTimers();
+    try {
+      stubPaidTerm();
+      const started = NOW - 38n * DAY;
+      const expires = started + 180n * DAY;
+      const { result } = renderHook(() => usePremiumAccess());
+      const before = result.current.refund!;
+      act(() => { vi.advanceTimersByTime(86_400_000); });
+      const after = result.current.refund!;
+      const paysNow = refundEstimate(parseEther('60000'), started, expires, BigInt(Math.floor(Date.now() / 1000)));
+      expect(after).toBeLessThanOrEqual(paysNow);
+      expect(before - after).toBeGreaterThan(parseEther('330'));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a JBAC lifetime holder who also paid still has the paid term to end', () => {
