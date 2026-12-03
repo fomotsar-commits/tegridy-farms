@@ -44,6 +44,7 @@ import { reloadHeld } from '../../../lib/reloadHold';
 import { ONE_COIN_LINE } from './AddOneCoinPanel';
 import { SheetContext, type SheetPlace } from '../../sheet/sheetContext';
 import type { Bungalow } from '../../../lib/bungalows';
+import { HOLD_MS } from '../../../lib/hold';
 
 const OWNER = key();
 const wallet = vi.hoisted(() => ({
@@ -908,5 +909,83 @@ describe('Add with one coin: step 2 opens on its review', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// THE HOLD on the Add sheet (island answer forty, step 2b; the owner's ruling 11-29: the press that opens the wallet is
+// held for one second, never tapped). In the sheet, step 1's Sign (Jupiter's review here) and step 2's Sign (the deposit,
+// "Hold the floor") are held; on the pools page they stay taps.
+describe('THE HOLD on the Add sheet', () => {
+  const reviewing = (v: PoolView) =>
+    fakeLpApi({ prepareLpDeposit: vi.fn(async (): Promise<Prepared> => ({ ok: true, prepared: prepared(lpDepositSummary(new PublicKey(v.address), MINT)) })) });
+  function inSheetWith(api: LpWriteApi, v: PoolView = view()) {
+    const room = { id: 'corn', name: 'Corn', symbol: 'CORN', chain: 'solana', address: M, venueSolPool: v.address, live: true } as unknown as Bungalow;
+    const place: SheetPlace = { kind: 'add', room, bayla: <p data-testid="her-line">12.34° Observer.</p> };
+    const writes: LpWritesOverrides = { mode: 'on', load: vi.fn(async () => api), gateRpc: unusedGateRpc };
+    render(
+      <MemoryRouter initialEntries={['/corn?sheet=add']}>
+        <SheetContext.Provider value={place}>
+          <LpInner readers={readers(v)} writes={writes} home={{ mint: M, pool: v.address }} />
+        </SheetContext.Provider>
+      </MemoryRouter>,
+    );
+    return v;
+  }
+  /** A finger's tap: its press, let go at once, then its click. */
+  const tap = (el: HTMLElement) => {
+    fireEvent.pointerDown(el, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(el, { button: 0, pointerId: 1 });
+    fireEvent.click(el);
+  };
+  /** Held a whole second by the clock, then let go. */
+  const holdFor = async (el: HTMLElement) => {
+    fireEvent.pointerDown(el, { button: 0, pointerId: 1 });
+    await act(async () => void (await new Promise((r) => setTimeout(r, HOLD_MS + 60))));
+    fireEvent.pointerUp(el, { button: 0, pointerId: 1 });
+  };
+  async function toSheetReview() {
+    const amount = await screen.findByTestId('sheet-amount');
+    const panel = screen.getByTestId('lp-one-coin-panel');
+    await waitFor(() => expect(within(panel).getByRole('button', { name: 'Max SOL' })).toBeEnabled());
+    fireEvent.change(amount, { target: { value: '1' } });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Add SOL + CORN' }));
+    return within(panel).findByTestId('lp-one-review');
+  }
+
+  it('step 1’s Sign through Jupiter is held: a tap sends nothing and says so; a whole second sends it once', async () => {
+    inSheetWith(reviewing(view()));
+    const review = await toSheetReview();
+    expect(within(review).queryByRole('button', { name: 'Sign in wallet' })).toBeNull();
+    const go = within(review).getByTestId('lp-one-sign-hold');
+    expect(go).toHaveTextContent('Hold to swap, step 1 of 2');
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    tap(go);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 1_200))));
+    expect(leg.send).not.toHaveBeenCalled();
+    expect(within(review).getByTestId('lp-one-sign-hold-hint')).toHaveTextContent('Nothing was sent.');
+    await holdFor(go);
+    await waitFor(() => expect(leg.send).toHaveBeenCalledTimes(1));
+  });
+
+  it('step 2’s Sign, the deposit, is “Hold the floor”: a tap submits nothing, a whole second submits it once', async () => {
+    const v = view();
+    const api = reviewing(v);
+    api.submitPrepared = vi.fn(async () => ({ status: 'confirmed' as const, signature: SENT_SIG, slot: 1 }));
+    inSheetWith(api, v);
+    const review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    expect(floor).toHaveTextContent('Hold the floor');
+    expect(within(add).queryByRole('button', { name: 'Sign in wallet' })).toBeNull();
+    await waitFor(() => expect(floor).toBeEnabled());
+    tap(floor);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 1_200))));
+    expect(api.submitPrepared).not.toHaveBeenCalled();
+    await holdFor(floor);
+    await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
   });
 });

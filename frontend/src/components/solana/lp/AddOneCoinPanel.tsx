@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { HoldButton } from '../../HoldButton';
+import { HOLD_WORDS } from '../../../lib/hold';
 import { PublicKey } from '@solana/web3.js';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import {
@@ -159,6 +161,8 @@ function OneCoinInner({
   const inDoor = useInDoor();
   // Inside the sheet (island answer twenty-five, screen 1) the form is drawn as the island drew it.
   const sheet = useSheet();
+  /** Step 1's review rows, which a held Sign lights one by one (THE HOLD, step 2b). */
+  const reviewRows = useRef<HTMLDivElement | null>(null);
   const openConnect = useSolanaConnect();
   const [chip, setChip] = useState<number | null>(null);
   const pool = view.snapshot.pool;
@@ -655,6 +659,8 @@ function OneCoinInner({
         onClose={onClose}
         title="Step 2: add both coins"
         initial={phase.initial ?? undefined}
+        // THE HOLD (step 2b): in the sheet, the deposit's Sign is held. It is the floor's own press.
+        hold={sheet ? { label: HOLD_WORDS.floor } : undefined}
         // The receipt card shows step 1's swap fee (island answer twenty-five, build 6).
         leg={{ signature: n.signature, paid: n.paid }}
         onSettled={(o) => {
@@ -760,11 +766,13 @@ function OneCoinInner({
             </>
           }
           preparingText="Reading this pool and Jupiter again, then test-running step 1 on the network…"
+          // THE HOLD (step 2b): in the sheet, step 1's Sign through our pool is held, as the Buy sheet's is.
+          hold={sheet ? { label: HOLD_WORDS.swapStep } : undefined}
         />
       )}
 
       {plan_ && plan_.route === 'jupiter' && phase.kind !== 'own' && (
-        <div className="space-y-1.5" data-testid="lp-one-review">
+        <div ref={reviewRows} className="space-y-1.5" data-testid="lp-one-review">
           <p className="text-white font-semibold">Step 1: swap, through Jupiter</p>
           <Row label="You pay" value={exact(plan_.paid, plan_.swapIn)} mono={false} />
           <Row label="You receive (quoted)" value={about(other(plan_.paid), plan_.out)} mono={false} />
@@ -792,12 +800,29 @@ function OneCoinInner({
           <Notice>Two transactions, two signatures. Step 2 has its own review.</Notice>
           {phase.kind === 'review' && (
             <div className="flex flex-col sm:flex-row gap-2">
+              {sheet ? (
+                // THE HOLD (step 2b; the owner's ruling 11-29: the press that opens the wallet): in the sheet, step 1's
+                // Sign through Jupiter is held. A press is for everything this send is built from, as it was when it began.
+                <div className="w-full">
+                  <HoldButton
+                    testId="lp-one-sign-hold"
+                    label={HOLD_WORDS.swapStep}
+                    disabled={held}
+                    lines={reviewRows}
+                    onHeld={() => signJupiter(plan_)}
+                    armedFor={`${ownerKey ?? ''}|${plan_.inputMint}>${plan_.outputMint}|${plan_.swapIn}|${plan_.quote?.outAmount ?? ''}|${slippageBps ?? ''}|${speed()}`}
+                    className="btn-primary min-h-[48px] w-full py-2.5 text-[14px] font-bold disabled:opacity-60"
+                    style={{ borderRadius: 14 }}
+                  />
+                </div>
+              ) : (
               <button type="button" className="btn-primary w-full min-h-[44px] text-[13px] disabled:opacity-60" disabled={held} onClick={() => {
                   tick();
                   void signJupiter(plan_);
                 }}>
                 Sign in wallet
               </button>
+              )}
               <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={() => setPhase({ kind: 'form' })}>
                 Back
               </button>

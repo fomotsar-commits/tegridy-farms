@@ -9,6 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-11-30
 
+- Add sheet: the presses that open your wallet are held for one second too, as on Buy: step 1's Sign ("Hold to swap, step 1 of 2") and step 2's deposit ("Hold the floor"). A tap does nothing and says so; let go early and nothing is sent. Adds on the pools page keep their taps.
 - Buy: the press that opens your wallet is held for one second, never tapped (the green Buy on a Jupiter route; on our own pool's route, Sign on its review). A tap does nothing and says so. While you hold, the lines above light one by one and sparks rise. Let go early and nothing is sent. Space or Enter holds it too.
 - Add: with a Solana wallet connected that holds an island coin, Add (the bar's and the home's) opens that coin's room with the Add sheet up, the warmest coin when it holds several.
 - Pools: each of your positions is one short row with its brick lit, the full card one tap in.
