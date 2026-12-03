@@ -16,6 +16,8 @@ The site's Changelog tab shows both files.
 ### 2026-12-01
 
 - Add sheet, step 2: the pool stands over the deposit, your brick dark in its floor, and holding "Hold the floor" starts the pour under your thumb. Let go early and the water settles with nothing sent; the pour finishes only when the deposit lands.
+- Marketplace: the seven island collections that count toward your heat (GNSS Art, Jungle Bay Gold Cards, the memes by jungle bay x mfers artists, Seeds from the Memetic Garden, Junglets, Bojungles, RARE TOWELIE CARDS) each carry the mark "Counts toward your heat." on their own page, found by chain and address so a look-alike never wears it.
+- Heat: a shared read link (/read/ and an address) now says whose reading it is above their number, and asks "Not yours? Read your own wallet", which reads your connected wallet or empties the field for yours. Bayla's line above it, and the launch door's countdown, no longer quote their number as yours.
 
 ### 2026-11-30
 
