@@ -11,6 +11,7 @@ import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { BIND_WAIT_MS, diagnoseFork } from './run-e2e-with-anvil.mjs';
 import { DEADLINE_MS } from './fork-relay.mjs';
@@ -114,9 +115,10 @@ const freePort = () => new Promise((resolve) => {
 /**
  * Run the real runner with a fake `anvil` that never binds (so the run sits in the startup
  * wait) and a fake `npx` that only records that Playwright was launched. Resolves once the
- * fake anvil is up, with its pid. POSIX only: the fakes are shebang scripts on PATH.
+ * fake anvil is up, with its pid and the relay URL the runner printed. POSIX only: the fakes
+ * are shebang scripts on PATH.
  */
-async function startRun(cleanup) {
+async function startRun(cleanup, { forkUrl = 'http://127.0.0.1:9', waitForAnvil = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'fake-anvil-'));
   const bin = (name, body) => {
     writeFileSync(join(dir, name), `#!/usr/bin/env node\n${body}\n`);
@@ -126,23 +128,48 @@ async function startRun(cleanup) {
   bin('npx', `require('node:fs').writeFileSync(${JSON.stringify(join(dir, 'npx-ran'))}, '');`);
   const port = await freePort();
   const runner = spawn(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'run-e2e-with-anvil.mjs')], {
-    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ANVIL_PORT: String(port), ANVIL_FORK_URL: 'http://127.0.0.1:9', E2E_REQUIRE_ANVIL: '1' },
-    stdio: 'ignore',
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ANVIL_PORT: String(port), ANVIL_FORK_URL: forkUrl, E2E_REQUIRE_ANVIL: '1' },
+    stdio: ['ignore', 'pipe', 'ignore'],
   });
-  const exited = new Promise((resolve) => runner.once('exit', (code) => resolve(code)));
-  const run = { dir, port, runner, exited, pid: 0 };
+  const run = { dir, port, runner, pid: 0, relayUrl: '' };
+  runner.stdout.on('data', (chunk) => {
+    run.relayUrl ||= String(chunk).match(/reads relayed via (http:\/\/127\.0\.0\.1:\d+)/)?.[1] ?? '';
+  });
+  // Exits within the limit, or reads "still running": a runner that hangs is a red, not a wait.
+  const exit = new Promise((resolve) => runner.once('exit', (code) => resolve(code)));
+  run.exited = (ms = 10_000) => Promise.race([exit, delay(ms).then(() => 'still running')]);
+  run.anvilStarted = () => existsSync(join(dir, 'pid'));
   cleanup.push(() => {
     runner.kill('SIGKILL');
-    if (run.pid > 0 && alive(run.pid)) process.kill(run.pid, 'SIGKILL');
+    const pid = run.pid || (run.anvilStarted() ? Number(readFileSync(join(dir, 'pid'), 'utf8')) : 0);
+    if (pid > 0 && alive(pid)) process.kill(pid, 'SIGKILL');
     rmSync(dir, { recursive: true, force: true });
   });
+  if (!waitForAnvil) return run;
   await expect.poll(() => {
     try {
       run.pid = Number(readFileSync(join(dir, 'pid'), 'utf8'));
     } catch { /* not started yet */ }
-    return run.pid > 0;
+    return run.pid > 0 && run.relayUrl !== '';
   }, { timeout: 10_000 }).toBe(true);
   return run;
+}
+
+/** Another JSON-RPC listener on the run's port: `answer(method)` gives each result. */
+async function intrude(run, cleanup, answer) {
+  const intruder = createHttpServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const { id, method } = JSON.parse(body);
+    const result = await answer(method);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
+  });
+  await new Promise((resolve) => intruder.listen(run.port, '127.0.0.1', resolve));
+  cleanup.push(() => {
+    intruder.closeAllConnections();
+    intruder.close();
+  });
 }
 
 // On Windows a SIGTERM ends a process outright (no handler runs), and the fakes need a shebang.
@@ -156,7 +183,7 @@ describe.skipIf(process.platform === 'win32')('the runner, inside the startup wa
     // A runner that exits alone leaves anvil alive, and a later bind blocks the next run's port.
     const run = await startRun(cleanup);
     run.runner.kill('SIGTERM');
-    await run.exited;
+    await run.exited();
     await expect.poll(() => alive(run.pid), { timeout: 5_000 }).toBe(false);
   }, 20_000);
 
@@ -164,22 +191,32 @@ describe.skipIf(process.platform === 'win32')('the runner, inside the startup wa
     // Another node can bind the port while this run's anvil waits on genesis. It passes the
     // block-height probe, so without an identity check Playwright's writes would land on it.
     const run = await startRun(cleanup);
-    const intruder = createHttpServer(async (req, res) => {
-      let body = '';
-      for await (const chunk of req) body += chunk;
-      const { id, method } = JSON.parse(body);
-      const result = method === 'anvil_nodeInfo'
-        ? { forkConfig: { forkUrl: 'http://127.0.0.1:1', forkBlockNumber: 26_550_072 } }
-        : '0x1950000';
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
-    });
-    await new Promise((resolve) => intruder.listen(run.port, '127.0.0.1', resolve));
-    cleanup.push(() => {
-      intruder.closeAllConnections();
-      intruder.close();
-    });
-    expect(await run.exited).toBe(1);
+    await intrude(run, cleanup, (method) => (method === 'anvil_nodeInfo'
+      ? { forkConfig: { forkUrl: 'http://127.0.0.1:1', forkBlockNumber: 26_550_072 } }
+      : '0x1950000'));
+    expect(await run.exited()).toBe(1);
     expect(existsSync(join(run.dir, 'npx-ran'))).toBe(false);
+  }, 20_000);
+
+  it('stops if its anvil dies after the identity check, whatever answers on the port next', async () => {
+    // The check passes, then this run's anvil exits before Playwright starts. Whatever holds
+    // the port now is not it, so the latch is read again in the same tick as the spawn.
+    const run = await startRun(cleanup);
+    await intrude(run, cleanup, async (method) => {
+      if (method !== 'anvil_nodeInfo') return '0x1950000';
+      process.kill(run.pid, 'SIGKILL');
+      await delay(300); // the runner hears the exit before this answer lands
+      return { forkConfig: { forkUrl: run.relayUrl } };
+    });
+    expect(await run.exited()).toBe(1);
+    expect(existsSync(join(run.dir, 'npx-ran'))).toBe(false);
+  }, 20_000);
+
+  it('refuses a non-HTTP fork URL before it starts anvil', async () => {
+    // A ws:// upstream skipped the relay: no retries, and a fork URL shared with any other node
+    // forked from it, so the identity check could not tell this run's anvil from another.
+    const run = await startRun(cleanup, { forkUrl: 'wss://eth.example/v2/KEY', waitForAnvil: false });
+    expect(await run.exited()).toBe(1);
+    expect(run.anvilStarted()).toBe(false);
   }, 20_000);
 });

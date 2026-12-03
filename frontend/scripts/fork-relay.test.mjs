@@ -232,10 +232,10 @@ describe('startForkRelay', () => {
     expect(res.headers.get('server')).toBe('cloudflare');
   });
 
-  it('leaves a non-HTTP upstream alone', async () => {
-    const relay = await startForkRelay({ upstream: 'ws://127.0.0.1:1' });
-    expect(relay.url).toBe('ws://127.0.0.1:1');
-    expect(relay.bypassed).toBe(true);
+  it.each(['ws://127.0.0.1:1', 'wss://eth.example/v2/KEY', '/tmp/anvil.ipc'])('refuses a non-HTTP upstream (%s)', async (upstream) => {
+    // Handed back unrelayed, it would get no retries, and its URL would be shared, not this
+    // run's: the runner proves its anvil by the relay's per-run address.
+    await expect(startForkRelay({ upstream })).rejects.toThrow(/must be http\(s\)/);
   });
 });
 

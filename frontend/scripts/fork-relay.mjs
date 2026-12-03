@@ -42,13 +42,14 @@ function retryAfterMs(value) {
 
 /**
  * Start the relay. Returns `{ url, stats, report, close }`: point `anvil --fork-url` at
- * `url`. A non-HTTP upstream (ws://, ipc) is handed back untouched, unrelayed.
+ * `url`, which is unique to this relay. A non-HTTP upstream (ws://, ipc) is refused: it could
+ * not be retried, and the runner proves its anvil by this per-run address.
  */
 export async function startForkRelay({ upstream, deadlineMs = DEADLINE_MS, backoffMs = BACKOFF_MS }) {
-  const stats = { requests: 0, retried: 0, recovered: 0, exhausted: 0, retrying: 0, answers: {} };
   if (!/^https?:\/\//i.test(upstream)) {
-    return { url: upstream, stats, report: () => {}, close: async () => {}, bypassed: true };
+    throw new Error('fork relay: the fork upstream must be http(s); use the https form of the provider URL');
   }
+  const stats = { requests: 0, retried: 0, recovered: 0, exhausted: 0, retrying: 0, answers: {} };
   const host = new URL(upstream).host; // never the path or query: that is where keys live
 
   async function attempt(body, headers, deadline, gone) {

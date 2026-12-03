@@ -2,7 +2,7 @@
 // `npm run e2e [-- <playwright args>]`: fork mainnet with anvil (reads through fork-relay.mjs),
 // set ANVIL_RPC_URL so the money-path specs run on-chain, run Playwright, exit with its code.
 // The public "test … junk" mnemonic puts account #9 at e2e/fixtures/wallet.ts's DEFAULT_ACCOUNT;
-// no private key is committed. ANVIL_FORK_URL picks the upstream, ANVIL_FORK_BLOCK pins a
+// no private key is committed. ANVIL_FORK_URL (http/https) picks the upstream, ANVIL_FORK_BLOCK pins a
 // block, E2E_REQUIRE_ANVIL=1 (CI) refuses the mock-mode fallback.
 import { spawn } from 'node:child_process';
 import { DEADLINE_MS, startForkRelay } from './fork-relay.mjs';
@@ -155,7 +155,13 @@ async function main() {
   // long 429 that anvil does not ride out fails a cheatcode, kills genesis or panics a block.
   // Refusals pass through untouched, so a dead endpoint still fails below as loudly. What is
   // retried and why: scripts/fork-relay.mjs. It reports on every exit.
-  const relay = await startForkRelay({ upstream: FORK_URL });
+  let relay;
+  try {
+    relay = await startForkRelay({ upstream: FORK_URL });
+  } catch (e) {
+    console.error(`::error title=Unusable ANVIL_FORK_URL::${e.message} (got ${redactRpcUrl(FORK_URL)}). NO TEST RAN.`);
+    process.exit(1);
+  }
   process.on('exit', () => relay.report());
 
   const anvilArgs = [
@@ -175,7 +181,7 @@ async function main() {
 
   console.log(
     `[e2e] spawning anvil --fork-url ${redactRpcUrl(FORK_URL)}${FORK_BLOCK ? ' @' + FORK_BLOCK : ''} on :${ANVIL_PORT}` +
-      (relay.bypassed ? '' : ` (reads relayed via ${relay.url})`),
+      ` (reads relayed via ${relay.url})`,
   );
   const anvil = spawn('anvil', anvilArgs, { stdio: ['ignore', 'pipe', 'pipe'], shell: false });
   anvil.on('error', (e) => {
@@ -277,6 +283,15 @@ async function main() {
     process.exit(1);
   }
 
+  // Read the exit latch again in the same tick as the spawn: an anvil that died after the
+  // identity check no longer holds the port, and whatever answers there now is not it.
+  if (anvilDied) {
+    console.error(
+      `::error title=anvil exited before the suite::anvil exited (code=${anvilDied.code} ` +
+        `signal=${anvilDied.signal}) after it was checked and before Playwright started. NO TEST RAN.`,
+    );
+    process.exit(1);
+  }
   pw = spawnPlaywright({
     ANVIL_RPC_URL: `http://127.0.0.1:${ANVIL_PORT}`,
   });
