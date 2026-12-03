@@ -1,31 +1,12 @@
 // @vitest-environment node
 //
-// NODE, not the project's jsdom default — this is a CLI orchestrator, and the
-// subject is a pure string classifier with no DOM in sight.
-//
-// PINS FOR `diagnoseFork`, the function that decides what a dead fork endpoint
-// is TOLD to be.
-//
-// WHY THIS FILE EXISTS. On 2026-09-09 publicnode began answering anvil's fork
-// handshake with HTTP 403 "Archive requests require a personal token". anvil
-// died in two seconds, the orchestrator polled a dead port for twenty more, and
-// the job headline read `anvil did not bind within 20s` — a timeout, which
-// reads as a slow runner. Trunk and every open PR carried that red while the
-// five money-path specs ran ZERO tests. `diagnoseFork` is the fix for the
-// legibility half of that, and its branches cannot be exercised by running the
-// script: each one needs an upstream failing in that exact way at that exact
-// moment. Without these pins, three of the four sit unverified until the
-// outage they exist to explain.
-//
-// THAT IS NOT HYPOTHETICAL — THEY SHIPPED BROKEN ONCE. The word boundaries in
-// the 401/403, 429 and 404/410 patterns survived authoring as raw 0x08
-// BACKSPACE bytes, so those regexes read `/\x08(401|403)\x08/` and could never
-// match an anvil log. The live publicnode reproduction passed anyway, because
-// the archive-token branch is the one branch that carries no word boundary. A
-// green headline test over three dead branches is exactly the shape this job
-// was built to stop.
+// Pins `diagnoseFork`, which names why anvil could not fork, and the startup wait. A branch
+// runs for real only while an upstream fails in exactly that way, so these pins are what
+// exercises them. They shipped dead once: `\b` saved as raw 0x08 bytes, hidden behind a
+// green archive-branch test.
 import { describe, it, expect } from 'vitest';
-import { diagnoseFork } from './run-e2e-with-anvil.mjs';
+import { BIND_WAIT_MS, diagnoseFork } from './run-e2e-with-anvil.mjs';
+import { DEADLINE_MS } from './fork-relay.mjs';
 
 // Verbatim from anvil 1.5.1. The blank line and the `Context:` header are part
 // of the real output; keep them, so a future parser change is tested against
@@ -85,5 +66,24 @@ describe('diagnoseFork', () => {
     // above would have been caught the first time.
     expect(diagnoseFork(HANDSHAKE + '- HTTP error 500 with body: node-40399 unavailable'))
       .toMatch(/could not complete the fork handshake/);
+  });
+
+  it('names a rate limit that killed anvil at genesis, not "unknown"', () => {
+    // Verbatim from anvil 1.7.1 in CI job 143930920396 (2026-12-03): the fork block was
+    // read, then the dev accounts' reads were refused. The box said "cause unknown".
+    const GENESIS_429 =
+      'Error: failed to create genesis\n\nContext:\n' +
+      '- failed to get account for 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266: Max retries exceeded ' +
+      'HTTP error 429 with body: {"id":40,"jsonrpc":"2.0","error":{"message":"You reached Public endpoint ' +
+      'rate limit, please upgrade to paid plan","code":15}}\n\nHTTP diagnostics:\ncf-ray: a63ecc2a68280640-MSP\nserver: cloudflare\n';
+    expect(diagnoseFork(GENESIS_429)).toMatch(/RATE-LIMITED/);
+  });
+});
+
+describe('BIND_WAIT_MS', () => {
+  it("outlasts the relay's whole retry budget for one read, so a rate limit at genesis is ridden out", () => {
+    // anvil binds only after genesis, and genesis waits on the relay. A wait shorter than
+    // DEADLINE_MS reports "did not bind" while the relay is still recovering the read.
+    expect(BIND_WAIT_MS).toBeGreaterThan(DEADLINE_MS);
   });
 });
