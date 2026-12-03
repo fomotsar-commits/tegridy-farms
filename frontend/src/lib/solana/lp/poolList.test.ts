@@ -20,7 +20,11 @@ import {
   rankArbitrage,
   readMarketPrices,
   poolTags,
+  refusesDeposits,
   rowTokenFee,
+  WITHDRAW_ONLY_TAG,
+  emptyTwins,
+  shownPools,
   swapLink,
   unsizedPools,
   type PoolList,
@@ -31,6 +35,7 @@ import { quoteOwnPool } from '../cpswap/read';
 import { readPoolIndex } from './poolIndex';
 import { CLOCK, LAUNCH, PROGRAM, buildPool, clockAccount, fakeRpc, key, observationBytes, viewOf, type FakeAccount } from './testkit.fixture';
 import { BAYLA_QUOTE, SOL_QUOTE, USDC_QUOTE, type QuoteCoin } from './quotes';
+import { whileDelisted } from './delisted.fixture';
 import { PRICE_TOLERANCE } from './poolHealth';
 import { decodeObservationState } from './ownPrice';
 import type { PoolView } from './poolFinder';
@@ -167,6 +172,18 @@ describe('poolTags: warnings on a row, from what the list already read', () => {
 
   it('a pool with nothing to warn about gets no tag at all (never a reassuring one)', () => {
     expect(poolTags(row(), NOW)).toEqual([]);
+  });
+
+  // Spec 2026-11-14: a pool priced in a delisted coin says so first, and its Add looks off.
+  it('a pool priced in a delisted coin: "Withdraw only", worst first; its card refuses a deposit', async () => {
+    const v = row({ quote: USDC_QUOTE, reserve: 5_000n * 10n ** 6n });
+    await whileDelisted(USDC_QUOTE, () => {
+      expect(poolTags(v, NOW)[0]).toEqual({ text: WITHDRAW_ONLY_TAG, tone: 'bad' });
+      expect(WITHDRAW_ONLY_TAG).toBe('Withdraw only');
+      expect(refusesDeposits(v, NOW, null)).toBe(true);
+    });
+    expect(texts(v)).not.toContain(WITHDRAW_ONLY_TAG);
+    expect(refusesDeposits(v, NOW, null)).toBe(false);
   });
 
   it('the pool’s own switches: Trading off, Adding off, Removing off, each from its own bit', () => {
@@ -356,6 +373,56 @@ describe('byWorth: All pools, the most money in first', () => {
   });
 });
 
+describe('emptyTwins: an empty pool beside one of its pair with money in is left off the lists', () => {
+  const SOL = 10n ** 9n;
+  /** A pool of `mint` with `coin`, `lpSupply` shares out: plenty in it unless told otherwise. */
+  const pool = (mint: PublicKey, coin: QuoteCoin, lpSupply: bigint, reserve = 10n * SOL, tok = 10n ** 12n) =>
+    viewOf(buildPool({ mint, quote: coin, address: at(), quoteReserve: reserve, tokenReserve: tok, lpSupply }), { sol: reserve, tok });
+  const EMPTY = 100n; // the locked shares alone (LOCKED_LP): nobody holds any
+
+  it('the owner’s case (2026-11-28): BIG BRAIN / BAYLA twice, one with money in, one holding only its locked shares', () => {
+    const bigBrain = key();
+    const live = pool(bigBrain, BAYLA_QUOTE, 10n ** 12n);
+    const empty = pool(bigBrain, BAYLA_QUOTE, EMPTY, 1n, 3n);
+    const withSol = pool(bigBrain, SOL_QUOTE, 10n ** 12n);
+    expect([...emptyTwins([live, empty, withSol])]).toEqual([empty.address]);
+    // The order given is kept, whichever way round the two come.
+    expect(shownPools([live, empty, withSol])).toEqual([live, withSol]);
+    expect(shownPools([empty, withSol, live])).toEqual([withSol, live]);
+  });
+
+  it('every empty pool of that pair goes, however many', () => {
+    const t = key();
+    const live = pool(t, SOL_QUOTE, 10n ** 12n);
+    expect(shownPools([pool(t, SOL_QUOTE, EMPTY, 1n, 1n), live, pool(t, SOL_QUOTE, EMPTY, 1n, 1n)])).toEqual([live]);
+  });
+
+  it('an empty pool with no twin stays, since its Restart is then the only way into that pair; the same token with another coin, or another token with the same coin, is no twin', () => {
+    const t = key();
+    const empty = pool(t, SOL_QUOTE, EMPTY, 1n, 1n);
+    expect(shownPools([empty])).toEqual([empty]);
+    const notTwins = [empty, pool(t, USDC_QUOTE, 10n ** 12n), pool(key(), SOL_QUOTE, 10n ** 12n)];
+    expect(emptyTwins(notTwins).size).toBe(0);
+    expect(shownPools(notTwins)).toEqual(notTwins);
+  });
+
+  it('a pool anyone holds a share of is never left off, however little is in it', () => {
+    const t = key();
+    const held = pool(t, SOL_QUOTE, EMPTY + 1n, 1n, 1n); // one share past the locked 100 is someone’s
+    const live = pool(t, SOL_QUOTE, 10n ** 12n);
+    expect(shownPools([held, live])).toEqual([held, live]);
+  });
+
+  it('the twin must take an ordinary deposit by its shares: one under 100,000 shares hides nothing, one at 100,000 does', () => {
+    const t = key();
+    const empty = pool(t, SOL_QUOTE, EMPTY, 1n, 1n);
+    const thin = pool(t, SOL_QUOTE, 99_999n, 99_999n, 99_999n);
+    expect(shownPools([empty, thin])).toEqual([empty, thin]);
+    const enough = pool(t, SOL_QUOTE, 100_000n, 100_000n, 100_000n);
+    expect(shownPools([empty, enough])).toEqual([enough]);
+  });
+});
+
 describe('arbitrage: what one trade could take from a row’s gap, by the pool’s own maths', () => {
   const NOW = 10_000_000n;
   // 50 SOL and 1,000 tokens (6 decimals), the test tier's 1% fee with 16% of it the venue's. $200 a SOL.
@@ -468,6 +535,14 @@ describe('arbitrage: what one trade could take from a row’s gap, by the pool�
     const v = row();
     expect(arbitrage(v, usd(v, 20), NOW)).not.toBeNull();
     expect(arbitrage({ ...v, vaultsFrozen: true }, usd(v, 20), NOW)).toBeNull();
+  });
+
+  // Spec 2026-11-14: a pool priced in a delisted coin is withdraw-only, so the board offers no trade
+  // in it, and the keeper, which sizes its trips from this figure, makes none.
+  it('a pool priced in a delisted coin gets no figure, whatever its gap: nobody may swap in it here', async () => {
+    const v = row();
+    await whileDelisted(SOL_QUOTE, () => expect(arbitrage(v, usd(v, 20), NOW)).toBeNull());
+    expect(arbitrage(v, usd(v, 20), NOW)).not.toBeNull();
   });
 
   it(`under $${ARB_FLOOR_USD} of profit nothing is listed: a tiny pool with an 11% gap is noise, the same pool a thousand times over is a trade`, () => {

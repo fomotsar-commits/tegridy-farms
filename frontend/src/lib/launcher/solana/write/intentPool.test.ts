@@ -24,6 +24,7 @@ import { LIGHTHOUSE_PROGRAM_ID, PROGRAMS_BY_KIND, decodeIntent, isPoolIntent } f
 import { AMM_CONFIG, CPSWAP, VAULT, cfgLocal } from './testkit.fixture';
 import type { IntentContext, PoolIntent, PoolPins } from './types';
 import { SOL_QUOTE } from '../../../solana/lp/quotes';
+import { whileDelisted } from '../../../solana/lp/delisted.fixture';
 
 const ME = Keypair.generate().publicKey;
 const STRANGER = Keypair.generate().publicKey;
@@ -207,6 +208,19 @@ describe('the launch tier (fee tier 0): only the launch pool on it takes a depos
   });
 });
 
+// Spec 2026-11-14: a pool priced in a delisted coin is withdraw-only. Refused from the site's
+// own row (looked up again by the pins' mint), whatever the builder did.
+describe('a pool priced in a delisted coin: withdraw-only', () => {
+  it('refuses a deposit, and still lets a holder take their liquidity out', async () => {
+    const p = pinsFor();
+    await whileDelisted(SOL_QUOTE, () => {
+      refused([deposit(p)], /priced in a coin this site no longer lists, so it is withdraw-only/, ctxFor('lp-deposit', p));
+      ok([withdraw(p)], ctxFor('lp-withdraw', p));
+    });
+    ok([deposit(p)], ctxFor('lp-deposit', p));
+  });
+});
+
 describe('refused: a deposit slot that is not the checked pool’s, or not yours', () => {
   const p = pinsFor();
   const c = ctxFor('lp-deposit', p);
@@ -218,8 +232,8 @@ describe('refused: a deposit slot that is not the checked pool’s, or not yours
     [3, associatedTokenAddress(p.lpMint, STRANGER), /pool shares go to an account that is not yours/],
     [4, associatedTokenAddress(p.token0Mint, STRANGER, p.token0Program), /deposit spends from an account that is not yours/],
     [5, associatedTokenAddress(p.token1Mint, STRANGER, p.token1Program), /deposit spends from an account that is not yours/],
-    [6, fresh(), /deposit names the wrong pool vault/],
-    [7, fresh(), /deposit names the wrong pool vault/],
+    [6, fresh(), /deposit names an account that is not the pool’s own/],
+    [7, fresh(), /deposit names an account that is not the pool’s own/],
     [8, TOKEN_2022_PROGRAM_ID, /deposit names the wrong token program/],
     [9, TOKEN_PROGRAM_ID, /deposit names the wrong token program/],
     [10, fresh(), /deposit names the wrong token\./],
@@ -254,8 +268,8 @@ describe('refused: a withdrawal slot that is not the checked pool’s, or pays o
     [3, fresh(), /takes pool shares from an account that is not the one checked/],
     [4, fresh(), /withdrawal pays out to an account that is not yours/],
     [5, fresh(), /withdrawal pays out to an account that is not yours/],
-    [6, fresh(), /withdrawal names the wrong pool vault/],
-    [7, fresh(), /withdrawal names the wrong pool vault/],
+    [6, fresh(), /withdrawal names an account that is not the pool’s own/],
+    [7, fresh(), /withdrawal names an account that is not the pool’s own/],
     [8, TOKEN_2022_PROGRAM_ID, /withdrawal names the wrong token program/],
     [9, TOKEN_PROGRAM_ID, /withdrawal names the wrong token program/],
     [10, fresh(), /withdrawal names the wrong token\./],

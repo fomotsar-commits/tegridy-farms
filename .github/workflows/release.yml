@@ -120,7 +120,7 @@ jobs:
         run: node .github/scripts/release-notes.mjs > release-body.md
 
       - name: Install Foundry
-        uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1.9.1
+        uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
         with:
           # PINNED 2026-08-27 (was `stable`, which FLOATS) — see the build job in
           # contracts-ci.yml for the incident. Bump ALL 7 sites together, never one.
@@ -142,7 +142,7 @@ jobs:
           tar -czf "dist/contracts-${TAG}.tar.gz" --exclude='*.t.sol' -C contracts/out .
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ steps.tag.outputs.value }}
           name: ${{ steps.tag.outputs.value }}

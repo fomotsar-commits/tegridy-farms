@@ -10,7 +10,7 @@ import { NEARLY_EMPTY, PRICE_TOLERANCE, assessPool, comparePrice, poolPricePerTo
 import { siteNamed } from './identity';
 import { LOCKED_LP, poolFeesOf, tooFewShares } from './liquidityMath';
 import { lastTrade } from './poolPast';
-import { QUOTE_COINS, SOL_QUOTE, USDC_QUOTE, orList, quoteCoin, type QuoteCoin } from './quotes';
+import { QUOTE_COINS, SOL_QUOTE, USDC_QUOTE, isWithdrawOnly, orList, quoteCoin, type QuoteCoin } from './quotes';
 import { TOKEN_PROGRAM, readTokenSafety, type TokenSafety } from './tokenSafety';
 import { MAX_FEE_BASIS_POINTS, feeNow, preFeeAmountOf, type TransferFee } from './transferFee';
 import { fromBaseUnits } from '../../jupiter';
@@ -90,6 +90,8 @@ export const LITTLE_MONEY: readonly { quote: QuoteCoin; under: bigint }[] = [
 ];
 /** "under 1 SOL or 100 USDC": the line, said from the figures above. */
 export const LITTLE_MONEY_TEXT = `under ${orList(LITTLE_MONEY.map((l) => quoteText(l.under, l.quote)))}`;
+/** A pool priced in a delisted coin: Remove still works, nothing else does (quotes.ts `isWithdrawOnly`). */
+export const WITHDRAW_ONLY_TAG = 'Withdraw only';
 /** No trade for this long, by the chain's clock, is "No trades in 7 days". */
 export const QUIET_SECS = 7n * 24n * 3600n;
 
@@ -103,6 +105,8 @@ export const QUIET_SECS = 7n * 24n * 3600n;
 export function poolTags(view: PoolView, chainNow: bigint | null, priceGap: number | null = null): PoolTag[] {
   const { pool } = view.snapshot;
   const tags: PoolTag[] = [];
+  // Priced in a delisted coin (quotes.ts): the row says so first; its card says why.
+  if (isWithdrawOnly(view.quote)) tags.push({ text: WITHDRAW_ONLY_TAG, tone: 'bad' });
   if (!swapEnabled(pool)) tags.push({ text: 'Trading off', tone: 'bad' });
   if (!depositEnabled(pool)) tags.push({ text: 'Adding off', tone: 'bad' });
   if (!withdrawEnabled(pool)) tags.push({ text: 'Removing off', tone: 'bad' });
@@ -140,6 +144,27 @@ export function offersRestart(view: PoolView, chainNow: bigint | null, safety: T
   if (!usd || !usd.has(view.tokenMint) || !usd.has(view.quote.mint) || view.snapshot.pool.lpSupply !== LOCKED_LP) return false;
   const d = assessPool({ view, tokenDecimals: tokenDecimalsOf(view), chainNow, outside: null, safety }).deposits;
   return d.verdict === 'refused' && d.reasons.length === 1 && d.reasons[0] === NEARLY_EMPTY;
+}
+
+/**
+ * The pools the lists leave off (owner, 2026-11-28: "hide the empty bigbrain/bayla pool since
+ * there is one with liquidity anyways"): a pool nobody holds any of, its shares the locked 100
+ * alone (`LOCKED_LP`, the same test as `offersRestart`), when another pool of the same pair holds
+ * enough shares to take an ordinary deposit (`tooFewShares`). Nobody can have a position in such a
+ * pool, so leaving it off hides nobody's money. With no such twin it stays listed: its Restart is
+ * then the pair's way in. By address.
+ */
+export function emptyTwins(views: readonly Pick<PoolView, 'address' | 'tokenMint' | 'quote' | 'snapshot'>[]): Set<string> {
+  // A pair's two mints sit in a pool in one order only (token0 < token1), so token and coin name it.
+  const pair = (v: Pick<PoolView, 'tokenMint' | 'quote'>) => `${v.tokenMint} ${v.quote.mint}`;
+  const held = new Set(views.filter((v) => !tooFewShares(v.snapshot.pool.lpSupply)).map(pair));
+  return new Set(views.filter((v) => v.snapshot.pool.lpSupply === LOCKED_LP && held.has(pair(v))).map((v) => v.address));
+}
+
+/** The pools as the lists show them: every one but an empty twin (`emptyTwins`), in the order given. */
+export function shownPools<T extends Pick<PoolView, 'address' | 'tokenMint' | 'quote' | 'snapshot'>>(views: readonly T[]): T[] {
+  const hidden = emptyTwins(views);
+  return hidden.size === 0 ? [...views] : views.filter((v) => !hidden.has(v.address));
 }
 
 /**
@@ -325,6 +350,8 @@ export function arbitrage(view: PoolView, usd: ReadonlyMap<string, number>, chai
   if (!view.config || chainNow === null || coinUsd === undefined || tokenUsd === undefined) return null;
   // A frozen vault takes nothing in and pays nothing out: the swap page quotes no such pool.
   if (view.vaultsFrozen) return null;
+  // Priced in a delisted coin (quotes.ts): withdraw-only, so no swap in it is offered or made here.
+  if (isWithdrawOnly(view.quote)) return null;
   const Q = Number(view.quoteReserve);
   const T = Number(view.tokenReserve);
   if (!(Q > 0 && T > 0)) return null;

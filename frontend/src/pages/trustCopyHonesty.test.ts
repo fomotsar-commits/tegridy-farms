@@ -219,10 +219,10 @@ describe('the FAQ opener', () => {
     // Answer seven, ruling 2. This test used to REQUIRE "On Ethereum you stake
     // TOWELI" in the venue's opener, the exact thing the ruling removes. The
     // staking answer moved word for word into the room's own list, and it
-    // still says what staking takes.
+    // now says TOWELI staking is closing (lib/stakingBetaOver.ts).
     for (const item of all) expect(`${item.q} ${item.a}`).not.toMatch(/TOWELI|Tegridy/i);
     const room = TOWELI_FAQ_DATA.flatMap((s) => s.items).map((i) => i.a).join(' ');
-    expect(room).toMatch(/Deposit TOWELI tokens into the staking contract/);
+    expect(room).toMatch(/TOWELI staking is closing: it takes no new stakes/);
   });
 });
 

@@ -50,9 +50,9 @@ const PROTOCOL_RISKS: Array<{
     body: 'Resolved by the June 6, 2026 relaunch: the live protocol was redeployed from scratch from a new deployer, so every contract running on mainnet today carries fresh bytecode that includes the previously-merged fixes (including the autoMaxLock/getReward stuck-state fix and the Pass-7 remediations). Since then, four more went live from the audited 2026-07-16 batch and were un-gated on 2026-07-21: premium (Gold Card), NFT lending (since replaced by Gondi\'s own v3.2 loan contracts, deployed unchanged on 2026-11-07), the NFT pool factory, and the launchpad. Four more — gauge voting, vote incentives, community grants and meme bounties — are ALSO deployed on mainnet, from the same 2026-07-16 batch, and are unpaused; their addresses are still zeroed in this app, so the surfaces are gated here even though the contracts exist. Verify any of them on Etherscan from the Contracts page. Only ETH lending, restaking and the Pro Pass are genuinely not deployed: ETH lending waits on a price oracle, restaking on an external re-audit and multisig custody (its contract-size problem was solved 2026-08-19), and the Pro Pass is a collection that has not been minted. Nothing anywhere is running old bytecode.',
   },
   {
-    title: 'Treasury is an EOA / multisig, not a smart contract',
+    title: 'The treasury is a 2-of-2 Safe, governed off-chain',
     status: 'Active',
-    body: 'The treasury address that receives fee splits, swap-fee surplus, sweep destinations, and the non-recycled portion of early-withdrawal penalties is an externally-owned account or multisig — not a Tegridy contract. There is no on-chain treasury policy, no withdrawal timelock at the treasury layer, and no on-chain audit trail of treasury outflows. Whatever entity controls the treasury key controls those funds outright. The protocol contracts use the standard 24–48h timelock to change the treasury address; the treasury itself is governed off-chain.',
+    body: 'The treasury Safe receives the venue’s swap fee (after the referral share), its cut of pool fees, pool-opening fees, sweep destinations and the non-recycled portion of early-withdrawal penalties. It is a 2-of-2 Safe, not a Tegridy contract. There is no on-chain treasury policy, no withdrawal timelock at the treasury layer, and no on-chain audit trail of treasury outflows. Whatever entity controls the treasury key controls those funds outright. The protocol contracts use the standard 24–48h timelock to change the treasury address; the treasury itself is governed off-chain.',
   },
   {
     title: 'Owner can cancel approved community-grant proposals',
@@ -72,7 +72,7 @@ const PROTOCOL_RISKS: Array<{
   {
     title: 'Thin market / low on-chain liquidity',
     status: 'Active',
-    body: 'TOWELI is a low-cap token with modest trading volume and a shallow native pair. Anyone entering or exiting a large staking or LP position will experience measurable slippage, and rewards accrue off a revenue base that tracks DEX volume. Treat the APR numbers as estimates on a volume base that does not yet exist at scale.',
+    body: 'TOWELI is a low-cap token with modest trading volume and a shallow native pair. Anyone entering or exiting a large staking or LP position will experience measurable slippage. Staking rewards were TOWELI from a reward pool; only liquidity providers earn from trading volume.',
   },
   {
     title: 'Satirical brand exposure',
@@ -146,7 +146,7 @@ const PROTOCOL_LIMITS: Array<{
     feature: 'Swap',
     status: 'Live',
     items: [
-      { label: 'Protocol fee', value: `${SWAP_FEE_BPS / 100}% (1% hard cap)`, why: 'The venue fee. A referral share comes off first; the rest is routed toward stakers' },
+      { label: 'Protocol fee', value: `${SWAP_FEE_BPS / 100}% (1% hard cap)`, why: "The venue fee. A referral share comes off first; the rest goes to the venue's treasury" },
       { label: 'Pool trading fee', value: '0.3%', why: 'Stays in the pool. The venue can switch on a one-sixth cut for itself, pool by pool; until it does, liquidity providers keep all of it. On TOWELI/ETH it has been on since 16 October 2026' },
       { label: 'Slippage', value: 'You choose', why: 'Caps adverse price movement / MEV' },
     ],

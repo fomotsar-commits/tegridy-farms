@@ -1,7 +1,7 @@
 import { PLATFORM_TREASURY_VAULT } from '../../launcher/solana/curve/program';
 import { WORKSHOP_WALLET } from '../../launcher/solana/write/plant';
 import { FEE_RATE_DENOMINATOR } from '../cpswap/math';
-import type { AmmConfigView } from '../cpswap/program';
+import { PUBLIC_TIER_INDEX, type AmmConfigView } from '../cpswap/program';
 import { feeSplit, solOf } from '../cpswap/venue';
 import { feeRateText, pctText } from './format';
 
@@ -11,6 +11,9 @@ import { feeRateText, pctText } from './format';
  * read, no number is said. The swap fee is the swap's own build setting (lib/solana.ts).
  * A wallet is called the team's vault only when the chain names that address.
  */
+
+/** Which pools a tier's split is said of: "public-pool ", "launch-pool ", or nothing for another tier. */
+const tradeIn = (index: number) => (index === PUBLIC_TIER_INDEX ? 'public-pool ' : index === 0 ? 'launch-pool ' : '');
 
 export const EARN_TITLES = { you: 'How you earn', venue: 'How the venue earns' } as const;
 
@@ -71,15 +74,22 @@ export interface VenueEarns {
 const VAULT_CAN = 'which can change fee rates if both keys approve';
 const VAULT_LABEL = 'Team’s vault';
 const WORKSHOP_LABEL = 'Island’s Workshop';
+/**
+ * What coin the venue's cut of a pool trade arrives in, and what a transfer fee on that coin
+ * takes of it: collecting the cut is a transfer of it (collect_protocol_fee.rs), so the
+ * coin's fee collector keeps its share (spec 2026-11-14, section 2).
+ */
+const PAID_IN = ', in the coin the trader pays. If that coin charges a transfer fee, part of the cut goes to its fee collector when collected.';
 
 export function howVenueEarns(tier: AmmConfigView | null, jupiter: JupiterFee | null): VenueEarns {
   const swap = jupiter
     ? `${pctText(jupiter.bps / 100)} of a swap sent through Jupiter${majorNote(jupiter, true)}, where the route allows it.`
     : 'No fee on a swap sent through Jupiter: none is set up.';
-  if (!tier) return { sources: ['A cut of each trade in its pools.', 'A fee when a public pool is opened.', swap], where: null, wallets: [], elsewhere: false };
+  // The cut is taken from what the trader pays in: SOL on a buy, the token on a sell, never always SOL.
+  if (!tier) return { sources: [`A cut of each trade in its pools${PAID_IN}`, 'A fee when a public pool is opened.', swap], where: null, wallets: [], elsewhere: false };
 
   const opening = tier.createPoolFee > 0n ? `${solOf(tier.createPoolFee)} SOL when a public pool is opened.` : 'No fee when a public pool is opened.';
-  const sources = [`${pctText(feeSplit(tier).venueTakesPct)} of each trade in a public pool.`, opening, swap];
+  const sources = [`${pctText(feeSplit(tier).venueTakesPct)} of each trade in a public pool${PAID_IN}`, opening, swap];
   const vault = PLATFORM_TREASURY_VAULT.toBase58();
   const workshop = WORKSHOP_WALLET.toBase58();
   // Each part follows the wallet that collects it (protocol owner, fund owner), summed when one
@@ -114,7 +124,7 @@ export function howVenueEarns(tier: AmmConfigView | null, jupiter: JupiterFee | 
     }
   }
   if (isAgreed) {
-    const where = `Of each trade’s fee, ${share(tier.protocolFeeRate)} goes to the team’s vault, ${VAULT_CAN}, and ${share(tier.fundFeeRate)} to the island’s Workshop, the island’s agreed share.`;
+    const where = `Of the fee on each ${tradeIn(tier.index)}trade, ${share(tier.protocolFeeRate)} goes to the team’s vault, ${VAULT_CAN}, and ${share(tier.fundFeeRate)} to the island’s Workshop, the island’s agreed share.`;
     return { sources, where: `${where}${swapTo}`, wallets, elsewhere: false };
   }
   const head = agreed

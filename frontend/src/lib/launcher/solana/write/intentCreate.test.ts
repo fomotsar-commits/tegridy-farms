@@ -34,6 +34,7 @@ import { CP_CREATE_POOL_FEE_RECEIVER } from './config';
 import { AMM_CONFIG, CPSWAP, VAULT, cfgLocal } from './testkit.fixture';
 import type { IntentContext, PoolIntent, PoolPins } from './types';
 import { SOL_QUOTE } from '../../../solana/lp/quotes';
+import { whileDelisted } from '../../../solana/lp/delisted.fixture';
 
 const ME = Keypair.generate().publicKey;
 const STRANGER = Keypair.generate().publicKey;
@@ -156,6 +157,13 @@ describe("the site's own opening decodes into one pool-create and the share's na
     refused(siteOpening(p, withKey(opening(p), tokenSlot, mine(p.tokenMint, TOKEN_PROGRAM_ID))), /spends from an account that is not yours/, ctxFor(p));
   });
 
+  // Spec 2026-11-14: a pool priced in a delisted coin is withdraw-only, so none is opened.
+  it('an opening priced in a delisted coin is refused, from the site’s own row', async () => {
+    const p = pinsFor();
+    await whileDelisted(SOL_QUOTE, () => refused(siteOpening(p), /priced in a coin this site no longer lists, so it is withdraw-only/, ctxFor(p)));
+    ok(siteOpening(p), ctxFor(p));
+  });
+
   it('an opening is a pool intent', () => {
     expect(isPoolIntent(ctxFor(pinsFor()))).toBe(true);
   });
@@ -194,8 +202,8 @@ describe('refused: every one of the 20 slots, replaced', () => {
     [7, /spends from an account that is not yours/],
     [8, /spends from an account that is not yours/],
     [9, /pool shares go to an account that is not yours/],
-    [10, /wrong pool vault/],
-    [11, /wrong pool vault/],
+    [10, /names an account that is not the pool’s own/],
+    [11, /names an account that is not the pool’s own/],
     [12, /fee to open a pool goes somewhere other than the pool program's fee account/],
     [13, /wrong price record/],
     [14, /wrong token program/],

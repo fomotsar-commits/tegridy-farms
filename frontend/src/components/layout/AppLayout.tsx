@@ -8,6 +8,7 @@ import { TopNav } from './TopNav';
 import { BottomNav } from './BottomNav';
 import { ActionSheet } from '../sheet/ActionSheet';
 import { ReceiptCard } from '../ReceiptCard';
+import { GlowCard } from '../GlowCard';
 import { Background } from './Background';
 import { Footer } from './Footer';
 import { Toaster } from 'sonner';
@@ -234,6 +235,8 @@ export function AppLayout() {
       <ActionSheet />
       {/* The receipt card (island answer twenty-five, build 6): every Solana swap and add ends on it. */}
       <ReceiptCard />
+      {/* THE GLOW (the island, the owner's word 11-20): the first read of the connected wallet past a line, on the receipt card's shell. */}
+      <GlowCard />
       {/* LiveActivity's ticker is TOWELI-denominated (price pill, protocol
           feed) — muted alongside the assistant in a token-first bungalow,
           where the muse's quiet line takes the corner instead. */}

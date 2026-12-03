@@ -384,6 +384,62 @@ describe('review', () => {
 // what it is.
 // ---------------------------------------------------------------------------
 
+// THE HOLD (the island, answer forty §1; the owner's ruling 11-29): the button that opens the wallet is held for one
+// second. On a review that button is Sign in wallet, held only where a flow asks for it (the Buy sheet's own-pool buy).
+describe('a review whose Sign is held', () => {
+  const holdClock = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+
+  it('a click sends nothing and says so; held one second, it asks the wallet once, and the review rows light one by one', async () => {
+    const api = fakeApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
+    const flow = { ...result.current, confirm: vi.fn(async () => {}) };
+    render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} hold={{ label: 'Hold to buy BAYLA' }} />);
+    expect(screen.queryByRole('button', { name: 'Sign in wallet' })).toBeNull();
+    const go = screen.getByRole('button', { name: 'Hold to buy BAYLA' });
+    // A finger's tap: its press, let go at once, then its click.
+    fireEvent.pointerDown(go, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(go, { button: 0, pointerId: 1 });
+    fireEvent.click(go);
+    expect(flow.confirm).not.toHaveBeenCalled();
+    expect(screen.getByTestId('tx-sign-hold-hint')).toHaveTextContent('Nothing was sent.');
+    holdClock();
+    act(() => void vi.advanceTimersByTime(2_000)); // past the tap: the next press is a hold of its own
+    act(() => void fireEvent.pointerDown(go, { button: 0, pointerId: 1 }));
+    act(() => void vi.advanceTimersByTime(500));
+    expect(screen.getByTestId('tx-review').querySelectorAll('[data-hold-lit]').length).toBeGreaterThan(0);
+    act(() => void vi.advanceTimersByTime(520));
+    act(() => void fireEvent.pointerUp(go, { button: 0, pointerId: 1 }));
+    expect(flow.confirm).toHaveBeenCalledTimes(1);
+    expect(flow.confirm).toHaveBeenCalledWith(signer, expect.any(Function));
+  });
+
+  it('let go early: the wallet is never asked', async () => {
+    const api = fakeApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
+    const flow = { ...result.current, confirm: vi.fn(async () => {}) };
+    render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} hold={{ label: 'Hold to buy BAYLA' }} />);
+    holdClock();
+    const go = screen.getByRole('button', { name: 'Hold to buy BAYLA' });
+    act(() => void fireEvent.pointerDown(go, { button: 0, pointerId: 1 }));
+    act(() => void vi.advanceTimersByTime(700));
+    act(() => void fireEvent.pointerUp(go, { button: 0, pointerId: 1 }));
+    expect(flow.confirm).not.toHaveBeenCalled();
+  });
+
+  it('every other review keeps its tapped Sign in wallet', async () => {
+    const api = fakeApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
+    const flow = { ...result.current, confirm: vi.fn(async () => {}) };
+    render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} />);
+    expect(screen.queryByTestId('tx-sign-hold')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in wallet' }));
+    expect(flow.confirm).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('announced and focused', () => {
   it('building is a status that takes focus', async () => {
     const api = fakeApi();
@@ -1458,7 +1514,7 @@ describe('built again at the press: what shuts the wallet and what only moved', 
     expect(api.submitPrepared).not.toHaveBeenCalled();
     expect(state).toMatchObject({ step: 'review', prepared: fresh, replaced: { n: 1 } });
     const now = state.step === 'review' ? (state.replaced?.now ?? []) : [];
-    expect(now.some((l) => /holds less than the position is owed, so it pays 50/.test(l))).toBe(true);
+    expect(now.some((l) => /holds less of this reward than the position is owed, so it pays 50/.test(l))).toBe(true);
   });
 
   // Only the price gap differs here, over the same bytes: what the gap check alone decides.
@@ -2040,7 +2096,7 @@ describe('opening a pool: the review', () => {
       `0.15 SOL, paid to the team's vault (into ${KEY(8).toBase58()}, the account the pool program fixes); not refundable`,
     );
     expect(value('Account deposits that never come back')).toBe(
-      '0.04 SOL (the pool, its price record, its share token and its two vaults; none can be closed)',
+      '0.04 SOL (the pool, its price record, its share token and the two accounts that hold its coins; none can be closed)',
     );
     // How the money moves: Metaplex's fee and the record's own deposit, both the opener's, none to the team.
     expect(value('Name record of the pool share')).toBe(

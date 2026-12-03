@@ -1,6 +1,6 @@
 # Incident Response Runbook
 
-What to do when something goes wrong on a live Tegridy Farms contract.
+What to do when something goes wrong on a live memetics.finance contract.
 
 This is the operational counterpart to [SECURITY.md](../SECURITY.md) (which covers *disclosure*) and [GOVERNANCE.md](./GOVERNANCE.md) (which covers *normal* admin actions). Both of those assume time to think. This document assumes a clock is running.
 

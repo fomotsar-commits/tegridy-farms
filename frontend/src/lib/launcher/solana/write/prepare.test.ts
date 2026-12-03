@@ -19,6 +19,8 @@ import { prepareMigrate } from './graduate';
 import { LAUNCH_TERMS_CHANGED, METADATA_URI_MAX_BYTES, prepareCreateLaunch, quoteOpeningBuy } from './launch';
 import { BAYLA_MINT, WORKSHOP_BAYLA_ACCOUNT, WORKSHOP_WALLET, baylaAccountOf } from './plant';
 import { preparePoolSwap } from './poolSwap';
+import { SOL_QUOTE, withdrawOnlyRefusal } from '../../../solana/lp/quotes';
+import { whileDelisted } from '../../../solana/lp/delisted.fixture';
 import { TX_SIZE_LIMIT, checkEffect } from './prepare';
 import { prepareCurveBuy, prepareCurveSell, priceImpactBps } from './trade';
 import {
@@ -851,10 +853,19 @@ describe('pool swap', () => {
     expect(p.steps.some((s) => s.kind === 'close-wsol')).toBe(false);
   });
 
+  // Spec 2026-11-14: a launch's own pool is priced in SOL, so it is withdraw-only while SOL is delisted.
+  it('nothing is built for a launch’s own pool while SOL is delisted', async () => {
+    const { chain, gate, lp } = await poolSetup();
+    for (const side of ['buy', 'sell'] as const) {
+      const r = await whileDelisted(SOL_QUOTE, () => preparePoolSwap(W(chain), gate, { owner: ME, mint: MINT, pool: lp, side, amountIn: 1_000n, slippageBps: 100n }));
+      expect(!r.ok && r.outcome.message).toBe(withdrawOnlyRefusal(SOL_QUOTE));
+    }
+  });
+
   it('the pool opens by the CHAIN clock: not open yet by the chain = nothing built; unknown clock with a future open = refused', async () => {
     const early = await poolSetup({ openTime: 1_001n });
     let r = await preparePoolSwap(W(early.chain), early.gate, { owner: ME, mint: MINT, pool: early.lp, side: 'buy', amountIn: 1_000n, slippageBps: 100n });
-    expect(!r.ok && r.outcome.message).toMatch(/cannot price/);
+    expect(!r.ok && r.outcome.message).toMatch(/no price for this trade/);
     const noClock = await poolSetup({ openTime: 1_001n, clock: null });
     r = await preparePoolSwap(W(noClock.chain), noClock.gate, { owner: ME, mint: MINT, pool: noClock.lp, side: 'buy', amountIn: 1_000n, slippageBps: 100n });
     expect(!r.ok && r.outcome.message).toMatch(/network clock/);
@@ -865,7 +876,7 @@ describe('pool swap', () => {
   it('a pool closed to swaps cannot be quoted, so nothing is built', async () => {
     const { chain, gate, lp } = await poolSetup({ status: 4 });
     const r = await preparePoolSwap(W(chain), gate, { owner: ME, mint: MINT, pool: lp, side: 'buy', amountIn: 1_000n, slippageBps: 100n });
-    expect(!r.ok && r.outcome.message).toMatch(/cannot price/);
+    expect(!r.ok && r.outcome.message).toMatch(/no price for this trade/);
   });
 
   // F1: the page's copy of the pool is from page load. The quote, and the minimum

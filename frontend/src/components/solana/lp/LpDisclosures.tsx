@@ -132,9 +132,9 @@ export function LpBeforeYouAdd({
  * A bordered LP drop-down's summary: the small print's arrow (FinePrint), so a closed one says
  * it opens, and the 44px press. A `flex` summary draws no marker of the browser's own.
  */
-export function LpSummary({ children, className = '' }: { children: ReactNode; className?: string }) {
+export function LpSummary({ children, className = '', testId }: { children: ReactNode; className?: string; testId?: string }) {
   return (
-    <summary className={`min-h-[44px] flex items-center gap-1.5 px-3 cursor-pointer text-white/75 list-none [&::-webkit-details-marker]:hidden ${className}`}>
+    <summary data-testid={testId} className={`min-h-[44px] flex items-center gap-1.5 px-3 cursor-pointer text-white/75 list-none [&::-webkit-details-marker]:hidden ${className}`}>
       <DisclosureArrow />
       {children}
     </summary>

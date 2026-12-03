@@ -37,7 +37,7 @@ import { installHeatStub } from './fixtures/heatStub';
 import { createSolPool, createToken2022MetadataOnly, transferTokens, type CreatedPool } from './fixtures/lp';
 import { actor, addAndReview, connect, openPools, press, type Actor } from './fixtures/lpPage';
 import { TEST_WALLET_NAME } from './fixtures/testWallet';
-import { ui, clickReal, connectWallet } from './fixtures/ui';
+import { ui, clickReal, connectWallet, holdReal } from './fixtures/ui';
 
 const UNIT = 1_000_000n;
 const SYMBOL = 'MOMENT';
@@ -122,6 +122,24 @@ async function signAndRaise(a: Actor): Promise<void> {
   const p = a.page;
   await expect(ui.review(p)).toBeVisible({ timeout: 60_000 });
   await clickReal(ui.signButton(p), 'Sign in wallet');
+  await expect.poll(() => a.wallet.signed().length, { timeout: 90_000 }).toBe(1);
+  await expect(card(p)).toBeVisible({ timeout: 90_000 });
+}
+
+/**
+ * The Buy sheet's buy through our own pool (THE HOLD; the owner's ruling 11-29): its review's Sign opens the wallet, so
+ * it is held, never tapped. A tap first: refused in words, and nothing is signed.
+ */
+async function holdAndRaise(a: Actor): Promise<void> {
+  const p = a.page;
+  await expect(ui.review(p)).toBeVisible({ timeout: 60_000 });
+  const sign = ui.heldSign(p);
+  await expect(p.getByRole('button', { name: 'Sign in wallet' })).toHaveCount(0);
+  await clickReal(sign, 'the held Sign, tapped');
+  await expect(p.getByTestId('tx-sign-hold-hint')).toContainText('Nothing was sent.');
+  await p.waitForTimeout(1_500);
+  expect(a.wallet.signed(), 'a tap signed nothing').toHaveLength(0);
+  await holdReal(sign, 'the held Sign');
   await expect.poll(() => a.wallet.signed().length, { timeout: 90_000 }).toBe(1);
   await expect(card(p)).toBeVisible({ timeout: 90_000 });
 }
@@ -283,8 +301,9 @@ test("a buy of an island coin at 390, through its room's Buy sheet: the shore, t
   // Every control is the sheet's own: the room behind it has a field of the same name.
   await sheet.getByLabel('Amount of SOL to pay').fill('0.05');
   await expect(sheet.getByTestId('solana-route-line')).toContainText('Our pool pays', { timeout: 60_000 });
+  // Our pool pays: Buy opens the review (a tap), and the review's Sign is the held press.
   await clickReal(go, 'Buy BAYLA');
-  await signAndRaise(a);
+  await holdAndRaise(a);
 
   // A buy's head is the shore, struck lit, with the fire's canvas over the page.
   await expect(card(p)).toHaveAttribute('data-flame', 'catching');

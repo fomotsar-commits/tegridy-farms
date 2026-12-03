@@ -685,6 +685,65 @@ body {
   .receipt-floor-line, .receipt-card[data-floor] { transition: none; }
 }
 
+/* ─── THE GLOW (the island, the owner's word 11-20) ───
+   The moment for held time: the first time the venue reads the connected wallet past a line, the receipt
+   card's shell rises with the shore's sand at night as its head, drawn by lib/glowMoment.ts (GlowCard.tsx).
+   The same measures as the pool's head. The ring holds a grain of sand until the warmth starts, then the
+   line's light (data-glow="lit", --glow-hue, set by the engine). The card's edge takes the line's colour at
+   the top line, white for its flash, flaring on each beat. */
+.receipt-glow { position: relative; height: 214px; margin: -24px -20px 0; border-radius: 19px 19px 0 0; background: #07090e; }
+.receipt-glow canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 19px 19px 0 0; display: block; }
+.glow-ring { position: absolute; left: 50%; bottom: -28px; width: 56px; height: 56px; margin-left: -28px; border-radius: 50%; z-index: 3;
+  background: radial-gradient(circle at 50% 55%, #12141c 0%, #07090e 70%); border: 1px solid rgba(255,214,150,0.3);
+  box-shadow: 0 0 0 4px var(--color-bg-surface); transition: border-color 0.6s ease, box-shadow 0.6s ease; }
+.glow-grain { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #d8c9a6; opacity: 0.85; transition: opacity 0.3s ease; }
+.glow-orb { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; opacity: 0;
+  background: radial-gradient(circle at 46% 40%, #fff 0, rgba(var(--glow-hue),0.95) 34%, rgba(var(--glow-hue),0.5) 64%, rgba(var(--glow-hue),0) 100%);
+  filter: drop-shadow(0 0 9px rgba(var(--glow-hue),0.75)); transition: opacity 0.5s ease 0.1s; animation: floor-breathe 3.4s ease-in-out infinite; }
+.glow-ring[data-glow="lit"] { border-color: rgba(var(--glow-hue),0.75); box-shadow: 0 0 0 4px var(--color-bg-surface), 0 0 28px rgba(var(--glow-hue),0.45); }
+.glow-ring[data-glow="lit"] .glow-grain { opacity: 0; }
+.glow-ring[data-glow="lit"] .glow-orb { opacity: 1; }
+.receipt-glow-fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 86; }
+.receipt-card[data-glow] { border: 1px solid rgba(139,92,246,0.45); box-shadow: 0 24px 64px rgba(0,0,0,0.65); transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1), transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.6s ease, box-shadow 0.6s ease; }
+.receipt-card[data-glow="lit"] { border-color: rgba(var(--glow-hue),0.6); box-shadow: 0 24px 64px rgba(0,0,0,0.65), 0 0 46px rgba(var(--glow-hue),0.18); }
+.receipt-card[data-glow].receipt-beat { border-color: rgba(var(--glow-hue),0.98); box-shadow: 0 24px 64px rgba(0,0,0,0.65), 0 0 70px rgba(var(--glow-hue),0.4); transition: border-color 0.08s ease, box-shadow 0.08s ease; }
+.receipt-card[data-glow].receipt-flash { border-color: #ffffff; box-shadow: 0 24px 64px rgba(0,0,0,0.65), 0 0 90px rgba(255,244,220,0.72); transition: none; }
+.glow-tier-word { color: rgb(var(--glow-hue)); opacity: 0; transition: opacity 0.35s ease; }
+.glow-tier-word[data-on="1"] { opacity: 1; }
+.receipt-glow-line { opacity: 0; transform: translateY(6px); transition: opacity 0.7s ease, transform 0.7s ease; }
+.receipt-glow-line[data-on="1"] { opacity: 1; transform: none; }
+.receipt-glow-line strong { color: rgb(var(--glow-hue)); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) {
+  .glow-orb { animation: none; }
+  .receipt-glow-line, .receipt-card[data-glow], .glow-tier-word { transition: none; }
+}
+
+/* ─── THE HOLD (the island, answer forty §1; components/HoldButton.tsx) ───
+   The last money button, held for one second. The ring round it fills by the clock (--p, set by the button each frame)
+   in the island's colours (--hot); the fill sweeps across the button; sparks rise off its top edge on the canvas behind
+   it. The lines above light one by one ([data-hold-lit]). No reduced-motion branch: the owner's word (11-28) is that
+   the hold, its sparks and its one second play on every phone. */
+.hold-wrap { position: relative; isolation: isolate; }
+.hold-fx { position: absolute; left: -16px; right: -16px; bottom: -24px; height: calc(100% + 224px); width: calc(100% + 32px); pointer-events: none; z-index: 0; }
+.hold-btnwrap { position: relative; }
+.hold-ring { position: absolute; inset: -5px; border-radius: calc(var(--hold-r, 16px) + 5px); z-index: 1; pointer-events: none; padding: 3px;
+  background: conic-gradient(from -90deg, var(--hot, #8b6cff) calc(var(--p, 0) * 1turn), rgba(150,132,255,0.16) 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  filter: drop-shadow(0 0 calc(var(--p, 0) * 14px) var(--hot, #8b6cff)); }
+.hold-btn { position: relative; z-index: 2; overflow: hidden; touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.hold-fill { position: absolute; inset: 0; background: linear-gradient(90deg, #b9ffcf, #fff); transform-origin: left center; transform: scaleX(var(--p, 0)); opacity: 0.55; pointer-events: none; }
+.hold-lab { position: relative; }
+/* Held, the light fill sweeps under the words: they go dark, as the island's button's are, so they still read. */
+.hold-wrap:is([data-hold="holding"], [data-hold="full"], [data-hold="opening"]) .hold-btn { color: #04130a; text-shadow: none; }
+.hold-btn[data-full] { animation: hold-beat 0.5s ease-in-out infinite alternate; }
+.hold-btn[data-nudge] { animation: hold-shake 0.32s; }
+@keyframes hold-beat { to { transform: scale(1.015); } }
+@keyframes hold-shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+.hold-hint { position: relative; z-index: 2; margin: 10px 0 0; min-height: 36px; text-align: center; font-size: 12px; line-height: 1.5; color: var(--color-text-secondary); }
+.hold-hint b { color: var(--color-text-primary); font-weight: 600; }
+[data-hold-lit] { background: rgba(99,247,227,0.08); border-radius: 8px; box-shadow: 0 0 0 4px rgba(99,247,227,0.08); transition: background 0.18s ease, box-shadow 0.18s ease; }
+[data-hold-lit] > :first-child { color: #63f7e3; }
+
 /* ─── Deep Purple Glow Pulse (all cards) ─── */
 .glass-card-animated {
   position: relative;

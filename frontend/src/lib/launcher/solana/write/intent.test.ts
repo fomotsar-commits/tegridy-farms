@@ -27,6 +27,8 @@ import { createMetadataV3Ix, metadataPda } from './metaplex';
 import { BAYLA_MINT, WORKSHOP_BAYLA_ACCOUNT, WORKSHOP_WALLET, baylaAccountOf, plantInstructions } from './plant';
 import { AMM_CONFIG, CPSWAP, LAUNCH, VAULT, cfgLocal, globalValue } from './testkit.fixture';
 import type { IntentContext, OpenGate } from './types';
+import { SOL_QUOTE } from '../../../solana/lp/quotes';
+import { whileDelisted } from '../../../solana/lp/delisted.fixture';
 
 const ME = Keypair.generate().publicKey;
 const STRANGER = Keypair.generate().publicKey;
@@ -193,8 +195,8 @@ describe('refused: a pool swap with any slot that is not this launch’s pool', 
     [1, fresh(), /wrong pool authority/],
     [2, fresh(), /wrong fee settings/],
     [4, associatedTokenAddress(WSOL_MINT, STRANGER), /spends from an account that is not yours/],
-    [6, fresh(), /wrong pool vault/],
-    [7, fresh(), /wrong pool vault/],
+    [6, fresh(), /names an account that is not the pool’s own/],
+    [7, fresh(), /names an account that is not the pool’s own/],
     [8, TOKEN_2022_PROGRAM_ID, /wrong token program/],
     [9, TOKEN_2022_PROGRAM_ID, /wrong token program/],
     [12, fresh(), /wrong price record/],
@@ -217,6 +219,14 @@ describe('refused: a pool swap with any slot that is not this launch’s pool', 
     refused([between(other, MINT)], /not between SOL and this token/, poolCtx);
     refused([between(WSOL_MINT, other)], /not between SOL and this token/, poolCtx);
     refused([between(MINT, MINT)], /not between SOL and this token/, poolCtx);
+  });
+
+  // Spec 2026-11-14: a pool priced in a delisted coin is withdraw-only, and a launch's own pool is priced in SOL.
+  it('a launch’s own pool swap is refused while SOL is delisted, and decodes again once it is listed', async () => {
+    for (const kind of ['pool-buy', 'pool-sell'] as const) {
+      await whileDelisted(SOL_QUOTE, () => refused([swap()], /priced in a coin this site no longer lists, so it is withdraw-only/, { ...ctx, kind }));
+    }
+    expect(decodeIntent([swap()], poolCtx).ok).toBe(true);
   });
 
   it('a withdraw or deposit instruction inside a pool-buy (or a pool-sell) is refused', () => {

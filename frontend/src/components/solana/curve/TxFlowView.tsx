@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode, type Ref } from 'react';
 import { describeTreasury, formatSol, formatTokenAmount } from '../../../lib/launcher/solana/curve';
 import { ExplorerLink, ImpactRows, Notice, Row } from './ui';
+import { HoldButton } from '../../HoldButton';
 import { DIVIDER, bpsPercent, fractionToBps, sharePercent } from './uiFormat';
 import { CREATOR_FEE_SWITCH, feeSplit } from '../../../lib/solana/cpswap/venue';
 import { feeRateText, formatSolPrice, priceText as pricePerToken, tradeCostText, worthText } from '../../../lib/solana/lp/format';
@@ -667,7 +668,7 @@ function LpCreateRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'lp-
       />
       <Row
         label="Account deposits that never come back"
-        value={`${solExact(s.rents.neverRefunded)} (the pool, its price record, its share token and its two vaults; none can be closed)`}
+        value={`${solExact(s.rents.neverRefunded)} (the pool, its price record, its share token and the two accounts that hold its coins; none can be closed)`}
         mono={false}
       />
       <Row
@@ -965,7 +966,7 @@ function testRunLabel(kind: TxKind, role: TokenRole): string {
 
 /** What the one-time account rent line is called, per kind. A Record, so a new kind must say. */
 const RENT_ROW_LABEL: Record<TxKind, string> = {
-  create: "One-time account rent (your token, its curve and vault, the treasury's token account, any token account of yours)",
+  create: "One-time account rent (your token, its curve and the curve's token account, the treasury's token account, any token account of yours)",
   buy: 'One-time account rent',
   sell: 'One-time account rent',
   migrate: 'One-time account rent',
@@ -1377,8 +1378,15 @@ export function TxFlowView({
   afterConfirmed,
   coinName,
   signWhenReady = false,
+  hold,
 }: {
   flow: TxFlow;
+  /**
+   * THE HOLD (the island, answer forty §1; the owner's ruling 11-29: the hold goes on the button that opens the
+   * wallet): Sign in wallet is held for one second, never tapped, with these words, and the review's rows light one
+   * by one as it fills. Only a flow that passes it changes (the Buy sheet's own-pool buy); every other Sign is a tap.
+   */
+  hold?: { label: string };
   /**
    * One press (owner, 2026-11-19: "claiming yield from lps is 3 different clicks just to
    * harvest"): a review whose test run passed goes to the wallet with no Sign press, and
@@ -1437,6 +1445,8 @@ export function TxFlowView({
   const lines = (p: PreparedTx) => reviewLines(<TxReview prepared={p} decimals={decimals} display={api.meta.displaySafe} coinName={coinName} />);
   // One press: each build's first review goes to the wallet by itself, once.
   const signedBy = useRef<PreparedTx | null>(null);
+  /** The review's rows, which a held Sign lights one by one. */
+  const holdRows = useRef<HTMLDivElement | null>(null);
   const autoReview = signWhenReady && s.step === 'review' && !s.replaced && !s.expired && !s.checking && !s.renewing ? s.prepared : null;
   useEffect(() => {
     if (!autoReview || !signer || signedBy.current === autoReview) return;
@@ -1456,7 +1466,7 @@ export function TxFlowView({
     const dead = s.expired && !s.renewable;
     const working = s.checking || s.renewing;
     return (
-      <div className="space-y-3">
+      <div ref={holdRows} className="space-y-3">
         <TxReview
           prepared={s.prepared}
           decimals={decimals}
@@ -1481,6 +1491,20 @@ export function TxFlowView({
           </p>
         )}
         <div className="flex flex-col sm:flex-row gap-2">
+          {hold ? (
+            <div className="w-full">
+              <HoldButton
+                testId="tx-sign-hold"
+                label={hold.label}
+                disabled={dead || signer === null || working}
+                lines={holdRows}
+                onHeld={() => (signer ? flow.confirm(signer, lines) : undefined)}
+                armedFor={signer ? signer.publicKey.toBase58() : null}
+                className="btn-primary min-h-[48px] w-full py-2.5 text-[14px] font-bold disabled:opacity-60"
+                style={{ borderRadius: 14 }}
+              />
+            </div>
+          ) : (
           <button
             type="button"
             className={`btn-primary min-h-[44px] w-full py-2.5 text-[13px] disabled:opacity-60 ${working ? 'opacity-60' : ''}`}
@@ -1490,6 +1514,7 @@ export function TxFlowView({
           >
             Sign in wallet
           </button>
+          )}
           <button type="button" className="btn-secondary min-h-[44px] w-full py-2.5 text-[13px]" onClick={flow.reset}>
             {s.expired || s.renewing ? 'Start over' : 'Cancel'}
           </button>

@@ -62,7 +62,7 @@ import { estimatedLoss } from '../../../solana/lp/opening';
 import type { OutsidePrice } from '../../../solana/lp/outsidePrice';
 import { CLOCK_SYSVAR, LAUNCH_TIER_POOL, chainEpochOf, chainTimeOf, poolViewFrom, type PoolView } from '../../../solana/lp/poolFinder';
 import { REFERENCE_NAME, assessPool, formatWhen, type PoolHealth, type PriceCheck } from '../../../solana/lp/poolHealth';
-import { QUOTE_COINS_OR, canPair, quoteCoin, type QuoteCoin } from '../../../solana/lp/quotes';
+import { QUOTE_COINS_OR, canPair, isWithdrawOnly, quoteCoin, withdrawOnlyRefusal, type QuoteCoin } from '../../../solana/lp/quotes';
 import { tokenAccountSize } from '../../../solana/lp/tokenAccountSize';
 import { BUILDABLE_EXTENSIONS, EXACT_EXTENSIONS, classifyToken, decodeMintAccount, extensionPlain, type MintFacts, type TokenSafety } from '../../../solana/lp/tokenSafety';
 import { epochFee, feeRateText, preFeeAmountOf, type TransferFee } from '../../../solana/lp/transferFee';
@@ -130,7 +130,7 @@ export const LP_COPY = {
     "Withdrawals are switched off on this pool by the pool program's admin (the team's vault). Only the vault can switch them back on. Your pool shares stay in your wallet.",
   // `who`: on a pool paired with a coin whose issuer can freeze (USDC), the frozen vault may be the coin's.
   vaultFrozen: (who = "The token's issuer") =>
-    `${who} has frozen one of this pool's vaults, so nothing can move in or out, for anyone. That is the issuer's doing, not the pool program's.`,
+    `${who} has frozen this pool's own account for one of its coins, so nothing can move in or out, for anyone. That is the issuer's doing, not the pool program's.`,
   cannotBuild: (why: string) =>
     `This site cannot build a withdrawal for this token yet (${why}). The pool program still lets you withdraw with any other tool that can build its withdrawals. Your pool shares stay in your wallet.`,
   shareChanged: 'Your pool-share account now holds fewer shares than this would take out, or is no longer yours. Read your positions again.',
@@ -263,8 +263,8 @@ function poolProblem(cp: PublicKey, address: PublicKey, pool: PoolStateView, tok
     return LP_COPY.poolChanged('its token sits under a program this site does not know');
   }
   const derived: Array<[string, PublicKey, string]> = [
-    [pool.token0Vault, deriveVault(cp, address, new PublicKey(pool.token0Mint)), 'a pool vault'],
-    [pool.token1Vault, deriveVault(cp, address, new PublicKey(pool.token1Mint)), 'a pool vault'],
+    [pool.token0Vault, deriveVault(cp, address, new PublicKey(pool.token0Mint)), 'its own account for one of its coins'],
+    [pool.token1Vault, deriveVault(cp, address, new PublicKey(pool.token1Mint)), 'its own account for one of its coins'],
     [pool.lpMint, deriveLpMint(cp, address), 'its pool-share token'],
     [pool.observationKey, deriveObservation(cp, address), 'its price record'],
   ];
@@ -706,6 +706,9 @@ async function readForDeposit(rpc: WriteRpc, gate: LpOpenGate, reads: LpPrepareR
   if (gate.kind !== 'open' || gate.mode !== 'on') return no(LP_COPY.depositPaused);
   const quote = quoteCoin(a.quoteMint.toBase58());
   if (!quote) return no(LP_COPY.notAPairingCoin);
+  // A pool priced in a delisted coin is withdraw-only (quotes.ts): no deposit and no restart, which both read here.
+  // Its withdrawal still builds.
+  if (isWithdrawOnly(quote)) return no(withdrawOnlyRefusal(quote));
   const cfg = gate.cfg;
 
   // 2-4. One fresh read; the pool is the pool.

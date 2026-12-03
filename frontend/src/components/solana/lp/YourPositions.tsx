@@ -16,9 +16,10 @@ import { DEFAULT_SLIPPAGE_BPS } from '../curve/uiFormat';
 import { poolDays } from '../../../lib/solana/lp/poolDays';
 import { TRENCHER_WORDS } from '../../../lib/arrival';
 import { bungalowByAddress } from '../../../lib/bungalows';
+import { hueOf } from '../../../lib/floorMoment';
 import { tradesExplain } from '../../../lib/solana/lp/poolGrowth';
 import { lastTrade } from '../../../lib/solana/lp/poolPast';
-import { QUOTE_COINS_OR } from '../../../lib/solana/lp/quotes';
+import { QUOTE_COINS_OR, WITHDRAW_ONLY_LINE, isWithdrawOnly, withdrawOnlyWhy } from '../../../lib/solana/lp/quotes';
 import { HISTORY_PAGES_MAX } from '../../../lib/solana/lp/txHistory';
 import { SolanaConnectButton } from '../SolanaConnectButton';
 import { WalletAppHint } from '../curve/WalletNeeded';
@@ -85,7 +86,7 @@ function usePositions(readers: LpReaders, owner: PublicKey | null, nonce: number
 const VERDICT_WORD = { blocked: 'this site does not open or add to pools for it', warn: 'allowed, with warnings', ok: 'no problems found' } as const;
 const withdrawalsWord = (view: PoolView): string => {
   const state = withdrawalsState(view);
-  return state === 'open' ? 'open' : state === 'switched-off' ? 'switched off' : `blocked: a pool vault is frozen by ${vaultFreezer(view.quote)}`;
+  return state === 'open' ? 'open' : state === 'switched-off' ? 'switched off' : `blocked: the pool’s own account for a coin is frozen by ${vaultFreezer(view.quote)}`;
 };
 
 /**
@@ -146,6 +147,30 @@ function useTurns(): InTurn {
 
 const HEAD = 'text-white font-semibold text-[12px]';
 const HINT = 'text-white/70';
+
+/** The hue a share's brick is lit in: an island coin's own (Bayla's green on hers), any other coin's from its mint, so a copy never wears a real coin's colour. */
+const brickSeed = (view: PoolView) => bungalowByAddress('solana', view.tokenMint)?.symbol ?? view.tokenMint;
+
+/** The wallet's brick in a pool's floor, lit: the island's drawing of a share (answer forty), 17 by 9, in the coin's hue. */
+function Brick({ seed }: { seed: string }) {
+  const rgb = hueOf(seed).rgb.join(',');
+  return (
+    <i
+      aria-hidden="true"
+      data-testid="lp-brick"
+      data-lit="true"
+      className="inline-block shrink-0"
+      style={{
+        width: 17,
+        height: 9,
+        borderRadius: 2,
+        border: '1px solid rgba(255,255,255,0.85)',
+        background: `linear-gradient(90deg, rgb(20,241,149), #fff 50%, rgb(${rgb}))`,
+        boxShadow: `0 0 10px rgba(${rgb},0.7)`,
+      }}
+    />
+  );
+}
 
 export function YourPositions({
   readers,
@@ -441,26 +466,9 @@ function PositionRow({
       <Row label="You hold" value={tokenText(p.lpAmount, view ? view.snapshot.pool.lpMintDecimals : null, 'shares')} mono={false} />
     </>
   );
-  return (
-    <m.li
-      initial={landed ? { opacity: 0, y: 24, scale: 0.97 } : false}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-      className="rounded-lg p-3 space-y-1.5"
-      style={{
-        background: 'rgba(0,0,0,0.35)',
-        border: landed ? '1px solid rgba(49,208,170,0.65)' : '1px solid rgba(255,255,255,0.08)',
-        boxShadow: landed ? '0 0 24px rgba(49,208,170,0.25)' : undefined,
-      }}
-      data-testid="lp-position"
-      data-landed={landed ? 'true' : undefined}
-      data-pool={view?.address ?? ''}
-      data-lp-mint={p.lpMint}
-      data-placement={p.placement}
-      data-pool-kind={pool?.kind ?? 'none'}
-      data-remove={offer}
-    >
-      {view ? <h3 className={HEAD}>{pairLabel(view, safety)}</h3> : shareRows}
+  // The long card: everything about the share below its row (island answer forty, one tap in).
+  const card = (
+    <>
       {/* Day 0 is the deposit's own day: the doubling starts tomorrow, so there is nothing to say yet. */}
       {warmed && days !== null && days >= 1 && (
         <p className="text-[12.5px] font-semibold" style={{ color: '#31d0aa' }} data-testid="lp-double-days">
@@ -579,6 +587,43 @@ function PositionRow({
           )}
         </div>
       </details>
+    </>
+  );
+  return (
+    <m.li
+      initial={landed ? { opacity: 0, y: 24, scale: 0.97 } : false}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ type: 'spring', stiffness: 260, damping: 22 }}
+      className={view ? 'rounded-lg px-0.5 py-0.5' : 'rounded-lg p-3 space-y-1.5'}
+      style={{
+        background: 'rgba(0,0,0,0.35)',
+        border: landed ? '1px solid rgba(49,208,170,0.65)' : '1px solid rgba(255,255,255,0.08)',
+        boxShadow: landed ? '0 0 24px rgba(49,208,170,0.25)' : undefined,
+      }}
+      data-testid="lp-position"
+      data-landed={landed ? 'true' : undefined}
+      data-pool={view?.address ?? ''}
+      data-lp-mint={p.lpMint}
+      data-placement={p.placement}
+      data-pool-kind={pool?.kind ?? 'none'}
+      data-remove={offer}
+    >
+      {view ? (
+        // One short row: the brick, lit (the share is the wallet's own), the pair and the share. The rest is one tap in.
+        <details data-testid="lp-position-fold">
+          <LpSummary testId="lp-position-row" className="gap-2 text-white">
+            <Brick seed={brickSeed(view)} />
+            <h3 className={`${HEAD} min-w-0 truncate`}>{pairLabel(view, safety)}</h3>
+            {p.value && <span className="ml-auto shrink-0 text-[12px] text-white/70 tabular-nums">{p.value.sharePct.toFixed(4)}%</span>}
+          </LpSummary>
+          <div className="space-y-1.5 px-2.5 pb-2.5">{card}</div>
+        </details>
+      ) : (
+        <>
+          {shareRows}
+          {card}
+        </>
+      )}
     </m.li>
   );
 }
@@ -929,8 +974,10 @@ function RemoveBlock({
   // is let in who cannot be let out), so the row that says so does not offer to add. Nor
   // does a pool on the launch tier that is not the launch pool: the row says that instead.
   const launchTier = view?.launchTierWithoutLaunch === true;
+  // Nor does a pool priced in a delisted coin: withdraw-only (quotes.ts), and the row says that instead.
+  const withdrawOnly = view ? isWithdrawOnly(view.quote) : false;
   const addMore =
-    onAddMore && !setAside && view && !launchTier && view.snapshot.pool.lpMint === p.lpMint && withdrawalsState(view) === 'open' && addingOpen(writes) ? (
+    onAddMore && !setAside && view && !launchTier && !withdrawOnly && view.snapshot.pool.lpMint === p.lpMint && withdrawalsState(view) === 'open' && addingOpen(writes) ? (
       <button
         type="button"
         className="btn-secondary w-full sm:w-auto min-h-[44px] px-4 text-[13px] disabled:opacity-60"
@@ -1014,7 +1061,7 @@ function RemoveBlock({
       const who = view ? vaultFreezer(view.quote).replace(/’/g, "'") : 'an issuer';
       line = (
         <Notice tone="warn">
-          {who.charAt(0).toUpperCase() + who.slice(1)} has frozen one of this pool&apos;s vaults, so nothing can move in or out, for anyone. That is the
+          {who.charAt(0).toUpperCase() + who.slice(1)} has frozen this pool&apos;s own account for one of its coins, so nothing can move in or out, for anyone. That is the
           issuer&apos;s doing, not the pool program&apos;s. Your pool shares stay in your wallet.
         </Notice>
       );
@@ -1066,6 +1113,13 @@ function RemoveBlock({
     <p className="text-amber-300/90 [overflow-wrap:anywhere]">
       <strong>{LAUNCH_TIER_POOL}</strong>
     </p>
+  ) : withdrawOnly && view ? (
+    <div data-testid="lp-position-withdraw-only" className="space-y-1">
+      <p className="text-amber-300/90 [overflow-wrap:anywhere]">{WITHDRAW_ONLY_LINE}</p>
+      <FinePrint summary="Why">
+        <p className="[overflow-wrap:anywhere]">{withdrawOnlyWhy(view.quote)}</p>
+      </FinePrint>
+    </div>
   ) : null;
   if (!tierLine && !line && !buttons && !leaving && !panel) return null;
   return (

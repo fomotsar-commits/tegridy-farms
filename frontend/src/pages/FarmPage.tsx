@@ -226,7 +226,7 @@ function CropMarks() {
 }
 
 function ToweliFarm() {
-  usePageTitle('Farm', 'Stake TOWELI and provide liquidity to earn boosted yield on memetics.finance.');
+  usePageTitle('Farm', 'The TOWELI farm on memetics.finance. Staking is closing: claim what you earned.');
   const { isConnected } = useAccount();
   // Wrong-chain display delegated to <WrongChainBanner/>; button-level chain
   // checks still happen inside useFarmActions before any write.
@@ -506,7 +506,7 @@ function ToweliFarm() {
               surface="farm"
               description={`Connect to claim or withdraw. ${NEW_STAKES_CLOSED_LINE}`}
             />
-            <IncentivesStrip apr={pool.apr} aprNum={pool.aprNum} rewardPool={stats.rewardPool} dailyEmissions={stats.dailyEmissions} rewardsRemaining={rewardsRemainingDisplay} secondsRemaining={pool.secondsRemaining} stakerSharePct={poolTVL.stakerSharePct} referralFeeBps={poolTVL.referralFeeBps} reserveEmpty={pool.isDry} />
+            <IncentivesStrip apr={pool.apr} aprNum={pool.aprNum} rewardPool={stats.rewardPool} dailyEmissions={stats.dailyEmissions} rewardsRemaining={rewardsRemainingDisplay} secondsRemaining={pool.secondsRemaining} reserveEmpty={pool.isDry} />
 
             <FarmStatsRow
               stats={stats}
@@ -517,12 +517,8 @@ function ToweliFarm() {
               season={season}
             />
 
-            {/* Real-yield thesis surfaced in the staking loop: swap fees → stakers as
-                ETH, live-cumulative once the flywheel turns (graceful pre-volume state).
-                NOT "100%" — that was this comment's old wording and it is wrong the same
-                way the strip above was: the referral carve precedes the distributor, so
-                the end-to-end ceiling is ~80%. IncentivesStrip now reads both values live
-                and states the real figure; RealYieldProof itself was always correct. */}
+            {/* Where swap fees go (the treasury Safe, owner ruling 2026-11-15), and what
+                the stakers' payout contract has paid, read live. */}
             <RealYieldProof showWhenEmpty />
 
             {/* Native LP Pools — read-only pool cards (TVL, reserves, fees). */}
@@ -593,7 +589,7 @@ function ToweliFarm() {
         <SheetRuler />
         <m.div className="mb-8 s01-hero dwg-grain" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
           <h1 className="dwg-word s01-word"><span data-echo="Farm">Farm</span></h1>
-          <p className="dwg-lede">Stake TOWELI and earn rewards &middot; <span className="text-white">FAFO</span></p>
+          <p className="dwg-lede">Staking is closing: claim what you earned &middot; <span className="text-white">FAFO</span></p>
         </m.div>
         <div className="dwg-band s01-classic">
 
@@ -646,8 +642,8 @@ function ToweliFarm() {
           <BoostScheduleTable selectedLockLabel={selectedLock.label} aprNum={pool.aprNum} />
         </div>
 
-        {/* Incentives strip — real APR + reward-pool / emissions / boost / fee-share */}
-        <IncentivesStrip apr={pool.apr} aprNum={pool.aprNum} rewardPool={stats.rewardPool} dailyEmissions={stats.dailyEmissions} rewardsRemaining={rewardsRemainingDisplay} secondsRemaining={pool.secondsRemaining} stakerSharePct={poolTVL.stakerSharePct} referralFeeBps={poolTVL.referralFeeBps} reserveEmpty={pool.isDry} />
+        {/* Incentives strip: real APR, reward pool, emissions, boost, and where swap fees go */}
+        <IncentivesStrip apr={pool.apr} aprNum={pool.aprNum} rewardPool={stats.rewardPool} dailyEmissions={stats.dailyEmissions} rewardsRemaining={rewardsRemainingDisplay} secondsRemaining={pool.secondsRemaining} reserveEmpty={pool.isDry} />
 
         {/* Stats */}
         <FarmStatsRow
@@ -659,8 +655,7 @@ function ToweliFarm() {
           season={season}
         />
 
-        {/* Real-yield thesis in the staking loop — swap fees → stakers as ETH. Not
-            "100%": see the twin comment on the other RealYieldProof mount above. */}
+        {/* Where swap fees go, and what stakers were paid: see the twin mount above. */}
         <RealYieldProof showWhenEmpty />
 
         {/* Season banner */}

@@ -344,8 +344,8 @@ function ToweliDashboard() {
               // allowFailure defaults true, so it cannot see one failed leg —
               // which is the case that renders a fabricated 0.0000 ETH here.
               revenueStats.isDataError || revenueStats.globalUnread
-                ? { l: 'ETH Distributed', v: '–', sub: 'read unavailable' }
-                : { l: 'ETH Distributed', v: revenueStats.isDataLoading ? null : `${revenueStats.totalDistributed.toFixed(4)} ETH` },
+                ? { l: 'ETH Paid to Stakers', v: '–', sub: 'read unavailable' }
+                : { l: 'ETH Paid to Stakers', v: revenueStats.isDataLoading ? null : `${revenueStats.totalDistributed.toFixed(4)} ETH` },
             ] as { l: string; v: string | null; sub?: string; showSparkline?: boolean }[]).map((s) => (
               <div key={s.l} className="flex items-center gap-3 px-4 py-2.5 rounded-lg"
                 style={{ background: 'rgba(0,0,0,0.78)', border: '1px solid rgba(76,175,80,0.35)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}>
@@ -1086,7 +1086,7 @@ export function POLAccumulatorCard() {
             which carries the status; the rest of the promise and the status's own
             sentences sit one press away. */}
         <p className="text-white text-[12px] leading-relaxed max-w-lg">
-          Protocol-Owned Liquidity will automatically accumulate LP positions from a share of swap fees.
+          Protocol-Owned Liquidity will automatically accumulate LP positions from a share of swap fees. Since 2026-11-15 those fees go to the treasury Safe instead.
         </p>
 
         {deployed && (
@@ -1118,7 +1118,7 @@ export function POLAccumulatorCard() {
                 cannot be funded from swap fees as wired today. SwapFeeRouter&apos;s POL share is{' '}
                 <span className="font-mono text-white/85">{wiringKnown ? `${((shareBps ?? 0) / 100).toFixed(2)}%` : '—'}</span>
                 {wiringKnown && !targetMatches ? ' and its accumulator target is not set to this contract' : ''}
-                , so every fee that reaches the distributable pool goes to stakers and treasury instead.
+                , so every fee that reaches the distributable pool goes to the treasury instead.
                 Turning it on takes two timelocked governance calls, not a deploy — until then, treat
                 the paragraph above as a plan, not a running feature.
               </p>

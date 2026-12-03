@@ -3,7 +3,8 @@
 // average. Pinned on the whole page: Start asks the wallet for the first slice at once, the
 // wallet only signs and the page sends, and the slice fills from what the chain says the
 // wallet received; Stop while the wallet is open sends nothing; a price past the limit never
-// reaches the wallet; a second tab of the site shows the order and sends nothing.
+// reaches the wallet; a second tab of the site shows the order and sends nothing; a finished
+// order says why each slice was skipped.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
@@ -235,6 +236,47 @@ describe('the VWAP tab', () => {
     await startOrder();
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Not started', expect.objectContaining({ description: expect.stringContaining('Too little trading') })));
     expect(stored()).toBeNull();
+    expect(wallet.signTransaction).not.toHaveBeenCalled();
+  });
+
+  it('a finished order says why each slice was skipped', async () => {
+    // The owner's first real order (2026-11-28) in small: priced out, never tried (the page was
+    // closed), then too little trading. The page said only "skipped" for each one.
+    const start = Date.now() - 4 * 3_600_000 - 60_000;
+    const at = (min: number) => start + min * 60_000;
+    const order: VwapOrder = {
+      v: 1,
+      id: 'ended-order',
+      wallet: OWNER.toBase58(),
+      pay: { mint: SOL_MINT, symbol: 'SOL', decimals: 9 },
+      buy: { mint: USDC_MINT, symbol: 'USDC', decimals: 6 },
+      total: '4000000',
+      startAt: start,
+      endAt: start + 4 * 3_600_000,
+      bandBps: 100,
+      sizing: 'even',
+      slices: [
+        { dueAt: at(0), planned: '1000000', state: 'missed', triedAt: at(6), vsAveragePct: -5.11, why: 'The price is 5.11% below the 24h average, past your 1%. This slice waits for a better price.' },
+        { dueAt: at(60), planned: '1000000', state: 'missed' },
+        { dueAt: at(120), planned: '1000000', state: 'missed' },
+        { dueAt: at(180), planned: '1000000', state: 'missed', triedAt: at(230), why: 'Too little trading in the last 24 hours to work out an average, so this slice waits.' },
+      ],
+    };
+    localStorage.setItem(orderStorageKey(OWNER.toBase58()), JSON.stringify(order));
+    render(<SolanaSwapPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'VWAP' }, { timeout: 5_000 }));
+    expect(await screen.findByTestId('vwap-ending')).toHaveTextContent('Time is up. 0.004 SOL was not spent and stays in your wallet. Slices below says why.');
+    const whys = screen.getAllByTestId('vwap-slice-why').map((p) => p.textContent ?? '');
+    expect(whys).toHaveLength(4);
+    expect(whys[0]).toMatch(/^Last try .+: “The price is 5\.11% below the 24h average, past your 1%\./);
+    // A run of slices never tried (the page was closed) says the rule once.
+    expect(whys[1]).toBe('Not tried in its window: the order only runs while this page is open with your wallet connected.');
+    expect(whys[2]).toBe('Not tried in its window.');
+    expect(whys[3]).toMatch(/^Last try .+: “Too little trading in the last 24 hours/);
+    // The last slice had no next one for its part to go on to.
+    expect(screen.getAllByText('skipped, its part went on to the next')).toHaveLength(3);
+    expect(screen.getByText('skipped')).toBeInTheDocument();
+    expect(jup.getQuote).not.toHaveBeenCalled();
     expect(wallet.signTransaction).not.toHaveBeenCalled();
   });
 });

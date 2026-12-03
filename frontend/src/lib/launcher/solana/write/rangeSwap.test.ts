@@ -27,6 +27,8 @@ import { getSqrtPriceAtTick } from '../../../solana/clmm/math';
 import { quoteSwap } from '../../../solana/clmm/quote';
 import { encodeAmmConfig, encodePool, encodeTickArray } from '../../../solana/clmm/encode.fixture';
 import { decodeIntent } from './intent';
+import { SOL_QUOTE, withdrawOnlyRefusal } from '../../../solana/lp/quotes';
+import { whileDelisted } from '../../../solana/lp/delisted.fixture';
 import { RANGE_SWAP_COPY, prepareRangeSwap, rangeSwapStepsProblem } from './rangeSwap';
 import { RANGE_COPY } from './range';
 import { VENUE_SWAP_COPY } from './venueSwap';
@@ -213,7 +215,7 @@ describe('a swap in a range pool', () => {
     expect(await msg(chainWith({ status: 1 << POOL_STATUS_BIT.swap }))).toBe(RANGE_SWAP_COPY.swapsPaused);
     expect(await msg(chainWith({ bandMissing: true }))).toBe(RANGE_SWAP_COPY.bandUnread);
     // Far more than the one band's liquidity: the walk runs off the bands read.
-    expect(await msg(chainWith(), sell(NOT_ASKED, 10n ** 18n))).toMatch(/price bands|cannot fill|cannot price/);
+    expect(await msg(chainWith(), sell(NOT_ASKED, 10n ** 18n))).toMatch(/price bands|too little to fill|no price for this trade/);
     const noClock = chainWith();
     setClock(noClock, null);
     expect(await msg(noClock)).toBe(VENUE_SWAP_COPY.noClock);
@@ -231,7 +233,7 @@ describe('a swap in a range pool', () => {
     }
     // A vault that did not read is never taken as open.
     const r = await prepareRangeSwap(W(chainWith({ vaultMissing: true })), cfgLocal, PROG, sell());
-    expect(r.ok ? null : r.outcome.message).toBe(RANGE_COPY.poolChanged('its vaults'));
+    expect(r.ok ? null : r.outcome.message).toBe(RANGE_COPY.poolChanged('the accounts that hold its coins'));
   });
 
   it('buying a Token-2022 token into a new account pays that account’s own deposit: 170 bytes, not 165', async () => {
@@ -249,6 +251,20 @@ describe('a swap in a range pool', () => {
     const pays1 = TOKEN_IS_0 ? buy() : sell();
     expect(await side(FEE_ON_TOKEN_0_ONLY, pays0)).toBe(true);
     expect(await side(FEE_ON_TOKEN_0_ONLY, pays1)).toBe(false);
+  });
+});
+
+// Spec 2026-11-14: a pool priced in a delisted coin is withdraw-only: nobody trades in it here.
+describe('a range pool priced in a delisted coin', () => {
+  it('builds no swap, and the checker refuses one built anyway', async () => {
+    const p = ok(await prepareRangeSwap(W(chainWith()), cfgLocal, PROG, sell()));
+    await whileDelisted(SOL_QUOTE, async () => {
+      const r = await prepareRangeSwap(W(chainWith()), cfgLocal, PROG, buy());
+      expect(r.ok ? null : r.outcome.message).toBe(withdrawOnlyRefusal(SOL_QUOTE));
+      const d = decodeIntent(body(p), intentOf(p));
+      expect(d.ok ? 'accepted' : d.reason).toMatch(/priced in a coin this site no longer lists, so it is withdraw-only/);
+    });
+    expect(decodeIntent(body(p), intentOf(p)).ok).toBe(true);
   });
 });
 

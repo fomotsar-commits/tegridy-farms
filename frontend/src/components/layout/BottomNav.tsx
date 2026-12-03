@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import React from 'react';
-import { BAR_NAV } from '../../lib/navConfig';
+import { BAR_NAV, barWordTo } from '../../lib/navConfig';
+import { useHeldFloor } from '../../lib/addRoad';
 import { opensSheet, SHEET_PRESS } from '../../lib/sheet';
 import { useActiveBungalowId } from '../../hooks/useActiveBungalowId';
 
@@ -54,6 +55,8 @@ const ICONS: Record<string, React.ReactNode> = {
 export const BottomNav = React.memo(function BottomNav() {
   // Swap's target follows the room, so a door must re-render this memoized bar.
   useActiveBungalowId();
+  // Add opens the floor of the coin the hand holds (island answer forty): a reading that lands re-renders it.
+  const held = useHeldFloor();
   const { pathname, hash } = useLocation();
   return (
     // Hides at >=800px, where TopNav's words appear; AppLayout's pb and index.css's
@@ -71,7 +74,7 @@ export const BottomNav = React.memo(function BottomNav() {
       <div className="flex items-center justify-around h-16">
         {BAR_NAV.map((word) => {
           const lit = word.lit(pathname, hash);
-          const to = word.to;
+          const to = barWordTo(word, held);
           return (
             <Link key={word.label} to={to} state={opensSheet(to) ? SHEET_PRESS : undefined} aria-label={word.label}
               aria-current={lit ? 'page' : undefined}

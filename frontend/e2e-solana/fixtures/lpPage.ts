@@ -11,7 +11,7 @@ import { SOL_COIN, coinAbout, coinExact, coinOfPool, type Coin } from './coins';
 import { installJupiterStub, installPoolIndex, type JupiterStub } from './lp';
 import { installRpcGuard, type RpcGuard } from './rpcGuard';
 import { installTestWallet, TEST_WALLET_NAME, type TestWallet } from './testWallet';
-import { ui, clickReal, connectWallet, expectClickable, signAndWait } from './ui';
+import { ui, clickReal, connectWallet, expectClickable, openShare, signAndWait } from './ui';
 import { formatSol, formatTokenAmount } from '../../src/lib/launcher/solana/curve/format';
 import { NO_FEES, isPlanProblem, planDeposit, planWithdraw, type DepositPlan, type PoolFees, type WithdrawPlan } from '../../src/lib/solana/lp/liquidityMath';
 
@@ -220,6 +220,7 @@ export async function openAdd(p: Page, pool: PublicKey, coin: Coin = SOL_COIN): 
 /** Open Remove on a position row; returns the panel. */
 export async function openRemove(row: Locator): Promise<Locator> {
   await expect(row).toHaveAttribute('data-remove', 'offer', { timeout: 60_000 });
+  await openShare(row);
   await press(ui.lp.removeButton(row), 'Remove liquidity');
   const panel = ui.lp.removePanel(row);
   await expect(panel).toBeVisible();
