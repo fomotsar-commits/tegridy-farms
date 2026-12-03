@@ -17,7 +17,7 @@ describe("BuyHere: a purchase it couldn't confirm", () => {
     fireEvent.click(screen.getByRole("button", { name: /buy for/i }));
     expect(await screen.findByText(/couldn't confirm this purchase/i)).toBeInTheDocument();
     expect(document.body.textContent).toContain(
-      "if it landed, the NFT is already yours. If the explorer shows it still pending, don't send it again: speed it up or cancel it in your wallet.",
+      "if it landed, the NFT is already yours. If your wallet or the explorer still shows it pending, don't send it again: speed it up or cancel it in your wallet.",
     );
   });
 });

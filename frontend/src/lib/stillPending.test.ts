@@ -9,7 +9,7 @@ import { receiptResult } from './harvest/evm';
 import { txOutcomeResult } from '../nakamigos/lib/txOutcome';
 
 // The words as a visitor reads them, typed here and not imported: this pins them.
-const ADVICE = "If the explorer shows it still pending, don't send it again: speed it up or cancel it in your wallet.";
+const ADVICE = "If your wallet or the explorer still shows it pending, don't send it again: speed it up or cancel it in your wallet.";
 const HASH = `0x${'ab'.repeat(32)}` as const;
 const TOOK = `0x${'cd'.repeat(32)}` as const;
 const SIGNATURE = '5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW';
@@ -26,6 +26,12 @@ describe('the warning for an unread EVM receipt says what to do while it is stil
   it('the shared pop-up, after what a resend of a landed one costs', () => {
     const said = warned((toast) => surfaceUnconfirmedTx(toast, { hash: HASH, explorerUrl: 'https://x', repeatCost: COST }));
     expect(said.endsWith(`if it landed, ${COST} ${ADVICE}`), said).toBe(true);
+  });
+
+  it('the shared pop-up stays a minute: it is long, and it is about money', () => {
+    const warning = vi.fn();
+    surfaceUnconfirmedTx({ warning }, { hash: HASH, explorerUrl: 'https://x', repeatCost: COST });
+    expect((warning.mock.calls[0] as [string, { duration: number }])[1].duration).toBe(60_000);
   });
 
   it('a direct wait that read nothing says the same', () => {

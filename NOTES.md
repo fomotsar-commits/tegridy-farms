@@ -15,6 +15,20 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-03: a line added to a warning was not read as long as the warning lasted
+
+**Believed:** a long-lived toast with a "Check on Explorer" button stays while the visitor checks, and the callers of
+the shared receipt helpers are all the screens that word an unread receipt.
+
+**Measured** (sonner 2.0.8 rendered for real, and a phone-width walk on a production build, 2026-12-03):
+- sonner closes a toast when its action button is pressed unless the handler calls `event.preventDefault()`. The press
+  that went to the explorer threw away the advice and the hash. A fake toast in a unit test cannot show this.
+- `useHyperEvm.ts` waits through the shared helper but writes its own failure line, so it never raised the shared
+  warning. A sweep for the helper's warning callers missed it; its words were "could not be confirmed yet".
+
+**Do:** render the real toaster for anything about what survives a press, and when changing what a warning says,
+search for the words an outcome is told in (`unreadable`, "could not be confirmed"), not only for the helper.
+
 ## 2026-12-01: a minor viem bump with one red test was one assertion to re-pin
 
 **Believed:** Dependabot's viem 2.56.8 to 2.58.8 (wagmi 3.7.7 to 3.7.11) changed one error shape, so one of the

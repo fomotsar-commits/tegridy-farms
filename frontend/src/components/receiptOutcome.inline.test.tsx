@@ -21,7 +21,7 @@ const LENDING = '0x2222222222222222222222222222222222222222' as const;
 const HASH = `0x${'ab'.repeat(32)}` as const;
 const TOKEN = '0x3ec2156d4c0a9cbdab4a016633b7bcf6a8d68ea2' as const;
 /** What each line adds for a transaction that is still pending. */
-const STILL_PENDING = "If the explorer shows it still pending, don't send it again: speed it up or cancel it in your wallet.";
+const STILL_PENDING = "If your wallet or the explorer still shows it pending, don't send it again: speed it up or cancel it in your wallet.";
 
 const w = vi.hoisted(() => ({
   chainId: 1,

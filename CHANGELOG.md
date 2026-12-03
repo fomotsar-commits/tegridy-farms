@@ -9,7 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-02
 
-- Transactions: a screen now waits up to 30 minutes for a pending transaction to confirm. If the venue has read no receipt by then, it says it could not confirm the transaction, not that it failed. Check it on the explorer before you send it again. If the explorer shows it still pending, a screen that could not confirm a transaction now also says not to send it again: speed it up or cancel it in your wallet.
+- Transactions: a screen now waits up to 30 minutes for a pending transaction to confirm. If the venue has read no receipt by then, it says it could not confirm the transaction, not that it failed. Check it on the explorer before you send it again. A screen that could not confirm a transaction now also says what to do if it is still pending: don't send it again, speed it up or cancel it in your wallet.
 
 ### 2026-11-30
 

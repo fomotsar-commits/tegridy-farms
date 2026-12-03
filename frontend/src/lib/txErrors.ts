@@ -264,9 +264,21 @@ export type UnconfirmedToastLike = {
     id?: string;
     description?: string;
     duration?: number;
-    action?: { label: string; onClick: () => void };
+    action?: { label: string; onClick: (press?: { preventDefault: () => void }) => void };
   }) => void;
 };
+
+/** The explorer button. sonner closes a toast on its action unless the press says not to, and
+ *  the visitor comes back from the explorer needing the advice and the hash. */
+function checkOnExplorer(url: string) {
+  return {
+    label: 'Check on Explorer',
+    onClick: (press?: { preventDefault: () => void }) => {
+      press?.preventDefault();
+      window.open(url, '_blank');
+    },
+  };
+}
 
 /** `0x1234abcd…9876fedc` — enough to match against an explorer, short enough for a toast. */
 export function shortHash(hash: string): string {
@@ -274,9 +286,10 @@ export function shortHash(hash: string): string {
 }
 
 // An unread receipt may belong to a transaction no block holds yet, with the screen's button
-// usable again. A speed-up or a cancel reuses its nonce, so neither sends it twice. EVM only.
+// usable again. A speed-up or a cancel reuses its nonce, so neither sends it twice. The wallet
+// is named first: an explorer never shows a private-RPC send or a Safe's queue as pending. EVM only.
 export const STILL_PENDING_ADVICE =
-  "If the explorer shows it still pending, don't send it again: speed it up or cancel it in your wallet.";
+  "If your wallet or the explorer still shows it pending, don't send it again: speed it up or cancel it in your wallet.";
 
 /**
  * Warn that a sent transaction could not be confirmed. Never "failed": that is an instruction
@@ -295,8 +308,8 @@ export function surfaceUnconfirmedTx(
       `${shortHash(opts.hash)} was sent, but we couldn't read its result, so we can't tell ` +
       `whether it went through. Check it on the explorer before you send it again: if it ` +
       `landed, ${opts.repeatCost}${pending}`,
-    action: { label: 'Check on Explorer', onClick: () => window.open(opts.explorerUrl, '_blank') },
-    duration: 30_000,
+    action: checkOnExplorer(opts.explorerUrl),
+    duration: 60_000,
   });
 }
 
@@ -332,7 +345,7 @@ export function surfaceReplacedTx(
   toast.warning(title, {
     id: `replaced-${opts.hash}`,
     description,
-    action: { label: 'Check on Explorer', onClick: () => window.open(opts.explorerUrl, '_blank') },
+    action: checkOnExplorer(opts.explorerUrl),
     duration: 30_000,
   });
 }
