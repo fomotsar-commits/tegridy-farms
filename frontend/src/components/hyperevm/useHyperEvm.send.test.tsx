@@ -49,7 +49,7 @@ describe('useHyperEvmSend: a step it could not confirm', () => {
       kind: 'failed',
       hash: HASH,
       message:
-        "Approve could not be confirmed. Check it on HyperEVMScan before you send it again. If your wallet or the explorer still shows it pending, don't send it again: speed it up or cancel it in your wallet. Nothing after it was sent.",
+        "Approve could not be confirmed, and nothing after it was sent. Check it on HyperEVMScan before you send it again. If your wallet or the explorer still shows it pending, don't send it again: speed it up or cancel it in your wallet.",
     });
     expect(h.sends).toBe(1);
   });
