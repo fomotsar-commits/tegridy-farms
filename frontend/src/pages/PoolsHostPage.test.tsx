@@ -26,7 +26,7 @@ describe('PoolsHostPage', () => {
     expect(tabs).not.toContain('/solana-lp');
     for (const to of tabs) {
       // /pools may wear the sheet's deep-link guard (island answer twenty-five): the page is still this host.
-      const route = new RegExp(`<Route path="${to.slice(1)}" element=\\{(?:<DeepLinkSheet>)?<Suspense fallback=\\{<\\w+ />\\}><PoolsHostPage />`);
+      const route = new RegExp(`<Route path="${to.slice(1)}" element=\\{(?:<DeepLinkSheet>)?<PageSuspense fallback=\\{<\\w+ />\\}><PoolsHostPage />`);
       expect(APP, `${to} does not render PoolsHostPage`).toMatch(route);
     }
   });

@@ -1,4 +1,6 @@
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
+import { PageSuspense } from '../components/PageSuspense';
+import { useStayHere } from '../hooks/useStayHere';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { RouteTabs } from '../components/layout/RouteTabs';
@@ -52,8 +54,10 @@ export default function InfoPage() {
   // R007 Pattern A — derive `tab` directly from the URL.
   const tab = tabFromPath(location.pathname);
 
+  // The lit tab goes nowhere new; it takes back a change still on its way (useStayHere).
+  const stayHere = useStayHere();
   const handleTab = (to: string) => {
-    if (to === tab) return;
+    if (to === tab) return stayHere();
     navigate(to, { replace: false });
   };
 
@@ -76,12 +80,12 @@ export default function InfoPage() {
       {/* Contracts needs extra top padding to clear the tab bar over its top; the
           other three already carry their own. */}
       <div role="tabpanel" id="info-panel" aria-labelledby={tabDomId('info', tab)}>
-        <Suspense fallback={<PageSkeleton />}>
+        <PageSuspense fallback={<PageSkeleton />}>
           {tab === '/contracts' && <div className="pt-14"><ContractsPage /></div>}
           {tab === '/risks' && <RisksPage />}
           {tab === '/terms' && <TermsPage />}
           {tab === '/privacy' && <PrivacyPage />}
-        </Suspense>
+        </PageSuspense>
       </div>
     </>
   );

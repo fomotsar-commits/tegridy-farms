@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import React from 'react';
+import React, { useState } from 'react';
 import { BAR_NAV, barWordTo } from '../../lib/navConfig';
 import { useHeldFloor } from '../../lib/addRoad';
 import { opensSheet, SHEET_PRESS } from '../../lib/sheet';
@@ -57,7 +57,13 @@ export const BottomNav = React.memo(function BottomNav() {
   useActiveBungalowId();
   // Add opens the floor of the coin the hand holds (island answer forty): a reading that lands re-renders it.
   const held = useHeldFloor();
-  const { pathname, hash } = useLocation();
+  const { pathname, hash, key } = useLocation();
+  // A press lights its word at once (island answer forty §6 D): the page it opens may still be on its way, with
+  // the old one held on screen until it is here. It ends with the next commit, whatever that is: the page it opened,
+  // a sheet over this one, or a press that took the change back. Back to that address later is not the press again.
+  const [pressed, setPressed] = useState<{ label: string; at: string } | null>(null);
+  if (pressed !== null && pressed.at !== key) setPressed(null);
+  const pressedHere = pressed !== null && pressed.at === key ? pressed.label : null;
   return (
     // Hides at >=800px, where TopNav's words appear; AppLayout's pb and index.css's
     // safe-area-content-bottom end at 799px to match. The inset keeps it above iOS's home bar.
@@ -73,10 +79,15 @@ export const BottomNav = React.memo(function BottomNav() {
           (an Android in-app browser) no room for the icons. */}
       <div className="flex items-center justify-around h-16">
         {BAR_NAV.map((word) => {
-          const lit = word.lit(pathname, hash);
+          const lit = pressedHere !== null ? word.label === pressedHere : word.lit(pathname, hash);
           const to = barWordTo(word, held);
           return (
             <Link key={word.label} to={to} state={opensSheet(to) ? SHEET_PRESS : undefined} aria-label={word.label}
+              onClick={(e) => {
+                // A press the browser takes (a new tab or window) leaves this page where it is.
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                setPressed({ label: word.label, at: key });
+              }}
               aria-current={lit ? 'page' : undefined}
               data-lit={lit}
               // min-w-0 lets the label truncate; the 44px floor comes from flex-1 and min-h.

@@ -15,6 +15,39 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-02: a router that navigates in a transition keeps the old page only if the boundary that suspends was already on screen
+
+**Believed:** React Router 7's `BrowserRouter` applies each navigation inside `startTransition`, so a lazy page
+never blanks the screen: React holds the old page until the new chunk is here.
+
+**Measured** (island answer forty §6 D; React 19.3.1, react-router 7.18.3; production build on `vite preview`, 390x844,
+each new JS/CSS file held 500 ms after the home settled): from the home, a tap on Add showed a skeleton for 1,145 ms
+(WebKit) and 1,027 ms (Chromium), then the strip over a loading ring, then the page. Every route wore its own
+`<Suspense>` under `PageTransition`'s `m.div key={pathname}`, so each navigation mounted a FRESH boundary, and a fresh
+boundary shows its fallback at once even in a transition. In jsdom the same two routes held the old page: both route
+elements were `<Suspense>` at one position with no key above, so React reused the boundary, already on screen. With no
+boundary of the page's own after the tab's first page (one boundary in the layout, outside the keyed wrapper), the
+time with no page on screen went to 0 in both engines. The page's own fade from opacity 0 then showed one dark frame
+(Chromium) to five (WebKit video) at the swap.
+
+**Do:** a boundary that should hold the old page must sit ABOVE whatever is keyed by the route. A jsdom test of it
+must key the page by path as the app does, or it passes on the broken code. And with the old page held, show the press
+at once (a pressed tab in local state) and do not start the new page from opacity 0. Any scroll the arriving page
+needs (its top, a `#section`) goes in a LAYOUT effect: a transition's passive effects can run after its first paint,
+and a passive one drew the home at the farm page's old place for a frame or two, then jumped (section-links.spec).
+
+## 2026-12-02: `page.screenshot` in a loop stops a WebKit page, and the run then measures nothing
+
+**Believed:** screenshots taken as fast as Playwright returns them are a frame record of a page change.
+
+**Measured** (same walk, Playwright WebKit 26.5 on Windows): a loop of `page.screenshot` after the tap took 2 shots in
+3 s, the page drew 2 frames, and the route handler holding the chunks was never called: the tap had not even reached
+the page (the click was queued behind the shots). Without the loop, the same tap reached /pools at 831 ms with 5 chunk
+files held. `recordVideo` does not stop the page; Playwright's own ffmpeg (ms-playwright/ffmpeg-*) decodes its VP8 to
+PNG with `-r 25` (it has no `fps` filter). The video runs a few hundred ms behind the page's clock.
+
+**Do:** record video for pictures and log frames in the page (rAF, or a MutationObserver for commits) for timings.
+
 ## 2026-12-01: the advisory gate's "none published" does not mean no release fixes it
 
 **Believed:** a blocking row whose fix column reads `none published` names an advisory with no patched release, so
