@@ -29,6 +29,7 @@ import { base58 } from "@scure/base";
 import { checkGlobalLimit, checkRateLimit } from "./ratelimit.js";
 import { findProgramAddress } from "./launch-pins.js";
 import { logSafe } from "./logSafe.js";
+import { solanaRpcFetch } from "./solanaUpstreams.js";
 import { CP_SWAP_PROGRAM, OFFSETS, POOL_DISCRIMINATOR_B58, POOL_STATE_LEN, QUOTE_COINS, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, WSOL_MINT, parseKey } from "./pool-index.js";
 import { displaySafe, foldForCompare, foldedForms, impersonatesAll } from "../../src/lib/launchMetadata/validate.js";
 import { COINS, DEFAULT_TOKEN, GENERIC_PICTURES, metadataFor, serialize, shareDescription } from "../../scripts/lib/mint-identity.mjs";
@@ -105,26 +106,19 @@ export function shareFile({ own, paired }, ownTicker) {
   return serialize(metadataFor({ name: `${pair} LP`, symbol, description: shareDescription(pair, ownWords, pairedName) }, GENERIC_PICTURES[ring]));
 }
 
-function rpcUrl() {
-  return process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
-}
-
 async function rpc(method, params) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), RPC_TIMEOUT_MS);
-  let json;
-  try {
-    const res = await fetch(rpcUrl(), {
+  // The keyed upstream, then the spares when it cannot answer (solanaUpstreams.js). Each
+  // try's deadline covers its body too.
+  const res = await solanaRpcFetch(
+    {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-      signal: ctrl.signal,
-    });
-    if (!res.ok) throw new Error(`solana rpc ${res.status}`);
-    json = await res.json();
-  } finally {
-    clearTimeout(timer);
-  }
+    },
+    { timeoutMs: RPC_TIMEOUT_MS },
+  );
+  if (!res.ok) throw new Error(`solana rpc ${res.status}`);
+  const json = await res.json();
   if (!json || json.error || !("result" in json)) throw new Error("solana rpc did not answer");
   return json.result;
 }

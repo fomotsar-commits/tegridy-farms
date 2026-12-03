@@ -17,6 +17,9 @@
     "api/aggregator.js": {
       "maxDuration": 30
     },
+    "api/solrpc.js": {
+      "maxDuration": 30
+    },
     "api/outside-prices.js": {
       "maxDuration": 60
     }
