@@ -278,14 +278,17 @@ describe('every tamper is refused by the guard whose field it is', () => {
   }
 });
 
-// A guard's verdict is read from a log, which is a pipe. On Linux a write that does not fit the
-// pipe (64 KB) is finished by the event loop, so a guard that calls process.exit(1) after it
-// loses the rest of what it printed, the ::error:: line with it. Windows pipes block the writer, so
-// nothing is lost there and the tests skip. A child of spawnSync gets a socket pair, which holds
-// more than the pipe does, so each guard is run into a real pipe (`| cat`), as a CI step runs it.
+// A guard's verdict is read from a log, which is a pipe. Linux finishes a write that does not fit
+// it (64 KB) from the event loop, so process.exit(1) after one loses the rest, the ::error:: line
+// with it. Windows pipes block the writer, so these skip there. spawnSync's own pipe is a socket
+// pair that holds more, so bash makes a real one, read late. Its script is fixed text: the command
+// travels in GUARD_RUN, one word a line, and set -f keeps those words from globbing.
 describe.skipIf(process.platform === 'win32')('a refusal reaches a log read through a pipe', () => {
-  const viaPipe = (cwd: string, script: string, args: string[]) =>
-    spawnSync('bash', ['-c', '"$0" "$@" | (sleep 0.3; cat); exit ${PIPESTATUS[0]}', process.execPath, join(GUARDS, script), ...args], { cwd, encoding: 'utf-8', maxBuffer: 1 << 26 });
+  const LATE_READER = "set -f; IFS=$'\\n'; $GUARD_RUN | (sleep 0.3; cat); exit ${PIPESTATUS[0]}";
+  const viaPipe = (cwd: string, script: string, args: string[]) => {
+    const env = { ...process.env, GUARD_RUN: [process.execPath, join(GUARDS, script), ...args].join('\n') };
+    return spawnSync('bash', ['-c', LATE_READER], { cwd, env, encoding: 'utf-8', maxBuffer: 1 << 26 });
+  };
 
   it('provenance prints the whole reviewed patch, then why it refuses, and exits 1', () => {
     const root = fresh();
