@@ -74,8 +74,13 @@ test('the page’s own word takes back a change on its way, and Back then leaves
   const heading = page.locator('#main-content h1').first();
   await expect(heading).toHaveText(/^Earn/, { timeout: 30_000 });
 
+  // The pools page's code is held until Earn has been pressed, so that press always comes while the change is on
+  // its way. A fixed delay raced the press: a phone's click waits for two still frames, and on a slow WebKit the
+  // code arrived first, which made the press a plain visit to Earn.
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((r) => (release = r));
   await page.route(CHUNK, async (route) => {
-    await new Promise((r) => setTimeout(r, 1_000));
+    await Promise.race([held, new Promise((r) => setTimeout(r, 20_000))]);
     await route.continue();
   });
   await bar.getByRole('link', { name: 'Add' }).click();
@@ -84,6 +89,7 @@ test('the page’s own word takes back a change on its way, and Back then leaves
   await earn.click();
   await expect(page).toHaveURL(/\/earn$/);
   // The pools page's code arrives and changes nothing: the change was taken back.
+  release();
   await page.waitForTimeout(2_500);
   await expect(page).toHaveURL(/\/earn$/);
   await expect(page.locator('#pools-panel')).toHaveCount(0);
