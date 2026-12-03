@@ -15,6 +15,22 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-03: a Toaster `offset` that puts toasts under the header does it on a phone too
+
+**Believed:** `<Toaster offset="calc(4.5rem + env(safe-area-inset-top, 0px))">` (sonner) holds every toast below
+the fixed header.
+
+**Measured** (sonner 2.0.8, production build, Chromium at 390 x 844, the "couldn't confirm" warning): the toast's
+top was at 16 px and the header's bottom at 57, so it lay 41 px into the header, over the wallet button. At 600 px
+and under, sonner's stylesheet reads only `--mobile-offset-*`, which come from a second prop, `mobileOffset`
+(16 px by default). With `mobileOffset={{ top: ... }}` the same toast's top moved to 65. The same sheet draws a
+toast's action button at `height: 24px`, so a 44 px target needs `min-height`;
+`toastOptions.classNames.actionButton` carries it.
+
+**Do:** set `mobileOffset` beside `offset`, as an object (a bare string is applied to all four sides; an object
+leaves the unnamed sides at the default). Assert the toast's box against the header's box at 390: the prop reading
+right proves nothing.
+
 ## 2026-12-01: the advisory gate's "none published" does not mean no release fixes it
 
 **Believed:** a blocking row whose fix column reads `none published` names an advisory with no patched release, so

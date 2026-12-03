@@ -485,8 +485,10 @@ function TransactionReceiptOverlay({
 
         {/* Content — text-shadow (inherited) keeps amounts/hashes crisp over art */}
         <div className="relative z-10 p-6" style={{ textShadow: '0 1px 10px rgba(0,0,0,0.95), 0 0 3px rgba(0,0,0,0.9)' }}>
-          {/* Header */}
-          <div className="flex items-center justify-between mb-4">
+          {/* Header. The venue's name and the two chips can be wider than the card, even
+              at its full width, so the row wraps: the chips take their own line rather
+              than run off the right edge. */}
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div className="flex items-center gap-2">
               <span className="text-[18px]">{'\u{1F33F}'}</span>
               <span
@@ -496,7 +498,7 @@ function TransactionReceiptOverlay({
                 {VENUE.name}
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 ml-auto">
               <div className="badge badge-primary text-[10px] px-2 py-0.5">
                 {chainLabel}
               </div>
