@@ -30,9 +30,10 @@ while `/health`, `/ready` and `/graphql` hung 120 s and then returned nginx's ow
 `pollingInterval`, Ponder asks for the head every 1 s (`?? 1_000` in `src/build/configAndIndexingFunctions.ts`),
 twelve times per 12 s mainnet block.
 
-**Do:** when `/ready` times out, open the Railway service card before suspecting nginx: a fast 404 on
-`/metrics` next to a slow 504 on `/health` means the upstream is gone. Keep one RPC in the list on a
-different provider or account from the others, and set `pollingInterval` per network.
+**Do:** when `/ready` times out, look past nginx first: a fast 404 on `/metrics` next to a slow 504 on
+`/health` means nginx is up and Ponder did not answer in time. Only the Railway service card and its
+logs tell a stopped process from a hung one. Keep one RPC in the list on a different provider or
+account from the others, and set `pollingInterval` per network.
 
 ## 2026-12-01: the advisory gate's "none published" does not mean no release fixes it
 
