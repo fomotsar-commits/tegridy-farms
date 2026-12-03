@@ -110,14 +110,15 @@ export function surfaceTxError(err: unknown, toast: ToastLike, opts: SurfaceOpts
 // A FAILED RECEIPT WAIT IS TWO FACTS. A REVERT: wagmi THROWS a reverted receipt (after replaying
 // the tx with `call`), so it is `isError`, never `isSuccess`: nothing moved, fix it and retry. AN
 // UNREADABLE RECEIPT: nothing is known, so look before you resend; if it landed, a resend pays
-// twice. A node that answers no receipt, or refuses every call, ends no wait by itself, only the
-// wait's `timeout` does; a receipt answered late is a success. Pinned by txErrors.receipt.test.ts.
+// twice. Mined with no receipt ends at lib/minedUnread.ts, a node refusing every call only at the
+// wait's `timeout`; a receipt answered late is a success. Pinned by txErrors.receipt.test.ts.
 
-// ONE BOUND FOR EVERY RECEIPT WAIT. viem 2.58 keeps polling when a node shows a
-// transaction mined and answers no receipt (2.56.8 threw TransactionReceiptNotFoundError
-// before), and wagmi's `timeout` defaults to 0, so a hook wait had no end. Three
-// minutes is viem's own default for a direct wait; hooks and waitForReceiptOutcome pass it.
-export const RECEIPT_WAIT_TIMEOUT_MS = 180_000;
+// EVERY RECEIPT WAIT HAS AN END. viem 2.58 keeps polling when a node shows a transaction
+// mined and answers no receipt, and wagmi's `timeout` defaults to 0. A hook's wait, on
+// screen, runs thirty minutes so a slow transaction that lands is still shown. A direct
+// wait, which a handler is awaiting, keeps three: viem's own default.
+export const RECEIPT_WAIT_TIMEOUT_MS = 30 * 60_000;
+export const DIRECT_RECEIPT_TIMEOUT_MS = 180_000;
 
 // The app's query client retries a failed query twice, and a retried wait starts its
 // whole timeout again. A wait that ran out is not retried: the bound is then the bound.
@@ -387,7 +388,7 @@ export async function waitForReceiptOutcome<R extends DirectReceipt>(
 ): Promise<DirectReceiptOutcome<R>> {
   let receipt: R;
   try {
-    receipt = await client.waitForTransactionReceipt({ hash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
+    receipt = await client.waitForTransactionReceipt({ hash, onReplaced: noteReplacement, timeout: DIRECT_RECEIPT_TIMEOUT_MS });
   } catch (error) {
     return { kind: 'unreadable', error };
   }

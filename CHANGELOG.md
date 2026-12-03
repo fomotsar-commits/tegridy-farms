@@ -9,7 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-02
 
-- Transactions: waiting for a confirmation now ends after three minutes. If the venue has read no receipt by then, it says it could not confirm the transaction, not that it failed. Check it on the explorer before you send it again.
+- Transactions: a screen now waits up to 30 minutes for a pending transaction to confirm. If the venue has read no receipt by then, it says it could not confirm the transaction, not that it failed. Check it on the explorer before you send it again.
 
 ### 2026-11-30
 

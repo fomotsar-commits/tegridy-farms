@@ -30,9 +30,20 @@ Rules for entries, so this stays worth reading:
 - Base's client polling went from 1000 ms to 500 ms (the chain gained `blockTime: 200`). Nothing failed over it.
 - `package-lock.json` is marked `binary` in `.gitattributes`, so a rebase conflicts on it even when the two sides
   touch different packages. `git merge-file -p trunk base theirs` merged it, with the same changed lines as the bump.
+- Green unit tests, red fork job (2026-12-02): three specs in `e2e/` pin "could not confirm" for a mined
+  transaction whose receipt reads `null`. A timeout in minutes never showed it in their window. The unit pin had
+  been re-pinned to the library's new behaviour, which hid that the site's own behaviour had moved.
+- A warning at about 30 s still failed the swap spec's second half: a quote older than 30 s only refreshes on the
+  next press, so "press Swap again" sent nothing. Locally, `CI=1 npm run e2e` is the run to believe: without it
+  the specs share one fork in parallel and fail for reasons of their own.
+- A 180 s bound also reached merely pending transactions, and handlers treat that as final: read in the code,
+  seven screens would not show a later landing. Screens now wait 30 minutes; `lib/minedUnread.ts` ends only the
+  mined-and-unread wait early. It overrides the client's `waitForTransactionReceipt`, which wagmi calls and
+  `client.extend(publicActions)` keeps.
 
-**Do:** on a viem or wagmi bump, read `waitForTransactionReceipt`'s diff and print each chain's
-`pollingInterval` before and after. Bound a wait where it is made, and check the query client's retry too.
+**Do:** on a viem or wagmi bump, read `waitForTransactionReceipt`'s diff, print each chain's
+`pollingInterval` before and after, and run the fork specs (`npm run e2e`) before calling it safe. Bound a wait
+where it is made, check the query client's retry, and ask what a caller does at the bound for a pending one.
 
 ## 2026-12-01: the advisory gate's "none published" does not mean no release fixes it
 

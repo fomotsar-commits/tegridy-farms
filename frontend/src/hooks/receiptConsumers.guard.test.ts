@@ -127,6 +127,11 @@ describe('every useWaitForTransactionReceipt consumer reads the thrown revert', 
     ).toEqual([]);
   });
 
+  it("puts the watch for a mined receipt that reads as nothing on the app's wagmi config", () => {
+    const wagmi = code(join(SRC, 'lib', 'wagmi.ts'));
+    expect(wagmi).toMatch(/\bexport const config = watchReceiptWaits\(buildConfig\(\)\)/);
+  });
+
   it("gives the app's query client the retry rule that does not run a timed-out wait again", () => {
     const app = code(join(SRC, 'App.tsx'));
     expect(app).toMatch(/\bretry:\s*retryUnlessReceiptTimedOut\b/);
@@ -157,6 +162,8 @@ const DIRECT_WAIT = /\bwaitForTransactionReceipt\s*\(/g;
 const DIRECT_READ = /\bgetTransactionReceipt\s*\(/g;
 const DIRECT_HELPER = /\b(?:waitForReceiptOutcome|readReceiptOutcome)\(/g;
 const HELPERS_FILE = 'lib/txErrors.ts';
+/** Under every wait, not beside one: it hands viem's waiter the caller's own parameters (pinned by lib/minedUnread.test.ts). */
+const WATCH_FILE = 'lib/minedUnread.ts';
 
 /** Receipt reads that are not a wait on the surface's own transaction. */
 const READS_NOT_WAITS: Record<string, string> = {
@@ -178,14 +185,14 @@ describe('every direct receipt wait goes through the one split', () => {
 
   it('calls waitForTransactionReceipt directly nowhere but the helper', () => {
     const direct = sources
-      .filter(({ file, src }) => file !== HELPERS_FILE && count(src, DIRECT_WAIT) > 0)
+      .filter(({ file, src }) => file !== HELPERS_FILE && file !== WATCH_FILE && count(src, DIRECT_WAIT) > 0)
       .map(({ file, src }) => `${file}: ${count(src, DIRECT_WAIT)}`);
     expect(direct, 'use waitForReceiptOutcome() from lib/txErrors.ts: it passes onReplaced and checks the hash').toEqual([]);
   });
 
   it('reads a receipt by hash nowhere but the helper and the named reads', () => {
     const reads = sources
-      .filter(({ file, src }) => file !== HELPERS_FILE && !(file in READS_NOT_WAITS) && count(src, DIRECT_READ) > 0)
+      .filter(({ file, src }) => file !== HELPERS_FILE && file !== WATCH_FILE && !(file in READS_NOT_WAITS) && count(src, DIRECT_READ) > 0)
       .map(({ file }) => file);
     expect(reads, 'use readReceiptOutcome() from lib/txErrors.ts, or name the read and why it is not a wait').toEqual([]);
   });
@@ -197,10 +204,10 @@ describe('every direct receipt wait goes through the one split', () => {
     expect(stale).toEqual([]);
   });
 
-  it("the helper's own wait passes timeout: RECEIPT_WAIT_TIMEOUT_MS, the one bound every receipt wait shares", () => {
+  it("the helper's own wait passes timeout: DIRECT_RECEIPT_TIMEOUT_MS, shorter than a screen's: a handler is awaiting it", () => {
     const helper = sources.find(({ file }) => file === HELPERS_FILE)?.src ?? '';
     const real = /\bclient\.waitForTransactionReceipt\(\{[^}]*\}\)/.exec(helper)?.[0] ?? '';
-    expect(real).toMatch(/\btimeout:\s*RECEIPT_WAIT_TIMEOUT_MS\b/);
+    expect(real).toMatch(/\btimeout:\s*DIRECT_RECEIPT_TIMEOUT_MS\b/);
   });
 
   it("the helper's own wait passes onReplaced: noteReplacement, and its receipts go through receiptOutcome()", () => {

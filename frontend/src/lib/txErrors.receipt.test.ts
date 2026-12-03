@@ -13,7 +13,7 @@
  * The same outcomes were measured end to end on a local anvil (see the table in
  * txErrors.ts); this is the fast copy that runs on every push.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createElement, type ReactNode } from 'react';
 import { renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -22,6 +22,7 @@ import { waitForTransactionReceipt } from 'wagmi/actions';
 import { custom } from 'viem';
 import { foundry } from 'viem/chains';
 import {
+  DIRECT_RECEIPT_TIMEOUT_MS,
   RECEIPT_WAIT_TIMEOUT_MS,
   isRevertedReceiptError,
   noteReplacement,
@@ -49,7 +50,7 @@ const receipt = (status: '0x0' | '0x1') => ({
 type Script = Partial<Record<string, (params: unknown[]) => unknown>>;
 
 /** A wagmi config whose only node answers from `script`; unscripted methods throw. */
-function configFor(script: Script) {
+function configFor(script: Script, pollingInterval = 20) {
   const provider = {
     async request({ method, params }: { method: string; params?: unknown[] }) {
       const answer = script[method];
@@ -60,7 +61,7 @@ function configFor(script: Script) {
   return createConfig({
     chains: [foundry],
     transports: { [foundry.id]: custom(provider, { retryCount: 0 }) },
-    pollingInterval: 20,
+    pollingInterval,
   });
 }
 
@@ -129,7 +130,7 @@ describe('a receipt we could NOT read is never classified as a revert', () => {
   it('node answers {result: null} for the receipt and the wait runs out its timeout -> unreadable', async () => {
     // viem 2.58 keeps polling when the node shows the transaction in a block
     // and answers no receipt. Before, the same script threw TransactionReceiptNotFoundError
-    // after three reads. The only end left is the timeout, which is why every wait passes one.
+    // after three reads. The library's only end left is the timeout (the app adds lib/minedUnread.ts).
     const err = await thrownBy({ ...base, eth_getTransactionReceipt: () => null }, 150);
     expect((err as Error).name).toBe('WaitForTransactionReceiptTimeoutError');
     expect(isRevertedReceiptError(err)).toBe(false);
@@ -246,8 +247,56 @@ describe('a receipt wait that ran its whole timeout is not run again', () => {
     expect(retryUnlessReceiptTimedOut(0, null)).toBe(true);
   });
 
-  it('the site bound is three minutes: what viem gives a direct wait', () => {
-    expect(RECEIPT_WAIT_TIMEOUT_MS).toBe(180_000);
+  it('a wait on screen runs for thirty minutes', () => {
+    expect(RECEIPT_WAIT_TIMEOUT_MS).toBe(30 * 60_000);
+  });
+
+  it('a direct wait keeps three minutes: what viem gives one', () => {
+    expect(DIRECT_RECEIPT_TIMEOUT_MS).toBe(180_000);
+  });
+});
+
+// ─── How long a screen waits ────────────────────────────────────────────────
+// A pending transaction (low gas, a busy chain) is not an unread receipt. A screen that
+// gives up early says "couldn't confirm", frees its button, and may never show the landing.
+describe("a screen's wait outlasts a slow transaction", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  /** Pending and in no block until `land()`. The head advances, as a live chain's does. */
+  function startScreenWait() {
+    vi.useFakeTimers();
+    let head = 6;
+    let landed = false;
+    let state = 'still pending';
+    const config = configFor({
+      ...base,
+      eth_blockNumber: () => `0x${(head++).toString(16)}`,
+      eth_getTransactionByHash: () => ({ ...tx, blockHash: null, blockNumber: null, transactionIndex: null }),
+      eth_getBlockByNumber: () => ({ ...(base.eth_getBlockByNumber!([]) as object), transactions: [] }),
+      eth_getTransactionReceipt: () => (landed ? receipt('0x1') : null),
+    }, 10_000);
+    void waitForTransactionReceipt(config, { hash: HASH, timeout: RECEIPT_WAIT_TIMEOUT_MS }).then(
+      (data) => { state = data.status; },
+      (err: unknown) => { state = (err as Error).name; },
+    );
+    return { land: () => { landed = true; }, state: () => state };
+  }
+
+  it('a transaction still pending at ten minutes, then mined, is a success', async () => {
+    const wait = startScreenWait();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(wait.state()).toBe('still pending');
+    wait.land();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(wait.state()).toBe('success');
+  });
+
+  it('and it still ends: no receipt after thirty minutes is a timeout', async () => {
+    const wait = startScreenWait();
+    await vi.advanceTimersByTimeAsync(29 * 60_000);
+    expect(wait.state()).toBe('still pending');
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(wait.state()).toBe('WaitForTransactionReceiptTimeoutError');
   });
 });
 
