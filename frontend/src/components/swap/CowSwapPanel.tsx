@@ -17,6 +17,8 @@ interface Props {
   slippage: number; // percent (0–20)
   /** The best on-chain "You Receive" (human units) for an honest side-by-side. */
   onChainOutputFormatted?: string;
+  /** A swap this wallet sent is not answered yet: no order is signed beside it. */
+  held?: boolean;
 }
 
 const QUOTE_DEBOUNCE_MS = 700;
@@ -27,7 +29,7 @@ const QUOTE_DEBOUNCE_MS = 700;
  * nothing). Shows a CoW quote only when one comes back, sells ERC-20s only, and sits
  * next to the on-chain quote so the choice is visible.
  */
-export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChainOutputFormatted }: Props) {
+export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChainOutputFormatted, held = false }: Props) {
   const { isConnected } = useAccount();
   const chainId = useChainId();
   const cow = useCowSwap();
@@ -170,11 +172,11 @@ export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChai
           <button
             type="button"
             onClick={handleSwap}
-            disabled={cow.isPlacing || !quote}
+            disabled={cow.isPlacing || !quote || held}
             className="mt-2 w-full py-2.5 min-h-[40px] rounded-lg text-[12px] font-semibold text-white transition-all disabled:opacity-50"
             style={{ background: 'var(--color-stan)', border: '1px solid var(--color-stan)' }}
           >
-            {cow.isPlacing ? 'Placing on CoW…' : 'Swap via CoW'}
+            {held ? 'Waiting for your last swap' : cow.isPlacing ? 'Placing on CoW…' : 'Swap via CoW'}
           </button>
         </>
       )}

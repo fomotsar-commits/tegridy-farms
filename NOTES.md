@@ -15,6 +15,19 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-03: vitest's testTimeout does not end a test whose component re-renders for ever
+
+**Believed:** a test that never finishes is failed at `testTimeout`, 5 s by default, so a hung run is a slow machine.
+
+**Measured** (`HyperEvmSwapCard.pendingHold.test.tsx`, first draft): the `usePools` mock returned a new object, with a
+new `pools` array, on every call. The card's quote effect depends on the pools and sets state, so every render
+scheduled the next. The run passed 300 s with no verdict and was stopped by hand. With one hoisted object returned
+from the mock, the file passed.
+
+**Do:** a mocked hook whose result an effect depends on returns the same object every call (`vi.hoisted`). Run a new
+test file under an outer limit (`timeout 200 npx vitest run <file>`), and after stopping one, check that no `node`
+process of that worktree is left.
+
 ## 2026-12-01: the advisory gate's "none published" does not mean no release fixes it
 
 **Believed:** a blocking row whose fix column reads `none published` names an advisory with no patched release, so

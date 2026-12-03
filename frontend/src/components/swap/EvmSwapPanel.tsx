@@ -14,6 +14,7 @@ import { useTOWELIPriceOptional } from '../../contexts/PriceContext';
 import { formatTokenAmountGrouped, formatBalance } from '../../lib/formatting';
 import { computeRouteSavings, aggOutUnits } from '../../lib/routeSavings';
 import { CowSwapPanel } from './CowSwapPanel';
+import { PendingSwapNotice } from './PendingSwapNotice';
 import { MevProtectionPanel } from './MevProtectionPanel';
 import { TokenSelectModal } from './TokenSelectModal';
 import { IslandBasketEvm } from './IslandBasketEvm';
@@ -455,6 +456,7 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                     inputAmount={swap.inputAmount}
                     slippage={swap.slippage}
                     onChainOutputFormatted={swap.outputFormatted}
+                    held={swap.pendingSwap.held}
                   />
                 )}
 
@@ -570,6 +572,8 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                 {/* Spacer — pushes the action button to the bottom of the tall card. */}
                 <div className="flex-1 min-h-[16px]" />
 
+                <PendingSwapNotice hold={swap.pendingSwap} chainId={swap.swapChainId} className="mb-2" />
+
                 {/* Action Button — sits directly on the art, matching the Liquidity tab's pattern.
                     T7: gated on connect — a disconnected visitor sees the live quote above
                     and a Connect CTA here instead of the Approve/Swap actions. */}
@@ -599,11 +603,11 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                   </button>
                 ) : (
                   <button onClick={swap.executeSwap}
-                    disabled={swap.isPending || swap.isConfirming || swap.insufficientBalance || swap.impactBlocked || !swap.inputAmount || swap.outputAmount === 0n}
+                    disabled={swap.isPending || swap.isConfirming || swap.pendingSwap.held || swap.insufficientBalance || swap.impactBlocked || !swap.inputAmount || swap.outputAmount === 0n}
                     className="w-full btn-primary min-h-[56px] text-[16px] font-extrabold rounded-2xl disabled:opacity-40"
                     style={{ boxShadow: '0 8px 24px rgba(76,175,80,0.28)' }}
                   >
-                    {swap.isPending ? 'Confirm in wallet...' : swap.isConfirming ? 'Confirming...' : swap.insufficientBalance ? 'Insufficient balance' : swap.impactBlocked ? 'Price impact too high' : 'Swap'}
+                    {swap.isPending ? 'Confirm in wallet...' : swap.isConfirming ? 'Confirming...' : swap.pendingSwap.shown.length > 0 ? 'Waiting for your last swap' : swap.insufficientBalance ? 'Insufficient balance' : swap.impactBlocked ? 'Price impact too high' : 'Swap'}
                   </button>
                 )}
 

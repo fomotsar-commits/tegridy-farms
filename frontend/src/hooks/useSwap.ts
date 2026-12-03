@@ -16,6 +16,7 @@ import { buyWithEth, sellForEth, permit2Domain, PERMIT2, PERMIT2_ALLOWANCE_ABI, 
 import { useReplacedTxNotice } from './useReceiptOutcome';
 import { useSwapQuote, QUOTE_MAX_AGE_MS as _QUOTE_MAX_AGE_MS } from './useSwapQuote';
 import { useSwapAllowance } from './useSwapAllowance';
+import { useSwapHold } from './useSwapHold';
 
 // re-export so external consumers can read the constant.
 export const QUOTE_MAX_AGE_MS = _QUOTE_MAX_AGE_MS;
@@ -251,7 +252,16 @@ export function useSwap(opts?: { chainId?: number }) {
   const execVenue = quote.ownPools === 'opening' ? (openingSwapVenue(venue) ?? venue) : venue;
 
   // ---- Transaction writing ----
-  const { writeContract, data: hash, isPending, reset, error: writeError } = useWriteContract();
+  /** Set at a swap's press (useSwapHold's `sender`): notes the hash that press produces. */
+  const noteSentRef = useRef<((sent: `0x${string}`) => void) | null>(null);
+  const { writeContract, data: hash, isPending, reset, error: writeError } = useWriteContract({
+    mutation: {
+      // The options' callback runs even when the page was left while the wallet was asking.
+      onSuccess: (sent, vars) => {
+        if (vars.functionName !== 'approve') noteSentRef.current?.(sent);
+      },
+    },
+  });
   const { signTypedDataAsync } = useSignTypedData();
 
   // ---- Allowance (delegated to useSwapAllowance) ----
@@ -318,6 +328,27 @@ export function useSwap(opts?: { chainId?: number }) {
   useReplacedTxNotice(outcome, hash, chainId);
   /** Not a confirmed success: it reverted, we never found out, or it was replaced. */
   const isTxError = isReceiptUnreadable || isReverted || isReplaced;
+
+  // A swap sent and not answered holds Swap: here, after leaving and coming back, and in
+  // other tabs. This page's own wait answers for its hash until it ends without one.
+  const pendingSwap = useSwapHold({
+    chainId: swapChain,
+    wallet: address,
+    waitingOn: hash && !isReceiptUnreadable ? hash : null,
+    onCleared: () => {
+      // Turning the pair round drops this page's wait, so nothing else will free the latch.
+      if (!hash && !isPending) {
+        isPendingRef.current = false;
+        lastActionRef.current = null;
+      }
+      allowance.refetchAllowance();
+      refetchFromBalance();
+    },
+  });
+  const { answered, holdsNow, sender } = pendingSwap;
+  useEffect(() => {
+    if (hash && (isSuccess || isReverted || isReplaced)) answered(hash);
+  }, [hash, isSuccess, isReverted, isReplaced, answered]);
 
   const [fotRetryAttempted, setFotRetryAttempted] = useState(false);
 
@@ -524,6 +555,7 @@ export function useSwap(opts?: { chainId?: number }) {
   // ---- Actions ----
   const executeSwap = useCallback(() => {
     if (isPendingRef.current) return; // R033 H-04
+    if (holdsNow()) return; // a swap this wallet sent here is not answered yet
     if (!address || !fromToken || !toToken || parsedAmount === 0n || insufficientBalance || !swapType) return;
     if (!venue) { toast.error('Swaps are not available on this network'); return; }
     if (chainId !== swapChain) { toast.error(switchMessage); return; }
@@ -554,6 +586,7 @@ export function useSwap(opts?: { chainId?: number }) {
       isPendingRef.current = false;
       return;
     }
+    noteSentRef.current = sender(`${inputAmount} ${fromToken.symbol} for ${toToken.symbol}`);
     const deadlineTs = BigInt(Math.floor(Date.now() / 1000) + deadline * 60);
     const { path, selectedRoute, minimumReceived } = quote;
     // The SwapFeeRouter bound to the router whose pool the quote picked (see execVenue).
@@ -720,7 +753,7 @@ export function useSwap(opts?: { chainId?: number }) {
         });
       }
     }
-  }, [address, chainId, fromToken, toToken, parsedAmount, insufficientBalance, impactBlocked, swapType, deadline, quote, writeContract, signTypedDataAsync, publicClient, supportsFeeOnTransfer, allowance.needsApproval, inputAmount, venue, execVenue, swapChain, switchMessage, slippage]);
+  }, [address, chainId, fromToken, toToken, parsedAmount, insufficientBalance, impactBlocked, swapType, deadline, quote, writeContract, signTypedDataAsync, publicClient, supportsFeeOnTransfer, allowance.needsApproval, inputAmount, venue, execVenue, swapChain, switchMessage, slippage, holdsNow, sender]);
 
   const flipDirection = useCallback(() => {
     const prev = fromToken;
@@ -824,6 +857,8 @@ export function useSwap(opts?: { chainId?: number }) {
     bestAggregatorName: quote.bestAggregatorName,
     allAggQuotes: quote.allAggQuotes,
     txHash: hash,
+    /** A sent swap that is not answered: Swap is off while `held`, and PendingSwapNotice draws it. */
+    pendingSwap,
     /** The chain this form quotes and signs on, and its venue (null: no swap here). */
     swapChainId: swapChain,
     venue,

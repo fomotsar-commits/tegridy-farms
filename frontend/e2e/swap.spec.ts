@@ -24,7 +24,7 @@
  */
 import {
   test, expect,
-  blindReceiptReads, expectMinedSuccessfully, expectUnconfirmedToast, forkTxCount, recordToasts,
+  anvilRpc, blindReceiptReads, expectMinedSuccessfully, expectUnconfirmedToast, forkTxCount, recordToasts,
 } from './fixtures/wallet';
 
 const onAnvil = !!process.env.ANVIL_RPC_URL;
@@ -153,13 +153,20 @@ test.describe('Swap happy path', () => {
 
     await expectUnconfirmedToast(page, toasts, 'swap with an unreadable receipt');
 
-    // AND THE CTA STILL WORKS. `isPendingRef` is released only by the terminal receipt
+    // SWAP IS HELD, and the page says why: the first swap is not confirmed as far as the
+    // app can tell, so a second one could trade twice (owner, 2026-12-03).
+    const held = page.getByRole('button', { name: /waiting for your last swap/i });
+    await expect(page.getByText('A swap you sent is not confirmed yet')).toBeVisible({ timeout: 30_000 });
+    await expect(held).toBeDisabled();
+
+    // AND THE WAY OUT WORKS. `isPendingRef` is released only by the terminal receipt
     // effects; without one for this outcome it stayed latched and every later
     // `executeSwap` returned at its first line. A REF does not re-render, so the button
     // stays ENABLED while dead — `toBeEnabled` cannot see this. Only a click that
     // reaches the fork can.
     const again = forkTxCount(page);
-    await expect(swap, 'the Swap CTA did not come back after the unreadable receipt.')
+    await page.getByRole('button', { name: /i checked my wallet/i }).click();
+    await expect(swap, 'the Swap CTA did not come back after the wallet was checked.')
       .toBeEnabled({ timeout: 30_000 });
     await swap.click();
     await expect
@@ -170,5 +177,49 @@ test.describe('Swap happy path', () => {
           'wallet cannot swap again without reloading the page.',
       })
       .toBeGreaterThan(again);
+  });
+
+  test('a swap still pending holds Swap after leaving and coming back (Anvil only)', async ({ page, walletMock }) => {
+    test.skip(!onAnvil, 'ANVIL_RPC_URL unset — needs the fork job (npm run e2e)');
+    // Walked before the fix: send, leave the page, come back, press Swap again, and a
+    // second swap went out. Both landed.
+    test.setTimeout(180_000);
+
+    const account = await walletMock.useIsolatedForkAccount();
+    await walletMock.connect(account);
+    await page.goto('/swap');
+
+    const amount = page.getByRole('spinbutton', { name: /amount of .* to pay/i });
+    await amount.fill('0.01');
+    const swap = page.getByRole('button', { name: /^swap$/i });
+    await expect(swap).toBeEnabled({ timeout: 20_000 });
+
+    // Nothing mines until this leg says so, so the swap is truly pending. Mining is put
+    // back in `finally`: the other specs share this node.
+    await anvilRpc('evm_setAutomine', [false]);
+    try {
+      const sent = forkTxCount(page);
+      await swap.click();
+      await expect.poll(() => forkTxCount(page), { timeout: 30_000 }).toBe(sent + 1);
+
+      // A fresh load, as a reload or a return from another page.
+      await page.goto('/swap');
+      await expect(page.getByText('A swap you sent is not confirmed yet')).toBeVisible({ timeout: 30_000 });
+      await amount.fill('0.01');
+      await expect(page.getByRole('button', { name: /waiting for your last swap/i })).toBeDisabled();
+      expect(forkTxCount(page)).toBe(sent + 1);
+
+      // It lands: the page says so and Swap comes back without a press.
+      const toasts = await recordToasts(page);
+      await anvilRpc('evm_mine', []);
+      await expect
+        .poll(() => toasts.seen().some((t) => t.includes('Your earlier swap went through')), { timeout: 45_000 })
+        .toBe(true);
+      await expect(page.getByText('A swap you sent is not confirmed yet')).toBeHidden();
+      await expect(swap).toBeEnabled({ timeout: 30_000 });
+    } finally {
+      await anvilRpc('evm_setAutomine', [true]);
+      await anvilRpc('evm_mine', []);
+    }
   });
 });
