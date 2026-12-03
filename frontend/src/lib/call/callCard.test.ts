@@ -164,6 +164,11 @@ describe('what the page says while it cannot buy yet', () => {
     expect(callCard(base({ noFee: true })).rows.at(-1)!.small).toBe('No fee on this route, so nobody is paid.');
   });
 
+  it('a caller who sold, on a route that takes no fee: the card names no 0.5% the route does not take', () => {
+    expect(callCard(base({ noFee: true, balance: 0n })).rows.at(-1)!.small).toBe('No fee on this route, so nobody is paid.');
+    expect(callCard(base({ balance: 0n })).rows.at(-1)!.small).toBe('0.5% fee. None of it goes to them: they sold.');
+  });
+
   it('the hold says why it waits: the price on its way, or none just now', () => {
     expect(callHoldWait(undefined)).toBe('Reading the price…');
     expect(callHoldWait(null)).toBe('No price just now');

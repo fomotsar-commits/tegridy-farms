@@ -141,7 +141,7 @@ export function callCard(i: CallCardIn): CallCardOut {
     { label: CALL_WORDS.heat, value: i.heat === null ? '…' : i.heat === 'unread' ? CALL_WORDS.unreadRow : heatLine(i.heat, i.now) },
     ...(change === null ? [] : [{ label: CALL_WORDS.since, value: change }]),
     answered,
-    { label: CALL_WORDS.youPay, value: null, small: cold ? CALL_WORDS.youPaySold : i.noFee ? CALL_WORDS.youPayNoFee : i.heat === null ? CALL_WORDS.youPayWaiting : CALL_WORDS.youPayCut(rate) },
+    { label: CALL_WORDS.youPay, value: null, small: i.noFee ? CALL_WORDS.youPayNoFee : cold ? CALL_WORDS.youPaySold : i.heat === null ? CALL_WORDS.youPayWaiting : CALL_WORDS.youPayCut(rate) },
   ];
   return {
     own,
