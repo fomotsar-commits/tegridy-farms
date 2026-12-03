@@ -183,6 +183,18 @@ async function main() {
     process.exit(1);
   });
 
+  // Forward Ctrl-C and a cancel from the moment anvil exists, not from Playwright's start:
+  // the startup wait can last BIND_WAIT_MS, and a runner that exits alone there leaves anvil
+  // alive to bind the port the next run needs.
+  let pw = null;
+  const onSig = () => {
+    pw?.kill('SIGTERM');
+    anvil.kill('SIGTERM');
+    process.exit(130);
+  };
+  process.on('SIGINT', onSig);
+  process.on('SIGTERM', onSig);
+
   // Latch the exit the instant it happens. A refused fork kills anvil in ~2s,
   // and without this latch the startup wait below has no way to tell "not yet"
   // from "never".
@@ -244,7 +256,7 @@ async function main() {
     process.exit(1);
   }
 
-  const pw = spawnPlaywright({
+  pw = spawnPlaywright({
     ANVIL_RPC_URL: `http://127.0.0.1:${ANVIL_PORT}`,
   });
 
@@ -260,15 +272,6 @@ async function main() {
     finalCode = code ?? 1;
     anvil.kill('SIGTERM');
   });
-
-  // Forward Ctrl-C cleanly.
-  const onSig = () => {
-    pw.kill('SIGTERM');
-    anvil.kill('SIGTERM');
-    process.exit(130);
-  };
-  process.on('SIGINT', onSig);
-  process.on('SIGTERM', onSig);
 
   anvil.on('exit', (code, signal) => {
     if (!playwrightExited) {

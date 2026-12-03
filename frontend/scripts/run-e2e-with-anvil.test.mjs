@@ -5,6 +5,12 @@
 // exercises them. They shipped dead once: `\b` saved as raw 0x08 bytes, hidden behind a
 // green archive-branch test.
 import { describe, it, expect } from 'vitest';
+import { spawn } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { BIND_WAIT_MS, diagnoseFork } from './run-e2e-with-anvil.mjs';
 import { DEADLINE_MS } from './fork-relay.mjs';
 
@@ -86,4 +92,62 @@ describe('BIND_WAIT_MS', () => {
     // DEADLINE_MS reports "did not bind" while the relay is still recovering the read.
     expect(BIND_WAIT_MS).toBeGreaterThan(DEADLINE_MS);
   });
+});
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const freePort = () => new Promise((resolve) => {
+  const s = createServer().listen(0, '127.0.0.1', () => {
+    const { port } = s.address();
+    s.close(() => resolve(port));
+  });
+});
+
+describe('an interrupted run', () => {
+  // POSIX only: on Windows a SIGTERM ends the process outright, and no handler runs.
+  it.skipIf(process.platform === 'win32')('stops anvil when the signal lands during the startup wait', async () => {
+    // A fake anvil that never binds holds the run inside the 90s wait. A runner that exits
+    // alone there leaves anvil alive, and a later bind blocks the next run's port.
+    const dir = mkdtempSync(join(tmpdir(), 'fake-anvil-'));
+    const pidFile = join(dir, 'pid');
+    writeFileSync(
+      join(dir, 'anvil'),
+      `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1e6);\n`,
+    );
+    chmodSync(join(dir, 'anvil'), 0o755);
+    const runner = spawn(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'run-e2e-with-anvil.mjs')], {
+      env: {
+        ...process.env,
+        PATH: `${dir}:${process.env.PATH}`,
+        ANVIL_PORT: String(await freePort()),
+        ANVIL_FORK_URL: 'http://127.0.0.1:9',
+        E2E_REQUIRE_ANVIL: '1',
+      },
+      stdio: 'ignore',
+    });
+    const exited = new Promise((resolve) => runner.once('exit', resolve));
+    let pid = 0;
+    try {
+      await expect.poll(() => {
+        try {
+          pid = Number(readFileSync(pidFile, 'utf8'));
+        } catch { /* not started yet */ }
+        return pid > 0;
+      }, { timeout: 10_000 }).toBe(true);
+      runner.kill('SIGTERM');
+      await exited;
+      await expect.poll(() => alive(pid), { timeout: 5_000 }).toBe(false);
+    } finally {
+      runner.kill('SIGKILL');
+      if (pid > 0 && alive(pid)) process.kill(pid, 'SIGKILL');
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 20_000);
 });
