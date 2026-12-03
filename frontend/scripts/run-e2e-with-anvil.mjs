@@ -66,8 +66,9 @@ async function waitForPort(port, timeoutMs, died = () => null) {
 // ─── Name the cause, so the next occurrence is not a mystery ─────────────
 // An upstream death reads, from inside CI, as a broken money-path suite with no endpoint
 // named. So anvil's tail is classified before it is printed, and the verdict leads. A failed
-// fork-block read and a failed genesis account read are both the fork refusing us.
-function diagnoseFork(tailText) {
+// fork-block read and a failed genesis account read are both the fork refusing us. anvil
+// waiting on reads the relay still has refused prints nothing, so the relay's count speaks.
+function diagnoseFork(tailText, relayStats = null) {
   const t = String(tailText);
   const handshakeFailed = /failed to (get fork block number|create genesis)/i.test(t);
   if (/Archive requests require a personal token/i.test(t)) {
@@ -81,6 +82,15 @@ function diagnoseFork(tailText) {
   }
   if (/\b(404|410)\b/.test(t) && handshakeFailed) {
     return 'the upstream endpoint is GONE (HTTP 404/410) — the URL itself is dead, not throttled';
+  }
+  const refused = (relayStats?.exhausted ?? 0) + (relayStats?.retrying ?? 0);
+  const limited = relayStats?.answers?.['HTTP 429'] ?? 0;
+  if (refused > 0 && limited > 0) {
+    return (
+      `the upstream RATE-LIMITED the fork: the relay was answered HTTP 429 x${limited}, and ${refused} ` +
+      `read(s) were still refused after up to ${DEADLINE_MS / 1000}s of retries each. A free endpoint's ` +
+      'shared budget: a re-run may clear it, a keyed ANVIL_FORK_URL ends it'
+    );
   }
   if (handshakeFailed) {
     return 'anvil could not complete the fork handshake with the upstream';
@@ -224,7 +234,7 @@ async function main() {
   if (!ready) {
     const tail = anvilTail.join('');
     reportForkRefused(
-      diagnoseFork(tail),
+      diagnoseFork(tail, relay.stats),
       tail,
       anvilDied
         ? `anvil exited (code=${anvilDied.code} signal=${anvilDied.signal}) before it ever bound :${ANVIL_PORT}.`
@@ -279,7 +289,7 @@ async function main() {
   } catch (e) {
     const tail = anvilTail.join('');
     reportForkRefused(
-      diagnoseFork(tail),
+      diagnoseFork(tail, relay.stats),
       tail,
       `anvil is listening on :${ANVIL_PORT} but the fork is not usable: ${e.message}`,
     );

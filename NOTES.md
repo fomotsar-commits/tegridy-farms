@@ -32,6 +32,10 @@ so capping concurrency would stop it.
 - The same storm through the relay retrying 429 (jittered backoff 250 ms to 8 s, `Retry-After` as a floor, 40 s
   deadline): anvil bound at 19.8 s and served real WETH state. A 50 s storm: the relay gave up at 40 s, anvil's
   own retry went back through it, and anvil bound at 57.9 s.
+- With the relay on CI (job 144356094110, 15:12Z): 76 reads, 543 attempts in 90 s, 498 of them 429 (92%), at
+  about 6 attempts/s. drpc's docs put the per-IP floor at about 40 eth_call/s, so that refusal was not this run's
+  rate, and no retry policy rides it. The same job on another branch 10 minutes earlier met no 429. anvil, still
+  waiting on refused reads, printed nothing: the failure box said "cause: unknown" above the relay's 429 count.
 
 **Do:**
 - A client that retries a status may still give up long before the upstream relents. Measure the client's retry
@@ -39,6 +43,7 @@ so capping concurrency would stop it.
 - Before capping concurrency against a rate limit, burst the endpoint from another IP. If it does not trip, the
   limit is other people's traffic and only waiting helps.
 - A startup wait in front of a retrying dependency must outlast its retry budget: derive it from that deadline.
+- A process waiting on a retrying middleman says nothing while it waits. Name the cause from the middleman's count.
 
 ## 2026-12-01: the advisory gate's "none published" does not mean no release fixes it
 

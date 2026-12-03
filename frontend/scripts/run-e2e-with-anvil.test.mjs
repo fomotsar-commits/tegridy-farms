@@ -86,6 +86,23 @@ describe('diagnoseFork', () => {
       'rate limit, please upgrade to paid plan","code":15}}\n\nHTTP diagnostics:\ncf-ray: a63ecc2a68280640-MSP\nserver: cloudflare\n';
     expect(diagnoseFork(GENESIS_429)).toMatch(/RATE-LIMITED/);
   });
+
+  it("names the rate limit the relay saw when anvil's own tail says nothing", () => {
+    // CI job for fb653f73a (2026-12-03 15:12Z): anvil never bound and printed nothing, while
+    // the relay counted HTTP 429 x498. The box said "cause: unknown" right above that line.
+    const stats = { exhausted: 31, retrying: 12, answers: { 'HTTP 429': 498 } };
+    const verdict = diagnoseFork('', stats);
+    expect(verdict).toMatch(/RATE-LIMITED/);
+    expect(verdict).toMatch(/HTTP 429 x498/);
+    expect(verdict).toMatch(/43 read/);
+  });
+
+  it('does not blame a rate limit the relay rode out', () => {
+    // 429s that all recovered did not stop anvil: a port clash after them is still a port clash.
+    const stats = { exhausted: 0, retrying: 0, answers: { 'HTTP 429': 7 } };
+    expect(diagnoseFork('Address already in use (os error 98)', stats)).toBeNull();
+    expect(diagnoseFork('', { exhausted: 2, retrying: 0, answers: { 'HTTP 502': 9 } })).toBeNull();
+  });
 });
 
 describe('BIND_WAIT_MS', () => {
