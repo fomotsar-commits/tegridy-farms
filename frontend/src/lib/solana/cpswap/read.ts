@@ -141,13 +141,15 @@ export async function readVenue(
   // stops the read before any tier is said.
   const configAddress = deriveAmmConfig(programId, configIndex);
   // Asked for, the public tier is read alongside, not after: one more account, no more waiting.
+  // Asked in the order they always were: the program and its ProgramData, then the tiers.
+  const deploymentRead = readDeployment(rpc, programId, { programData: 'alongside' });
   const configRead = fetchAccount(rpc, configAddress);
   const tierRead = opts.publicTier ? readTier(rpc, publicTierConfig(programId)) : Promise.resolve<PublicTierRead>({ kind: 'not-asked' });
   // The deployment's answer is waited for first: one that ends the read is said at once, never held for a
   // tier it will not use (the train's review, #1422). A tier read that then fails is not left unheard.
   configRead.catch(() => undefined);
   tierRead.catch(() => undefined);
-  const deployment = await readDeployment(rpc, programId, { programData: 'alongside' });
+  const deployment = await deploymentRead;
   if (deployment.kind === 'unreadable') return { kind: 'unreadable', detail: deployment.detail };
   if (deployment.kind !== 'deployed') return { kind: 'program', deployment };
   const [raw, publicTier] = await Promise.all([configRead, tierRead]);
