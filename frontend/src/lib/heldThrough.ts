@@ -481,7 +481,8 @@ export function collectHeldThrough(opts: CollectOptions = {}): HeldThroughBody {
     readByIsland: poolReadByIsland('ethereum', address), tokens, read,
   });
   chains.ethereum.push(
-    evm('tegridy-staking', 'TOWELI staking (TegridyStaking)', 'tegridy-staking', TEGRIDY_STAKING_ADDRESS, 'open',
+    // Staking v1 takes no new stakes (stakingBetaOver.ts); its stakers can still claim and exit.
+    evm('tegridy-staking', 'TOWELI staking (TegridyStaking)', 'tegridy-staking', TEGRIDY_STAKING_ADDRESS, 'deposits-closed',
       [toweli], stakingRead(false)),
     ...LEGACY_STAKING_ADDRESSES.map((a, i) =>
       evm(`legacy-staking-v${i + 1}`, `TOWELI staking, earlier build v${i + 1}`, 'tegridy-staking-legacy', a,

@@ -1,4 +1,4 @@
-// Lightweight, dependency-free analytics for Tegridy Farms
+// Lightweight, dependency-free analytics for memetics.finance
 // Batches events and flushes every 10 seconds to VITE_ANALYTICS_ENDPOINT
 //
 // AUDIT R046 H-1: every track/* helper is gated behind hasConsent() so no
