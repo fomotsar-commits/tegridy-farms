@@ -15,6 +15,22 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-02: with a page change held, the browser's history is already one entry ahead, and a state reset can be dropped
+
+**Believed:** while the old page is held (the note below), the router's location and the browser agree, so a press on
+the page on screen can replace its address, and a press record cleared on `popstate` with `setPressed(null)` is gone.
+
+**Measured** (review of #1416; React 19.3.1, react-router 7.18.3, jsdom and Chromium/WebKit builds): `BrowserRouter`
+calls `pushState` AT the press and commits the location later, in the transition. A take-back by `replace` overwrote
+the pushed entry with the old page's address: two entries of one page, and the next Back seemed dead. And the bar's
+render-phase reset (`if (pressed.at !== key) setPressed(null)`) ran inside the HELD render for the next page; React
+then kept null as the hook's last rendered value, so the `popstate` handler's `setPressed(null)` was bailed out as no
+change and the pressed word stayed lit after Back.
+
+**Do:** take back a change on its way through history (`navigate(here - now)`, the slots from `history.state.idx`;
+`hooks/useStayHere.ts`), and replace only when no entry is ahead. To end a state on an outside event, change something
+that always differs (a counter), never a set-to-null that a held render may already have set.
+
 ## 2026-12-02: a router that navigates in a transition keeps the old page only if the boundary that suspends was already on screen
 
 **Believed:** React Router 7's `BrowserRouter` applies each navigation inside `startTransition`, so a lazy page

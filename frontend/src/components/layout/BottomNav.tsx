@@ -1,9 +1,10 @@
 import { Link, useLocation } from 'react-router-dom';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BAR_NAV, barWordTo } from '../../lib/navConfig';
 import { useHeldFloor } from '../../lib/addRoad';
 import { opensSheet, SHEET_PRESS } from '../../lib/sheet';
 import { useActiveBungalowId } from '../../hooks/useActiveBungalowId';
+import { useOwnLinkPress } from '../../hooks/useStayHere';
 
 const ICON = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const;
 
@@ -60,10 +61,19 @@ export const BottomNav = React.memo(function BottomNav() {
   const { pathname, hash, key } = useLocation();
   // A press lights its word at once (island answer forty §6 D): the page it opens may still be on its way, with
   // the old one held on screen until it is here. It ends with the next commit, whatever that is: the page it opened,
-  // a sheet over this one, or a press that took the change back. Back to that address later is not the press again.
-  const [pressed, setPressed] = useState<{ label: string; at: string } | null>(null);
+  // a sheet over this one, or a press that took the change back. Back to that address later is not the press again,
+  // nor is any Back or Forward. Those are counted: once a held render has reset the press, React can drop a second
+  // reset to null as no change.
+  const [pops, setPops] = useState(0);
+  const [pressed, setPressed] = useState<{ label: string; at: string; pops: number } | null>(null);
   if (pressed !== null && pressed.at !== key) setPressed(null);
-  const pressedHere = pressed !== null && pressed.at === key ? pressed.label : null;
+  useEffect(() => {
+    const popped = () => setPops((n) => n + 1);
+    window.addEventListener('popstate', popped);
+    return () => window.removeEventListener('popstate', popped);
+  }, []);
+  const ownLink = useOwnLinkPress();
+  const pressedHere = pressed !== null && pressed.at === key && pressed.pops === pops ? pressed.label : null;
   return (
     // Hides at >=800px, where TopNav's words appear; AppLayout's pb and index.css's
     // safe-area-content-bottom end at 799px to match. The inset keeps it above iOS's home bar.
@@ -86,7 +96,8 @@ export const BottomNav = React.memo(function BottomNav() {
               onClick={(e) => {
                 // A press the browser takes (a new tab or window) leaves this page where it is.
                 if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                setPressed({ label: word.label, at: key });
+                setPressed({ label: word.label, at: key, pops });
+                ownLink(to, e);
               }}
               aria-current={lit ? 'page' : undefined}
               data-lit={lit}

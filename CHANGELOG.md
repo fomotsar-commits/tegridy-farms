@@ -11,6 +11,7 @@ The site's Changelog tab shows both files.
 
 - Bayla's line and the heat card: with a Solana wallet saved, they wait for it and never read an empty Ethereum account beside it as "0° today" meanwhile, a page change included.
 - Moving between pages: the page you are on stays until the next one is ready, and the next one arrives whole, with no empty screen or loading ring between. The word you pressed in the bar lights at once.
+- Changing your mind before the next page arrives: pressing the page you are on again, or Back, keeps you where you are, and the next Back leaves the page.
 
 ### 2026-11-30
 
