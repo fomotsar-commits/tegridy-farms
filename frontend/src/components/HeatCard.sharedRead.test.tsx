@@ -161,6 +161,19 @@ describe('a shared reading says whose it is', () => {
     expect(lastReading()).toBeNull();
   });
 
+  it('the sharer’s Ethereum address typed back in another case is still theirs: the card says so, Bayla’s line never gets it', async () => {
+    const { container } = mount({ initialAddress: SHARER });
+    await screen.findByRole('heading', { name: HEADING });
+    const upper = `0x${SHARER.slice(2).toUpperCase()}`;
+    fireEvent.change(field(container), { target: { value: upper } });
+    fireEvent.submit(container.querySelector('form') as HTMLFormElement);
+    await waitFor(() => expect(h.fetchHeat).toHaveBeenCalledTimes(2));
+    await act(async () => undefined);
+    expect(h.fetchHeat).toHaveBeenLastCalledWith(upper, expect.anything());
+    expect(screen.getByText(LINE)).toBeTruthy();
+    expect(lastReading()).toBeNull();
+  });
+
   it('still says it to a visitor whose connected wallet is another one', async () => {
     h.address = VISITOR;
     mount({ initialAddress: SHARER });

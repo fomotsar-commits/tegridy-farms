@@ -1083,6 +1083,44 @@ describe('THE HOLD on the Add sheet', () => {
     }
   });
 
+  it('a deposit that could not be confirmed, then Skip step 2 and step 1 again: its late landing ends nothing of the new step 2', async () => {
+    const v = view();
+    const api = reviewing(v);
+    const DEPOSIT = '7'.repeat(88);
+    api.submitPrepared = vi.fn(async () => ({ status: 'unknown' as const, signature: DEPOSIT, message: 'not seen yet' }));
+    inSheetWith(api, v);
+    let review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    await waitFor(() => expect(floor).toBeEnabled());
+    await holdFor(floor);
+    await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
+    await screen.findByTestId('lp-pending', {}, { timeout: 5_000 });
+    fireEvent.click(within(screen.getByTestId('lp-one-step2')).getByRole('button', { name: 'Skip step 2' }));
+    // Step 1 again, in the same panel: a new swap, so a new step 2.
+    review = await toSheetReview();
+    const again: Leg['sendJupiterLeg'] = async (_d, a) => ({
+      kind: 'sent', signature: OTHER_SIG, outcome: 'confirmed', quote: { ...a.shown, outAmount: '49000000', otherAmountThreshold: '48510000' }, feeWaived: false,
+    });
+    leg.send = vi.fn(again);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    await waitFor(() => expect(readStepTwo(OWNER.toBase58(), v.address)?.signature).toBe(OTHER_SIG), { timeout: 5_000 });
+    pour.abort.mockClear();
+    pour.go.mockClear();
+    // Now the first deposit is found landed, by the page's own card.
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'confirmed', signature: DEPOSIT, slot: 1 });
+    fireEvent.click(within(screen.getByTestId('lp-pending')).getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(screen.queryByTestId('lp-pending')).toBeNull(), { timeout: 5_000 });
+    await act(async () => undefined);
+    expect(pour.go).not.toHaveBeenCalled();
+    expect(screen.getByTestId('lp-one-step2')).not.toHaveTextContent('Both steps are done.');
+    expect(readStepTwo(OWNER.toBase58(), v.address)?.signature).toBe(OTHER_SIG);
+  });
+
   it('the pool’s holders are read for step 2’s picture, never on step 1’s form', async () => {
     const v = view();
     const api = reviewing(v);

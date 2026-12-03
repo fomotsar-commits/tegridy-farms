@@ -56,6 +56,19 @@ describe('the venue read, in one round (answer forty §6 B)', () => {
     if (v.kind === 'live') expect(v.config).toEqual(recordedTier(0));
   });
 
+  it('a program that is not deployed is said at once: the fee tier’s read is not waited for', async () => {
+    const rpc: CurveRpc = {
+      async getAccountInfo(a: PublicKey) {
+        return a.toBase58() === RECORDING.tier0 ? new Promise<never>(() => undefined) : null;
+      },
+      async getMinimumBalanceForRentExemption() {
+        return 0;
+      },
+    };
+    const v = await Promise.race([readVenue(rpc, PROGRAM, 0), new Promise((r) => setTimeout(() => r('still waiting on the tier'), 200))]);
+    expect(v).toEqual({ kind: 'program', deployment: { kind: 'not-deployed' } });
+  });
+
   it('with the public tier: still one round, four accounts', async () => {
     const h = heldRpc(browserCurveRpc(recordedRpc()));
     const read = readVenue(h.rpc, PROGRAM, 0, { publicTier: true });
@@ -113,6 +126,26 @@ describe('readDeployment with its ProgramData asked alongside: every answer as b
     const before = await readDeployment(fake(accounts), PROGRAM);
     const alongside = await readDeployment(fake(accounts), PROGRAM, { programData: 'alongside' });
     expect(alongside).toEqual(before);
+  });
+
+  it('a ProgramData missing when asked alongside is asked again after the stub: a deploy between the two reads is not "closed"', async () => {
+    // The ProgramData read lands before the deploy, the stub's after it.
+    const deployed: Record<string, AccountSnapshot> = {
+      [PROGRAM.toBase58()]: snap(stub(PROGRAM_DATA), 1_141_440, true),
+      [PROGRAM_DATA.toBase58()]: snap(new Uint8Array(0), 2_000_000_000),
+    };
+    let programDataAsks = 0;
+    const rpc: CurveRpc = {
+      async getAccountInfo(a: PublicKey) {
+        if (a.equals(PROGRAM_DATA) && programDataAsks++ === 0) return null;
+        return deployed[a.toBase58()] ?? null;
+      },
+      async getMinimumBalanceForRentExemption() {
+        return 0;
+      },
+    };
+    expect(await readDeployment(rpc, PROGRAM, { programData: 'alongside' })).toEqual({ kind: 'deployed', executable: true });
+    expect(programDataAsks).toBe(2);
   });
 
   it('a stub that points elsewhere is followed, never answered from the address it was expected at', async () => {

@@ -260,7 +260,10 @@ export async function readDeployment(
   // ProgramData is the program's whole bytecode: 223 KB of base64 for the venue's AMM,
   // downloaded twice on every /pools visit (measured on the live site, 2026-11-11) to
   // answer a question that never looks at one byte of it.
-  const pd = expected && expected.address.equals(programData) ? await expected.read : await fetchAccountMeta(rpc, programData);
+  let pd = expected && expected.address.equals(programData) ? await expected.read : null;
+  // An absence asked alongside may be older than the stub it is checked against (a deploy between the two
+  // reads): only an absence read after the stub says the program is closed (the train's review, #1422).
+  if (pd === null || pd.kind === 'absent') pd = await fetchAccountMeta(rpc, programData);
   if (pd.kind === 'unreadable') {
     return {
       kind: 'unreadable',

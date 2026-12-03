@@ -138,10 +138,15 @@ type State =
   | { kind: 'error'; message: string }
   | { kind: 'ready'; reading: HeatReading; asked: string };
 
-/** The visitor's own connected wallet: an Ethereum address in any case, a Solana one exactly. */
+/** One wallet: an Ethereum address in any case, a Solana one exactly. */
+function sameWallet(a: string, b?: string | null): boolean {
+  if (!b) return false;
+  return a.startsWith('0x') && b.startsWith('0x') ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+/** The visitor's own connected wallet. */
 function isOwnWallet(address: string, evm?: string | null, solana?: string | null): boolean {
-  if (address.startsWith('0x') && evm?.toLowerCase() === address.toLowerCase()) return true;
-  return address === solana;
+  return sameWallet(address, evm) || sameWallet(address, solana);
 }
 
 export interface HeatCardProps {
@@ -293,7 +298,7 @@ export function HeatCard({
         setState({ kind: 'ready', reading, asked: addr });
         // Bayla's line under the nav speaks from the reading this card made (answer twenty-four, build 4),
         // never from a stranger's shared one: a visitor would take its number for theirs (owner, 12-02).
-        if (addr !== strangerRef.current) setLastReading(reading);
+        if (!sameWallet(addr, strangerRef.current)) setLastReading(reading);
       }
     } catch (e) {
       if (ac.signal.aborted) return;
@@ -333,7 +338,7 @@ export function HeatCard({
   // (island answer forty §7 F). Asking reads the connected wallet, or takes the sharer's number
   // off the card and leaves the field to the visitor.
   const sharedBy =
-    initialAddress && state.kind === 'ready' && state.asked === initialAddress.trim()
+    initialAddress && state.kind === 'ready' && sameWallet(state.asked, initialAddress.trim())
       && !isOwnWallet(state.asked, connected, solanaConnected)
       ? state.asked
       : null;

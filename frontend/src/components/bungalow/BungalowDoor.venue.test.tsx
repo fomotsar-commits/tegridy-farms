@@ -5,9 +5,11 @@
 // every visit, so those no-switch cases are pinned as hard as the switches.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { Suspense } from 'react';
+import { act, render, screen } from '@testing-library/react';
 import { BungalowDoor, VENUE_ID } from './BungalowDoor';
 import { BUNGALOW_STORAGE_KEY, BUNGALOWS, subscribeActiveBungalow } from '../../lib/bungalows';
+import { markPageMounted, resetPageMountedForTests } from '../../lib/pageMounted';
 
 const reload = vi.fn();
 const assign = vi.fn();
@@ -161,5 +163,49 @@ describe('the sentinel cannot collide with a resident', () => {
   // A bungalow with the id 'venue' would make `/` render that bungalow.
   it('no registry bungalow claims the venue id', () => {
     expect(BUNGALOWS.map((b) => b.id)).not.toContain(VENUE_ID);
+  });
+});
+
+// The train's review (#1422): a page change keeps the old page on screen while the new one's code arrives
+// (PageSuspense, answer forty §6 D), so a door rendered then may never commit: a change given up meanwhile
+// would leave the room written and the old room on screen. On a later page the door waits for its page's
+// code first, and enters the room only on a render that goes on to commit.
+describe('a door on a later page change enters its room only once its page can be drawn', () => {
+  afterEach(() => resetPageMountedForTests());
+
+  const door = (page: () => Promise<unknown>) => (
+    <Suspense fallback={<p data-testid="old-page">old page</p>}>
+      <BungalowDoor id={liveId} page={page}>
+        <div data-testid="home">home</div>
+      </BungalowDoor>
+    </Suspense>
+  );
+
+  it('writes nothing while its page’s code is on its way, then enters and draws it', async () => {
+    localStorage.setItem(BUNGALOW_STORAGE_KEY, 'bayla');
+    markPageMounted();
+    let arrive: () => void = () => undefined;
+    const code = new Promise<void>((r) => (arrive = r));
+    render(door(() => code));
+    expect(screen.getByTestId('old-page')).toBeTruthy();
+    expect(localStorage.getItem(BUNGALOW_STORAGE_KEY)).toBe('bayla');
+    await act(async () => arrive());
+    expect(await screen.findByTestId('home')).toBeTruthy();
+    expect(localStorage.getItem(BUNGALOW_STORAGE_KEY)).toBe(liveId);
+  });
+
+  it('a change given up before its page’s code arrives leaves the room it found', async () => {
+    localStorage.setItem(BUNGALOW_STORAGE_KEY, 'bayla');
+    markPageMounted();
+    const view = render(door(() => new Promise<void>(() => undefined)));
+    view.unmount();
+    await act(async () => undefined);
+    expect(localStorage.getItem(BUNGALOW_STORAGE_KEY)).toBe('bayla');
+  });
+
+  it('the tab’s first page enters on its first render, as before: its own boundary commits at once', () => {
+    localStorage.setItem(BUNGALOW_STORAGE_KEY, 'bayla');
+    render(door(() => new Promise<void>(() => undefined)));
+    expect(localStorage.getItem(BUNGALOW_STORAGE_KEY)).toBe(liveId);
   });
 });

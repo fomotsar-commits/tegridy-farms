@@ -31,7 +31,13 @@ import { rangePoolsVisible } from './lib/solana/clmm/programId';
 import { cardanoOwnPoolsVisible, cardanoSwapVisible } from './lib/cardano/flags';
 import { hyperEvmLive } from './lib/chains/hyperEvm';
 
-const HomePage = lazy(() => import('./pages/HomePage'));
+/** One import per page: a room's door waits on the same promise its lazy page loads (BungalowDoor's `page`). */
+function once<T>(load: () => Promise<T>): () => Promise<T> {
+  let p: Promise<T> | null = null;
+  return () => (p ??= load());
+}
+const homePageCode = once(() => import('./pages/HomePage'));
+const HomePage = lazy(homePageCode);
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const GalleryPage = lazy(() => import('./pages/GalleryPage'));
 const ActivityPage = lazy(() => import('./pages/ActivityPage'));
@@ -52,7 +58,8 @@ const InfoPage = lazy(() => import('./pages/InfoPage'));
 // Tabbed section hosts: each lazy-imports the pages it hosts. A host is what a route
 // renders, never where it points, so every URL below still lands.
 const TrustPage = lazy(() => import('./pages/TrustPage'));
-const EarnPage = lazy(() => import('./pages/EarnPage'));
+const earnPageCode = once(() => import('./pages/EarnPage'));
+const EarnPage = lazy(earnPageCode);
 const StatsPage = lazy(() => import('./pages/StatsPage'));
 const LaunchHubPage = lazy(() => import('./pages/LaunchHubPage'));
 const LaunchDoorPage = lazy(() => import('./pages/LaunchDoorPage'));
@@ -226,7 +233,7 @@ function EarnPoolRoute() {
   const { poolId = '' } = useParams();
   if (!isEarnPoolId(poolId)) return <Navigate to={EARN_PATH} replace />;
   return (
-    <BungalowDoor key={poolId} id={poolId}>
+    <BungalowDoor key={poolId} id={poolId} page={earnPageCode}>
       <PageSuspense fallback={<FarmSkeleton />}><EarnPage /></PageSuspense>
     </BungalowDoor>
   );
@@ -296,7 +303,7 @@ function AnimatedRoutes() {
         <Route
           index
           element={
-            <BungalowDoor id={VENUE_ID}>
+            <BungalowDoor id={VENUE_ID} page={homePageCode}>
               {/* The venue's first frame, never "Loading...", while the home page's
                   chunk arrives (FirstFrame.tsx). */}
               <PageSuspense fallback={<FirstFrame />}><HomePage /></PageSuspense>
@@ -311,7 +318,7 @@ function AnimatedRoutes() {
             key={path}
             path={path}
             element={
-              <BungalowDoor id={id}>
+              <BungalowDoor id={id} page={homePageCode}>
                 <PageSuspense fallback={<DoorFrame id={id} />}><HomePage /></PageSuspense>
               </BungalowDoor>
             }

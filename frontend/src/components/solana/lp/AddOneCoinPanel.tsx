@@ -172,7 +172,8 @@ function OneCoinInner({
   const floor = useRef<FloorMoment | null>(null);
   // A deposit sent but not confirmed yet keeps the pour at its edge: the signature it waits on, and whether its note was
   // seen on the page's pending list. The page's own card (Check again, "I checked my wallet") can end it there.
-  const waitingDeposit = useRef<{ signature: string; seen: boolean } | null>(null);
+  // `step`: the step 1 whose step 2 it deposits for, and that step's wallet and pool. Only that step 2 is ended by it.
+  const waitingDeposit = useRef<{ signature: string; seen: boolean; step: string; owner: string | null; pool: string } | null>(null);
   const [floorLps, setFloorLps] = useState<number | null>(null);
   const openConnect = useSolanaConnect();
   const [chip, setChip] = useState<number | null>(null);
@@ -360,29 +361,35 @@ function OneCoinInner({
   // The page's own pending card ended the deposit the pour waits on (the third review of #1412): a landed one lays the
   // brick; anything else (refused, expired, or let go with no answer: "I checked my wallet", its ten minutes) settles it.
   const lpPending = writes.pending;
+  // The step 2 on screen, by its step 1's signature: the pour under it is that step's.
+  const stepShown = phase.kind === 'step2' ? phase.note.signature : null;
   useEffect(() => {
     const w = waitingDeposit.current;
     if (!w) return;
+    const shown = stepShown === w.step;
     const said = lpPending.answered?.[w.signature];
     if (said) {
       waitingDeposit.current = null;
       if (said !== 'confirmed') {
-        floor.current?.abort();
+        if (shown) floor.current?.abort();
         return;
       }
-      // Landed: what this panel's own confirmed deposit does (the fifth review of #1412). The brick is laid, the saved
-      // step 2 is cleared, and step 2 says both steps are done, so another deposit is never offered for it.
+      // Landed: what this panel's own confirmed deposit does (the fifth review of #1412), to the step 2 it was for only
+      // (the train's review, #1422). Its saved note is cleared while it is still the one saved for that wallet and pool;
+      // on screen, its brick is laid and it says both steps are done. A step 2 skipped is gone from both, so its deposit
+      // landing late ends nothing, and another step 2 (step 1 again, another wallet) is left as it is.
+      if (w.owner && readStepTwo(w.owner, w.pool)?.signature === w.step) clearStepTwo(w.owner, w.pool);
+      if (!shown) return;
       floor.current?.go();
-      if (ownerKey) clearStepTwo(ownerKey, view.address);
       setPhase((was) => (was.kind === 'step2' ? { ...was, done: true } : was));
       return;
     }
     if (lpPending.notes.some((n) => n.signature === w.signature)) w.seen = true;
     else if (w.seen) {
       waitingDeposit.current = null;
-      floor.current?.abort();
+      if (shown) floor.current?.abort();
     }
-  }, [lpPending.answered, lpPending.notes, ownerKey, view.address]);
+  }, [lpPending.answered, lpPending.notes, stepShown]);
   const floorHead = sheet ? (
     <FloorHead
       inSheet
@@ -747,7 +754,7 @@ function OneCoinInner({
           // (a signature to check again), it keeps waiting there: a later check that finds it landed collapses it. Anything
           // else settles the water.
           const sent = o.status === 'unknown' && 'signature' in o && o.signature ? o.signature : null;
-          waitingDeposit.current = sent ? { signature: sent, seen: false } : null;
+          waitingDeposit.current = sent ? { signature: sent, seen: false, step: n.signature, owner: ownerKey, pool: view.address } : null;
           if (o.status === 'confirmed') floor.current?.go();
           else if (!sent) floor.current?.abort();
           if (o.status !== 'confirmed' || !ownerKey) return;

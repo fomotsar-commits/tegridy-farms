@@ -12,6 +12,9 @@ export const SOLANA_RESTORE_LIMIT_MS = 15_000;
 // wallet was saved to restore. `connectBy`: the top bar's own wait, from the moment a connect is first seen.
 let restoreBy: number | null = null;
 let connectBy: number | null = null;
+// Once the saved wallet's restore has ended it has ended for every card: a card that mounts during a later
+// connect by hand answers as the cards already there (the train's review, #1422).
+let restoreEnded = false;
 function restoreDeadline(connecting: boolean): number {
   restoreBy ??= solanaToRestore() ? Date.now() + SOLANA_RESTORE_LIMIT_MS : 0;
   if (restoreBy !== 0 && connecting) connectBy ??= Date.now() + SOLANA_CONNECT_WAIT_NOTICE_MS;
@@ -28,10 +31,16 @@ function handWallet(live: string | null, between: boolean): string | null {
   return between && handSolana !== null && solanaToRestore() ? handSolana : null;
 }
 
+function restoreHasEnded(restoring: boolean): boolean {
+  if (!restoring) restoreEnded = true;
+  return restoreEnded;
+}
+
 /** Tests only: back to a page that has not asked yet. */
 export function resetConnectedHeatSubjectForTests(): void {
   restoreBy = null;
   connectBy = null;
+  restoreEnded = false;
   handSolana = null;
 }
 
@@ -63,8 +72,7 @@ export function useConnectedHeatSubject(only?: FillNetwork): string | null {
   // The saved wallet is on its way while its code has not reported or it is connecting. Once that has ended
   // it is over for good: a later connect by hand is not a restore, and does not silence the account.
   const restoring = by !== 0 && !ownFailed && (surface === null || surface.connecting);
-  const [restoreOver, setRestoreOver] = useState(false);
-  if (!restoreOver && !restoring) setRestoreOver(true);
+  const restoreOver = restoreHasEnded(restoring);
   const waitedOut = !restoreOver && limitPassed && !sol && !only && !!evm;
 
   // Past a bound with the saved wallet still on its way, the account is read before it may speak alone.

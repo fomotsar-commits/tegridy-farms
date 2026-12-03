@@ -283,6 +283,20 @@ describe('useConnectedHeatSubject', () => {
     expect(result.current).toBe(EVM);
   });
 
+  it('a card that mounts while a connect opened by hand is on its way answers as the card already there', () => {
+    vi.useFakeTimers();
+    h.restore = true;
+    h.evm = EVM;
+    h.noWallet = { connecting: false };
+    const line = renderHook(() => useConnectedHeatSubject());
+    expect(line.result.current).toBe(EVM);
+    h.noWallet = { connecting: true };
+    line.rerender();
+    const card = renderHook(() => useConnectedHeatSubject());
+    expect(card.result.current).toBe(EVM);
+    expect(line.result.current).toBe(EVM);
+  });
+
   it('with nothing to restore the Ethereum account speaks at once', () => {
     h.evm = EVM;
     expect(renderHook(() => useConnectedHeatSubject()).result.current).toBe(EVM);
