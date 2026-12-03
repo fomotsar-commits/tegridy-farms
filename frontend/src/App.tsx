@@ -30,10 +30,11 @@ import { StaleBuildFallback } from './components/StaleBuildFallback';
 import { rangePoolsVisible } from './lib/solana/clmm/programId';
 import { cardanoOwnPoolsVisible, cardanoSwapVisible } from './lib/cardano/flags';
 import { hyperEvmLive } from './lib/chains/hyperEvm';
-import { earnPageCode, earnRoomCode, homePageCode } from './pages/roomCode';
+import { earnPageCode, earnRoomCode, homePageCode, pageFrom } from './pages/roomCode';
 
-// One import per page: a room's door waits on the same promise its lazy page loads (pages/roomCode.ts).
-const HomePage = lazy(homePageCode);
+// One import per page: a room's door waits on the same promise its page loads, and once that code is here
+// the page is drawn on the door's own render (pages/roomCode.ts).
+const HomePage = pageFrom(homePageCode);
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const GalleryPage = lazy(() => import('./pages/GalleryPage'));
 const ActivityPage = lazy(() => import('./pages/ActivityPage'));
@@ -54,7 +55,7 @@ const InfoPage = lazy(() => import('./pages/InfoPage'));
 // Tabbed section hosts: each lazy-imports the pages it hosts. A host is what a route
 // renders, never where it points, so every URL below still lands.
 const TrustPage = lazy(() => import('./pages/TrustPage'));
-const EarnPage = lazy(earnPageCode);
+const EarnPage = pageFrom(earnPageCode);
 const StatsPage = lazy(() => import('./pages/StatsPage'));
 const LaunchHubPage = lazy(() => import('./pages/LaunchHubPage'));
 const LaunchDoorPage = lazy(() => import('./pages/LaunchDoorPage'));

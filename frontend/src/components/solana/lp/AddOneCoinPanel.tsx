@@ -316,15 +316,50 @@ function OneCoinInner({
     },
     [writes.api, writes.rpc, writes.cfg],
   );
+  // A waited-on deposit whose pending note went with no answer here: what the chain says decides it.
+  const goneDeposit = useCallback(async (w: NonNullable<typeof waitingDeposit.current>, shown: boolean) => {
+    let said: string | null = null;
+    if (writes.api) {
+      try {
+        said = (await writes.api.recheckOutcome(writes.rpc, w.signature, { cfg: writes.cfg ?? undefined, kind: 'lp-deposit' })).status;
+      } catch {
+        said = null;
+      }
+    }
+    if (said !== 'confirmed') {
+      if (said && said !== 'unknown') forgetStepTwoDeposit(w.owner, w.pool, w.step, w.signature);
+      if (shown) floor.current?.abort();
+      return;
+    }
+    endStepTwo(w.owner, w.pool, w.step);
+    if (!shown) return;
+    if (w.restored) {
+      setPhase((was) => (was.kind === 'step2' && was.owner === w.owner && was.note.signature === w.step ? { kind: 'form' } : was));
+      return;
+    }
+    floor.current?.go();
+    setPhase((was) => (was.kind === 'step2' && was.owner === w.owner && was.note.signature === w.step ? { ...was, done: true } : was));
+  }, [writes.api, writes.rpc, writes.cfg]);
+  /**
+   * Opens step 2 for `owner`; says whether it did. `saved`: the note came from storage (a reload, another tab, a
+   * wallet back), so it is read again right before it opens: a step ended meanwhile (its deposit landed, here or in
+   * another tab) is not offered again (the train's third review, #1422). Step 1's own landing passes its own note.
+   */
   const openStep2 = useCallback(
-    async (note: StepTwoNote, owner: string) => {
+    async (found: StepTwoNote, owner: string, saved = true): Promise<boolean> => {
+      let note = found;
       const w = waitingDeposit.current;
       // A deposit this panel is still waiting on, for this step: the panel that sent it is gone from here on.
       if (w && w.step === note.signature && w.owner === owner) w.restored = true;
-      else if (note.deposit && !(await stillOwed(note, owner, note.deposit))) return;
+      else if (note.deposit && !(await stillOwed(note, owner, note.deposit))) return false;
       const r = await readPool();
       // Another wallet by now: its own step 2, if it has one, is opened for it, never this one.
-      if (ownerNow.current !== owner) return;
+      if (ownerNow.current !== owner) return false;
+      if (saved) {
+        const now = readStepTwo(owner, note.pool);
+        if (now?.signature !== note.signature) return false;
+        note = now;
+      }
       const v = r?.view ?? view;
       const two = stepTwo(v.snapshot, { quoteIsToken0: v.quoteIsToken0, paid: note.paid, kept: note.kept, got: note.got, bps: note.bps });
       // THE SECOND SIGNATURE IS THE SECOND TAP (island answer thirty-five): step 2 opens on its review,
@@ -335,6 +370,7 @@ function OneCoinInner({
         : { side: two.driving, text: baseUnitsToInput(two.maxIn, two.driving === 'quote' ? coin.decimals : decimals), bps: note.bps, review: true as const };
       writes.setBusy(false);
       setPhase({ kind: 'step2', owner, view: v, note, initial, done: false });
+      return true;
     },
     [readPool, view, coin.decimals, decimals, writes, stillOwed],
   );
@@ -350,20 +386,39 @@ function OneCoinInner({
     markLanded('add');
     const floor: StepTwoNote = { pool: view.address, paid: p.paid, kept: p.total - p.swapIn, got: least, gotExact: false, bps: p.bps, signature, at: Date.now(), total: p.total };
     saveStepTwo(ownerKey, floor);
+    // Whether this browser keeps the note at all: storage can throw, and then this tab's own copy is step 2's.
+    const keeps = readStepTwo(ownerKey, view.address)?.signature === signature;
     const outIsSol = p.paid === 'token' && coin.native;
     const got = await receivedBy(connection, signature, ownerKey, p.outputMint, outIsSol);
-    const note: StepTwoNote = got !== null && got >= least ? { ...floor, got, gotExact: true } : floor;
-    if (note.gotExact) saveStepTwo(ownerKey, note);
+    // Another tab may have opened step 2 from the floor meanwhile, sent its deposit, or finished it (the train's third
+    // review, #1422). The exact figure goes onto the note saved now, its deposit kept; a note ended meanwhile is not
+    // written again, and step 2 is not offered for it.
+    const now = keeps ? readStepTwo(ownerKey, view.address) : null;
     setFactsNonce((n) => n + 1);
     writes.finished();
-    await openStep2(note, ownerKey);
+    if (keeps && now === null) {
+      setPhase((was) => (was.kind === 'step2' ? was : { kind: 'form' }));
+      return;
+    }
+    const base = now?.signature === signature ? now : floor;
+    const note: StepTwoNote = got !== null && got >= least ? { ...base, got, gotExact: true } : base;
+    if (note.gotExact && (!keeps || now?.signature === signature)) saveStepTwo(ownerKey, note);
+    // Not opened (another wallet by now, or its deposit found landed): step 1 is not left where it was.
+    if (!(await openStep2(note, ownerKey, false))) setPhase((was) => (was.kind === 'step2' ? was : { kind: 'form' }));
   };
 
   // Step 1 landed for this wallet on this pool (here, in another tab, before a reload): only step 2 is offered.
   const owed = () => (ownerKey ? readStepTwo(ownerKey, view.address) : null);
   const stepTwoOwed = () => {
     const note = owed();
-    if (note && ownerKey) void openStep2(note, ownerKey);
+    if (note && ownerKey) {
+      // The step 1 that asked: if step 2 turns out done when it opens (its deposit landed), that step 1 is not left
+      // reading or sending, with every panel held, but goes back to the form (the train's third review, #1422).
+      const asked = phaseNow.current;
+      void openStep2(note, ownerKey).then((opened) => {
+        if (!opened) setPhase((was) => (was === asked && (was.kind === 'planning' || was.kind === 'sending') ? { kind: 'form' } : was));
+      });
+    }
     return note !== null;
   };
 
@@ -444,11 +499,13 @@ function OneCoinInner({
     }
     if (lpPending.notes.some((n) => n.signature === w.signature)) w.seen = true;
     else if (w.seen) {
+      // Gone with no answer here: another tab may have found it landed, or the visitor let it go. The chain is
+      // asked (the train's third review, #1422); with no answer to be had, the deposit stays saved with its step,
+      // so the next opening asks again.
       waitingDeposit.current = null;
-      forgetStepTwoDeposit(w.owner, w.pool, w.step, w.signature);
-      if (shown) floor.current?.abort();
+      void goneDeposit(w, shown);
     }
-  }, [lpPending.answered, lpPending.notes, stepShown]);
+  }, [lpPending.answered, lpPending.notes, stepShown, goneDeposit]);
   const floorHead = sheet ? (
     <FloorHead
       inSheet
