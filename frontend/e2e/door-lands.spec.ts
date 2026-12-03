@@ -208,7 +208,7 @@ test('a connected visitor: the drawn rows, her line with no button, and one gree
   test.slow();
   await installConnectOnlySolanaWallet(context);
   await playDoor(page);
-  // The connected wallet reads warm, so her line in the sheet is the drawn one.
+  // The connected wallet reads warm, so her line in the sheet speaks from its own reading.
   await page.route('**/api/aggregator**', (route) => {
     if (new URL(route.request().url()).searchParams.get('resource') !== 'heat') return route.abort();
     return route.fulfill({
@@ -230,7 +230,9 @@ test('a connected visitor: the drawn rows, her line with no button, and one gree
   await expect(facts).toContainText('Pool price1 BAYLA = ');
   await expect(facts).toContainText(/Outside price[\d.]+ SOL/);
   await expect(sheet.getByTestId('sheet-fee-line')).toHaveText(/^LPs keep [\d.]+% of each trade, the venue [\d.]+%\.$/);
-  await expect(sheet.getByTestId('sheet-bayla')).toHaveText('41.20° Observer. Every day in this pool counts double.');
+  // The wallet holds no share in her pool (the chain here answers its share accounts with none), so her line in
+  // the sheet is the add road's (island answer forty, §3 piece 2): its brick in this floor is dark.
+  await expect(sheet.getByTestId('sheet-bayla')).toHaveText("Your brick in $BAYLA's floor is dark.");
   await expect(sheet.getByTestId('sheet-bayla').getByRole('link')).toHaveCount(0);
   // Under the sheet her header button is quiet: the sheet's own green button is her move.
   await expect(page.getByTestId('bayla-line-button')).toHaveAttribute('data-quiet', 'true');

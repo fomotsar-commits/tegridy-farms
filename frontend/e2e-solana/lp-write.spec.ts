@@ -37,7 +37,7 @@ import {
 } from './fixtures/lpPage';
 // The market sums, worked out by hand (never the page's own): see fixtures/market.ts.
 import { gapCostOf, gapOf, lossAtMarketUp, priceOf, stubMid } from './fixtures/market';
-import { ui, expectNoWord, expectPressableAtSizes, guardText } from './fixtures/ui';
+import { ui, expectNoWord, expectPressableAtSizes, guardText, openShare } from './fixtures/ui';
 import { formatSol, parseDecimalToBaseUnits } from '../src/lib/launcher/solana/curve/format';
 import { poolFeesOf } from '../src/lib/solana/lp/liquidityMath';
 import { classifyToken, decodeMintAccount } from '../src/lib/solana/lp/tokenSafety';
@@ -252,6 +252,7 @@ test.describe('group A (chromium and mobile-chrome)', () => {
     // The lock is per direction: the creator's share in pool A can still be taken out.
     await ensureConnected(p);
     await expect(positionRow(p, A.poolA.address)).toHaveAttribute('data-remove', 'offer', { timeout: 60_000 });
+    await openShare(positionRow(p, A.poolA.address));
     await pressable(ui.lp.removeButton(positionRow(p, A.poolA.address)), 'Remove liquidity on pool A');
 
     // The reload checks the note once on its own; released before that check is refused,
@@ -781,6 +782,8 @@ test.describe('group B (chromium only)', () => {
     const row = positionRow(p, B.pf2.address);
     await expect(row).toHaveAttribute('data-remove', 'vault-frozen', { timeout: 60_000 });
     await expect(row).toContainText("The token's issuer has frozen this pool's own account for one of its coins, so nothing can move in or out, for anyone.");
+    // On the long card itself, one tap in: a folded row hides every button, so a count there proves nothing.
+    await openShare(row);
     await expect(ui.lp.removeButton(row)).toHaveCount(0);
     await expect(ui.lp.reviewRemove(row)).toHaveCount(0);
     expect(a.wallet.records).toEqual([]);
@@ -898,6 +901,8 @@ test.describe('group B (chromium only)', () => {
     const row = positionRow(p, B.p15.address);
     await expect(row).toHaveAttribute('data-remove', 'dust', { timeout: 60_000 });
     await expect(row).toContainText("This share is too small to take out at the pool's current size: one side would round to zero (the pool program's rule).");
+    // On the long card itself, one tap in: a folded row hides every button, so a count there proves nothing.
+    await openShare(row);
     await expect(ui.lp.removeButton(row)).toHaveCount(0);
 
     await transferLp(B.creator15, B.b15.publicKey, B.p15.lpMint, 3_000n);
@@ -976,6 +981,7 @@ test.describe('group B (chromium only)', () => {
     for (const pool of [B.pu, B.pr]) {
       const row = positionRow(p, pool.address);
       await expect(row).toHaveAttribute('data-remove', 'offer', { timeout: 60_000 });
+      await openShare(row);
       await pressable(ui.lp.removeButton(row), 'Remove liquidity');
     }
     expect(a.wallet.signed()).toHaveLength(1);

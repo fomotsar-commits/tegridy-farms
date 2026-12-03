@@ -33,7 +33,7 @@ import {
   actor, closeAll, connect, ensureConnected, openPools, openRemove, pendingNotes, poolCard, positionRow, press, pressable, reviewDeposit, reviewRows,
   shareRow, signConfirmed, signedSol, solExact, SOL, tok, units, withdrawPlan, openAdd, type Actor, type Prices,
 } from './fixtures/lpPage';
-import { ui, expectNoWord, expectPressableAtSizes, guardText, tokensToInput } from './fixtures/ui';
+import { ui, expectNoWord, expectPressableAtSizes, guardText, openShare, tokensToInput } from './fixtures/ui';
 import { formatSol, parseDecimalToBaseUnits } from '../src/lib/launcher/solana/curve/format';
 import { initializeIx, withdrawIx } from '../src/lib/solana/cpswap/ix';
 import {
@@ -472,6 +472,7 @@ test.describe('group A (chromium and mobile-chrome)', () => {
     await pressable(ui.lp.addButton(poolCard(p, A.poolA.address)), 'Add liquidity on another pool');
     await ensureConnected(p);
     await expect(positionRow(p, A.poolA.address)).toHaveAttribute('data-remove', 'offer', { timeout: 60_000 });
+    await openShare(positionRow(p, A.poolA.address));
     await pressable(ui.lp.removeButton(positionRow(p, A.poolA.address)), 'Remove liquidity on an existing position');
 
     // Check again while the status still cannot be read: still unknown, still held.
@@ -808,6 +809,7 @@ test.describe('group B (chromium only)', () => {
       await expect(createCard(p)).toContainText(c.text);
       await expect(ui.lp.create.openButton(p)).toHaveCount(0);
       await expect(positionRow(p, B.p6.address)).toHaveAttribute('data-remove', 'offer', { timeout: 60_000 });
+      await openShare(positionRow(p, B.p6.address));
       await pressable(ui.lp.removeButton(positionRow(p, B.p6.address)), `Remove liquidity (${c.name})`);
     }
     expect(a.wallet.records).toEqual([]);
@@ -1305,6 +1307,8 @@ test.describe('group B (chromium only)', () => {
     await press(ui.lp.findOnChain(row), "Find this share's pool on the chain");
     await expect(row).toHaveAttribute('data-placement', 'chain', { timeout: 60_000 });
     await expect(row).toHaveAttribute('data-remove', 'offer', { timeout: 60_000 });
+    // Placed, the share is a row now (island answer forty): its card one tap in.
+    await openShare(row);
     await pressable(ui.lp.removeButton(row), 'Remove liquidity');
     await expect(createCard(p)).toHaveAttribute('data-create', 'pools-unread');
     expect(a.wallet.records).toEqual([]);

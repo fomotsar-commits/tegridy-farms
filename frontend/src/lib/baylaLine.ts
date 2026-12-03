@@ -27,6 +27,8 @@ export interface BaylaInputs {
   to: { pools: string; buy: string; launch: string; read: string; pick: string; receipt: string };
   /** The move the screen's own green button makes, when it draws one (lib/screenMove.ts). */
   screenMove?: ScreenMove | null;
+  /** The wallet's brick in the room pool's floor, as read (lib/brick.ts): no share there is dark. Null when not read. */
+  brick?: 'lit' | 'dark' | null;
 }
 
 /** What the line's button does: the screen's own green button can do the same (answer twenty-five, §2). */
@@ -79,6 +81,9 @@ function lineFor(i: BaylaInputs): Omit<BaylaLine, 'sameMove'> {
   if (atFloor && i.doorOpen) {
     return { text: L.open(d, tier), button: inRoom ? add(i.room!.coin) : { label: L.buttons.launch, to: i.to.launch, move: 'launch' } };
   }
+  // The add road (island answer forty, §3 piece 2): a brick read dark in the room's floor is her line; a lit
+  // one, or one not read, keeps the pool's own line.
+  if (inRoom && i.brick === 'dark') return { text: L.darkBrick(i.room!.coin), button: add(i.room!.coin) };
   if (inRoom) return { text: L.warmInRoom(d, tier), button: add(i.room!.coin) };
   return { text: served && !atFloor ? L.warmDays(d, tier, days) : L.warmPick(d, tier), button: pick };
 }

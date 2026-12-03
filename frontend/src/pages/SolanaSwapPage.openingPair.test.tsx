@@ -291,6 +291,7 @@ describe('the home card (SolanaSwapInner home)', () => {
     for (const tab of ['Instant swap', 'Limit order', 'DCA']) expect(screen.queryByRole('button', { name: tab })).toBeNull();
     // No line of hers on the home's card: the card's name stands where her line stands in the sheet.
     expect(screen.queryByTestId('her-line')).toBeNull();
-    expect(screen.getByTestId('sheet-go')).toHaveTextContent(/^Buy BAYLA$/);
+    // A buy from the home's card opens the wallet from this press, so it is the held one (THE HOLD, the owner's ruling 11-29).
+    expect(screen.getByTestId('sheet-go')).toHaveTextContent(/^Hold to buy BAYLA$/);
   });
 });

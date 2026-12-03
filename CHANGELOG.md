@@ -7,6 +7,14 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-11-30
+
+- Buy: the press that opens your wallet is held for one second, never tapped (the green Buy on a Jupiter route; on our own pool's route, Sign on its review). A tap does nothing and says so. While you hold, the lines above light one by one and sparks rise. Let go early and nothing is sent. Space or Enter holds it too.
+- Add: with a Solana wallet connected that holds an island coin, Add (the bar's and the home's) opens that coin's room with the Add sheet up, the warmest coin when it holds several.
+- Pools: each of your positions is one short row with its brick lit, the full card one tap in.
+- Bayla's line: in a room whose pool you have no share in, she says "Your brick in $COIN's floor is dark."
+- VWAP order: a finished order now says why each slice was skipped, under Slices: what the page said at that slice's last try (for example, the price was past your limit from the 24-hour average, or too little trading to work one out), or, for a slice never tried, that the order only runs while the page is open with your wallet connected. "Time is up" points there.
+
 ### 2026-11-29
 
 - The Gold Card: this site no longer sells it (it paid no ETH and nothing here needs it). If you hold a paid term, its page says about how much TOWELI ending it sends back and ends it in one transaction. The TOWELI room says its staking is closing wherever it invited a new stake or promised rewards, and its row on Earn reads Closing: claim only. Words that called the venue Tegridy, link previews included, now say memetics.finance.

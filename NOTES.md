@@ -15,6 +15,52 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-01: the advisory gate's "none published" does not mean no release fixes it
+
+**Believed:** a blocking row whose fix column reads `none published` names an advisory with no patched release, so
+the only way past it is a dated acceptance.
+
+**Measured** (GHSA-37g9-w4hg-h9qr, `ws`, on `df2d79886` with npm 11.6.2): the frontend row read `none published` and
+the indexer row `semver-major`. The advisory itself (`gh api advisories/GHSA-37g9-w4hg-h9qr`) named patched
+releases 8.23.0 and 7.5.14, both published 2026-11-12. The column prints npm's `fixAvailable`, which is about what
+npm can reach through the tree: `ethers` 6.17.0 and `viem` pin `ws` exactly, so npm answered `false` in one
+project, and offered a downgrade to `viem` 0.2.1 in the other. `overrides` on those parents moved both trees, and
+the gate passed.
+
+**Do:** before writing that an advisory has no fix, read its `first_patched_version` from the advisory. If a patched
+release exists, an `overrides` entry on the exact pin is usually the whole fix (read 2026-10-06 below first when it
+crosses a major).
+
+## 2026-11-29: a Playwright count of zero inside a closed details means the button is gone
+
+**Believed:** `expect(row.getByRole('button', { name: 'Remove liquidity' })).toHaveCount(0)` proves the row
+offers no Remove, wherever in the row the button would sit.
+
+**Measured** (PR for island answer forty's add road, which folded each /pools position into a `<details>` row;
+Playwright on Chromium 151.0.7922.34 and WebKit 26.5, `page.setContent` of one closed `<details>` holding a
+`<button>` and a `<p>`, 2026-11-29): `getByRole` counted the button 0 in both engines (1 with `includeHidden:
+true`, 1 by a CSS locator, 1 after a click on the summary). `textContent` read the folded `<p>`; `innerText` read
+it empty; `isVisible` was false. So `toContainText` on a folded row still passes, and a count of zero passes for
+every button in it, there or not.
+
+**Do:** open the fold before pressing or counting anything in it (e2e-solana/fixtures/ui.ts `openShare`), or count
+with `includeHidden: true`. A helper cannot find the fold from a getByRole locator of a folded control: that locator
+never resolves (`toBeAttached` times out), so a generic "open whatever fold holds this control" helper does not work
+for it. The first cut had one; the PR's review caught it. Pass the row and open it.
+
+## 2026-11-29: the mutation runner's STILL-GREEN can mean the mutant did not compile
+
+**Believed:** `tools/mutate.py` (island-handoff) reports STILL-GREEN only when the guard is loose or the mutant is
+equivalent, as its own docstring says.
+
+**Measured** (same PR, 29 mutants): one mutant moved a JSX element out of a ternary branch, leaving two siblings
+with no fragment. The test file failed to load: vitest printed `FAIL <file> [ <file> ]` and no test name, so the
+runner found no failing line naming the expected test and printed STILL-GREEN. Rewritten as valid JSX, the same
+defect went RED.
+
+**Do:** read a STILL-GREEN's captured lines before deciding it survived. A `FAIL <file> [ <file> ]` with no test
+name is a mutant that never ran.
+
 ## 2026-11-28: a changed pixel in someone else's GIF frame costs kilobytes, rows added above it cost nothing
 
 **Believed:** to write new words into frames of an animated GIF another tool encoded, decode each frame, change

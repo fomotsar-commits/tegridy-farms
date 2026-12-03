@@ -16,6 +16,7 @@ import { useLpGate } from '../curve/useWriteGate';
 import type { CreateFacts, CurveWriteConfig, GateRpc, LpGate, LpWriteApi, WriteRpc } from '../curve/ports';
 import { loadLpWriteApi } from './lpWriteApi';
 import { holdPress } from '../../../lib/bringIntoView';
+import { forgetBricks } from '../../../lib/brick';
 import type { LpReaders } from './readers';
 
 /**
@@ -138,7 +139,11 @@ export function LpWritesProvider({
   useEffect(() => {
     finishedRef.current = onFinished;
   }, [onFinished]);
-  const finished = useCallback(() => finishedRef.current?.(), []);
+  // Bayla's line holds the wallet's brick in a room pool (lib/brick.ts): a flow that ended may have lit it or put it out.
+  const finished = useCallback(() => {
+    forgetBricks();
+    finishedRef.current?.();
+  }, []);
 
   // The pool program the page reads (and, with no mismatch, writes to): the created
   // share's placement is keyed by it, exactly as the positions read keys it.
