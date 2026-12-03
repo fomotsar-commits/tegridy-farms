@@ -212,6 +212,15 @@ describe.skipIf(process.platform === 'win32')('the runner, inside the startup wa
     expect(existsSync(join(run.dir, 'npx-ran'))).toBe(false);
   }, 20_000);
 
+  it('gives up on a listener that takes the identity check and never answers it', async () => {
+    // A bound port that accepts the request and stays silent must not hold the run open with
+    // no bound at all: the failure report can only print once the probe gives up.
+    const run = await startRun(cleanup);
+    await intrude(run, cleanup, (method) => (method === 'anvil_nodeInfo' ? new Promise(() => {}) : '0x1950000'));
+    expect(await run.exited()).toBe(1);
+    expect(existsSync(join(run.dir, 'npx-ran'))).toBe(false);
+  }, 20_000);
+
   it('refuses a non-HTTP fork URL before it starts anvil', async () => {
     // A ws:// upstream skipped the relay: no retries, and a fork URL shared with any other node
     // forked from it, so the identity check could not tell this run's anvil from another.

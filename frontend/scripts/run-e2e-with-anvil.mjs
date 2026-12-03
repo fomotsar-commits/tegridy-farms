@@ -26,6 +26,7 @@ const PW_ARGS = process.argv.slice(2);
 // anvil binds only after genesis, and genesis waits on the relay: up to DEADLINE_MS riding out
 // one rate-limited read, and DEADLINE_MS again if anvil retries what the relay handed back.
 const BIND_WAIT_MS = 2 * DEADLINE_MS + 10_000;
+const PROBE_TIMEOUT_MS = 5_000;
 
 // ─── Probe: is `anvil` on PATH? ──────────────────────────────────────────
 async function hasAnvil() {
@@ -233,12 +234,15 @@ async function main() {
     process.exit(1);
   }
 
+  // Bounded: a listener that accepts and never answers must not hold the run with no limit.
+  // anvil answers both startup probes from memory, at once.
   const rpcUrl = `http://127.0.0.1:${ANVIL_PORT}`;
   const rpc = async (method) => {
     const res = await fetch(rpcUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: [] }),
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
     return res.json();
   };
