@@ -125,10 +125,12 @@ export async function startForkRelay({ upstream, deadlineMs = DEADLINE_MS, backo
       stats.answers[answer.why] = (stats.answers[answer.why] ?? 0) + 1;
       // Counted while it lasts: the run can end mid-retry, and the report must still see it.
       if (!retrying) { retrying = true; stats.retrying++; }
-      // Jittered, so reads refused together do not all ask again together. Retry-After is a
-      // floor, never a ceiling: a "0" must not turn a rate limit into a hot loop.
+      // Jittered, so reads refused together do not all ask again together. A 429's Retry-After
+      // is a floor, never a ceiling: a "0" must not become a hot loop. On 408/502/504 it is not
+      // ours to obey: a long one would end a read the next attempt would have recovered.
       const step = backoffMs[Math.min(attempts - 1, backoffMs.length - 1)];
-      const wait = Math.max(retryAfterMs(answer.headers['retry-after']), step * (0.5 + Math.random() / 2));
+      const hint = answer.status === 429 ? retryAfterMs(answer.headers['retry-after']) : 0;
+      const wait = Math.max(hint, step * (0.5 + Math.random() / 2));
       if (Date.now() + wait >= deadline) break;
       await delay(wait, undefined, { signal: gone.signal }).catch(() => {});
       if (gone.signal.aborted) break;

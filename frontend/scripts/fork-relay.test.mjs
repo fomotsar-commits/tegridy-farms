@@ -120,6 +120,15 @@ describe('startForkRelay', () => {
     expect(relay.stats).toMatchObject({ exhausted: 1, answers: { 'HTTP 429': 1 } });
   });
 
+  it.each([408, 502, 504])('keeps its own backoff on a %i, whatever Retry-After it carries', async (status) => {
+    // Retry-After means "slow down" on a 429. On a timeout or gateway answer it is not ours to
+    // obey: a long one would end a read the next attempt would have recovered.
+    const up = await fakeUpstream([{ status, body: 'later', headers: { 'retry-after': '120' } }, { status: 200, body: OK }]);
+    const relay = await relayTo(up.url);
+    expect(await post(relay.url, CALL)).toEqual({ status: 200, body: OK });
+    expect(up.seen).toHaveLength(2);
+  });
+
   it('stops retrying a read once anvil has hung up on it', async () => {
     // A read nobody waits for still spends the shared rate limit, for up to the whole deadline.
     const up = await fakeUpstream([{ status: 429, body: DRPC_429 }]);
