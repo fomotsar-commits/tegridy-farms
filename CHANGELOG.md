@@ -7,6 +7,10 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-01
+
+- Add sheet, step 2: the pool stands over the deposit, your brick dark in its floor, and holding "Hold the floor" starts the pour under your thumb. Let go early and the water settles with nothing sent; the pour finishes only when the deposit lands.
+
 ### 2026-11-30
 
 - Add sheet: the presses that open your wallet are held for one second too, as on Buy: step 1's Sign ("Hold to swap, step 1 of 2") and step 2's deposit ("Hold the floor"). A tap does nothing and says so; let go early and nothing is sent. Adds on the pools page keep their taps.

@@ -68,6 +68,12 @@ vi.mock('../SolanaConnectButton', () => ({ SolanaConnectButton: () => <button ty
 // The sheet's green button connects a wallet when none is: the press is seen here.
 const connect = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('../useSolanaConnect', () => ({ useSolanaConnect: () => connect.open }));
+// HOLD THE FLOOR: the sheet's floor engine, its handle recorded, so a held press's pour is seen without a canvas.
+const pour = vi.hoisted(() => ({ begin: vi.fn(), abort: vi.fn(), go: vi.fn() }));
+vi.mock('../../../lib/floorMoment', async (orig) => {
+  const real = await orig<typeof import('../../../lib/floorMoment')>();
+  return { ...real, startFloorMoment: (o: Parameters<typeof real.startFloorMoment>[0]) => ({ ...real.startFloorMoment(o), begin: pour.begin, abort: pour.abort, go: pour.go }) };
+});
 
 // Jupiter's quotes, set in beforeEach. The send path's build and test run are the real ones
 // unless a test sets its own; the pair carries the site fee only where a test says so.
@@ -918,14 +924,14 @@ describe('Add with one coin: step 2 opens on its review', () => {
 describe('THE HOLD on the Add sheet', () => {
   const reviewing = (v: PoolView) =>
     fakeLpApi({ prepareLpDeposit: vi.fn(async (): Promise<Prepared> => ({ ok: true, prepared: prepared(lpDepositSummary(new PublicKey(v.address), MINT)) })) });
-  function inSheetWith(api: LpWriteApi, v: PoolView = view()) {
+  function inSheetWith(api: LpWriteApi, v: PoolView = view(), extra: Partial<LpReaders> = {}) {
     const room = { id: 'corn', name: 'Corn', symbol: 'CORN', chain: 'solana', address: M, venueSolPool: v.address, live: true } as unknown as Bungalow;
     const place: SheetPlace = { kind: 'add', room, bayla: <p data-testid="her-line">12.34° Observer.</p> };
     const writes: LpWritesOverrides = { mode: 'on', load: vi.fn(async () => api), gateRpc: unusedGateRpc };
     render(
       <MemoryRouter initialEntries={['/corn?sheet=add']}>
         <SheetContext.Provider value={place}>
-          <LpInner readers={readers(v)} writes={writes} home={{ mint: M, pool: v.address }} />
+          <LpInner readers={{ ...readers(v), ...extra }} writes={writes} home={{ mint: M, pool: v.address }} />
         </SheetContext.Provider>
       </MemoryRouter>,
     );
@@ -987,5 +993,108 @@ describe('THE HOLD on the Add sheet', () => {
     expect(api.submitPrepared).not.toHaveBeenCalled();
     await holdFor(floor);
     await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
+  });
+
+  // HOLD THE FLOOR (island answer forty §3, piece 1): the pool stands at the sheet's head from the start, and step 2's
+  // held press pours: begin under the thumb, abort when let go early, go when the signature lands.
+  it('the form keeps its one screen: no floor head over it (the green button stays on the screen at 660 tall)', async () => {
+    inSheetWith(reviewing(view()));
+    const panel = await screen.findByTestId('lp-one-coin-panel');
+    await screen.findByTestId('sheet-amount');
+    expect(within(panel).queryByTestId('floor-head')).toBeNull();
+  });
+
+  it('step 2’s held press pours: begin under the thumb, abort when let go early, go when the signature lands', async () => {
+    const v = view();
+    const api = reviewing(v);
+    api.submitPrepared = vi.fn(async () => ({ status: 'confirmed' as const, signature: SENT_SIG, slot: 1 }));
+    inSheetWith(api, v);
+    const review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    // Step 2's screen: the pool at its head, the sheet's own (its corners round, room for its ring).
+    expect(screen.getByTestId('floor-head')).toHaveClass('sheet-floor');
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    await waitFor(() => expect(floor).toBeEnabled());
+    pour.begin.mockClear();
+    pour.abort.mockClear();
+    pour.go.mockClear();
+    tap(floor);
+    expect(pour.begin).toHaveBeenCalledTimes(1);
+    expect(pour.abort).toHaveBeenCalledTimes(1);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 1_200))));
+    await holdFor(floor);
+    expect(pour.begin).toHaveBeenCalledTimes(2);
+    expect(pour.abort).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(pour.go).toHaveBeenCalledTimes(1), { timeout: 5_000 });
+  });
+
+  it('a deposit that could not be confirmed keeps the pour at its edge: its signature can still be checked', async () => {
+    const v = view();
+    const api = reviewing(v);
+    api.submitPrepared = vi.fn(async () => ({ status: 'unknown' as const, signature: SENT_SIG, message: 'not seen yet' }));
+    inSheetWith(api, v);
+    const review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    await waitFor(() => expect(floor).toBeEnabled());
+    pour.abort.mockClear();
+    pour.go.mockClear();
+    await holdFor(floor);
+    await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+    expect(pour.abort).not.toHaveBeenCalled();
+    expect(pour.go).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, 'check' | 'dismiss', 'go' | 'abort']>([
+    ['the page’s own Check again finds it landed: the brick is laid', 'check', 'go'],
+    ['“I checked my wallet”: no answer, so the water settles', 'dismiss', 'abort'],
+  ])('a deposit that could not be confirmed, then %s', async (_what, how, then) => {
+    const v = view();
+    const api = reviewing(v);
+    api.submitPrepared = vi.fn(async () => ({ status: 'unknown' as const, signature: SENT_SIG, message: 'not seen yet' }));
+    inSheetWith(api, v);
+    const review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    await waitFor(() => expect(floor).toBeEnabled());
+    await holdFor(floor);
+    await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
+    const card = await screen.findByTestId('lp-pending', {}, { timeout: 5_000 });
+    pour.abort.mockClear();
+    pour.go.mockClear();
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'confirmed', signature: SENT_SIG, slot: 1 });
+    fireEvent.click(within(card).getByRole('button', { name: how === 'check' ? 'Check again' : /I checked my wallet/ }));
+    await waitFor(() => expect(pour[then]).toHaveBeenCalledTimes(1), { timeout: 5_000 });
+    expect(pour[then === 'go' ? 'abort' : 'go']).not.toHaveBeenCalled();
+    if (then === 'go') {
+      // The panel follows the page's answer through its own settlement: its outcome, both steps done, the step-2 note gone.
+      await waitFor(() => expect(screen.getByTestId('lp-one-step2')).toHaveTextContent('Both steps are done.'), { timeout: 5_000 });
+      expect(readStepTwo(OWNER.toBase58(), v.address)).toBeNull();
+    }
+  });
+
+  it('the pool’s holders are read for step 2’s picture, never on step 1’s form', async () => {
+    const v = view();
+    const api = reviewing(v);
+    api.submitPrepared = vi.fn(async () => ({ status: 'confirmed' as const, signature: SENT_SIG, slot: 1 }));
+    const holders = vi.fn(async () => ({ kind: 'ok' as const, holders: [] }));
+    inSheetWith(api, v, { holders } as unknown as Partial<LpReaders>);
+    const review = await toSheetReview();
+    expect(holders).not.toHaveBeenCalled();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    await waitFor(() => expect(holders).toHaveBeenCalledTimes(1));
   });
 });
