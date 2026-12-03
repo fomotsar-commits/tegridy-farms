@@ -5,7 +5,7 @@ import { useWriteContract, useWaitForTransactionReceipt, useChainId } from 'wagm
 import { TEGRIDY_LAUNCHPAD_V2_ADDRESS, CHAIN_ID, isDeployed } from '../../../lib/constants';
 import { TEGRIDY_LAUNCHPAD_V2_ABI } from '../../../lib/contracts';
 import { getAddressUrl, getTxUrl } from '../../../lib/explorer';
-import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome } from '../../../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome, STILL_PENDING_ADVICE } from '../../../lib/txErrors';
 import { arweaveUri } from '../../../lib/irysClient';
 import type { WizardState, WizardAction } from './wizardReducer';
 import { BTN_EMERALD, LABEL } from '../launchpadConstants';
@@ -202,7 +202,8 @@ export function Step5_Deploy({
           <a href={getTxUrl(CHAIN_ID, txHash)} target="_blank" rel="noopener noreferrer" className="underline">
             Check it on Etherscan
           </a>{' '}
-          before you deploy again: if it landed, a second deploy creates a second collection.
+          before you deploy again: if it landed, a second deploy creates a second collection.{' '}
+          {STILL_PENDING_ADVICE}
         </div>
       )}
 

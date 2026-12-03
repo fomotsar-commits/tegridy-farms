@@ -273,33 +273,28 @@ export function shortHash(hash: string): string {
   return hash.length > 22 ? `${hash.slice(0, 10)}…${hash.slice(-8)}` : hash;
 }
 
+// An unread receipt may belong to a transaction no block holds yet, with the screen's button
+// usable again. A speed-up or a cancel reuses its nonce, so neither sends it twice. EVM only.
+export const STILL_PENDING_ADVICE =
+  "If the explorer shows it still pending, don't send it again: speed it up or cancel it in your wallet.";
+
 /**
- * Tell the user we could not confirm their transaction, and that we cannot tell
- * whether it went through.
- *
- * Measured 2026-09-10 by fault injection on an anvil fork: answering every
- * `eth_getTransactionReceipt` with `{result: null}` made an addLiquidityETH that
- * was MINED AND SUCCESSFUL toast "Transaction failed". "Failed" is an instruction
- * to resend, and a resent add, stake or swap pays twice.
- *
- * `repeatCost` completes "…before you send it again: if it landed, ___" and is
- * written per call site, because a duplicate add, swap and claim cost different
- * things.
- *
- * Deliberately `warning`, not `error`: nothing is known to have gone wrong.
- * Deliberately long-lived: the 4s the surrounding effects reset in is not long
- * enough to read this, let alone act on it.
+ * Warn that a sent transaction could not be confirmed. Never "failed": that is an instruction
+ * to resend, and a resent add, stake or swap pays twice. A warning, not an error, and long-lived
+ * so it can be read. `repeatCost` completes "if it landed, ___", written per call site.
+ * A Solana signature is base58, never "0x": that chain has no speed-up or cancel to advise.
  */
 export function surfaceUnconfirmedTx(
   toast: UnconfirmedToastLike,
   opts: { hash: string; explorerUrl: string; repeatCost: string },
 ): void {
+  const pending = opts.hash.startsWith('0x') ? ` ${STILL_PENDING_ADVICE}` : '';
   toast.warning("We couldn't confirm this transaction", {
     id: `unconfirmed-${opts.hash}`,
     description:
       `${shortHash(opts.hash)} was sent, but we couldn't read its result, so we can't tell ` +
       `whether it went through. Check it on the explorer before you send it again: if it ` +
-      `landed, ${opts.repeatCost}`,
+      `landed, ${opts.repeatCost}${pending}`,
     action: { label: 'Check on Explorer', onClick: () => window.open(opts.explorerUrl, '_blank') },
     duration: 30_000,
   });

@@ -237,6 +237,8 @@ describe('CurveCreatePanel container — the create receipt', () => {
     expect(order).toEqual(['heat', 'upload', 'write']);
     expect(toastError).not.toHaveBeenCalled();
     expect(onCreated).not.toHaveBeenCalled();
+    // The card stays after the pop-up leaves, and the create may still be pending.
+    expect(document.body.textContent).toContain("If the explorer shows it still pending, don't send it again: speed it up or cancel it in your wallet.");
     // One click on an armed "Create launch" would mine a SECOND coin with its own opening buy.
     expect(screen.queryByRole('button', { name: /create launch/i })).toBeNull();
     expect(screen.getByRole('button', { name: /check again/i })).toBeInTheDocument();

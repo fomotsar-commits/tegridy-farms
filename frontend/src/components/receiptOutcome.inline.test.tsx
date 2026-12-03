@@ -20,6 +20,8 @@ const USER = '0x1111111111111111111111111111111111111111' as const;
 const LENDING = '0x2222222222222222222222222222222222222222' as const;
 const HASH = `0x${'ab'.repeat(32)}` as const;
 const TOKEN = '0x3ec2156d4c0a9cbdab4a016633b7bcf6a8d68ea2' as const;
+/** What each line adds for a transaction that is still pending. */
+const STILL_PENDING = "If the explorer shows it still pending, don't send it again: speed it up or cancel it in your wallet.";
 
 const w = vi.hoisted(() => ({
   chainId: 1,
@@ -146,6 +148,7 @@ describe('ShieldPositionCard', () => {
     render(<ShieldPositionCard position={position} />);
     expect(screen.getByText(/can.?t tell whether it went\s+through/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /check it on the explorer/i }).getAttribute('href')).toContain(HASH);
+    expect(text()).toContain(STILL_PENDING);
     expect(text()).not.toMatch(/reverted on-chain/i);
     expect(text()).not.toMatch(/Repayment confirmed/i);
   });
@@ -173,6 +176,7 @@ describe('Step5_Deploy', () => {
     deploy();
     expect(screen.getByText(/can.?t tell whether the collection\s+was created/i)).toBeInTheDocument();
     expect(text()).toMatch(/a second deploy creates a second collection/i);
+    expect(text()).toContain(STILL_PENDING);
     expect(text()).not.toMatch(/reverted on-chain/i);
   });
 
@@ -241,6 +245,7 @@ describe('bungalow pools: the "Last tx" line', () => {
       p.mount();
       fireEvent.click(screen.getByRole('button', { name: p.claim }));
       expect(await screen.findByText(/can.?t tell whether it went through/i)).toBeInTheDocument();
+      expect(text()).toContain(STILL_PENDING);
       expect(text()).not.toMatch(/· pending/);
       expect(text()).not.toMatch(/REVERTED/);
     });

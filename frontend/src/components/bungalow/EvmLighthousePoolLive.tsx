@@ -6,7 +6,7 @@ import { ConnectButton } from '@rainbow-me/rainbowkit';
 import type { Bungalow } from '../../lib/bungalows';
 import { LIGHTHOUSE_STAKING_ABI, ERC20_ABI } from '../../lib/contracts';
 import { deriveEvmLighthouse, fmtRaw, fmtRunway } from '../../lib/evmLighthouse';
-import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome, surfaceTxError } from '../../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome, STILL_PENDING_ADVICE, surfaceTxError } from '../../lib/txErrors';
 import { getTxUrl, getAddressUrl } from '../../lib/explorer';
 import { CopyButton } from '../ui/CopyButton';
 import { shortenAddress } from '../../lib/formatting';
@@ -353,7 +353,7 @@ export function EvmLighthousePoolLive({ bungalow, harvest }: { bungalow: Bungalo
                         : lastOutcome.isReverted
                           ? '· REVERTED on-chain'
                           : lastOutcome.isReceiptUnreadable
-                            ? "· couldn't read the result, so we can't tell whether it went through. Check the link before sending it again"
+                            ? `· couldn't read the result, so we can't tell whether it went through. Check the link before sending it again. ${STILL_PENDING_ADVICE}`
                             : lastOutcome.isReplaced
                               ? lastOutcome.replacement?.reason === 'cancelled'
                                 ? '· cancelled in your wallet, so it did not happen'

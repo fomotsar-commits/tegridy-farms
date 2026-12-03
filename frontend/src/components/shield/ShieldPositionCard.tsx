@@ -6,7 +6,7 @@ import { ERC20_ABI } from '../../lib/contracts';
 import { WETH_ADDRESS } from '../../lib/gondi/loanOffer.js';
 import type { RepayStep } from '../../lib/gondi/repay';
 import { getTxUrl } from '../../lib/explorer';
-import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome } from '../../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome, STILL_PENDING_ADVICE } from '../../lib/txErrors';
 import { BAND_LABEL, type ShieldHealthBand } from '../../lib/shield/health';
 import { prepareRepay } from '../../lib/shield/preparedAction';
 import { SHIELD_COPY } from '../../lib/shield/automation';
@@ -195,7 +195,8 @@ export function ShieldPositionCard({ position }: { position: ShieldPosition }) {
               <a href={getTxUrl(CHAIN_ID, txHash)} target="_blank" rel="noopener noreferrer" className="underline">
                 Check it on the explorer
               </a>{' '}
-              before you send it again: if a repayment landed, a second one reverts and only costs gas.
+              before you send it again: if a repayment landed, a second one reverts and only costs gas.{' '}
+              {STILL_PENDING_ADVICE}
             </p>
           )}
           {isReplaced && replacement && (
