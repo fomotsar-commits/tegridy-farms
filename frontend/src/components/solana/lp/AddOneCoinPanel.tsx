@@ -47,7 +47,10 @@ import { AddLiquidityPanel } from './AddLiquidityPanel';
 import { RISK_SHORT } from './LpDisclosures';
 import { PercentPicker } from './PercentPicker';
 import { tick } from '../../../lib/tick';
-import { clearStepTwo, priceChangeOf, readStepTwo, receivedBy, saveStepTwo, sendJupiterLeg, stepOneLanded, type StepTwoNote } from './oneCoinSwap';
+import {
+  clearStepTwo, endStepTwo, forgetStepTwoDeposit, keepStepTwoDeposit, priceChangeOf, readStepTwo, receivedBy, saveStepTwo, sendJupiterLeg, stepOneLanded,
+  type StepTwoNote,
+} from './oneCoinSwap';
 import { PanelFrame } from './PanelFrame';
 import { useInDoor } from './lpDoor';
 import { coinAbout, coinExact, solExact, unitsExact, useWalletFacts } from './panelKit';
@@ -117,7 +120,8 @@ type Phase =
   | { kind: 'own'; plan: Plan }
   | { kind: 'sending'; plan: Plan }
   | { kind: 'waiting'; plan: Plan; signature: string }
-  | { kind: 'step2'; view: PoolView; note: StepTwoNote; initial: { side: Side; text: string; bps: bigint; review: true } | null; done: boolean };
+  // `owner`: the wallet whose step 2 it is. Only that wallet's step 2 is on screen (the train's second review, #1422).
+  | { kind: 'step2'; owner: string; view: PoolView; note: StepTwoNote; initial: { side: Side; text: string; bps: bigint; review: true } | null; done: boolean };
 
 type Said = { title: string; text: string; tone: 'warn' | 'bad' | 'info' };
 
@@ -173,7 +177,9 @@ function OneCoinInner({
   // A deposit sent but not confirmed yet keeps the pour at its edge: the signature it waits on, and whether its note was
   // seen on the page's pending list. The page's own card (Check again, "I checked my wallet") can end it there.
   // `step`: the step 1 whose step 2 it deposits for, and that step's wallet and pool. Only that step 2 is ended by it.
-  const waitingDeposit = useRef<{ signature: string; seen: boolean; step: string; owner: string | null; pool: string } | null>(null);
+  // `restored`: the panel that sent it is gone (the sheet closed, another wallet and back), so a landing does not say
+  // "both steps are done" over a new panel's review: it puts step 2 away (the train's second review, #1422).
+  const waitingDeposit = useRef<{ signature: string; seen: boolean; step: string; owner: string; pool: string; restored?: boolean } | null>(null);
   const [floorLps, setFloorLps] = useState<number | null>(null);
   const openConnect = useSolanaConnect();
   const [chip, setChip] = useState<number | null>(null);
@@ -196,6 +202,9 @@ function OneCoinInner({
   const [pctBps, setPctBps] = useState<bigint | null>(null);
   const [slippageBps, setSlippageBps] = useState<bigint | null>(DEFAULT_SLIPPAGE_BPS);
   const [phase, setPhase] = useState<Phase>({ kind: 'form' });
+  // Another wallet's step 2 is put away as that wallet connects: its amounts, its deposit and its words are that
+  // wallet's (the train's second review, #1422). Its note stays saved for it, and opens again when it is back.
+  if (ownerKey && phase.kind === 'step2' && phase.owner !== ownerKey) setPhase({ kind: 'form' });
   const [said, setSaid] = useState<Said | null>(null);
   // D2: the second press in a row whose Jupiter test run could not run offers this pool's review.
   const uncheckedRun = useRef(0);
@@ -270,9 +279,52 @@ function OneCoinInner({
   };
 
   // ── step 2 ──
+  // The wallet connected now, and the page's pending answers now: read by a step 2 opening after a wait.
+  const ownerNow = useRef(ownerKey);
+  const pendingNow = useRef(writes.pending);
+  useEffect(() => {
+    ownerNow.current = ownerKey;
+    pendingNow.current = writes.pending;
+  });
+  /**
+   * A saved step 2 whose deposit went out with no answer (the train's second review, #1422): is step 2 still owed?
+   * Still on the page's pending list: yes, and the pour waits on it (the page's card holds the panel meanwhile). An
+   * answer here or from the chain decides it: landed, the note goes and step 2 is not offered; refused or expired,
+   * step 2 is owed again. With no answer to be had, step 2 is offered and the next opening asks again.
+   */
+  const stillOwed = useCallback(
+    async (note: StepTwoNote, owner: string, deposit: string): Promise<boolean> => {
+      const pend = pendingNow.current;
+      if (pend.notes.some((n) => n.signature === deposit)) {
+        waitingDeposit.current = { signature: deposit, seen: true, step: note.signature, owner, pool: note.pool, restored: true };
+        return true;
+      }
+      let said = pend.answered?.[deposit] ?? null;
+      if (!said && writes.api) {
+        try {
+          said = (await writes.api.recheckOutcome(writes.rpc, deposit, { cfg: writes.cfg ?? undefined, kind: 'lp-deposit' })).status;
+        } catch {
+          said = null;
+        }
+      }
+      if (said === 'confirmed') {
+        endStepTwo(owner, note.pool, note.signature);
+        return false;
+      }
+      if (said && said !== 'unknown') forgetStepTwoDeposit(owner, note.pool, note.signature, deposit);
+      return true;
+    },
+    [writes.api, writes.rpc, writes.cfg],
+  );
   const openStep2 = useCallback(
-    async (note: StepTwoNote) => {
+    async (note: StepTwoNote, owner: string) => {
+      const w = waitingDeposit.current;
+      // A deposit this panel is still waiting on, for this step: the panel that sent it is gone from here on.
+      if (w && w.step === note.signature && w.owner === owner) w.restored = true;
+      else if (note.deposit && !(await stillOwed(note, owner, note.deposit))) return;
       const r = await readPool();
+      // Another wallet by now: its own step 2, if it has one, is opened for it, never this one.
+      if (ownerNow.current !== owner) return;
       const v = r?.view ?? view;
       const two = stepTwo(v.snapshot, { quoteIsToken0: v.quoteIsToken0, paid: note.paid, kept: note.kept, got: note.got, bps: note.bps });
       // THE SECOND SIGNATURE IS THE SECOND TAP (island answer thirty-five): step 2 opens on its review,
@@ -282,9 +334,9 @@ function OneCoinInner({
         ? null
         : { side: two.driving, text: baseUnitsToInput(two.maxIn, two.driving === 'quote' ? coin.decimals : decimals), bps: note.bps, review: true as const };
       writes.setBusy(false);
-      setPhase({ kind: 'step2', view: v, note, initial, done: false });
+      setPhase({ kind: 'step2', owner, view: v, note, initial, done: false });
     },
-    [readPool, view, coin.decimals, decimals, writes],
+    [readPool, view, coin.decimals, decimals, writes, stillOwed],
   );
 
   /**
@@ -304,14 +356,14 @@ function OneCoinInner({
     if (note.gotExact) saveStepTwo(ownerKey, note);
     setFactsNonce((n) => n + 1);
     writes.finished();
-    await openStep2(note);
+    await openStep2(note, ownerKey);
   };
 
   // Step 1 landed for this wallet on this pool (here, in another tab, before a reload): only step 2 is offered.
   const owed = () => (ownerKey ? readStepTwo(ownerKey, view.address) : null);
   const stepTwoOwed = () => {
     const note = owed();
-    if (note) void openStep2(note);
+    if (note && ownerKey) void openStep2(note, ownerKey);
     return note !== null;
   };
 
@@ -319,7 +371,7 @@ function OneCoinInner({
   useEffect(() => {
     if (!ownerKey) return;
     const note = readStepTwo(ownerKey, view.address);
-    if (note) void openStep2(note);
+    if (note) void openStep2(note, ownerKey);
     // Once per wallet: a new read of the same pool must not reopen what was skipped.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownerKey]);
@@ -361,16 +413,17 @@ function OneCoinInner({
   // The page's own pending card ended the deposit the pour waits on (the third review of #1412): a landed one lays the
   // brick; anything else (refused, expired, or let go with no answer: "I checked my wallet", its ten minutes) settles it.
   const lpPending = writes.pending;
-  // The step 2 on screen, by its step 1's signature: the pour under it is that step's.
-  const stepShown = phase.kind === 'step2' ? phase.note.signature : null;
+  // The step 2 on screen, by its wallet and its step 1's signature: the pour under it is that step's.
+  const stepShown = phase.kind === 'step2' ? `${phase.owner} ${phase.note.signature}` : null;
   useEffect(() => {
     const w = waitingDeposit.current;
     if (!w) return;
-    const shown = stepShown === w.step;
+    const shown = stepShown === `${w.owner} ${w.step}`;
     const said = lpPending.answered?.[w.signature];
     if (said) {
       waitingDeposit.current = null;
       if (said !== 'confirmed') {
+        forgetStepTwoDeposit(w.owner, w.pool, w.step, w.signature);
         if (shown) floor.current?.abort();
         return;
       }
@@ -378,15 +431,21 @@ function OneCoinInner({
       // (the train's review, #1422). Its saved note is cleared while it is still the one saved for that wallet and pool;
       // on screen, its brick is laid and it says both steps are done. A step 2 skipped is gone from both, so its deposit
       // landing late ends nothing, and another step 2 (step 1 again, another wallet) is left as it is.
-      if (w.owner && readStepTwo(w.owner, w.pool)?.signature === w.step) clearStepTwo(w.owner, w.pool);
+      endStepTwo(w.owner, w.pool, w.step);
       if (!shown) return;
+      if (w.restored) {
+        // A panel that did not send it is on screen, offering the deposit again: step 2 is put away.
+        setPhase((was) => (was.kind === 'step2' && was.owner === w.owner && was.note.signature === w.step ? { kind: 'form' } : was));
+        return;
+      }
       floor.current?.go();
-      setPhase((was) => (was.kind === 'step2' ? { ...was, done: true } : was));
+      setPhase((was) => (was.kind === 'step2' && was.owner === w.owner && was.note.signature === w.step ? { ...was, done: true } : was));
       return;
     }
     if (lpPending.notes.some((n) => n.signature === w.signature)) w.seen = true;
     else if (w.seen) {
       waitingDeposit.current = null;
+      forgetStepTwoDeposit(w.owner, w.pool, w.step, w.signature);
       if (shown) floor.current?.abort();
     }
   }, [lpPending.answered, lpPending.notes, stepShown]);
@@ -463,7 +522,7 @@ function OneCoinInner({
         ownPlan.current = null;
         resetOwn();
       }
-      void openStep2(note);
+      void openStep2(note, ownerKey);
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -713,6 +772,8 @@ function OneCoinInner({
   // ── what is drawn ──
   if (phase.kind === 'step2') {
     const n = phase.note;
+    // The wallet this step 2 is for, as it opened: its deposit is that wallet's, whatever is connected when it settles.
+    const stepOwner = phase.owner;
     const got = n.gotExact ? about(other(n.paid), n.got) : `at least ${exact(other(n.paid), n.got)} (what it paid could not be read)`;
     // The amount chosen, said back with where each part went (island answer thirty-five): on its own,
     // what step 1 left reads as a wrong amount to someone who chose a larger one. Both parts of the paid
@@ -754,12 +815,14 @@ function OneCoinInner({
           // (a signature to check again), it keeps waiting there: a later check that finds it landed collapses it. Anything
           // else settles the water.
           const sent = o.status === 'unknown' && 'signature' in o && o.signature ? o.signature : null;
-          waitingDeposit.current = sent ? { signature: sent, seen: false, step: n.signature, owner: ownerKey, pool: view.address } : null;
+          waitingDeposit.current = sent ? { signature: sent, seen: false, step: n.signature, owner: stepOwner, pool: n.pool } : null;
+          // Saved with its step, so a step 2 opened again asks for its answer before offering the deposit again.
+          if (sent) keepStepTwoDeposit(stepOwner, n.pool, n.signature, sent);
           if (o.status === 'confirmed') floor.current?.go();
           else if (!sent) floor.current?.abort();
-          if (o.status !== 'confirmed' || !ownerKey) return;
-          clearStepTwo(ownerKey, view.address);
-          setPhase((was) => (was.kind === 'step2' ? { ...was, done: true } : was));
+          if (o.status !== 'confirmed') return;
+          endStepTwo(stepOwner, n.pool, n.signature);
+          setPhase((was) => (was.kind === 'step2' && was.owner === stepOwner && was.note.signature === n.signature ? { ...was, done: true } : was));
         }}
         lead={
           <div data-testid="lp-one-step2" className="space-y-1.5">

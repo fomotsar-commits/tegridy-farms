@@ -152,7 +152,14 @@ export async function readVenue(
   const deployment = await deploymentRead;
   if (deployment.kind === 'unreadable') return { kind: 'unreadable', detail: deployment.detail };
   if (deployment.kind !== 'deployed') return { kind: 'program', deployment };
-  const [raw, publicTier] = await Promise.all([configRead, tierRead]);
+  const [rawAlongside, tierAlongside] = await Promise.all([configRead, tierRead]);
+  // A fee tier missing when asked alongside may predate its own create_amm_config (made between the reads): it is
+  // asked again after the deployment's answer, and only that absence is said (the train's second review, #1422).
+  // A tier that is there is used as it came, as before: one round when the venue is set up.
+  const [raw, publicTier] = await Promise.all([
+    rawAlongside.kind === 'absent' ? fetchAccount(rpc, configAddress) : rawAlongside,
+    tierAlongside.kind === 'absent' ? readTier(rpc, publicTierConfig(programId)) : tierAlongside,
+  ]);
 
   if (raw.kind === 'unreadable') return { kind: 'unreadable', detail: raw.detail };
   // An absent AmmConfig is NOT an outage — it is the operator's `create_amm_config`

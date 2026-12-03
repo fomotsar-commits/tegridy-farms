@@ -69,6 +69,39 @@ describe('the venue read, in one round (answer forty §6 B)', () => {
     expect(v).toEqual({ kind: 'program', deployment: { kind: 'not-deployed' } });
   });
 
+  // The train's second review (#1422): a tier missing when asked alongside may predate its own create_amm_config.
+  it('a fee tier missing when asked alongside is asked again after the deployment: one made between the reads is read live', async () => {
+    const base = browserCurveRpc(recordedRpc());
+    const asks: Record<string, number> = {};
+    const rpc: CurveRpc = {
+      ...base,
+      async getAccountInfo(a: PublicKey) {
+        const k = a.toBase58();
+        asks[k] = (asks[k] ?? 0) + 1;
+        if ((k === RECORDING.tier0 || k === RECORDING.tier1) && asks[k] === 1) return null;
+        return base.getAccountInfo(a);
+      },
+    };
+    const v = await readVenue(rpc, PROGRAM, 0, { publicTier: true });
+    expect(v.kind).toBe('live');
+    if (v.kind === 'live') {
+      expect(v.config).toEqual(recordedTier(0));
+      expect(v.publicTier).toEqual({ kind: 'ok', config: recordedTier(1) });
+    }
+    expect([asks[RECORDING.tier0], asks[RECORDING.tier1]]).toEqual([2, 2]);
+  });
+
+  it('a fee tier missing after the deployment too is said as no tier, as before', async () => {
+    const base = browserCurveRpc(recordedRpc());
+    const rpc: CurveRpc = {
+      ...base,
+      async getAccountInfo(a: PublicKey) {
+        return a.toBase58() === RECORDING.tier0 ? null : base.getAccountInfo(a);
+      },
+    };
+    expect(await readVenue(rpc, PROGRAM, 0)).toEqual({ kind: 'no-config', programId: PROGRAM.toBase58() });
+  });
+
   it('with the public tier: still one round, four accounts', async () => {
     const h = heldRpc(browserCurveRpc(recordedRpc()));
     const read = readVenue(h.rpc, PROGRAM, 0, { publicTier: true });

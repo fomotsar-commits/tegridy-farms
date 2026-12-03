@@ -2,6 +2,7 @@ import { lazy } from 'react';
 import { SectionHost } from './SectionHost';
 import { EARN_SECTION, earnRoute } from '../lib/navConfig';
 import { EARN_PATH } from '../lib/earnRoutes';
+import { farmPageCode } from './roomCode';
 
 // Yield routing compares THIRD-PARTY staking and lending venues: the venue deploys nothing,
 // every figure is read live from mainnet, and each route deposits straight into that
@@ -15,8 +16,8 @@ const CopyTradingPage = lazy(() => import('./CopyTradingPage'));
 // signed in the buyer's wallet to the merchant, and the invoice is an EIP-712 document in the
 // link's `#i=` fragment. `021_commerce.sql` gates only the short `?invoice=` form (503 until applied).
 const CheckoutPage = lazy(() => import('./CheckoutPage'));
-// The pools themselves: staking, locks, LP farming.
-const FarmPage = lazy(() => import('./FarmPage'));
+// The pools themselves: staking, locks, LP farming. The earn room's door waits on this same import (roomCode.ts).
+const FarmPage = lazy(farmPageCode);
 // Borrowing against an NFT, and the NFT AMM.
 const LendingPage = lazy(() => import('./LendingPage'));
 
