@@ -100,9 +100,41 @@ describe('a mined transaction whose receipt reads as nothing', () => {
     vi.useFakeTimers();
     const { config } = node();
     const now = screenWait(config);
-    await vi.advanceTimersByTimeAsync(MINED_UNREAD_AFTER_MS - 1_000);
+    // First seen mined at the look of 5 s, so the ten seconds cannot be over before 15.
+    await vi.advanceTimersByTimeAsync(MINED_UNREAD_AFTER_MS + 4_000);
     expect(now()).toBe('waiting');
-    await vi.advanceTimersByTimeAsync(20_000 - (MINED_UNREAD_AFTER_MS - 1_000));
+    await vi.advanceTimersByTimeAsync(20_000 - (MINED_UNREAD_AFTER_MS + 4_000));
+    expect(now()).toBe('WaitForTransactionReceiptTimeoutError');
+  });
+
+  it('read as pending again, it starts over: the ten seconds count from when it is mined again', async () => {
+    vi.useFakeTimers();
+    const { config, state } = node();
+    const now = screenWait(config);
+    await vi.advanceTimersByTimeAsync(6_000);
+    state.tx = pending;
+    await vi.advanceTimersByTimeAsync(5_000); // read as pending at 10 s
+    state.tx = mined;
+    await vi.advanceTimersByTimeAsync(13_000); // 24 s: seen mined again since the look of 15 s
+    expect(now()).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(now()).toBe('WaitForTransactionReceiptTimeoutError');
+  });
+
+  it('and an empty answer from before it was pending again does not count', async () => {
+    vi.useFakeTimers();
+    const { config, state } = node();
+    const now = screenWait(config);
+    await vi.advanceTimersByTimeAsync(6_000); // one empty answer, at 5 s
+    state.tx = pending;
+    await vi.advanceTimersByTimeAsync(5_000);
+    state.tx = mined;
+    state.receiptFor = refused;
+    await vi.advanceTimersByTimeAsync(15_000); // 26 s: mined again since 15 s, every read refused
+    state.receiptFor = undefined;
+    await vi.advanceTimersByTimeAsync(8_000); // 34 s: one empty answer since, at 30 s
+    expect(now()).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(2_000);
     expect(now()).toBe('WaitForTransactionReceiptTimeoutError');
   });
 
@@ -173,6 +205,20 @@ describe('a receipt the node does give, late or unevenly', () => {
     state.receiptFor = undefined; // empty again, from 12 s
     await vi.advanceTimersByTimeAsync(6_000);
     expect(now()).toBe('waiting');
+    state.receipt = receipt;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(now()).toBe('success');
+  });
+
+  it('a read refused after two empty answers ends nothing: only an empty answer can', async () => {
+    vi.useFakeTimers();
+    const { config, state } = node();
+    const now = screenWait(config);
+    await vi.advanceTimersByTimeAsync(11_000); // empty at the looks of 5 and 10 s
+    state.receiptFor = refused;
+    await vi.advanceTimersByTimeAsync(6_000); // refused at 15 s
+    expect(now()).toBe('waiting');
+    state.receiptFor = undefined;
     state.receipt = receipt;
     await vi.advanceTimersByTimeAsync(5_000);
     expect(now()).toBe('success');

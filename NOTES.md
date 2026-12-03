@@ -40,10 +40,14 @@ Rules for entries, so this stays worth reading:
   seven screens would not show a later landing. Screens now wait 30 minutes; `lib/minedUnread.ts` ends only the
   mined-and-unread wait early. It overrides the client's `waitForTransactionReceipt`, which wagmi calls and
   `client.extend(publicActions)` keeps.
+- That watch passed its tests and was wrong twice: one empty or refused read ended a wait, and a receipt it read
+  one look late was thrown away while viem waited for a new block. A fault pin that answers `null` forever sees
+  neither; script the node to answer late, empty once, and refused. Base's `cacheTime` had moved too (1000 to 100).
 
 **Do:** on a viem or wagmi bump, read `waitForTransactionReceipt`'s diff, print each chain's
-`pollingInterval` before and after, and run the fork specs (`npm run e2e`) before calling it safe. Bound a wait
-where it is made, check the query client's retry, and ask what a caller does at the bound for a pending one.
+`pollingInterval` and `cacheTime` before and after, and run the fork specs (`npm run e2e`) before calling it safe.
+Bound a wait where it is made, check the query client's retry, and ask what a caller does at the bound for a
+pending one.
 
 ## 2026-12-01: the advisory gate's "none published" does not mean no release fixes it
 

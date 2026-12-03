@@ -17,7 +17,7 @@ const EMPTY_ANSWERS = 2;
  * Rejects with the timeout's own error, which every surface reads as unread and the query client
  * does not retry, when a mined transaction's receipt keeps being answered empty. A receipt it
  * reads settles a one-confirmation wait (viem would hold it for another block) and ends the watch
- * on a deeper one: a transaction whose receipt has been read is never reported unread.
+ * on a deeper one: after reading a receipt itself, the watch never calls that transaction unread.
  */
 function watchMined(client: Client, wait: WaitForTransactionReceiptParameters, ended: AbortSignal): Promise<TransactionReceipt> {
   const { hash, confirmations = 1 } = wait;
@@ -37,9 +37,12 @@ function watchMined(client: Client, wait: WaitForTransactionReceiptParameters, e
           error instanceof TransactionReceiptNotFoundError ? null : undefined,
         );
         if (receipt) return confirmations <= 1 ? resolve(receipt) : undefined;
-        if (receipt === null) empty += 1;
-        if (empty >= EMPTY_ANSWERS && Date.now() - minedSince >= MINED_UNREAD_AFTER_MS) {
-          return reject(new WaitForTransactionReceiptTimeoutError({ hash }));
+        // Only an empty answer can end the wait: a failed read never does.
+        if (receipt === null) {
+          empty += 1;
+          if (empty >= EMPTY_ANSWERS && Date.now() - minedSince >= MINED_UNREAD_AFTER_MS) {
+            return reject(new WaitForTransactionReceiptTimeoutError({ hash }));
+          }
         }
       }
       if (!ended.aborted) timer = setTimeout(look, LOOK_EVERY_MS);
