@@ -22,7 +22,7 @@ import { useNewPageKey } from './hooks/useNewPageKey';
 import { PwaRuntime } from './components/pwa/PwaRuntime';
 import { BUNGALOWS, getActiveBungalow } from './lib/bungalows';
 import { useSectionLink } from './hooks/useSectionLink';
-import { BungalowDoor, VENUE_ID } from './components/bungalow/BungalowDoor';
+import { BungalowDoor, DoorKeeper, VENUE_ID } from './components/bungalow/BungalowDoor';
 import { EARN_PATH, isEarnPoolId, legacyFarmTarget } from './lib/earnRoutes';
 import { lazyLoadFailed } from './lib/staleBuild';
 import { holdReloadWhileWalletWorks } from './lib/reloadHold';
@@ -412,6 +412,8 @@ function AnimatedRoutes() {
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
+    {/* After the routes, so its effect runs after every door's own in a commit (BungalowDoor). */}
+    <DoorKeeper />
     </>
   );
 }

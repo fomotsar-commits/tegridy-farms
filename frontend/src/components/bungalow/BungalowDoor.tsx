@@ -1,10 +1,13 @@
 import { lazy, Suspense, useLayoutEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   announceActiveBungalow,
+  BUNGALOW_STORAGE_KEY,
   BUNGALOWS,
   getActiveBungalow,
   setActiveBungalow,
 } from '../../lib/bungalows';
+import { safeGetItem } from '../../lib/storage';
 import { LotFrame } from '../DoorFrame';
 import { pageMounted } from '../../lib/pageMounted';
 
@@ -15,6 +18,13 @@ const BungalowDoorLanding = lazy(() =>
 
 /** The no-bungalow choice: resolves to no bungalow, yet `hasChosenBungalow()` reads true. */
 export const VENUE_ID = 'venue';
+
+/**
+ * A door's write made on a render that has not committed yet, with the stored choice it found. The door's own
+ * commit clears it; a page change committed without it means that render was given up, and `DoorKeeper` puts the
+ * choice back (the train's fourth review, #1422).
+ */
+let unsettled: { id: string; before: string | null } | null = null;
 
 /**
  * Makes `id` the active skin; returns whether it wrote. The venue's door is open
@@ -34,7 +44,38 @@ function enterDoor(id: string): boolean {
   if (!isVenue && !BUNGALOWS.some((b) => b.id === id && b.live)) return false;
   const activeId = getActiveBungalow()?.id ?? null;
   if (isVenue ? activeId === null : activeId === id) return false;
-  return setActiveBungalow(id);
+  const found = safeGetItem(BUNGALOW_STORAGE_KEY);
+  if (!setActiveBungalow(id)) return false;
+  // Over a write still unsettled, and still stored: the choice before that one is the one on screen.
+  unsettled = { id, before: unsettled && found === unsettled.id ? unsettled.before : found };
+  return true;
+}
+
+/**
+ * Puts back the choice a door wrote over on a render that never committed. Rendered AFTER the routes, so on a
+ * page change its effect runs after every door's own in the same commit: a write still unsettled then was made
+ * on a render that was given up (a change taken back, or another page pressed while it was drawn). A choice
+ * written since by anything else is left as it is. Runs only on a committed page change, never on a commit
+ * that a page change still under way may yet follow.
+ */
+export function DoorKeeper() {
+  const location = useLocation();
+  useLayoutEffect(() => {
+    const w = unsettled;
+    if (!w) return;
+    unsettled = null;
+    if (safeGetItem(BUNGALOW_STORAGE_KEY) !== w.id) return;
+    if (w.before !== null) setActiveBungalow(w.before);
+    else {
+      try {
+        localStorage.removeItem(BUNGALOW_STORAGE_KEY);
+      } catch {
+        /* blocked storage: the choice stays */
+      }
+    }
+    announceActiveBungalow();
+  }, [location]);
+  return null;
 }
 
 /**
@@ -46,8 +87,10 @@ function enterDoor(id: string): boolean {
  * `page`: the code of the page it holds. On a later page change the router keeps the old page on
  * screen until the new one's code is here (PageSuspense, answer forty §6 D), so a render then may
  * never commit: a change given up meanwhile would leave the room written and the old room on screen.
- * The door waits for that code first, and writes only on a render that goes on to commit. The tab's
- * first page has a boundary of its own, which commits at once, and enters on its first render.
+ * The door waits for that code first, so its render and its page's are one. A render given up even so
+ * (React paused it between components, and a change taken back replaced it) leaves its write unsettled,
+ * and DoorKeeper puts the room back on the next page change. The tab's first page has a boundary of its
+ * own, which commits at once, and enters on its first render.
  */
 export function BungalowDoor({ id, page, children }: { id: string; page?: () => Promise<unknown>; children: ReactNode }) {
   // Settled once, as the door mounts: a door already standing never moves under a gate (that would draw it again).
@@ -75,6 +118,8 @@ function gateFor(page: () => Promise<unknown>): ComponentType<{ children: ReactN
 function Door({ id, children }: { id: string; children: ReactNode }) {
   useState(() => enterDoor(id));
   useLayoutEffect(() => {
+    // This room is on screen now: its write is settled.
+    if (unsettled?.id === id) unsettled = null;
     announceActiveBungalow();
   }, [id]);
 

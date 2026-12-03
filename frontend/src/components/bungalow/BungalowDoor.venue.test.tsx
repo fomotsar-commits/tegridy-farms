@@ -5,9 +5,10 @@
 // every visit, so those no-switch cases are pinned as hard as the switches.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { Suspense } from 'react';
+import { startTransition, Suspense, use } from 'react';
 import { act, render, screen } from '@testing-library/react';
-import { BungalowDoor, VENUE_ID } from './BungalowDoor';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { BungalowDoor, DoorKeeper, VENUE_ID } from './BungalowDoor';
 import { BUNGALOW_STORAGE_KEY, BUNGALOWS, subscribeActiveBungalow } from '../../lib/bungalows';
 import { markPageMounted, resetPageMountedForTests } from '../../lib/pageMounted';
 
@@ -15,6 +16,7 @@ const reload = vi.fn();
 const assign = vi.fn();
 let realLocation: Location;
 const liveId = BUNGALOWS.find((b) => b.live && b.id !== 'toweli' && b.id !== 'bayla')!.id;
+const secondId = BUNGALOWS.find((b) => b.live && b.id !== liveId && b.id !== 'bayla')!.id;
 
 beforeEach(() => {
   reload.mockClear();
@@ -206,6 +208,111 @@ describe('a door on a later page change enters its room only once its page can b
   it('the tab’s first page enters on its first render, as before: its own boundary commits at once', () => {
     localStorage.setItem(BUNGALOW_STORAGE_KEY, 'bayla');
     render(door(() => new Promise<void>(() => undefined)));
+    expect(localStorage.getItem(BUNGALOW_STORAGE_KEY)).toBe(liveId);
+  });
+});
+
+// The train's fourth review (#1422): a page change can still be given up after the door's render (React pauses a
+// long render between components, and a change taken back or another page pressed meanwhile replaces it). The door
+// wrote the room on that render, which never commits: the next page change committed puts back the room it found.
+describe('a door whose render never commits leaves the room it found', () => {
+  const never = new Promise<void>(() => undefined);
+  /** Under the door: a page that cannot be drawn yet, so the render the door wrote on never commits. */
+  function Stuck() {
+    use(never);
+    return null;
+  }
+
+  /** The app's shape: the routes, then the keeper after them. `go` changes the page as the router does, in a transition. */
+  function renderApp(at: string) {
+    let navigate: ((to: string) => void) | null = null;
+    function Hands() {
+      navigate = useNavigate();
+      return null;
+    }
+    render(
+      <MemoryRouter initialEntries={[at]}>
+        <Hands />
+        <Suspense fallback={<p data-testid="fallback">loading</p>}>
+          <Routes>
+            <Route path="/before" element={<p data-testid="before">before</p>} />
+            <Route path="/elsewhere" element={<p data-testid="elsewhere">elsewhere</p>} />
+            <Route path="/stuck" element={<BungalowDoor id={liveId}><Stuck /></BungalowDoor>} />
+            <Route path="/stuck-too" element={<BungalowDoor id={secondId}><Stuck /></BungalowDoor>} />
+            <Route path="/room" element={<BungalowDoor id={liveId}><p data-testid="room">room</p></BungalowDoor>} />
+          </Routes>
+        </Suspense>
+        <DoorKeeper />
+      </MemoryRouter>,
+    );
+    return async (to: string) => act(async () => startTransition(() => navigate!(to)));
+  }
+
+  it('a change taken back after the door’s render: the room it found is put back, and the skin re-read', async () => {
+    localStorage.setItem(BUNGALOW_STORAGE_KEY, 'bayla');
+    const go = renderApp('/before');
+    await go('/stuck');
+    // The door has rendered and written; its page cannot be drawn, so the old page stays.
+    expect(screen.getByTestId('before')).toBeTruthy();
+    expect(localStorage.getItem(BUNGALOW_STORAGE_KEY)).toBe(liveId);
+    const heard = vi.fn();
+    const unsubscribe = subscribeActiveBungalow(heard);
+    try {
+      await go('/before');
+    } finally {
+      unsubscribe();
+    }
+    expect(screen.getByTestId('before')).toBeTruthy();
+    expect(localStorage.getItem(BUNGALOW_STORAGE_KEY)).toBe('bayla');
+    expect(heard).toHaveBeenCalled();
+  });
+
+  it('two changes given up in a row: the room from before the first is put back', async () => {
+    localStorage.setItem(BUNGALOW_STORAGE_KEY, 'bayla');
+    const go = renderApp('/before');
+    await go('/stuck');
+    await go('/stuck-too');
+    expect(localStorage.getItem(BUNGALOW_STORAGE_KEY)).toBe(secondId);
+    await go('/before');
+    expect(localStorage.getItem(BUNGALOW_STORAGE_KEY)).toBe('bayla');
+  });
+
+  it('a first visit’s change given up: no choice is left behind', async () => {
+    const go = renderApp('/before');
+    await go('/stuck');
+    expect(localStorage.getItem(BUNGALOW_STORAGE_KEY)).toBe(liveId);
+    await go('/elsewhere');
+    expect(screen.getByTestId('elsewhere')).toBeTruthy();
+    expect(localStorage.getItem(BUNGALOW_STORAGE_KEY)).toBeNull();
+  });
+
+  it('a choice written since by anything else is left as it is', async () => {
+    localStorage.setItem(BUNGALOW_STORAGE_KEY, 'bayla');
+    const go = renderApp('/before');
+    await go('/stuck');
+    localStorage.setItem(BUNGALOW_STORAGE_KEY, 'toweli');
+    await go('/before');
+    expect(localStorage.getItem(BUNGALOW_STORAGE_KEY)).toBe('toweli');
+  });
+
+  it('a door that commits keeps its room through every later page change', async () => {
+    localStorage.setItem(BUNGALOW_STORAGE_KEY, 'bayla');
+    const go = renderApp('/before');
+    await go('/room');
+    expect(screen.getByTestId('room')).toBeTruthy();
+    expect(localStorage.getItem(BUNGALOW_STORAGE_KEY)).toBe(liveId);
+    await go('/elsewhere');
+    await go('/before');
+    expect(localStorage.getItem(BUNGALOW_STORAGE_KEY)).toBe(liveId);
+  });
+
+  it('a door entered after one given up keeps its own room', async () => {
+    localStorage.setItem(BUNGALOW_STORAGE_KEY, 'bayla');
+    const go = renderApp('/before');
+    await go('/stuck');
+    await go('/room');
+    expect(screen.getByTestId('room')).toBeTruthy();
+    await go('/elsewhere');
     expect(localStorage.getItem(BUNGALOW_STORAGE_KEY)).toBe(liveId);
   });
 });
