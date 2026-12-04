@@ -7,6 +7,10 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-04
+
+- Marketplace: trait offers show again. OpenSea moved where a bid names its trait, so every trait panel said "No trait offers" while Nakamigos had live bids on Ghosts and Crowns. Your own bids on the Bids tab now say what each buys (any NFT, one trait, or one NFT) at its price per NFT; a collection bid read as "#0" and a trait bid as a 78-digit number.
+
 ### 2026-12-03
 
 - Swap, launch and Range on Solana: a double tap on Cancel, Start over or Close no longer presses what appears under your finger as the form comes back (often Review, which built the transaction again).

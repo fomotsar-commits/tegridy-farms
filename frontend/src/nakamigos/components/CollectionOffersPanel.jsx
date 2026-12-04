@@ -3,6 +3,7 @@ import { Eth } from "./Icons";
 import MakeOfferModal from "./MakeOfferModal";
 import { useCollectionOffers, useTraitOffers } from "../hooks/useOffers";
 import EmptyState from "./EmptyState";
+import { criteriaBuysAnyToken } from "../lib/offerScope";
 
 export default function CollectionOffersPanel({ wallet, onConnect, addToast }) {
   const { data: collectionOffers = [], isLoading: coLoading, refetch: refetchCO } = useCollectionOffers();
@@ -32,8 +33,10 @@ export default function CollectionOffersPanel({ wallet, onConnect, addToast }) {
   traitOfferList.sort((a, b) => b.price - a.price);
 
   // Trait offers render in their own column — keep them out of the
-  // collection-wide list so the same bid isn't counted twice.
-  const pureCollectionOffers = collectionOffers.filter((o) => !o?.criteria?.trait);
+  // collection-wide list so the same bid isn't counted twice. The shared rule
+  // reads OpenSea's live `criteria.traits` list; the old `criteria.trait` check
+  // here matched nothing OpenSea sends.
+  const pureCollectionOffers = collectionOffers.filter((o) => criteriaBuysAnyToken(o?.criteria));
 
   const bestCollectionOffer = pureCollectionOffers.length > 0
     ? pureCollectionOffers.reduce((best, o) => (!best || (o.price && o.price > best.price)) ? o : best, null)
