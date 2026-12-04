@@ -51,7 +51,9 @@ test('a stranger with no wallet never meets it, even reading a wallet past a lin
   await stubHeat(page, heatPayload());
   // The shared read (`/read/<address>` lands here): the reading is a pasted wallet's, never the visitor's own.
   await page.goto(`/?heat=${WALLET}`);
-  await expect(page.getByTestId('bayla-line')).toContainText('823.9', { timeout: 30_000 });
+  // The barrier is the reading on the heat card: a stranger's shared read never reaches Bayla's line
+  // (owner, 12-02; island-forty-small.spec.ts), so her line no longer carries the number.
+  await expect(page.locator('main#main-content').getByText('949', { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(card(page)).toHaveCount(0);
 });
 

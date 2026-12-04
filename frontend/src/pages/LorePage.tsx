@@ -31,7 +31,7 @@ const TIMELINE = [
   {
     phase: '06',
     title: 'memetics.finance',
-    description: "Built by the community, for the community. A DeFi platform where protocol swap fees go on-chain, after a referral share, to the venue's treasury. No VC money. No insider allocations. Just pure, unadulterated TEGRIDY.",
+    description: "Built by the community, for the community. A DeFi platform where protocol swap fees go on-chain, after a referral share, to the venue's treasury. No VC money. No insider allocations.",
   },
   {
     phase: '07',
@@ -61,7 +61,7 @@ export default function LorePage() {
             From Rug to Riches
           </h1>
           <p className="text-white text-base max-w-lg mx-auto">
-            How a community of degens rose from the ashes of a failed project to build something with real TEGRIDY.
+            How a community of degens rose from the ashes of a failed project to build something real.
           </p>
         </m.div>
       </div>

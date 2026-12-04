@@ -29,7 +29,7 @@ const venueSteps = [
   },
   {
     title: 'Bungalows',
-    body: 'Every island community has a door here. Enter one and the whole venue wears its skin. TOWELI keeps the classic Tegridy Farms bungalow; Bayla holds the lighthouse.',
+    body: 'Every island community has a door here. Enter one and the whole venue wears its skin. TOWELI keeps its classic bungalow; Bayla holds the lighthouse.',
   },
   {
     title: 'Heat',
@@ -196,7 +196,7 @@ export function OnboardingModal({
             {isToweliVoice() ? (
               <Link to="/earn/toweli" onClick={close}
                 className="px-4 py-2 text-sm font-semibold rounded-lg bg-green-600 hover:bg-green-500 text-white transition-colors text-center min-h-[44px] flex items-center">
-                Start Farming
+                Go to the Farm
               </Link>
             ) : (
               <button type="button"

@@ -45,7 +45,7 @@ describe('usePoolData', () => {
     const { result } = renderHook(() => usePoolData());
     // Copy updated with the bootstrap-rate framing on outlier APRs
     // (was "Current rate, subject to change").
-    expect(result.current.aprDisclaimer).toBe('Bootstrap rate — falls as staking grows');
+    expect(result.current.aprDisclaimer).toBe('Rewards have stopped');
   });
 
   it('isLoading propagates as a boolean', () => {

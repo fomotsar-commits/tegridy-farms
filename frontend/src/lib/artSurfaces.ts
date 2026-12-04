@@ -103,7 +103,6 @@ export const PAGE_ROUTES: Record<string, string> = {
   'three-paths': '/',
   'venue-doors': '/',
   'island-dashboard': '/',
-  'yield-calculator': '/',
   'bungalow-dashboard': '/dashboard',
   portfolio: '/dashboard',
   'position-health': '/dashboard',
@@ -286,7 +285,6 @@ export const SURFACES: Surface[] = [
 
   // Premium (3)
   { group: 'Premium', pageId: 'premium', idx: 0, label: 'PR1 — Page bg' },
-  { group: 'Premium', pageId: 'premium', idx: 2, label: 'PR3 — JBAC NFT thumb' },
 
   // History (3)
   { group: 'History', pageId: 'history', idx: 0, label: 'HI1 — BG disconnected' },
@@ -598,7 +596,6 @@ export const SURFACES: Surface[] = [
   { group: 'Home', pageId: 'three-paths', idx: 2, label: 'Paths card 2 (Launch)' },
   { group: 'Home', pageId: 'venue-doors', idx: 0, label: 'Hall of doors panel (venue home)' },
   { group: 'Home', pageId: 'island-dashboard', idx: 0, label: 'Dashboard panel (venue home, above the three cards; also /dashboard)' },
-  { group: 'Home', pageId: 'yield-calculator', idx: 0, label: 'Yield calculator (TOWELI room, not connected)' },
 
   // Dashboard
   { group: 'Dashboard', pageId: 'bungalow-dashboard', idx: 2, label: 'At the lighthouse card (Solana room with an open stake pool)' },
@@ -672,22 +669,10 @@ export const SURFACES: Surface[] = [
   { group: 'Premium', pageId: 'premium', idx: 3, label: 'Connect your wallet card (not connected)' },
   { group: 'Premium', pageId: 'premium', idx: 4, label: 'Error loading data card (connected, error)' },
   { group: 'Premium', pageId: 'premium', idx: 5, label: 'Gold card active banner (connected, has a membership)' },
-  { group: 'Premium', pageId: 'premium', idx: 6, label: 'Gold Card stat tile 1' },
-  { group: 'Premium', pageId: 'premium', idx: 7, label: 'Gold Card stat tile 2' },
-  { group: 'Premium', pageId: 'premium', idx: 8, label: 'Gold Card stat tile 3' },
-  { group: 'Premium', pageId: 'premium', idx: 9, label: 'Gold Card stat tile 4' },
-  { group: 'Premium', pageId: 'premium', idx: 10, label: 'Gold Card benefit card 1' },
-  { group: 'Premium', pageId: 'premium', idx: 11, label: 'Gold Card benefit card 2' },
   { group: 'Premium', pageId: 'premium', idx: 12, label: 'Membership could not be read notice (connected, error)' },
-  { group: 'Premium', pageId: 'premium', idx: 13, label: 'Plan choice card 1' },
-  { group: 'Premium', pageId: 'premium', idx: 14, label: 'Plan choice card 2' },
-  { group: 'Premium', pageId: 'premium', idx: 15, label: 'Plan choice card 3' },
-  { group: 'Premium', pageId: 'premium', idx: 16, label: 'Plan choice card 4' },
-  { group: 'Premium', pageId: 'premium', idx: 17, label: 'Total cost and subscribe card (no membership yet)' },
-  { group: 'Premium', pageId: 'premium', idx: 18, label: 'Total distributed card' },
+  { group: 'Premium', pageId: 'premium', idx: 18, label: 'Paid to stakers card' },
   { group: 'Premium', pageId: 'premium', idx: 19, label: 'Your pending card' },
   { group: 'Premium', pageId: 'premium', idx: 20, label: 'Referral earnings card' },
-  { group: 'Premium', pageId: 'premium', idx: 21, label: 'JBAC holders card' },
 
   // Swap · Ethereum
   { group: 'Swap · Ethereum', pageId: 'clock-line', idx: 0, label: 'Your clock line card (after a buy is recorded)' },
