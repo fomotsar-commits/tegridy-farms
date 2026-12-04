@@ -15,6 +15,7 @@ import {
   blindReceiptReads, expectMinedSuccessfully, expectUnconfirmedToast, forkTxCount, recordToasts,
 } from './fixtures/wallet';
 import { PENALTY_COPY } from '../src/lib/copy';
+import { getChainLabel } from '../src/lib/explorer';
 
 const onAnvil = !!process.env.ANVIL_RPC_URL;
 
@@ -175,5 +176,102 @@ test.describe('Stake surface', () => {
     ).toContainText(/Receipt image copied/i, { timeout: 15_000 });
     const types = await page.evaluate(async () => (await navigator.clipboard.read()).flatMap((i) => i.types));
     expect(types).toContain('image/png');
+  });
+});
+
+// THE RECEIPT SCREENS ON A PHONE. A box is measured, not a class name read: what these
+// pin is what a thumb and an eye get at 390 CSS px.
+const PHONE = { width: 390, height: 844 };
+/** The repo's touch floor (see tab-target-size.spec.ts). */
+const TOUCH_FLOOR = 44;
+/** Every word the receipt card's status chip can print. */
+const STATUS_WORDS = ['Pending', 'Confirmed', 'Unconfirmed', 'Reverted', 'Replaced'];
+
+/** A v1 position on its own wallet, open on /earn/toweli at 390, ready to exit. */
+async function openPositionOnAPhone(
+  page: import('@playwright/test').Page,
+  walletMock: { useIsolatedForkAccount: () => Promise<string>; connect: (a: string) => Promise<void> },
+): Promise<void> {
+  await page.setViewportSize(PHONE);
+  const account = await walletMock.useIsolatedForkAccount();
+  await openToweliStakeOnFork(account, STAKE_WEI, LOCK_90D);
+  await walletMock.connect(account);
+  await page.goto('/earn/toweli');
+  await expect(page.getByRole('heading', { name: /^Your Position$/i })).toBeVisible({ timeout: 30_000 });
+}
+
+/** An exit whose receipt is never answered, up to the toast that says so. */
+async function unconfirmedToastOnAPhone(...args: Parameters<typeof openPositionOnAPhone>) {
+  const [page] = args;
+  await openPositionOnAPhone(...args);
+  await blindReceiptReads(page);
+  await earlyExit(page);
+  const toast = page.locator('[data-sonner-toast]').filter({ hasText: /couldn.t confirm this transaction/i });
+  await expect(toast).toBeVisible({ timeout: 90_000 });
+  return toast;
+}
+
+test.describe('Receipt screens on a phone', () => {
+  test('the receipt card prints its chain and its status word whole (Anvil only)', async ({ page, walletMock }) => {
+    test.skip(!onAnvil, 'ANVIL_RPC_URL unset — needs the fork job (npm run e2e)');
+    test.setTimeout(150_000);
+
+    await openPositionOnAPhone(page, walletMock);
+    await earlyExit(page);
+    await expectTxReceipt(page, 'early exit');
+
+    const receipt = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: /share to x/i }) });
+    const chip = receipt.getByRole('status');
+    const chain = receipt.getByText(getChainLabel(1), { exact: true });
+    await expect(chain).toBeVisible();
+    /** How far past the card's own edges the chain badge and the status chip reach, in px. */
+    const spill = async () => {
+      const card = (await receipt.boundingBox())!;
+      const boxes = [(await chain.boundingBox())!, (await chip.boundingBox())!];
+      return Math.max(0, ...boxes.flatMap((b) => [b.x + b.width - (card.x + card.width), card.x - b.x]));
+    };
+
+    // The two states this leg reaches for real. The card waits for two confirmations.
+    await expect(chip).toHaveText('Pending');
+    await expect.poll(spill, { message: 'the "Pending" chip runs off the receipt card' }).toBe(0);
+    await anvilRpc('evm_mine');
+    await anvilRpc('evm_mine');
+    await expect(chip).toHaveText('Confirmed', { timeout: 30_000 });
+    await expect.poll(spill, { message: 'the "Confirmed" chip runs off the receipt card' }).toBe(0);
+
+    // Every word the chip can print, measured in the card's own header. The text node is
+    // rewritten in place, so React still owns it.
+    for (const word of STATUS_WORDS) {
+      await chip.evaluate((el, w) => { el.firstChild!.nodeValue = w; }, word);
+      expect(await spill(), `the "${word}" chip runs off the receipt card`).toBe(0);
+    }
+  });
+
+  test('the "couldn\'t confirm" toast leaves the header clear (Anvil only)', async ({ page, walletMock }) => {
+    test.skip(!onAnvil, 'ANVIL_RPC_URL unset — needs the fork job (npm run e2e)');
+    test.setTimeout(180_000);
+
+    await unconfirmedToastOnAPhone(page, walletMock);
+
+    // The header holds the wallet button, so no toast may rest over any of it.
+    await expect
+      .poll(async () => {
+        const header = (await page.locator('header').first().boundingBox())!;
+        const tops = await page.locator('[data-sonner-toast][data-visible="true"]')
+          .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+        return Math.min(...tops) - (header.y + header.height);
+      }, { message: 'a toast rests over the header: negative px is how far into it' })
+      .toBeGreaterThanOrEqual(0);
+  });
+
+  test('the "couldn\'t confirm" toast\'s explorer button takes a thumb (Anvil only)', async ({ page, walletMock }) => {
+    test.skip(!onAnvil, 'ANVIL_RPC_URL unset — needs the fork job (npm run e2e)');
+    test.setTimeout(180_000);
+
+    const toast = await unconfirmedToastOnAPhone(page, walletMock);
+
+    const explorer = (await toast.getByRole('button', { name: 'Check on Explorer' }).boundingBox())!;
+    expect(explorer.height, '"Check on Explorer" is shorter than a thumb').toBeGreaterThanOrEqual(TOUCH_FLOOR);
+    expect(explorer.width).toBeGreaterThanOrEqual(TOUCH_FLOOR);
   });
 });

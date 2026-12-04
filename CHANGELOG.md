@@ -9,6 +9,8 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-03
 
+- The transaction receipt card shows its chain and status (Pending, Confirmed, Unconfirmed and the rest) whole, on their own line under the venue's name. Before, the status ran off the card's right edge, nearly all of it on a phone.
+- Phones: pop-up notices now appear below the header instead of over it and the wallet button, and a notice's button, such as Check on Explorer, is tall enough for a thumb.
 - Swap, launch and Range on Solana: a double tap on Cancel, Start over or Close no longer presses what appears under your finger as the form comes back (often Review, which built the transaction again).
 - The Gold Card: this site no longer sells it (it paid no ETH and nothing here needs it). If you hold a paid term, its page says about how much TOWELI ending it sends back and ends it in one transaction. The TOWELI room says its staking is closing wherever it invited a new stake or promised rewards, and its row on Earn reads Closing: claim only. Words that called the venue Tegridy, link previews included, now say memetics.finance.
 
