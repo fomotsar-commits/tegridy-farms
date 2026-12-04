@@ -2585,7 +2585,7 @@ function CreatePoolTab({ deployed }: { deployed: boolean }) {
                       {factoryPaused === true
                         ? 'Opening new pools is paused on this factory.'
                         : openingFee !== undefined
-                        ? `Opening a pool costs ${formatEther(openingFee)} ETH, paid to the Tegridy treasury on top of your deposit.`
+                        ? `Opening a pool costs ${formatEther(openingFee)} ETH, paid to the venue's treasury on top of your deposit.`
                         : openingFeeRead.isError
                           ? 'The pool-opening fee could not be read. Reload before deploying.'
                           : 'Reading the pool-opening fee…'}

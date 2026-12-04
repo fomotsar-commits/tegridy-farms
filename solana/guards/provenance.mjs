@@ -500,7 +500,10 @@ function main() {
   if (argv[0] === '--pr-files') {
     const problems = repinAlone(readFileSync(argv[1], 'utf-8'));
     for (const p of problems) console.log(`::error::${p}`);
-    if (problems.length) process.exit(1);
+    if (problems.length) {
+      process.exitCode = 1;
+      return;
+    }
     return console.log('no pin, patch, allow-list or guard changed alongside other work');
   }
   const names = [];
@@ -530,7 +533,9 @@ function main() {
       console.log(`${name} = ${c.repo} @ ${c.commit.slice(0, 8)} ${how} (${r.compared} upstream files compared, ${r.patched ?? 0} patched, ${r.changed} changed lines${lock})`);
     }
   }
-  if (fail) process.exit(1);
+  // exitCode, not process.exit(): a piped stdout is written by the event loop on Linux, and an
+  // exit drops what the 80 KB patch above left queued, the ::error:: lines with it.
+  if (fail) process.exitCode = 1;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) main();

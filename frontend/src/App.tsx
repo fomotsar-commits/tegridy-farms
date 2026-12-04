@@ -9,6 +9,7 @@ import { config } from './lib/wagmi';
 import { AppLayout } from './components/layout/AppLayout';
 import { DeepLinkSheet } from './components/sheet/ActionSheet';
 import { PageSkeleton } from './components/PageSkeleton';
+import { PageSuspense } from './components/PageSuspense';
 import { FirstFrame } from './components/FirstFrame';
 import { DoorFrame } from './components/DoorFrame';
 import { PoolsFallback } from './components/PoolsFrame';
@@ -29,8 +30,11 @@ import { StaleBuildFallback } from './components/StaleBuildFallback';
 import { rangePoolsVisible } from './lib/solana/clmm/programId';
 import { cardanoOwnPoolsVisible, cardanoSwapVisible } from './lib/cardano/flags';
 import { hyperEvmLive } from './lib/chains/hyperEvm';
+import { earnPageCode, earnRoomCode, homePageCode, pageFrom } from './pages/roomCode';
 
-const HomePage = lazy(() => import('./pages/HomePage'));
+// One import per page: a room's door waits on the same promise its page loads, and once that code is here
+// the page is drawn on the door's own render (pages/roomCode.ts).
+const HomePage = pageFrom(homePageCode);
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const GalleryPage = lazy(() => import('./pages/GalleryPage'));
 const ActivityPage = lazy(() => import('./pages/ActivityPage'));
@@ -51,7 +55,7 @@ const InfoPage = lazy(() => import('./pages/InfoPage'));
 // Tabbed section hosts: each lazy-imports the pages it hosts. A host is what a route
 // renders, never where it points, so every URL below still lands.
 const TrustPage = lazy(() => import('./pages/TrustPage'));
-const EarnPage = lazy(() => import('./pages/EarnPage'));
+const EarnPage = pageFrom(earnPageCode);
 const StatsPage = lazy(() => import('./pages/StatsPage'));
 const LaunchHubPage = lazy(() => import('./pages/LaunchHubPage'));
 const LaunchDoorPage = lazy(() => import('./pages/LaunchDoorPage'));
@@ -225,8 +229,8 @@ function EarnPoolRoute() {
   const { poolId = '' } = useParams();
   if (!isEarnPoolId(poolId)) return <Navigate to={EARN_PATH} replace />;
   return (
-    <BungalowDoor key={poolId} id={poolId}>
-      <Suspense fallback={<FarmSkeleton />}><EarnPage /></Suspense>
+    <BungalowDoor key={poolId} id={poolId} page={earnRoomCode}>
+      <PageSuspense fallback={<FarmSkeleton />}><EarnPage /></PageSuspense>
     </BungalowDoor>
   );
 }
@@ -254,7 +258,7 @@ function SolanaLpRedirect() {
 function SwapRoute() {
   const [searchParams] = useSearchParams();
   if (searchParams.get('tab') === 'liquidity') return <Navigate to="/liquidity" replace />;
-  return <Suspense fallback={<SwapSkeleton />}><TradeHostPage /></Suspense>;
+  return <PageSuspense fallback={<SwapSkeleton />}><TradeHostPage /></PageSuspense>;
 }
 
 function AnimatedRoutes() {
@@ -295,10 +299,10 @@ function AnimatedRoutes() {
         <Route
           index
           element={
-            <BungalowDoor id={VENUE_ID}>
+            <BungalowDoor id={VENUE_ID} page={homePageCode}>
               {/* The venue's first frame, never "Loading...", while the home page's
                   chunk arrives (FirstFrame.tsx). */}
-              <Suspense fallback={<FirstFrame />}><HomePage /></Suspense>
+              <PageSuspense fallback={<FirstFrame />}><HomePage /></PageSuspense>
             </BungalowDoor>
           }
         />
@@ -310,101 +314,101 @@ function AnimatedRoutes() {
             key={path}
             path={path}
             element={
-              <BungalowDoor id={id}>
-                <Suspense fallback={<DoorFrame id={id} />}><HomePage /></Suspense>
+              <BungalowDoor id={id} page={homePageCode}>
+                <PageSuspense fallback={<DoorFrame id={id} />}><HomePage /></PageSuspense>
               </BungalowDoor>
             }
           />
         ))}
         {/* Earn is a tabbed host: /earn, the list of every pool, is its landing
             tab, and /earn/<id> is one pool under the same tab. */}
-        <Route path="earn" element={<Suspense fallback={<FarmSkeleton />}><EarnPage /></Suspense>} />
+        <Route path="earn" element={<PageSuspense fallback={<FarmSkeleton />}><EarnPage /></PageSuspense>} />
         <Route path="earn/:poolId" element={<EarnPoolRoute />} />
         <Route path="farm" element={<LegacyFarmRedirect />} />
         {/* Swap is a tabbed host: Ethereum / Solana. */}
         <Route path="swap" element={<SwapRoute />} />
-        <Route path="solana" element={<DeepLinkSheet><Suspense fallback={<SwapSkeleton />}><TradeHostPage /></Suspense></DeepLinkSheet>} />
+        <Route path="solana" element={<DeepLinkSheet><PageSuspense fallback={<SwapSkeleton />}><TradeHostPage /></PageSuspense></DeepLinkSheet>} />
         {/* No route until the Cardano swap is opened (lib/cardano/flags.ts). */}
-        {cardanoSwapVisible() && <Route path="cardano" element={<Suspense fallback={<SwapSkeleton />}><TradeHostPage /></Suspense>} />}
+        {cardanoSwapVisible() && <Route path="cardano" element={<PageSuspense fallback={<SwapSkeleton />}><TradeHostPage /></PageSuspense>} />}
         {/* No route until every HyperEVM address is deployed (lib/chains/hyperEvm.ts). */}
-        {hyperEvmLive() && <Route path="hyperevm" element={<Suspense fallback={<SwapSkeleton />}><TradeHostPage /></Suspense>} />}
+        {hyperEvmLive() && <Route path="hyperevm" element={<PageSuspense fallback={<SwapSkeleton />}><TradeHostPage /></PageSuspense>} />}
         {/* Pools is its own section: /liquidity, /pools, /range-pools and /zap. */}
-        <Route path="liquidity" element={<Suspense fallback={<SwapSkeleton />}><PoolsHostPage /></Suspense>} />
+        <Route path="liquidity" element={<PageSuspense fallback={<SwapSkeleton />}><PoolsHostPage /></PageSuspense>} />
         <Route path="solana-lp" element={<SolanaLpRedirect />} />
         {/* The Range tab: no route at all until range pools open (clmm/programId.ts). */}
-        {rangePoolsVisible() && <Route path="range-pools" element={<Suspense fallback={<SwapSkeleton />}><PoolsHostPage /></Suspense>} />}
+        {rangePoolsVisible() && <Route path="range-pools" element={<PageSuspense fallback={<SwapSkeleton />}><PoolsHostPage /></PageSuspense>} />}
         {/* Opened on /pools itself, its heading is on screen from the HTML and stays (PoolsFrame.tsx). */}
-        <Route path="pools" element={<DeepLinkSheet><Suspense fallback={<PoolsFallback />}><PoolsHostPage /></Suspense></DeepLinkSheet>} />
+        <Route path="pools" element={<DeepLinkSheet><PageSuspense fallback={<PoolsFallback />}><PoolsHostPage /></PageSuspense></DeepLinkSheet>} />
         {/* The venue's own Cardano pools: no route until CARDANO_OWN_POOLS_OPEN (lib/cardano/flags.ts). */}
-        {cardanoOwnPoolsVisible() && <Route path="cardano-pools" element={<Suspense fallback={<SwapSkeleton />}><PoolsHostPage /></Suspense>} />}
-        {hyperEvmLive() && <Route path="hyperevm-pools" element={<Suspense fallback={<SwapSkeleton />}><PoolsHostPage /></Suspense>} />}
+        {cardanoOwnPoolsVisible() && <Route path="cardano-pools" element={<PageSuspense fallback={<SwapSkeleton />}><PoolsHostPage /></PageSuspense>} />}
+        {hyperEvmLive() && <Route path="hyperevm-pools" element={<PageSuspense fallback={<SwapSkeleton />}><PoolsHostPage /></PageSuspense>} />}
         {/* No /solana-launch and no redirect for it: it 404s, because the rail it
             would point at cannot launch either. */}
-        <Route path="curve-launch" element={<Suspense fallback={<PageSkeleton />}><LaunchHubPage /></Suspense>} />
-        <Route path="curve-launch/:mint" element={<Suspense fallback={<PageSkeleton />}><CurveLaunchDetailPage /></Suspense>} />
-        <Route path="eth-curve" element={<Suspense fallback={<PageSkeleton />}><LaunchHubPage /></Suspense>} />
-        <Route path="eth-curve/:token" element={<Suspense fallback={<PageSkeleton />}><CurveTokenPage /></Suspense>} />
-        <Route path="launch" element={<Suspense fallback={<PageSkeleton />}><LaunchDoorPage /></Suspense>} />
-        <Route path="launch/:token" element={<Suspense fallback={<PageSkeleton />}><LaunchTokenPage /></Suspense>} />
-        <Route path="launch-simulator" element={<Suspense fallback={<PageSkeleton />}><LaunchHubPage /></Suspense>} />
-        <Route path="start" element={<Suspense fallback={<PageSkeleton />}><OnboardingFlow /></Suspense>} />
-        <Route path="zap" element={<Suspense fallback={<SwapSkeleton />}><PoolsHostPage /></Suspense>} />
-        <Route path="yield" element={<Suspense fallback={<PageSkeleton />}><EarnPage /></Suspense>} />
+        <Route path="curve-launch" element={<PageSuspense fallback={<PageSkeleton />}><LaunchHubPage /></PageSuspense>} />
+        <Route path="curve-launch/:mint" element={<PageSuspense fallback={<PageSkeleton />}><CurveLaunchDetailPage /></PageSuspense>} />
+        <Route path="eth-curve" element={<PageSuspense fallback={<PageSkeleton />}><LaunchHubPage /></PageSuspense>} />
+        <Route path="eth-curve/:token" element={<PageSuspense fallback={<PageSkeleton />}><CurveTokenPage /></PageSuspense>} />
+        <Route path="launch" element={<PageSuspense fallback={<PageSkeleton />}><LaunchDoorPage /></PageSuspense>} />
+        <Route path="launch/:token" element={<PageSuspense fallback={<PageSkeleton />}><LaunchTokenPage /></PageSuspense>} />
+        <Route path="launch-simulator" element={<PageSuspense fallback={<PageSkeleton />}><LaunchHubPage /></PageSuspense>} />
+        <Route path="start" element={<PageSuspense fallback={<PageSkeleton />}><OnboardingFlow /></PageSuspense>} />
+        <Route path="zap" element={<PageSuspense fallback={<SwapSkeleton />}><PoolsHostPage /></PageSuspense>} />
+        <Route path="yield" element={<PageSuspense fallback={<PageSkeleton />}><EarnPage /></PageSuspense>} />
         {/* The nav labels this "Trade" — make the natural /trade URL resolve instead of 404. */}
-        <Route path="copy-trading" element={<Suspense fallback={<PageSkeleton />}><EarnPage /></Suspense>} />
+        <Route path="copy-trading" element={<PageSuspense fallback={<PageSkeleton />}><EarnPage /></PageSuspense>} />
         {/* The trading competitions were deleted 2026-10-15 (island item 4); old links land on Earn. */}
         <Route path="competitions" element={<Navigate to="/earn" replace />} />
         <Route path="trade" element={<Navigate to="/swap" replace />} />
-        <Route path="dashboard" element={<Suspense fallback={<DashboardSkeleton />}><DashboardPage /></Suspense>} />
+        <Route path="dashboard" element={<PageSuspense fallback={<DashboardSkeleton />}><DashboardPage /></PageSuspense>} />
         {/* The Island lobby is cards, not tabs (IslandPage.tsx). */}
-        <Route path="island" element={<Suspense fallback={<PageSkeleton />}><IslandPage /></Suspense>} />
-        <Route path="city" element={<Suspense fallback={<PageSkeleton />}><CityPage /></Suspense>} />
-        <Route path="gallery" element={<Suspense fallback={<PageSkeleton />}><GalleryPage /></Suspense>} />
-        <Route path="tokenomics" element={<Suspense fallback={<PageSkeleton />}><StatsPage /></Suspense>} />
-        <Route path="history" element={<Suspense fallback={<PageSkeleton />}><ActivityPage /></Suspense>} />
-        <Route path="lore" element={<Suspense fallback={<PageSkeleton />}><LearnPage /></Suspense>} />
+        <Route path="island" element={<PageSuspense fallback={<PageSkeleton />}><IslandPage /></PageSuspense>} />
+        <Route path="city" element={<PageSuspense fallback={<PageSkeleton />}><CityPage /></PageSuspense>} />
+        <Route path="gallery" element={<PageSuspense fallback={<PageSkeleton />}><GalleryPage /></PageSuspense>} />
+        <Route path="tokenomics" element={<PageSuspense fallback={<PageSkeleton />}><StatsPage /></PageSuspense>} />
+        <Route path="history" element={<PageSuspense fallback={<PageSkeleton />}><ActivityPage /></PageSuspense>} />
+        <Route path="lore" element={<PageSuspense fallback={<PageSkeleton />}><LearnPage /></PageSuspense>} />
         {/* /learn is a legacy alias for the first tab LearnPage owns. */}
         <Route path="learn" element={<Navigate to="/lore" replace />} />
         {/* The points program was deleted 2026-10-15 (island item 4); old links land on History. */}
         <Route path="leaderboard" element={<Navigate to="/history" replace />} />
-        <Route path="community" element={<Suspense fallback={<PageSkeleton />}><CommunityPage /></Suspense>} />
+        <Route path="community" element={<PageSuspense fallback={<PageSkeleton />}><CommunityPage /></PageSuspense>} />
         <Route path="grants" element={<Navigate to="/community" replace />} />
         <Route path="bounties" element={<Navigate to="/community" replace />} />
         <Route path="restake" element={<Navigate to="/earn/toweli" replace />} />
-        <Route path="premium" element={<Suspense fallback={<PageSkeleton />}><ActivityPage /></Suspense>} />
+        <Route path="premium" element={<PageSuspense fallback={<PageSkeleton />}><ActivityPage /></PageSuspense>} />
         <Route path="bribes" element={<Navigate to="/community" replace />} />
-        <Route path="admin" element={<Suspense fallback={<PageSkeleton />}><AdminPage /></Suspense>} />
+        <Route path="admin" element={<PageSuspense fallback={<PageSkeleton />}><AdminPage /></PageSuspense>} />
         {/* An Earn tab, so the section's strip stays above it. */}
-        <Route path="nft-finance" element={<Suspense fallback={<PageSkeleton />}><EarnPage /></Suspense>} />
+        <Route path="nft-finance" element={<PageSuspense fallback={<PageSkeleton />}><EarnPage /></PageSuspense>} />
         <Route path="lending" element={<Navigate to="/nft-finance" replace />} />
         <Route path="launchpad" element={<Navigate to="/nft-finance" replace />} />
         <Route path="nft-amm" element={<Navigate to="/nft-finance" replace />} />
         <Route path="governance" element={<Navigate to="/community" replace />} />
-        <Route path="security" element={<Suspense fallback={<PageSkeleton />}><LearnPage /></Suspense>} />
-        <Route path="terms" element={<Suspense fallback={<PageSkeleton />}><InfoPage /></Suspense>} />
-        <Route path="privacy" element={<Suspense fallback={<PageSkeleton />}><InfoPage /></Suspense>} />
-        <Route path="risks" element={<Suspense fallback={<PageSkeleton />}><InfoPage /></Suspense>} />
-        <Route path="faq" element={<Suspense fallback={<PageSkeleton />}><LearnPage /></Suspense>} />
-        <Route path="changelog" element={<Suspense fallback={<PageSkeleton />}><ActivityPage /></Suspense>} />
-        <Route path="contracts" element={<Suspense fallback={<PageSkeleton />}><InfoPage /></Suspense>} />
-        <Route path="treasury" element={<Suspense fallback={<PageSkeleton />}><StatsPage /></Suspense>} />
-        <Route path="exposure" element={<Suspense fallback={<PageSkeleton />}><TrustPage /></Suspense>} />
+        <Route path="security" element={<PageSuspense fallback={<PageSkeleton />}><LearnPage /></PageSuspense>} />
+        <Route path="terms" element={<PageSuspense fallback={<PageSkeleton />}><InfoPage /></PageSuspense>} />
+        <Route path="privacy" element={<PageSuspense fallback={<PageSkeleton />}><InfoPage /></PageSuspense>} />
+        <Route path="risks" element={<PageSuspense fallback={<PageSkeleton />}><InfoPage /></PageSuspense>} />
+        <Route path="faq" element={<PageSuspense fallback={<PageSkeleton />}><LearnPage /></PageSuspense>} />
+        <Route path="changelog" element={<PageSuspense fallback={<PageSkeleton />}><ActivityPage /></PageSuspense>} />
+        <Route path="contracts" element={<PageSuspense fallback={<PageSkeleton />}><InfoPage /></PageSuspense>} />
+        <Route path="treasury" element={<PageSuspense fallback={<PageSkeleton />}><StatsPage /></PageSuspense>} />
+        <Route path="exposure" element={<PageSuspense fallback={<PageSkeleton />}><TrustPage /></PageSuspense>} />
         {/* The shared read link. Bots are answered at the edge by middleware.js;
             these two routes are the human path. See ReadRedirect. */}
         <Route path="read/:address" element={<ReadRedirect />} />
         <Route path="read" element={<Navigate to="/" replace />} />
-        <Route path="scan" element={<Suspense fallback={<PageSkeleton />}><TrustPage /></Suspense>} />
-        <Route path="deployer" element={<Suspense fallback={<PageSkeleton />}><TrustPage /></Suspense>} />
-        <Route path="trust" element={<Suspense fallback={<PageSkeleton />}><TrustPage /></Suspense>} />
-        <Route path="terminal" element={<Suspense fallback={<PageSkeleton />}><TrustPage /></Suspense>} />
-        <Route path="chart" element={<Suspense fallback={<PageSkeleton />}><TrustPage /></Suspense>} />
-        <Route path="alerts" element={<Suspense fallback={<PageSkeleton />}><TrustPage /></Suspense>} />
+        <Route path="scan" element={<PageSuspense fallback={<PageSkeleton />}><TrustPage /></PageSuspense>} />
+        <Route path="deployer" element={<PageSuspense fallback={<PageSkeleton />}><TrustPage /></PageSuspense>} />
+        <Route path="trust" element={<PageSuspense fallback={<PageSkeleton />}><TrustPage /></PageSuspense>} />
+        <Route path="terminal" element={<PageSuspense fallback={<PageSkeleton />}><TrustPage /></PageSuspense>} />
+        <Route path="chart" element={<PageSuspense fallback={<PageSkeleton />}><TrustPage /></PageSuspense>} />
+        <Route path="alerts" element={<PageSuspense fallback={<PageSkeleton />}><TrustPage /></PageSuspense>} />
         {/* Referrals left Earn on 2026-10-14 (owner). A referral link is `/?ref=` and is read
             site-wide; the claim and share box stays on the TOWELI room's dashboard. */}
         <Route path="referrals" element={<Navigate to="/earn" replace />} />
-        <Route path="checkout" element={<Suspense fallback={<PageSkeleton />}><EarnPage /></Suspense>} />
-        <Route path="tax" element={<Suspense fallback={<PageSkeleton />}><StatsPage /></Suspense>} />
-        <Route path="developers" element={<Suspense fallback={<PageSkeleton />}><DeveloperPage /></Suspense>} />
+        <Route path="checkout" element={<PageSuspense fallback={<PageSkeleton />}><EarnPage /></PageSuspense>} />
+        <Route path="tax" element={<PageSuspense fallback={<PageSkeleton />}><StatsPage /></PageSuspense>} />
+        <Route path="developers" element={<PageSuspense fallback={<PageSkeleton />}><DeveloperPage /></PageSuspense>} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

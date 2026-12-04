@@ -19,9 +19,11 @@ export const SPRING_SNAPPY: Transition = { type: 'spring', stiffness: 420, dampi
 
 // Page-level entrance: a subtle rise + fade + micro-scale. Every route gets this
 // via <PageTransition>. Deliberately small (12px / 0.5% scale) so it reads as
-// "settling into place," not "sliding in from off-screen."
+// "settling into place," not "sliding in from off-screen." The old page stays up
+// until the new one is ready (PageSuspense.tsx), so the fade starts from a page
+// already there: from 0, the swap showed an empty dark frame between the two.
 export const pageVariants: Variants = {
-  initial: { opacity: 0, y: 12, scale: 0.994 },
+  initial: { opacity: 0.6, y: 12, scale: 0.994 },
   enter: {
     opacity: 1,
     y: 0,

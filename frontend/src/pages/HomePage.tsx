@@ -26,7 +26,6 @@ import { CountUpText } from '../components/motion';
 import { ReferralWidget } from '../components/ReferralWidget';
 import { WrongChainBanner } from '../components/ui/WrongChainGuard';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { YieldCalculator } from '../components/ui/YieldCalculator';
 import { TOWELIE_QUOTES, FAQ_INTRO, HOME_SWAP_CARD, CONNECT_ETHEREUM_WALLET } from '../lib/copy';
 import { TOWELI_FAQ_DATA } from '../lib/faqData';
 import { ArtImg } from '../components/ArtImg';
@@ -101,14 +100,14 @@ const howItWorksSteps = (toweli: boolean) => toweli ? [
   },
   {
     step: '2',
-    title: 'Lock It Down',
-    desc: 'From The Taste Test (7d) to Till Death Do Us Farm (4y). Longer lock + NFT boost = up to 4.5x share.',
+    title: 'Staked Already?',
+    desc: 'Staking is closing and takes no new stakes. Your position is on the Farm page.',
     to: '/earn/toweli',
   },
   {
     step: '3',
-    title: 'Harvest the Yield',
-    desc: 'Staking is closing: claim what you earned.',
+    title: 'Claim What You Earned',
+    desc: 'Rewards have stopped. Claim yours on the Dashboard.',
     to: '/dashboard',
   },
 ] : [
@@ -120,14 +119,14 @@ const howItWorksSteps = (toweli: boolean) => toweli ? [
   },
   {
     step: '2',
-    title: 'Lock it down',
-    desc: 'Lock from 7 days to 4 years. Longer lock + NFT boost = up to 4.5x share.',
+    title: 'Staked already?',
+    desc: 'Staking is closing and takes no new stakes. Your position is on the Farm page.',
     to: '/earn/toweli',
   },
   {
     step: '3',
-    title: 'Harvest, verified',
-    desc: 'Staking is closing: claim what you earned.',
+    title: 'Claim what you earned',
+    desc: 'Rewards have stopped. Claim yours on the Dashboard.',
     to: '/dashboard',
   },
 ];
@@ -330,7 +329,7 @@ export default function HomePage() {
                 // Above the voice branch, so in every room: TOWELI's own room goes to
                 // its farm, and anywhere else to the list, entering no room.
                 to={isToweliArrival && !bungalowIdentity ? '/earn/toweli' : '/earn'}
-                aria-label="Live on Ethereum: farm and stake TOWELI"
+                aria-label="Live on Ethereum: the TOWELI farm"
                 className="badge badge-primary relative before:absolute before:content-[''] before:inset-x-0 before:-inset-y-[11px] text-[10px] no-underline hover:brightness-110 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent focus-visible:ring-[#8b5cf6]"
               >
                 ETHEREUM
@@ -412,7 +411,7 @@ export default function HomePage() {
                         </button>
                       ) : (
                         <Link to="/earn/toweli" className="btn-primary px-7 py-2.5 text-[14px] inline-block text-center">
-                          Start Farming
+                          Go to the Farm
                         </Link>
                       )}
                     </div>
@@ -540,17 +539,6 @@ export default function HomePage() {
               here"): the Island word opens this page inside her room. They are her coin's, so no
               other room draws them (lib/bungalows.ts CARDS_ROOM_ID). */}
           {bungalowIdentity?.id === CARDS_ROOM_ID && <VenueCards />}
-
-          {/* Wallet-less yield calculator for first-time visitors.
-              Only shown when disconnected — once they connect, the live stats
-              and Dashboard are the better signal. Suppressed in a token-first
-              bungalow: it computes TOWELI staking yield, which is the wrong
-              token there (Bayla's farm panel owns that story). */}
-          {!address && !bungalowIdentity && isToweliArrival && (
-            <div className="mt-10 max-w-xl">
-              <YieldCalculator />
-            </div>
-          )}
 
           {/* F94 (T9): when a connected wallet is on the wrong network the hero
               stats still read mainnet (every read hook is chain-pinned to

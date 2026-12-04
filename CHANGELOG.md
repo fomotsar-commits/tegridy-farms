@@ -7,8 +7,27 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-03
+
+- Swap, launch and Range on Solana: a double tap on Cancel, Start over or Close no longer presses what appears under your finger as the form comes back (often Review, which built the transaction again).
+- The Gold Card: this site no longer sells it (it paid no ETH and nothing here needs it). If you hold a paid term, its page says about how much TOWELI ending it sends back and ends it in one transaction. The TOWELI room says its staking is closing wherever it invited a new stake or promised rewards, and its row on Earn reads Closing: claim only. Words that called the venue Tegridy, link previews included, now say memetics.finance.
+
+### 2026-12-02
+
+- Add sheet: the form opens sooner. The pool's checks start the moment the sheet rises instead of after the venue's own check, and that check asks its three accounts at once. Same checks, fewer waits in a row.
+- Bayla's line and the heat card: with a Solana wallet saved, they wait for it and never read an empty Ethereum account beside it as "0° today" meanwhile, a page change included.
+- Moving between pages: the page you are on stays until the next one is ready, and the next one arrives whole, with no empty screen or loading ring between. The word you pressed in the bar lights at once.
+- Changing your mind before the next page arrives: pressing the page you are on again, or Back, keeps you where you are, and the next Back leaves the page.
+
+### 2026-12-01
+
+- Add sheet, step 2: the pool stands over the deposit, your brick dark in its floor, and holding "Hold the floor" starts the pour under your thumb. Let go early and the water settles with nothing sent; the pour finishes only when the deposit lands.
+- Marketplace: the seven island collections that count toward your heat (GNSS Art, Jungle Bay Gold Cards, the memes by jungle bay x mfers artists, Seeds from the Memetic Garden, Junglets, Bojungles, RARE TOWELIE CARDS) each carry the mark "Counts toward your heat." on their own page, found by chain and address so a look-alike never wears it.
+- Heat: a shared read link (/read/ and an address) now says whose reading it is above their number, and asks "Not yours? Read your own wallet", which reads your connected wallet or empties the field for yours. Bayla's line above it, and the launch door's countdown, no longer quote their number as yours.
+
 ### 2026-11-30
 
+- Add sheet: the presses that open your wallet are held for one second too, as on Buy: step 1's Sign ("Hold to swap, step 1 of 2") and step 2's deposit ("Hold the floor"). A tap does nothing and says so; let go early and nothing is sent. Adds on the pools page keep their taps.
 - Buy: the press that opens your wallet is held for one second, never tapped (the green Buy on a Jupiter route; on our own pool's route, Sign on its review). A tap does nothing and says so. While you hold, the lines above light one by one and sparks rise. Let go early and nothing is sent. Space or Enter holds it too.
 - Add: with a Solana wallet connected that holds an island coin, Add (the bar's and the home's) opens that coin's room with the Add sheet up, the warmest coin when it holds several.
 - Pools: each of your positions is one short row with its brick lit, the full card one tap in.
@@ -17,12 +36,12 @@ The site's Changelog tab shows both files.
 
 ### 2026-11-29
 
+- Swap fees: on Ethereum, Base and Robinhood Chain the venue's swap fee and its cut of pool fees now go to that chain's treasury Safe (the Ethereum swap fee after a referral share). The TOWELI room says so wherever it said the fee went to stakers: its home, farm, Gold Card, FAQ, assistant and Treasury page, and Swap, which on Ethereum now shows where the fee goes. The Gold Card says it pays no ETH, and the room says TOWELI staking is closing instead of inviting new stakes.
 - BAYLA's ladder card: The pool now shows Kept from early exits, the BAYLA stakers have given up by leaving before their lock ran out, all time, read live from the pool (390,050.44 BAYLA on 2026-11-29). It counts every penalty collected so far, including any later paid out as rewards, plus the penalties still waiting in the stake vault for a sweep. Its note says none of it can leave the pool except as rewards to stakers.
 - Heat: the first time the venue reads your connected wallet past a heat line (30°, 80°, 300° or 800°), a card rises with the line you crossed, your reading under it, the next line and Share on X. Each line plays once in a browser, a higher one plays again, and it never rises for a pasted wallet or over a receipt or the Buy and Add sheet.
 
 ### 2026-11-28
 
-- Swap fees: on Ethereum, Base and Robinhood Chain the venue's swap fee and its cut of pool fees now go to that chain's treasury Safe (the Ethereum swap fee after a referral share). The TOWELI room says so wherever it said the fee went to stakers: its home, farm, Gold Card, FAQ, assistant and Treasury page, and Swap, which on Ethereum now shows where the fee goes. The Gold Card says it pays no ETH, and the room says TOWELI staking is closing instead of inviting new stakes.
 - Range pools: how a position earns now reads "Positions in range share" its part of each fee, split by the liquidity each has at the current price.
 - Pools: the Rates card's Details say the 1%, 0.84% and 0.16% split once instead of four times, and list everything the venue earns under "The venue earns:", the launch pools' 0.05% included.
 - Pools and Range pools: "vault" now means only the team's vault. Where a pool's own account for a coin is frozen or named wrong, the message calls it the pool's own account.
@@ -346,12 +365,6 @@ The site's Changelog tab shows both files.
 - Cardano swap: a slow chain read now costs the price far less often. The pool’s read, which the price needs, was cut off after 10 seconds, and our chain data service (Koios) sometimes takes longer, so about one try in four showed “The pool could not be read just now”. A pool read that is too slow, or meets a failing gateway, is now asked once more, with 15 seconds; only when both asks fail does the page say it could not read the pool. The second ask counts against the site’s daily read budget like any other.
 - On a pool's page Harvest now sits inside the pool's own card, beside what it says you earned (on BAYLA's, in the lock ladder's Earned panel), instead of above it. When Harvest could not read your Solana pools, it asks again after 20 seconds and a minute, so a moment's failed read no longer hides it until you reload, and the dashboard's Refresh reads Harvest again too.
 - Dashboards show what your positions are worth in dollars. The island dashboard (home page and /dashboard) prints each lock's, stake's and pool share's worth on its row and a Positions total beside Holdings. A Solana room's dashboard (BAYLA's, for one) gets a Your positions card listing your lock-ladder locks and pool shares there, with their worth and total, and its lighthouse Staked figure shows its worth too, as do Ethereum and Base rooms' "Your principal". A lock or stake is its coins at today's price (rewards not yet claimed are left out); a pool share is both of its sides. No total is printed while a position has no price or a part could not be read. On a wide screen, the island dashboard's big "Dashboard" heading no longer has its last letters cut off.
-
-### 2026-10-29
-
-- Pools: on Venue AMM's All pools list, a Solana pool whose price is more than 3% above or below Jupiter's market price gets a red "Price over 3% above Jupiter" (or "below Jupiter") tag. Under it, one line says about how much a trader could make by trading the pool back to the market price and how big that trade is, and a second says what that trade pays in fees to the pool's liquidity providers and to memetics.finance. That profit comes out of the pool's liquidity providers, and it is a ceiling: it leaves out the trader's costs on the other side. The list reads Jupiter's prices once for every pool; a pool's own card checks again with live quotes, and its figure can differ by a few points. When those prices can't be read, the list says so and marks no pool. For a token with a transfer fee, the figure counts what the token keeps back of that trade, and the fee line says how much; when the list can't tell whether a token has one, it shows the tag without a figure.
-- BAYLA lock ladder: each of your positions now shows how much BAYLA it earns a day and that as an APR on its stake, and "You in this pool" shows your wallet's total a day and its APR. Both come from your weight (stake × lock boost), so a longer lock shows more, and both are at today's rate: they fall when others lock, rise when they leave, and stop when the reward window ends unless it is refilled. The pool's own figures still carry no percentage.
-- Solana pools: a token with a transfer fee can now have a pool. Opening one, adding to it, taking out of it and swapping in it work, with the fee taken the pool program's way. The review says how many tokens the token itself keeps, for whoever collects its fee (never the pool or memetics.finance), and every amount shown is after it. The token's card warns that the fee is taken going in, coming out and on every trade, and, when someone can still change the fee, that it can be raised to all of every transfer. Range pools and Add with one coin still turn such a token away.
 
 ## Earlier
 

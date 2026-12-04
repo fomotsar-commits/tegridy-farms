@@ -3,7 +3,7 @@
 import type { Address } from 'viem';
 import type { LoanOfferJson } from './loanOffer.js';
 
-export declare const REQUEST_DOMAIN_NAME: 'Tegridy Farms Loan Request';
+export declare const REQUEST_DOMAIN_NAME: 'memetics.finance loan request';
 export declare const REQUEST_DOMAIN_VERSION: '1';
 export declare function requestDomain(chainId?: number): { name: string; version: string; chainId: number };
 
