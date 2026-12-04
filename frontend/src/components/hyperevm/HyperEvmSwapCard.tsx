@@ -115,11 +115,17 @@ function SwapForm({ venue, lead, pageHeading }: { venue: HyperEvmVenue; lead?: R
         },
       });
     }
+    // Asked when the swap's turn comes, and after any signature: another tab can send a swap
+    // while the approval is mining or the wallet is signing.
+    const stopIfHeld = () => {
+      if (hold.holdsNow()) throw new Error('A swap you sent is not confirmed yet, so this one was not sent.');
+    };
     steps.push({
       label: 'The swap',
       sent: hold.sender(`${text} ${best.from.symbol} for ${best.to.symbol}`),
       answered: hold.answered,
       tx: async () => {
+        stopIfHeld();
         if (!best.from.isNative) {
           const [allowed, expiration, nonce] = await client.readContract({ address: PERMIT2, abi: PERMIT2_ALLOWANCE_ABI, functionName: 'allowance', args: [owner, best.from.address, venue.universalRouter] });
           if (allowed < best.amountIn || BigInt(expiration) <= deadline) {
@@ -129,6 +135,7 @@ function SwapForm({ venue, lead, pageHeading }: { venue: HyperEvmVenue; lead?: R
             permit = { permit: message, signature };
           }
         }
+        stopIfHeld();
         return buildSwapTx({ venue, quote: best, minOut, deadline, permit });
       },
     });

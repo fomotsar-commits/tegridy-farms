@@ -199,6 +199,37 @@ describe('a sent swap holds Swap', () => {
     expect(w.sent, 'Swap stayed dead after the swap it was waiting for landed').toHaveLength(2);
   });
 
+  const dropElsewhere = (wallet: string) => {
+    const key = `tegridy:swap-pending:v1:1:${wallet.toLowerCase()}`;
+    localStorage.removeItem(key);
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key })); });
+  };
+
+  it('and is not left dead when the pair was turned round and another tab settles it', async () => {
+    const r = openForm();
+    press(r);
+    act(() => r.result.current.flipDirection());
+    act(() => r.result.current.flipDirection());
+    dropElsewhere(w.wallet);
+    await settle();
+    act(() => r.result.current.setInputAmount('0.01'));
+    press(r);
+    expect(w.sent, 'another tab ended the hold and this form stayed latched').toHaveLength(2);
+  });
+
+  it('and is not left dead when another tab settled it before the pair was turned round', async () => {
+    const r = openForm();
+    press(r);
+    dropElsewhere(w.wallet);
+    await settle();
+    act(() => r.result.current.flipDirection());
+    act(() => r.result.current.flipDirection());
+    await settle();
+    act(() => r.result.current.setInputAmount('0.01'));
+    press(r);
+    expect(w.sent, 'the form stayed latched for a swap nothing holds any more').toHaveLength(2);
+  });
+
   it('while it is in a block whose result cannot be read', async () => {
     await sendAndLeave();
     w.chain = 'mined-unread';

@@ -457,6 +457,7 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                     slippage={swap.slippage}
                     onChainOutputFormatted={swap.outputFormatted}
                     held={swap.pendingSwap.held}
+                    holdsNow={swap.pendingSwap.holdsNow}
                   />
                 )}
 

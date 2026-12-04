@@ -24,7 +24,7 @@
  */
 import {
   test, expect,
-  anvilRpc, blindReceiptReads, expectMinedSuccessfully, expectUnconfirmedToast, forkTxCount, recordToasts,
+  anvilRpc, blindReceiptReads, expectMinedSuccessfully, expectUnconfirmedToast, forkTxCount, recordToasts, forkTxHash,
 } from './fixtures/wallet';
 
 const onAnvil = !!process.env.ANVIL_RPC_URL;
@@ -201,6 +201,11 @@ test.describe('Swap happy path', () => {
       const sent = forkTxCount(page);
       await swap.click();
       await expect.poll(() => forkTxCount(page), { timeout: 30_000 }).toBe(sent + 1);
+      // The count rises when the fixture sends; the page writes its note when the hash reaches it.
+      const hash = forkTxHash(page, sent) as string;
+      await expect
+        .poll(() => page.evaluate((h) => Object.entries(localStorage).some(([k, v]) => k.startsWith('tegridy:swap-pending:v1:1:') && String(v).includes(h)), hash))
+        .toBe(true);
 
       // A fresh load, as a reload or a return from another page.
       await page.goto('/swap');

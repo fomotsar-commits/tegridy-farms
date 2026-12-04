@@ -84,6 +84,19 @@ describe('the island order and a pending transaction', () => {
     expect(h.send).not.toHaveBeenCalled();
   });
 
+  it('a swap another tab sends during the test run stops the order before the wallet', async () => {
+    await open();
+    h.client.estimateGas.mockImplementationOnce(async () => {
+      localStorage.setItem(`tegridy:swap-pending:v1:8453:${h.account.address}`, JSON.stringify([{ hash: HASH, nonce: 3, what: '0.01 ETH for BNKR', sentAt: Date.now() }]));
+      return 100_000n;
+    });
+    fireEvent.click(buy());
+    await waitFor(() => expect(h.client.estimateFeesPerGas).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(h.send, 'the order went out beside the swap the other tab sent').not.toHaveBeenCalled();
+    expect(screen.getByText(/so this order was not sent/)).toBeInTheDocument();
+  });
+
   it('an order that confirms leaves nothing held', async () => {
     await open();
     fireEvent.click(buy());

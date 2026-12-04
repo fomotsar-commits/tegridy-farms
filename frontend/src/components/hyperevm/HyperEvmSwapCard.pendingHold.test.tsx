@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
     getTransactionReceipt: vi.fn(async () => { throw Object.assign(new Error('none'), { name: 'TransactionReceiptNotFoundError' }); }),
     getTransaction: vi.fn(async () => ({ nonce: 3, blockNumber: null })),
     getTransactionCount: vi.fn(async () => 3),
+    // No ERC-20 allowance yet, and a Permit2 allowance that needs no signature.
+    readContract: vi.fn(async ({ args }: { args: unknown[] }) => (args.length === 2 ? 0n : [10n ** 30n, 4_000_000_000, 0])),
   },
 }));
 
@@ -80,6 +82,24 @@ describe('a HyperEVM swap that was not answered', () => {
     await trySwap();
     expect(h.send, 'a second swap was sent while the first was not confirmed').toHaveBeenCalledTimes(1);
     expect(screen.getByText('A swap you sent is not confirmed yet')).toBeInTheDocument();
+  });
+
+  it('a swap another tab sends while the approval is mining stops this one', async () => {
+    h.receipt.mockImplementationOnce(async () => {
+      const key = `tegridy:swap-pending:v1:999:${h.account.address}`;
+      localStorage.setItem(key, JSON.stringify([{ hash: `0x${'f'.repeat(64)}`, nonce: 9, what: '1 HYPE for USDC', sentAt: Date.now() }]));
+      return { kind: 'success', receipt: {}, replacement: null };
+    });
+    renderWithProviders(<HyperEvmSwapCard />);
+    fireEvent.click(screen.getByLabelText('Swap the two coins'));
+    fireEvent.change(screen.getByLabelText(/Amount of .+ to pay/), { target: { value: '1' } });
+    await waitFor(() => expect(screen.getByTestId('hyperevm-swap-out')).not.toHaveTextContent(/^(0|\u2026)$/));
+    fireEvent.click(screen.getByTestId('hyperevm-swap-review-button'));
+    fireEvent.click(screen.getByTestId('hyperevm-swap-send'));
+    await waitFor(() => expect(h.receipt).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(h.send, 'the swap went out beside the one the other tab sent').toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/so this one was not sent/)).toBeInTheDocument();
   });
 
   it('one that confirms holds nothing', async () => {

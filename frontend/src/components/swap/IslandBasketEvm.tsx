@@ -203,6 +203,12 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
       mark(all, { tone: 'muted', text: 'Waiting' });
       for (let k = 0; k < order.length; k++) {
         const tx = order[k]!;
+        // Asked before every prompt: a swap sent elsewhere since the press holds what is left.
+        if (hold.holdsNow()) {
+          mark(order.slice(k).flatMap((t) => t.legs), { tone: 'muted', text: 'Not sent' });
+          setNotice({ tone: 'warn', text: `A swap you sent is not confirmed yet, so ${k === 0 ? 'this order' : 'the rest of this order'} was not sent.` });
+          return;
+        }
         mark(tx.legs, { tone: 'busy', text: 'At your wallet…' });
         const names = tx.legs.map((i) => fresh[i]!.coin.symbol).join(', ');
         const noteSent = hold.sender(`Island order: ${names}`);

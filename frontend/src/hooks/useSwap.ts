@@ -254,11 +254,15 @@ export function useSwap(opts?: { chainId?: number }) {
   // ---- Transaction writing ----
   /** Set at a swap's press (useSwapHold's `sender`): notes the hash that press produces. */
   const noteSentRef = useRef<((sent: `0x${string}`) => void) | null>(null);
+  /** A swap went out for the press that set the latch below. */
+  const sentSwapRef = useRef(false);
   const { writeContract, data: hash, isPending, reset, error: writeError } = useWriteContract({
     mutation: {
       // The options' callback runs even when the page was left while the wallet was asking.
       onSuccess: (sent, vars) => {
-        if (vars.functionName !== 'approve') noteSentRef.current?.(sent);
+        if (vars.functionName === 'approve') return;
+        sentSwapRef.current = true;
+        noteSentRef.current?.(sent);
       },
     },
   });
@@ -285,6 +289,7 @@ export function useSwap(opts?: { chainId?: number }) {
     if (chainId !== swapChain) { toast.error(switchMessage); return; }
     lastActionRef.current = 'approve';
     isPendingRef.current = true;
+    sentSwapRef.current = false;
     allowance.approve();
   }, [allowance, chainId, swapChain, switchMessage]);
 
@@ -336,16 +341,19 @@ export function useSwap(opts?: { chainId?: number }) {
     wallet: address,
     waitingOn: hash && !isReceiptUnreadable ? hash : null,
     onCleared: () => {
-      // Turning the pair round drops this page's wait, so nothing else will free the latch.
-      if (!hash && !isPending) {
-        isPendingRef.current = false;
-        lastActionRef.current = null;
-      }
       allowance.refetchAllowance();
       refetchFromBalance();
     },
   });
-  const { answered, holdsNow, sender } = pendingSwap;
+  const { held: swapHeld, answered, holdsNow, sender } = pendingSwap;
+  // Turning the pair round mid-swap drops this page's wait, so nothing below frees the latch.
+  // It goes once no note holds Swap, whoever ended it: this page, another tab or the button.
+  useEffect(() => {
+    if (!sentSwapRef.current || swapHeld || hash || isPending) return;
+    sentSwapRef.current = false;
+    isPendingRef.current = false;
+    lastActionRef.current = null;
+  }, [swapHeld, hash, isPending]);
   useEffect(() => {
     if (hash && (isSuccess || isReverted || isReplaced)) answered(hash);
   }, [hash, isSuccess, isReverted, isReplaced, answered]);
@@ -586,6 +594,7 @@ export function useSwap(opts?: { chainId?: number }) {
       isPendingRef.current = false;
       return;
     }
+    sentSwapRef.current = false;
     noteSentRef.current = sender(`${inputAmount} ${fromToken.symbol} for ${toToken.symbol}`);
     const deadlineTs = BigInt(Math.floor(Date.now() / 1000) + deadline * 60);
     const { path, selectedRoute, minimumReceived } = quote;
