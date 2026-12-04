@@ -776,9 +776,10 @@ export function useSwap(opts?: { chainId?: number }) {
     }
   }, [address, chainId, fromToken, toToken, parsedAmount, insufficientBalance, impactBlocked, swapType, deadline, quote, writeContract, signTypedDataAsync, publicClient, supportsFeeOnTransfer, allowance.needsApproval, inputAmount, venue, execVenue, swapChain, switchMessage, slippage, holdsNow, sender]);
 
-  // Turning the pair drops this page's wait (reset below). Not while the wallet is asking or
-  // an approval confirms: the answer would never be heard, and the button would stay latched.
-  const turnLocked = isPending || (isConfirming && lastWrite?.functionName === 'approve');
+  // Turning the pair drops this page's wait (reset below). Not while the wallet is asking, an
+  // approval confirms, or between the two steps of a two-step approval: the answer would
+  // never be heard, and the button would stay latched.
+  const turnLocked = isPending || allowance.isApprovingMultiStep || (isConfirming && lastWrite?.functionName === 'approve');
 
   const flipDirection = useCallback(() => {
     if (turnLocked) return;

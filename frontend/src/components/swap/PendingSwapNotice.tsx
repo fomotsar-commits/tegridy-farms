@@ -4,8 +4,9 @@ import type { SwapHold } from '../../hooks/useSwapHold';
 
 /** The surface's own words: a swap form swaps, an order or a quick buy buys. */
 const WORDS = {
-  swap: { again: 'Swapping', off: 'Swap', verb: 'swap' },
-  buy: { again: 'Buying', off: 'Buying', verb: 'buy' },
+  swap: { risk: 'Swapping again now could trade twice.', off: 'Swap', back: 'Swap', verb: 'swap' },
+  // A buying surface can hold on a sale sent from the form, so it never says "again" here.
+  buy: { risk: 'Buying now could trade twice.', off: 'Buying', back: 'buying', verb: 'buy' },
 } as const;
 /** Newest first; more than these are counted, and the button answers for them all. */
 const ROWS = 3;
@@ -26,8 +27,8 @@ export function PendingSwapNotice({ hold, chainId, act = 'swap', className = '' 
       style={{ background: 'rgba(8,13,28,0.94)', border: '1px solid rgba(255,178,55,0.55)' }}
     >
       <p role="status" className="text-[13px] font-semibold text-amber-200">Your earlier swap is not confirmed yet</p>
-      <p className="text-[12px] leading-snug text-white/85">{`${words.again} again now could trade twice. ${words.off} stays off until that swap confirms or fails.`}</p>
-      {hold.look === 'mined' && <p className="text-[12px] leading-snug text-white/75">It is on chain, but we could not read yet whether it went through. Check it on the explorer first.</p>}
+      <p className="text-[12px] leading-snug text-white/85">{`${words.risk} ${words.off} stays off until that swap confirms or fails.`}</p>
+      {hold.look === 'mined' && <p className="text-[12px] leading-snug text-white/75">{`It is on chain, but we could not read yet whether it went through. Check it on the explorer before you ${words.verb} again.`}</p>}
       {hold.look === 'unread' && <p className="text-[12px] leading-snug text-white/75">We could not reach the network just now. We will keep trying.</p>}
       <ul>
         {rows.map((n) => (
@@ -44,7 +45,7 @@ export function PendingSwapNotice({ hold, chainId, act = 'swap', className = '' 
           </li>
         ))}
       </ul>
-      {more > 0 && <p className="text-[12px] text-white/75">{`and ${more} more`}</p>}
+      {more > 0 && <p className="text-[12px] text-white/75">{`and ${more} more, not listed here`}</p>}
       <button
         type="button"
         onClick={hold.release}
@@ -53,7 +54,7 @@ export function PendingSwapNotice({ hold, chainId, act = 'swap', className = '' 
       >
         {`I checked my wallet, let me ${words.verb} again`}
       </button>
-      <p className="text-[11px] leading-snug text-white/65">{`This button only turns ${act === 'swap' ? 'Swap' : 'buying'} back on. It does not cancel that swap. If your wallet still shows it as pending, speed it up or cancel it there first.`}</p>
+      <p className="text-[11px] leading-snug text-white/65">{`This button only turns ${words.back} back on. It does not cancel that swap. If your wallet still shows it as pending, speed it up or cancel it there first.`}</p>
     </div>
   );
 }

@@ -20,7 +20,7 @@ describe('the pending-swap notice', () => {
 
   it('on a buying surface, speaks of buying', () => {
     render(<PendingSwapNotice hold={hold({})} chainId={1} act="buy" />);
-    expect(text()).toContain('Buying stays off until that swap confirms or fails.');
+    expect(text()).toContain('Buying now could trade twice. Buying stays off until that swap confirms or fails.');
     expect(screen.getByRole('button', { name: 'I checked my wallet, let me buy again' })).toBeInTheDocument();
     expect(text()).not.toContain('Swap stays off');
   });
@@ -28,12 +28,14 @@ describe('the pending-swap notice', () => {
   it('draws three notes at most and counts the rest', () => {
     render(<PendingSwapNotice hold={hold({ shown: [1, 2, 3, 4, 5].map((i) => note(i)) })} chainId={1} />);
     expect(screen.getAllByRole('link')).toHaveLength(3);
-    expect(text()).toContain('and 2 more');
+    expect(text()).toContain('and 2 more, not listed here');
   });
 
   it('says plainly what it could not read', () => {
     const { rerender } = render(<PendingSwapNotice hold={hold({ look: 'mined' })} chainId={1} />);
-    expect(text()).toContain('It is on chain, but we could not read yet whether it went through.');
+    expect(text()).toContain('It is on chain, but we could not read yet whether it went through. Check it on the explorer before you swap again.');
+    rerender(<PendingSwapNotice hold={hold({ look: 'mined' })} chainId={1} act="buy" />);
+    expect(text()).toContain('Check it on the explorer before you buy again.');
     rerender(<PendingSwapNotice hold={hold({ look: 'unread' })} chainId={1} />);
     expect(text()).toContain('We could not reach the network just now. We will keep trying.');
   });
