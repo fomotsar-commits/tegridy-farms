@@ -3,6 +3,7 @@
 // recorded 2026-10-19) and the figures of that day's hand read; the cursor and write
 // rules against fakes. Each `it` names the broken reader it would catch.
 import { describe, it, expect, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -25,6 +26,7 @@ import {
   decodePool,
   evmSwapLeg,
   hyperEvmCounted,
+  isPoolAccount,
   jupiterSwap,
   poolSwap,
   readEvmChain,
@@ -37,7 +39,8 @@ import { DB_TIMEOUT_MS, READERS, RUN_BUDGET_MS, addUp, islandPrices, legUsd, mai
 import { VOLUME_SOURCES, summarize, volumeSources } from "../api/_lib/venueVolumePolicy.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FX = JSON.parse(readFileSync(join(HERE, "fixtures", "venue-volume", "mainnet.json"), "utf-8"));
+// The pool transactions' instructions were read again on 2026-12-04, for the pool reader.
+const FX =JSON.parse(readFileSync(join(HERE, "fixtures", "venue-volume", "mainnet.json"), "utf-8"));
 // Test runs of V2 builds (2026-10-23), shaped as transactions: no V2 swap of ours was on chain yet.
 const V2 = JSON.parse(readFileSync(join(HERE, "fixtures", "venue-volume", "v2-simulation.json"), "utf-8"));
 // Read 2026-11-10: a price keeper trip, and two swaps whose fee was paid in USDT.
@@ -56,7 +59,37 @@ const BAYLA = "7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump";
 const SOL_BAYLA = decodePool("ErvzV1NMZmcfAqZtGH4AQhYAjn77nJEworKK1mYPz5w4", FX.pool_solBayla);
 const BAYLA_USDC = decodePool("J35mQ6UF9PpB6bQMes2TRVUMbJVPwMYjcfapbkdm8mYm", FX.pool_baylaUsdc);
 
-describe("our pools: a swap is one vault up and the other down", () => {
+// A transaction shaped as getTransaction (jsonParsed) returns it, built from its instructions.
+// `call` is a program's instruction by its Anchor name, with the instructions it calls; `move`
+// is a token transfer. Every token account starts at 10^15 and the balances are what the
+// transfers leave, so a reader of balances and a reader of instructions see the same chain.
+const anchorTag = (name) => createHash("sha256").update(name).digest().subarray(0, 8);
+const call = (programId, name, inner = []) => ({ programId, data: base58(Buffer.concat([anchorTag(`global:${name}`), Buffer.alloc(16, 1)])), inner });
+const move = (source, destination, amount) => ({
+  programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  parsed: { type: "transferChecked", info: { source, destination, tokenAmount: { amount: String(amount) } } },
+});
+function txOf(payer, top) {
+  const strip = ({ inner: _inner, ...ix }, stackHeight) => ({ ...ix, stackHeight });
+  const flat = (list, height) => list.flatMap((ix) => [strip(ix, height), ...flat(ix.inner ?? [], height + 1)]);
+  const instructions = top.map((ix) => strip(ix, 1));
+  const innerInstructions = top.map((ix, index) => ({ index, instructions: flat(ix.inner ?? [], 2) })).filter((g) => g.instructions.length);
+  const moves = [...instructions, ...innerInstructions.flatMap((g) => g.instructions)].filter((ix) => ix.parsed).map((ix) => ix.parsed.info);
+  const keys = [payer, ...new Set(moves.flatMap((m) => [m.source, m.destination]))];
+  const pre = keys.slice(1).map(() => 10n ** 15n);
+  const post = [...pre];
+  for (const m of moves) {
+    post[keys.indexOf(m.source) - 1] -= BigInt(m.tokenAmount.amount);
+    post[keys.indexOf(m.destination) - 1] += BigInt(m.tokenAmount.amount);
+  }
+  const balances = (list) => list.map((n, i) => ({ accountIndex: i + 1, uiTokenAmount: { amount: String(n) } }));
+  return {
+    meta: { err: null, preTokenBalances: balances(pre), postTokenBalances: balances(post), innerInstructions },
+    transaction: { signatures: ["built"], message: { accountKeys: keys, instructions } },
+  };
+}
+
+describe("our pools: a swap is one vault in and the other out, by the pool program's own swap calls", () => {
   it("reads the pool layout (vaults at 72/104, mints at 168/200, decimals at 331/332)", () => {
     expect(SOL_BAYLA.mint0).toBe(SOL_MINT);
     expect(SOL_BAYLA.mint1).toBe(BAYLA);
@@ -92,6 +125,98 @@ describe("our pools: a swap is one vault up and the other down", () => {
     expect(hit).toEqual({ leg: { mint: SOL_MINT, raw: 55_848_246n }, payer: KEEPER });
     const t = await addUp(null, [hit], async () => 100, SOLANA_BOTS);
     expect(t).toEqual({ swaps: 1, usd: 5.584825, unpriced: 0, bot_swaps: 1, bot_usd: 5.584825 });
+  });
+});
+
+describe("our pools: only the pool program's own swap calls count", () => {
+  const { vault0: SOL_VAULT, vault1: BAYLA_VAULT } = SOL_BAYLA;
+  const [LP, TRADER, SWEEPER] = ["Lp11111111111111111111111111111111111111111", "Trader1111111111111111111111111111111111111", "Sweeper111111111111111111111111111111111111"];
+  const ROUTER = "Router1111111111111111111111111111111111111";
+  const swapIn = (name = "swap_base_input") =>
+    call(VENUE_PROGRAM, name, [move("traderSol", SOL_VAULT, 500_000_000), move(BAYLA_VAULT, "traderBayla", 4_000_000_000)]);
+
+  it("reads the real pools' tag and the two swap calls' tags as the program names them", () => {
+    expect(Buffer.from(FX.pool_solBayla, "base64").subarray(0, 8)).toEqual(anchorTag("account:PoolState"));
+    expect(Buffer.from(NOV.pool_keeperCoin, "base64").subarray(0, 8)).toEqual(anchorTag("account:PoolState"));
+    const tags = [FX.poolSolIn, FX.poolBaylaIn, FX.poolUsdcIn, NOV.keeperTrip].map((tx) =>
+      tx.transaction.message.instructions.filter((ix) => ix.programId === VENUE_PROGRAM).map((ix) => unbase58(ix.data).subarray(0, 8).toString("hex")),
+    );
+    expect(tags).toEqual([1, 2, 3, 4].map(() => [anchorTag("global:swap_base_input").toString("hex")]));
+  });
+
+  it("counts a swap at its own amounts, on either swap call", () => {
+    const want = { leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER };
+    expect(poolSwap(txOf(TRADER, [swapIn()]), SOL_BAYLA)).toEqual(want);
+    expect(poolSwap(txOf(TRADER, [swapIn("swap_base_output")]), SOL_BAYLA)).toEqual(want);
+    // Some nodes give a top-level instruction no stack height: it is 1.
+    const unnumbered = txOf(TRADER, [swapIn()]);
+    delete unnumbered.transaction.message.instructions[0].stackHeight;
+    expect(poolSwap(unnumbered, SOL_BAYLA)).toEqual(want);
+  });
+
+  it("counts no swap in a transaction where the pool program made no swap call, whatever its vaults did", () => {
+    const tx = txOf(LP, [
+      move("lpSol", SOL_VAULT, 1_000_000_000_000),
+      call(VENUE_PROGRAM, "withdraw", [move(SOL_VAULT, "lpSol", 1_000_000), move(BAYLA_VAULT, "lpBayla", 1_000_000)]),
+    ]);
+    expect(poolSwap(tx, SOL_BAYLA)).toBeNull();
+    const beside = txOf(LP, [
+      move("lpSol", SOL_VAULT, 1_000_000_000_000),
+      call(VENUE_PROGRAM, "sweep_fees", [move(SOL_VAULT, "ownerSol", 1_000), move(BAYLA_VAULT, "ownerBayla", 1_000)]),
+    ]);
+    expect(poolSwap(beside, SOL_BAYLA)).toBeNull();
+  });
+
+  it("counts a swap at its own amounts when a fee sweep moves the same vaults in that transaction", () => {
+    const tx = txOf(TRADER, [swapIn(), call(VENUE_PROGRAM, "sweep_fees", [move(SOL_VAULT, "ownerSol", 20_000_000), move(BAYLA_VAULT, "ownerBayla", 70_000_000)])]);
+    expect(poolSwap(tx, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
+  });
+
+  it("counts only calls to the pool program itself, never another program's call of the same name", () => {
+    const tx = txOf(LP, [
+      call(ROUTER, "swap_base_input", [move("lpSol", SOL_VAULT, 1_000_000_000_000)]),
+      call(VENUE_PROGRAM, "withdraw", [move(SOL_VAULT, "lpSol", 1_000_000), move(BAYLA_VAULT, "lpBayla", 1_000_000)]),
+    ]);
+    expect(poolSwap(tx, SOL_BAYLA)).toBeNull();
+    const around = txOf(TRADER, [call(ROUTER, "swap_base_input", [move("lpSol", SOL_VAULT, 1_000_000_000_000), swapIn()])]);
+    expect(poolSwap(around, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
+  });
+
+  it("counts a swap call made inside another program's call, on that call's own transfers", () => {
+    const tx = txOf(TRADER, [call(ROUTER, "route", [swapIn("swap_base_output")])]);
+    expect(tx.meta.innerInstructions[0].instructions.map((ix) => ix.stackHeight)).toEqual([2, 3, 3]);
+    expect(poolSwap(tx, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
+  });
+
+  it("counts only the transfers a swap call makes itself, not those of a call beneath it", () => {
+    const deeper = call(ROUTER, "hook", [move("lpSol", SOL_VAULT, 1_000_000_000_000)]);
+    const tx = txOf(TRADER, [call(VENUE_PROGRAM, "swap_base_input", [move("traderSol", SOL_VAULT, 500_000_000), deeper, move(BAYLA_VAULT, "traderBayla", 4_000_000_000)])]);
+    expect(poolSwap(tx, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
+  });
+
+  it("ends a swap call's transfers at the next call beside it", () => {
+    const tx = txOf(TRADER, [call(ROUTER, "route", [swapIn(), call(ROUTER, "next", [move("lpSol", SOL_VAULT, 1_000_000_000_000)])])]);
+    expect(tx.meta.innerInstructions[0].instructions.map((ix) => ix.stackHeight)).toEqual([2, 3, 3, 2, 3]);
+    expect(poolSwap(tx, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
+  });
+
+  it("counts only the token programs' transfers", () => {
+    const tx = txOf(TRADER, [call(VENUE_PROGRAM, "swap_base_input", [move("traderSol", SOL_VAULT, 500_000_000), move(BAYLA_VAULT, "traderBayla", 4_000_000_000), move("lpSol", SOL_VAULT, 1_000_000_000_000)])]);
+    tx.meta.innerInstructions[0].instructions[2].programId = ROUTER;
+    expect(poolSwap(tx, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
+  });
+
+  it("refuses an inner instruction with no stack height instead of guessing whose it is", () => {
+    const tx = txOf(TRADER, [swapIn()]);
+    delete tx.meta.innerInstructions[0].instructions[1].stackHeight;
+    expect(() => poolSwap(tx, SOL_BAYLA)).toThrow(/no stack height: built/);
+  });
+
+  it("knows a pool account by its tag as well as its size", () => {
+    expect(isPoolAccount(FX.pool_solBayla)).toBe(true);
+    expect(isPoolAccount(Buffer.alloc(637).toString("base64"))).toBe(false);
+    expect(isPoolAccount(Buffer.from(FX.pool_solBayla, "base64").subarray(0, 600).toString("base64"))).toBe(false);
+    expect(() => decodePool(SWEEPER, Buffer.alloc(637).toString("base64"))).toThrow(/no pool tag/);
   });
 });
 
@@ -241,12 +366,13 @@ describe("Ethereum pair: the WETH leg of each Swap log", () => {
   });
 });
 
-// A fake Solana RPC over the fixtures: one pool with three transactions.
-function fakeSolana(sigs, txs) {
+// A fake Solana RPC over the fixtures: one pool with three transactions, after any `others`
+// the program also owns.
+function fakeSolana(sigs, txs, others = []) {
   const calls = [];
   const call = async (method, params) => {
     calls.push([method, params]);
-    if (method === "getProgramAccounts") return [{ pubkey: SOL_BAYLA.address, account: { data: [FX.pool_solBayla, "base64"] } }];
+    if (method === "getProgramAccounts") return [...others, { pubkey: SOL_BAYLA.address, account: { data: [FX.pool_solBayla, "base64"] } }];
     if (method === "getSignaturesForAddress") {
       const until = params[1].until;
       const newestFirst = [...sigs].reverse();
@@ -283,6 +409,15 @@ describe("the Solana cursor: each run reads only what is new", () => {
     expect(second.swaps).toHaveLength(0);
     const lastList = f.calls.filter(([m]) => m === "getSignaturesForAddress").at(-1);
     expect(lastList[1][1].until).toBe("c");
+  });
+
+  it("reads only the program's pool accounts: an empty account of a pool's size is neither read nor counted", async () => {
+    const empty = base58(Buffer.alloc(32, 9));
+    const f = fakeSolana(sigs, txs, [{ pubkey: empty, account: { data: [Buffer.alloc(637).toString("base64"), "base64"] } }]);
+    const got = await readSolanaPools(f.call, {});
+    expect(got.swaps).toHaveLength(1);
+    expect(got.cursor).toEqual({ [SOL_BAYLA.address]: "c" });
+    expect(f.calls.filter(([m, p]) => m === "getSignaturesForAddress" && p[0] !== SOL_BAYLA.address)).toEqual([]);
   });
 
   it("reads a version 1 transaction (on mainnet in our pools since 2026-11-05) and counts its swap", async () => {
@@ -901,12 +1036,8 @@ describe("NFT Lending: each new loan's WETH", () => {
 describe("island coins: a swap with no SOL, USDC or USDT leg is valued on its island coin", () => {
   const BRAINLET = ISLAND_COINS.find((c) => c.symbol === "BRAINLET").mint;
   const SOY = ISLAND_COINS.find((c) => c.symbol === "SOY").mint;
-  const balance = (accountIndex, amount) => ({ accountIndex, uiTokenAmount: { amount: String(amount) } });
   // A BRAINLET/SOY pool (7JZ4Qnjh…, 15 transactions by 2026-11-13): 2 SOY in, 30 BRAINLET out.
-  const tx = {
-    meta: { err: null, preTokenBalances: [balance(1, 100_000_000), balance(2, 100_000_000)], postTokenBalances: [balance(1, 70_000_000), balance(2, 102_000_000)] },
-    transaction: { message: { accountKeys: ["trader", "v0", "v1"] } },
-  };
+  const tx = txOf("trader", [call(VENUE_PROGRAM, "swap_base_input", [move("traderSoy", "v1", 2_000_000), move("v0", "traderBrainlet", 30_000_000)])]);
 
   it("names the same island coins as the pool index, in its order", async () => {
     const { QUOTE_COINS } = await import("../api/_lib/pool-index.js");
