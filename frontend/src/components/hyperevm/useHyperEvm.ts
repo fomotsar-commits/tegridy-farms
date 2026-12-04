@@ -68,6 +68,15 @@ export type SendState =
   | { kind: 'done'; hash: `0x${string}` }
   | { kind: 'failed'; message: string; hash?: `0x${string}` };
 
+export interface SendStep {
+  label: string;
+  tx: () => Promise<{ to: `0x${string}`; data: `0x${string}`; value: bigint } | null>;
+  /** The wallet sent it. */
+  sent?: (hash: `0x${string}`) => void;
+  /** Its receipt wait read an answer: confirmed, refused or replaced. */
+  answered?: (hash: `0x${string}`) => void;
+}
+
 /**
  * Sends HyperEVM transactions one at a time and waits for each receipt (txErrors.ts's wait, the
  * one every direct caller uses). A step that does not land stops the run: nothing after it is sent.
@@ -92,7 +101,7 @@ export function useHyperEvmSend() {
 
   /** Each step builds its transaction when its turn comes, so a later step can read what an earlier one did. */
   const run = useCallback(
-    async (steps: { label: string; tx: () => Promise<{ to: `0x${string}`; data: `0x${string}`; value: bigint } | null> }[]): Promise<boolean> => {
+    async (steps: SendStep[]): Promise<boolean> => {
       if (busy.current || !client || !address) return false;
       busy.current = true;
       try {
@@ -103,8 +112,10 @@ export function useHyperEvmSend() {
           if (!tx) continue;
           const hash = await sendTransactionAsync({ chainId: HYPEREVM_CHAIN_ID, to: tx.to, data: tx.data, value: tx.value });
           last = hash;
+          step.sent?.(hash);
           setState({ kind: 'mining', step: step.label, hash });
           const outcome = await waitForReceiptOutcome(client, hash);
+          if (outcome.kind !== 'unreadable') step.answered?.(hash);
           if (outcome.kind !== 'success') {
             const why = outcome.kind === 'reverted' ? 'was refused on chain' : outcome.kind === 'replaced' ? 'was replaced in your wallet' : 'could not be confirmed yet';
             setState({ kind: 'failed', message: `${step.label} ${why}. Nothing after it was sent.`, hash });

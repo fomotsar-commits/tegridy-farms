@@ -15,6 +15,31 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-03: a callback on whoever deletes a shared record is not told to everyone who read it
+
+**Believed:** when a pending swap is answered, the form that holds is told, because dropping the note calls `onCleared`.
+
+**Measured** (the read of #1429, mainnet fork, 390 px): the Ethereum form and the island order inside it each run
+`useSwapHold` over one note. The child's look ran first and dropped it, so the form's `onCleared` never ran. Its
+allowance read has no timer: after an exact approval was spent, the button still read Swap, and the next sale went to
+the wallet and reverted on chain. Every unit test had one instance, and passed.
+
+**Do:** each reader of a shared store derives "it ended" from the store (what this instance showed against what is
+there now), never from having done the delete. Test with two instances over one record.
+
+## 2026-12-03: vitest's testTimeout does not end a test whose component re-renders for ever
+
+**Believed:** a test that never finishes is failed at `testTimeout`, 5 s by default, so a hung run is a slow machine.
+
+**Measured** (`HyperEvmSwapCard.pendingHold.test.tsx`, first draft): the `usePools` mock returned a new object, with a
+new `pools` array, on every call. The card's quote effect depends on the pools and sets state, so every render
+scheduled the next. The run passed 300 s with no verdict and was stopped by hand. With one hoisted object returned
+from the mock, the file passed.
+
+**Do:** a mocked hook whose result an effect depends on returns the same object every call (`vi.hoisted`). Run a new
+test file under an outer limit (`timeout 200 npx vitest run <file>`), and after stopping one, check that no `node`
+process of that worktree is left.
+
 ## 2026-12-02: with a page change held, the browser's history is already one entry ahead, and a state reset can be dropped
 
 **Believed:** while the old page is held (the note below), the router's location and the browser agree, so a press on
