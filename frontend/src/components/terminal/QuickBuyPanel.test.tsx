@@ -215,8 +215,8 @@ describe('a swap that was sent and not answered', () => {
     hold.now = { ...before, held: true, shown: [{ hash: `0x${'f'.repeat(64)}`, nonce: null, what: '0.1 ETH for TOWELI', sentAt: Date.now() }], holdsNow: () => true };
     try {
       renderPanel({ token: '0x420698CFdEDdEa6bc78D59bC17798113ad278F9D' });
-      expect(within(panel()).getByText('A swap you sent is not confirmed yet')).toBeInTheDocument();
-      expect(within(panel()).getByRole('button', { name: /waiting for your last swap/i })).toBeDisabled();
+      expect(within(panel()).getByText('Your earlier swap is not confirmed yet')).toBeInTheDocument();
+      expect(within(panel()).getByRole('button', { name: /waiting for your earlier swap/i })).toBeDisabled();
     } finally {
       hold.now = before;
     }

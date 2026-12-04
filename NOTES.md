@@ -15,6 +15,18 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-03: a callback on whoever deletes a shared record is not told to everyone who read it
+
+**Believed:** when a pending swap is answered, the form that holds is told, because dropping the note calls `onCleared`.
+
+**Measured** (the read of #1429, mainnet fork, 390 px): the Ethereum form and the island order inside it each run
+`useSwapHold` over one note. The child's look ran first and dropped it, so the form's `onCleared` never ran. Its
+allowance read has no timer: after an exact approval was spent, the button still read Swap, and the next sale went to
+the wallet and reverted on chain. Every unit test had one instance, and passed.
+
+**Do:** each reader of a shared store derives "it ended" from the store (what this instance showed against what is
+there now), never from having done the delete. Test with two instances over one record.
+
 ## 2026-12-03: vitest's testTimeout does not end a test whose component re-renders for ever
 
 **Believed:** a test that never finishes is failed at `testTimeout`, 5 s by default, so a hung run is a slow machine.

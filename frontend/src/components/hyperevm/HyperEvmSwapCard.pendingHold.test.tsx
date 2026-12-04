@@ -81,7 +81,7 @@ describe('a HyperEVM swap that was not answered', () => {
     renderWithProviders(<HyperEvmSwapCard />);
     await trySwap();
     expect(h.send, 'a second swap was sent while the first was not confirmed').toHaveBeenCalledTimes(1);
-    expect(screen.getByText('A swap you sent is not confirmed yet')).toBeInTheDocument();
+    expect(screen.getByText('Your earlier swap is not confirmed yet')).toBeInTheDocument();
   });
 
   it('a swap another tab sends while the approval is mining stops this one', async () => {

@@ -19,6 +19,8 @@ const w = vi.hoisted(() => ({
   wait: 'waiting' as 'waiting' | 'unread' | 'success',
   /** What the chain says when it is asked directly. */
   chain: 'pending' as 'pending' | 'success' | 'reverted' | 'moved' | 'mined-unread' | 'down',
+  /** Which balances were asked for again: a token's address, or the wallet's own coin. */
+  reread: [] as string[],
 }));
 
 vi.mock('wagmi', async () => {
@@ -43,9 +45,9 @@ vi.mock('wagmi', async () => {
   return {
     useAccount: () => ({ address: w.wallet, isConnected: true }),
     useChainId: () => w.chainId,
-    useReadContract: () => ({ data: undefined, refetch: vi.fn() }),
+    useReadContract: (a: { address?: string }) => ({ data: undefined, refetch: () => { w.reread.push(String(a?.address)); } }),
     useReadContracts: () => ({ data: [], refetch: vi.fn() }),
-    useBalance: () => ({ data: { value: 10n ** 24n, decimals: 18, symbol: 'ETH' }, refetch: vi.fn() }),
+    useBalance: () => ({ data: { value: 10n ** 24n, decimals: 18, symbol: 'ETH' }, refetch: () => { w.reread.push('coin'); } }),
     usePublicClient: () => client,
     useSignTypedData: () => ({ signTypedDataAsync: vi.fn() }),
     // As wagmi: the hash lands on `data`, and the options' onSuccess runs for it.
@@ -122,6 +124,7 @@ beforeEach(() => {
   w.sent = [];
   w.wait = 'waiting';
   w.chain = 'pending';
+  w.reread = [];
 });
 afterEach(() => vi.useRealTimers());
 
@@ -167,11 +170,20 @@ describe('a sent swap holds Swap', () => {
     expect(w.sent).toHaveLength(2);
   });
 
+  it('and when it ends while away, the coin paid and the coin received are read again', async () => {
+    await sendAndLeave();
+    w.chain = 'success';
+    const r = await comeBack();
+    const received = r.result.current.toToken!.address;
+    expect(w.reread, 'the coin balance still shows what it held before the swap').toContain('coin');
+    expect(w.reread, 'the received balance was not read again').toContain(received);
+  });
+
   it('until it is refused: coming back says nothing was swapped, and the next swap is sent', async () => {
     await sendAndLeave();
     w.chain = 'reverted';
     const r = await comeBack();
-    expect(vi.mocked(toast.error).mock.calls.map(([t]) => t)).toContain('Your earlier swap was refused on chain');
+    expect(vi.mocked(toast.error).mock.calls.map(([t]) => t)).toContain('Your earlier swap failed');
     press(r);
     expect(w.sent).toHaveLength(2);
   });
@@ -259,7 +271,7 @@ describe('what lets it go', () => {
     press(r);
     expect(w.sent, 'one look is not enough to call a swap replaced').toHaveLength(1);
     await settle(ONE_LOOK);
-    expect(vi.mocked(toast.warning).mock.calls.map(([t]) => t)).toContain('Your wallet moved past that swap');
+    expect(vi.mocked(toast.warning).mock.calls.map(([t]) => t)).toContain('That swap was replaced in your wallet');
     press(r);
     expect(w.sent).toHaveLength(2);
   });

@@ -271,7 +271,7 @@ export function QuickBuyPanel({ token, safety, network, pool }: QuickBuyPanelPro
             </label>
           ) : null}
 
-          <PendingSwapNotice hold={swap.pendingSwap} chainId={swap.swapChainId} className="mt-3" />
+          <PendingSwapNotice hold={swap.pendingSwap} chainId={swap.swapChainId} act="buy" className="mt-3" />
 
           <div className="mt-3 flex gap-2">
             {swap.needsApproval ? (
@@ -290,7 +290,7 @@ export function QuickBuyPanel({ token, safety, network, pool }: QuickBuyPanelPro
               disabled={blocked || swap.needsApproval || swap.isPending || swap.pendingSwap.held || swap.insufficientBalance || swap.impactBlocked}
               className="inline-flex min-h-11 items-center rounded-md border border-emerald-400/50 bg-emerald-400/10 px-3 text-xs font-semibold text-white disabled:opacity-40"
             >
-              {swap.isPending || swap.isConfirming ? 'Submitting…' : swap.pendingSwap.shown.length > 0 ? 'Waiting for your last swap' : 'Buy'}
+              {swap.isPending || swap.isConfirming ? 'Submitting…' : swap.pendingSwap.shown.length > 0 ? 'Waiting for your earlier swap' : 'Buy'}
             </button>
           </div>
         </>

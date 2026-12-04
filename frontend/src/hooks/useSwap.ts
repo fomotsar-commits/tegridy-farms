@@ -16,7 +16,7 @@ import { buyWithEth, sellForEth, permit2Domain, PERMIT2, PERMIT2_ALLOWANCE_ABI, 
 import { useReplacedTxNotice } from './useReceiptOutcome';
 import { useSwapQuote, QUOTE_MAX_AGE_MS as _QUOTE_MAX_AGE_MS } from './useSwapQuote';
 import { useSwapAllowance } from './useSwapAllowance';
-import { useSwapHold } from './useSwapHold';
+import { HELD_SWAP_NOT_SENT, useSwapHold } from './useSwapHold';
 
 // re-export so external consumers can read the constant.
 export const QUOTE_MAX_AGE_MS = _QUOTE_MAX_AGE_MS;
@@ -227,7 +227,7 @@ export function useSwap(opts?: { chainId?: number }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publicClient, chainId, tokensChain]);
 
-  const { data: ethBalance } = useBalance({ address, chainId: swapChain, query: { refetchInterval: 30_000 } });
+  const { data: ethBalance, refetch: refetchCoinBalance } = useBalance({ address, chainId: swapChain, query: { refetchInterval: 30_000 } });
 
   // Derived values
   const swapType = fromToken && toToken ? getSwapType(fromToken, toToken) : null;
@@ -256,7 +256,7 @@ export function useSwap(opts?: { chainId?: number }) {
   const noteSentRef = useRef<((sent: `0x${string}`) => void) | null>(null);
   /** A swap went out for the press that set the latch below. */
   const sentSwapRef = useRef(false);
-  const { writeContract, data: hash, isPending, reset, error: writeError } = useWriteContract({
+  const { writeContract, data: hash, isPending, reset, error: writeError, variables: lastWrite } = useWriteContract({
     mutation: {
       // The options' callback runs even when the page was left while the wallet was asking.
       onSuccess: (sent, vars) => {
@@ -304,7 +304,7 @@ export function useSwap(opts?: { chainId?: number }) {
     query: { enabled: !!address && !!fromToken && !fromToken.isNative, refetchInterval: 30_000 },
   });
 
-  const { data: toTokenBalance } = useReadContract({
+  const { data: toTokenBalance, refetch: refetchToBalance } = useReadContract({
     address: (toToken && !toToken.isNative ? toToken.address : NO_TOKEN) as `0x${string}`,
     abi: ERC20_ABI,
     functionName: 'balanceOf',
@@ -340,9 +340,12 @@ export function useSwap(opts?: { chainId?: number }) {
     chainId: swapChain,
     wallet: address,
     waitingOn: hash && !isReceiptUnreadable ? hash : null,
+    // The allowance has no timer: left stale, a spent approval still reads as Swap.
     onCleared: () => {
       allowance.refetchAllowance();
       refetchFromBalance();
+      refetchToBalance();
+      refetchCoinBalance();
     },
   });
   const { held: swapHeld, answered, holdsNow, sender } = pendingSwap;
@@ -623,6 +626,13 @@ export function useSwap(opts?: { chainId?: number }) {
       // A sale: the router pulls the coin through Permit2. Unless a Permit2 allowance to
       // the router already covers it, the seller signs one for exactly this amount, for
       // thirty minutes, and the router spends it in the same transaction.
+      // Nothing was sent: release the latch and the snapshots, as a write error does.
+      const unsent = () => {
+        isPendingRef.current = false;
+        lastActionRef.current = null;
+        submittedInputAmountRef.current = '';
+        submittedRouteRef.current = '';
+      };
       void (async () => {
         try {
           if (!publicClient) throw new Error(`No connection to ${venue.name}`);
@@ -641,13 +651,15 @@ export function useSwap(opts?: { chainId?: number }) {
             permit = { permit: message, signature };
           }
           const call = sellForEth({ chainId: swapChain, coin: leg.coin, weth: venue.weth, poolFee: leg.poolFee, amountIn: parsedAmount, minOut: minReceivedRaw, feeBips, feeRecipient, permit });
+          // The signature can take its time: asked again before the sale goes to the wallet.
+          if (holdsNow()) {
+            unsent();
+            toast.error(HELD_SWAP_NOT_SENT);
+            return;
+          }
           writeContract({ chainId: swapChain, address: leg.router, abi: UNIVERSAL_ROUTER_ABI, functionName: 'execute', args: [call.commands, call.inputs, deadlineTs] });
         } catch (e) {
-          // Nothing was sent: release the latch and the snapshots, as a write error does.
-          isPendingRef.current = false;
-          lastActionRef.current = null;
-          submittedInputAmountRef.current = '';
-          submittedRouteRef.current = '';
+          unsent();
           if (isUserRejection(e)) toast.error('Signature cancelled. Nothing was sold.');
           else toast.error('Could not prepare the sale. Nothing was sold.', { description: extractErrorMessage(e) });
         }
@@ -764,7 +776,12 @@ export function useSwap(opts?: { chainId?: number }) {
     }
   }, [address, chainId, fromToken, toToken, parsedAmount, insufficientBalance, impactBlocked, swapType, deadline, quote, writeContract, signTypedDataAsync, publicClient, supportsFeeOnTransfer, allowance.needsApproval, inputAmount, venue, execVenue, swapChain, switchMessage, slippage, holdsNow, sender]);
 
+  // Turning the pair drops this page's wait (reset below). Not while the wallet is asking or
+  // an approval confirms: the answer would never be heard, and the button would stay latched.
+  const turnLocked = isPending || (isConfirming && lastWrite?.functionName === 'approve');
+
   const flipDirection = useCallback(() => {
+    if (turnLocked) return;
     const prev = fromToken;
     setFromToken(toToken);
     setToToken(prev);
@@ -772,7 +789,7 @@ export function useSwap(opts?: { chainId?: number }) {
     // instead of clearing to placeholder. A fresh quote loads for the reversed
     // pair from the unchanged input. We still reset() the tx state.
     reset();
-  }, [fromToken, toToken, reset]);
+  }, [fromToken, toToken, reset, turnLocked]);
 
   const addCustomToken = useCallback(async (token: TokenInfo) => {
     // F198: refuse import on the wrong chain. The custom-token store is
@@ -831,6 +848,7 @@ export function useSwap(opts?: { chainId?: number }) {
     approve: approveAndTag,
     executeSwap,
     flipDirection,
+    turnLocked,
     isPending,
     isConfirming,
     isSuccess,

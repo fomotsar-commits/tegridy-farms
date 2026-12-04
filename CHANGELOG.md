@@ -9,7 +9,8 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-03
 
-- Swap on Ethereum, Base, Robinhood Chain and HyperEVM: while a swap you sent is unconfirmed, Swap stays off, also after you leave the page or reload. The form names that swap with an explorer link, says how it ended, and offers "I checked my wallet, let me swap again".
+- Swap on Ethereum, Base, Robinhood Chain and HyperEVM: once your wallet has sent a swap, Swap stays off until it confirms, fails or is replaced in your wallet, also after you leave the page or reload. The form names that swap with an explorer link, says how it ended, and offers "I checked my wallet, let me swap again". A reload while your wallet is still asking is not covered yet: check your wallet before you swap again.
+- Swap on Ethereum, Base and Robinhood Chain: the turn-round arrow is off while your wallet is asking or an approval is confirming. Turning the pair then left Swap or Approve doing nothing until a reload.
 - Swap, launch and Range on Solana: a double tap on Cancel, Start over or Close no longer presses what appears under your finger as the form comes back (often Review, which built the transaction again).
 - The Gold Card: this site no longer sells it (it paid no ETH and nothing here needs it). If you hold a paid term, its page says about how much TOWELI ending it sends back and ends it in one transaction. The TOWELI room says its staking is closing wherever it invited a new stake or promised rewards, and its row on Earn reads Closing: claim only. Words that called the venue Tegridy, link previews included, now say memetics.finance.
 

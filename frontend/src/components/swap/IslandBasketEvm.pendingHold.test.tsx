@@ -54,7 +54,7 @@ async function open() {
   renderWithProviders(<IslandBasketEvm chainId={8453} slippagePct={1} />);
   fireEvent.click(screen.getByTestId('island-basket-open'));
   // Priced, whatever the button then says.
-  await waitFor(() => expect(screen.getByTestId('island-basket-buy')).toHaveTextContent(/Buy all 6|Waiting for your last swap/));
+  await waitFor(() => expect(screen.getByTestId('island-basket-buy')).toHaveTextContent(/Buy all 6|Waiting for your earlier swap/));
 }
 const buy = () => screen.getByTestId('island-basket-buy');
 
@@ -72,7 +72,7 @@ describe('the island order and a pending transaction', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(h.send, 'a second order was sent while the first was not confirmed').toHaveBeenCalledTimes(1);
     expect(buy()).toBeDisabled();
-    expect(screen.getByText('A swap you sent is not confirmed yet')).toBeInTheDocument();
+    expect(screen.getByText('Your earlier swap is not confirmed yet')).toBeInTheDocument();
   });
 
   it('a swap pending from the form on this chain holds the order', async () => {

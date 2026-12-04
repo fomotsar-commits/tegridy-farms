@@ -266,8 +266,9 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                 <div className="flex justify-center -my-1.5 relative z-10">
                   <button onClick={swap.flipDirection}
                     type="button"
+                    disabled={swap.turnLocked}
                     aria-label="Swap From/To tokens"
-                    className="w-11 h-11 rounded-full flex items-center justify-center transition-transform hover:rotate-180"
+                    className="w-11 h-11 rounded-full flex items-center justify-center transition-transform hover:rotate-180 disabled:opacity-40 disabled:hover:rotate-0"
                     style={{ background: 'rgba(13,21,48,0.98)', border: '1px solid rgba(139,92,246,0.70)', boxShadow: '0 4px 14px rgba(0,0,0,0.55)' }}
                   >
                     <span className="text-white text-[16px] font-bold leading-none" aria-hidden="true">&#8645;</span>
@@ -608,7 +609,7 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                     className="w-full btn-primary min-h-[56px] text-[16px] font-extrabold rounded-2xl disabled:opacity-40"
                     style={{ boxShadow: '0 8px 24px rgba(76,175,80,0.28)' }}
                   >
-                    {swap.isPending ? 'Confirm in wallet...' : swap.isConfirming ? 'Confirming...' : swap.pendingSwap.shown.length > 0 ? 'Waiting for your last swap' : swap.insufficientBalance ? 'Insufficient balance' : swap.impactBlocked ? 'Price impact too high' : 'Swap'}
+                    {swap.isPending ? 'Confirm in wallet...' : swap.isConfirming ? 'Confirming...' : swap.pendingSwap.shown.length > 0 ? 'Waiting for your earlier swap' : swap.insufficientBalance ? 'Insufficient balance' : swap.impactBlocked ? 'Price impact too high' : 'Swap'}
                   </button>
                 )}
 

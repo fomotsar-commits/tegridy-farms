@@ -1,46 +1,59 @@
 import { getTxUrl } from '../../lib/explorer';
+import { formatTimeAgo } from '../../lib/formatting';
 import type { SwapHold } from '../../hooks/useSwapHold';
 
+/** The surface's own words: a swap form swaps, an order or a quick buy buys. */
+const WORDS = {
+  swap: { again: 'Swapping', off: 'Swap', verb: 'swap' },
+  buy: { again: 'Buying', off: 'Buying', verb: 'buy' },
+} as const;
+/** Newest first; more than these are counted, and the button answers for them all. */
+const ROWS = 3;
+
 /**
- * Above a Swap button that is held: the swaps this wallet sent that are not confirmed,
- * where to read each, and the way out. Draws nothing when none is shown.
+ * Above a button that is held: the swaps this wallet sent that are not confirmed, where to
+ * read each, and the way out. Draws nothing when none is shown.
  */
-export function PendingSwapNotice({ hold, chainId, className = '' }: { hold: SwapHold; chainId: number; className?: string }) {
+export function PendingSwapNotice({ hold, chainId, act = 'swap', className = '' }: { hold: SwapHold; chainId: number; act?: keyof typeof WORDS; className?: string }) {
   if (hold.shown.length === 0) return null;
+  const words = WORDS[act];
+  const rows = hold.shown.slice(0, ROWS);
+  const more = hold.shown.length - rows.length;
   return (
     <div
       data-testid="swap-pending"
       className={`relative rounded-2xl px-3.5 py-3 text-left space-y-2 ${className}`}
       style={{ background: 'rgba(8,13,28,0.94)', border: '1px solid rgba(255,178,55,0.55)' }}
     >
-      <p role="status" className="text-[13px] font-semibold text-amber-200">A swap you sent is not confirmed yet</p>
-      <p className="text-[12px] leading-snug text-white/85">Swapping again now could trade twice. Swap stays off until the network answers.</p>
-      {hold.look === 'mined' && <p className="text-[12px] leading-snug text-white/75">It is in a block, but its result could not be read yet.</p>}
-      {hold.look === 'unread' && <p className="text-[12px] leading-snug text-white/75">The network could not be asked just now.</p>}
+      <p role="status" className="text-[13px] font-semibold text-amber-200">Your earlier swap is not confirmed yet</p>
+      <p className="text-[12px] leading-snug text-white/85">{`${words.again} again now could trade twice. ${words.off} stays off until that swap confirms or fails.`}</p>
+      {hold.look === 'mined' && <p className="text-[12px] leading-snug text-white/75">It is on chain, but we could not read yet whether it went through. Check it on the explorer first.</p>}
+      {hold.look === 'unread' && <p className="text-[12px] leading-snug text-white/75">We could not reach the network just now. We will keep trying.</p>}
       <ul>
-        {hold.shown.map((n) => (
+        {rows.map((n) => (
           <li key={n.hash} className="flex flex-wrap items-center justify-between gap-x-3">
-            <span className="min-w-0 text-[12px] text-white/90 [overflow-wrap:anywhere]">{n.what}</span>
+            <span className="min-w-0 text-[12px] text-white/90 [overflow-wrap:anywhere]">{`${n.what}, sent ${formatTimeAgo(Math.floor(n.sentAt / 1000))}`}</span>
             <a
               href={getTxUrl(chainId, n.hash)}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center min-h-[44px] text-[12px] text-white underline underline-offset-2"
             >
-              Check on Explorer
+              View on Explorer
             </a>
           </li>
         ))}
       </ul>
+      {more > 0 && <p className="text-[12px] text-white/75">{`and ${more} more`}</p>}
       <button
         type="button"
         onClick={hold.release}
         className="w-full min-h-[44px] rounded-xl px-3 text-[12px] font-semibold text-white"
         style={{ border: '1px solid rgba(255,255,255,0.30)', background: 'rgba(255,255,255,0.08)' }}
       >
-        I checked my wallet, let me swap again
+        {`I checked my wallet, let me ${words.verb} again`}
       </button>
-      <p className="text-[11px] leading-snug text-white/65">That does not cancel it. If it still shows as pending, speed it up or cancel it in your wallet.</p>
+      <p className="text-[11px] leading-snug text-white/65">{`This button only turns ${act === 'swap' ? 'Swap' : 'buying'} back on. It does not cancel that swap. If your wallet still shows it as pending, speed it up or cancel it there first.`}</p>
     </div>
   );
 }

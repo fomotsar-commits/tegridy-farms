@@ -155,8 +155,8 @@ test.describe('Swap happy path', () => {
 
     // SWAP IS HELD, and the page says why: the first swap is not confirmed as far as the
     // app can tell, so a second one could trade twice (owner, 2026-12-03).
-    const held = page.getByRole('button', { name: /waiting for your last swap/i });
-    await expect(page.getByText('A swap you sent is not confirmed yet')).toBeVisible({ timeout: 30_000 });
+    const held = page.getByRole('button', { name: /waiting for your earlier swap/i });
+    await expect(page.getByText('Your earlier swap is not confirmed yet')).toBeVisible({ timeout: 30_000 });
     await expect(held).toBeDisabled();
 
     // AND THE WAY OUT WORKS. `isPendingRef` is released only by the terminal receipt
@@ -209,9 +209,9 @@ test.describe('Swap happy path', () => {
 
       // A fresh load, as a reload or a return from another page.
       await page.goto('/swap');
-      await expect(page.getByText('A swap you sent is not confirmed yet')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText('Your earlier swap is not confirmed yet')).toBeVisible({ timeout: 30_000 });
       await amount.fill('0.01');
-      await expect(page.getByRole('button', { name: /waiting for your last swap/i })).toBeDisabled();
+      await expect(page.getByRole('button', { name: /waiting for your earlier swap/i })).toBeDisabled();
       expect(forkTxCount(page)).toBe(sent + 1);
 
       // It lands: the page says so and Swap comes back without a press.
@@ -220,7 +220,7 @@ test.describe('Swap happy path', () => {
       await expect
         .poll(() => toasts.seen().some((t) => t.includes('Your earlier swap went through')), { timeout: 45_000 })
         .toBe(true);
-      await expect(page.getByText('A swap you sent is not confirmed yet')).toBeHidden();
+      await expect(page.getByText('Your earlier swap is not confirmed yet')).toBeHidden();
       await expect(swap).toBeEnabled({ timeout: 30_000 });
     } finally {
       await anvilRpc('evm_setAutomine', [true]);

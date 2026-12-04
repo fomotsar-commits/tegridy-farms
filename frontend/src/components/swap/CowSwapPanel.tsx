@@ -179,7 +179,7 @@ export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChai
             className="mt-2 w-full py-2.5 min-h-[40px] rounded-lg text-[12px] font-semibold text-white transition-all disabled:opacity-50"
             style={{ background: 'var(--color-stan)', border: '1px solid var(--color-stan)' }}
           >
-            {held ? 'Waiting for your last swap' : cow.isPlacing ? 'Placing on CoW…' : 'Swap via CoW'}
+            {held ? 'Waiting for your earlier swap' : cow.isPlacing ? 'Placing on CoW…' : 'Swap via CoW'}
           </button>
         </>
       )}
