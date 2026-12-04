@@ -31,12 +31,12 @@ import { buildPool, key } from '../../../lib/solana/lp/testkit.fixture';
 import type { JupiterQuote, SwapSimulation } from '../../../lib/jupiter';
 import { NO_SITE_FEE_ROUTE_COPY } from '../../../lib/solana/swap/jupiterFeeRetry';
 import { JupiterBusyError } from '../../../lib/solana/swap/jupiterBusy';
-import type { PendingTrade } from '../curve/pendingTrade';
+import { clearPendingTrade, LP_PENDING_SCOPE, readPendingTrades, type PendingTrade } from '../curve/pendingTrade';
 import { fakeLpApi, LP_PROGRAM, lpDepositSummary, unusedGateRpc } from './fakeLpWriteApi.fixture';
 import { prepared } from '../curve/fakeWriteApi.fixture';
 import type { LpWriteApi, Prepared } from '../curve/ports';
 import { OPEN_ON_REVIEW_MS } from './AddLiquidityPanel';
-import { readStepTwo, saveStepTwo, type StepTwoNote } from './oneCoinSwap';
+import { clearStepTwo, readStepTwo, saveStepTwo, type StepTwoNote } from './oneCoinSwap';
 import { stepTwo } from '../../../lib/solana/lp/oneCoin';
 import { isPlanProblem } from '../../../lib/solana/lp/liquidityMath';
 import { HELD_NOT_SENT } from '../../../lib/solana/swap/walletCopy';
@@ -44,6 +44,7 @@ import { reloadHeld } from '../../../lib/reloadHold';
 import { ONE_COIN_LINE } from './AddOneCoinPanel';
 import { SheetContext, type SheetPlace } from '../../sheet/sheetContext';
 import type { Bungalow } from '../../../lib/bungalows';
+import { HOLD_MS } from '../../../lib/hold';
 
 const OWNER = key();
 const wallet = vi.hoisted(() => ({
@@ -67,6 +68,25 @@ vi.mock('../SolanaConnectButton', () => ({ SolanaConnectButton: () => <button ty
 // The sheet's green button connects a wallet when none is: the press is seen here.
 const connect = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('../useSolanaConnect', () => ({ useSolanaConnect: () => connect.open }));
+// HOLD THE FLOOR: the sheet's floor engine, its handle recorded, so a held press's pour is seen without a canvas.
+// `live`: the wallet of each floor running now, so a test can wait until a wallet's own floor is the one in hand.
+const pour = vi.hoisted(() => ({ begin: vi.fn(), abort: vi.fn(), go: vi.fn(), live: [] as string[] }));
+vi.mock('../../../lib/floorMoment', async (orig) => {
+  const real = await orig<typeof import('../../../lib/floorMoment')>();
+  return {
+    ...real,
+    startFloorMoment: (o: Parameters<typeof real.startFloorMoment>[0]) => {
+      const m = real.startFloorMoment(o);
+      pour.live.push(o.wallet);
+      const stop = () => {
+        const at = pour.live.indexOf(o.wallet);
+        if (at >= 0) pour.live.splice(at, 1);
+        m.stop();
+      };
+      return { ...m, stop, begin: pour.begin, abort: pour.abort, go: pour.go };
+    },
+  };
+});
 
 // Jupiter's quotes, set in beforeEach. The send path's build and test run are the real ones
 // unless a test sets its own; the pair carries the site fee only where a test says so.
@@ -200,8 +220,8 @@ function readers(v: PoolView, safety: TokenSafety = okToken): LpReaders {
 }
 
 /** The pool's card, its "Add with one coin" pressed. */
-async function openOneCoin(v: PoolView = view(), safety: TokenSafety = okToken) {
-  const writes: LpWritesOverrides = { mode: 'on', load: vi.fn(async () => fakeLpApi()), gateRpc: unusedGateRpc };
+async function openOneCoin(v: PoolView = view(), safety: TokenSafety = okToken, api: LpWriteApi = fakeLpApi()) {
+  const writes: LpWritesOverrides = { mode: 'on', load: vi.fn(async () => api), gateRpc: unusedGateRpc };
   render(
     <MemoryRouter initialEntries={[`/pools?mint=${M}`]}>
       <LpInner readers={readers(v, safety)} writes={writes} />
@@ -234,6 +254,16 @@ beforeEach(() => {
     };
   });
 });
+
+/**
+ * Presses a button on the page's pending card. The card checks once by itself when a note first shows, and a press
+ * while that check runs does nothing: the press waits for it.
+ */
+async function pressCard(name: string | RegExp) {
+  const button = within(screen.getByTestId('lp-pending')).getByRole('button', { name });
+  await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'), { timeout: 5_000 });
+  fireEvent.click(button);
+}
 
 describe('Add with one coin', () => {
   it('is offered beside Add liquidity: one line under the button, the how-it-works in a closed drop-down', async () => {
@@ -384,6 +414,59 @@ describe('Add with one coin: what step 1 paid', () => {
   });
 });
 
+// The train's third review (#1422): while what step 1 paid is read, another tab can work on the same step 2.
+describe('Add with one coin: what step 1 paid, read while another tab works', () => {
+  const LANDED_DEPOSIT = '8'.repeat(88);
+  it('a deposit another tab sent from the floor meanwhile is kept on the note the exact figure goes onto', async () => {
+    const { v, sign } = await toReview();
+    let answer: (x: bigint | null) => void = () => {};
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(() => new Promise<bigint | null>((r) => (answer = r)));
+    sign();
+    await waitFor(() => expect(leg.received).toHaveBeenCalled());
+    saveStepTwo(OWNER.toBase58(), { ...readStepTwo(OWNER.toBase58(), v.address)!, deposit: LANDED_DEPOSIT });
+    await act(async () => answer(48_700_000n));
+    await waitFor(() => expect(readStepTwo(OWNER.toBase58(), v.address)).toMatchObject({ got: 48_700_000n, gotExact: true, deposit: LANDED_DEPOSIT }));
+  });
+
+  it('a deposit another tab sent from the floor and saw land: step 2 is not offered here, the form is back', async () => {
+    const v = view();
+    const api = fakeLpApi();
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'confirmed', signature: LANDED_DEPOSIT, slot: 1 });
+    await openOneCoin(v, okToken, api);
+    const panel = await screen.findByTestId('lp-one-coin-panel');
+    await within(panel).findByText(/after both steps/);
+    fireEvent.change(within(panel).getByLabelText('SOL to put in'), { target: { value: '1' } });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Review: add with one coin' }));
+    const review = await within(panel).findByTestId('lp-one-review');
+    let answer: (x: bigint | null) => void = () => {};
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(() => new Promise<bigint | null>((r) => (answer = r)));
+    fireEvent.click(within(review).getByRole('button', { name: 'Sign in wallet' }));
+    await waitFor(() => expect(leg.received).toHaveBeenCalled());
+    saveStepTwo(OWNER.toBase58(), { ...readStepTwo(OWNER.toBase58(), v.address)!, deposit: LANDED_DEPOSIT });
+    await act(async () => answer(48_700_000n));
+    await waitFor(() => expect(within(panel).getByRole('button', { name: 'Review: add with one coin' })).toBeEnabled(), { timeout: 5_000 });
+    expect(screen.queryByTestId('lp-one-step2')).toBeNull();
+    expect(readStepTwo(OWNER.toBase58(), v.address)).toBeNull();
+  });
+
+  it('a step 2 another tab finished meanwhile is not written again, nor offered here: the form is back', async () => {
+    const { v, sign } = await toReview();
+    let answer: (x: bigint | null) => void = () => {};
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(() => new Promise<bigint | null>((r) => (answer = r)));
+    sign();
+    await waitFor(() => expect(leg.received).toHaveBeenCalled());
+    clearStepTwo(OWNER.toBase58(), v.address);
+    await act(async () => answer(48_700_000n));
+    const panel = screen.getByTestId('lp-one-coin-panel');
+    await waitFor(() => expect(within(panel).getByRole('button', { name: 'Review: add with one coin' })).toBeEnabled(), { timeout: 5_000 });
+    expect(screen.queryByTestId('lp-one-step2')).toBeNull();
+    expect(readStepTwo(OWNER.toBase58(), v.address)).toBeNull();
+  });
+});
+
 describe('Add with one coin: step 1 landed in another tab', () => {
   it('turns this tab’s open form into step 2', async () => {
     const v = await openOneCoin();
@@ -419,6 +502,26 @@ describe('Add with one coin: step 1 landed in another tab', () => {
     fireEvent.click(within(panel).getByRole('button', { name: 'Review: add with one coin' }));
     expect(await screen.findByTestId('lp-one-step2')).toHaveTextContent('444444…4444');
     expect(screen.queryByTestId('lp-one-review')).toBeNull();
+  });
+
+  it('one found while Review reads the prices, whose deposit already landed: Review is not left reading, the form is back', async () => {
+    const v = view();
+    const api = fakeLpApi();
+    const LANDED = '8'.repeat(88);
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'confirmed', signature: LANDED, slot: 1 });
+    await openOneCoin(v, okToken, api);
+    const panel = await screen.findByTestId('lp-one-coin-panel');
+    await within(panel).findByText(/after both steps/);
+    fireEvent.change(within(panel).getByLabelText('SOL to put in'), { target: { value: '1' } });
+    const price = jup.getQuote;
+    jup.getQuote = vi.fn(async (q) => {
+      saveStepTwo(OWNER.toBase58(), otherTab(v, { deposit: LANDED }));
+      return price(q);
+    });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Review: add with one coin' }));
+    await waitFor(() => expect(readStepTwo(OWNER.toBase58(), v.address)).toBeNull(), { timeout: 5_000 });
+    await waitFor(() => expect(within(panel).getByRole('button', { name: 'Review: add with one coin' })).toBeEnabled(), { timeout: 5_000 });
+    expect(screen.queryByTestId('lp-one-step2')).toBeNull();
   });
 
   it('Sign reads it again: step 2 opens and nothing is sent', async () => {
@@ -908,5 +1011,666 @@ describe('Add with one coin: step 2 opens on its review', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// THE HOLD on the Add sheet (island answer forty, step 2b; the owner's ruling 11-29: the press that opens the wallet is
+// held for one second, never tapped). In the sheet, step 1's Sign (Jupiter's review here) and step 2's Sign (the deposit,
+// "Hold the floor") are held; on the pools page they stay taps.
+describe('THE HOLD on the Add sheet', () => {
+  const reviewing = (v: PoolView) =>
+    fakeLpApi({ prepareLpDeposit: vi.fn(async (): Promise<Prepared> => ({ ok: true, prepared: prepared(lpDepositSummary(new PublicKey(v.address), MINT)) })) });
+  function sheetTree(api: LpWriteApi, v: PoolView = view(), extra: Partial<LpReaders> = {}) {
+    const room = { id: 'corn', name: 'Corn', symbol: 'CORN', chain: 'solana', address: M, venueSolPool: v.address, live: true } as unknown as Bungalow;
+    const place: SheetPlace = { kind: 'add', room, bayla: <p data-testid="her-line">12.34° Observer.</p> };
+    const writes: LpWritesOverrides = { mode: 'on', load: vi.fn(async () => api), gateRpc: unusedGateRpc };
+    return () => (
+      <MemoryRouter initialEntries={['/corn?sheet=add']}>
+        <SheetContext.Provider value={place}>
+          <LpInner readers={{ ...readers(v), ...extra }} writes={writes} home={{ mint: M, pool: v.address }} />
+        </SheetContext.Provider>
+      </MemoryRouter>
+    );
+  }
+  function inSheetWith(api: LpWriteApi, v: PoolView = view(), extra: Partial<LpReaders> = {}) {
+    render(sheetTree(api, v, extra)());
+    return v;
+  }
+  /** A finger's tap: its press, let go at once, then its click. */
+  const tap = (el: HTMLElement) => {
+    fireEvent.pointerDown(el, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(el, { button: 0, pointerId: 1 });
+    fireEvent.click(el);
+  };
+  /** Held a whole second by the clock, then let go. */
+  const holdFor = async (el: HTMLElement) => {
+    fireEvent.pointerDown(el, { button: 0, pointerId: 1 });
+    await act(async () => void (await new Promise((r) => setTimeout(r, HOLD_MS + 60))));
+    fireEvent.pointerUp(el, { button: 0, pointerId: 1 });
+  };
+  async function toSheetReview() {
+    const amount = await screen.findByTestId('sheet-amount');
+    const panel = screen.getByTestId('lp-one-coin-panel');
+    await waitFor(() => expect(within(panel).getByRole('button', { name: 'Max SOL' })).toBeEnabled());
+    fireEvent.change(amount, { target: { value: '1' } });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Add SOL + CORN' }));
+    return within(panel).findByTestId('lp-one-review');
+  }
+
+  it('step 1’s Sign through Jupiter is held: a tap sends nothing and says so; a whole second sends it once', async () => {
+    inSheetWith(reviewing(view()));
+    const review = await toSheetReview();
+    expect(within(review).queryByRole('button', { name: 'Sign in wallet' })).toBeNull();
+    const go = within(review).getByTestId('lp-one-sign-hold');
+    expect(go).toHaveTextContent('Hold to swap, step 1 of 2');
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    tap(go);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 1_200))));
+    expect(leg.send).not.toHaveBeenCalled();
+    expect(within(review).getByTestId('lp-one-sign-hold-hint')).toHaveTextContent('Nothing was sent.');
+    await holdFor(go);
+    await waitFor(() => expect(leg.send).toHaveBeenCalledTimes(1));
+  });
+
+  it('step 2’s Sign, the deposit, is “Hold the floor”: a tap submits nothing, a whole second submits it once', async () => {
+    const v = view();
+    const api = reviewing(v);
+    api.submitPrepared = vi.fn(async () => ({ status: 'confirmed' as const, signature: SENT_SIG, slot: 1 }));
+    inSheetWith(api, v);
+    const review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    expect(floor).toHaveTextContent('Hold the floor');
+    expect(within(add).queryByRole('button', { name: 'Sign in wallet' })).toBeNull();
+    await waitFor(() => expect(floor).toBeEnabled());
+    tap(floor);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 1_200))));
+    expect(api.submitPrepared).not.toHaveBeenCalled();
+    await holdFor(floor);
+    await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
+  });
+
+  // HOLD THE FLOOR (island answer forty §3, piece 1): the pool stands at the sheet's head from the start, and step 2's
+  // held press pours: begin under the thumb, abort when let go early, go when the signature lands.
+  it('the form keeps its one screen: no floor head over it (the green button stays on the screen at 660 tall)', async () => {
+    inSheetWith(reviewing(view()));
+    const panel = await screen.findByTestId('lp-one-coin-panel');
+    await screen.findByTestId('sheet-amount');
+    expect(within(panel).queryByTestId('floor-head')).toBeNull();
+  });
+
+  it('step 2’s held press pours: begin under the thumb, abort when let go early, go when the signature lands', async () => {
+    const v = view();
+    const api = reviewing(v);
+    api.submitPrepared = vi.fn(async () => ({ status: 'confirmed' as const, signature: SENT_SIG, slot: 1 }));
+    inSheetWith(api, v);
+    const review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    // Step 2's screen: the pool at its head, the sheet's own (its corners round, room for its ring).
+    expect(screen.getByTestId('floor-head')).toHaveClass('sheet-floor');
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    await waitFor(() => expect(floor).toBeEnabled());
+    pour.begin.mockClear();
+    pour.abort.mockClear();
+    pour.go.mockClear();
+    tap(floor);
+    expect(pour.begin).toHaveBeenCalledTimes(1);
+    expect(pour.abort).toHaveBeenCalledTimes(1);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 1_200))));
+    await holdFor(floor);
+    expect(pour.begin).toHaveBeenCalledTimes(2);
+    expect(pour.abort).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(pour.go).toHaveBeenCalledTimes(1), { timeout: 5_000 });
+  });
+
+  it('a deposit that could not be confirmed keeps the pour at its edge: its signature can still be checked', async () => {
+    const v = view();
+    const api = reviewing(v);
+    api.submitPrepared = vi.fn(async () => ({ status: 'unknown' as const, signature: SENT_SIG, message: 'not seen yet' }));
+    inSheetWith(api, v);
+    const review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    await waitFor(() => expect(floor).toBeEnabled());
+    pour.abort.mockClear();
+    pour.go.mockClear();
+    await holdFor(floor);
+    await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+    expect(pour.abort).not.toHaveBeenCalled();
+    expect(pour.go).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, 'check' | 'dismiss', 'go' | 'abort']>([
+    ['the page’s own Check again finds it landed: the brick is laid', 'check', 'go'],
+    ['“I checked my wallet”: no answer, so the water settles', 'dismiss', 'abort'],
+  ])('a deposit that could not be confirmed, then %s', async (_what, how, then) => {
+    const v = view();
+    const api = reviewing(v);
+    api.submitPrepared = vi.fn(async () => ({ status: 'unknown' as const, signature: SENT_SIG, message: 'not seen yet' }));
+    inSheetWith(api, v);
+    const review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    await waitFor(() => expect(floor).toBeEnabled());
+    await holdFor(floor);
+    await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
+    const card = await screen.findByTestId('lp-pending', {}, { timeout: 5_000 });
+    pour.abort.mockClear();
+    pour.go.mockClear();
+    // Let go by hand, the chain is asked too (the train's third review, #1422): here it has no answer.
+    vi.mocked(api.recheckOutcome).mockResolvedValue(
+      how === 'check' ? { status: 'confirmed', signature: SENT_SIG, slot: 1 } : { status: 'unknown', signature: SENT_SIG, message: 'not seen yet' },
+    );
+    expect(card).toBeInTheDocument();
+    await pressCard(how === 'check' ? 'Check again' : /I checked my wallet/);
+    await waitFor(() => expect(pour[then]).toHaveBeenCalledTimes(1), { timeout: 5_000 });
+    expect(pour[then === 'go' ? 'abort' : 'go']).not.toHaveBeenCalled();
+    if (then === 'go') {
+      // The panel follows the page's answer through its own settlement: its outcome, both steps done, the step-2 note gone.
+      await waitFor(() => expect(screen.getByTestId('lp-one-step2')).toHaveTextContent('Both steps are done.'), { timeout: 5_000 });
+      expect(readStepTwo(OWNER.toBase58(), v.address)).toBeNull();
+    }
+  });
+
+  it('a deposit that could not be confirmed, then Skip step 2 and step 1 again: its late landing ends nothing of the new step 2', async () => {
+    const v = view();
+    const api = reviewing(v);
+    const DEPOSIT = '7'.repeat(88);
+    api.submitPrepared = vi.fn(async () => ({ status: 'unknown' as const, signature: DEPOSIT, message: 'not seen yet' }));
+    inSheetWith(api, v);
+    let review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    await waitFor(() => expect(floor).toBeEnabled());
+    await holdFor(floor);
+    await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
+    await screen.findByTestId('lp-pending', {}, { timeout: 5_000 });
+    fireEvent.click(within(screen.getByTestId('lp-one-step2')).getByRole('button', { name: 'Skip step 2' }));
+    // Step 1 again, in the same panel: a new swap, so a new step 2.
+    review = await toSheetReview();
+    const again: Leg['sendJupiterLeg'] = async (_d, a) => ({
+      kind: 'sent', signature: OTHER_SIG, outcome: 'confirmed', quote: { ...a.shown, outAmount: '49000000', otherAmountThreshold: '48510000' }, feeWaived: false,
+    });
+    leg.send = vi.fn(again);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    await waitFor(() => expect(readStepTwo(OWNER.toBase58(), v.address)?.signature).toBe(OTHER_SIG), { timeout: 5_000 });
+    pour.abort.mockClear();
+    pour.go.mockClear();
+    // Now the first deposit is found landed, by the page's own card.
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'confirmed', signature: DEPOSIT, slot: 1 });
+    await pressCard('Check again');
+    await waitFor(() => expect(screen.queryByTestId('lp-pending')).toBeNull(), { timeout: 5_000 });
+    await act(async () => undefined);
+    expect(pour.go).not.toHaveBeenCalled();
+    expect(screen.getByTestId('lp-one-step2')).not.toHaveTextContent('Both steps are done.');
+    expect(readStepTwo(OWNER.toBase58(), v.address)?.signature).toBe(OTHER_SIG);
+  });
+
+  // The train's second review (#1422): a step 2 is its own wallet's, and its deposit is saved with it.
+  const DEPOSIT = '7'.repeat(88);
+  const STRANGER = key();
+  /** Step 1 lands, step 2's deposit goes out and the chain has no answer for it yet: the page's card holds it. */
+  async function depositUnanswered(api: LpWriteApi) {
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'unknown', signature: DEPOSIT, message: 'not seen yet' });
+    api.submitPrepared = vi.fn(async () => ({ status: 'unknown' as const, signature: DEPOSIT, message: 'not seen yet' }));
+    const review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    await waitFor(() => expect(floor).toBeEnabled());
+    await holdFor(floor);
+    await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
+    await screen.findByTestId('lp-pending', {}, { timeout: 5_000 });
+  }
+
+  it('a deposit with no answer is saved with its step 2, and another wallet puts that step 2 away: its landing then ends it, and says nothing done to that wallet', async () => {
+    const v = view();
+    const api = reviewing(v);
+    const tree = sheetTree(api, v);
+    const sheet = render(tree());
+    await depositUnanswered(api);
+    expect(readStepTwo(OWNER.toBase58(), v.address)?.deposit).toBe(DEPOSIT);
+    wallet.publicKey = STRANGER;
+    sheet.rerender(tree());
+    await waitFor(() => expect(screen.queryByTestId('lp-one-step2')).toBeNull(), { timeout: 5_000 });
+    pour.abort.mockClear();
+    pour.go.mockClear();
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'confirmed', signature: DEPOSIT, slot: 1 });
+    await pressCard('Check again');
+    await waitFor(() => expect(screen.queryByTestId('lp-pending')).toBeNull(), { timeout: 5_000 });
+    await act(async () => undefined);
+    expect(pour.go).not.toHaveBeenCalled();
+    expect(screen.queryByText('Both steps are done.')).toBeNull();
+    // The first wallet's step 2 is done: its note is gone, so it is not offered to it again.
+    expect(readStepTwo(OWNER.toBase58(), v.address)).toBeNull();
+  });
+
+  it('a deposit with no answer, the sheet closed, and it landed meanwhile: opened again, step 2 is not offered and its note is gone', async () => {
+    const v = view();
+    const api = reviewing(v);
+    const tree = sheetTree(api, v);
+    const sheet = render(tree());
+    await depositUnanswered(api);
+    sheet.unmount();
+    // Answered while the sheet was away (another card, an earlier visit): the page's note for it is gone.
+    clearPendingTrade(LP_PENDING_SCOPE, DEPOSIT);
+    expect(readPendingTrades(LP_PENDING_SCOPE)).toEqual([]);
+    vi.mocked(api.recheckOutcome).mockClear().mockResolvedValue({ status: 'confirmed', signature: DEPOSIT, slot: 1 });
+    render(tree());
+    await screen.findByTestId('lp-one-coin-panel', {}, { timeout: 5_000 });
+    await waitFor(() => expect(readStepTwo(OWNER.toBase58(), v.address)).toBeNull(), { timeout: 5_000 });
+    await act(async () => undefined);
+    expect(screen.queryByTestId('lp-one-step2')).toBeNull();
+    expect(api.recheckOutcome).toHaveBeenCalledWith(expect.anything(), DEPOSIT, expect.objectContaining({ kind: 'lp-deposit' }));
+  });
+
+  it('a deposit with no answer, the sheet closed, and the chain refused it: opened again, step 2 is owed with no deposit to wait on', async () => {
+    const v = view();
+    const api = reviewing(v);
+    const tree = sheetTree(api, v);
+    const sheet = render(tree());
+    await depositUnanswered(api);
+    sheet.unmount();
+    clearPendingTrade(LP_PENDING_SCOPE, DEPOSIT);
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'reverted', signature: DEPOSIT, program: 'other', code: null, message: 'refused' });
+    render(tree());
+    expect(await screen.findByTestId('lp-one-step2', {}, { timeout: 5_000 })).not.toHaveTextContent('Both steps are done.');
+    await waitFor(() => expect(readStepTwo(OWNER.toBase58(), v.address)?.deposit).toBeUndefined());
+    expect(readStepTwo(OWNER.toBase58(), v.address)).not.toBeNull();
+  });
+
+  it('a deposit with no answer, the sheet closed and opened again while the page still waits on it: once it lands, step 2 is not offered again', async () => {
+    const v = view();
+    const api = reviewing(v);
+    const tree = sheetTree(api, v);
+    const sheet = render(tree());
+    await depositUnanswered(api);
+    sheet.unmount();
+    render(tree());
+    // The page's card holds the sheet while the chain has not answered.
+    const card = await screen.findByTestId('lp-pending', {}, { timeout: 5_000 });
+    expect(card).toBeInTheDocument();
+    pour.go.mockClear();
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'confirmed', signature: DEPOSIT, slot: 1 });
+    await pressCard('Check again');
+    await waitFor(() => expect(screen.queryByTestId('lp-pending')).toBeNull(), { timeout: 5_000 });
+    // The sheet opened under the card, so the pool's card is what it shows: Add with one coin, pressed.
+    const one = await screen.findByText('Add with one coin', { selector: 'button' }, { timeout: 5_000 });
+    await waitFor(() => expect(one).toBeEnabled(), { timeout: 5_000 });
+    fireEvent.click(one);
+    await screen.findByTestId('lp-one-coin-panel', {}, { timeout: 5_000 });
+    await waitFor(() => expect(readStepTwo(OWNER.toBase58(), v.address)).toBeNull(), { timeout: 5_000 });
+    await act(async () => undefined);
+    expect(screen.queryByTestId('lp-one-step2')).toBeNull();
+    expect(pour.go).not.toHaveBeenCalled();
+  });
+
+  it('a deposit with no answer, another wallet and back: the step 2 opened again does not say "done" over a deposit it offers again; when it lands, step 2 is put away', async () => {
+    const v = view();
+    const api = reviewing(v);
+    const tree = sheetTree(api, v);
+    const sheet = render(tree());
+    await depositUnanswered(api);
+    wallet.publicKey = STRANGER;
+    sheet.rerender(tree());
+    await waitFor(() => expect(screen.queryByTestId('lp-one-step2')).toBeNull(), { timeout: 5_000 });
+    wallet.publicKey = OWNER;
+    sheet.rerender(tree());
+    await screen.findByTestId('lp-one-step2', {}, { timeout: 5_000 });
+    pour.go.mockClear();
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'confirmed', signature: DEPOSIT, slot: 1 });
+    await pressCard('Check again');
+    await waitFor(() => expect(screen.queryByTestId('lp-one-step2')).toBeNull(), { timeout: 5_000 });
+    expect(pour.go).not.toHaveBeenCalled();
+    expect(readStepTwo(OWNER.toBase58(), v.address)).toBeNull();
+  });
+
+  it('another wallet while the deposit is with the wallet: its answer is saved with the step 2 it was for, never another wallet’s', async () => {
+    const v = view();
+    const api = reviewing(v);
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'unknown', signature: DEPOSIT, message: 'not seen yet' });
+    let answer: () => void = () => undefined;
+    api.submitPrepared = vi.fn(
+      () => new Promise<{ status: 'unknown'; signature: string; message: string }>((r) => (answer = () => r({ status: 'unknown', signature: DEPOSIT, message: 'not seen yet' }))),
+    );
+    const tree = sheetTree(api, v);
+    const sheet = render(tree());
+    const review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    await waitFor(() => expect(floor).toBeEnabled());
+    await holdFor(floor);
+    await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
+    saveStepTwo(STRANGER.toBase58(), { ...otherTab(v), signature: OTHER_SIG });
+    wallet.publicKey = STRANGER;
+    sheet.rerender(tree());
+    await act(async () => answer());
+    await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+    expect(readStepTwo(OWNER.toBase58(), v.address)?.deposit).toBe(DEPOSIT);
+    expect(readStepTwo(STRANGER.toBase58(), v.address)?.deposit).toBeUndefined();
+  });
+
+  it.each<[string, 'check' | 'dismiss', 'reverted' | 'unknown']>([
+    ['the page’s card finds it refused: step 2 stays owed, with no deposit to wait on', 'check', 'reverted'],
+    ['“I checked my wallet” and the chain says refused: step 2 stays owed, with no deposit to wait on', 'dismiss', 'reverted'],
+    ['“I checked my wallet” and the chain has no answer: the deposit stays saved, so the next opening asks again', 'dismiss', 'unknown'],
+  ])('a deposit with no answer, then %s', async (_what, how, chain) => {
+    const v = view();
+    const api = reviewing(v);
+    inSheetWith(api, v);
+    await depositUnanswered(api);
+    expect(readStepTwo(OWNER.toBase58(), v.address)?.deposit).toBe(DEPOSIT);
+    vi.mocked(api.recheckOutcome).mockResolvedValue(
+      chain === 'reverted'
+        ? { status: 'reverted', signature: DEPOSIT, program: 'other', code: null, message: 'refused' }
+        : { status: 'unknown', signature: DEPOSIT, message: 'not seen yet' },
+    );
+    await pressCard(how === 'check' ? 'Check again' : /I checked my wallet/);
+    await waitFor(() => expect(screen.queryByTestId('lp-pending')).toBeNull(), { timeout: 5_000 });
+    await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+    expect(readStepTwo(OWNER.toBase58(), v.address)?.deposit).toBe(chain === 'reverted' ? undefined : DEPOSIT);
+    expect(readStepTwo(OWNER.toBase58(), v.address)?.signature).toBe(SENT_SIG);
+  });
+
+  it('a deposit with no answer, then “I checked my wallet” and the chain says it landed: the brick is laid and both steps are done', async () => {
+    const v = view();
+    const api = reviewing(v);
+    inSheetWith(api, v);
+    await depositUnanswered(api);
+    pour.go.mockClear();
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'confirmed', signature: DEPOSIT, slot: 1 });
+    // The card's own check runs only on Check again: letting it go asks nothing of its own.
+    fireEvent.click(within(screen.getByTestId('lp-pending')).getByRole('button', { name: /I checked my wallet/ }));
+    await waitFor(() => expect(screen.getByTestId('lp-one-step2')).toHaveTextContent('Both steps are done.'), { timeout: 5_000 });
+    expect(pour.go).toHaveBeenCalledTimes(1);
+    expect(readStepTwo(OWNER.toBase58(), v.address)).toBeNull();
+  });
+
+  it('a deposit with no answer, another wallet and back, and it lands while its step 2 is still opening: that step 2 is not offered', async () => {
+    const v = view();
+    const api = reviewing(v);
+    let holdOn = false;
+    let letGo: () => void = () => undefined;
+    const held = new Promise<void>((r) => (letGo = r));
+    let holding = 0;
+    const findPools = vi.fn(async () => {
+      if (holdOn && document.querySelector('[data-testid="lp-one-coin-panel"]')) {
+        holding++;
+        await held;
+      }
+      return search(v);
+    });
+    const tree = sheetTree(api, v, { findPools });
+    const sheet = render(tree());
+    await depositUnanswered(api);
+    wallet.publicKey = STRANGER;
+    sheet.rerender(tree());
+    await waitFor(() => expect(screen.queryByTestId('lp-one-step2')).toBeNull(), { timeout: 5_000 });
+    holdOn = true;
+    wallet.publicKey = OWNER;
+    sheet.rerender(tree());
+    await waitFor(() => expect(holding).toBeGreaterThan(0), { timeout: 5_000 });
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'confirmed', signature: DEPOSIT, slot: 1 });
+    await pressCard('Check again');
+    await waitFor(() => expect(readStepTwo(OWNER.toBase58(), v.address)).toBeNull(), { timeout: 5_000 });
+    await act(async () => {
+      letGo();
+      await new Promise((r) => setTimeout(r, 100));
+    });
+    expect(screen.queryByTestId('lp-one-step2')).toBeNull();
+  });
+
+  it('a step 2 still opening when another wallet connects is not opened for it', async () => {
+    const v = view();
+    const api = reviewing(v);
+    saveStepTwo(OWNER.toBase58(), otherTab(v));
+    // The sheet's own reads answer; the pool read the opening step 2 makes (the panel is up by then) waits until let go.
+    let holding = 0;
+    let letGo: () => void = () => undefined;
+    const held = new Promise<void>((r) => (letGo = r));
+    const findPools = vi.fn(async () => {
+      if (document.querySelector('[data-testid="lp-one-coin-panel"]')) {
+        holding++;
+        await held;
+      }
+      return search(v);
+    });
+    const tree = sheetTree(api, v, { findPools });
+    const sheet = render(tree());
+    await waitFor(() => expect(holding).toBeGreaterThan(0), { timeout: 5_000 });
+    expect(screen.queryByTestId('lp-one-step2')).toBeNull();
+    wallet.publicKey = STRANGER;
+    sheet.rerender(tree());
+    await act(async () => {
+      letGo();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    await act(async () => void (await new Promise((r) => setTimeout(r, 200))));
+    expect(screen.queryByTestId('lp-one-step2')).toBeNull();
+    // Its own wallet, back: its step 2 opens for it.
+    wallet.publicKey = OWNER;
+    sheet.rerender(tree());
+    expect(await screen.findByTestId('lp-one-step2', {}, { timeout: 5_000 })).toBeInTheDocument();
+  });
+
+  // The train's fourth review (#1422): a step 2 is read again, with any deposit first seen there, right before it opens;
+  // and an answer that arrives after its step 2 left the screen never moves the floor under the step 2 on screen now.
+  /** Another wallet with a step 2 of its own: connected, and that step 2 is on screen. */
+  async function toStrangersStepTwo(sheet: ReturnType<typeof render>, tree: () => React.ReactElement, v: PoolView) {
+    saveStepTwo(STRANGER.toBase58(), otherTab(v));
+    wallet.publicKey = STRANGER;
+    sheet.rerender(tree());
+    await waitFor(() => expect(screen.getByTestId('lp-one-step2')).toHaveTextContent('444444'), { timeout: 5_000 });
+    // Its own floor is the one in hand: a pour sent to the floor now reaches it, never a floor already gone.
+    await waitFor(() => expect(pour.live).toEqual([STRANGER.toBase58()]), { timeout: 5_000 });
+  }
+
+  it('a step 2 saved from before, whose deposit another tab sends and sees land while the pool is read for it: it is not offered', async () => {
+    const v = view();
+    const api = reviewing(v);
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'confirmed', signature: DEPOSIT, slot: 1 });
+    saveStepTwo(OWNER.toBase58(), otherTab(v));
+    let holding = 0;
+    let letGo: () => void = () => undefined;
+    const held = new Promise<void>((r) => (letGo = r));
+    const findPools = vi.fn(async () => {
+      if (document.querySelector('[data-testid="lp-one-coin-panel"]')) {
+        holding++;
+        await held;
+      }
+      return search(v);
+    });
+    render(sheetTree(api, v, { findPools })());
+    await waitFor(() => expect(holding).toBeGreaterThan(0), { timeout: 5_000 });
+    saveStepTwo(OWNER.toBase58(), otherTab(v, { deposit: DEPOSIT }));
+    await act(async () => {
+      letGo();
+      await new Promise((r) => setTimeout(r, 100));
+    });
+    expect(screen.queryByTestId('lp-one-step2')).toBeNull();
+    expect(readStepTwo(OWNER.toBase58(), v.address)).toBeNull();
+  });
+
+  it('step 1 lands, and another tab ends its step 2 while the pool is read for it: step 2 is not offered here', async () => {
+    const v = view();
+    const api = reviewing(v);
+    let holdOn = false;
+    let holding = 0;
+    let letGo: () => void = () => undefined;
+    const held = new Promise<void>((r) => (letGo = r));
+    const findPools = vi.fn(async () => {
+      if (holdOn) {
+        holding++;
+        await held;
+      }
+      return search(v);
+    });
+    render(sheetTree(api, v, { findPools })());
+    const review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    // What step 1 paid is read; the next read of the pool is step 2's own, and it waits until let go.
+    leg.received = vi.fn(async () => {
+      holdOn = true;
+      return 48_700_000n;
+    });
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    await waitFor(() => expect(holding).toBeGreaterThan(0), { timeout: 5_000 });
+    expect(readStepTwo(OWNER.toBase58(), v.address)?.signature).toBe(SENT_SIG);
+    clearStepTwo(OWNER.toBase58(), v.address);
+    await act(async () => {
+      letGo();
+      await new Promise((r) => setTimeout(r, 100));
+    });
+    expect(screen.queryByTestId('lp-one-step2')).toBeNull();
+    expect(readStepTwo(OWNER.toBase58(), v.address)).toBeNull();
+  });
+
+  it.each<[string, 'confirmed' | 'unknown']>([
+    ['says it landed', 'confirmed'],
+    ['has no answer', 'unknown'],
+  ])('a deposit let go with no answer, another wallet’s step 2 up while the chain is asked, and the chain %s: that floor is not moved', async (_what, chain) => {
+    const v = view();
+    const api = reviewing(v);
+    const tree = sheetTree(api, v);
+    const sheet = render(tree());
+    await depositUnanswered(api);
+    let answerChain: (x: Awaited<ReturnType<LpWriteApi['recheckOutcome']>>) => void = () => undefined;
+    // The card's own first check ends first; then letting it go asks the chain, and that answer waits.
+    const card = screen.getByTestId('lp-pending');
+    const letItGo = within(card).getByRole('button', { name: /I checked my wallet/ });
+    await waitFor(() => expect(letItGo).not.toHaveAttribute('aria-disabled'), { timeout: 5_000 });
+    const asked = vi.mocked(api.recheckOutcome).mock.calls.length;
+    vi.mocked(api.recheckOutcome).mockImplementation(() => new Promise((r) => (answerChain = r)));
+    fireEvent.click(letItGo);
+    await waitFor(() => expect(vi.mocked(api.recheckOutcome).mock.calls.length).toBeGreaterThan(asked), { timeout: 5_000 });
+    await toStrangersStepTwo(sheet, tree, v);
+    pour.go.mockClear();
+    pour.abort.mockClear();
+    await act(async () => {
+      answerChain(chain === 'confirmed' ? { status: 'confirmed', signature: DEPOSIT, slot: 1 } : { status: 'unknown', signature: DEPOSIT, message: 'not seen yet' });
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(pour.go).not.toHaveBeenCalled();
+    expect(pour.abort).not.toHaveBeenCalled();
+    expect(screen.getByTestId('lp-one-step2')).not.toHaveTextContent('Both steps are done.');
+    // That step's own record still follows the answer: landed, the first wallet's step 2 is over.
+    expect(readStepTwo(OWNER.toBase58(), v.address)?.signature).toBe(chain === 'confirmed' ? undefined : SENT_SIG);
+  });
+
+  it.each<[string, 'confirmed' | 'reverted']>([
+    ['lands', 'confirmed'],
+    ['is refused', 'reverted'],
+  ])('a deposit still with the wallet when another wallet’s step 2 opens, and it %s: that floor is not moved', async (_what, how) => {
+    const v = view();
+    const api = reviewing(v);
+    let answer: () => void = () => undefined;
+    api.submitPrepared = vi.fn(
+      () =>
+        new Promise<Awaited<ReturnType<LpWriteApi['submitPrepared']>>>(
+          (r) =>
+            (answer = () =>
+              r(how === 'confirmed' ? { status: 'confirmed', signature: DEPOSIT, slot: 1 } : { status: 'reverted', signature: DEPOSIT, program: 'other', code: null, message: 'refused' })),
+        ),
+    );
+    const tree = sheetTree(api, v);
+    const sheet = render(tree());
+    const review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    await waitFor(() => expect(floor).toBeEnabled());
+    await holdFor(floor);
+    await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
+    await toStrangersStepTwo(sheet, tree, v);
+    pour.go.mockClear();
+    pour.abort.mockClear();
+    await act(async () => {
+      answer();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(pour.go).not.toHaveBeenCalled();
+    expect(pour.abort).not.toHaveBeenCalled();
+    expect(screen.getByTestId('lp-one-step2')).not.toHaveTextContent('Both steps are done.');
+    expect(readStepTwo(OWNER.toBase58(), v.address)?.signature).toBe(how === 'confirmed' ? undefined : SENT_SIG);
+  });
+
+  it('a refused deposit answered after its step 2 left never drops the deposit the step 2 on screen waits on: that one landing lays its brick', async () => {
+    const v = view();
+    const api = reviewing(v);
+    const THEIRS = '6'.repeat(88);
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'unknown', signature: THEIRS, message: 'not seen yet' });
+    let refuse: () => void = () => undefined;
+    api.submitPrepared = vi
+      .fn<LpWriteApi['submitPrepared']>()
+      .mockImplementationOnce(() => new Promise((r) => (refuse = () => r({ status: 'reverted', signature: DEPOSIT, program: 'other', code: null, message: 'refused' }))))
+      .mockImplementationOnce(async () => ({ status: 'unknown', signature: THEIRS, message: 'not seen yet' }));
+    const tree = sheetTree(api, v);
+    const sheet = render(tree());
+    const review = await toSheetReview();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    const add = await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    const floor = await within(add).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    await waitFor(() => expect(floor).toBeEnabled());
+    await holdFor(floor);
+    await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
+    // The other wallet's step 2 sends its own deposit, which goes out with no answer yet: the page's card holds it.
+    await toStrangersStepTwo(sheet, tree, v);
+    const theirs = await within(screen.getByTestId('lp-add-panel')).findByTestId('tx-sign-hold', {}, { timeout: 5_000 });
+    await waitFor(() => expect(theirs).toBeEnabled());
+    await holdFor(theirs);
+    await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(2));
+    await screen.findByTestId('lp-pending', {}, { timeout: 5_000 });
+    // The first wallet's deposit is refused only now.
+    await act(async () => {
+      refuse();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    pour.go.mockClear();
+    vi.mocked(api.recheckOutcome).mockResolvedValue({ status: 'confirmed', signature: THEIRS, slot: 1 });
+    await pressCard('Check again');
+    await waitFor(() => expect(screen.getByTestId('lp-one-step2')).toHaveTextContent('Both steps are done.'), { timeout: 5_000 });
+    expect(pour.go).toHaveBeenCalledTimes(1);
+  });
+
+  it('the pool’s holders are read for step 2’s picture, never on step 1’s form', async () => {
+    const v = view();
+    const api = reviewing(v);
+    api.submitPrepared = vi.fn(async () => ({ status: 'confirmed' as const, signature: SENT_SIG, slot: 1 }));
+    const holders = vi.fn(async () => ({ kind: 'ok' as const, holders: [] }));
+    inSheetWith(api, v, { holders } as unknown as Partial<LpReaders>);
+    const review = await toSheetReview();
+    expect(holders).not.toHaveBeenCalled();
+    leg.send = vi.fn(sentOn('49000000', '48510000'));
+    leg.received = vi.fn(async () => 48_700_000n);
+    await holdFor(within(review).getByTestId('lp-one-sign-hold'));
+    await screen.findByTestId('lp-add-panel', {}, { timeout: 5_000 });
+    await waitFor(() => expect(holders).toHaveBeenCalledTimes(1));
   });
 });

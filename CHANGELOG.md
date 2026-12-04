@@ -12,8 +12,22 @@ The site's Changelog tab shows both files.
 - Swap, launch and Range on Solana: a double tap on Cancel, Start over or Close no longer presses what appears under your finger as the form comes back (often Review, which built the transaction again).
 - The Gold Card: this site no longer sells it (it paid no ETH and nothing here needs it). If you hold a paid term, its page says about how much TOWELI ending it sends back and ends it in one transaction. The TOWELI room says its staking is closing wherever it invited a new stake or promised rewards, and its row on Earn reads Closing: claim only. Words that called the venue Tegridy, link previews included, now say memetics.finance.
 
+### 2026-12-02
+
+- Add sheet: the form opens sooner. The pool's checks start the moment the sheet rises instead of after the venue's own check, and that check asks its three accounts at once. Same checks, fewer waits in a row.
+- Bayla's line and the heat card: with a Solana wallet saved, they wait for it and never read an empty Ethereum account beside it as "0° today" meanwhile, a page change included.
+- Moving between pages: the page you are on stays until the next one is ready, and the next one arrives whole, with no empty screen or loading ring between. The word you pressed in the bar lights at once.
+- Changing your mind before the next page arrives: pressing the page you are on again, or Back, keeps you where you are, and the next Back leaves the page.
+
+### 2026-12-01
+
+- Add sheet, step 2: the pool stands over the deposit, your brick dark in its floor, and holding "Hold the floor" starts the pour under your thumb. Let go early and the water settles with nothing sent; the pour finishes only when the deposit lands.
+- Marketplace: the seven island collections that count toward your heat (GNSS Art, Jungle Bay Gold Cards, the memes by jungle bay x mfers artists, Seeds from the Memetic Garden, Junglets, Bojungles, RARE TOWELIE CARDS) each carry the mark "Counts toward your heat." on their own page, found by chain and address so a look-alike never wears it.
+- Heat: a shared read link (/read/ and an address) now says whose reading it is above their number, and asks "Not yours? Read your own wallet", which reads your connected wallet or empties the field for yours. Bayla's line above it, and the launch door's countdown, no longer quote their number as yours.
+
 ### 2026-11-30
 
+- Add sheet: the presses that open your wallet are held for one second too, as on Buy: step 1's Sign ("Hold to swap, step 1 of 2") and step 2's deposit ("Hold the floor"). A tap does nothing and says so; let go early and nothing is sent. Adds on the pools page keep their taps.
 - Buy: the press that opens your wallet is held for one second, never tapped (the green Buy on a Jupiter route; on our own pool's route, Sign on its review). A tap does nothing and says so. While you hold, the lines above light one by one and sparks rise. Let go early and nothing is sent. Space or Enter holds it too.
 - Add: with a Solana wallet connected that holds an island coin, Add (the bar's and the home's) opens that coin's room with the Add sheet up, the warmest coin when it holds several.
 - Pools: each of your positions is one short row with its brick lit, the full card one tap in.
