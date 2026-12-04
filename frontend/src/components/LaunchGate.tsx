@@ -121,10 +121,10 @@ interface DoorProps {
 
 function Door({ rail, address, signProof, onOpen, connect, below, launchingOff, children }: DoorProps) {
   const [phase, setPhase] = useState<Phase>({ kind: 'no-wallet' });
-  // The wallet this tab read last (connected, pasted or shared), which Bayla's line speaks
-  // from too: with no wallet at the door, the countdown counts from it. Its freshness is judged
-  // at the moment the door opened: a render may not read the clock, and a seven-day window does
-  // not move within one visit.
+  // The wallet this tab read last (connected or pasted; a stranger's shared read stays on its
+  // card, HeatCard.tsx), which Bayla's line speaks from too: with no wallet at the door, the
+  // countdown counts from it. Its freshness is judged at the moment the door opened: a render
+  // may not read the clock, and a seven-day window does not move within one visit.
   const last = useLastReading();
   const [openedAt] = useState(() => Math.floor(Date.now() / 1000));
   const [proving, setProving] = useState(false);

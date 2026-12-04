@@ -20,7 +20,7 @@
  * The five hosted pages are stubbed. They are lazy-loaded route content; the
  * subject here is the strip above them.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -30,6 +30,10 @@ vi.mock('./TermsPage', () => ({ default: () => <div>terms panel</div> }));
 vi.mock('./PrivacyPage', () => ({ default: () => <div>privacy panel</div> }));
 
 import InfoPage from './InfoPage';
+import { resetPageMountedForTests } from '../lib/pageMounted';
+
+// Each test is a tab's first page, which draws its own fallback while a panel's code arrives (PageSuspense.tsx).
+beforeEach(() => resetPageMountedForTests());
 
 const at = (path: string) =>
   render(

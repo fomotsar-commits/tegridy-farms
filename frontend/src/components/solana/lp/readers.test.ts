@@ -21,6 +21,8 @@ import { fakeRpc, key, mintBytes, tokenAccountBytes, type FakeAccount } from '..
 import { TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from '../../../lib/solana/lp/tokenSafety';
 import { readWalletFacts } from '../../../lib/solana/lp/walletFacts';
 import { browserLpReaders, walletArgs } from './readers';
+import { readTokenSafety } from '../../../lib/solana/lp/tokenSafety';
+import { readSharedPrices } from '../../../lib/solana/lp/sharedPrices';
 import { RANGE_PROGRAM_ADDRESS } from '../../../lib/solana/clmm/programId';
 import { PROGRAM_ID as LAUNCH_PROGRAM_ID } from '../../../lib/launcher/solana/curve/program';
 
@@ -41,6 +43,14 @@ vi.mock('../../../lib/solana/lp/positions', async (importOriginal) => {
 vi.mock('../../../lib/solana/lp/poolList', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../../../lib/solana/lp/poolList')>();
   return { ...mod, listPools: vi.fn(() => new Promise<never>(() => {})) };
+});
+vi.mock('../../../lib/solana/lp/tokenSafety', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../../lib/solana/lp/tokenSafety')>();
+  return { ...mod, readTokenSafety: vi.fn(async () => new Map()) };
+});
+vi.mock('../../../lib/solana/lp/sharedPrices', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../../lib/solana/lp/sharedPrices')>();
+  return { ...mod, readSharedPrices: vi.fn(async () => null) };
 });
 vi.mock('../../../lib/launcher/solana/curve/rpc', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../../../lib/launcher/solana/curve/rpc')>();
@@ -193,5 +203,43 @@ describe('listPools: one read in flight is shared; a fresh ask starts another', 
     expect(listPools).toHaveBeenCalledTimes(2);
     expect(r!.listPools!()).toBe(fresh);
     expect(listPools).toHaveBeenCalledTimes(2);
+  });
+});
+
+// The island, answer forty §6 B: the room's Add sheet starts its pool's search beside the venue read.
+describe('prime: the sheet’s pool search, started early and taken once', () => {
+  it('the first search for that pool takes the early read; the next one reads anew', async () => {
+    vi.mocked(findPools).mockClear();
+    vi.mocked(readTokenSafety).mockClear();
+    vi.mocked(readSharedPrices).mockClear();
+    const r = browserLpReaders()!;
+    const mint = key();
+    const pool = key().toBase58();
+    r.prime!(mint.toBase58(), pool);
+    expect(findPools).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(findPools).mock.calls[0]?.[2]).toMatchObject({ also: [pool] });
+    expect(readTokenSafety).toHaveBeenCalledTimes(1);
+    // The shared price list needs only the token's address, so it starts with them.
+    expect(readSharedPrices).toHaveBeenCalledTimes(1);
+    // The form's own first asks: answered by what was started, nothing asked again.
+    await r.findPools(mint, [pool]);
+    await r.safety([mint.toBase58()]);
+    expect(findPools).toHaveBeenCalledTimes(1);
+    expect(readTokenSafety).toHaveBeenCalledTimes(1);
+    // A later read (after an add, Read again) is a read of its own.
+    await r.findPools(mint, [pool]);
+    await r.safety([mint.toBase58()]);
+    expect(findPools).toHaveBeenCalledTimes(2);
+    expect(readTokenSafety).toHaveBeenCalledTimes(2);
+  });
+
+  it('a search for anything else is never answered by it', async () => {
+    vi.mocked(findPools).mockClear();
+    const r = browserLpReaders()!;
+    const mint = key();
+    r.prime!(mint.toBase58(), key().toBase58());
+    await r.findPools(mint);
+    await r.findPools(key(), [key().toBase58()]);
+    expect(findPools).toHaveBeenCalledTimes(3);
   });
 });
