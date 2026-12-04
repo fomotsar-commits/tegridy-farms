@@ -8,7 +8,6 @@ import {TegridyStaking} from "../../src/TegridyStaking.sol";
 import {TegridyStakingAdmin} from "../../src/TegridyStakingAdmin.sol";
 import {StakingMonitorView} from "../../src/StakingMonitorView.sol";
 import {TegridyLPFarming} from "../../src/TegridyLPFarming.sol";
-import {RevenueDistributor} from "../../src/RevenueDistributor.sol";
 import {ReferralSplitter} from "../../src/ReferralSplitter.sol";
 
 interface IRouterView {
@@ -26,18 +25,19 @@ contract ForkMultiHolder is IERC721Receiver {
 /// @title  Staking release 1 — mainnet-fork rehearsal, run AFTER the deploy scripts
 /// @notice FORK-ONLY. Self-skips unless STAKING_RELEASE_FORK_URL points at an anvil mainnet fork
 ///         on which these were broadcast, impersonating the owner:
-///           1. DeployStakingRelease1.s.sol      (new stack + the two router proposals)
+///           1. DeployStakingRelease1.s.sol      (new stack + the router splitter proposal)
 ///           2. FundStakingRelease1.s.sol        (rewards into the new staking)
 ///           3. anvil: time moved past 48 hours
 ///           4. ExecuteStakingRelease1Repoint.s.sol (router re-pointed)
 ///         It reads the new addresses from env (NEW_STAKING, NEW_STAKING_ADMIN, NEW_MONITOR_VIEW,
-///         NEW_LP_FARM, NEW_REVENUE_DISTRIBUTOR, NEW_REFERRAL_SPLITTER) and proves, on that state:
+///         NEW_LP_FARM, NEW_REFERRAL_SPLITTER) and proves, on that state:
 ///           - new stake + early exit: rewards in full + 25% back, 75% to the treasury Safe
 ///             (both early-exit paths), and no fee after the lock ends;
 ///           - the OLD contract still charges 25% on a real existing position;
 ///           - M-S6, M-S7 and M-G3: present on the old stack, fixed on the new one (same checks
 ///             as test/AuditMicroscope_MS6_*, _MS7_*, _MG3_*, run against both deployments);
-///           - the live SwapFeeRouter now feeds the new distributor and splitter.
+///           - the live SwapFeeRouter now records referrals on the new splitter, and its fee
+///             share still goes to the treasury Safe (the release has no distributor).
 ///         The fork test runs in memory: it never changes the anvil node's state.
 contract StakingRelease1ForkRehearsal is Test {
     address constant OWNER = 0x14898258122C0740106391E6e8E4F17F3b6d456E;
@@ -53,7 +53,6 @@ contract StakingRelease1ForkRehearsal is Test {
     TegridyStakingAdmin admin;
     StakingMonitorView monitor;
     TegridyLPFarming farm;
-    RevenueDistributor revDist;
     ReferralSplitter splitter;
     TegridyStaking oldStaking = TegridyStaking(OLD_STAKING);
 
@@ -70,7 +69,6 @@ contract StakingRelease1ForkRehearsal is Test {
         admin = TegridyStakingAdmin(vm.envAddress("NEW_STAKING_ADMIN"));
         monitor = StakingMonitorView(vm.envAddress("NEW_MONITOR_VIEW"));
         farm = TegridyLPFarming(vm.envAddress("NEW_LP_FARM"));
-        revDist = RevenueDistributor(payable(vm.envAddress("NEW_REVENUE_DISTRIBUTOR")));
         splitter = ReferralSplitter(payable(vm.envAddress("NEW_REFERRAL_SPLITTER")));
         // Fresh wallets only; their TOWELI comes from the owner's wallet (a real holder).
         for (uint256 i; i < 3; ++i) {
@@ -110,16 +108,15 @@ contract StakingRelease1ForkRehearsal is Test {
         assertEq(staking.owner(), OWNER);
         assertEq(admin.owner(), OWNER);
         assertEq(farm.owner(), OWNER);
-        assertEq(revDist.owner(), OWNER);
         assertEq(splitter.owner(), OWNER);
         assertEq(staking.treasury(), TREASURY_SAFE);
         assertEq(staking.stakingAdmin(), address(admin));
         assertEq(address(monitor.staking()), address(staking));
         assertEq(address(farm.tegridyStaking()), address(staking));
-        assertEq(address(revDist.votingEscrow()), address(staking));
         assertEq(address(splitter.stakingContract()), address(staking));
         assertGt(staking.totalRewardsFunded(), 0, "rehearsal funded the new pool");
-        assertEq(IRouterView(SWAP_FEE_ROUTER).revenueDistributor(), address(revDist), "router -> new distributor");
+        assertEq(splitter.treasury(), TREASURY_SAFE, "the splitter's unqualified share goes to the Safe");
+        assertEq(IRouterView(SWAP_FEE_ROUTER).revenueDistributor(), TREASURY_SAFE, "router fee share stays with the Safe");
         assertEq(IRouterView(SWAP_FEE_ROUTER).referralSplitter(), address(splitter), "router -> new splitter");
         // The router can still record fees into the new splitter (it is an approved caller).
         vm.deal(SWAP_FEE_ROUTER, 1 ether);

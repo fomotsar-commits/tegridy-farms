@@ -8,20 +8,26 @@ import {TegridyStakingAdmin} from "../src/TegridyStakingAdmin.sol";
 import {StakingMonitorView} from "../src/StakingMonitorView.sol";
 import {TegridyTokenURIReader} from "../src/TegridyTokenURIReader.sol";
 import {TegridyLPFarming} from "../src/TegridyLPFarming.sol";
-import {RevenueDistributor} from "../src/RevenueDistributor.sol";
 import {ReferralSplitter} from "../src/ReferralSplitter.sol";
 import {SwapFeeRouterAdmin} from "../src/SwapFeeRouterAdmin.sol";
 
 /// @title  DeployStakingRelease1 — the staking release (75% early exit, M-S6, M-S7, M-G3)
 /// @notice Deploys, on Ethereum mainnet, the new staking stack next to the old one:
 ///           libraries  StakingViewLib + StakingRewardLib (linked, deployed by forge itself)
-///           1 TegridyStaking (early exit 75%)      6 TegridyTokenURIReader
-///           2 TegridyStakingJbacVault              7 TegridyLPFarming
-///           3 TegridyStakingAdmin                  8 RevenueDistributor
-///           4 StakingMonitorView                   9 ReferralSplitter
-///         and starts the two 48-hour clocks that point the live SwapFeeRouter at the new
-///         RevenueDistributor and ReferralSplitter. It does NOT execute them, fund anything,
-///         or touch the old contracts. Step 2 is `ExecuteStakingRelease1Repoint.s.sol`.
+///           1 TegridyStaking (early exit 75%)      5 TegridyTokenURIReader
+///           2 TegridyStakingJbacVault              6 TegridyLPFarming
+///           3 TegridyStakingAdmin                  7 ReferralSplitter
+///           4 StakingMonitorView
+///         and starts the 48-hour clock that points the live SwapFeeRouter at the new
+///         ReferralSplitter. It does NOT execute it, fund anything, or touch the old contracts.
+///         The re-point is `ExecuteStakingRelease1Repoint.s.sol`.
+///
+///         SWAP FEES STAY WITH THE TREASURY SAFE. Since 2026-11-28 the router's fee share
+///         (`revenueDistributor()`) is the treasury Safe (owner ruling 2026-11-15: venue fees go
+///         to the treasury). This release deploys NO RevenueDistributor and proposes no change
+///         to it: the new stakers earn only the TOWELI the owner funds. The run aborts unless the
+///         router still pays the Safe. The new ReferralSplitter only changes which staking
+///         contract qualifies a referrer; its unqualified share still goes to the Safe.
 ///
 /// @dev    WHY StakingRewardLib IS DEPLOYED AGAIN, although the 2026-10-14 findings doc said it
 ///         could be reused: the live copy (0xb86A763a92A24e0951658E52d54CE50A5D52C1Ea) predates
@@ -55,7 +61,6 @@ contract DeployStakingRelease1Script is Script {
     address constant OLD_STAKING_ADMIN = 0x4B134C08aAF86B6e2A8E097D1039C4e7638806f3;
     address constant OLD_JBAC_VAULT = 0x28317bf362d43b40fceCEbf2390c43Db558c3f14;
     address constant OLD_LP_FARM = 0x1171268AE5B69791c47Fd589b7825932c957e149;
-    address constant OLD_REV_DIST = 0xF993316E2fC079de4358c489A935E01e03E23E17;
     address constant OLD_REF_SPLITTER = 0x6B3442dAcB62d40BA39fCe9b3CDa350FEa6f7e4c;
     address constant SWAP_FEE_ROUTER = 0x6d5791A660e79175F74C6D639584C98422d5956E;
     address constant SWAP_FEE_ROUTER_ADMIN = 0xa517A1cEfd961c0DDE8155a0Fa870aEE5bb0D060;
@@ -84,7 +89,6 @@ contract DeployStakingRelease1Script is Script {
         address monitorView;
         address tokenURIReader;
         address lpFarm;
-        address revenueDistributor;
         address referralSplitter;
     }
 
@@ -113,19 +117,13 @@ contract DeployStakingRelease1Script is Script {
         d.tokenURIReader = address(new TegridyTokenURIReader(d.staking));
         d.lpFarm = address(new TegridyLPFarming(TOWELI, TEGRIDY_LP, d.staking, TREASURY, LP_REWARDS_DURATION));
 
-        // 8. RevenueDistributor (ETH fee share to stakers of the NEW contract).
-        RevenueDistributor revDist = new RevenueDistributor(d.staking, TREASURY, WETH);
-        d.revenueDistributor = address(revDist);
-        revDist.setPauseGuardian(PAUSE_GUARDIAN);
-
-        // 9. ReferralSplitter: approve the live swap router, then lock the instant setter.
+        // 7. ReferralSplitter: approve the live swap router, then lock the instant setter.
         ReferralSplitter splitter = new ReferralSplitter(REFERRAL_FEE_BPS, d.staking, TREASURY, WETH);
         d.referralSplitter = address(splitter);
         splitter.setApprovedCaller(SWAP_FEE_ROUTER, true);
         splitter.completeSetup();
 
-        // Start the two 48h clocks on the live router's admin. Executed by step 2, not here.
-        SwapFeeRouterAdmin(SWAP_FEE_ROUTER_ADMIN).proposeRevenueDistributor(d.revenueDistributor);
+        // Start the 48h clock on the live router's admin. Executed by the re-point script, not here.
         SwapFeeRouterAdmin(SWAP_FEE_ROUTER_ADMIN).proposeReferralSplitterChange(d.referralSplitter);
 
         vm.stopBroadcast();
@@ -155,13 +153,6 @@ contract DeployStakingRelease1Script is Script {
         require(farm.treasury() == TREASURY, "live LP farm treasury moved");
         require(farm.rewardsDuration() == LP_REWARDS_DURATION, "live LP farm rewardsDuration moved");
 
-        RevenueDistributor rd = RevenueDistributor(payable(OLD_REV_DIST));
-        require(rd.owner() == OWNER, "live RevenueDistributor owner moved");
-        require(rd.treasury() == TREASURY, "live RevenueDistributor treasury moved");
-        require(address(rd.weth()) == WETH, "live RevenueDistributor weth moved");
-        require(rd.pauseGuardian() == PAUSE_GUARDIAN, "live RevenueDistributor pauseGuardian moved");
-        require(address(rd.restakingContract()) == address(0), "live RevenueDistributor has restaking now");
-
         ReferralSplitter rs = ReferralSplitter(payable(OLD_REF_SPLITTER));
         require(rs.owner() == OWNER, "live ReferralSplitter owner moved");
         require(rs.treasury() == TREASURY, "live ReferralSplitter treasury moved");
@@ -175,7 +166,7 @@ contract DeployStakingRelease1Script is Script {
         require(sfra.revenueDistributorChangeTime() == 0, "a router distributor change is already queued");
         require(sfra.referralSplitterChangeTime() == 0, "a router splitter change is already queued");
         (bool ok, bytes memory ret) = SWAP_FEE_ROUTER.staticcall(abi.encodeWithSignature("revenueDistributor()"));
-        require(ok && abi.decode(ret, (address)) == OLD_REV_DIST, "router no longer points at the old distributor");
+        require(ok && abi.decode(ret, (address)) == TREASURY, "router's fee share no longer goes to the treasury Safe");
         (ok, ret) = SWAP_FEE_ROUTER.staticcall(abi.encodeWithSignature("referralSplitter()"));
         require(ok && abi.decode(ret, (address)) == OLD_REF_SPLITTER, "router no longer points at the old splitter");
     }
@@ -200,15 +191,11 @@ contract DeployStakingRelease1Script is Script {
         TegridyLPFarming f = TegridyLPFarming(d.lpFarm);
         require(address(f.tegridyStaking()) == d.staking && f.owner() == OWNER, "farm");
         require(address(f.stakingToken()) == TEGRIDY_LP && f.treasury() == TREASURY, "farm config");
-        RevenueDistributor rd = RevenueDistributor(payable(d.revenueDistributor));
-        require(address(rd.votingEscrow()) == d.staking && rd.owner() == OWNER, "distributor");
-        require(rd.treasury() == TREASURY && rd.pauseGuardian() == PAUSE_GUARDIAN, "distributor config");
         ReferralSplitter rs = ReferralSplitter(payable(d.referralSplitter));
         require(address(rs.stakingContract()) == d.staking && rs.owner() == OWNER, "splitter");
         require(rs.approvedCallers(SWAP_FEE_ROUTER) && rs.setupComplete(), "splitter wiring");
         require(rs.referralFeeBps() == REFERRAL_FEE_BPS && rs.treasury() == TREASURY, "splitter config");
         SwapFeeRouterAdmin sfra = SwapFeeRouterAdmin(SWAP_FEE_ROUTER_ADMIN);
-        require(sfra.pendingRevenueDistributor() == d.revenueDistributor, "router distributor proposal");
         require(sfra.pendingReferralSplitter() == d.referralSplitter, "router splitter proposal");
     }
 
@@ -220,12 +207,12 @@ contract DeployStakingRelease1Script is Script {
         console2.log("StakingMonitorView      ", d.monitorView);
         console2.log("TegridyTokenURIReader   ", d.tokenURIReader);
         console2.log("TegridyLPFarming        ", d.lpFarm);
-        console2.log("RevenueDistributor      ", d.revenueDistributor);
         console2.log("ReferralSplitter        ", d.referralSplitter);
         console2.log("reward rate: 0 until step 2; then funds / 1,460 days per day");
         console2.log("stake cap per wallet (TOWELI)", MAX_STAKE_PER_USER / 1e18);
         console2.log("stake cap, whole pool: none");
-        uint256 readyAt = SwapFeeRouterAdmin(SWAP_FEE_ROUTER_ADMIN).revenueDistributorChangeTime();
+        console2.log("swap fee share: stays with the treasury Safe", TREASURY);
+        uint256 readyAt = SwapFeeRouterAdmin(SWAP_FEE_ROUTER_ADMIN).referralSplitterChangeTime();
         console2.log("router re-point ready at (unix)", readyAt);
         console2.log("router re-point expires at (unix)", readyAt + 7 days);
         console2.log("");
