@@ -57,10 +57,14 @@ export const TEGRIDY_LP_ADDRESS = '0x55875887B43C2E23aE424AF0FC8606Fdb058a481' a
 // with the pair's actual first-mint block timestamp once known.
 export const TEGRIDY_LP_CREATED_AT = Math.floor(new Date('2026-06-08T00:00:00Z').getTime() / 1000);
 
-// Revenue & Fees. The distributor is the STAKING RELEASE 1 one: it pays ETH to the NEW
-// staking contract's positions. The swap router only sends it ETH after the 48-hour
-// re-point (ExecuteStakingRelease1Repoint.s.sol); until then fees still reach the old one.
-export const REVENUE_DISTRIBUTOR_ADDRESS = '0xPENDING_REDEPLOY_REVENUE_DISTRIBUTOR' as const;
+// Revenue & Fees. STAKING RELEASE 1 deploys NO distributor: since 2026-11-28 the swap
+// router's fee share goes to the treasury Safe (owner ruling 2026-11-15), and the new
+// staking contract pays only the TOWELI the owner funds. This stays the one live
+// distributor (relaunch 2026-06-06), the same address as OLD_REVENUE_DISTRIBUTOR_ADDRESS:
+// it pays only the OLD staking contract's positions. 🔴 Site code that reads both
+// constants (usePortfolioSources, ContractsPage, txHistory) or gives STAKING_CONTRACT an
+// ETH claim needs a decision before this ships.
+export const REVENUE_DISTRIBUTOR_ADDRESS = '0xF993316E2fC079de4358c489A935E01e03E23E17' as const;
 // The FIRST relaunch RevenueDistributor (DeployMVP). It pays the OLD staking contract's
 // positions only. LOCKER_CLAIMER_ADDRESS below is wired to it FOREVER (immutable), so any
 // launch fee it forwards lands here. Its holders claim here, from <OldStakingCard />.
@@ -144,8 +148,9 @@ export const TREASURY_ADDRESS = '0x7D2620243EdAd69Ec81A53c4A063B07995A4Bd7d' as 
  * 🔴 STAKING RELEASE 1: its revenueDistributor() is OLD_REVENUE_DISTRIBUTOR_ADDRESS, for
  * ever. After the release that ETH pays only the OLD staking contract's positions, not
  * new stakers. launchService.protocolFeeSink() still names this contract for every new
- * launch. A new launch needs a new LockerClaimer (script/DeployLockerClaimer.s.sol with
- * the new distributor); the release does not deploy one. Owner decision, not made here.
+ * launch. The release deploys no distributor, so there is no new one to point a new
+ * LockerClaimer at, and script/DeployLockerClaimer.s.sol refuses REVENUE_DISTRIBUTOR ==
+ * TREASURY. Owner decision, not made here.
  */
 export const LOCKER_CLAIMER_ADDRESS = '0xD2Ac3dC13c6fd09855F0e4a077826983Aa66E6C7' as const;
 

@@ -57,8 +57,7 @@ deployed and unpaused; the zero means "not surfaced", not "not deployed". The fu
 
 | Address | Status | Migration reason |
 |---|---|---|
-| RevenueDistributor `0xPENDING_REDEPLOY_REVENUE_DISTRIBUTOR` | **CANONICAL** | Staking release 1, PENDING_REDEPLOY_DATE. The swap router pays it after the 48-hour re-point. |
-| RevenueDistributor `0xF993316E2fC079de4358c489A935E01e03E23E17` | Superseded by staking release 1 | Relaunch 2026-06-06. Still pays the first staking contract's positions; the LockerClaimer forwards here for ever. |
+| RevenueDistributor `0xF993316E2fC079de4358c489A935E01e03E23E17` | Legacy, kept for the first staking contract | Relaunch 2026-06-06. Pays only the first staking contract's positions; the LockerClaimer forwards here for ever. No swap fee reaches it since 2026-11-28 (the router's fee share goes to the treasury Safe), and staking release 1 deploys no distributor. |
 | SwapFeeRouter `0x6d5791A660e79175F74C6D639584C98422d5956E` | **CANONICAL** | Relaunch 2026-06-06. Read back: `feeBps() == 50`, `stakerShareBps() == 10000`, `polShareBps() == 0`. **Has collected fee ETH and distributed none** — the take is parked in `ReferralSplitter` behind an uncalled `recoverCallerCredit()` (corrected 2026-08-12; this row previously said no fee had ever accrued). Admin sister `SwapFeeRouterAdmin 0xa517A1cEfd961c0DDE8155a0Fa870aEE5bb0D060`. |
 | POLAccumulator `0x2A5f65f4C74b1e49e77aE9A57e20fBDb0cED11D2` | Deployed, **not wired** | Relaunch 2026-06-06, but `SwapFeeRouter.polAccumulator()` still reads `0x0…0`. |
 | ReferralSplitter `0xPENDING_REDEPLOY_REFERRAL_SPLITTER` | **CANONICAL** | Staking release 1, PENDING_REDEPLOY_DATE. The swap router records here after the 48-hour re-point. |

@@ -207,7 +207,8 @@ export function feeLineStatement(read: FeeLineRead): string {
  * The repo's expectation for the sink's destinations, for a read-back comparison.
  * `revenueDistributor` is the FIRST relaunch distributor: LockerClaimer's is immutable, and
  * after STAKING RELEASE 1 it pays only the OLD staking contract's positions (constants.ts,
- * LOCKER_CLAIMER_ADDRESS). It is not REVENUE_DISTRIBUTOR_ADDRESS any more.
+ * LOCKER_CLAIMER_ADDRESS). The release deploys no distributor, so REVENUE_DISTRIBUTOR_ADDRESS
+ * is this same address.
  */
 export const EXPECTED_SINK_DESTINATIONS = {
   locker: DOPPLER_MAINNET.support.streamableFeesLocker as Address,

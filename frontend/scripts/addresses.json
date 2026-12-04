@@ -836,7 +836,7 @@
     {
       "id": "revenue-distributor-first",
       "address": "0xF993316E2fC079de4358c489A935E01e03E23E17",
-      "role": "Pays ETH fee-share to the positions of tegridy-staking-first only (its votingEscrow()). MIN_DISTRIBUTE_AMOUNT is 1 full ETH. locker-claimer forwards launch fees here, immutably. The swap router stops sending here at the staking release 1 re-point (48 hours after the deploy).",
+      "role": "Pays ETH fee-share to the positions of tegridy-staking-first only (its votingEscrow()). MIN_DISTRIBUTE_AMOUNT is 1 full ETH. locker-claimer forwards launch fees here, immutably. No swap fee reaches it since 2026-11-28: the swap router's fee share goes to the treasury Safe, and staking release 1 deploys no distributor.",
       "status": "live, holds 0, pays the first staking contract",
       "expect": {
         "type": "contract"
@@ -1026,16 +1026,6 @@
         "type": "contract"
       },
       "evidence": "contracts/broadcast/DeployStakingRelease1.s.sol/1/PENDING_REDEPLOY_RECEIPT CREATE TegridyLPFarming from 0x14898258122C0740106391E6e8E4F17F3b6d456E, receipt status 0x1. Read back by frontend/scripts/fill-staking-release.mjs before this address was written (docs/STAKING_RELEASE_1_WIRING.md lists every link it checks)."
-    },
-    {
-      "id": "revenue-distributor",
-      "address": "0xPENDING_REDEPLOY_REVENUE_DISTRIBUTOR",
-      "role": "Pays ETH fee-share to the positions of tegridy-staking. The swap router sends it ETH only after the staking release 1 re-point (48 hours after the deploy).",
-      "status": "live",
-      "expect": {
-        "type": "contract"
-      },
-      "evidence": "contracts/broadcast/DeployStakingRelease1.s.sol/1/PENDING_REDEPLOY_RECEIPT CREATE RevenueDistributor from 0x14898258122C0740106391E6e8E4F17F3b6d456E, receipt status 0x1. Read back by frontend/scripts/fill-staking-release.mjs before this address was written (docs/STAKING_RELEASE_1_WIRING.md lists every link it checks)."
     },
     {
       "id": "referral-splitter",

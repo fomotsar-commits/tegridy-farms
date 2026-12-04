@@ -220,7 +220,6 @@ Beyond the raw distribution above, here are the on-chain addresses where TOWELI 
 | Staker positions | [TegridyStaking](https://etherscan.io/address/0xPENDING_REDEPLOY_STAKING) | User locks (positions from before staking release 1 stay on the first contract, listed in CONTRACTS.md) |
 | LP farmer positions | [TegridyLPFarming](https://etherscan.io/address/0xPENDING_REDEPLOY_LP_FARMING) | LP deposits |
 | Protocol treasury | [Treasury Safe](https://etherscan.io/address/0x7D2620243EdAd69Ec81A53c4A063B07995A4Bd7d) | Ops reserve + early-exit penalties |
-| Revenue distributor | [RevenueDistributor](https://etherscan.io/address/0xPENDING_REDEPLOY_REVENUE_DISTRIBUTOR) | In-flight reward claims |
 | POL sink | [POLAccumulator](https://etherscan.io/address/0x2A5f65f4C74b1e49e77aE9A57e20fBDb0cED11D2) | Locked-LP accumulator (deployed, not wired) |
 | Native LP | [TegridyLP](https://etherscan.io/address/0x55875887B43C2E23aE424AF0FC8606Fdb058a481) | TOWELI/WETH native pair |
 | External LP | [Uniswap V2 pair](https://etherscan.io/address/0x6682Ac593513cc0A6c25D0F3588e8fA4FF81104D) | Historical Uniswap listing |

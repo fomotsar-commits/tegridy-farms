@@ -164,8 +164,7 @@ the chain. In the app: [memetics.finance/contracts](https://memetics.finance/con
 | TOWELI staking, first contract (exits only, 25%) | [`0xcaDc93E96De58EA554c71ca609974625615E046D`](https://etherscan.io/address/0xcaDc93E96De58EA554c71ca609974625615E046D) |
 | Our TOWELI/WETH pair | [`0x55875887B43C2E23aE424AF0FC8606Fdb058a481`](https://etherscan.io/address/0x55875887B43C2E23aE424AF0FC8606Fdb058a481) |
 | Fee router | [`0x6d5791A660e79175F74C6D639584C98422d5956E`](https://etherscan.io/address/0x6d5791A660e79175F74C6D639584C98422d5956E) |
-| RevenueDistributor | [`0xPENDING_REDEPLOY_REVENUE_DISTRIBUTOR`](https://etherscan.io/address/0xPENDING_REDEPLOY_REVENUE_DISTRIBUTOR) |
-| RevenueDistributor, first (pays the first staking contract; LockerClaimer forwards here) | [`0xF993316E2fC079de4358c489A935E01e03E23E17`](https://etherscan.io/address/0xF993316E2fC079de4358c489A935E01e03E23E17) |
+| RevenueDistributor (pays the first staking contract only; LockerClaimer forwards here; no swap fee since 2026-11-28) | [`0xF993316E2fC079de4358c489A935E01e03E23E17`](https://etherscan.io/address/0xF993316E2fC079de4358c489A935E01e03E23E17) |
 | Treasury Safe (2 of 2) | [`0x7D2620243EdAd69Ec81A53c4A063B07995A4Bd7d`](https://etherscan.io/address/0x7D2620243EdAd69Ec81A53c4A063B07995A4Bd7d) |
 | EVM bonding curve | [`0xF4Dfa741aD63B3D95dC3Fc10D311caE507CE34dE`](https://etherscan.io/address/0xF4Dfa741aD63B3D95dC3Fc10D311caE507CE34dE) |
 

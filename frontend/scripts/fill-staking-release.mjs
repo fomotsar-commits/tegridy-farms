@@ -17,10 +17,11 @@
  *   1. the receipt is in contracts/broadcast/DeployStakingRelease1.s.sol/1/, sent by the
  *      owner key, and EVERY transaction in that run has status 1 (a half-finished run
  *      leaves one-shot links unset);
- *   2. the chain agrees: code at all ten, and every link the deploy script set (staking
+ *   2. the chain agrees: code at all nine, and every link the deploy script set (staking
  *      owner, treasury, token, JBAC, 75% early-exit fee, admin, vault; each sister's
- *      staking(); the farm, distributor and splitter wired to the NEW staking; the two
- *      libraries linked into the staking bytecode);
+ *      staking(); the farm and splitter wired to the NEW staking; the two libraries linked
+ *      into the staking bytecode). The release has no RevenueDistributor: the swap router's
+ *      fee share stays with the treasury Safe (since 2026-11-28);
  *   3. the first staking contract still charges 25% (the site's OLD constant);
  *   4. the new contract holds reward TOWELI beyond its stakes (step 2 ran). The site must
  *      not send anyone to a contract whose reward pot is empty: an early exit there pays
@@ -57,7 +58,6 @@ export const CONTRACTS = {
   TegridyTokenURIReader: 'uriReader',
   TegridyStakingJbacVault: 'vault',
   TegridyLPFarming: 'farm',
-  RevenueDistributor: 'distributor',
   ReferralSplitter: 'splitter',
   StakingRewardLib: 'rewardLib',
   StakingViewLib: 'viewLib',
@@ -71,7 +71,6 @@ export const TOKENS = {
   uriReader: `0x${MARKER}_TOKEN_URI_READER`,
   vault: `0x${MARKER}_JBAC_VAULT`,
   farm: `0x${MARKER}_LP_FARMING`,
-  distributor: `0x${MARKER}_REVENUE_DISTRIBUTOR`,
   splitter: `0x${MARKER}_REFERRAL_SPLITTER`,
   rewardLib: `0x${MARKER}_REWARD_LIB`,
   viewLib: `0x${MARKER}_VIEW_LIB`,
@@ -84,7 +83,6 @@ export const OWNER = '0x14898258122C0740106391E6e8E4F17F3b6d456E';
 export const TREASURY = '0x7D2620243EdAd69Ec81A53c4A063B07995A4Bd7d';
 export const TOWELI = '0x420698CFdEDdEa6bc78D59bC17798113ad278F9D';
 export const JBAC = '0xd37264c71e9af940e49795F0d3a8336afAaFDdA9';
-export const WETH = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2';
 export const LP = '0x55875887B43C2E23aE424AF0FC8606Fdb058a481';
 export const NEW_PENALTY_BPS = 7500n;
 export const OLD_STAKING = '0xcaDc93E96De58EA554c71ca609974625615E046D';
@@ -161,7 +159,7 @@ function stop(msg) {
 const fn = (name, out) => ({ type: 'function', name, stateMutability: 'view', inputs: [], outputs: [{ type: out }] });
 const ABI = [
   ...['owner', 'treasury', 'rewardToken', 'jbacNFT', 'stakingAdmin', 'jbacVault', 'staking', 'tegridyStaking',
-    'stakingToken', 'votingEscrow', 'weth', 'stakingContract'].map((n) => fn(n, 'address')),
+    'stakingToken', 'stakingContract'].map((n) => fn(n, 'address')),
   ...['EARLY_WITHDRAWAL_PENALTY_BPS', 'rewardRate', 'periodFinish', 'totalStaked', 'totalUnsettledRewards', 'referralFeeBps'].map((n) => fn(n, 'uint256')),
   ...['paused', 'setupComplete'].map((n) => fn(n, 'bool')),
   { type: 'function', name: 'balanceOf', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'uint256' }] },
@@ -204,8 +202,6 @@ export async function verifyOnChain(client, a) {
   await expectEq(a.farm, 'tegridyStaking', a.staking, 'TegridyLPFarming');
   await expectEq(a.farm, 'stakingToken', LP, 'TegridyLPFarming');
   await expectEq(a.farm, 'rewardToken', TOWELI, 'TegridyLPFarming');
-  await expectEq(a.distributor, 'votingEscrow', a.staking, 'RevenueDistributor');
-  await expectEq(a.distributor, 'weth', WETH, 'RevenueDistributor');
   await expectEq(a.splitter, 'stakingContract', a.staking, 'ReferralSplitter');
   await expectEq(a.splitter, 'setupComplete', true, 'ReferralSplitter');
 

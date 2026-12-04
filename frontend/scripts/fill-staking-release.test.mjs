@@ -97,15 +97,17 @@ describe('releaseFromRun reads the deploy receipt, not a person', () => {
       contractAddress: addr(i + 1),
       transaction: { from: OWNER.toLowerCase() },
     }));
-    transactions.push({ hash: `0x${'f'.repeat(64)}`, transactionType: 'CALL', contractName: null, function: 'proposeRevenueDistributor(address)', transaction: { from: OWNER.toLowerCase() } });
+    transactions.push({ hash: `0x${'f'.repeat(64)}`, transactionType: 'CALL', contractName: null, function: 'proposeReferralSplitterChange(address)', transaction: { from: OWNER.toLowerCase() } });
     const receipts = transactions.map((t, i) => ({ transactionHash: t.hash, status: '0x1', blockNumber: `0x${(100 + i).toString(16)}` }));
     return { transactions, receipts, ...over };
   };
 
-  it('takes all ten addresses and the first block from a finished run', () => {
+  it('takes all nine addresses and the first block from a finished run', () => {
     const r = releaseFromRun(run());
     expect(r.problems).toEqual([]);
     expect(Object.keys(r.addresses).sort()).toEqual(Object.values(CONTRACTS).sort());
+    // The release deploys no RevenueDistributor: swap fees stay with the treasury Safe.
+    expect(names).not.toContain('RevenueDistributor');
     expect(r.addresses.staking.toLowerCase()).toBe(addr(names.indexOf('TegridyStaking') + 1));
     expect(r.firstBlock).toBe(100n);
   });
@@ -113,7 +115,7 @@ describe('releaseFromRun reads the deploy receipt, not a person', () => {
   it('refuses a run where any transaction did not succeed: a half-wired release', () => {
     const bad = run();
     bad.receipts[bad.receipts.length - 1].status = '0x0';
-    expect(releaseFromRun(bad).problems.join(' ')).toMatch(/proposeRevenueDistributor.*status 0x0/);
+    expect(releaseFromRun(bad).problems.join(' ')).toMatch(/proposeReferralSplitterChange.*status 0x0/);
   });
 
   it('refuses a run sent by anyone but the owner key', () => {
@@ -122,7 +124,7 @@ describe('releaseFromRun reads the deploy receipt, not a person', () => {
     expect(releaseFromRun(bad).problems.join(' ')).toMatch(/TegridyStaking was sent by/);
   });
 
-  it('refuses a run that is missing one of the ten', () => {
+  it('refuses a run that is missing one of the nine', () => {
     const bad = run();
     bad.transactions = bad.transactions.filter((t) => t.contractName !== 'ReferralSplitter');
     expect(releaseFromRun(bad).problems).toContain('the run created no ReferralSplitter');

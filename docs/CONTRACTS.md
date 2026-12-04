@@ -90,9 +90,9 @@ surfaces them through `<LegacyStakingExit />` for affected wallets only.
 
 | Contract | Address | Source | Status |
 |---|---|---|---|
-| **RevenueDistributor** — Streams protocol revenue pro-rata to the staking release 1 TegridyStaking's positions. | [`0xPENDING_REDEPLOY_REVENUE_DISTRIBUTOR`](https://etherscan.io/address/0xPENDING_REDEPLOY_REVENUE_DISTRIBUTOR) | `contracts/src/RevenueDistributor.sol` | Live (staking release 1, PENDING_REDEPLOY_DATE) — the swap router pays it after the 48-hour re-point |
+| **RevenueDistributor** — Pays what it receives pro-rata to the FIRST staking contract's positions (its `votingEscrow()`). No swap fee reaches it since 2026-11-28: the router's fee share goes to the treasury Safe (owner ruling 2026-11-15). Staking release 1 deploys no distributor. | [`0xF993316E2fC079de4358c489A935E01e03E23E17`](https://etherscan.io/address/0xF993316E2fC079de4358c489A935E01e03E23E17) | `contracts/src/RevenueDistributor.sol` | Legacy (relaunch 2026-06-06): kept for the first staking contract's positions |
 | **ReferralSplitter** — Sits between `SwapFeeRouter` and the staker rail: takes the referral share off the top, credits the remainder back. | [`0xPENDING_REDEPLOY_REFERRAL_SPLITTER`](https://etherscan.io/address/0xPENDING_REDEPLOY_REFERRAL_SPLITTER) | `contracts/src/ReferralSplitter.sol` | Live (staking release 1, PENDING_REDEPLOY_DATE) — `referralFeeBps() == 2000`; the swap router records here after the 48-hour re-point |
-| **LockerClaimer** — Permissionless `claim(tokenId)` puller for the Doppler fee locker; forwards the ETH leg to RevenueDistributor, ERC20 leg to Treasury. | [`0xD2Ac3dC13c6fd09855F0e4a077826983Aa66E6C7`](https://etherscan.io/address/0xD2Ac3dC13c6fd09855F0e4a077826983Aa66E6C7) | `contracts/src/LockerClaimer.sol` | Live (2026-08-01) — no admin surface; destinations immutable. ⚠️ Its `revenueDistributor()` is the first relaunch one, `0xF993316E2fC079de4358c489A935E01e03E23E17` (superseded for new stakers by staking release 1), for ever: its ETH pays only the first staking contract's positions. New launches need a new LockerClaimer; staking release 1 does not deploy one. |
+| **LockerClaimer** — Permissionless `claim(tokenId)` puller for the Doppler fee locker; forwards the ETH leg to RevenueDistributor, ERC20 leg to Treasury. | [`0xD2Ac3dC13c6fd09855F0e4a077826983Aa66E6C7`](https://etherscan.io/address/0xD2Ac3dC13c6fd09855F0e4a077826983Aa66E6C7) | `contracts/src/LockerClaimer.sol` | Live (2026-08-01) — no admin surface; destinations immutable. ⚠️ Its `revenueDistributor()` is the legacy first relaunch one, `0xF993316E2fC079de4358c489A935E01e03E23E17`, for ever: its ETH pays only the first staking contract's positions. New launches need a new LockerClaimer; staking release 1 does not deploy one. |
 
 ---
 
@@ -171,8 +171,7 @@ mainnet** — presence of code proves nothing about whether an address is curren
 | TegridyRouter | `0xCBCF6AcC4697cA3a7D7658Cd2051606a09c9863F` — deprecated | `0xE9F83A07b071748E795d2489651d5310fA098Db8` |
 | TegridyLP pair | `0xeD01d5f52EBE97360133bdeF77305ee24d5f26f6` — deprecated | `0x55875887B43C2E23aE424AF0FC8606Fdb058a481` |
 | SwapFeeRouter | `0xea13Cd47a37cC5B59675bfd52BFc8ff8691937A0` — deprecated | `0x6d5791A660e79175F74C6D639584C98422d5956E` |
-| RevenueDistributor | `0x332aaE555b1164eA45c2291fD7eDfa97aAA264D8` — deprecated | `0xPENDING_REDEPLOY_REVENUE_DISTRIBUTOR` |
-| RevenueDistributor | `0xF993316E2fC079de4358c489A935E01e03E23E17`: superseded by staking release 1; still pays the first staking contract's positions, and the LockerClaimer still forwards to it | `0xPENDING_REDEPLOY_REVENUE_DISTRIBUTOR` |
+| RevenueDistributor | `0x332aaE555b1164eA45c2291fD7eDfa97aAA264D8` — deprecated | `0xF993316E2fC079de4358c489A935E01e03E23E17` |
 | POLAccumulator | `0x17215f0dfA5E97c33c025E0560eeddffaD87B7Ca` — deprecated | `0x2A5f65f4C74b1e49e77aE9A57e20fBDb0cED11D2` |
 | ReferralSplitter | `0xd3d46C0d25Ef1F4EAdb58b9218AA23Ed4c2f2c16` — deprecated | `0xPENDING_REDEPLOY_REFERRAL_SPLITTER` |
 | ReferralSplitter | `0x6B3442dAcB62d40BA39fCe9b3CDa350FEa6f7e4c`: superseded by staking release 1 at the router re-point | `0xPENDING_REDEPLOY_REFERRAL_SPLITTER` |
