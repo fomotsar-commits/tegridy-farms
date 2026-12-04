@@ -242,8 +242,15 @@ export interface StepTwoNote {
    * written before that answer.
    */
   total?: bigint;
+  /**
+   * The deposit sent for this step 2 that had no answer when it was sent (the train's second review, #1422): a
+   * step 2 opened again (the sheet closed, a reload, another wallet and back) asks for its answer before it
+   * offers the deposit again. Absent while none is out.
+   */
+  deposit?: string;
 }
 export const STEP_TWO_TTL_MS = 60 * 60_000;
+const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
 const stepTwoKey = (wallet: string) => `lp:one-coin:${wallet}`;
 const UNITS = /^\d{1,30}$/;
 
@@ -258,7 +265,12 @@ export function readStepTwo(wallet: string, pool: string, now: number = Date.now
       const bps = typeof x.bps === 'string' && /^\d{1,4}$/.test(x.bps) && BigInt(x.bps) <= 10_000n ? BigInt(x.bps) : DEFAULT_SLIPPAGE_BPS;
       // A total is kept only when it is more than what was kept back: anything else is no total.
       const total = typeof x.total === 'string' && UNITS.test(x.total) && BigInt(x.total) > BigInt(x.kept) ? BigInt(x.total) : null;
-      return { pool, paid: x.paid, kept: BigInt(x.kept), got: BigInt(x.got), gotExact: x.gotExact === true, bps, signature: x.signature, at: x.at, ...(total !== null ? { total } : {}) };
+      const deposit = typeof x.deposit === 'string' && SIGNATURE.test(x.deposit) ? x.deposit : null;
+      return {
+        pool, paid: x.paid, kept: BigInt(x.kept), got: BigInt(x.got), gotExact: x.gotExact === true, bps, signature: x.signature, at: x.at,
+        ...(total !== null ? { total } : {}),
+        ...(deposit !== null ? { deposit } : {}),
+      };
     }
   } catch {
     /* storage unreadable: nothing remembered */
@@ -279,3 +291,23 @@ function writeStepTwo(wallet: string, pool: string, n: StepTwoNote | null): void
 }
 export const saveStepTwo = (wallet: string, n: StepTwoNote) => writeStepTwo(wallet, n.pool, n);
 export const clearStepTwo = (wallet: string, pool: string) => writeStepTwo(wallet, pool, null);
+
+/** The deposit `deposit` went out for step 2 `step` with no answer yet: saved with it, while that step is the one saved. */
+export function keepStepTwoDeposit(wallet: string, pool: string, step: string, deposit: string): void {
+  const saved = readStepTwo(wallet, pool);
+  if (saved?.signature === step) saveStepTwo(wallet, { ...saved, deposit });
+}
+
+/** That deposit was refused, expired or let go: step 2 is owed again with no deposit to wait on. */
+export function forgetStepTwoDeposit(wallet: string, pool: string, step: string, deposit: string): void {
+  const saved = readStepTwo(wallet, pool);
+  if (saved?.signature !== step || saved.deposit !== deposit) return;
+  const { deposit: _gone, ...rest } = saved;
+  void _gone;
+  saveStepTwo(wallet, rest);
+}
+
+/** That deposit landed: its step 2 is done, so its note goes, while it is still the one saved. */
+export function endStepTwo(wallet: string, pool: string, step: string): void {
+  if (readStepTwo(wallet, pool)?.signature === step) clearStepTwo(wallet, pool);
+}

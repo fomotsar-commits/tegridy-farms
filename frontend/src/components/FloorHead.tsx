@@ -25,6 +25,9 @@ export function FloorHead({
   onFlash,
   onLanded,
   onBeat,
+  ambient = false,
+  onMoment,
+  inSheet = false,
 }: {
   state: FloorState;
   wallet: string;
@@ -36,15 +39,21 @@ export function FloorHead({
   onFlash?: () => void;
   onLanded?: () => void;
   onBeat?: (n: number) => void;
+  /** HOLD THE FLOOR (ISLAND PAGE): the floor lit before the moment, your brick dark until it lands. */
+  ambient?: boolean;
+  /** The running moment, handed up so a held button can begin, abort and go it; null when it stops. */
+  onMoment?: (m: FloorMoment | null) => void;
+  /** On the Add sheet, not a receipt card: the head stands in the sheet, its own corners round. */
+  inSheet?: boolean;
 }) {
   const head = useRef<HTMLCanvasElement>(null);
   const fx = useRef<HTMLCanvasElement>(null);
   const ring = useRef<HTMLDivElement>(null);
   const moment = useRef<FloorMoment | null>(null);
   // The newest callbacks and count, read by the running moment: these two effects come first so they are current when it starts.
-  const latest = useRef({ onFlash, onLanded, onBeat });
+  const latest = useRef({ onFlash, onLanded, onBeat, onMoment });
   useEffect(() => {
-    latest.current = { onFlash, onLanded, onBeat };
+    latest.current = { onFlash, onLanded, onBeat, onMoment };
   });
   const count = useRef(lps);
   useEffect(() => {
@@ -68,17 +77,20 @@ export function FloorHead({
       onFlash: () => latest.current.onFlash?.(),
       onLanded: () => latest.current.onLanded?.(),
       onBeat: (n) => latest.current.onBeat?.(n),
+      ambient,
     });
     moment.current = m;
+    latest.current.onMoment?.(m);
     return () => {
       m.stop();
       moment.current = null;
+      latest.current.onMoment?.(null);
     };
-  }, [state, wallet, symbol, pairing]);
+  }, [state, wallet, symbol, pairing, ambient]);
   return (
     <>
       <div
-        className="receipt-floor"
+        className={inSheet ? 'receipt-floor sheet-floor' : 'receipt-floor'}
         data-testid="floor-head"
         style={{ ['--floor-hue' as string]: hue.rgb.join(','), ['--floor-hue-mid' as string]: hue.mid.join(',') }}
       >

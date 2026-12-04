@@ -158,6 +158,13 @@ export const PREMIUM_ACCESS_ABI = [
   { type: 'function', name: 'subscribe', inputs: [{ name: 'months', type: 'uint256' }, { name: 'maxCost', type: 'uint256' }], outputs: [], stateMutability: 'nonpayable' },
   { type: 'function', name: 'claimNFTAccess', inputs: [], outputs: [], stateMutability: 'nonpayable' },
   { type: 'function', name: 'activateNFTPremium', inputs: [], outputs: [], stateMutability: 'nonpayable' },
+  // Ends a paid term and refunds the TOWELI escrowed for the time left, pro rata; callable while paused.
+  { type: 'function', name: 'cancelSubscription', inputs: [], outputs: [], stateMutability: 'nonpayable' },
+  { type: 'function', name: 'subscriptions', inputs: [{ name: '', type: 'address' }], outputs: [{ name: 'expiresAt', type: 'uint256' }, { name: '_deprecated_lifetime', type: 'bool' }, { name: 'startedAt', type: 'uint256' }], stateMutability: 'view' },
+  { type: 'function', name: 'userEscrow', inputs: [{ name: '', type: 'address' }], outputs: [{ name: '', type: 'uint256' }], stateMutability: 'view' },
+  { type: 'event', name: 'SubscriptionCancelled', inputs: [{ name: 'user', type: 'address', indexed: true }, { name: 'refundAmount', type: 'uint256', indexed: false }, { name: 'remainingTime', type: 'uint256', indexed: false }], anonymous: false },
+  { type: 'error', name: 'NoActiveSubscription', inputs: [] },
+  { type: 'error', name: 'MinHoldingNotMet', inputs: [] },
   { type: 'function', name: 'monthlyFeeToweli', inputs: [], outputs: [{ name: '', type: 'uint256' }], stateMutability: 'view' },
   { type: 'function', name: 'getSubscription', inputs: [{ name: 'user', type: 'address' }], outputs: [{ name: 'expiresAt', type: 'uint256' }, { name: 'lifetime', type: 'bool' }, { name: 'active', type: 'bool' }], stateMutability: 'view' },
   { type: 'function', name: 'totalSubscribers', inputs: [], outputs: [{ name: '', type: 'uint256' }], stateMutability: 'view' },

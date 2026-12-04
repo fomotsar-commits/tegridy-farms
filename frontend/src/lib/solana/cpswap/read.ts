@@ -135,16 +135,32 @@ export async function readVenue(
 ): Promise<VenueStatus> {
   if (!programId) return { kind: 'no-program-id' };
 
-  const deployment = await readDeployment(rpc, programId);
-  if (deployment.kind === 'unreadable') return { kind: 'unreadable', detail: deployment.detail };
-  if (deployment.kind !== 'deployed') return { kind: 'program', deployment };
-
+  // One round (island answer forty §6 B: the add form's wait is depth, not weight). The program,
+  // its ProgramData and the fee tier all follow from the program id, so they are asked together;
+  // the answers are taken in the order they always were, and a program that is not deployed still
+  // stops the read before any tier is said.
   const configAddress = deriveAmmConfig(programId, configIndex);
   // Asked for, the public tier is read alongside, not after: one more account, no more waiting.
+  // Asked in the order they always were: the program and its ProgramData, then the tiers.
+  const deploymentRead = readDeployment(rpc, programId, { programData: 'alongside' });
+  const configRead = fetchAccount(rpc, configAddress);
+  const tierRead = opts.publicTier ? readTier(rpc, publicTierConfig(programId)) : Promise.resolve<PublicTierRead>({ kind: 'not-asked' });
+  // The deployment's answer is waited for first: one that ends the read is said at once, never held for a
+  // tier it will not use (the train's review, #1422). A tier read that then fails is not left unheard.
+  configRead.catch(() => undefined);
+  tierRead.catch(() => undefined);
+  const deployment = await deploymentRead;
+  if (deployment.kind === 'unreadable') return { kind: 'unreadable', detail: deployment.detail };
+  if (deployment.kind !== 'deployed') return { kind: 'program', deployment };
+  const [rawAlongside, tierAlongside] = await Promise.all([configRead, tierRead]);
+  // A fee tier missing when asked alongside may predate its own create_amm_config (made between the reads): it is
+  // asked again after the deployment's answer, and only that absence is said (the train's second review, #1422).
+  // A tier that is there is used as it came, as before: one round when the venue is set up.
   const [raw, publicTier] = await Promise.all([
-    fetchAccount(rpc, configAddress),
-    opts.publicTier ? readTier(rpc, publicTierConfig(programId)) : Promise.resolve<PublicTierRead>({ kind: 'not-asked' }),
+    rawAlongside.kind === 'absent' ? fetchAccount(rpc, configAddress) : rawAlongside,
+    tierAlongside.kind === 'absent' ? readTier(rpc, publicTierConfig(programId)) : tierAlongside,
   ]);
+
   if (raw.kind === 'unreadable') return { kind: 'unreadable', detail: raw.detail };
   // An absent AmmConfig is NOT an outage — it is the operator's `create_amm_config`
   // step not having run. Naming it precisely is the difference between "come back

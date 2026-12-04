@@ -573,6 +573,12 @@ body.theme-sovereign .nakamigos-portal {
   border: 1px solid var(--border); border-radius: 3px;
   color: var(--text-dim); font: 500 10px/1 var(--num); letter-spacing: 0.1em; text-transform: uppercase;
 }
+/* The island's mark on a collection that counts toward heat: its words as written, in ember. */
+.nakamigos-app .heat-mark {
+  gap: 6px; color: #ff9a3c; border-color: rgba(255, 154, 60, 0.4);
+  font: 500 11px/1 var(--sans); letter-spacing: 0.02em; text-transform: none;
+}
+.nakamigos-app .heat-mark i { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; background: currentColor; }
 .nakamigos-app .hero-title {
   margin: 0 0 12px; color: var(--text);
   font: 900 clamp(36px, 5.6vw, 84px)/0.9 var(--heading); letter-spacing: -0.04em; text-transform: uppercase;

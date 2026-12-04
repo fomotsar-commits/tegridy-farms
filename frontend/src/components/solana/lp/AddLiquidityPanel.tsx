@@ -84,6 +84,8 @@ interface AddPanelProps {
    * wallet's balances are read and the amounts stand; Cancel on that review is this form.
    */
   initial?: { side: LpSide; text: string; bps?: bigint; review?: boolean };
+  /** THE HOLD (step 2b): the review's Sign is held, with these words. Only the Add sheet's step 2 passes it. */
+  hold?: { label: string; onPress?: (what: 'begin' | 'abort' | 'sent') => void };
   title?: string;
   lead?: ReactNode;
   onSettled?: OnSettled;
@@ -102,6 +104,7 @@ function AddInner({
   lead,
   onSettled,
   leg,
+  hold,
   writes,
   api,
   gate,
@@ -462,6 +465,7 @@ function AddInner({
           signer={signer}
           extraReview={<LpReviewDisclosure kind="add" origin={view.origin} />}
           preparingText={PREPARING_TEXT}
+          hold={hold}
         />
       ) : waitsForReview ? (
         <p role="status" data-testid="lp-add-opening" className="text-white/55">

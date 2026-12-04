@@ -1081,19 +1081,15 @@ export function POLAccumulatorCard() {
           <span className="px-2 py-0.5 rounded text-[9px] font-semibold tracking-wider uppercase" style={badgeStyle}>{badge}</span>
         </div>
 
-        {/* The original promise: it is still the design intent, and it is what the
-            status is measured against. Its first clause stays on screen with the badge,
-            which carries the status; the rest of the promise and the status's own
-            sentences sit one press away. */}
+        {/* What the contract was built for, and where the swap fee goes instead (the routers pay
+            the treasury Safe since 2026-11-28). The badge carries the status; its sentences sit
+            one press away, under Status. */}
         <p className="text-white text-[12px] leading-relaxed max-w-lg">
-          Protocol-Owned Liquidity will automatically accumulate LP positions from a share of swap fees. Since 2026-11-15 those fees go to the treasury Safe instead.
+          Protocol-Owned Liquidity was built to turn a share of swap fees into LP. None goes to it: the swap fee goes to the treasury Safe (on Ethereum after a referral share).
         </p>
 
         {deployed && (
           <FinePrint summary="Status" className="mt-2 max-w-lg">
-            <p className="text-white/70 text-[11px] leading-relaxed">
-              The aim: deepening TOWELI liquidity permanently and reducing reliance on external LPs.
-            </p>
             {wired ? (
               <p className="text-white/70 text-[11px] leading-relaxed">
                 Wired and earning: SwapFeeRouter routes {((shareBps ?? 0) / 100).toFixed(2)}% of each
@@ -1119,8 +1115,6 @@ export function POLAccumulatorCard() {
                 <span className="font-mono text-white/85">{wiringKnown ? `${((shareBps ?? 0) / 100).toFixed(2)}%` : '—'}</span>
                 {wiringKnown && !targetMatches ? ' and its accumulator target is not set to this contract' : ''}
                 , so every fee that reaches the distributable pool goes to the treasury instead.
-                Turning it on takes two timelocked governance calls, not a deploy — until then, treat
-                the paragraph above as a plan, not a running feature.
               </p>
             )}
             <a

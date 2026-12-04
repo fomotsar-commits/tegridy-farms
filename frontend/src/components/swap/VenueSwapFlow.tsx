@@ -18,7 +18,7 @@ import { signerScope, type VenueSwap } from './useVenueSwap';
  * connected wallet sent from this browser, by either route, that is not confirmed yet.
  * Its own chunk: the page asks for it only when one of those is on screen.
  */
-export default function VenueSwapFlow({ swap, extraReview, hold }: { swap: VenueSwap; extraReview?: ReactNode; hold?: { label: string } }) {
+export default function VenueSwapFlow({ swap, extraReview, hold }: { swap: VenueSwap; extraReview?: ReactNode; hold?: { label: string; onPress?: (what: 'begin' | 'abort' | 'sent') => void } }) {
   const { flow, api, cfg, signerState, pending } = swap;
   const cluster = cfg?.cluster ?? 'mainnet';
   const s = flow.state;

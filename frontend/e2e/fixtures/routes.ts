@@ -329,12 +329,10 @@ export const ROUTES: readonly RouteSpec[] = [
       voice: slug === 'toweli' || slug === 'towelie' ? ('toweli' as const) : ('bungalow' as const),
       owner: 'pages/HomePage.tsx',
       gate: null,
-      // Measured per door class (re-measured 2026-08-30 when settled doors
-      // gained LANDINGS): the two TOWELI-skin doors still render HomePage and
-      // carry its heading-order violation; /bayla's token-first hero measures
-      // CLEAN; every settled door (and the quiet slot) now renders
-      // BungalowDoorLanding, whose plaque h1 orders correctly — CLEAN.
-      knownViolations: slug === 'toweli' || slug === 'towelie' ? ['heading-order'] : [],
+      // Every door measures CLEAN. The two TOWELI-skin doors render HomePage; their one
+      // heading-order violation was the yield calculator's h3, deleted on 2026-11-28 with
+      // the closed farm's estimate. Settled doors render BungalowDoorLanding, also CLEAN.
+      knownViolations: [],
     }),
   ),
   {

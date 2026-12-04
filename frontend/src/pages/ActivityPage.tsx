@@ -1,4 +1,6 @@
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
+import { PageSuspense } from '../components/PageSuspense';
+import { useStayHere } from '../hooks/useStayHere';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { PREMIUM_LIVE, type NavItem } from '../lib/navConfig';
@@ -56,11 +58,11 @@ export default function ActivityPage() {
   // moment the address lands in constants.ts (mirrors Footer/navConfig gating).
   const visibleTabs = ALL_TABS.filter((t) => t.to !== '/premium' || PREMIUM_LIVE);
 
-  // Compared against effectiveTab, not tab: while !PREMIUM_LIVE the URL can be
-  // /premium with History selected, and clicking History there must stay a no-op
-  // rather than navigate to the tab the user is already looking at.
+  // Compared against effectiveTab, not tab: while !PREMIUM_LIVE the URL can be /premium with History selected,
+  // and a click on History there stays on the address shown. The lit tab only takes back a change on its way.
+  const stayHere = useStayHere();
   const handleTab = (to: string) => {
-    if (to === effectiveTab) return;
+    if (to === effectiveTab) return stayHere();
     navigate(to, { replace: false });
   };
 
@@ -75,11 +77,11 @@ export default function ActivityPage() {
       />
 
       <div role="tabpanel" id="activity-panel" aria-labelledby={tabDomId('activity', effectiveTab)}>
-        <Suspense fallback={<PageSkeleton />}>
+        <PageSuspense fallback={<PageSkeleton />}>
           {effectiveTab === '/premium' && <PremiumPage />}
           {effectiveTab === '/history' && <HistoryPage />}
           {effectiveTab === '/changelog' && <ChangelogPage />}
-        </Suspense>
+        </PageSuspense>
       </div>
     </>
   );
