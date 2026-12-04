@@ -375,6 +375,8 @@ export const CALL_WORDS = {
   notABuy: 'This signature is not a buy, so it is not a call.',
   notACall: 'This coin is bought at the venue’s smaller fee, with no cut to share, so a buy of it is not a call.',
   connectBuy: 'Buy with them',
+  /** The caller sold: the press says buy, as the hold does ("Hold to buy"), never "with them". */
+  connectBuySold: 'Buy',
   unread: 'The call could not be read just now.',
   readAgain: 'Read it again',
   unreadRow: 'could not be read',

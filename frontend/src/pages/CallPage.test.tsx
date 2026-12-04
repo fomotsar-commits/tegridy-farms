@@ -13,6 +13,8 @@ vi.mock('../lib/call/callRead', async (orig) => ({
     read.rpc = rpc;
     return { kind: 'not-found' as const };
   }),
+  // Unread by default, as every read here fails; a test says when the caller holds none.
+  readBalance: vi.fn(async () => null),
 }));
 // The real providers mount every wallet adapter; here they are the connection alone, marked so the test can see them.
 vi.mock('../components/solana/SolanaProviders', async () => {
@@ -33,7 +35,7 @@ vi.mock('../components/swap/useVenueSwap', () => ({
 
 import CallPage from './CallPage';
 import { clearScreenMoves, useCurrentScreenMove } from '../lib/screenMove';
-import { readCallBuy } from '../lib/call/callRead';
+import { readBalance, readCallBuy } from '../lib/call/callRead';
 
 function Move() {
   return <p data-testid="move">{useCurrentScreenMove() ?? 'none'}</p>;
@@ -63,7 +65,8 @@ describe('one green button', () => {
       </MemoryRouter>,
     );
     await waitFor(() => expect(screen.getByTestId('call-card')).toBeInTheDocument());
-    expect(screen.getByTestId('move')).toHaveTextContent('call');
+    // The move is published in an effect after the card draws: on a cold first run it can land a tick later.
+    await waitFor(() => expect(screen.getByTestId('move')).toHaveTextContent('call'));
   });
 });
 
@@ -107,6 +110,16 @@ describe('what a stranger meets first', () => {
     await waitFor(() => expect(screen.getByTestId('call-card')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Buy with them' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Connect Solana Wallet' })).toBeNull();
+  });
+
+  // The walk after the train, 12-04: a real caller had sold, and the button still offered to buy "with them".
+  it('with no wallet, a call whose caller sold offers a plain Buy, never "with them"', async () => {
+    vi.mocked(readBalance).mockResolvedValue(0n);
+    await openOn(BAYLA);
+    await waitFor(() => expect(screen.getByTestId('call-card')).toHaveAttribute('data-cold'));
+    expect(screen.getByRole('button', { name: 'Buy' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Buy with them' })).toBeNull();
+    vi.mocked(readBalance).mockResolvedValue(null);
   });
 
   it('the call’s fire burns above the page and under its bars, so it is seen and never covers a card raised over it', async () => {

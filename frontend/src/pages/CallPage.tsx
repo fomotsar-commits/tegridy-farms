@@ -410,7 +410,7 @@ function CallBody() {
           />
         ) : (
           <div className="mt-4">
-            <SolanaConnectButton label={CALL_WORDS.connectBuy} className="btn-primary w-full h-[60px] rounded-[18px] text-[18px] font-black" />
+            <SolanaConnectButton label={c.cold ? CALL_WORDS.connectBuySold : CALL_WORDS.connectBuy} className="btn-primary w-full h-[60px] rounded-[18px] text-[18px] font-black" />
           </div>
         )}
       </section>
