@@ -104,7 +104,7 @@ describe('LiquidityTab: the pool-opening fee', () => {
     h.opening = true;
     renderAndType('0.5', '100');
     expect(feeNotice()).toHaveTextContent(
-      'Opening this pool costs 0.006 ETH, paid to the Tegridy treasury on top of your deposit.',
+      "Opening this pool costs 0.006 ETH, paid to the venue's treasury on top of your deposit.",
     );
     expect(cta()).toHaveTextContent('Open pool (+0.006 ETH)');
     expect(cta()).toBeEnabled();

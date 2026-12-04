@@ -15,6 +15,55 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-02: with a page change held, the browser's history is already one entry ahead, and a state reset can be dropped
+
+**Believed:** while the old page is held (the note below), the router's location and the browser agree, so a press on
+the page on screen can replace its address, and a press record cleared on `popstate` with `setPressed(null)` is gone.
+
+**Measured** (review of #1416; React 19.3.1, react-router 7.18.3, jsdom and Chromium/WebKit builds): `BrowserRouter`
+calls `pushState` AT the press and commits the location later, in the transition. A take-back by `replace` overwrote
+the pushed entry with the old page's address: two entries of one page, and the next Back seemed dead. And the bar's
+render-phase reset (`if (pressed.at !== key) setPressed(null)`) ran inside the HELD render for the next page; React
+then kept null as the hook's last rendered value, so the `popstate` handler's `setPressed(null)` was bailed out as no
+change and the pressed word stayed lit after Back.
+
+**Do:** take back a change on its way through history (`navigate(here - now)`, the slots from `history.state.idx`;
+`hooks/useStayHere.ts`), and replace only when no entry is ahead. To end a state on an outside event, change something
+that always differs (a counter), never a set-to-null that a held render may already have set.
+
+## 2026-12-02: a router that navigates in a transition keeps the old page only if the boundary that suspends was already on screen
+
+**Believed:** React Router 7's `BrowserRouter` applies each navigation inside `startTransition`, so a lazy page
+never blanks the screen: React holds the old page until the new chunk is here.
+
+**Measured** (island answer forty §6 D; React 19.3.1, react-router 7.18.3; production build on `vite preview`, 390x844,
+each new JS/CSS file held 500 ms after the home settled): from the home, a tap on Add showed a skeleton for 1,145 ms
+(WebKit) and 1,027 ms (Chromium), then the strip over a loading ring, then the page. Every route wore its own
+`<Suspense>` under `PageTransition`'s `m.div key={pathname}`, so each navigation mounted a FRESH boundary, and a fresh
+boundary shows its fallback at once even in a transition. In jsdom the same two routes held the old page: both route
+elements were `<Suspense>` at one position with no key above, so React reused the boundary, already on screen. With no
+boundary of the page's own after the tab's first page (one boundary in the layout, outside the keyed wrapper), the
+time with no page on screen went to 0 in both engines. The page's own fade from opacity 0 then showed one dark frame
+(Chromium) to five (WebKit video) at the swap.
+
+**Do:** a boundary that should hold the old page must sit ABOVE whatever is keyed by the route. A jsdom test of it
+must key the page by path as the app does, or it passes on the broken code. And with the old page held, show the press
+at once (a pressed tab in local state) and do not start the new page from opacity 0. Any scroll the arriving page
+needs (its top, a `#section`) goes in a LAYOUT effect: a transition's passive effects can run after its first paint,
+and a passive one drew the home at the farm page's old place for a frame or two, then jumped (section-links.spec).
+
+## 2026-12-02: `page.screenshot` in a loop stops a WebKit page, and the run then measures nothing
+
+**Believed:** screenshots taken as fast as Playwright returns them are a frame record of a page change.
+
+**Measured** (same walk, Playwright WebKit 26.5 on Windows): a loop of `page.screenshot` after the tap took 2 shots in
+3 s, the page drew 2 frames, and the route handler holding the chunks was never called: the tap had not even reached
+the page (the click was queued behind the shots). Without the loop, the same tap reached /pools at 831 ms with 5 chunk
+files held. `recordVideo` does not stop the page; Playwright's own ffmpeg (ms-playwright/ffmpeg-*) decodes its VP8 to
+PNG with `-r 25` (it has no `fps` filter). The video runs a few hundred ms behind the page's clock.
+
+**Do:** record video for pictures and log frames in the page (rAF, or a MutationObserver for commits) for timings.
+
 ## 2026-12-01: the advisory gate's "none published" does not mean no release fixes it
 
 **Believed:** a blocking row whose fix column reads `none published` names an advisory with no patched release, so
@@ -30,6 +79,20 @@ the gate passed.
 **Do:** before writing that an advisory has no fix, read its `first_patched_version` from the advisory. If a patched
 release exists, an `overrides` entry on the exact pin is usually the whole fix (read 2026-10-06 below first when it
 crosses a major).
+
+## 2026-12-01: a mutant that does not compile reads RED, so a red is not a catch
+
+**Believed:** a mutation run that exits non-zero on the mutant's test file proves the test caught the defect.
+
+**Measured** (island answer forty §7 E and F, 25 mutants, a runner keyed on vitest's exit code): the mutant
+"the mark is a link" swapped `<span ...>` for `<a ...>` and left `</span>`. The file did not parse, vitest
+exited 1 with `Tests  no tests`, and the runner printed RED. Rewritten with both tags swapped, the same defect
+went red for its own reason: `1 failed | 10 passed`. This is the 2026-11-29 entry below turned over: there a
+mutant that never ran read STILL-GREEN.
+
+**Do:** count a mutant red only when the output names a failed test (a `×` line, or `FAIL <file> > <test name>`)
+and its `Tests` line counts at least one failed; that line only counts, it names nothing. `no tests`, or a
+`FAIL <file> [ <file> ]` with no test name, is a mutant that never ran: fix the mutant and run it again.
 
 ## 2026-11-29: a Playwright count of zero inside a closed details means the button is gone
 

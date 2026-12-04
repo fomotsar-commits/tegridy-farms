@@ -1,9 +1,6 @@
-import { useState } from 'react';
 import { m } from 'framer-motion';
 import { useAccount } from 'wagmi';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
-import { formatEther } from 'viem';
-import { localeCut, localeUp } from '../lib/formatting';
 import { usePremiumAccess } from '../hooks/usePremiumAccess';
 import { useRevenueStats } from '../hooks/useRevenueStats';
 import { PREMIUM_ACCESS_ADDRESS, CHAIN_ID, isDeployed } from '../lib/constants';
@@ -12,29 +9,13 @@ import { getTxUrl } from '../lib/explorer';
 import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
 import { FeatureNotDeployed } from '../components/ui/FeatureNotDeployed';
-import { GOLD_CARD_BENEFITS, GOLD_CARD_SUBHEAD, REVENUE_SHARING_SUBHEAD } from '../lib/premiumBenefits';
+import { GOLD_CARD_SUBHEAD, REVENUE_SHARING_SUBHEAD } from '../lib/premiumBenefits';
 
-// F375: the PremiumAccess contract charges monthlyFee × months with NO discount
-// (subscribe() = `monthlyFeeToweli * months`), and the hook approves/passes the
-// full undiscounted cost. Advertising -10/-20/-30% here would show a discounted
-// total while the wallet approval + on-chain charge are full, and let canAfford
-// pass then revert on transferFrom. Until discounts exist contract-side, keep
-// all discounts at 0 so the displayed total always equals the actual charge.
-const PLANS = [
-  { months: 1, label: '1 Month', discount: 0 },
-  { months: 3, label: '3 Months', discount: 0 },
-  { months: 6, label: '6 Months', discount: 0 },
-  { months: 12, label: '1 Year', discount: 0 },
-];
+// Card art on this page: premium:0 the background, 3-5 notices, 12 the unread notice, 18-20 the
+// payout and referral tiles.
 
-// Card art on this page: premium:3-5 notices, 6-9 stat tiles, 10-11 benefits, 12 notice,
-// 13-16 plans, 17-21 the rest. Each slot count is the list's length, so idx wraps if it grows.
-const STAT_ART_SLOTS = 4;
-const BENEFIT_ART_SLOTS = 2;
-const PLAN_ART_SLOTS = 4;
-
-// The Gold Card's words live in lib/premiumBenefits.ts: it carries no share of swap fees,
-// which go to the treasury Safe (owner ruling 2026-11-15).
+// The Gold Card's words live in lib/premiumBenefits.ts. This site no longer sells it (2026-11-28):
+// it carried no share of swap fees, which go to the treasury Safe, and nothing here needs it.
 
 /* Shimmer skeleton block */
 function Skeleton({ className = '' }: { className?: string }) {
@@ -61,29 +42,13 @@ function TxLink({ hash }: { hash: string }) {
 }
 
 export default function PremiumPage() {
-  usePageTitle('Gold Card', 'Premium membership paid in TOWELI. JBAC holders get lifetime access free.');
+  usePageTitle('Gold Card', 'This site no longer sells the Gold Card. A holder can end a paid term here and get back the TOWELI its time left is worth.');
   const { address } = useAccount();
   const premium = usePremiumAccess();
   const revenue = useRevenueStats();
-  const [selectedPlan, setSelectedPlan] = useState(1); // index
-
-  const plan = PLANS[selectedPlan]!;
-  // Fix #1: Derive display cost from BigInt calculation, not float math
-  const totalCostRaw = plan.discount > 0
-    ? premium.monthlyFee * BigInt(plan.months) * BigInt(100 - plan.discount) / 100n
-    : premium.monthlyFee * BigInt(plan.months);
-  const totalCostDisplay = formatEther(totalCostRaw);
-  // `canAfford` is the cap behind the "Insufficient TOWELI Balance" button. An
-  // unread monthlyFee collapses to 0n, so totalCostRaw becomes 0n and
-  // `userBalance >= 0n` is UNCONDITIONALLY TRUE — the cap stopped capping for
-  // every wallet, including an empty one. An unread userBalance collapses the
-  // other way and is merely conservative, but neither is a fact we hold, so
-  // affording is not claimed unless the quote actually landed.
-  const canAfford = !premium.quoteUnread && premium.userBalance >= totalCostRaw;
-  const needsApproval = premium.needsApproval(plan.months);
-
-  const isLoading = premium.isDataLoading;
   const hasError = premium.isDataError || revenue.isDataError;
+  // A wallet's own payout and referral figures exist only once its reads landed.
+  const userRead = !!address && !revenue.pendingUnread;
   const errorMsg = premium.dataError?.message || revenue.dataError?.message || 'Failed to load contract data';
 
   // ⚠ THIS BRANCH IS UNREACHABLE TODAY, and the comment that used to sit here said
@@ -105,8 +70,8 @@ export default function PremiumPage() {
           <FeatureNotDeployed
             pageId="premium"
             idx={0}
-            title="Gold Card isn't live yet"
-            subtitle="Premium memberships return once the PremiumAccess contract is deployed for the relaunch."
+            title="The Gold Card"
+            subtitle="This site no longer sells the Gold Card."
           />
         </div>
       </div>
@@ -169,8 +134,8 @@ export default function PremiumPage() {
               border: '1px solid var(--color-purple-25)',
             }}>
             <CardArt pageId="premium" idx={3} />
-            <div className="text-white text-[14px] font-semibold mb-2">Connect your wallet to get started</div>
-            <p className="text-white text-[12px] mb-4">View your subscription status or subscribe.</p>
+            <div className="text-white text-[14px] font-semibold mb-2">Hold a Gold Card?</div>
+            <p className="text-white text-[12px] mb-4">Connect to see your Gold Card, or to end it and get back the TOWELI for the time left.</p>
             <div className="flex justify-center">
               <ConnectButton />
             </div>
@@ -196,8 +161,9 @@ export default function PremiumPage() {
           </m.div>
         )}
 
-        {/* Status Banner */}
-        {premium.hasPremium && (
+        {/* The holder's banner. The paid term is read on its own (subscriptions + userEscrow), so a
+            JBAC lifetime wallet that also paid can still end the term and get its escrow back. */}
+        {(premium.hasPremium || premium.paidTermActive) && (
           <m.div className="relative isolate mb-8 rounded-xl p-4 text-center"
             initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
             style={{
@@ -206,78 +172,42 @@ export default function PremiumPage() {
             }}>
             <CardArt pageId="premium" idx={5} />
             <div className="text-[13px] font-semibold" style={{ color: '#d4a017' }}>
-              {premium.subscriptionUnread ? '\u{1F451} GOLD CARD ACTIVE' : premium.isLifetime ? '\u{1F451} LIFETIME GOLD CARD ACTIVE' : '\u{1F451} GOLD CARD ACTIVE'}
+              {premium.isLifetime && !premium.paidTermActive ? '\u{1F451} LIFETIME GOLD CARD' : '\u{1F451} GOLD CARD ACTIVE'}
             </div>
-            {/* An unread subscription must not delete the renewal prompt — that
-                line is the only thing telling a monthly subscriber to renew
-                before their access lapses. Say we could not read it. */}
-            {premium.subscriptionUnread && (
+            {(premium.subscriptionUnread || premium.termUnread) ? (
               <p className="text-[12px] mt-1" style={{ color: '#FFD37C' }}>
-                Term details could not be read &mdash; if you are on a monthly plan, check your renewal date before it lapses.
+                We could not read your term just now, so the button to end it is hidden. It asks again every 30 seconds.
               </p>
-            )}
-            {!premium.subscriptionUnread && !premium.isLifetime && premium.daysRemaining > 0 && (
-              <div className="text-white text-[12px] mt-1">
-                {premium.daysRemaining} days remaining
-              </div>
-            )}
-            {premium.isLifetime && (
-              <div className="text-white text-[12px] mt-1">JBAC NFT holder — permanent access</div>
-            )}
+            ) : premium.paidTermActive ? (
+              <>
+                <div className="text-white text-[12px] mt-1">
+                  {premium.paidDaysRemaining} days left on your paid term
+                </div>
+                {!premium.canEndYet ? (
+                  <p className="text-white text-[12px] mt-3">A term can be ended 24 hours after it starts.</p>
+                ) : (
+                  <>
+                    <p className="text-white text-[12px] mt-3 mb-2">
+                      Ending it now sends about {premium.refundFormatted?.toLocaleString()} TOWELI back to this wallet in the
+                      same transaction: the TOWELI you paid, in proportion to the time left.
+                    </p>
+                    <button onClick={premium.cancelSubscription}
+                      disabled={premium.isPending || premium.isConfirming}
+                      className="px-5 py-2.5 rounded-lg text-[13px] font-semibold"
+                      style={{ background: 'linear-gradient(135deg, #d4a017 0%, #b8892e 100%)', color: '#0a0a0f' }}>
+                      {premium.isPending ? 'Confirm in your wallet...' : premium.isConfirming ? 'Ending it...' : `End it: about ${premium.refundFormatted?.toLocaleString()} TOWELI back`}
+                    </button>
+                  </>
+                )}
+                {premium.actionHash && (premium.isConfirming || premium.isSuccess) && (
+                  <div className="mt-2"><TxLink hash={premium.actionHash} /></div>
+                )}
+              </>
+            ) : premium.isLifetime ? (
+              <div className="text-white text-[12px] mt-1">A JBAC holder&apos;s card: nothing was paid, so there is nothing to refund.</div>
+            ) : null}
           </m.div>
         )}
-
-        {/* Stats Row */}
-        <m.div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 mb-10"
-          initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.15 }}>
-          {/* Fix #3: Loading skeletons for stats */}
-          {isLoading ? (
-            <>
-              {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="glass-card p-3 text-center">
-                  <Skeleton className="h-3 w-20 mx-auto mb-2" />
-                  <Skeleton className="h-5 w-24 mx-auto" />
-                </div>
-              ))}
-            </>
-          ) : (
-            [
-              // An em dash where a read failed. The old hedges keyed off the
-              // VALUE, not off whether it landed: Monthly Fee showed '...' and
-              // Total Revenue showed a flat '0' — which is a claim, and the
-              // wrong one, for a protocol whose revenue is the pitch. A real
-              // on-chain zero still prints as before.
-              { label: 'Monthly Fee', value: premium.quoteUnread ? '\u2014' : premium.monthlyFeeFormatted > 0 ? `${localeUp(formatEther(premium.monthlyFee))} TOWELI` : '...' },
-              { label: 'Active Subscribers', value: premium.statsUnread ? '—' : premium.totalSubscribers.toString() },
-              { label: 'Total Revenue', value: premium.statsUnread ? '—' : premium.totalRevenueFormatted > 0 ? `${premium.totalRevenueFormatted.toLocaleString()} TOWELI` : '0' },
-              { label: 'ETH Paid to Stakers', value: revenue.totalDistributed > 0 ? `${revenue.totalDistributed.toFixed(4)} ETH` : '0 ETH' },
-            ].map((s, i) => (
-              <div key={s.label} className="relative isolate glass-card p-3 text-center">
-                <CardArt pageId="premium" idx={6 + (i % STAT_ART_SLOTS)} />
-                <div className="text-white text-[11px] uppercase tracking-wider label-pill mb-1">{s.label}</div>
-                <div className="stat-value text-white text-[14px]">{s.value}</div>
-              </div>
-            ))
-          )}
-        </m.div>
-
-        {/* Benefits Grid */}
-        <m.div className="mb-10" initial={{ opacity: 0, y: 15 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
-          <h2 className="heading-luxury text-xl text-white tracking-tight mb-1">What the Gold Card includes</h2>
-          <p className="text-white text-[12px] mb-5">No share of fees, and nothing on this site needs it.</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {GOLD_CARD_BENEFITS.map((b, i) => (
-              <m.div key={b.title} className="relative isolate glass-card p-4"
-                initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }} transition={{ delay: i * 0.06 }}>
-                <CardArt pageId="premium" idx={10 + (i % BENEFIT_ART_SLOTS)} />
-                <div className="text-2xl mb-2">{b.icon}</div>
-                <h3 className="text-white text-[14px] font-semibold mb-1">{b.title}</h3>
-                <p className="text-white text-[12px] leading-relaxed">{b.desc}</p>
-              </m.div>
-            ))}
-          </div>
-        </m.div>
 
         {/* MEMBERSHIP UNREAD — not the same fact as "no membership".
             `hasPremium` collapses to false on a failed read, and one failed
@@ -288,167 +218,15 @@ export default function PremiumPage() {
           <div className="relative isolate mb-8 rounded-xl p-4 text-center" style={{ background: 'rgba(240,178,107,0.08)', border: '1px solid rgba(240,178,107,0.35)' }}>
             <CardArt pageId="premium" idx={12} />
             <p className="text-[13px]" style={{ color: '#f0b26b' }}>
-              We could not read your membership status just now &mdash; this is not a statement that you have none.
-              Retry in a moment before buying anything.
+              We could not read your Gold Card just now. This is not a statement that you have none:
+              retry in a moment.
             </p>
           </div>
         )}
 
-        {/* Subscribe Section. `premiumUnread` suppresses it for the same reason
-            the banner above exists: an unread status must not be spent as a
-            sales opportunity. */}
-        {!premium.hasPremium && !premium.premiumUnread && (
-          <m.div className="mb-10" initial={{ opacity: 0, y: 15 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
-            <h2 className="heading-luxury text-xl text-white tracking-tight mb-1">Choose Your Plan</h2>
-            <p className="text-white text-[12px] mb-5">Pay in TOWELI. One flat monthly rate — pick how long you prepay.</p>
-
-            {/* Plan Cards — Fix #1: BigInt-derived display values */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 mb-6">
-              {PLANS.map((p, i) => {
-                const planCostRaw = p.discount > 0
-                  ? premium.monthlyFee * BigInt(p.months) * BigInt(100 - p.discount) / 100n
-                  : premium.monthlyFee * BigInt(p.months);
-                const planCostDisplay = formatEther(planCostRaw);
-                const fullCostRaw = premium.monthlyFee * BigInt(p.months);
-                const fullCostDisplay = formatEther(fullCostRaw);
-                const hasData = premium.monthlyFee > 0n;
-
-                return (
-                  <button key={p.months} onClick={() => setSelectedPlan(i)}
-                    className="relative isolate rounded-xl p-4 text-center transition-all"
-                    style={{
-                      background: selectedPlan === i
-                        ? 'linear-gradient(135deg, rgba(212,160,23,0.15) 0%, rgba(212,160,23,0.05) 100%)'
-                        : 'var(--color-purple-75)',
-                      border: selectedPlan === i
-                        ? '1px solid rgba(212,160,23,0.4)'
-                        : '1px solid var(--color-purple-75)',
-                    }}>
-                    <CardArt pageId="premium" idx={13 + (i % PLAN_ART_SLOTS)} />
-                    {p.discount > 0 && (
-                      <div className="absolute -top-2 right-2 text-[10px] font-bold px-1.5 py-0.5 rounded-full"
-                        style={{ background: '#d4a017', color: '#0a0a0f' }}>
-                        -{p.discount}%
-                      </div>
-                    )}
-                    <div className="text-white text-[15px] font-semibold mb-1">{p.label}</div>
-                    <div className="text-white text-[12px]">
-                      {isLoading ? (
-                        <Skeleton className="h-4 w-16 mx-auto" />
-                      ) : hasData ? (
-                        `${localeUp(planCostDisplay)} TOWELI`
-                      ) : '...'}
-                    </div>
-                    {p.discount > 0 && hasData && !isLoading && (
-                      <div className="text-white text-[11px] line-through mt-0.5">
-                        {localeUp(fullCostDisplay)}
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Subscribe Action */}
-            <div className="relative isolate glass-card p-5">
-              <CardArt pageId="premium" idx={17} />
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <div className="text-white text-[11px] uppercase tracking-wider label-pill">Total Cost</div>
-                  <div className="stat-value text-xl" style={{ color: '#d4a017' }}>
-                    {isLoading ? (
-                      <Skeleton className="h-6 w-32" />
-                    ) : premium.monthlyFee > 0n ? (
-                      `${localeUp(totalCostDisplay)} TOWELI`
-                    ) : '...'}
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="text-white text-[11px] uppercase tracking-wider label-pill">Your Balance</div>
-                  <div className="stat-value text-[14px]" style={{ color: '#d4a017' }}>
-                    {isLoading ? (
-                      <Skeleton className="h-5 w-24 ml-auto" />
-                    ) : (
-                      `${localeCut(formatEther(premium.userBalance))} TOWELI`
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Fix #5: Approval success feedback */}
-              {premium.isApproveSuccess && !needsApproval && (
-                <div className="mb-3 rounded-lg p-3 text-center text-[13px] font-semibold"
-                  style={{
-                    background: 'rgba(34,197,94,0.1)',
-                    border: '1px solid rgba(34,197,94,0.3)',
-                    color: '#22c55e',
-                  }}>
-                  Approved! Click Subscribe to continue.
-                </div>
-              )}
-
-              {/* Fix #6: Transaction hash display */}
-              {premium.approveHash && premium.isApproveSuccess && (
-                <div className="mb-3 text-center">
-                  <TxLink hash={premium.approveHash} />
-                </div>
-              )}
-              {premium.actionHash && premium.isActionSuccess && (
-                <div className="mb-3 text-center">
-                  <TxLink hash={premium.actionHash} />
-                </div>
-              )}
-
-              {!address ? (
-                <ConnectButton.Custom>
-                  {({ openConnectModal, mounted }) => (
-                    <div {...(!mounted && { 'aria-hidden': true, style: { opacity: 0, pointerEvents: 'none' } })}>
-                      <button onClick={openConnectModal} className="btn-primary w-full py-3 text-[14px]">
-                        Connect Wallet
-                      </button>
-                    </div>
-                  )}
-                </ConnectButton.Custom>
-              ) : premium.quoteUnread ? (
-                /* Ordered BEFORE !canAfford deliberately. Both disable the
-                   button, but "Insufficient TOWELI Balance" is itself a claim
-                   about the user's wallet, and we did not read it. Say which
-                   thing we do not know. */
-                <button disabled className="w-full py-3 rounded-lg text-[14px] font-semibold bg-black/60 text-white cursor-not-allowed">
-                  Price unread &mdash; retry
-                </button>
-              ) : !canAfford ? (
-                <button disabled className="w-full py-3 rounded-lg text-[14px] font-semibold bg-black/60 text-white cursor-not-allowed">
-                  Insufficient TOWELI Balance
-                </button>
-              ) : needsApproval ? (
-                <button
-                  onClick={() => premium.approveToweli(plan.months)}
-                  disabled={premium.isPending || premium.isConfirming}
-                  className="btn-primary w-full py-3 text-[14px]"
-                >
-                  {premium.isPending ? 'Confirm in Wallet...' : premium.isConfirming ? 'Approving...' : `Approve ${localeUp(totalCostDisplay)} TOWELI`}
-                </button>
-              ) : (
-                <button
-                  onClick={() => premium.subscribe(plan.months)}
-                  disabled={premium.isPending || premium.isConfirming}
-                  className="w-full py-3 rounded-lg text-[14px] font-semibold transition-all"
-                  style={{
-                    background: 'linear-gradient(135deg, #d4a017 0%, #b8892e 100%)',
-                    color: '#0a0a0f',
-                  }}
-                >
-                  {premium.isPending ? 'Confirm in Wallet...' : premium.isConfirming ? 'Subscribing...' : `Subscribe for ${plan.label}`}
-                </button>
-              )}
-            </div>
-          </m.div>
-        )}
-
-        {/* Revenue Sharing Section */}
+        {/* The stakers' payout contract and the referral splitter, read live. */}
         <m.div className="mb-10" initial={{ opacity: 0, y: 15 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
-          <h2 className="heading-luxury text-xl text-white tracking-tight mb-1">Revenue Sharing</h2>
+          <h2 className="heading-luxury text-xl text-white tracking-tight mb-1">Stakers&apos; payout and referrals</h2>
           <p className="text-white text-[12px] mb-5">
             {REVENUE_SHARING_SUBHEAD}
           </p>
@@ -468,14 +246,14 @@ export default function PremiumPage() {
               <div className="relative isolate glass-card p-4">
                 <CardArt pageId="premium" idx={18} />
                 <div className="text-white text-[11px] uppercase tracking-wider label-pill mb-1">Paid to Stakers</div>
-                <div className="stat-value text-white text-lg">{revenue.totalDistributed.toFixed(4)} ETH</div>
+                <div className="stat-value text-white text-lg">{revenue.globalUnread ? '–' : `${revenue.totalDistributed.toFixed(4)} ETH`}</div>
                 <div className="text-white text-[11px] mt-1">{revenue.globalUnread ? '–' : `${revenue.epochCount} epochs`}</div>
               </div>
               <div className="relative isolate glass-card p-4">
                 <CardArt pageId="premium" idx={19} />
                 <div className="text-white text-[11px] uppercase tracking-wider label-pill mb-1">Your Pending</div>
-                <div className="stat-value text-lg" style={{ color: revenue.pendingRevenue > 0 ? '#22c55e' : 'rgba(255,255,255,1)' }}>
-                  {(revenue.pendingRevenue ?? 0).toFixed(6)} ETH
+                <div className="stat-value text-lg" style={{ color: userRead && revenue.pendingRevenue > 0 ? '#22c55e' : 'rgba(255,255,255,1)' }}>
+                  {userRead ? `${(revenue.pendingRevenue ?? 0).toFixed(6)} ETH` : '—'}
                 </div>
                 {revenue.pendingRevenueBig > 0n ? (
                   <>
@@ -492,17 +270,17 @@ export default function PremiumPage() {
                       </div>
                     )}
                   </>
-                ) : (
-                  <div className="text-white text-[11px] mt-1">No pending revenue</div>
-                )}
+                ) : userRead ? (
+                  <div className="text-white text-[11px] mt-1">Nothing to claim</div>
+                ) : null}
               </div>
               <div className="relative isolate glass-card p-4">
                 <CardArt pageId="premium" idx={20} />
                 <div className="text-white text-[11px] uppercase tracking-wider label-pill mb-1">Referral Earnings</div>
-                <div className="stat-value text-lg" style={{ color: revenue.referralPending > 0 ? '#22c55e' : 'rgba(255,255,255,1)' }}>
-                  {(revenue.referralPending ?? 0).toFixed(6)} ETH
+                <div className="stat-value text-lg" style={{ color: userRead && revenue.referralPending > 0 ? '#22c55e' : 'rgba(255,255,255,1)' }}>
+                  {userRead ? `${(revenue.referralPending ?? 0).toFixed(6)} ETH` : '—'}
                 </div>
-                <div className="text-white text-[11px] mt-1">{revenue.referredCount} referrals</div>
+                <div className="text-white text-[11px] mt-1">{userRead ? `${revenue.referredCount} referrals` : '—'}</div>
                 {revenue.referralPendingBig > 0n && (
                   <>
                     <button onClick={revenue.claimReferralRewards}
@@ -521,45 +299,6 @@ export default function PremiumPage() {
               </div>
             </div>
           )}
-        </m.div>
-
-        {/* JBAC NFT Section */}
-        <m.div className="mb-10" initial={{ opacity: 0, y: 15 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
-          <div className="relative isolate glass-card p-5 flex flex-col md:flex-row items-center gap-5" style={{ border: '1px solid rgba(212,160,23,0.15)' }}>
-            <CardArt pageId="premium" idx={21} />
-            <div className="w-20 h-20 rounded-xl overflow-hidden flex-shrink-0" style={{ border: '1px solid rgba(212,160,23,0.3)' }}>
-              <ArtImg pageId="premium" idx={2} alt="" loading="lazy" className="w-full h-full object-cover" />
-            </div>
-            <div className="flex-1 text-center md:text-left">
-              <h3 className="text-white text-[15px] font-semibold mb-1">JBAC NFT Holders</h3>
-              <p className="text-white text-[13px] leading-relaxed">
-                Own a Jungle Bay NFT? You get lifetime Gold Card access for free.
-                No subscription needed — just claim your access.
-              </p>
-            </div>
-            {/* An unread entitlement check must not read as "you own no ape".
-                The copy beside this button still promises the access is free,
-                and the paid plan grid above is fully armed — so hiding the
-                button silently leaves a holder with no way to claim and a live
-                purchase flow for what they already own. */}
-            {address && premium.jbacUnread && !premium.hasPremium && (
-              <p role="alert" className="text-[12px] flex-shrink-0 max-w-[260px] text-left" style={{ color: '#FFD37C' }}>
-                We could not check your JBAC holdings. If you hold one, your access is free &mdash;
-                do not buy a subscription until this loads.
-              </p>
-            )}
-            {address && premium.holdsJBAC && !premium.jbacUnread && !premium.hasPremium && (
-              <button onClick={premium.activateNFTPremium}
-                disabled={premium.isPending || premium.isConfirming}
-                className="px-5 py-3 rounded-lg text-[13px] font-semibold flex-shrink-0"
-                style={{
-                  background: 'linear-gradient(135deg, #d4a017 0%, #b8892e 100%)',
-                  color: '#0a0a0f',
-                }}>
-                {premium.isPending ? 'Confirming...' : 'Activate NFT Premium'}
-              </button>
-            )}
-          </div>
         </m.div>
 
         {/* Contract Link */}

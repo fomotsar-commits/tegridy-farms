@@ -194,11 +194,30 @@ export const BPF_LOADER_UPGRADEABLE_ID = new PublicKey(
 const PROGRAM_STUB_LEN = 36;
 const PROGRAM_STUB_ENUM = 2;
 
+/**
+ * `programData: 'alongside'` (island answer forty §6 B, the add form's wait): an upgradeable
+ * program's ProgramData sits at the one address its program id derives, so it is asked in the
+ * same round as the program, not after. The stub's own pointer still decides: a stub that
+ * points anywhere else is followed there, and every answer is the one the read in turn gives.
+ * Left out, ProgramData is asked only after the stub (a surface that reads no further when the
+ * program is not deployed, as readLaunch).
+ */
 export async function readDeployment(
   rpc: CurveRpc,
   programId: PublicKey = PROGRAM_ID,
+  opts: { programData?: 'after' | 'alongside' } = {},
 ): Promise<Deployment> {
-  const r = await fetchAccount(rpc, programId);
+  const programRead = fetchAccount(rpc, programId);
+  let expected: { address: PublicKey; read: Promise<Fetched> } | null = null;
+  if (opts.programData === 'alongside') {
+    try {
+      const address = PublicKey.findProgramAddressSync([programId.toBytes()], BPF_LOADER_UPGRADEABLE_ID)[0];
+      expected = { address, read: fetchAccountMeta(rpc, address) };
+    } catch {
+      // No derivation here (a test realm without web3's hashing): read in turn.
+    }
+  }
+  const r = await programRead;
   if (r.kind === 'unreadable') return r;
   if (r.kind === 'absent') return { kind: 'not-deployed' };
   // `executable` is OPTIONAL on `AccountSnapshot` so a fixture need not supply it,
@@ -241,7 +260,10 @@ export async function readDeployment(
   // ProgramData is the program's whole bytecode: 223 KB of base64 for the venue's AMM,
   // downloaded twice on every /pools visit (measured on the live site, 2026-11-11) to
   // answer a question that never looks at one byte of it.
-  const pd = await fetchAccountMeta(rpc, programData);
+  let pd = expected && expected.address.equals(programData) ? await expected.read : null;
+  // An absence asked alongside may be older than the stub it is checked against (a deploy between the two
+  // reads): only an absence read after the stub says the program is closed (the train's review, #1422).
+  if (pd === null || pd.kind === 'absent') pd = await fetchAccountMeta(rpc, programData);
   if (pd.kind === 'unreadable') {
     return {
       kind: 'unreadable',

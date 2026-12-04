@@ -27,6 +27,11 @@ export interface HoldButtonProps {
   lines?: RefObject<HTMLElement | null>;
   /** A page's own words after the hint before a press (THE CALL: " Your buy becomes your own call."); never after any other line. */
   hintTail?: string;
+  /**
+   * The press as it goes (HOLD THE FLOOR: the pour runs under the thumb): 'begin' when a press starts, 'abort' when it
+   * ends with nothing sent (let go early, taken away, stopped), 'sent' when the ring closed and the send runs.
+   */
+  onPress?: (what: 'begin' | 'abort' | 'sent') => void;
   testId?: string;
   /** The button's own classes and style: its size, colour and corners. */
   className?: string;
@@ -49,7 +54,7 @@ function setRef<T>(ref: Ref<T> | undefined, value: T | null): void {
  * and, after a while, says it is still waiting: it is never armed again while a send may still land (a second hold could
  * buy twice), and it is whole again the moment the send answers.
  */
-export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, armedFor = null, lines, hintTail = '', testId, className = '', style, wrapClassName = '', ref }: HoldButtonProps) {
+export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, armedFor = null, lines, hintTail = '', onPress, testId, className = '', style, wrapClassName = '', ref }: HoldButtonProps) {
   const hintId = useId();
   // One clock for the button's life, made once.
   const [hold] = useState(createHold);
@@ -84,6 +89,11 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
   useLayoutEffect(() => {
     sendRef.current = onHeld;
   }, [onHeld]);
+  // The press's watcher, the newest render's, read where the press goes (HOLD THE FLOOR's pour).
+  const pressRef = useRef(onPress);
+  useLayoutEffect(() => {
+    pressRef.current = onPress;
+  }, [onPress]);
 
   const later = (fn: () => void, ms: number) => {
     timers.current.push(window.setTimeout(fn, ms));
@@ -153,6 +163,7 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     cancelAnimationFrame(raf.current);
     paint(performance.now());
     tickPattern(30);
+    pressRef.current?.('sent');
     let result: unknown;
     try {
       result = sendRef.current();
@@ -213,6 +224,7 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     pressedAt.current = performance.now();
     setPhase('holding');
     setSaid('hint');
+    pressRef.current?.('begin');
     cancelAnimationFrame(raf.current);
     raf.current = requestAnimationFrame(loop);
   }, [armedFor, hold, lines, loop, off, setPhase]);
@@ -228,6 +240,7 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
         fire();
         return;
       }
+      pressRef.current?.('abort');
       setPhase('idle');
       setSaid('short');
       setNudge(true);
@@ -278,11 +291,15 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     const ts = timers.current;
     return () => {
       alive.current = false;
+      // A press still held when the button leaves (Cancel pressed mid-hold) ended with nothing sent: said so, as a
+      // press let go early is, so what it started on screen settles (the second review of #1412).
+      if (hold.held() && phaseRef.current !== 'opening') pressRef.current?.('abort');
       cancelAnimationFrame(raf.current);
       ts.forEach((t) => window.clearTimeout(t));
       lineEls.current.forEach((el) => el.removeAttribute('data-hold-lit'));
     };
-  }, []);
+    // `hold` is made once (useState), so this runs only as the button comes and goes.
+  }, [hold]);
 
   // A press beginning while the ring fills for a click (the review of #1398): "Press again to stop" stops it the moment
   // the press begins, never at its release, which could come after the ring had closed and opened the wallet. That

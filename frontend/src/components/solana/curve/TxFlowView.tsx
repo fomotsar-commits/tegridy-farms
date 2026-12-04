@@ -17,6 +17,7 @@ import { PLATFORM_TREASURY_VAULT } from '../../../lib/launcher/solana/curve/prog
 import type { ReviewState, TxFlow } from './useTxFlow';
 import { quoteCoin, type QuoteCoin } from '../../../lib/solana/lp/quotes';
 import { NOTHING_WHY, type PriceReference } from '../../../lib/solana/lp/poolHealth';
+import { holdPress } from '../../../lib/bringIntoView';
 
 // What the user sees between pressing a Review button and the chain's answer.
 // Every word here is about THIS transaction, and the numbers come from the
@@ -1254,6 +1255,9 @@ export function TxOutcomeCard({
   /** Under "Done" on a confirmed one: what landed and where to go next, from a panel that says so. */
   confirmedNext?: ReactNode;
 }) {
+  // Every button here ends the outcome and the form is drawn where this card was: a double tap's
+  // second tap must not press what slides under the finger (often Review, which builds again).
+  const reset = () => { holdPress(); onReset(); };
   // Done is news; everything else needs the user to read it before acting.
   const a11y = {
     ref: boxRef,
@@ -1269,7 +1273,7 @@ export function TxOutcomeCard({
           {confirmedNext}
           <SignatureRow signature={outcome.signature} />
           {explorerUrl && <ExplorerLink href={explorerUrl} />}
-          <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
+          <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
             Close
           </button>
         </div>
@@ -1282,7 +1286,7 @@ export function TxOutcomeCard({
           <Notice>{feesSpentText(fees)}</Notice>
           <SignatureRow signature={outcome.signature} />
           {explorerUrl && <ExplorerLink href={explorerUrl} />}
-          <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
+          <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
             Start over
           </button>
         </div>
@@ -1292,7 +1296,7 @@ export function TxOutcomeCard({
         <div {...a11y} data-testid="tx-outcome" data-status="expired">
           <Notice tone="warn">{EXPIRED_TEXT}</Notice>
           {outcome.signature && <SignatureRow signature={outcome.signature} />}
-          <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
+          <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
             Start over
           </button>
         </div>
@@ -1330,7 +1334,7 @@ export function TxOutcomeCard({
             >
               Check again
             </button>
-            <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px]">
+            <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px]">
               I checked my wallet: start over
             </button>
             {resetMeans && <p className="text-white/55">{resetMeans}</p>}
@@ -1341,7 +1345,7 @@ export function TxOutcomeCard({
         <div {...a11y} data-testid="tx-outcome" data-status="unknown">
           <Notice tone="warn">We cannot tell whether this was sent.</Notice>
           <Notice>{outcome.message}</Notice>
-          <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
+          <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
             I checked my wallet: start over
           </button>
         </div>
@@ -1352,7 +1356,7 @@ export function TxOutcomeCard({
           <Notice tone="warn">{outcome.retry ? NOT_READ_COPY : NOT_SENT_COPY[outcome.stage]}</Notice>
           {outcome.message && <Notice>{outcome.message}</Notice>}
           <Notice>Nothing was charged.</Notice>
-          <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
+          <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
             Start over
           </button>
         </div>
@@ -1386,7 +1390,7 @@ export function TxFlowView({
    * wallet): Sign in wallet is held for one second, never tapped, with these words, and the review's rows light one
    * by one as it fills. Only a flow that passes it changes (the Buy sheet's own-pool buy); every other Sign is a tap.
    */
-  hold?: { label: string };
+  hold?: { label: string; onPress?: (what: 'begin' | 'abort' | 'sent') => void };
   /**
    * One press (owner, 2026-11-19: "claiming yield from lps is 3 different clicks just to
    * harvest"): a review whose test run passed goes to the wallet with no Sign press, and
@@ -1447,6 +1451,24 @@ export function TxFlowView({
   const signedBy = useRef<PreparedTx | null>(null);
   /** The review's rows, which a held Sign lights one by one. */
   const holdRows = useRef<HTMLDivElement | null>(null);
+  /** Which held press is the latest, counted as each begins: an earlier one that ends late (Start over during its rebuild) settles nothing. */
+  const heldPress = useRef(0);
+  /** The held press whose answer is still out: settled as this review leaves the screen, which no later answer can reach. */
+  const awaitingPress = useRef<number | null>(null);
+  /** The latest `hold.onPress`, told as the review leaves (not bringIntoView's holdPress, which Cancel calls). */
+  const holdOnPress = useRef(hold?.onPress);
+  useEffect(() => {
+    holdOnPress.current = hold?.onPress;
+  });
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+      if (awaitingPress.current !== null) holdOnPress.current?.('abort');
+      awaitingPress.current = null;
+    };
+  }, []);
   const autoReview = signWhenReady && s.step === 'review' && !s.replaced && !s.expired && !s.checking && !s.renewing ? s.prepared : null;
   useEffect(() => {
     if (!autoReview || !signer || signedBy.current === autoReview) return;
@@ -1498,7 +1520,26 @@ export function TxFlowView({
                 label={hold.label}
                 disabled={dead || signer === null || working}
                 lines={holdRows}
-                onHeld={() => (signer ? flow.confirm(signer, lines) : undefined)}
+                onPress={(what) => {
+                  if (what === 'begin') {
+                    // An earlier press still unanswered (Start over during its rebuild) is settled first: this press pours its own.
+                    if (awaitingPress.current !== null) hold.onPress?.('abort');
+                    awaitingPress.current = null;
+                    heldPress.current += 1;
+                  }
+                  hold.onPress?.(what);
+                }}
+                // A held press the wallet never saw (the review built again and shown, or too old to sign) ended with
+                // nothing sent: said as a press let go early is, so what it started on screen settles (the floor's pour).
+                onHeld={() => {
+                  if (!signer) return undefined;
+                  const mine = heldPress.current;
+                  awaitingPress.current = mine;
+                  return flow.confirm(signer, lines).then((reached) => {
+                    if (awaitingPress.current === mine) awaitingPress.current = null;
+                    if (!reached && shown.current && heldPress.current === mine) hold.onPress?.('abort');
+                  });
+                }}
                 armedFor={signer ? signer.publicKey.toBase58() : null}
                 className="btn-primary min-h-[48px] w-full py-2.5 text-[14px] font-bold disabled:opacity-60"
                 style={{ borderRadius: 14 }}
@@ -1515,7 +1556,7 @@ export function TxFlowView({
             Sign in wallet
           </button>
           )}
-          <button type="button" className="btn-secondary min-h-[44px] w-full py-2.5 text-[13px]" onClick={flow.reset}>
+          <button type="button" className="btn-secondary min-h-[44px] w-full py-2.5 text-[13px]" onClick={() => { holdPress(); flow.reset(); }}>
             {s.expired || s.renewing ? 'Start over' : 'Cancel'}
           </button>
         </div>

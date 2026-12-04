@@ -596,7 +596,7 @@ export function LiquidityTab({ chainId: chainIdProp, pick }: { chainId?: number;
             {liq.opensPoolWithFee && (
               <div data-testid="liquidity-opening-fee" className="mb-3 px-3 py-2 rounded-lg text-[11px] text-white/85" style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.15)' }}>
                 {liq.openingFeeWei !== undefined
-                  ? <>Opening this pool costs {formatEther(liq.openingFeeWei)} ETH, paid to the Tegridy treasury on top of your deposit.</>
+                  ? <>Opening this pool costs {formatEther(liq.openingFeeWei)} ETH, paid to the venue&apos;s treasury on top of your deposit.</>
                   : liq.openingFeeUnread
                     ? <>The pool-opening fee could not be read. Reload before opening this pool.</>
                     : <>Reading the pool-opening fee…</>}

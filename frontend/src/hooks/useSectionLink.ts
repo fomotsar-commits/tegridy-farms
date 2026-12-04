@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigationType, type Location } from 'react-router-dom';
 
 /** How long a section link waits for its section to be drawn before it gives up. */
@@ -104,16 +104,16 @@ function openedFresh(): boolean {
 }
 
 /**
- * A `#section` in the address lands on its section, once the page's code has
- * drawn it: after a link, and when the address is opened fresh. A link from
- * another page shows that page from its top meanwhile, as any page change does.
- * Back, Forward and a reload are the browser's to place, so they are left alone.
+ * A `#section` in the address lands on its section, once the page's code has drawn it: after a link,
+ * and when the address is opened fresh. Back, Forward and a reload are the browser's to place. A layout
+ * effect, before the paint: the page being left is held until the next is here (PageSuspense.tsx), and
+ * a passive effect let the next page's first frame paint at the old page's place, then jump.
  */
 export function useSectionLink(): void {
   const location = useLocation();
   const navType = useNavigationType();
   const lastPath = useRef<string | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     openedWith ??= location;
     const fromAnotherPage = lastPath.current !== null && lastPath.current !== location.pathname;
     lastPath.current = location.pathname;

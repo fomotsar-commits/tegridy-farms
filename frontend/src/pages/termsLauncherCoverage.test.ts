@@ -115,7 +115,7 @@ describe('Terms of Service — launcher coverage', () => {
     expect(s7).toMatch(/treasury/i);
     expect(s7).toMatch(/stakers may claim/i);
     // And whichever it is, holding a launched token buys no claim on Tegridy revenue.
-    expect(s7).toMatch(/grant you\s+any claim on any Tegridy revenue distribution/i);
+    expect(s7).toMatch(/grant you\s+any claim on any memetics.finance revenue distribution/i);
   });
 
   it('the issuer-side terms exist and say the load-bearing things', () => {
