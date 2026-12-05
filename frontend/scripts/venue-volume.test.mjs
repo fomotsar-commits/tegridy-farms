@@ -130,10 +130,13 @@ describe("our pools: a swap is one vault in and the other out, by the pool progr
 
 describe("our pools: only the pool program's own swap calls count", () => {
   const { vault0: SOL_VAULT, vault1: BAYLA_VAULT } = SOL_BAYLA;
-  const [LP, TRADER, SWEEPER] = ["Lp11111111111111111111111111111111111111111", "Trader1111111111111111111111111111111111111", "Sweeper111111111111111111111111111111111111"];
+  const [TRADER, EMPTY] = ["Trader1111111111111111111111111111111111111", "Empty11111111111111111111111111111111111111"];
   const ROUTER = "Router1111111111111111111111111111111111111";
   const swapIn = (name = "swap_base_input") =>
     call(VENUE_PROGRAM, name, [move("traderSol", SOL_VAULT, 500_000_000), move(BAYLA_VAULT, "traderBayla", 4_000_000_000)]);
+  const withdraw = () => call(VENUE_PROGRAM, "withdraw", [move(SOL_VAULT, "traderSol", 1_500_000_000), move(BAYLA_VAULT, "traderBayla", 12_000_000_000)]);
+  const sweep = () => call(VENUE_PROGRAM, "sweep_fees", [move(SOL_VAULT, "ownerSol", 20_000_000), move(BAYLA_VAULT, "ownerBayla", 70_000_000)]);
+  const transfer = () => move("traderSol", SOL_VAULT, 2_000_000_000);
 
   it("reads the real pools' tag and the two swap calls' tags as the program names them", () => {
     expect(Buffer.from(FX.pool_solBayla, "base64").subarray(0, 8)).toEqual(anchorTag("account:PoolState"));
@@ -154,32 +157,40 @@ describe("our pools: only the pool program's own swap calls count", () => {
     expect(poolSwap(unnumbered, SOL_BAYLA)).toEqual(want);
   });
 
-  it("counts no swap in a transaction where the pool program made no swap call, whatever its vaults did", () => {
-    const tx = txOf(LP, [
-      move("lpSol", SOL_VAULT, 1_000_000_000_000),
-      call(VENUE_PROGRAM, "withdraw", [move(SOL_VAULT, "lpSol", 1_000_000), move(BAYLA_VAULT, "lpBayla", 1_000_000)]),
-    ]);
-    expect(poolSwap(tx, SOL_BAYLA)).toBeNull();
-    const beside = txOf(LP, [
-      move("lpSol", SOL_VAULT, 1_000_000_000_000),
-      call(VENUE_PROGRAM, "sweep_fees", [move(SOL_VAULT, "ownerSol", 1_000), move(BAYLA_VAULT, "ownerBayla", 1_000)]),
-    ]);
-    expect(poolSwap(beside, SOL_BAYLA)).toBeNull();
+  const NOT_SWAPS = {
+    "a deposit": [call(VENUE_PROGRAM, "deposit", [transfer(), move("traderBayla", BAYLA_VAULT, 16_000_000_000)])],
+    "a withdrawal": [withdraw()],
+    "a fee sweep": [sweep()],
+    "a plain transfer and a withdrawal": [transfer(), withdraw()],
+    "a plain transfer and a fee sweep": [transfer(), sweep()],
+  };
+  it.each(Object.keys(NOT_SWAPS))("counts no swap for %s: the pool program made no swap call", (name) => {
+    expect(poolSwap(txOf(TRADER, NOT_SWAPS[name]), SOL_BAYLA)).toBeNull();
   });
 
   it("counts a swap at its own amounts when a fee sweep moves the same vaults in that transaction", () => {
-    const tx = txOf(TRADER, [swapIn(), call(VENUE_PROGRAM, "sweep_fees", [move(SOL_VAULT, "ownerSol", 20_000_000), move(BAYLA_VAULT, "ownerBayla", 70_000_000)])]);
+    const tx = txOf(TRADER, [swapIn(), sweep()]);
     expect(poolSwap(tx, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
   });
 
   it("counts only calls to the pool program itself, never another program's call of the same name", () => {
-    const tx = txOf(LP, [
-      call(ROUTER, "swap_base_input", [move("lpSol", SOL_VAULT, 1_000_000_000_000)]),
-      call(VENUE_PROGRAM, "withdraw", [move(SOL_VAULT, "lpSol", 1_000_000), move(BAYLA_VAULT, "lpBayla", 1_000_000)]),
-    ]);
-    expect(poolSwap(tx, SOL_BAYLA)).toBeNull();
-    const around = txOf(TRADER, [call(ROUTER, "swap_base_input", [move("lpSol", SOL_VAULT, 1_000_000_000_000), swapIn()])]);
+    const named = txOf(TRADER, [call(ROUTER, "swap_base_input", [transfer(), move(BAYLA_VAULT, "traderBayla", 16_000_000_000)])]);
+    expect(poolSwap(named, SOL_BAYLA)).toBeNull();
+    const around = txOf(TRADER, [call(ROUTER, "swap_base_input", [transfer(), swapIn()])]);
     expect(poolSwap(around, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
+  });
+
+  it("counts each swap call for its own pool only, with two of our pools in one transaction", () => {
+    const COIN_POOL = decodePool("3YRW6wJscukRaWutB6QgPwtK1EQM9KA7CXcXTtmN3GJK", NOV.pool_keeperCoin);
+    expect(COIN_POOL.mint0).toBe(SOL_MINT);
+    const first = call(VENUE_PROGRAM, "swap_base_input", [move("traderBayla", BAYLA_VAULT, 8_000_000_000), move(SOL_VAULT, COIN_POOL.vault0, 1_000_000_000)]);
+    const solIn = call(VENUE_PROGRAM, "swap_base_input", [move("traderSol", COIN_POOL.vault0, 300_000_000), move(COIN_POOL.vault1, "traderCoin", 5_000_000_000)]);
+    const solOut = call(VENUE_PROGRAM, "swap_base_output", [move("traderCoin", COIN_POOL.vault1, 5_000_000_000), move(COIN_POOL.vault0, "traderSol", 300_000_000)]);
+    for (const second of [solIn, solOut]) {
+      const tx = txOf(TRADER, [first, second]);
+      expect(poolSwap(tx, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 1_000_000_000n }, payer: TRADER });
+      expect(poolSwap(tx, COIN_POOL)).toEqual({ leg: { mint: SOL_MINT, raw: 300_000_000n }, payer: TRADER });
+    }
   });
 
   it("counts a swap call made inside another program's call, on that call's own transfers", () => {
@@ -189,19 +200,19 @@ describe("our pools: only the pool program's own swap calls count", () => {
   });
 
   it("counts only the transfers a swap call makes itself, not those of a call beneath it", () => {
-    const deeper = call(ROUTER, "hook", [move("lpSol", SOL_VAULT, 1_000_000_000_000)]);
+    const deeper = call(ROUTER, "hook", [transfer()]);
     const tx = txOf(TRADER, [call(VENUE_PROGRAM, "swap_base_input", [move("traderSol", SOL_VAULT, 500_000_000), deeper, move(BAYLA_VAULT, "traderBayla", 4_000_000_000)])]);
     expect(poolSwap(tx, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
   });
 
   it("ends a swap call's transfers at the next call beside it", () => {
-    const tx = txOf(TRADER, [call(ROUTER, "route", [swapIn(), call(ROUTER, "next", [move("lpSol", SOL_VAULT, 1_000_000_000_000)])])]);
+    const tx = txOf(TRADER, [call(ROUTER, "route", [swapIn(), call(ROUTER, "next", [transfer()])])]);
     expect(tx.meta.innerInstructions[0].instructions.map((ix) => ix.stackHeight)).toEqual([2, 3, 3, 2, 3]);
     expect(poolSwap(tx, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
   });
 
   it("counts only the token programs' transfers", () => {
-    const tx = txOf(TRADER, [call(VENUE_PROGRAM, "swap_base_input", [move("traderSol", SOL_VAULT, 500_000_000), move(BAYLA_VAULT, "traderBayla", 4_000_000_000), move("lpSol", SOL_VAULT, 1_000_000_000_000)])]);
+    const tx = txOf(TRADER, [call(VENUE_PROGRAM, "swap_base_input", [move("traderSol", SOL_VAULT, 500_000_000), move(BAYLA_VAULT, "traderBayla", 4_000_000_000), transfer()])]);
     tx.meta.innerInstructions[0].instructions[2].programId = ROUTER;
     expect(poolSwap(tx, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
   });
@@ -216,7 +227,7 @@ describe("our pools: only the pool program's own swap calls count", () => {
     expect(isPoolAccount(FX.pool_solBayla)).toBe(true);
     expect(isPoolAccount(Buffer.alloc(637).toString("base64"))).toBe(false);
     expect(isPoolAccount(Buffer.from(FX.pool_solBayla, "base64").subarray(0, 600).toString("base64"))).toBe(false);
-    expect(() => decodePool(SWEEPER, Buffer.alloc(637).toString("base64"))).toThrow(/no pool tag/);
+    expect(() => decodePool(EMPTY, Buffer.alloc(637).toString("base64"))).toThrow(/no pool tag/);
   });
 });
 

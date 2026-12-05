@@ -257,16 +257,17 @@ const isSwapCall = (ix) =>
   ix.programId === VENUE_PROGRAM && typeof ix.data === "string" && SWAP_CALLS.has(unbase58(ix.data).subarray(0, 8).toString("hex"));
 
 /**
- * The token transfers the pool program's own swap calls made, each call at the top level or
- * inside another program's call: only the transfers one stack level below the call itself.
+ * The pool program's own swap calls, each at the top level or inside another program's call,
+ * as the token transfers each one made: only those one stack level below the call itself.
  */
-function swapTransfers(tx) {
-  const out = [];
+function swapCalls(tx) {
+  const calls = [];
   const inner = new Map((tx.meta.innerInstructions ?? []).map((g) => [g.index, g.instructions]));
   tx.transaction.message.instructions.forEach((top, i) => {
     const list = [{ ...top, stackHeight: 1 }, ...(inner.get(i) ?? [])];
     list.forEach((ix, j) => {
       if (!isSwapCall(ix)) return;
+      const transfers = [];
       for (const c of list.slice(j + 1)) {
         if (!Number.isInteger(ix.stackHeight) || !Number.isInteger(c.stackHeight)) {
           throw new Error(`an instruction with no stack height: ${tx.transaction.signatures?.[0] ?? "?"}`);
@@ -274,28 +275,33 @@ function swapTransfers(tx) {
         if (c.stackHeight <= ix.stackHeight) break;
         if (c.stackHeight !== ix.stackHeight + 1 || !TOKEN_PROGRAMS.has(c.programId) || c.parsed?.type !== "transferChecked") continue;
         const { source, destination, tokenAmount } = c.parsed.info;
-        out.push({ source, destination, amount: BigInt(tokenAmount.amount) });
+        transfers.push({ source, destination, amount: BigInt(tokenAmount.amount) });
       }
+      calls.push(transfers);
     });
   });
-  return out;
+  return calls;
 }
 
 /**
- * A swap in one of our pools, read from the pool program's own swap calls alone: what they
- * moved into and out of the pool's vaults. One vault in and the other out is a swap; a
- * transaction with no swap call in this pool is not. Returns null, or { leg, payer } where
- * leg is the USDC, USDT or SOL side (null when the pool has none).
+ * A swap in one of our pools, read from the pool program's own swap calls alone: what this
+ * pool's own calls moved into and out of its vaults. A swap call is the pool's whose vault it
+ * pays out of (the program pays a swap only from the called pool's vaults). One vault in and
+ * the other out is a swap; a transaction with no swap call in this pool is not. Returns null,
+ * or { leg, payer } where leg is the USDC, USDT or SOL side (null when the pool has none).
  */
 export function poolSwap(tx, pool) {
   if (tx.meta.err) return null;
   let d0 = 0n;
   let d1 = 0n;
-  for (const t of swapTransfers(tx)) {
-    if (t.destination === pool.vault0) d0 += t.amount;
-    if (t.source === pool.vault0) d0 -= t.amount;
-    if (t.destination === pool.vault1) d1 += t.amount;
-    if (t.source === pool.vault1) d1 -= t.amount;
+  for (const transfers of swapCalls(tx)) {
+    if (!transfers.some((t) => t.source === pool.vault0 || t.source === pool.vault1)) continue;
+    for (const t of transfers) {
+      if (t.destination === pool.vault0) d0 += t.amount;
+      if (t.source === pool.vault0) d0 -= t.amount;
+      if (t.destination === pool.vault1) d1 += t.amount;
+      if (t.source === pool.vault1) d1 -= t.amount;
+    }
   }
   if (!((d0 > 0n && d1 < 0n) || (d0 < 0n && d1 > 0n))) return null;
   const abs = (x) => (x < 0n ? -x : x);
