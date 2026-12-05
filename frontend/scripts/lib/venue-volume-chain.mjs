@@ -43,6 +43,11 @@ export const SOLANA_BOTS = new Set([
   "9WAugU3g3YECwuEuoPy3NEH5Co475fHATGdjr2dy2Fcz",
 ]);
 const POOL_SIZE = 637;
+// Anchor's tags (the first 8 bytes of sha256 "account:<Name>" or "global:<call>"): a pool
+// account's, and the pool program's two swap calls, swap_base_input and swap_base_output.
+const POOL_TAG = "f7ede3f5d7c3de46";
+const SWAP_CALLS = new Set(["8fbe5adac41e33de", "37d96256a34ab4ad"]);
+const TOKEN_PROGRAMS = new Set(["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"]);
 
 export const EVM_SWAP_TOPIC = "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822";
 // Our factories on each chain: the first one, then the one that charges to open a pool
@@ -219,10 +224,17 @@ export function unbase58(s) {
   return Buffer.from(out);
 }
 
+/** Whether a pool program account is a pool: its size and its tag. */
+export function isPoolAccount(base64) {
+  const d = Buffer.from(base64, "base64");
+  return d.length === POOL_SIZE && d.subarray(0, 8).toString("hex") === POOL_TAG;
+}
+
 /** One pool account (cp-swap layout, 637 bytes): its vaults, mints and decimals. */
 export function decodePool(address, base64) {
   const d = Buffer.from(base64, "base64");
   if (d.length !== POOL_SIZE) throw new Error(`pool ${address} is ${d.length} bytes, not ${POOL_SIZE}`);
+  if (d.subarray(0, 8).toString("hex") !== POOL_TAG) throw new Error(`account ${address} has no pool tag`);
   const pk = (o) => base58(d.subarray(o, o + 32));
   return { address, vault0: pk(72), vault1: pk(104), mint0: pk(168), mint1: pk(200), decimals0: d[331], decimals1: d[332] };
 }
@@ -243,23 +255,60 @@ function pickLeg(amounts) {
   return mint ? { mint, raw: amounts[mint] } : null;
 }
 
+const isSwapCall = (ix) =>
+  ix.programId === VENUE_PROGRAM && typeof ix.data === "string" && SWAP_CALLS.has(unbase58(ix.data).subarray(0, 8).toString("hex"));
+
 /**
- * A swap in one of our pools: one vault rose and the other fell. Deposits (both rise),
- * withdrawals (both fall) and fee collection are not swaps. Returns null for those, or
- * { leg, payer } where leg is the USDC, USDT or SOL side (null when the pool has none).
+ * The pool program's own swap calls, each at the top level or inside another program's call,
+ * as the token transfers each one made: only those one stack level below the call itself.
+ */
+function swapCalls(tx) {
+  const calls = [];
+  const inner = new Map((tx.meta.innerInstructions ?? []).map((g) => [g.index, g.instructions]));
+  tx.transaction.message.instructions.forEach((top, i) => {
+    const list = [{ ...top, stackHeight: 1 }, ...(inner.get(i) ?? [])];
+    list.forEach((ix, j) => {
+      if (!isSwapCall(ix)) return;
+      const transfers = [];
+      for (const c of list.slice(j + 1)) {
+        if (!Number.isInteger(ix.stackHeight) || !Number.isInteger(c.stackHeight)) {
+          throw new Error(`an instruction with no stack height: ${tx.transaction.signatures?.[0] ?? "?"}`);
+        }
+        if (c.stackHeight <= ix.stackHeight) break;
+        if (c.stackHeight !== ix.stackHeight + 1 || !TOKEN_PROGRAMS.has(c.programId) || c.parsed?.type !== "transferChecked") continue;
+        const { source, destination, tokenAmount } = c.parsed.info;
+        transfers.push({ source, destination, amount: BigInt(tokenAmount.amount) });
+      }
+      calls.push(transfers);
+    });
+  });
+  return calls;
+}
+
+/**
+ * A swap in one of our pools, read from the pool program's own swap calls alone: what this
+ * pool's own calls moved into and out of its vaults. A swap call is the pool's whose vault it
+ * pays out of (the program pays a swap only from the called pool's vaults). One vault in and
+ * the other out is a swap; a transaction with no swap call in this pool is not. Returns null,
+ * or { leg, payer } where leg is the USDC, USDT or SOL side (null when the pool has none).
  */
 export function poolSwap(tx, pool) {
   if (tx.meta.err) return null;
-  const keys = keysOf(tx);
-  const i0 = keys.indexOf(pool.vault0);
-  const i1 = keys.indexOf(pool.vault1);
-  if (i0 < 0 || i1 < 0) return null;
-  const d0 = tokenDelta(tx, i0);
-  const d1 = tokenDelta(tx, i1);
+  let d0 = 0n;
+  let d1 = 0n;
+  for (const transfers of swapCalls(tx)) {
+    if (!transfers.some((t) => t.source === pool.vault0 || t.source === pool.vault1)) continue;
+    for (const t of transfers) {
+      if (t.destination === pool.vault0) d0 += t.amount;
+      if (t.source === pool.vault0) d0 -= t.amount;
+      if (t.destination === pool.vault1) d1 += t.amount;
+      if (t.source === pool.vault1) d1 -= t.amount;
+    }
+  }
   if (!((d0 > 0n && d1 < 0n) || (d0 < 0n && d1 > 0n))) return null;
   const abs = (x) => (x < 0n ? -x : x);
   const amounts = { [pool.mint0]: abs(d0), [pool.mint1]: abs(d1) };
-  return { leg: pickLeg(amounts), payer: keys[0] };
+  return { leg: pickLeg(amounts), payer: keysOf(tx)[0] };
 }
 
 const EVENT_TAG = "e445a52e51cb9a1d"; // Anchor's self-CPI event instruction
@@ -432,6 +481,8 @@ export async function readSolanaPools(call, cursor = {}) {
   const next = { ...cursor };
   const swaps = [];
   for (const a of accounts) {
+    // A pool is known by its tag, not its size alone.
+    if (!isPoolAccount(a.account.data[0])) continue;
     const pool = decodePool(a.pubkey, a.account.data[0]);
     next[pool.address] = await walk(call, pool.address, cursor[pool.address], (tx, s) => {
       const hit = poolSwap(tx, pool);
