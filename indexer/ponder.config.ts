@@ -253,27 +253,12 @@ const TegridyFactoryPairCreatedEvent = parseAbiItem(
   "event PairCreated(address indexed token0, address indexed token1, address pair, uint256 pairCount)",
 );
 
-// AUDIT (post-Batch-J sweep): TegridyFactory governance lifecycle. The
-// guardian rotation timelock (Batch A, commit 393b084) emits a propose/execute/
-// cancel triplet that the timelock UI needs to render the active queue.
-//
-// F1 2026-08-18: this comment used to also claim pair-disable coverage, which
-// the ABI did not have. TegridyFactory `is TimelockAdmin` and routes EVERY
-// timelocked change — pair disable/enable, token block, feeTo change, guardian
-// rotation — through _propose/_execute/_cancel, which emit the keyed
-// ProposalCreated/Executed/Cancelled triplet below. Subscribing to it puts the
-// factory's whole pending queue in the existing `timelockProposal` table
-// (contract = "TegridyFactory"), the same way the two Admin sisters do.
-//
-// WHAT IS STILL NOT INDEXED, so no consumer mistakes silence for absence: the
-// semantic payload events (PairDisableProposed/Executed/Cancelled,
-// TokenBlockProposed/Cancelled, FeeToChangeProposed/Cancelled,
-// FeeToSetterProposed/Accepted) carry the SUBJECT — which pair, which token,
-// which address — and the keyed rows do not. `key` is
-// keccak256(TYPE_CONSTANT ‖ subject), so a caller holding a candidate pair can
-// compute the key forward and answer "is a disable pending for THIS pair?",
-// but the reverse enumeration ("list every pending pair disable") needs a
-// dedicated table. That is a schema addition, deliberately not made here.
+// TegridyFactory is a TimelockAdmin: every timelocked change (pair disable or
+// enable, token block, feeTo, guardian rotation) emits the keyed triplet below,
+// so its queue lands in `timelockProposal` (contract = "TegridyFactory").
+// The rows carry no subject (which pair, token or address). `key` is
+// keccak256(TYPE_CONSTANT ‖ subject): a caller can check one candidate, but
+// listing every pending subject needs a schema addition not made here.
 const TegridyFactoryGovernanceAbi = [
   {
     type: "event",
@@ -465,16 +450,6 @@ const POLAccumulatorBusinessAbi = [
 // _Business handlers were stub `logEvent` traces with no schema tables, so
 // no DB table removal was required for it.
 
-// CodeQL-renamed `TegridyLendingAbiV2` block was DELETED post-merge: it was
-// a duplicate of the pre-existing `TegridyLendingAbi` (line ~390) plus four
-// new events. The four new events are now merged into the pre-existing
-// declaration above; the duplicate-ABI + duplicate-subscription that the
-// merge introduced have been removed to keep Ponder from crashing on
-// "duplicate handler" at startup. See indexer/src/index.ts where the
-// four new handlers (LoanOfferCancelled, EscrowRewardsPaid,
-// CollateralStuck, StuckCollateralClaimed) attach to the canonical
-// `TegridyLending` subscription.
-
 // ─── Config ──────────────────────────────────────────────────────────────────
 
 // AUDIT INDEXER-M1: explicit RPC timeout + retry so a hung upstream doesn't
@@ -482,13 +457,10 @@ const POLAccumulatorBusinessAbi = [
 // responses over a slow connection; 3 retries handles transient flakes.
 const RPC_TRANSPORT_OPTS = { timeout: 30_000, retryCount: 3 } as const;
 
-// AUDIT INDEXER-SEC: RPC fallback list. The previous config read a single
-// PONDER_RPC_URL_1 env var and stalled hard if that one provider had an
-// outage. Now we accept up to four URLs (PONDER_RPC_URL_1..4) and wrap them
-// in viem's `fallback` transport so Ponder transparently rotates to the
-// next when one fails. If no URLs are configured we fall back to viem's
-// default public-node transport (only safe for local dev — public nodes
-// rate-limit eth_getLogs aggressively).
+// Up to four RPC URLs (PONDER_RPC_URL_1..4), rotated by viem's `fallback` when
+// one fails. Rotation only helps if they fail independently: keys on one capped
+// account all fail together. With none set, viem's default public node is used,
+// which is fit for local dev only (public nodes rate-limit eth_getLogs).
 const RPC_URLS = [
   process.env.PONDER_RPC_URL_1,
   process.env.PONDER_RPC_URL_2,
@@ -508,35 +480,15 @@ const rpcTransport = RPC_URLS.length > 0
   ? fallback(RPC_URLS.map((url) => http(url, RPC_TRANSPORT_OPTS)))
   : http(undefined, RPC_TRANSPORT_OPTS);
 
-// AUDIT INDEXER-OBS: Ponder's built-in HTTP server already exposes /health
-// and /ready endpoints for liveness/readiness probes — no need to add our
-// own. GraphQL is served on the same port (default 42069).
-//
-// AUDIT M3 (2026-05-24) — GraphQL serve hardening / OPERATOR RUNBOOK:
-// Ponder's HTTP server has NO built-in authentication and NO rate-limiting;
-// `ponder serve` (and dev/start) expose the GraphQL API openly on the bound
-// port. This is an ops/reverse-proxy responsibility — it CANNOT be fully
-// solved in indexer code. Mandatory deploy requirements:
-//   1. NEVER expose the Ponder HTTP port directly to the public internet.
-//   2. Put the endpoint behind a reverse proxy / API gateway (nginx,
-//      Cloudflare, etc.) that enforces request + connection RATE-LIMITING.
-//   3. If the API is meant to be private, the proxy MUST enforce AUTH
-//      (Ponder provides none).
-// Defense-in-depth that IS done in code: src/api/index.ts re-mounts the
-// GraphQL middleware with tightened query depth/alias/token limits (see that
-// file). Those limits cap query complexity but do NOT rate-limit or
-// authenticate — the proxy controls above are still required.
-// See https://ponder.sh/docs/advanced/self-hosting for the full surface.
+// Ponder serves /health, /ready and GraphQL on one port (default 42069) with no
+// authentication and no rate limit. Never expose that port: only the nginx
+// proxy is public, and it does the rate limiting (indexer/DEPLOY.md §3).
+// src/api/index.ts caps one query's depth, aliases and tokens; that limits what
+// a query costs, not how many arrive.
 
-// AUDIT R054: per-contract deploy blocks pulled from
-// `contracts/broadcast/*/1/run-latest.json`. Replaces the prior shared
-// `24500000` floor so historical sync skips ~316k blocks of empty
-// responses for post-DeployV2 contracts. Two legacy contracts
-// (TegridyFactory) keep the conservative 24500000 floor until ops verify
-// their broadcast files.
-// RELAUNCH 2026-06-06 (DeployMVP): every MVP contract deployed in blocks
-// 25263328–25263339. Use the first deploy-tx block as a single conservative
-// start for all relaunch subscriptions (Ponder skips pre-creation blocks).
+// Every MVP contract was deployed in blocks 25263328 to 25263339 (DeployMVP,
+// contracts/broadcast/*/1/run-latest.json). The first deploy block starts every
+// subscription; Ponder skips blocks before a contract exists.
 const TEGRIDY_STAKING_START = 25263328;
 const REVENUE_DISTRIBUTOR_START = 25263328;
 const SWAP_FEE_ROUTER_START = 25263328;
@@ -557,6 +509,10 @@ export default createConfig({
     mainnet: {
       chainId: 1,
       transport: rpcTransport,
+      // One request for a new block per mainnet block (12 s). Ponder's default
+      // is 1 s: twelve reads of the head per block, eleven of them wasted, on a
+      // metered RPC plan. The pages that read this indexer show history.
+      pollingInterval: 12_000,
     },
   },
   contracts: {
@@ -585,13 +541,9 @@ export default createConfig({
       address: "0x6d5791A660e79175F74C6D639584C98422d5956E",
       startBlock: SWAP_FEE_ROUTER_START,
     },
-    // AUDIT M5 (2026-05-24): CommunityGrants, MemeBountyBoard, and
-    // GaugeController subscriptions removed — all three are non-MVP.
-    // AUDIT R054 (Agent 084 IDX-H2): TegridyPair via factory pattern —
-    // every child pair is auto-tracked from `TegridyFactory.PairCreated`
-    // without manual address bookkeeping. Without this DEX volume + TVL
-    // is unrecoverable from indexer (frontend would have to fall back to
-    // raw RPC and hit rate-limit cliffs under load).
+    // Every pair the factory creates is tracked from `TegridyFactory.PairCreated`,
+    // with no address list to keep. Without it the indexer has no DEX volume or
+    // TVL to serve.
     TegridyPair: {
       abi: TegridyPairAbi,
       network: "mainnet",
@@ -642,14 +594,9 @@ export default createConfig({
       address: "0xdFdd6D72539A425dC917F49FB834901105cA98c9",
       startBlock: TEGRIDY_FACTORY_START,
     },
-    // AUDIT (2026-04-26 split, commit 99eaf9b): TegridyStakingAdmin sister
-    // contract. Holds all 7 timelocked admin triplets after the EIP-170
-    // split. ProposalCreated/Executed/Cancelled events fire from here, NOT
-    // from the parent TegridyStaking.
-    //
-    // OPERATOR TODO: replace 0x000... with the deployed TegridyStakingAdmin
-    // address after running the deploy script + setStakingAdmin wiring.
-    // Until then, this subscription is a no-op (matches no logs).
+    // TegridyStakingAdmin holds TegridyStaking's 7 timelocked admin triplets (the
+    // EIP-170 split): ProposalCreated/Executed/Cancelled fire here, not on
+    // TegridyStaking. TEGRIDY_STAKING_ADMIN_ADDRESS overrides the relaunch address.
     TegridyStakingAdmin: {
       abi: TimelockAdminMinimalAbi,
       network: "mainnet",
@@ -657,13 +604,9 @@ export default createConfig({
         ?? "0x4B134C08aAF86B6e2A8E097D1039C4e7638806f3", // relaunch StakingAdmin (env overrides)
       startBlock: TEGRIDY_STAKING_START,
     },
-    // AUDIT (2026-04-26 split, commit cb3d12b): SwapFeeRouterAdmin sister
-    // contract. Holds all 9 timelocked admin triplets after the EIP-170
-    // split. ProposalCreated/Executed/Cancelled events fire from here, NOT
-    // from the parent SwapFeeRouter.
-    //
-    // OPERATOR TODO: replace 0x000... with the deployed SwapFeeRouterAdmin
-    // address after running the deploy script + setSwapFeeRouterAdmin wiring.
+    // SwapFeeRouterAdmin holds SwapFeeRouter's 9 timelocked admin triplets (the
+    // EIP-170 split): the triplet fires here, not on SwapFeeRouter.
+    // SWAP_FEE_ROUTER_ADMIN_ADDRESS overrides the relaunch address.
     SwapFeeRouterAdmin: {
       abi: TimelockAdminMinimalAbi,
       network: "mainnet",

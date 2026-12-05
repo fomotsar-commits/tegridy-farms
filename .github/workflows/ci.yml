@@ -244,6 +244,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: npx vitest run --root ../bot --environment node
 
+      # indexer/ (Ponder, the EVM rail's history) is the same shape, and is listed
+      # as the runner for `indexer/` in src/test/vitestCollection.test.ts. Its
+      # packages are not installed here: its test stubs `ponder` and `viem` and
+      # reads the config the service hands Ponder.
+      - name: EVM indexer unit tests
+        if: ${{ !cancelled() }}
+        run: npx vitest run --root ../indexer --environment node
+
       # Every protocol address, decoded rather than eyeballed.
       #
       # 2026-08-08: an operator wallet was recorded in notes only as a truncated
