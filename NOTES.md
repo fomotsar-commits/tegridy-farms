@@ -15,6 +15,26 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-02: an RPC quota running out is not a blip the indexer rides out on its fallback list
+
+**Believed:** with `PONDER_RPC_URL_1..3` set, a provider that stops answering costs the EVM indexer a few
+retries, then viem's `fallback` moves on and the service stays up.
+
+**Measured** (Railway logs of the 2026-09-04 build, ponder 0.8.33, viem 2.48.1; read 2026-12-02): on
+2026-11-30 at 14:57Z every call in the log came back "Monthly capacity limit exceeded" from Alchemy. Ponder
+retries a request 10 times (`RETRY_COUNT = 9` in `src/utils/requestQueue.ts`), then treats the error as
+uncaught and exits with code 1. Railway restarted it at 14:58Z, it died the same way at 15:01Z, and the card
+has read "Crashed" ever since. The final error named the Alchemy URL, and viem's fallback throws the last provider's error, so
+the list never reached a provider that answered. nginx stayed up: it refused `/metrics` itself in 3.6 s,
+while `/health`, `/ready` and `/graphql` hung 120 s and then returned nginx's own 504. With no
+`pollingInterval`, Ponder asks for the head every 1 s (`?? 1_000` in `src/build/configAndIndexingFunctions.ts`),
+twelve times per 12 s mainnet block.
+
+**Do:** when `/ready` times out, look past nginx first: a fast 404 on `/metrics` next to a slow 504 on
+`/health` means nginx is up and Ponder did not answer in time. Only the Railway service card and its
+logs tell a stopped process from a hung one. Keep one RPC in the list on a different provider or
+account from the others, and set `pollingInterval` per network.
+
 ## 2026-12-02: with a page change held, the browser's history is already one entry ahead, and a state reset can be dropped
 
 **Believed:** while the old page is held (the note below), the router's location and the browser agree, so a press on
