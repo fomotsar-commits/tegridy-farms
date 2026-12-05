@@ -10,7 +10,7 @@ import { tick } from '../lib/tick';
 import { FlameCatch, type FlameState } from './FlameCatch';
 import { FloorHead } from './FloorHead';
 import { hueOf, type FloorState } from '../lib/floorMoment';
-import { momentClip } from '../lib/momentShare';
+import { addClip, momentClip } from '../lib/momentShare';
 import { useMomentShare, type MomentAmounts } from '../hooks/useMomentShare';
 import { amountsLine } from '../lib/momentAmounts';
 
@@ -125,7 +125,8 @@ function OpenReceipt({ receipt }: { receipt: Receipt }) {
   const clip = momentClip(receipt);
   // An add's GIF says what went in, once its transaction is read (the owner's word, 11-28): no wallet, the two figures.
   const amounts: MomentAmounts = clip?.kind !== 'flash' ? null : receipt.fee.kind === 'reading' ? 'reading' : amountsLine(receipt);
-  const moment = useMomentShare(clip, amounts);
+  // An add's own picture goes first when the island has it, the flash behind it (the island's answer forty-two).
+  const moment = useMomentShare(clip, amounts, addClip(receipt, clip));
 
   return createPortal(
     <div ref={layerRef} className="fixed inset-0 z-[85] flex items-start justify-center overflow-y-auto px-4" data-testid="receipt-layer">
