@@ -23,7 +23,7 @@ that watch them. The repo, the contracts and the TOWELI token keep the project's
 
 - **Site:** [memetics.finance](https://memetics.finance)
 - **Status below:** read from the code and the address registry on 2026-12-05 (UTC). The
-  registry is checked against the chain every day.
+  registry's Solana and EVM addresses are checked against the chains every day.
 - **Audits:** none by a paid firm yet. Size what you put in accordingly.
 
 **Contents:** [What you can do](#what-you-can-do) · [How money moves](#how-money-moves) ·
@@ -44,16 +44,16 @@ that watch them. The repo, the contracts and the TOWELI token keep the project's
 | **Visit the rooms** | [memetics.finance](https://memetics.finance) → Island | 🟢 Eleven bungalows, one per community coin: TOWELI, BAYLA, PEPE, MFER, BNKR, DRB, BOBO, JBM, SOY, BRAINLET and RIZZ. Each has its own door, art, market and staking pool. One lot is still open. |
 | **See the city** | [/city](https://memetics.finance/city) | 🟢 The island at night. Each bungalow is a building with its pool beside it. Connect a wallet and your staking pay walks from each pool to your door. |
 | **Your dashboard** | [/dashboard](https://memetics.finance/dashboard) | 🟢 Your holdings, stakes, pool shares and NFT loans in one place. |
-| **Swap and pools on HyperEVM** | [/hyperevm](https://memetics.finance/hyperevm), [/hyperevm-pools](https://memetics.finance/hyperevm-pools) | 🟢 Live since 2026-11-25, on our own copy of Uniswap V3. The venue opens the pools, for HYPE, WHYPE, USD₮0 and USDC. Letting anyone open a pool is built and not switched on. |
+| **Swap and pools on HyperEVM** | [/hyperevm](https://memetics.finance/hyperevm), [/hyperevm-pools](https://memetics.finance/hyperevm-pools) | 🟢 On the site since 2026-11-26, on our own copy of Uniswap V3 (deployed 2026-11-25). The site lists the pools the venue opened, for HYPE, WHYPE, USD₮0 and USDC. Letting anyone open a pool from the site is built and not switched on. |
 | **Swap on Cardano** | [/cardano](https://memetics.finance/cardano) | 🟢 Live. A swap places an order on Minswap V2. Our own Cardano pools are built and not deployed. |
-| **Swap on Ethereum, Base and Robinhood Chain** | [/swap](https://memetics.finance/swap) | 🟢 Live. Swap, DCA, limit, TWAP and trigger orders. On Base a trade takes whichever of our pools, Uniswap V2 or the coin's own Uniswap V3 pool pays you most after fees. |
+| **Swap on Ethereum, Base and Robinhood Chain** | [/swap](https://memetics.finance/swap) | 🟢 Live. Swaps on all three chains. On Ethereum also limit orders through CoW Protocol, and TWAP orders from a Safe wallet. On Base a trade takes whichever of our pools, Uniswap V2 or the coin's own Uniswap V3 pool pays you most after fees. |
 | **Borrow against an NFT, or lend** | [/nft-finance](https://memetics.finance/nft-finance) | 🟢 Live on Ethereum since 2026-11-07, on Gondi's loan contracts, unchanged. Jungle Bay, Nakamigos and GNSS collections. |
 | **Buy and sell NFTs** | [/nakamigos](https://memetics.finance/nakamigos) | 🟢 Live on Ethereum and Base, through Seaport, OpenSea's own contract. |
 | **Check a token or wallet** | [/trust](https://memetics.finance/trust) | 🟢 Token scanner, deployer history, wallet exposure, Pro Terminal, alerts. A check that could not run says so; it never shows as "safe". |
-| **Stake TOWELI** | [/earn/toweli](https://memetics.finance/earn/toweli) | ⏸ Closing. The first staking contract takes no new stakes; it pays out what you have earned. |
+| **Stake TOWELI** | [/earn/toweli](https://memetics.finance/earn/toweli) | ⏸ Closing. The site takes no new stakes on the first staking contract; it pays out what you have earned. |
 | **Launch a token** | [/launch](https://memetics.finance/launch) | ⏸ Off on every chain. The launchers are built (on Solana, on mainnet since 2026-09-29), and the page shows a countdown until the island opens the door. |
 
-The site connects Phantom, Solflare, Backpack, MetaMask, Rabby, Rainbow, Coinbase, Trust, Tangem,
+The site connects Phantom, Solflare, Backpack, Jupiter, MetaMask, Rabby, Rainbow, Coinbase, Trust, Tangem,
 Safe and WalletConnect wallets on the chains each supports, and Eternl, Lace, VESPR, Begin,
 Typhon, GeroWallet and NuFi on Cardano.
 
@@ -72,8 +72,8 @@ code is Raydium's; the admin keys and names are ours, with a short list of revie
 
 - **A pool opened from the site uses the 1% fee tier.** Every swap pays 1% of the trade:
   **0.84% stays in the pool** for its liquidity providers and **0.16% is the venue's take**:
-  0.104% to the venue's vault and 0.056% to the island's Workshop (Jungle Bay Island's share,
-  agreed 2026-10-18).
+  0.104% for the venue's vault and 0.056% for the island's Workshop (Jungle Bay Island's share,
+  agreed 2026-10-18). Both shares wait in the pool until their owner collects them.
 - **How liquidity providers earn:** the 0.84% stays in the pool, so each pool share redeems
   for more over time. You collect it when you remove liquidity, or on its own with Claim fees,
   which hands back just the shares the fees added and leaves your deposit in the pool.
@@ -90,9 +90,9 @@ code is Raydium's; the admin keys and names are ours, with a short list of revie
   the venue and the island nothing. Everyone else pays as above.
 - **An emptied pool can be restarted** at Jupiter's price by anyone, in one transaction that
   fails if someone changed the pool first.
-- **Launch pools** (where a launched token graduates) use a separate 0.25% tier, of which
-  0.05% of each swap is the venue's take, shared the same way. None exist yet, because nothing
-  has launched.
+- **Launch pools** (where a launched token graduates) use a separate tier: a 0.25% trade fee,
+  of which 0.05% of each swap is the venue's take, shared the same way, plus a 0.5% creator
+  fee where a pool has it switched on. None exist yet, because nothing has launched.
 
 The site reads the live rates from the chain on [/pools](https://memetics.finance/pools).
 Detail: [`TEGRIDY_FORK.md`](solana/tegridy-amm/TEGRIDY_FORK.md).
@@ -106,7 +106,8 @@ patch: the addresses and names are ours, and the venue's fee rules and opening f
 - **Every swap pays 1% of the trade.** Of that fee, **84% goes to the positions in range**,
   10.4% to the venue's vault and 5.6% to the island's Workshop.
 - **How liquidity providers earn:** a position earns only while the price is inside its range.
-  Collect pays its fees and any rewards in one transaction. The venue takes no cut of rewards.
+  Collect pays its fees and any rewards in one transaction. The venue takes no cut of rewards,
+  and no range pool runs a reward yet.
 - **How the venue earns:** its 10.4% of each fee, plus **0.5 SOL** paid to the vault by
   whoever opens a new range pool.
 
@@ -140,8 +141,9 @@ from staking, except the TOWELI pool's early-exit penalty, which goes to the tre
 - **TOWELI** is the original token: 1,000,000,000 fixed supply, no mint, ownership renounced.
   Any holder can burn their own. Its home is Ethereum, and it is never on Solana.
 - **Swaps through our fee router** pay a 0.5% venue fee on the trade. A 20% referral share
-  comes off first (to the trader's referrer, or the treasury if there is none) and the rest
-  goes to the treasury Safe. Stakers earn TOWELI only: no swap fee reaches them.
+  comes off first (to the trader's referrer, or the treasury if there is none). The other 80%
+  is credited back and moves to the treasury Safe on a call anyone can make. Stakers earn
+  TOWELI only: no swap fee reaches them.
 - **Our pools** charge 0.3% a swap: **0.25% stays with the pool's liquidity providers and
   0.05% goes to the treasury Safe** as LP tokens, on pools where that cut is switched on.
   Opening a pool on the paid factory costs **0.006 ETH**, paid to the treasury Safe. Most
@@ -149,8 +151,9 @@ from staking, except the TOWELI pool's early-exit penalty, which goes to the tre
 - **NFT loans** run on Gondi's contracts. A lender signs an offer for free and keeps their WETH
   until a borrower takes it. A borrower locks an NFT, gets WETH, and pays interest only for
   the days used. **The lender earns that interest; the venue keeps 5% of it**, paid to the
-  treasury Safe. There is no grace period: the moment a loan is due and unpaid, the lender can
-  take the NFT.
+  treasury Safe. There is no grace period: the moment a loan from one lender is due and unpaid,
+  that lender can take the NFT. A loan with several lenders stays locked once overdue until
+  the venue's Safe switches auctions on, which it has not yet.
 - **The NFT marketplace** settles through Seaport. A seller who lists here pays the venue
   **0.5% of the price**, to that chain's treasury Safe. Buying an OpenSea listing here pays the
   venue nothing.
@@ -176,8 +179,8 @@ Uniswap's own HyperEVM deployment, under our own Safes.
 - **How the venue earns:** Uniswap's own fee switch, **a quarter of the pool fee** on the 0.01%
   and 0.05% pools and **a sixth** on the 0.3% and 1% pools, which can only be paid to the
   treasury Safe. A swap made on this site also pays a **0.5% site fee** to the same Safe.
-- **Opening a pool:** today the venue opens them. A contract that lets anyone open one for
-  0.23 HYPE, paid to the treasury Safe, is written and not deployed.
+- **Opening a pool:** the site lists the pools the venue opened. A contract that lets anyone
+  open one from the site for 0.23 HYPE, paid to the treasury Safe, is written and not deployed.
 
 Detail: [`contracts/hyperevm/README.md`](contracts/hyperevm/README.md).
 
@@ -209,8 +212,8 @@ Detail: [`cardano/README.md`](cardano/README.md) and [`docs/CARDANO_PLAN.md`](do
   It can upgrade all four of our programs (the pool program, the range-pool program, the
   launcher and the lock ladder), it sets the fee tiers and the launcher's settings, and it
   controls the ladder pools. Since 2026-10-19 every vault transaction also waits 48 hours
-  after its second signature. The venue's Solana fees land in its accounts, and spending any
-  of it needs both signers.
+  after its second signature. The venue's Solana fees end up in its accounts, and spending
+  any of it needs both signers.
 - **Ethereum, Base, Robinhood Chain and HyperEVM: two-signature Safes for the money.** Swap and
   pool fees land in a treasury Safe on each chain. The HyperEVM venue was deployed under the
   Safes from the start. The Gondi loan contracts, the EVM curves and the newer pool factories'
@@ -230,7 +233,7 @@ Detail: [`cardano/README.md`](cardano/README.md) and [`docs/CARDANO_PLAN.md`](do
 
 Every address in full, with its role and status, is in
 [`frontend/scripts/addresses.json`](frontend/scripts/addresses.json), which CI checks against
-the chain every day. In the app: [memetics.finance/contracts](https://memetics.finance/contracts).
+Solana and the EVM chains every day. In the app: [memetics.finance/contracts](https://memetics.finance/contracts).
 The same address can be a different contract on another chain, so always read an address with
 its chain.
 
@@ -294,11 +297,11 @@ its chain.
 | Solana programs | `solana/`: the pool program, the range-pool program, the launcher, the lock ladder | Solana mainnet, upgradable only by the Squads vault |
 | EVM contracts | `contracts/`: Foundry. Our DEX, staking, curve and fee contracts, Gondi's loan contracts and the Uniswap V3 kit for HyperEVM | Ethereum, Base, Robinhood Chain, HyperEVM |
 | Cardano contracts | `cardano/`: Aiken. The Minswap V2 copy, the role timelock and the batcher | Not deployed |
-| Price keeper | `keeper/`: the robot that trades our Solana pools back toward the outside price | A small always-on server |
+| Price keeper | `frontend/scripts/price-keeper.mjs`: the robot that trades our Solana pools back toward Jupiter's price. `keeper/` is its watch-only first version, which holds no key. | A server the venue runs |
 | Ethereum indexer | `indexer/`: a Ponder app that reads our contracts' events | Railway |
 | Solana indexer | `indexer-solana/`: a small Node service written for the retired Meteora launch rail | Built to run beside the Ethereum indexer |
 | Telegram bot | `bot/`: alerts in Telegram | Nowhere yet |
-| Monitors | `.github/workflows/`: a site check every 30 minutes, the address registry against the chain every day, revenue and volume every hour, an encrypted database backup every week | GitHub Actions |
+| Monitors | `.github/workflows/`: among others, a site check every 30 minutes, the address registry against the chain every day, revenue and volume every hour, an encrypted database backup every week | GitHub Actions |
 
 ---
 
@@ -308,9 +311,9 @@ Branch from **`mvp-launch`**: it is the default branch and the trunk, and mergin
 deploys the site. Never branch from `main`, an old fork kept only as an archive. Clone outside
 OneDrive or any synced folder.
 
-**Tools:** Node 24 (`.nvmrc`), Foundry 1.7.1 with solc 0.8.26, Anchor 0.32.1 for
-`solana/tegridy-amm` and Anchor 1.0.2 for `solana/tegridy-clmm`, Aiken 1.0.24-alpha for
-`cardano/`.
+**Tools:** Node 24 (`.nvmrc`), Foundry 1.7.1 with solc 0.8.26 (0.8.29 in
+`contracts/hyperevm`), Anchor 0.32.1 for `solana/tegridy-amm` and Anchor 1.0.2 for
+`solana/tegridy-clmm`, Aiken 1.0.24-alpha for `cardano/`.
 
 ```bash
 cd frontend
@@ -325,6 +328,7 @@ npm run lint
 npx tsc -b --noEmit    # -b matters: plain tsc checks zero files
 npm test               # vitest
 npm run build
+npx playwright install --with-deps chromium webkit
 npx playwright test    # e2e, on a preview of the build
 ```
 
@@ -344,7 +348,7 @@ gotchas: [`docs/DEVELOPING.md`](docs/DEVELOPING.md). How to contribute:
 - **Tests first.** Every fix is seen failing on the old code before it passes.
 - **The address registry.** Every address the site uses is in
   [`frontend/scripts/addresses.json`](frontend/scripts/addresses.json); CI checks it on every
-  push and against the live chains every day.
+  push, and against Solana and the EVM chains every day.
 - **Copied code stays a copy.** `solana/guards` and `cardano/guards` pin each upstream file by
   hash and allow only the reviewed difference.
 - **Security scans.** Gitleaks, Slither, CodeQL and an npm advisory gate that blocks on a high
@@ -374,7 +378,8 @@ solana/clmm-localnet/    range pools on a local validator, for tests
 solana/guards/           checks that the copied Solana programs are still copies
 cardano/                 Cardano pools: the Minswap V2 copy, the role timelock, guards
 cardano/batcher/         the batcher that would fill Cardano orders
-keeper/                  the Solana price keeper
+keeper/                  the price keeper's watch-only first version (the live robot is
+                         frontend/scripts/price-keeper.mjs)
 indexer/                 Ethereum event indexer (Ponder)
 indexer-solana/          Solana event indexer
 bot/                     Telegram bot, deployed nowhere yet
@@ -417,11 +422,13 @@ MIT, see [LICENSE](LICENSE), with carve-outs for code that derives from someone 
   Raydium.
 - The airdrop module and our Uniswap V2 style DEX contracts (factory, pair, router and the
   oracle library) are GPL-3.0-or-later, because they derive from Uniswap.
-- `cardano/minswap-dex-v2/` is Minswap Labs' code under its own licence, and
-  `cardano/role-timelock/`, which compiles against it, is treated as GPL-3.0.
+- `cardano/minswap-dex-v2/` is Minswap Labs' code, whose own files name its licence two ways
+  (GPL-3.0 and Apache-2.0). Until that is settled, it and `cardano/role-timelock/`, which
+  compiles against it, are treated as GPL-3.0.
 - `contracts/vendor/gondi-v3.2/` is Gondi's code under its own licences, mostly AGPL-3.0, and
   the two contracts in `contracts/hyperevm/src/` are AGPL-3.0-only.
 
-Details and every attribution: [NOTICE.md](NOTICE.md).
+Details and attributions: [NOTICE.md](NOTICE.md), and the licence files inside each of those
+folders.
 
 *Not financial advice. DeFi is risky. Read the code, read [SECURITY.md](SECURITY.md), decide for yourself.*

@@ -7,7 +7,8 @@ registry, [`../frontend/scripts/addresses.json`](../frontend/scripts/addresses.j
 
 ## Build and test
 
-Foundry 1.7.1, solc 0.8.26 with `via_ir` (see `foundry.toml`).
+Foundry 1.7.1, solc 0.8.26 with `via_ir` (see `foundry.toml`). `hyperevm/` is its own Foundry
+project, on solc 0.8.29.
 
 ```bash
 forge build
