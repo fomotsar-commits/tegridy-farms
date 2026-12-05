@@ -207,7 +207,7 @@ jobs:
           echo "Rent: budget about one copy of this file's rent, not two. A first deploy puts it in the program's data account, which is the file plus a 45-byte header: $PROGRAMDATA bytes. An upgrade parks about the same in a buffer and gets it back when it executes; a file too large for the account on chain also pays to enlarge it first. Ask the chain on the day, on the cluster you will deploy to: \`solana rent $PROGRAMDATA\`. Mainnet and devnet charged (bytes + 128) x $RENT_PER_BYTE lamports when read on 2026-10-09, which is $RENT_SOL SOL for this file. The rate has been cut before, so trust the chain over this figure. Keep \`--max-len\` at $SIZE: a data account sized larger than the file is what costs more." >> $GITHUB_STEP_SUMMARY
           sha256sum "$SO" | tee "$SO.sha256"
 
-      - uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.program }}-${{ inputs.cluster }}-${{ github.sha }}
           path: |
@@ -443,7 +443,7 @@ jobs:
             echo "> multisig or burn it. See \`BAYLA_LADDER_DEVNET_RUNBOOK.md\` §9."
           } >> $GITHUB_STEP_SUMMARY
 
-      - uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bayla-ladder-${{ inputs.cluster }}-${{ github.sha }}
           path: |
