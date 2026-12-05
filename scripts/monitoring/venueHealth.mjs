@@ -40,11 +40,22 @@
 //            body, which is why nothing noticed. So a 200 is not enough here;
 //            the body must carry a real block number.
 //   solana   /api/solrpc — independent provider. Stayed up on 2026-09-04, and
-//            that contrast is what localised the fault to Alchemy.
+//            that contrast is what localised the fault to Alchemy. Since
+//            2026-11-30 it also fails when the slot came from a SPARE upstream
+//            (the X-Solana-Upstream header is not 1): the venue still works, but
+//            the keyed provider has stopped answering, and the spare is the
+//            rate-limited public endpoint unless a second key is set.
 //   indexer  the nginx /ready gate. Down for a different reason (nginx caches
 //            the upstream IP at boot), which no client beacon would have
 //            attributed correctly.
 //   graphql  the indexer actually serving rows, not merely answering /ready.
+//
+// One from 2026-11-30, when the keyed Solana RPC's allowance ran out and no venue
+// swap landed for 17 hours:
+//
+//   venue-tvl  /api/aggregator?resource=venue-tvl — the server's own Solana reads.
+//            It said `"read": false` for Solana the whole time, and nothing was
+//            watching it. Both Solana rows (pools, staking) must say `read: true`.
 //
 // One group was not part of that incident:
 //
@@ -85,7 +96,8 @@ async function req(url, { method = 'GET', body, headers } = {}) {
       signal: ac.signal,
     });
     const text = await res.text().catch(() => '');
-    return { ok: res.ok, status: res.status, text };
+    // Which Solana upstream answered /api/solrpc (1 = the keyed one); '' anywhere else.
+    return { ok: res.ok, status: res.status, text, upstream: res.headers.get('x-solana-upstream') || '' };
   } catch (e) {
     return { ok: false, status: 0, text: '', error: e?.name === 'AbortError' ? `timeout after ${TIMEOUT_MS}ms` : String(e?.message || e) };
   } finally {
@@ -240,9 +252,28 @@ export const CHECKS = [
     verdict: (r) => {
       if (!r.ok) return { ok: false, detail: r.error || `HTTP ${r.status}` };
       const slot = json(r.text)?.result;
-      return Number.isFinite(slot)
-        ? { ok: true, detail: `slot ${slot.toLocaleString('en-US')}` }
-        : { ok: false, detail: 'no slot in a 200 response' };
+      if (!Number.isFinite(slot)) return { ok: false, detail: 'no slot in a 200 response' };
+      // The slot came from a spare: the keyed provider (SOLANA_RPC_URL) did not answer.
+      // Checked before the spare runs out too: read the provider's usage page first.
+      if (r.upstream && r.upstream !== '1') {
+        return { ok: false, detail: `slot ${slot.toLocaleString('en-US')}, but from spare upstream ${r.upstream}: the keyed Solana RPC (SOLANA_RPC_URL) is not answering; check its allowance` };
+      }
+      return { ok: true, detail: `slot ${slot.toLocaleString('en-US')}` };
+    },
+  },
+  {
+    id: 'venue-tvl',
+    what: "The server's Solana reads (venue-tvl)",
+    run: () => req(`${SITE}/api/aggregator?resource=venue-tvl`),
+    verdict: (r) => {
+      if (!r.ok) return { ok: false, detail: r.error || `HTTP ${r.status}` };
+      const b = json(r.text);
+      const rows = [...(Array.isArray(b?.chains) ? b.chains : []), ...(Array.isArray(b?.staking) ? b.staking : [])].filter((c) => c?.chain === 'solana');
+      if (!rows.length) return { ok: false, detail: 'no Solana row in a 200 response' };
+      const unread = rows.filter((c) => c.read !== true).length;
+      return unread
+        ? { ok: false, detail: `Solana not read (${unread} of ${rows.length} rows say read: false): the server cannot read Solana, and the swap's test run rides on the same upstreams` }
+        : { ok: true, detail: `Solana read (${rows.length} rows)` };
     },
   },
   {
@@ -339,6 +370,18 @@ function selfTest() {
       v('solana')({ ok: true, status: 200, text: '{}' })],
     ['solana passes a real slot', true,
       v('solana')({ ok: true, status: 200, text: JSON.stringify({ result: 444653371 }) })],
+    ['solana passes a slot from the keyed upstream', true,
+      v('solana')({ ok: true, status: 200, text: JSON.stringify({ result: 444653371 }), upstream: '1' })],
+    ['solana catches the keyed upstream not answering (a spare served the slot)', false,
+      v('solana')({ ok: true, status: 200, text: JSON.stringify({ result: 444653371 }), upstream: '3' })],
+    ['venue-tvl catches the 2026-11-30 shape: Solana not read, every other chain fine', false,
+      v('venue-tvl')({ ok: true, status: 200, text: JSON.stringify({ chains: [{ chain: 'solana', read: false }, { chain: 'ethereum', read: true, usd: 1 }], staking: [{ chain: 'solana', read: false }] }) })],
+    ['venue-tvl catches the staking row alone not read', false,
+      v('venue-tvl')({ ok: true, status: 200, text: JSON.stringify({ chains: [{ chain: 'solana', read: true, usd: 1 }], staking: [{ chain: 'solana', read: false }] }) })],
+    ['venue-tvl catches a 200 with no Solana row', false,
+      v('venue-tvl')({ ok: true, status: 200, text: JSON.stringify({ chains: [{ chain: 'ethereum', read: true }] }) })],
+    ['venue-tvl passes Solana read', true,
+      v('venue-tvl')({ ok: true, status: 200, text: JSON.stringify({ chains: [{ chain: 'solana', read: true, usd: 17927.54 }], staking: [{ chain: 'solana', read: true, usd: 15249.24 }] }) })],
     ['graphql catches an errors[] body behind a 200', false,
       v('graphql')({ ok: true, status: 200, text: JSON.stringify({ errors: [{ message: 'Cannot query field' }] }) })],
     ['graphql passes real rows', true,
