@@ -4,11 +4,11 @@
 
 # memetics.finance
 
-[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
-[![Contracts CI](../../actions/workflows/contracts-ci.yml/badge.svg)](../../actions/workflows/contracts-ci.yml)
-[![Solana CI](../../actions/workflows/solana-ci.yml/badge.svg)](../../actions/workflows/solana-ci.yml)
-[![Cardano CI](../../actions/workflows/cardano-ci.yml/badge.svg)](../../actions/workflows/cardano-ci.yml)
-[![CodeQL](../../actions/workflows/codeql.yml/badge.svg)](../../actions/workflows/codeql.yml)
+[![CI](https://github.com/fomotsar-commits/tegridy-farms/actions/workflows/ci.yml/badge.svg?branch=mvp-launch)](https://github.com/fomotsar-commits/tegridy-farms/actions/workflows/ci.yml)
+[![Contracts CI](https://github.com/fomotsar-commits/tegridy-farms/actions/workflows/contracts-ci.yml/badge.svg?branch=mvp-launch)](https://github.com/fomotsar-commits/tegridy-farms/actions/workflows/contracts-ci.yml)
+[![Solana CI](https://github.com/fomotsar-commits/tegridy-farms/actions/workflows/solana-ci.yml/badge.svg?branch=mvp-launch)](https://github.com/fomotsar-commits/tegridy-farms/actions/workflows/solana-ci.yml)
+[![Cardano CI](https://github.com/fomotsar-commits/tegridy-farms/actions/workflows/cardano-ci.yml/badge.svg?branch=mvp-launch)](https://github.com/fomotsar-commits/tegridy-farms/actions/workflows/cardano-ci.yml)
+[![CodeQL](https://github.com/fomotsar-commits/tegridy-farms/actions/workflows/codeql.yml/badge.svg?branch=mvp-launch)](https://github.com/fomotsar-commits/tegridy-farms/actions/workflows/codeql.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 **memetics.finance is the venue of Jungle Bay Island.** It is one site where you can swap
