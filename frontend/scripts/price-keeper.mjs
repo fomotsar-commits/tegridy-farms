@@ -11,7 +11,10 @@
  * Jupiter returns before it is signed, is src/lib/solana/keeper/ (unit-tested).
  *
  * Who earns: the keeper takes the gap, which comes out of that pool's LPs (whoever trades
- * first takes it); the venue takes its usual share of our pool's fee on the keeper's swap.
+ * first takes it). Where the pool's fee tier names this wallet its keeper (both tiers, since
+ * the pool program's upgrade of 2026-11-17), its swap on our pool pays no trade fee and no
+ * creator fee, so that swap earns the pool's LPs, the venue and the island nothing; on a tier
+ * that does not name it, it pays the pool's fee like anyone else.
  * Jupiter's leg pays the fee of whichever pool Jupiter routes through. Raydium's is excluded,
  * and a route that touches one refused, unless KEEPER_ALLOW_RAYDIUM says yes.
  *
