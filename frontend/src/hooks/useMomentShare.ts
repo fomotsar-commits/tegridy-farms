@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { RECEIPT_WORDS } from '../lib/arrival';
-import { canShareGif, saveMoment, shareMoment, takeMoment, type MomentClip } from '../lib/momentShare';
+import { canShareGif, fetchAddMoment, saveMoment, shareMoment, takeMoment, type MomentClip } from '../lib/momentShare';
 import { withAmounts, type AmountsLine } from '../lib/momentAmounts';
 
 type Step = 'idle' | 'getting' | 'ready' | 'saved' | 'none';
@@ -32,9 +32,13 @@ export function momentWanted(): boolean {
  *
  * An add's GIF says what went in (the owner's word, 11-28): with `amounts`, the file is ready once the figures are
  * read and written across its top. Figures that cannot be read, or written, leave the island's GIF as it came.
+ *
+ * `add` is the add's own picture (lib/momentShare.ts addClip), asked as the card rises: a tap never waits for it. It
+ * is the file once its ask has ended with a GIF, the flash until then, and the flash when it ends with none.
  */
-export function useMomentShare(clip: MomentClip | null, amounts: MomentAmounts = null): { onClick: (e: MouseEvent<HTMLAnchorElement>) => void; note: string | null } {
+export function useMomentShare(clip: MomentClip | null, amounts: MomentAmounts = null, add: MomentClip | null = null): { onClick: (e: MouseEvent<HTMLAnchorElement>) => void; note: string | null } {
   const url = clip?.url ?? null;
+  const addUrl = add?.url ?? null;
   const file = useRef<File | null>(null);
   const pending = useRef<'share' | 'save' | null>(null);
   // The step belongs to one clip: a card raised for another clip starts idle.
@@ -65,25 +69,49 @@ export function useMomentShare(clip: MomentClip | null, amounts: MomentAmounts =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url]);
 
+  // The add's own picture, asked once the card rises (the add has landed); undefined while it is asked.
+  const [gotAdd, setGotAdd] = useState<{ url: string; file: File | null } | null>(null);
   useEffect(() => {
-    if (!got || got.url !== url) return;
-    file.current = null;
+    if (!add || !clip || !momentWanted()) return;
+    let live = true;
+    void fetchAddMoment(add).then((f) => {
+      if (live) setGotAdd({ url: add.url, file: f });
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, addUrl]);
+  const addFile = add && gotAdd?.url === addUrl ? gotAdd.file : undefined;
+  const flashFile = got && got.url === url ? got.file : undefined;
+  // The add's picture when its ask ended with a GIF, else the flash; nothing yet while neither has come.
+  const islandFile = addFile ?? flashFile;
+  const addAsked = !!add && addFile === undefined;
+
+  const lastIsland = useRef<File | null | undefined>(undefined);
+  useEffect(() => {
+    if (islandFile === undefined || url === null) return;
+    // A file in hand stays until the next is ready, when the add's picture takes the flash's place.
+    if (lastIsland.current === islandFile || lastIsland.current === undefined) file.current = null;
+    lastIsland.current = islandFile;
     let live = true;
     const ready = (f: File | null) => {
       if (!live) return;
       file.current = f;
       const was = pending.current;
       pending.current = null;
-      if (!f) setState({ url: got.url, step: 'none' });
-      else if (was === 'share') setState({ url: got.url, step: 'ready' });
+      if (!f) setState({ url, step: 'none' });
+      else if (was === 'share') setState({ url, step: 'ready' });
       else if (was === 'save') {
         saveMoment(f);
-        setState({ url: got.url, step: 'saved' });
+        setState({ url, step: 'saved' });
       }
     };
-    const island = got.file;
-    if (!island) ready(null);
-    else if (line) void withAmounts(island, line).then((f) => ready(f ?? island));
+    const island = islandFile;
+    if (!island) {
+      // No flash: the add's picture is waited for while it is asked.
+      if (!addAsked) ready(null);
+    } else if (line) void withAmounts(island, line).then((f) => ready(f ?? island));
     else if (reading && waited !== url) {
       const t = window.setTimeout(() => setWaited(url), AMOUNTS_WAIT_MS);
       return () => {
@@ -96,7 +124,7 @@ export function useMomentShare(clip: MomentClip | null, amounts: MomentAmounts =
     };
     // The figures are their words: a re-render with the same words keeps the file in hand.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [got, url, lineKey, waited]);
+  }, [url, islandFile, addAsked, lineKey, waited]);
 
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (!clip || step === 'none') return; // X's composer with the words: the link's own default
