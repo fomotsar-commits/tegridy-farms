@@ -305,6 +305,8 @@ describe("the day is the page's day, over the same entries", () => {
     ["another wallet signed it: none", [{ kind: "deposit", lp: 10_000n, before: 0n, daysAgo: 12, signer: "So11111111111111111111111111111111111111112" }], 10_000n, null],
     ["the vaults moved the wrong way: none", [{ kind: "deposit", lp: 10_000n, before: 0n, daysAgo: 12, vaultSign: -1n }], 10_000n, null],
     ["balances that do not join up: none", [{ kind: "deposit", lp: 10_000n, before: 0n, daysAgo: 12 }], 11_000n, null],
+    // Two upstreams a moment apart: the count held came to zero at a deposit that went into shares already there.
+    ["balances that join up at zero by chance: none", [{ kind: "deposit", lp: 10_000n, before: 5_000n, daysAgo: 12 }], 10_000n, null],
     ["a start older than the page: none", [{ kind: "deposit", lp: 5_000n, before: 5_000n, daysAgo: 3 }], 10_000n, null],
     ["a start after the clock: none", [{ kind: "deposit", lp: 10_000n, before: 0n, daysAgo: -2 }], 10_000n, null],
   ];
