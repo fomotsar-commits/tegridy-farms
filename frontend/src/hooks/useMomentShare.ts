@@ -14,6 +14,12 @@ export type MomentAmounts = AmountsLine | 'reading' | null;
 /** How long a GIF in hand waits for its add's figures before it goes as the island made it. */
 export const AMOUNTS_WAIT_MS = 20_000;
 
+/**
+ * How long a tap after the one that asked for the phone's share sheet is that tap again. A phone keeps one sheet and
+ * refuses an ask made while it is open. Short, because some phones never say a share ended.
+ */
+export const SHARE_RISING_MS = 3_000;
+
 /** A touch screen: its share sheet lists X. A computer's sheet does not, so a computer gets X's composer and the file. */
 function touchScreen(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
@@ -37,6 +43,8 @@ export function useMomentShare(clip: MomentClip | null, amounts: MomentAmounts =
   const url = clip?.url ?? null;
   const file = useRef<File | null>(null);
   const pending = useRef<'share' | 'save' | null>(null);
+  // When the phone's share sheet was asked for and has not answered yet; null with none open.
+  const rising = useRef<number | null>(null);
   // The step belongs to one clip: a card raised for another clip starts idle.
   const [state, setState] = useState<{ url: string | null; step: Step }>({ url, step: 'idle' });
   const step: Step = state.url === url ? state.step : 'idle';
@@ -108,8 +116,12 @@ export function useMomentShare(clip: MomentClip | null, amounts: MomentAmounts =
         setStep('getting');
         return;
       }
+      // A second ask while the sheet is open is refused, and a refusal reads as no sheet: the composer, no GIF after.
+      if (rising.current !== null && Date.now() - rising.current < SHARE_RISING_MS) return;
+      rising.current = Date.now();
       setStep('idle');
       void shareMoment(f, clip).then((r) => {
+        rising.current = null;
         if (r !== 'failed') return;
         setState({ url: clip.url, step: 'none' });
         window.open(clip.intent, '_blank', 'noopener,noreferrer');

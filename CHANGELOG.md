@@ -11,6 +11,7 @@ The site's Changelog tab shows both files.
 
 - Swap, launch and Range on Solana: a double tap on Cancel, Start over or Close no longer presses what appears under your finger as the form comes back (often Review, which built the transaction again).
 - Heat: the glow card's Share on X now carries the moving picture of your glow from the island (the number climbing to your line, the flash, your days). On a phone it goes to X with the post; on a computer the GIF is saved and X opens. On a short phone the whole card and its Back now fit on the screen.
+- Share on X on a phone (the receipt and the glow card): a double tap opens the share sheet once. It no longer also opens X with the words only, and the GIF can still be shared after.
 - The Gold Card: this site no longer sells it (it paid no ETH and nothing here needs it). If you hold a paid term, its page says about how much TOWELI ending it sends back and ends it in one transaction. The TOWELI room says its staking is closing wherever it invited a new stake or promised rewards, and its row on Earn reads Closing: claim only. Words that called the venue Tegridy, link previews included, now say memetics.finance.
 
 ### 2026-11-30

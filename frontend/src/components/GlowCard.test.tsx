@@ -346,6 +346,20 @@ describe('the post carries the moment: the glow’s GIF from the island’s make
     restore?.();
     restore = null;
   });
+  // A phone's share sheet as a browser keeps it: one at a time, and an ask while it is open is refused, not queued.
+  function oneSheet(share: ReturnType<typeof phone>) {
+    let close: (() => void) | null = null;
+    share.mockImplementation(() => {
+      if (close) return Promise.reject(new DOMException('An earlier share has not yet completed.', 'InvalidStateError'));
+      return new Promise<undefined>((done) => {
+        close = () => {
+          close = null;
+          done(undefined);
+        };
+      });
+    });
+    return () => close?.();
+  }
 
   it('asks the island for the glow by the wallet and the line crossed, as it rises', async () => {
     mount();
@@ -389,6 +403,31 @@ describe('the post carries the moment: the glow’s GIF from the island’s make
     await flush();
     expect(share).toHaveBeenCalledTimes(1);
     expect(share.mock.calls[0]![0].files?.[0]?.name).toBe('memetics-finance-glow-elder.gif');
+  });
+
+  it('a phone tapped twice: one share sheet, never X’s composer over it, and the GIF shares again once it closes', async () => {
+    const share = phone();
+    const close = oneSheet(share);
+    const composer = vi.fn();
+    vi.stubGlobal('open', composer);
+    fetchClip.mockImplementation(async () => gifAnswer());
+    mount();
+    act(() => setLastReading(reading()));
+    await flush();
+    fireEvent.click(screen.getByTestId('glow-share'));
+    fireEvent.click(screen.getByTestId('glow-share'));
+    await flush();
+    expect(composer).not.toHaveBeenCalled();
+    expect(share).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      close();
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    fireEvent.click(screen.getByTestId('glow-share'));
+    await flush();
+    expect(share).toHaveBeenCalledTimes(2);
+    expect(share.mock.calls[1]![0].files?.[0]?.name).toBe('memetics-finance-glow-elder.gif');
+    expect(composer).not.toHaveBeenCalled();
   });
 
   it('no GIF on the island: the composer with the words, as before, and nothing else', async () => {
