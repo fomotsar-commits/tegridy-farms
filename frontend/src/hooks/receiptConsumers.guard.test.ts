@@ -146,6 +146,17 @@ describe('every useWaitForTransactionReceipt consumer reads the thrown revert', 
   });
 });
 
+// AND NO WARNING SAYS "IF IT LANDED" TWICE. surfaceUnconfirmedTx (lib/txErrors.ts) writes
+// "before you send it again: if it landed, " ahead of each call site's repeat cost.
+describe('an unread warning says "if it landed" once', () => {
+  it('no repeat cost opens with the words surfaceUnconfirmedTx already writes', () => {
+    const doubled = walk(SRC)
+      .filter((f) => /['"`]if it landed\b/i.test(code(f)))
+      .map((f) => relative(SRC, f).replace(/\\/g, '/'));
+    expect(doubled, 'these files open a sentence with "if it landed", which the warning says itself').toEqual([]);
+  });
+});
+
 // AND A DIRECT WAIT GETS THE SAME SPLIT.
 //
 // `publicClient.waitForTransactionReceipt` (viem, called directly, not through the

@@ -140,7 +140,7 @@ export function usePremiumAccess() {
         surfaceUnconfirmedTx(toast, {
           hash: actionHash,
           explorerUrl: getTxUrl(chainId, actionHash),
-          repeatCost: 'if it landed, your paid term has ended and its TOWELI is in your wallet; a second one only fails.',
+          repeatCost: 'your paid term has ended and its TOWELI is in your wallet; a second one only fails.',
         });
       }
       const t = setTimeout(() => { resetAction(); }, 0);
