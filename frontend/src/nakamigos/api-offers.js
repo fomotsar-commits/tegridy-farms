@@ -4,7 +4,7 @@ import { getActiveWalletProvider, assertSameWallet, SEAPORT_FULFILLMENT_FUNCTION
 import { getWethBalance, getWethAllowance, wrapEth, approveWeth } from "./lib/weth";
 import { openseaGet as rawOpenseaGet, openseaPost as rawOpenseaPost, ApiError } from "./lib/proxy";
 import { cancelSeaportOrder } from "./lib/seaportCancel";
-import { buysAnyTokenOrder } from "./lib/offerScope";
+import { buysAnyTokenOrder, singleTrait } from "./lib/offerScope";
 import { NFT_ITEM_TYPES, collectionOfferQuantity, normalizeCollectionOffer, safePriceFromWei } from "./lib/offerNormalize";
 import { cancelChainFor, venueCollectionByContract, venueCollectionBySlug, venueRefusal, venueRefusalError, venueSlugRefusal, buyChainFor, bookCollectionByContract } from "./lib/venue";
 import { seaportCallNftTokens } from "./lib/seaportCalldata";
@@ -224,15 +224,18 @@ export async function fetchAllCollectionOffers(slug = COLLECTION_SLUG, { opensea
 // SELF-AUDIT 2026-05-27, resolved 2026-06-09: OpenSea's dedicated
 // `offers/collection/{slug}/traits` endpoint 400s on every `mode` value we
 // tried and has no public spec. But `offers/collection/{slug}/all` includes
-// criteria offers, and trait offers carry `criteria.trait = { type, value }` —
-// so the per-trait best bid is derived from that one read.
+// criteria offers, so the per-trait best bid is derived from that one read.
+// A trait bid there is `criteria.traits: [{ type, value }]` (read live
+// 2026-12-04: 32 "Type: Ghost" bids on the Nakamigos page). Until then this read
+// only the older single `criteria.trait`, so every trait panel said "no offers".
+// A bid on two or more traits at once counts under none of them (singleTrait).
 // Input: normalized offers from fetchAllCollectionOffers (price in ETH).
 // Output: { [traitType]: { [traitValue]: { priceEth, count } } }
 export function deriveTraitOffers(collectionOffers = []) {
   const map = {};
   for (const o of collectionOffers) {
-    const trait = o?.criteria?.trait;
-    if (!trait?.type || trait.value == null || !(o.price > 0)) continue;
+    const trait = singleTrait(o?.criteria);
+    if (!trait || !(o.price > 0)) continue;
     const byValue = map[trait.type] || (map[trait.type] = {});
     const slot = byValue[trait.value] || (byValue[trait.value] = { priceEth: 0, count: 0 });
     slot.count += 1;

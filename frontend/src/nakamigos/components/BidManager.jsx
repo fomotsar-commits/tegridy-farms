@@ -6,6 +6,8 @@ import { fetchTokenOffers, acceptOffer } from "../api-offers";
 import { useActiveCollection } from "../contexts/CollectionContext";
 import { useWalletState, useWalletActions } from "../contexts/WalletContext";
 import { openseaGet } from "../lib/proxy";
+import { bidScope } from "../lib/offerScope";
+import { collectionOfferQuantity } from "../lib/offerNormalize";
 import { cancelSeaportOrder } from "../lib/seaportCancel";
 import { waitForTxOutcome, txOutcomeResult, toastTxNotice } from "../lib/txOutcome";
 import EmptyState from "./EmptyState";
@@ -232,17 +234,37 @@ function safePrice(wei) {
   }
 }
 
+// What one of your bids buys, in words. A collection or trait bid's NFT item holds 0 or a merkle
+// root, never a token id: read as one, a collection bid showed as "#0" and a trait bid as "#"
+// and a 78-digit number (fixed 2026-12-04).
+function bidName(bid, collectionName) {
+  const scope = bid.scope;
+  if (scope?.kind === "trait") return `Trait Offer · ${scope.trait.type}: ${scope.trait.value}`;
+  if (scope?.kind === "some") return "Offer on Selected NFTs";
+  if (bid.tokenId) return `${collectionName} #${bid.tokenId}`;
+  return "Collection Offer";
+}
+
 function normalizeOrder(order) {
   const params = order.protocol_data?.parameters;
   const offer = params?.offer?.[0];
-  const priceWei = offer?.startAmount || "0";
+  // PRICE PER NFT, as everywhere else in the marketplace: an N-NFT bid holds N x the price.
+  const quantity = collectionOfferQuantity(params);
+  let priceWei = offer?.startAmount || "0";
+  try {
+    if (quantity > 1) priceWei = (BigInt(priceWei) / BigInt(quantity)).toString();
+  } catch { /* malformed amount — show the raw value */ }
   // In a Seaport bid the NFT is in consideration — find the ERC721/ERC1155 item (itemType >= 2)
   const nftItem = (params?.consideration || []).find(c => Number(c.itemType) >= 2);
-  const tokenId = nftItem?.identifierOrCriteria ? String(nftItem.identifierOrCriteria) : null;
+  const scope = bidScope(order);
+  // Only an offer on ONE token names a token; see bidName.
+  const tokenId = scope?.kind === "token" ? scope.tokenId : null;
   return {
     orderHash: order.order_hash,
     price: safePrice(priceWei),
     priceWei,
+    quantity,
+    scope,
     maker: params?.offerer,
     tokenId,
     tokenContract: nftItem?.token || null,
@@ -619,7 +641,7 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
           ) : (
             sortedBids.map((bid) => {
               const token = resolveToken(bid.tokenId);
-              const name = token?.name || (bid.tokenId ? `${collection.name} #${bid.tokenId}` : "Collection Offer");
+              const name = token?.name || bidName(bid, collection.name);
               const image = token?.image || (bid.tokenId && collection.metadataBase ? `${collection.metadataBase}/${bid.tokenId}.png` : null)
                 || (bid.tokenId ? alchemyCdnUrl(bid.tokenId, collection.contract) : null);
               const nftForImage = token || { id: bid.tokenId, image, name };
@@ -755,7 +777,7 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
           ) : (
             bidHistory.map((bid) => {
               const token = resolveToken(bid.tokenId);
-              const name = token?.name || (bid.tokenId ? `${collection.name} #${bid.tokenId}` : "Collection Offer");
+              const name = token?.name || bidName(bid, collection.name);
               const image = token?.image || (bid.tokenId && collection.metadataBase ? `${collection.metadataBase}/${bid.tokenId}.png` : null)
                 || (bid.tokenId ? alchemyCdnUrl(bid.tokenId, collection.contract) : null);
               const nftForImage = token || { id: bid.tokenId, image, name };
