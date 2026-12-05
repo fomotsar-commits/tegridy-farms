@@ -33,6 +33,10 @@ const w = vi.hoisted(() => ({
   single: new Map<string, unknown>(),
   /** The functionName of each of those reads that was asked for again. */
   refetched: [] as string[],
+  /** The wallet has not answered yet: no hash, the send is pending. */
+  walletPending: false,
+  /** Sent, and the receipt wait is still running. */
+  waiting: false,
 }));
 
 vi.mock('wagmi', async () => {
@@ -64,7 +68,7 @@ vi.mock('wagmi', async () => {
       data: HASH,
       isPending: false,
     }),
-    useSendTransaction: () => ({ sendTransaction: v.fn(), data: HASH, isPending: false, error: null, reset: v.fn() }),
+    useSendTransaction: () => ({ sendTransaction: v.fn(), data: w.walletPending ? undefined : HASH, isPending: w.walletPending, error: null, reset: v.fn() }),
     useWaitForTransactionReceipt: ({ hash, onReplaced }: { hash?: string; onReplaced?: (r: unknown) => void }) => {
       if (hash && w.replacedReason) {
         onReplaced?.({ reason: w.replacedReason, replacedTransaction: { hash } });
@@ -73,6 +77,7 @@ vi.mock('wagmi', async () => {
           data: { status: 'success', transactionHash: `0x${'cd'.repeat(32)}`, logs: [], blockNumber: 1n },
         };
       }
+      if (hash && w.waiting) return { ...idle, isLoading: true };
       return hash && w.receiptError !== undefined
         ? { isLoading: false, isSuccess: false, isError: true, error: w.receiptError, data: undefined }
         : idle;
@@ -106,6 +111,8 @@ beforeEach(() => {
   w.reads = new Map();
   w.single = new Map();
   w.refetched = [];
+  w.walletPending = false;
+  w.waiting = false;
 });
 
 describe('ShieldPositionCard', () => {
@@ -178,6 +185,20 @@ describe('ShieldPositionCard', () => {
     fireEvent.click(screen.getByRole('button', { name: button }));
     expect(text()).toContain(cost);
     expect(text()).not.toContain('if a repayment landed');
+  });
+
+  // Once the wallet has answered, the step is on the chain, where a wait can last 30 minutes.
+  it('a sent step that waits on the chain says so, and names the wallet only before it is sent', () => {
+    w.waiting = true;
+    render(<ShieldPositionCard position={position} />);
+    expect((screen.getByRole('button', { name: 'Waiting for the chain…' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(text()).not.toContain('Waiting for your wallet');
+  });
+
+  it('a step the wallet has not answered yet says Waiting for your wallet', () => {
+    w.walletPending = true;
+    render(<ShieldPositionCard position={position} />);
+    expect((screen.getByRole('button', { name: 'Waiting for your wallet…' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('a repay the wallet cancelled says it did not happen, never "Repayment confirmed"', () => {

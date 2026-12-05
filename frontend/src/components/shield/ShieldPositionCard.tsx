@@ -190,7 +190,7 @@ export function ShieldPositionCard({ position }: { position: ShieldPosition }) {
             className="mt-3 w-full px-3 py-2 rounded-lg text-[12px] text-white font-semibold disabled:opacity-40"
             style={{ background: 'var(--color-purple-80)' }}
           >
-            {isPending || receipt.isLoading ? 'Waiting for your wallet…' : SHIELD_COPY.signButton[prepared.action.kind]}
+            {isPending ? 'Waiting for your wallet…' : receipt.isLoading ? 'Waiting for the chain…' : SHIELD_COPY.signButton[prepared.action.kind]}
           </button>
           {error && (
             <p className="mt-2 text-[11px] leading-snug" style={{ color: '#FF9C9C' }} role="alert">

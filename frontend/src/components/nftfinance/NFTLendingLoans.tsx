@@ -361,6 +361,8 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
   };
 
   const busy = tx.isPending || txQuery.isLoading;
+  // Once it is sent the wallet has nothing left to confirm: the wait is on the chain.
+  const busyLabel = tx.isPending ? 'Confirm in Wallet...' : 'Confirming...';
   const deadlineStr = (() => {
     if (!open) return '--';
     if (countdown.isExpired) return 'Expired';
@@ -486,7 +488,7 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
           style={busy || repayStep === null ? FADED : undefined}
         >
           {busy
-            ? 'Confirm in Wallet...'
+            ? busyLabel
             : repayStep === 'wrap'
             ? `Wrap ${fmtWethUp(wethShort!)} ETH to WETH`
             : repayStep === 'approve'
@@ -524,7 +526,7 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
           className="w-full min-h-[44px] rounded-xl text-[13px] font-semibold text-white transition-all disabled:opacity-40 disabled:cursor-not-allowed"
           style={{ background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.3)' }}
         >
-          {busy ? 'Confirm in Wallet...' : 'Claim the NFT'}
+          {busy ? busyLabel : 'Claim the NFT'}
         </button>
       )}
     </div>

@@ -475,6 +475,30 @@ describe('my loans: only a loan the chain confirms gets a button', () => {
     expect(wagmiMock.refetched()).toEqual(expect.arrayContaining(['balanceOf', 'allowance']));
   });
 
+  // Once the wallet has answered, the step is on the chain, where a wait can last 30 minutes.
+  // "Confirm in Wallet" then sends its owner to a wallet with nothing left to confirm.
+  it('a sent step that waits on the chain says Confirming, and asks for the wallet only before it is sent', async () => {
+    wagmiMock.setWriteStatus({ hash: `0x${'9'.repeat(64)}`, isConfirming: true });
+    const card = (await openMyLoans(loanHash(loanFromJson(loanJson)))).closest('div.relative') as HTMLElement;
+    expect((within(card).getByRole('button', { name: 'Confirming...' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(card).queryByRole('button', { name: /Confirm in Wallet/ })).toBeNull();
+  });
+
+  it('a step the wallet has not answered yet says Confirm in Wallet', async () => {
+    wagmiMock.setWriteStatus({ isPending: true });
+    const card = (await openMyLoans(loanHash(loanFromJson(loanJson)))).closest('div.relative') as HTMLElement;
+    expect((within(card).getByRole('button', { name: 'Confirm in Wallet...' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("a lender's claim that waits on the chain says Confirming too", async () => {
+    const late = String(NOW - 31 * 86400);
+    const overdue: LoanJson = { ...loanJson, borrower: LENDER, startTime: late, tranche: [{ ...loanJson.tranche[0]!, lender: WALLET, startTime: late }] };
+    wagmiMock.setWriteStatus({ hash: `0x${'9'.repeat(64)}`, isConfirming: true });
+    const card = (await openMyLoans(loanHash(loanFromJson(overdue)), overdue)).closest('div.relative') as HTMLElement;
+    expect((within(card).getByRole('button', { name: 'Confirming...' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(card).queryByRole('button', { name: /Confirm in Wallet/ })).toBeNull();
+  });
+
   // Gondi's repayLoan reverts with LoanExpiredError from startTime + duration on
   // (MultiSourceLoan._baseLoanChecks): there is no grace period. A Repay button on an
   // overdue loan would only spend the borrower's gas, and tell them the NFT is still saveable.
