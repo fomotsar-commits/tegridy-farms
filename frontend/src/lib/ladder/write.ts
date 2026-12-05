@@ -35,10 +35,10 @@ import { Connection, PublicKey, type TransactionInstruction } from '@solana/web3
 import type { SignerWalletAdapter } from '@solana/wallet-adapter-base';
 import { createSolanaRpc, signature as kitSignature } from '@solana/kit';
 import {
-  claimCarriedIx, claimIx, createAtaIdempotentIx, emergencyWithdrawIx, exitIx, extendLockIx, stakeIx,
-  type PoolAccounts,
+  addToPositionIx, claimCarriedIx, claimIx, createAtaIdempotentIx, emergencyWithdrawIx, exitIx, extendLockIx,
+  mergePositionsIx, stakeIx, type PoolAccounts,
 } from './ix';
-import { MAX_EARLY_EXIT_PENALTY_BPS } from './program';
+import { LADDER_MERGES_PER_TX, MAX_EARLY_EXIT_PENALTY_BPS } from './program';
 import { readSendThrow } from '../solana/walletThrow';
 import { lostAnswerCopy } from '../solana/swap/walletCopy';
 import type { TestRun } from '../solana/v1Send';
@@ -117,15 +117,18 @@ export const LADDER_ERRORS: Record<number, { name: string; human?: string }> = {
   6025: { name: 'MintHasMintAuthority' },
   6026: {
     name: 'PoolDegraded',
-    human: 'This pool has been declared degraded: it takes no new stakes. Existing positions still exit, and while it is degraded they exit penalty-free. Nothing moved.',
+    human: 'This pool has been declared degraded: it takes no new stakes, top-ups or lock changes. Existing positions still exit, and while it is degraded they exit penalty-free. Nothing moved.',
   },
   6027: { name: 'WalletCapExceeded', human: 'This would take you past the per-wallet limit for this pool. Nothing moved.' },
   // Operator-only: `notify_reward` refusing to lower the rate inside a live window.
   6028: { name: 'RewardRateWouldDecrease' },
   // `extend_lock`, added 2026-10-29.
-  6029: { name: 'LockExpired', human: 'This lock has already ended, so it cannot be extended. Withdraw it (no penalty), then stake again for a new lock. Nothing moved.' },
+  6029: { name: 'LockExpired', human: 'This lock has already ended, so it cannot be extended, added to or combined. Withdraw it (no penalty), then stake again for a new lock. Nothing moved.' },
   6030: { name: 'LockNotExtended', human: 'The new lock must end later than the one you have. Nothing moved.' },
   6031: { name: 'BoostWouldDrop', human: 'That lock would lower this position’s boost, so the program refused it. Pick a lock at least as long as the one you opened it with. Nothing moved.' },
+  // `add_to_position` and `merge_positions`, added 2026-11-29.
+  6032: { name: 'NotEnoughLockLeft', human: 'Fewer than 7 days are left on this lock, so it cannot be added to. Extend it first, or stake the tokens on their own. Nothing moved.' },
+  6033: { name: 'SamePosition', human: 'A lock cannot be combined with itself. Nothing moved.' },
 };
 
 /**
@@ -406,8 +409,8 @@ export const LADDER_CLAIMS_PER_TX = 6;
 /**
  * Several of one pool's claims in ONE transaction, so ONE wallet approval (owner,
  * 2026-11-24: "you just have to claim once and confirm once"). The program pays one
- * position per `claim` and never merges positions (every stake is its own), so this is
- * those claims, and the carried one, side by side behind one ATA create. One
+ * position per `claim`, so this is those claims, and the carried one, side by side
+ * behind one ATA create. One
  * transaction lands whole or not at all; a ladder claim cannot fail for one position
  * alone (a short vault pays what it holds and keeps the rest owed, I-2), and the test
  * run before the wallet stops it either way.
@@ -454,6 +457,52 @@ export async function ladderExtendLock(
     [extendLockIx({ programId: ctx.programId, owner, pool: ctx.pool, ...args })],
     ctx.deps,
   );
+}
+
+/**
+ * Add tokens to a still-locked position: priced on the time left, the end unchanged. No
+ * ATA create: the tokens come FROM the owner's account, which must already hold them.
+ * Check it with `quoteAdd()` first.
+ */
+export async function ladderAddToPosition(
+  ctx: LadderWriteCtx, args: { positionNonce: number; amountRaw: bigint },
+): Promise<WriteResult> {
+  const owner = ctx.invoker.publicKey;
+  if (!owner) return { ok: false, reason: 'Connect a wallet first.' };
+  return submitLadder(
+    ctx.connection, ctx.invoker,
+    [addToPositionIx({ ...common(ctx, owner), ...args })],
+    ctx.deps,
+  );
+}
+
+/**
+ * Several of one wallet's locks combined into `keepNonce`, one `merge_positions` each, in
+ * ONE transaction so ONE wallet approval (as `ladderClaimAllIxs`). One transaction lands
+ * whole or not at all, and the test run before the wallet stops it either way. Unsent.
+ */
+export function ladderMergeIxs(
+  ctx: LadderAccounts, owner: PublicKey, args: { keepNonce: number; fromNonces: readonly number[] },
+): TransactionInstruction[] {
+  if (!args.fromNonces.length) throw new Error('ladderMergeIxs: nothing to combine');
+  if (args.fromNonces.length > LADDER_MERGES_PER_TX) {
+    throw new Error(`ladderMergeIxs: ${args.fromNonces.length} combines, at most ${LADDER_MERGES_PER_TX} fit`);
+  }
+  if (new Set(args.fromNonces).size !== args.fromNonces.length) throw new Error('ladderMergeIxs: a lock named twice');
+  return args.fromNonces.map((fromNonce) =>
+    mergePositionsIx({ programId: ctx.programId, owner, pool: ctx.pool, keepNonce: args.keepNonce, fromNonce }));
+}
+
+/**
+ * Combine locks into `keepNonce`. Moves no tokens; each closed record's rent comes back to
+ * the wallet. Check it with `quoteMerge()` first.
+ */
+export async function ladderMergePositions(
+  ctx: LadderWriteCtx, args: { keepNonce: number; fromNonces: readonly number[] },
+): Promise<WriteResult> {
+  const owner = ctx.invoker.publicKey;
+  if (!owner) return { ok: false, reason: 'Connect a wallet first.' };
+  return submitLadder(ctx.connection, ctx.invoker, ladderMergeIxs(ctx, owner, args), ctx.deps);
 }
 
 /**

@@ -127,9 +127,6 @@ const _: () = assert!(MAX_PENALTY_RATIO == PENALTY_SCALE * 3 / 4);
 /// * The truncate-to-zero floor scales with it. The smallest reload that emits anything
 ///   is `REWARDS_DURATION_SECS` raw units — 126.144 BAYLA at six decimals, up from
 ///   7.776. See AUDIT L-1 in `notify_reward`.
-/// * The M-2 burn floor scales with it too: a window whose rate is below
-///   `total_weighted / PRECISION` emits exactly nothing, and the budget that clears
-///   that bar is linear in this constant.
 /// * [`rate_change_allowed`]'s escape hatch gets slower by the same factor. A rate set
 ///   too high can only be brought down by letting the window lapse, and that wait is
 ///   now up to four years rather than up to ninety days. The guard still cannot brick
@@ -264,6 +261,101 @@ pub fn extended_lock(
         return Err(ExtendRefusal::BoostWouldDrop);
     }
     Ok((new_end, new_weight))
+}
+
+/* ─────────────────────────── adding to a lock ─────────────────────────── */
+
+/// Why [`added_to_lock`] and [`merged_locks`] refuse. `lib.rs` maps each onto the
+/// `LadderError` of the same name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddRefusal {
+    LockExpired,
+    NotEnoughLockLeft,
+    Overflow,
+}
+
+/// `received` more tokens added to a still-locked position (owner 2026-11-29: "we should be
+/// able to add to existing locks"). Returns the new `(amount, weight)`; the end does not move.
+///
+/// THE ADDED TOKENS ARE PRICED ON THE TIME LEFT, and nothing else is re-priced: the new
+/// weight is `weight + weight_for(received, lock_end - now)`. That is the one rule that
+/// keeps a top-up from being a discount. Weight here is frozen at stake time and kept after
+/// maturity (owner ruling 2026-11-12), so a top-up at the position's ORIGINAL rung would sell
+/// 4.00x on new tokens for whatever is left of an old four-year lock, a week included. Priced
+/// on time left, the added tokens get exactly what a fresh stake ending on the same day gets,
+/// and the old tokens keep exactly what they had. A holder who wants the
+/// top rung for the new tokens extends to four years first (`extend_lock`, same
+/// transaction), which re-prices the whole position from now.
+///
+/// Unlike `TegridyStaking.increaseAmount`, which can only clamp one cached boost over the
+/// combined principal (its natspec, reason 1), weight here is an amount, so two tranches
+/// add exactly. The old tranche is never re-rated down and the new one never up.
+///
+/// * an ENDED lock is refused at the matured door's boundary (`now >= lock_end`), as
+///   [`extended_lock`] does: a matured position leaves free through `withdraw_matured`.
+/// * fewer than `MIN_LOCK_SECS` left is refused: nothing on the ladder is shorter than a
+///   week, and a top-up must not be the way to buy a shorter lock than `stake` sells.
+/// * rounding only ever floors the added weight, so `weight_for(a) + weight_for(b)` never
+///   exceeds `weight_for(a + b)` at the same rung: a later `extend_lock` to the same or a
+///   longer rung is never refused for a unit of rounding.
+///
+/// The early-exit penalty is computed from the position's `amount` and `lock_end`, so the
+/// added tokens pay exactly what the rest of the position pays to leave early.
+pub fn added_to_lock(
+    now: i64,
+    lock_end: i64,
+    amount: u64,
+    weight: u128,
+    received: u64,
+) -> Result<(u64, u128), AddRefusal> {
+    if now >= lock_end {
+        return Err(AddRefusal::LockExpired);
+    }
+    let left = lock_end.saturating_sub(now);
+    if left < MIN_LOCK_SECS {
+        return Err(AddRefusal::NotEnoughLockLeft);
+    }
+    let new_amount = amount.checked_add(received).ok_or(AddRefusal::Overflow)?;
+    let new_weight = weight
+        .checked_add(weight_for(received, left))
+        .ok_or(AddRefusal::Overflow)?;
+    Ok((new_amount, new_weight))
+}
+
+/// Two still-locked positions of one owner, combined into one (owner 2026-11-29: "same time
+/// locks should be consolidated into one"). Returns the kept position's new
+/// `(lock_end, amount, weight, weight_set_at)`.
+///
+/// NOTHING IS RE-PRICED, so nothing can be gained:
+/// * the weight is the SUM of the two weights, which is already what `total_weighted`
+///   holds for them. The pool's divisor does not move, and no one's share changes.
+/// * the lock ends at the LATER of the two ends. The earlier position's tokens are locked
+///   longer than they were (the holder's choice), never shorter, so the time-left penalty
+///   on those tokens can only rise. Leaving early never gets cheaper by combining.
+/// * `weight_set_at` is the LATER of the two stamps. A degraded pool waives the penalty only
+///   for weight set at or before its notice (`penalty_waived`); the earlier stamp would let
+///   weight set DURING a notice leave free by riding on an older position, while `now` would
+///   take a waiver from a holder whose every unit of weight predates the notice.
+/// * an ended lock is refused, either one: a matured position leaves free through
+///   `withdraw_matured` and its tokens can then be added or staked.
+pub fn merged_locks(
+    now: i64,
+    kept: (i64, u64, u128, i64),
+    gone: (i64, u64, u128, i64),
+) -> Result<(i64, u64, u128, i64), AddRefusal> {
+    let (kept_end, kept_amount, kept_weight, kept_set_at) = kept;
+    let (gone_end, gone_amount, gone_weight, gone_set_at) = gone;
+    if now >= kept_end || now >= gone_end {
+        return Err(AddRefusal::LockExpired);
+    }
+    let amount = kept_amount.checked_add(gone_amount).ok_or(AddRefusal::Overflow)?;
+    let weight = kept_weight.checked_add(gone_weight).ok_or(AddRefusal::Overflow)?;
+    Ok((
+        kept_end.max(gone_end),
+        amount,
+        weight,
+        kept_set_at.max(gone_set_at),
+    ))
 }
 
 /* ────────────────────────── the reward engine ───────────────────────── */
@@ -447,6 +539,19 @@ pub fn penalty_for(amount: u64, lock_end: i64, now: i64) -> u64 {
         MAX_PENALTY_RATIO,
     );
     ((amount as u128) * penalty_ratio / PENALTY_SCALE) as u64
+}
+
+/// Whether a degraded pool waives an early exit's penalty: only for a position whose weight
+/// was set at or before the flag's notice began. Weight set during the notice keeps the
+/// normal penalty. A stamp of 0 (a position opened before stamps existed) counts as before.
+pub fn penalty_waived(degraded: bool, weight_set_at: i64, notice_start: i64) -> bool {
+    degraded && weight_set_at <= notice_start
+}
+
+/// Whether a `declare_degraded` notice has begun: before `now`, and above 0. At 0 (an unset
+/// value) all weight set after the upgrade would pay; below it, unstamped weight too.
+pub fn notice_has_begun(notice_start: i64, now: i64) -> bool {
+    0 < notice_start && notice_start < now
 }
 
 /// Synthetix `notifyRewardAmount` rate: a reload after the window ends starts fresh;
@@ -752,6 +857,182 @@ mod tests {
         );
     }
 
+    // ── adding to a lock ──────────────────────────────────────────────────
+
+    /// The loophole the rule exists for: an old four-year lock with a week left. Priced at
+    /// its original rung, the new tokens would take 4.00x for one week. Priced on time left,
+    /// they take the 0.40x a fresh seven-day stake takes.
+    #[test]
+    fn a_top_up_a_week_before_the_end_takes_the_one_week_price() {
+        let lock_end = 10 * YEAR;
+        let weight = weight_for(AMT, MAX_LOCK_SECS);
+        let now = lock_end - 7 * DAY;
+        let (amount, w) = added_to_lock(now, lock_end, AMT, weight, AMT).unwrap();
+        assert_eq!(amount, 2 * AMT);
+        assert_eq!(w - weight, weight_for(AMT, 7 * DAY), "the new tokens: x0.40");
+        assert_eq!(w - weight, (AMT * 4 / 10) as u128);
+        assert!(w < weight_for(2 * AMT, MAX_LOCK_SECS), "nowhere near x4.00 on both");
+    }
+
+    /// Added tokens get exactly what a fresh stake ending on the same day gets, and the old
+    /// tokens keep exactly what they had, at every point of a lock's life.
+    #[test]
+    fn a_top_up_is_priced_like_a_fresh_stake_ending_on_the_same_day() {
+        let lock_end = 10 * YEAR;
+        for (rung, left) in [
+            (MAX_LOCK_SECS, MAX_LOCK_SECS),
+            (MAX_LOCK_SECS, 3 * YEAR + 100 * DAY),
+            (MAX_LOCK_SECS, 249 * DAY),
+            (YEAR, 180 * DAY),
+            (30 * DAY, 7 * DAY),
+        ] {
+            let weight = weight_for(AMT, rung);
+            for received in [100_000_000, 7_777_777_777, AMT] {
+                let (amount, w) = added_to_lock(lock_end - left, lock_end, AMT, weight, received).unwrap();
+                assert_eq!(amount, AMT + received);
+                assert_eq!(w, weight + weight_for(received, left), "rung {rung}, left {left}");
+            }
+        }
+    }
+
+    /// The top-up never re-rates the old tokens down (TegridyStaking's increaseAmount does,
+    /// by design of its one cached boost) and never re-rates them up.
+    #[test]
+    fn a_top_up_leaves_the_old_tokens_weight_alone() {
+        let weight = weight_for(AMT, MAX_LOCK_SECS);
+        let lock_end = 10 * YEAR;
+        let (_, w) = added_to_lock(lock_end - 30 * DAY, lock_end, AMT, weight, 1).unwrap();
+        assert_eq!(w, weight, "one raw unit at x0.46 floors to zero: the old weight is untouched");
+        let (_, w) = added_to_lock(lock_end - 30 * DAY, lock_end, AMT, weight, AMT).unwrap();
+        assert!(w > weight && w < weight + weight_for(AMT, 31 * DAY));
+    }
+
+    /// The boundary is the matured door's own, as for `extended_lock`: refused from
+    /// `lock_end` on, and fewer than seven days left is refused too, not sold as a shorter lock.
+    #[test]
+    fn a_top_up_needs_a_running_lock_with_a_week_left() {
+        let (lock_end, weight) = (2 * YEAR, weight_for(AMT, YEAR));
+        for now in [lock_end, lock_end + 1, lock_end + 3 * YEAR] {
+            assert_eq!(added_to_lock(now, lock_end, AMT, weight, AMT), Err(AddRefusal::LockExpired));
+        }
+        for left in [1, DAY, MIN_LOCK_SECS - 1] {
+            assert_eq!(
+                added_to_lock(lock_end - left, lock_end, AMT, weight, AMT),
+                Err(AddRefusal::NotEnoughLockLeft),
+                "left = {left}"
+            );
+        }
+        assert!(added_to_lock(lock_end - MIN_LOCK_SECS, lock_end, AMT, weight, AMT).is_ok());
+    }
+
+    /// Rounding only floors the added tranche, so a later extension to the position's own
+    /// rung (or longer) is never refused as BoostWouldDrop for a unit of rounding.
+    #[test]
+    fn after_a_top_up_an_extension_to_the_same_rung_still_passes() {
+        for (rung, left) in [(MAX_LOCK_SECS, 1_000 * DAY), (YEAR, 200 * DAY), (90 * DAY, 8 * DAY)] {
+            let lock_end = 10 * YEAR;
+            let now = lock_end - left;
+            let weight = weight_for(AMT, rung);
+            for received in [1, 3, 999_999, 123_456_789_011] {
+                let (amount, w) = added_to_lock(now, lock_end, AMT, weight, received).unwrap();
+                let (end, ext) = extended_lock(now, lock_end, amount, w, rung).unwrap();
+                assert_eq!(end, now + rung);
+                assert!(ext >= w);
+            }
+        }
+    }
+
+    #[test]
+    fn a_top_up_past_u64_is_refused_not_wrapped() {
+        let lock_end = 2 * YEAR;
+        assert_eq!(
+            added_to_lock(YEAR, lock_end, u64::MAX, 0, 1),
+            Err(AddRefusal::Overflow)
+        );
+        assert_eq!(
+            added_to_lock(YEAR, lock_end, 1, u128::MAX, AMT),
+            Err(AddRefusal::Overflow)
+        );
+    }
+
+    /// The penalty reads amount and lock_end only, so the new tokens pay what the old ones
+    /// pay, and the end does not move.
+    #[test]
+    fn added_tokens_pay_the_same_early_exit_share() {
+        let lock_end = 3 * YEAR;
+        let now = YEAR;
+        let (amount, _) = added_to_lock(now, lock_end, AMT, weight_for(AMT, MAX_LOCK_SECS), AMT).unwrap();
+        assert_eq!(penalty_for(amount, lock_end, now), 2 * penalty_for(AMT, lock_end, now));
+    }
+
+    // ── combining two locks ───────────────────────────────────────────────
+
+    /// The request: two four-year locks a month apart become one. The divisor's share of
+    /// them does not move (sum), the end is the later one, the stamp the later one.
+    #[test]
+    fn two_locks_combine_to_the_later_end_and_the_summed_weight() {
+        let now = 5 * YEAR;
+        let a = (now + MAX_LOCK_SECS - 60 * DAY, AMT, weight_for(AMT, MAX_LOCK_SECS), now - 60 * DAY);
+        let b = (now + MAX_LOCK_SECS - 30 * DAY, 3 * AMT, weight_for(3 * AMT, MAX_LOCK_SECS), now - 30 * DAY);
+        for (kept, gone) in [(a, b), (b, a)] {
+            let (end, amount, weight, set_at) = merged_locks(now, kept, gone).unwrap();
+            assert_eq!(end, b.0, "the later end");
+            assert_eq!(amount, 4 * AMT);
+            assert_eq!(weight, a.2 + b.2, "the sum, which total_weighted already holds");
+            assert_eq!(set_at, b.3, "the later stamp");
+        }
+    }
+
+    /// Combining a short lock into a long one never makes leaving cheaper: the earlier
+    /// position's tokens move to the later end, and the penalty is time-left based.
+    #[test]
+    fn combining_never_lowers_the_early_exit_penalty() {
+        let now = YEAR;
+        let short = (now + 10 * DAY, AMT, weight_for(AMT, 30 * DAY), now - 20 * DAY);
+        let long = (now + 3 * YEAR, AMT, weight_for(AMT, MAX_LOCK_SECS), now - YEAR);
+        let (end, amount, weight, _) = merged_locks(now, short, long).unwrap();
+        assert!(
+            penalty_for(amount, end, now) >= penalty_for(AMT, short.0, now) + penalty_for(AMT, long.0, now)
+        );
+        assert!(weight <= weight_for(amount, MAX_LOCK_SECS), "no boost is bought");
+    }
+
+    /// The stamp is the LATER one. The earlier would free, in a degraded pool, weight set
+    /// during the notice; the later frees exactly the positions that were free on their own.
+    #[test]
+    fn a_combined_lock_is_waived_only_if_both_were() {
+        let now = 5 * YEAR;
+        let notice = now - DAY;
+        let old = (now + YEAR, AMT, weight_for(AMT, YEAR), notice - 10);
+        let new = (now + YEAR, AMT, weight_for(AMT, YEAR), notice + 10);
+        let (_, _, _, set_at) = merged_locks(now, old, new).unwrap();
+        assert!(!penalty_waived(true, set_at, notice), "weight set during the notice keeps paying");
+        let (_, _, _, set_at) = merged_locks(now, old, (now + 2 * YEAR, AMT, 1, 0)).unwrap();
+        assert!(penalty_waived(true, set_at, notice), "two pre-notice positions stay pre-notice");
+    }
+
+    #[test]
+    fn an_ended_lock_is_not_combined_either_way() {
+        let now = 2 * YEAR;
+        let live = (now + YEAR, AMT, weight_for(AMT, YEAR), 0);
+        for end in [now, now - 1, 0] {
+            let ended = (end, AMT, weight_for(AMT, YEAR), 0);
+            assert_eq!(merged_locks(now, live, ended), Err(AddRefusal::LockExpired));
+            assert_eq!(merged_locks(now, ended, live), Err(AddRefusal::LockExpired));
+        }
+        assert!(merged_locks(now, live, (now + 1, AMT, 0, 0)).is_ok());
+    }
+
+    #[test]
+    fn a_combination_past_u64_is_refused_not_wrapped() {
+        let now = YEAR;
+        let a = (now + DAY, u64::MAX, 1, 0);
+        let b = (now + DAY, 1, 1, 0);
+        assert_eq!(merged_locks(now, a, b), Err(AddRefusal::Overflow));
+        let c = (now + DAY, 1, u128::MAX, 0);
+        assert_eq!(merged_locks(now, c, b), Err(AddRefusal::Overflow));
+    }
+
     // ── the engine ────────────────────────────────────────────────────────
 
     #[test]
@@ -921,6 +1202,39 @@ mod tests {
             t += 3_600;
         }
         assert_eq!(prev, 0, "at lock_end the penalty is zero");
+    }
+
+    #[test]
+    fn a_degraded_pool_waives_the_penalty_only_for_weight_set_before_its_notice() {
+        let notice = 1_800_000_000i64;
+        // Set before the notice, or in its very second: free.
+        assert!(penalty_waived(true, notice - DAY, notice));
+        assert!(penalty_waived(true, notice, notice));
+        // Set during the notice: the normal penalty stands.
+        assert!(!penalty_waived(true, notice + 1, notice));
+        assert!(!penalty_waived(true, notice + 2 * DAY, notice));
+        // No stamp (every position opened before stamps existed) counts as before.
+        assert!(penalty_waived(true, 0, notice));
+        assert!(penalty_waived(true, 0, 0));
+        // Never outside a degraded pool, however old the position.
+        assert!(!penalty_waived(false, 0, notice));
+        assert!(!penalty_waived(false, notice - DAY, notice));
+    }
+
+    #[test]
+    fn a_notice_must_have_begun_and_be_above_0() {
+        let now = 1_800_000_000i64;
+        assert!(notice_has_begun(1, now));
+        assert!(notice_has_begun(now - 1, now));
+        // Not begun yet: weight bought while the proposal waits would leave free.
+        assert!(!notice_has_begun(now, now));
+        assert!(!notice_has_begun(now + DAY, now));
+        // At 0, all weight set after the upgrade would pay; below 0, unstamped weight too.
+        assert!(!penalty_waived(true, 1, 0));
+        assert!(!penalty_waived(true, 0, -1));
+        assert!(!notice_has_begun(0, now));
+        assert!(!notice_has_begun(-1, now));
+        assert!(!notice_has_begun(i64::MIN, now));
     }
 
     #[test]
