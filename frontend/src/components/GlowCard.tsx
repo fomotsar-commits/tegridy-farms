@@ -7,11 +7,12 @@ import { readSheet } from '../lib/sheet';
 import { useScreenMove } from '../lib/screenMove';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useConnectedHeatSubject } from '../hooks/useConnectedHeatSubject';
+import { useMomentShare } from '../hooks/useMomentShare';
 import { useLastReading } from '../lib/heat/heatStore';
 import { reducedMotion } from '../lib/heat/ticks';
 import { tick } from '../lib/tick';
 import { GLOW_LINES, startGlowMoment, type GlowMomentOptions, type GlowState, type GlowTier } from '../lib/glowMoment';
-import { glowFor, glowHarborLine, glowIsFor, glowPost, glowRaisedHere, glowWarmth, markGlowRaised, markGlowSeen, type Glow } from '../lib/glow';
+import { glowClip, glowFor, glowHarborLine, glowIsFor, glowPost, glowRaisedHere, glowWarmth, markGlowRaised, markGlowSeen, type Glow } from '../lib/glow';
 
 /** The veil first, then the card rises (its 300 ms transition), as the receipt card does. */
 const RISE_AFTER_MS = 250;
@@ -93,6 +94,9 @@ function OpenGlow({ glow, played, onPlayed, onClose }: { glow: Glow; played: boo
   }, [onClose]);
   const cardRef = useFocusTrap<HTMLDivElement>(true, { focusContainer: true });
   const post = glowPost(glow);
+  // The post carries the moment (answer forty-one): the island's GIF of this glow, asked as the card rises and handed to X
+  // with the words, as the receipt's is. With no GIF to be had, the link's own default: X's composer with the words.
+  const moment = useMomentShare(glowClip(glow));
   const hue = rgbOf(glow.line.tier);
   const since = glow.heldSinceUnix === null ? null : new Date(glow.heldSinceUnix * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const under = `You read ${glow.degrees.toFixed(1)}°${glow.days === null ? '' : ` · ${glow.days.toLocaleString('en-US')} ${glow.days === 1 ? 'day' : 'days'} held`}`;
@@ -110,7 +114,9 @@ function OpenGlow({ glow, played, onPlayed, onClose }: { glow: Glow; played: boo
         data-glow={lit ? 'lit' : 'playing'}
         className={`receipt-card relative w-full max-w-[358px] my-4 outline-none motion-safe:transition-[opacity,transform] motion-safe:duration-300${edge ? ` ${edge}` : ''}`}
         style={{
-          marginTop: 'clamp(16px, calc((100dvh - 700px) / 2), 172px)',
+          // THE FIT (answer forty-one): the whole card and its Back inside a short screen, an iPhone 15 in Safari (659 px)
+          // with the line under Share on X too. 8 px above it there; every gap below gives a little (short:, index.css).
+          marginTop: 'clamp(8px, calc((100dvh - 700px) / 2), 172px)',
           background: 'var(--color-bg-surface)',
           borderRadius: 20,
           padding: '24px 20px 12px',
@@ -138,7 +144,7 @@ function OpenGlow({ glow, played, onPlayed, onClose }: { glow: Glow; played: boo
         ) : (
           <div className="receipt-glow" aria-hidden="true" />
         )}
-        <h2 id={titleId} className="mt-10 text-center text-white text-[24px] leading-[30px]" style={{ fontFamily: 'var(--font-family-heading)', fontWeight: 800 }} data-testid="glow-title">
+        <h2 id={titleId} className="mt-10 short:mt-9 text-center text-white text-[24px] leading-[30px]" style={{ fontFamily: 'var(--font-family-heading)', fontWeight: 800 }} data-testid="glow-title">
           {glow.line.deg}°.{' '}
           <span className="glow-tier-word" data-on={lit ? '1' : '0'}>
             {glow.line.tier}.
@@ -152,14 +158,14 @@ function OpenGlow({ glow, played, onPlayed, onClose }: { glow: Glow; played: boo
             Every day you held is in <strong>this light.</strong> Nobody can buy one.
           </p>
         </div>
-        <div className="mt-4 pt-2 pb-2" style={{ borderTop: '1px solid rgba(139,92,246,0.25)', borderBottom: '1px solid rgba(139,92,246,0.25)' }} data-testid="glow-rows">
+        <div className="mt-4 pt-2 pb-2 short:mt-3 short:pt-1 short:pb-1" style={{ borderTop: '1px solid rgba(139,92,246,0.25)', borderBottom: '1px solid rgba(139,92,246,0.25)' }} data-testid="glow-rows">
           {since && <Row label="Since">{since}</Row>}
           <Row label="Island coins counted">{String(glow.coins)}</Row>
           <Row label="Next line">{glow.next ? `${glow.next.tier} at ${glow.next.deg}°` : 'None. This is the last one.'}</Row>
         </div>
         <p
           data-testid="glow-harbor"
-          className="mt-4 flex items-center gap-3 min-h-[48px] px-4 py-2 rounded-xl text-[14px] font-semibold"
+          className="mt-4 short:mt-3 flex items-center gap-3 min-h-[48px] px-4 py-2 short:py-1.5 rounded-xl text-[14px] font-semibold"
           style={{ background: 'rgba(76,175,80,0.12)', border: '1px solid rgba(76,175,80,0.25)', color: 'var(--color-text-primary)' }}
         >
           <span aria-hidden="true" className="shrink-0 rounded-full" style={{ width: 6, height: 6, background: 'var(--color-kyle)' }} />
@@ -169,13 +175,21 @@ function OpenGlow({ glow, played, onPlayed, onClose }: { glow: Glow; played: boo
           href={post.intent}
           target="_blank"
           rel="noopener noreferrer"
-          onClick={() => tick()}
-          className="btn-primary mt-5 w-full inline-flex items-center justify-center"
+          onClick={(e) => {
+            tick();
+            moment.onClick(e);
+          }}
+          className="btn-primary mt-5 short:mt-3.5 w-full inline-flex items-center justify-center"
           style={{ height: 52, fontSize: 15, fontWeight: 700 }}
           data-testid="glow-share"
         >
           {RECEIPT_WORDS.shareX}
         </a>
+        {moment.note && (
+          <p aria-live="polite" className="mt-2 short:mt-1 text-center text-[13px]" style={{ color: 'var(--color-text-secondary)' }} data-testid="glow-moment-note">
+            {moment.note}
+          </p>
+        )}
         <button type="button" onClick={close} className="mt-1 w-full min-h-[44px] text-[13px] font-semibold" style={{ color: '#c4b5fd' }} data-testid="glow-back">
           {RECEIPT_WORDS.back}
         </button>
@@ -230,7 +244,7 @@ function GlowHead({ state, glow, onLine, onLanded, onBeat }: { state: GlowState;
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3 min-h-[28px] text-[13px]">
+    <div className="flex items-center justify-between gap-3 min-h-[28px] short:min-h-6 text-[13px]">
       <span style={{ color: 'var(--color-text-secondary)' }}>{label}</span>
       <span className="text-right" style={{ color: 'var(--color-text-primary)' }}>
         {children}

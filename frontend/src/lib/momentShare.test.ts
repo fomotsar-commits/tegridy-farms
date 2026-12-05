@@ -171,6 +171,12 @@ describe('vercel.json brings the island’s clips to this site', () => {
     for (const bad of [`shore-${BIG}.gif.html`, `flash-${BIG}-wif.gif`, `flash-${BIG}-USDC.gif`, `shore-${BIG}%2F..gif`, `flash-${BIG}-sol.gif`, `shore-${'A'.repeat(31)}.gif`, `shore-${'A'.repeat(45)}.gif`, `shore-${BIG.replace('5', '0')}.gif`]) {
       expect(bad, bad).not.toMatch(name);
     }
+    // THE GLOW (answer forty-one): a wallet's glow by the wallet, an Ethereum account in lower case, and one of the four lines.
+    const SOL = '8SxYtKrtPZoEwtgpkXmn7TrS7VGa1qSiGPHnYjfFWQuv';
+    for (const good of [`glow-${SOL}-30.gif`, `glow-${SOL}-800.gif`, `glow-0x${'a'.repeat(40)}-80.gif`, `glow-0x${'0'.repeat(38)}9f-300.gif`]) expect(good, good).toMatch(name);
+    for (const bad of [`glow-${SOL}-100.gif`, `glow-${SOL}.gif`, `glow-${SOL}-800.gif.html`, `glow-0x${'A'.repeat(40)}-80.gif`, `glow-0x${'a'.repeat(39)}-80.gif`, `glow-${SOL}-800-949.gif`, `glow-..%2F-800.gif`, `Glow-${SOL}-800.gif`]) {
+      expect(bad, bad).not.toMatch(name);
+    }
     expect(rule!.has).toEqual([{ type: 'header', key: 'sec-fetch-dest', value: 'empty' }]);
   });
 });
