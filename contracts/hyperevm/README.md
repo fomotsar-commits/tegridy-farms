@@ -1,6 +1,7 @@
 # Our own Uniswap V3 on HyperEVM: the deploy kit
 
-**Nothing here is deployed yet.** This folder is everything needed to put our own copy of
+**Deployed on HyperEVM mainnet on 2026-11-25** (record: `deployments/999.json`), all but the pool
+opener below, which is written and not deployed. This folder is everything that put our own copy of
 Uniswap V3 on HyperEVM (Hyperliquid's EVM, chain 999), and the checks that prove the copy is exact.
 Plan and owner decisions: `SPEC-2026-11-19-hyperevm-uniswap-v3.md` (repo root of the main checkout,
 not committed).
