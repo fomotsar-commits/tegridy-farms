@@ -282,6 +282,106 @@ export const TRENCHER_WORDS = {
   timeline: 'Art on this timeline since 2021, every day.',
 } as const;
 
+/** The share of the venue's fee a call's rate is, as the island's page says it ("A fifth of it is theirs"). */
+const CUT_SHARE: Readonly<Record<number, string>> = { 5: 'A tenth', 8: '16%', 10: 'A fifth', 15: 'Three tenths', 20: 'Two fifths' };
+/** A call's rate as a whole percent of the venue's 50 points (16% is 8). */
+const cutPct = (bps: number) => `${Math.round(bps * 2)}%`;
+/** "41 days ago", "today". */
+const ago = (days: number) => (days < 1 ? 'today' : `${days} ${dayWord(days)} ago`);
+/** "sold 3 days later", "sold the same day", "sold" when the day was not read. */
+const soldLater = (days: number | null) => (days === null ? 'sold' : days < 1 ? 'sold the same day' : `sold ${days} ${dayWord(days)} later`);
+/** A call's link: the buy's own signature (lib/call/callKey.ts callPath). */
+const CALL_LINK = (signature: string) => `${SITE_URL}/call/${signature}`;
+/** A buy's post (the island's page, the owner's yes 11-28): it promises what the call proves. */
+const CALL_POST = (coin: string) => `Calling $${bare(coin)}. If I sell, you’ll see it.`;
+const AGAIN_POST = (coin: string, days: number) => `Called $${bare(coin)} ${ago(days)}. Still holding. If I sell, you’ll see it.`;
+const intentOf = (text: string) => `https://x.com/intent/post?text=${encodeURIComponent(text)}`;
+
+/**
+ * THE CALL (the island's answer forty §2, its page as answer forty-one redrew it in SOL; the owner's yes
+ * 11-28): a buy shared from the venue is a call. The words are the page's; the few it never met (a cut
+ * left out for a reason other than a sale, the page's own states) are marked where they stand.
+ */
+export const CALL_WORDS = {
+  title: (who: string, coin: string) => `${who} called ${coin}`,
+  titleOwn: (coin: string) => `Your call on ${coin}`,
+  ago,
+  holding: 'still holding',
+  sold: soldLater,
+  youSold: (days: number | null) => `you ${soldLater(days)}`,
+  heat: 'Their heat',
+  /** "Resident · 173 days held". A reading under Observer prints its degrees (heatOracle.ts printedTier). */
+  heatLine: (word: string, days: number) => `${word} · ${days} ${dayWord(days)} held`,
+  since: 'Since the call',
+  answered: 'Answered',
+  answeredLine: (bought: number, more: boolean, holding: number | null) =>
+    holding === null ? `${bought}${more ? '+' : ''} bought` : `${bought}${more ? '+' : ''} bought · ${holding} still hold`,
+  youPay: 'You pay',
+  youPayCut: (bps: number) => `0.5% fee. ${CUT_SHARE[bps] ?? cutPct(bps)} of it is theirs, only while they hold.`,
+  youPaySold: '0.5% fee. None of it goes to them: they sold.',
+  /** Until the caller's heat is read: no share is said that could change under the reader's eyes. */
+  youPayWaiting: '0.5% fee.',
+  /** Jupiter's own program refused the venue's fee on this route (6014): the buy goes with none, so no cut. */
+  youPayNoFee: 'No fee on this route, so nobody is paid.',
+  readingPrice: 'Reading the price…',
+  noPrice: 'No price just now',
+  hold: 'Hold to buy with them',
+  holdSold: 'Hold to buy',
+  /** After "A tap does nothing. Hold for one second." (lib/hold.ts HOLD_WORDS.hint). */
+  hintTail: ' Your buy becomes your own call.',
+  // The caller's own phone.
+  paidToYou: 'Paid to you',
+  paidFrom: 'from the buyers’ own fees',
+  paidStopped: 'stopped when you sold',
+  yourCut: 'Your cut',
+  cutAs: (bps: number, tier: string | null) => (tier ? `${cutPct(bps)} as a ${tier}` : `${cutPct(bps)} from a first call`),
+  cutNone: 'Nothing since you sold',
+  next: 'Next',
+  nextIn: (days: number) => `in ${days} more ${dayWord(days)} of holding`,
+  onRecord: 'On your record',
+  forGood: 'For good',
+  ownHint: { lead: 'Every buy through your call pays you, ', strong: 'only while you hold.', tail: '' },
+  ownHintSold: { lead: '', strong: 'You sold.', tail: ' This call pays nobody now, and it stays on your record.' },
+  again: 'Share it again',
+  againPost: AGAIN_POST,
+  againIntent: (coin: string, days: number, signature: string) => intentOf(`${AGAIN_POST(coin, days)} ${CALL_LINK(signature)}`),
+  // The receipt after a buy through a call.
+  through: (paid: string, who: string) => `${paid} SOL, through ${who}’s call`,
+  onVenue: (paid: string) => `${paid} SOL, on the venue`,
+  shoreLead: 'Your light is on ',
+  shoreMark: 'this call’s shore.',
+  wasPaid: (who: string) => ` ${who} was just paid.`,
+  /** Why nobody was paid: the page's sale, and (not on the page) every other reason a cut is left out. */
+  nobodyPaid: {
+    sold: ' The caller sold, so nobody was paid.',
+    'balance-unread': ' The caller’s balance could not be read, so nobody was paid.',
+    'too-long': ' This route had no room for the caller’s cut, so nobody was paid.',
+    'not-added': ' The caller’s cut could not be added to this route, so nobody was paid.',
+    'no-fee': ' This buy carried no venue fee, so nobody was paid.',
+    'own-call': ' It was your own call, so nobody was paid.',
+  },
+  fee: 'Fee',
+  toCaller: (who: string) => `To ${who}`,
+  cutOfIt: (sol: string) => `${sol} SOL of it`,
+  whileTheyHold: 'only while they hold',
+  yourCall: 'This buy is your call now. It pays you while you hold.',
+  back: 'Back to the call',
+  post: CALL_POST,
+  link: CALL_LINK,
+  intent: (coin: string, signature: string) => intentOf(`${CALL_POST(coin)} ${CALL_LINK(signature)}`),
+  // The page's own states (not on the island's page).
+  reading: 'Reading the call from the chain…',
+  notFound: 'No buy with this signature was found on Solana.',
+  notABuy: 'This signature is not a buy, so it is not a call.',
+  notACall: 'This coin is bought at the venue’s smaller fee, with no cut to share, so a buy of it is not a call.',
+  connectBuy: 'Buy with them',
+  /** The caller sold: the press says buy, as the hold does ("Hold to buy"), never "with them". */
+  connectBuySold: 'Buy',
+  unread: 'The call could not be read just now.',
+  readAgain: 'Read it again',
+  unreadRow: 'could not be read',
+} as const;
+
 // Loader identity: which words the particles form, which the glitch flashes, which art shows.
 
 export interface LoaderIdentity {

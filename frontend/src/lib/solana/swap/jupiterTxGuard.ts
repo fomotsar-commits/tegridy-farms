@@ -16,10 +16,13 @@
 // SOL into the user's OWN wrapped-SOL account; creating the user's own token
 // accounts; closing token accounts back to the user; exactly one instruction of the
 // one Jupiter program the flow uses, whose amounts, mints, signer and destination are
-// the ones on screen. One signer: the user. Nothing else.
+// the ones on screen; on a called buy, the venue's fee less the caller's cut together
+// with ONE transfer of exactly that cut to the caller, the call's key on it (THE CALL,
+// the island's answer forty). One signer: the user. Nothing else.
 
 import { PublicKey, VersionedTransaction } from '@solana/web3.js';
 import { ASSOCIATED_TOKEN_PROGRAM_ID, NATIVE_MINT, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from '@solana/spl-token';
+import { CALL_RATES } from '../../call/callMoney';
 
 const COMPUTE_BUDGET = 'ComputeBudget111111111111111111111111111111';
 const SYSTEM = '11111111111111111111111111111111';
@@ -53,6 +56,11 @@ export type JupiterTxExpectation =
     feeBps: number;
     feeAccount: string | null;
     maxPriorityLamports: number;
+    /**
+     * A buy through a call: the swap carries `feeBps` less `cutBps`, and ONE SystemProgram transfer of
+     * `lamports` from the user to `caller`, with `reference` (the call's key) as its third account.
+     */
+    call?: { caller: string; reference: string; cutBps: number; lamports: string };
   }
   | { kind: 'trigger-create'; user: string; inputMint: string; outputMint: string; makingAmount: string; takingAmount: string; maxPriorityLamports: number }
   | { kind: 'trigger-cancel'; user: string; order: string; maxPriorityLamports: number }
@@ -137,10 +145,18 @@ function refusalOf(b64: string, expect: JupiterTxExpectation): string | null {
     : expect.kind === 'recurring-create' ? big(expect.inAmount)
     : 0n;
 
+  const call = expect.kind === 'swap' ? expect.call ?? null : null;
+  if (call && expect.kind === 'swap') {
+    if (!CALL_RATES.has(call.cutBps) || call.cutBps >= expect.feeBps) return "the call's rate is not one the venue pays";
+    if (call.caller === user || call.caller === wsolAta) return 'the call would pay your own wallet';
+  }
+
   let cuLimit: bigint | null = null;
   let cuPrice = 0n;
   let flowIxs = 0;
   let wrapped = 0n;
+  let cuts = 0;
+  let cutPaid: bigint | null = null;
   for (const ix of m.compiledInstructions) {
     if (ix.programIdIndex >= keys.length) return 'it runs a program from a lookup table';
     const program = keys[ix.programIdIndex];
@@ -162,11 +178,19 @@ function refusalOf(b64: string, expect: JupiterTxExpectation): string | null {
     }
 
     if (program === SYSTEM) {
-      // Only wrapping SOL into the user's own wrapped-SOL account. Not a durable
-      // nonce (AdvanceNonceAccount, 4), not a payment anywhere else.
+      // Only wrapping SOL into the user's own wrapped-SOL account, and on a called buy the
+      // caller's cut. Not a durable nonce (AdvanceNonceAccount, 4), not a payment anywhere else.
       if (u32(data, 0) !== 2) return 'it makes a system call other than wrapping SOL';
-      if (at(ix, 0) !== user || at(ix, 1) !== wsolAta) return 'it sends SOL somewhere other than your own wrapped-SOL account';
-      wrapped += u64(data, 4) ?? 0n;
+      if (at(ix, 0) === user && at(ix, 1) === wsolAta) {
+        wrapped += u64(data, 4) ?? 0n;
+        continue;
+      }
+      if (!call) return 'it sends SOL somewhere other than your own wrapped-SOL account';
+      if (at(ix, 1) !== call.caller) return 'it sends SOL to a wallet that is not the caller';
+      if (at(ix, 0) !== user) return 'the cut is paid from another wallet';
+      if (ix.accountKeyIndexes.length !== 3 || at(ix, 2) !== call.reference) return "the cut does not carry the call's key";
+      cuts += 1;
+      cutPaid = data.length === 12 ? u64(data, 4) : null;
       continue;
     }
 
@@ -197,6 +221,16 @@ function refusalOf(b64: string, expect: JupiterTxExpectation): string | null {
   }
   if (flowIxs !== 1) return flowIxs === 0 ? 'it does not contain the trade' : 'it contains more than one trade';
   if (wrapCap === null || wrapped > wrapCap) return 'it wraps more SOL than the trade sells';
+  if (call && expect.kind === 'swap') {
+    if (cuts === 0) return "the caller's cut is missing";
+    if (cuts > 1) return 'it pays the caller more than one cut';
+    // Exactly the cut the page worked out, and never more than its points of what the buyer pays.
+    const want = big(call.lamports);
+    const swapped = big(expect.quote.inAmount);
+    if (want === null || want <= 0n || cutPaid !== want || swapped === null || want * 10_000n > (swapped + want) * BigInt(call.cutBps)) {
+      return "the caller's cut is not the call's rate";
+    }
+  }
   // Priority lamports = price (micro-lamports per unit) × units / 1e6, rounded up.
   const units = cuLimit ?? MAX_COMPUTE_UNITS;
   if ((cuPrice * units + 999_999n) / 1_000_000n > BigInt(expect.maxPriorityLamports)) return 'its priority fee is above the disclosed cap';
@@ -234,7 +268,8 @@ function flowRefusal(expect: JupiterTxExpectation, ix: { accountKeyIndexes: numb
         return 'the swap accepts a worse price than shown';
       }
       if (positiveSlippage !== 0) return 'the swap keeps part of a better fill';
-      if (feeBps !== expect.feeBps) return 'the swap charges a different fee than the venue set';
+      // A called buy carries the fee less the caller's cut, which the transfer above must pay.
+      if (feeBps !== expect.feeBps - (expect.call?.cutBps ?? 0)) return 'the swap charges a different fee than the venue set';
       if (expect.feeBps > 0 && (!expect.feeAccount || at(ix, shared ? 12 : 10) !== expect.feeAccount)) {
         return "the swap pays the venue's fee to another account";
       }

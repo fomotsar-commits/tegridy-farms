@@ -16,6 +16,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-02
 
+- The call: a buy shared from the venue opens as its call, at memetics.finance/call/ and the buy's signature: who called which coin, how long ago, whether they still hold, their heat and who bought through it, with one hold to buy with them. A buy through a call pays its caller 10% to 40% of the venue's 0.5% fee by their heat, in SOL in the same signature, only while they still hold the coin; you pay the same 0.5% in all. Share on X after a buy now posts your own call.
 - Add sheet: the form opens sooner. The pool's checks start the moment the sheet rises instead of after the venue's own check, and that check asks its three accounts at once. Same checks, fewer waits in a row.
 - Bayla's line and the heat card: with a Solana wallet saved, they wait for it and never read an empty Ethereum account beside it as "0° today" meanwhile, a page change included.
 - Moving between pages: the page you are on stays until the next one is ready, and the next one arrives whole, with no empty screen or loading ring between. The word you pressed in the bar lights at once.

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { RECEIPT_WORDS } from '../lib/arrival';
-import { clockText, closeReceipt, useReceipt, type Receipt } from '../lib/receipt';
+import { CALL_WORDS, RECEIPT_WORDS } from '../lib/arrival';
+import { clockText, closeReceipt, useReceipt, type Receipt, type ReceiptCall } from '../lib/receipt';
 import { sheetRoom } from '../lib/sheet';
 import { useScreenMove } from '../lib/screenMove';
 import { useFocusTrap } from '../hooks/useFocusTrap';
@@ -61,7 +61,9 @@ function OpenReceipt({ receipt }: { receipt: Receipt }) {
   const isAdd = receipt.action === 'added';
   // Every swap plays the shore's moment (the owner's word, 11-10). Its line under the title says whose
   // shore it is and what its lights hold: said only for a coin the island reads (answer thirty-four).
-  const shoreLine = !isAdd && receipt.island;
+  const call = !isAdd && !sold ? receipt.call ?? null : null;
+  // A buy through a call says its own line in that place, for any coin: the light is on the call's shore.
+  const shoreLine = !isAdd && (receipt.island || call !== null);
   // The add's line and post name the coin only by a ticker of its own.
   const floorCoin = receipt.unnamed ? null : receipt.coin.symbol;
   // A sale never strikes: the ember sits in the ring and the light on the shore cools.
@@ -198,14 +200,14 @@ function OpenReceipt({ receipt }: { receipt: Receipt }) {
           <div className="mt-1 min-h-[40px]" data-testid="receipt-shore-slot">
             {landed && (
               <p className="text-center text-[14px] leading-[20px]" style={{ color: 'var(--color-text-secondary)' }} data-testid="receipt-shore-line">
-                {sold ? RECEIPT_WORDS.shoreCooling : <ShoreWords coin={receipt.coin.symbol} />}
+                {sold ? RECEIPT_WORDS.shoreCooling : call ? <CallShoreWords call={call} /> : <ShoreWords coin={receipt.coin.symbol} />}
               </p>
             )}
           </div>
         ) : null}
 
         <div className="mt-5 pt-2 pb-2" style={{ borderTop: '1px solid rgba(139,92,246,0.25)', borderBottom: '1px solid rgba(139,92,246,0.25)' }} data-testid="receipt-rows">
-          <FeeRows receipt={receipt} />
+          {call?.paid && receipt.fee.kind === 'site' ? <CallRows call={call} paid={call.paid} /> : <FeeRows receipt={receipt} />}
           <Row label={RECEIPT_WORDS.signature}>
             <a href={receipt.explorerUrl} target="_blank" rel="noopener noreferrer" className="font-mono" style={{ color: '#c4b5fd' }} aria-label={`The transaction ${receipt.signature} on the explorer (opens in new tab)`}>
               {headTail(receipt.signature)} <span aria-hidden="true">↗</span>
@@ -213,14 +215,14 @@ function OpenReceipt({ receipt }: { receipt: Receipt }) {
           </Row>
         </div>
 
-        {receipt.clock && (
+        {(call || receipt.clock) && (
           <p
             data-testid="receipt-clock"
             className="receipt-clock mt-4 flex items-center gap-3 min-h-[48px] px-4 py-2 rounded-xl text-[14px] font-semibold"
             style={{ background: 'rgba(76,175,80,0.12)', border: '1px solid rgba(76,175,80,0.25)', color: 'var(--color-text-primary)' }}
           >
             <span aria-hidden="true" className="receipt-clock-dot shrink-0 rounded-full" style={{ width: 6, height: 6, background: 'var(--color-kyle)' }} />
-            {clockText(receipt.clock, receipt.coin.symbol)}
+            {call ? CALL_WORDS.yourCall : receipt.clock ? clockText(receipt.clock, receipt.coin.symbol) : null}
           </p>
         )}
 
@@ -245,7 +247,7 @@ function OpenReceipt({ receipt }: { receipt: Receipt }) {
           </p>
         )}
         <button type="button" onClick={close} className="mt-1 w-full min-h-[44px] text-[13px] font-semibold" style={{ color: '#c4b5fd' }} data-testid="receipt-back">
-          {RECEIPT_WORDS.back}
+          {call ? CALL_WORDS.back : RECEIPT_WORDS.back}
         </button>
       </div>
     </div>,
@@ -264,6 +266,34 @@ function ShoreWords({ coin }: { coin: string }) {
       {line.slice(0, at)}
       <strong style={{ color: '#a0f8d0', fontWeight: 700 }}>{mark}</strong>
       {line.slice(at + mark.length)}
+    </>
+  );
+}
+
+/** "Your light is on this call's shore. @caller was just paid.", or why nobody was: the call's shore marked as the island drew it. */
+function CallShoreWords({ call }: { call: ReceiptCall }) {
+  return (
+    <>
+      {CALL_WORDS.shoreLead}
+      <strong style={{ color: '#a0f8d0', fontWeight: 700 }}>{CALL_WORDS.shoreMark}</strong>
+      {/* Paid is said from the transaction once it is read, never before. */}
+      {call.why !== 'paid' ? CALL_WORDS.nobodyPaid[call.why] : call.paid ? CALL_WORDS.wasPaid(call.who) : null}
+    </>
+  );
+}
+
+/** A buy that paid its caller: the fee in all, and the caller's part of it (the island's page, answer forty-one). */
+function CallRows({ call, paid }: { call: ReceiptCall; paid: NonNullable<ReceiptCall['paid']> }) {
+  return (
+    <>
+      <Row label={CALL_WORDS.fee}>{`${paid.fee} SOL`}</Row>
+      <div className="flex items-start justify-between gap-3 min-h-[28px] text-[13px] py-1">
+        <span style={{ color: 'var(--color-text-secondary)' }}>{CALL_WORDS.toCaller(call.who)}</span>
+        <span className="text-right [overflow-wrap:anywhere]" style={{ color: 'var(--color-text-primary)' }}>
+          {CALL_WORDS.cutOfIt(paid.cut)}
+          <small className="block font-mono text-[10.5px]" style={{ color: '#8f97bb' }}>{CALL_WORDS.whileTheyHold}</small>
+        </span>
+      </div>
     </>
   );
 }
