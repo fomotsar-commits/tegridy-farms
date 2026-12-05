@@ -143,6 +143,29 @@ function loadIdlProgram(provider: AnchorProvider, name: string): AnyProgram {
 const pda = (seeds: Buffer[], programId: PublicKey) =>
   PublicKey.findProgramAddressSync(seeds, programId)[0];
 
+/** Two mints in cp-swap's order, which compares their BYTES (`token_0_mint.key() <
+ *  token_1_mint.key()` in initialize.rs). Never `a.toBuffer() < b.toBuffer()`: JavaScript
+ *  compares two Buffers as UTF-8 text, and that puts about 1 random mint in 760 on the
+ *  wrong side of wrapped SOL. */
+const sortMints = (a: PublicKey, b: PublicKey): [PublicKey, PublicKey] =>
+  Buffer.compare(a.toBuffer(), b.toBuffer()) < 0 ? [a, b] : [b, a];
+
+describe("cp-swap mint order", () => {
+  // A mint that text order and byte order disagree on. With a launch mint like it, the
+  // rehearsal's squatter pool is refused with ConstraintRaw on token_0_mint.
+  const mint = new PublicKey(
+    Buffer.from("0680a09514fb3704d6e5c85fee2fc323caaca337dbcc320798e0e8d693c0eac8", "hex")
+  );
+
+  it("sorts by bytes, where text order would put wrapped SOL first", () => {
+    assert.isTrue(NATIVE_MINT.toBuffer() < mint.toBuffer(), "text order: wrapped SOL first");
+    // The second byte decides it: 0x80 for this mint, 0x9b for wrapped SOL.
+    const want = [mint.toBase58(), NATIVE_MINT.toBase58()];
+    assert.deepEqual(sortMints(NATIVE_MINT, mint).map((k) => k.toBase58()), want);
+    assert.deepEqual(sortMints(mint, NATIVE_MINT).map((k) => k.toBase58()), want);
+  });
+});
+
 describe("tegridy-launch full migration rehearsal", () => {
   anchor.setProvider(anchor.AnchorProvider.env());
   const provider = anchor.getProvider() as AnchorProvider;
@@ -413,10 +436,7 @@ describe("tegridy-launch full migration rehearsal", () => {
     const poolState = pda([LAUNCH_POOL_SEED, launchMint.toBuffer()], launch.programId);
     const lpMint = pda([POOL_LP_MINT_SEED, poolState.toBuffer()], cpSwap.programId);
     const ammAuthority = pda([AUTH_SEED], cpSwap.programId);
-    const [mint0, mint1] =
-      NATIVE_MINT.toBuffer() < launchMint.toBuffer()
-        ? [NATIVE_MINT, launchMint]
-        : [launchMint, NATIVE_MINT];
+    const [mint0, mint1] = sortMints(NATIVE_MINT, launchMint);
 
     // ── ADVERSARIAL PRECONDITION 1: dust the migration authority's token ATA ─
     // `auth_token`'s address is derivable from the launch mint the moment the launch
@@ -641,7 +661,7 @@ describe("tegridy-launch full migration rehearsal", () => {
     // Creator fees accrue in SOL, never in the launch token: OnlyToken0 when WSOL
     // sorted first, OnlyToken1 otherwise. Paying creators in the illiquid side of
     // their own pool would force them to sell it back through that pool.
-    const wsolIsToken0 = NATIVE_MINT.toBuffer() < launchMint.toBuffer();
+    const wsolIsToken0 = sortMints(NATIVE_MINT, launchMint)[0].equals(NATIVE_MINT);
     assert.equal(
       pool.creatorFeeOn,
       wsolIsToken0 ? 1 : 2,
@@ -786,10 +806,7 @@ describe("tegridy-launch full migration rehearsal", () => {
 
     const poolState: PublicKey = post.pool;
     const lpMint = pda([POOL_LP_MINT_SEED, poolState.toBuffer()], cpSwap.programId);
-    const [mint0, mint1] =
-      NATIVE_MINT.toBuffer() < launchMint.toBuffer()
-        ? [NATIVE_MINT, launchMint]
-        : [launchMint, NATIVE_MINT];
+    const [mint0, mint1] = sortMints(NATIVE_MINT, launchMint);
 
     let rejected = false;
     try {
@@ -910,10 +927,7 @@ describe("tegridy-launch full migration rehearsal", () => {
     // Every token minted is in exactly one of the places this launch can have put
     // it. The squatter's pool holds the 1,000,000 units the adversarial
     // precondition seeded it with; the curve vault holds the swept dust unit.
-    const [mint0, mint1] =
-      NATIVE_MINT.toBuffer() < launchMint.toBuffer()
-        ? [NATIVE_MINT, launchMint]
-        : [launchMint, NATIVE_MINT];
+    const [mint0, mint1] = sortMints(NATIVE_MINT, launchMint);
     const squattedPool = pda(
       [POOL_SEED, ammConfig.toBuffer(), mint0.toBuffer(), mint1.toBuffer()],
       cpSwap.programId
