@@ -7,6 +7,10 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-05
+
+- Sharing an add on X: when it is ready in time, the GIF is now a picture of your own brick on that pool's floor, lit, beside a dark one, with how much of each coin went in across its top. If it is not ready when you tap, the GIF goes as it did before, and the next tap shares the new one.
+
 ### 2026-12-03
 
 - Swap (Solana): swaps between SOL, USDC, USDT and staked SOL (JitoSOL, mSOL, bSOL, INF) go through again. The site's check refused every one with "the swap charges a different fee than the venue set": the quote asked for the 0.05% these pairs pay, and the check expected 0.5%.
