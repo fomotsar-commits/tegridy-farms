@@ -7,7 +7,7 @@ import { LP_FARMING_ADDRESS, TEGRIDY_LP_ADDRESS, CHAIN_ID, isDeployed as checkDe
 import { getTxUrl } from '../lib/explorer';
 import { safeParseEtherPositive } from '../lib/safeParseEther';
 import { lpFarmDeposit } from '../lib/lpEmissions';
-import { surfaceTxError, surfaceUnconfirmedTx, receiptOutcome, noteReplacement } from '../lib/txErrors';
+import { surfaceTxError, surfaceUnconfirmedTx, receiptOutcome, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../lib/txErrors';
 import { useReplacedTxNotice } from './useReceiptOutcome';
 
 const ZERO_ADDR = '0x0000000000000000000000000000000000000000' as const;
@@ -23,7 +23,7 @@ export function useLPFarming() {
   // the underlying viem call listens on the wallet's CURRENT chain — if the user
   // switched mid-flight (or clicked "switch network" right after submitting),
   // confirmation listens on the wrong chain and silently never fires.
-  const receiptQuery = useWaitForTransactionReceipt({ hash, chainId: CHAIN_ID, onReplaced: noteReplacement });
+  const receiptQuery = useWaitForTransactionReceipt({ hash, chainId: CHAIN_ID, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isLoading: isConfirming } = receiptQuery;
   // AUDIT (receipt-status): wagmi's `isSuccess` only means "the receipt was
   // FETCHED", so it can never alone mean a stake/withdraw/claim succeeded.

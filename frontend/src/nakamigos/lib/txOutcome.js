@@ -5,6 +5,8 @@
 //   a replaced transaction    -> throws TRANSACTION_REPLACED, a speed-up included
 //   a receipt it cannot read  -> throws the RPC error: nothing is known
 
+import { STILL_PENDING_ADVICE } from "../../lib/txErrors";
+
 const ETHERSCAN_TX = "https://etherscan.io/tx/";
 
 // A response from a contract method (`seaport.cancel(...)`) has lost the block
@@ -90,7 +92,8 @@ export function txOutcomeResult(outcome, { reverted, ifLanded }) {
     sentHash: outcome.sentHash,
     message:
       `We couldn't confirm this transaction. ${sent} was sent, but we couldn't read its result, so we can't ` +
-      `tell whether it went through. Check it on Etherscan before you send it again: if it landed, ${ifLanded}`,
+      `tell whether it went through. Check it on Etherscan before you send it again: if it landed, ${ifLanded} ` +
+      STILL_PENDING_ADVICE,
   };
 }
 

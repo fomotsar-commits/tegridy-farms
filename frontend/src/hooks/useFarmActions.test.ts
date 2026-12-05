@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { encodeFunctionData, parseEther } from 'viem';
+import { CallExecutionError, encodeFunctionData, ExecutionRevertedError, parseEther, TransactionReceiptNotFoundError } from 'viem';
 import { wagmiMock } from '../test-utils/wagmi-mocks';
 
 vi.mock('sonner', () => ({
@@ -8,6 +8,8 @@ vi.mock('sonner', () => ({
     success: vi.fn(),
     error: vi.fn(),
     info: vi.fn(),
+    warning: vi.fn(),
+    dismiss: vi.fn(),
   },
 }));
 vi.mock('../lib/analytics', () => ({ trackStake: vi.fn() }));
@@ -16,6 +18,7 @@ vi.mock('../lib/explorer', () => ({ getTxUrl: () => 'https://example.test/tx' })
 import { useFarmActions } from './useFarmActions';
 import { toast } from 'sonner';
 import { TEGRIDY_STAKING_ABI } from '../lib/contracts';
+import { noteReplacement } from '../lib/txErrors';
 import {
   TEGRIDY_STAKING_ADDRESS,
   TOWELI_ADDRESS,
@@ -301,5 +304,36 @@ describe('useFarmActions', () => {
       args: [9n],
     });
     expect(data.slice(0, 10)).toBe('0x5f667fc0');
+  });
+
+  // ───── an unread receipt that is read later ─────────────────────────
+
+  // The receipt is asked for again when the visitor returns to the tab. "We can't tell whether
+  // it went through" beside "Transaction confirmed" is false.
+  it('a confirmation read after the unread warning takes the warning down', () => {
+    const hash = `0x${'5'.repeat(64)}` as const;
+    wagmiMock.setWriteStatus({ hash, receiptError: new TransactionReceiptNotFoundError({ hash }) });
+    const { rerender } = renderHook(() => useFarmActions());
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    expect(toast.dismiss).not.toHaveBeenCalled();
+    wagmiMock.setWriteStatus({ receiptError: undefined, isSuccess: true });
+    rerender();
+    expect(toast.success).toHaveBeenCalledWith('Transaction confirmed', expect.anything());
+    expect(toast.dismiss).toHaveBeenCalledWith(`unconfirmed-${hash}`);
+  });
+
+  it.each([
+    ['a revert', '6', { receiptError: new CallExecutionError(new ExecutionRevertedError({ message: 'execution reverted' }), {}) }, 'error'],
+    ["another transaction's receipt", '7', { receiptError: undefined, isSuccess: true, receiptHash: `0x${'d'.repeat(64)}` }, 'warning'],
+  ] as const)('%s read after the unread warning takes it down too, and is said', (_, digit, later, said) => {
+    const hash = `0x${digit.repeat(64)}` as const;
+    noteReplacement({ reason: 'cancelled', replacedTransaction: { hash } });
+    wagmiMock.setWriteStatus({ hash, receiptError: new TransactionReceiptNotFoundError({ hash }) });
+    const { rerender } = renderHook(() => useFarmActions());
+    vi.mocked(toast[said]).mockClear();
+    wagmiMock.setWriteStatus(later);
+    rerender();
+    expect(toast[said]).toHaveBeenCalledTimes(1);
+    expect(toast.dismiss).toHaveBeenCalledWith(`unconfirmed-${hash}`);
   });
 });

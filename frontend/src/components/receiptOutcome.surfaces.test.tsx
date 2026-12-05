@@ -17,6 +17,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { ReactElement } from 'react';
+import { waitFor } from '@testing-library/react';
 import { CallExecutionError, ExecutionRevertedError, TransactionReceiptNotFoundError, parseEther } from 'viem';
 import { toast } from 'sonner';
 import { wagmiMock } from '../test-utils/wagmi-mocks';
@@ -150,12 +151,16 @@ for (const s of SURFACES) {
       expect(toast.success).not.toHaveBeenCalled();
     });
 
-    it('an unreadable receipt says "we can\'t tell" with this surface\'s resend cost, and never "reverted"', () => {
+    // The lend tab reads the WETH again first, and warns once that read is back.
+    it('an unreadable receipt says "we can\'t tell" with this surface\'s resend cost, and never "reverted"', async () => {
       wagmiMock.setWriteStatus({ hash: HASH, receiptError: new TransactionReceiptNotFoundError({ hash: HASH }) });
       s.mount();
 
-      const mine = warnings().filter((w) => s.repeat.test(w.description));
-      expect(mine.length, `warnings: ${JSON.stringify(warnings())}`).toBeGreaterThan(0);
+      const mine = await waitFor(() => {
+        const found = warnings().filter((w) => s.repeat.test(w.description));
+        expect(found.length, `warnings: ${JSON.stringify(warnings())}`).toBeGreaterThan(0);
+        return found;
+      });
       expect(mine[0]!.title).toMatch(/couldn.?t confirm/i);
       expect(mine[0]!.description).toMatch(/can.?t tell whether it went through/i);
       expect(mine[0]!.description).toContain(HASH.slice(0, 10));

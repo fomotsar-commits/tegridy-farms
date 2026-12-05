@@ -16,7 +16,7 @@ import { ArtCard } from './launchpadShared';
 import { TypedConfirmation } from '../ui/TypedConfirmation';
 import { FinePrint } from '../ui/FinePrint';
 import { useReceiptOutcome } from '../../hooks/useReceiptOutcome';
-import { noteReplacement } from '../../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 
 /** Whole non-negative integer, as typed. `type=number` still admits "1.5" and "1e3". */
 function safeWholeBigInt(value: string): bigint | null {
@@ -87,7 +87,7 @@ export function OwnerAdminPanelV2({ dropAddress, deployed }: {
   const [dutchDuration, setDutchDuration] = useState('');
 
   const { writeContract, data: txHash, isPending } = useWriteContract();
-  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement });
+  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isLoading: isConfirming } = receiptQuery;
   // AUDIT (receipt-status, 2026-08-24): wagmi's isSuccess only means the receipt
   // was FETCHED; a reverted admin write must not read as applied.

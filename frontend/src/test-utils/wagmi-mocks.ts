@@ -93,6 +93,10 @@ interface WagmiMockState {
   /** What useBalance() reports as the native balance (wei), or undefined (unread). */
   nativeBalance: bigint | undefined;
   signTypedDataMock: ReturnType<typeof vi.fn>;
+  /** The functionName of every useReadContract answer whose refetch() was called. */
+  refetched: string[];
+  /** When set, refetch() waits on it: a re-read the test settles itself. `only` holds one functionName's. */
+  refetchHold: { until: Promise<void>; only?: string } | null;
 }
 
 function defaultWriteStatus(): WriteStatus {
@@ -110,6 +114,8 @@ function defaultState(): WagmiMockState {
     publicClient: undefined,
     nativeBalance: undefined,
     signTypedDataMock: vi.fn(),
+    refetched: [],
+    refetchHold: null,
   };
 }
 
@@ -127,6 +133,19 @@ export const wagmiMock = {
     state.publicClient = next.publicClient;
     state.nativeBalance = next.nativeBalance;
     state.signTypedDataMock.mockReset();
+    state.refetched = next.refetched;
+    state.refetchHold = next.refetchHold;
+  },
+  /** Which reads were asked for again, by functionName. */
+  refetched: () => state.refetched,
+  /** Makes refetch() wait until the returned function is called: every read's, or only `functionName`'s. */
+  holdRefetches(functionName?: string): () => void {
+    let release = () => {};
+    const until = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    state.refetchHold = { until, only: functionName };
+    return release;
   },
   setAccount(partial: Partial<AccountState>) {
     state.account = { ...state.account, ...partial };
@@ -221,13 +240,19 @@ vi.mock('wagmi', () => {
   const useReadContract = (opts: { address?: string; functionName?: string; args?: unknown[]; query?: { enabled?: boolean } }) => {
     if (opts?.query?.enabled === false && !state.answerDisabledReads) return disabledRead();
     const stub = findRead({ address: opts?.address, functionName: opts?.functionName, args: opts?.args });
+    const refetch = vi.fn(() => {
+      const name = opts?.functionName ?? '';
+      state.refetched.push(name);
+      const hold = state.refetchHold;
+      return hold && (!hold.only || hold.only === name) ? hold.until : Promise.resolve();
+    });
     if (!stub) {
-      return { data: undefined, error: undefined, isLoading: false, isError: false, refetch: vi.fn() };
+      return { data: undefined, error: undefined, isLoading: false, isError: false, refetch };
     }
     if (stub.status === 'failure') {
-      return { data: undefined, error: new Error('read failed'), isLoading: false, isError: true, refetch: vi.fn() };
+      return { data: undefined, error: new Error('read failed'), isLoading: false, isError: true, refetch };
     }
-    return { data: stub.result, error: undefined, isLoading: false, isError: false, refetch: vi.fn() };
+    return { data: stub.result, error: undefined, isLoading: false, isError: false, refetch };
   };
 
   const useReadContracts = (opts: { contracts?: Array<{ address?: string; functionName?: string }>; query?: { enabled?: boolean } }) => {
