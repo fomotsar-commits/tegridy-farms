@@ -37,12 +37,14 @@ let writeHash: string | undefined;
 const toastError = vi.fn();
 const toastSuccess = vi.fn();
 const toastWarning = vi.fn();
+const toastDismiss = vi.fn();
 
 vi.mock('sonner', () => ({
   toast: {
     error: (...a: unknown[]) => toastError(...a),
     success: (...a: unknown[]) => toastSuccess(...a),
     warning: (...a: unknown[]) => toastWarning(...a),
+    dismiss: (...a: unknown[]) => toastDismiss(...a),
     info: vi.fn(),
   },
 }));
@@ -82,6 +84,7 @@ beforeEach(() => {
   toastError.mockReset();
   toastSuccess.mockReset();
   toastWarning.mockReset();
+  toastDismiss.mockReset();
   account = '0x00000000000000000000000000000000000000A1';
   writeHash = undefined;
   receiptState = { isSuccess: false, isError: false };
@@ -239,6 +242,37 @@ describe('a receipt is not a success', () => {
     rerender();
     await waitFor(() => expect(result.current.phase).toBe('done'));
     expect(toastSuccess.mock.calls[0]![0]).toBe('Deposit confirmed on-chain');
+  });
+
+  // "We can't tell whether it went through" beside "Deposit confirmed on-chain" is false.
+  it('and that later read takes the unread warning down', async () => {
+    writeHash = '0xabd';
+    readContract.mockResolvedValue(0n);
+    const { result, rerender } = renderHook(() => useYieldDeposit({ venue: LIDO, amountText: '1', rocket: null }));
+    act(() => result.current.submit());
+    receiptState = { isSuccess: false, isError: true, error: new TransactionReceiptNotFoundError({ hash: '0xabd' }) };
+    rerender();
+    await waitFor(() => expect(toastWarning).toHaveBeenCalledTimes(1));
+    expect(toastDismiss).not.toHaveBeenCalled();
+    receiptState = { data: { status: 'success', blockNumber: 100n }, isSuccess: true, isError: false };
+    rerender();
+    await waitFor(() => expect(toastDismiss).toHaveBeenCalledWith('unconfirmed-0xabd'));
+  });
+
+  it('a revert read later takes it down too', async () => {
+    writeHash = '0xabe';
+    const { result, rerender } = renderHook(() => useYieldDeposit({ venue: LIDO, amountText: '1', rocket: null }));
+    act(() => result.current.submit());
+    receiptState = { isSuccess: false, isError: true, error: new TransactionReceiptNotFoundError({ hash: '0xabe' }) };
+    rerender();
+    await waitFor(() => expect(toastWarning).toHaveBeenCalledTimes(1));
+    receiptState = {
+      isSuccess: false,
+      isError: true,
+      error: new CallExecutionError(new ExecutionRevertedError({ message: 'execution reverted' }), {}),
+    };
+    rerender();
+    await waitFor(() => expect(toastDismiss).toHaveBeenCalledWith('unconfirmed-0xabe'));
   });
 
   it('a revert read AFTER the unread warning is said, and a second unread is not', async () => {

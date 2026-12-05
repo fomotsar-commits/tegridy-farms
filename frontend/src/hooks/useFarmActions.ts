@@ -8,7 +8,7 @@ import { trackStake } from '../lib/analytics';
 import { getTxUrl } from '../lib/explorer';
 import { safeParseEtherPositive } from '../lib/safeParseEther';
 import { surfaceTxError, surfaceUnconfirmedTx, receiptOutcome, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../lib/txErrors';
-import { useReplacedTxNotice } from './useReceiptOutcome';
+import { useReplacedTxNotice, useWithdrawOnAnswer } from './useReceiptOutcome';
 
 export function useFarmActions() {
   const chainId = useChainId();
@@ -73,6 +73,8 @@ export function useFarmActions() {
   const outcome = receiptOutcome(receiptQuery, hash);
   const { isSuccess, isReverted, isReceiptUnreadable, isReplaced } = outcome;
   useReplacedTxNotice(outcome, hash, chainId);
+  // A receipt read after the unread warning is announced below, so that warning comes down.
+  useWithdrawOnAnswer(isSuccess || isReverted || isReplaced, hash);
   /** Not a confirmed success: it reverted, we never found out, or it was replaced. */
   const isTxError = isReceiptUnreadable || isReverted || isReplaced;
 

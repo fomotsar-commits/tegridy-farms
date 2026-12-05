@@ -4,13 +4,15 @@ import { formatEther } from 'viem';
 import { CHAIN_ID } from '../../lib/constants';
 import { ERC20_ABI } from '../../lib/contracts';
 import { WETH_ADDRESS } from '../../lib/gondi/loanOffer.js';
-import type { RepayStep } from '../../lib/gondi/repay';
+import { recordLoanTx } from '../../lib/gondi/offerBook';
+import { repayStepPast, type RepayStep } from '../../lib/gondi/repay';
 import { getTxUrl } from '../../lib/explorer';
 import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome, STILL_PENDING_ADVICE } from '../../lib/txErrors';
 import { BAND_LABEL, type ShieldHealthBand } from '../../lib/shield/health';
 import { prepareRepay } from '../../lib/shield/preparedAction';
 import { SHIELD_COPY } from '../../lib/shield/automation';
 import type { ShieldPosition } from '../../lib/shield/positions';
+import { useUnreadStep } from '../../hooks/useReceiptOutcome';
 import { CardArt } from '../ui/CardArt';
 
 // One position, its health, and the transaction that fixes it.
@@ -111,13 +113,25 @@ export function ShieldPositionCard({ position }: { position: ShieldPosition }) {
     void allowance.refetch();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once per confirmed step
   }, [isConfirmed]);
-  // An unread step may have landed: read again, or the card still offers it.
-  useEffect(() => {
-    if (!isReceiptUnreadable) return;
-    void weth.refetch();
-    void allowance.refetch();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once per unread receipt
-  }, [isReceiptUnreadable]);
+  // The repayment the book read itself and recorded: that stands as its confirmation.
+  const [bookRepaid, setBookRepaid] = useState<string>();
+  const repaidUnread = !!txHash && bookRepaid === txHash;
+  // An unread step may have landed, so the card reads again before it says so: the WETH for a
+  // wrap or an approval; for a repayment the book, which reads that transaction itself. Never
+  // the WETH for that: a repayment that landed spent the allowance. A step shown done (a later
+  // one is prepared, or the book recorded the repayment) gets no "we can't tell" line.
+  const unreadStep = useUnreadStep(
+    isReceiptUnreadable,
+    txHash,
+    () =>
+      sentKind === 'repay'
+        ? recordLoanTx(txHash!).then(({ loans }) => {
+            if (loans.some((l) => l.loanId === String(position.loanId) && l.status === 'repaid')) setBookRepaid(txHash);
+          })
+        : Promise.allSettled([weth.refetch(), allowance.refetch()]),
+    repaidUnread || (sentKind !== null && prepared.ok && repayStepPast(sentKind, prepared.action.kind)),
+  );
+  const waitsOnChain = receipt.isLoading || unreadStep === 'reading';
 
   const color = BAND_COLOR[health.band];
 
@@ -173,7 +187,7 @@ export function ShieldPositionCard({ position }: { position: ShieldPosition }) {
           <button
             data-dwg="act"
             type="button"
-            disabled={isPending || receipt.isLoading}
+            disabled={isPending || waitsOnChain}
             onClick={() => {
               reset();
               setSentKind(prepared.action.kind);
@@ -190,7 +204,7 @@ export function ShieldPositionCard({ position }: { position: ShieldPosition }) {
             className="mt-3 w-full px-3 py-2 rounded-lg text-[12px] text-white font-semibold disabled:opacity-40"
             style={{ background: 'var(--color-purple-80)' }}
           >
-            {isPending ? 'Waiting for your wallet…' : receipt.isLoading ? 'Waiting for the chain…' : SHIELD_COPY.signButton[prepared.action.kind]}
+            {isPending ? 'Waiting for your wallet…' : waitsOnChain ? 'Waiting for the chain…' : SHIELD_COPY.signButton[prepared.action.kind]}
           </button>
           {error && (
             <p className="mt-2 text-[11px] leading-snug" style={{ color: '#FF9C9C' }} role="alert">
@@ -202,7 +216,7 @@ export function ShieldPositionCard({ position }: { position: ShieldPosition }) {
               The transaction reverted on-chain. Nothing was repaid and the loan is unchanged.
             </p>
           )}
-          {isReceiptUnreadable && txHash && (
+          {unreadStep === 'unseen' && txHash && (
             <p className="mt-2 text-[11px] leading-snug" style={{ color: '#FFD37C' }} role="status">
               The transaction was sent, but its result could not be read, so we can&apos;t tell whether it went
               through.{' '}
@@ -226,7 +240,7 @@ export function ShieldPositionCard({ position }: { position: ShieldPosition }) {
               before you send it again.
             </p>
           )}
-          {isConfirmed && sentKind && (
+          {(isConfirmed || repaidUnread) && sentKind && (
             <p className="mt-2 text-[11px] leading-snug" style={{ color: '#22c55e' }} role="status">
               {STEP_CONFIRMED[sentKind]}
             </p>

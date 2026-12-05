@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import { ERC20_ABI } from '../lib/contracts';
 import { getTxUrl } from '../lib/explorer';
 import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome, surfaceReplacedTx, surfaceTxError, surfaceUnconfirmedTx } from '../lib/txErrors';
+import { useWithdrawOnAnswer } from './useReceiptOutcome';
 import {
   depositPlan,
   YIELD_CHAIN_ID,
@@ -189,6 +190,8 @@ export function useYieldDeposit({ venue, amountText, rocket }: UseYieldDepositAr
   const { data: receipt, isSuccess: receiptFetched, isError: receiptError } = receiptQuery;
   const { isReverted: receiptReverted, isReceiptUnreadable, isReplaced, replacement } =
     receiptOutcome(receiptQuery, hash);
+  // A receipt read after the unread warning is announced below, so that warning comes down.
+  useWithdrawOnAnswer(receiptFetched || receiptReverted, hash);
 
   useEffect(() => {
     if (!receiptFetched || !receipt || !hash) return;

@@ -13,7 +13,7 @@
  * The errors below are the real viem types wagmi throws.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { CallExecutionError, ExecutionRevertedError, TransactionReceiptNotFoundError, parseEther } from 'viem';
 
 const USER = '0x1111111111111111111111111111111111111111' as const;
@@ -85,6 +85,12 @@ vi.mock('wagmi', async () => {
   };
 });
 
+/** The loan book's read of a transaction the shield card could not read: the loans it touched. */
+const recordLoanTx = vi.hoisted(() =>
+  vi.fn((_hash: string): Promise<{ loans: { loanId: string; status: string }[] }> => Promise.resolve({ loans: [] })),
+);
+vi.mock('../lib/gondi/offerBook', async (actual) => ({ ...(await actual<object>()), recordLoanTx }));
+
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
 vi.mock('framer-motion', () => {
   const Div = ({ children, ...props }: { children?: React.ReactNode }) => <div {...props}>{children}</div>;
@@ -113,6 +119,7 @@ beforeEach(() => {
   w.refetched = [];
   w.walletPending = false;
   w.waiting = false;
+  recordLoanTx.mockReset().mockResolvedValue({ loans: [] });
 });
 
 describe('ShieldPositionCard', () => {
@@ -159,10 +166,10 @@ describe('ShieldPositionCard', () => {
     expect(text()).not.toMatch(/can.?t tell/i);
   });
 
-  it('an unreadable receipt says we cannot tell, with the explorer link — never reverted', () => {
+  it('an unreadable receipt says we cannot tell, with the explorer link — never reverted', async () => {
     w.receiptError = UNREAD();
     render(<ShieldPositionCard position={position} />);
-    expect(screen.getByText(/can.?t tell whether it went\s+through/i)).toBeInTheDocument();
+    expect(await screen.findByText(/can.?t tell whether it went\s+through/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /check it on the explorer/i }).getAttribute('href')).toContain(HASH);
     expect(text()).toContain(STILL_PENDING);
     expect(text()).not.toMatch(/reverted on-chain/i);
@@ -178,13 +185,126 @@ describe('ShieldPositionCard', () => {
   it.each([
     ['wrap', 0n, parseEther('5'), 'Review and sign: wrap ETH to WETH', 'if the wrap landed, wrapping again turns more of your ETH into WETH, which you can unwrap.'],
     ['approval', parseEther('5'), 0n, 'Review and sign: approve WETH', 'if the approval landed, a second one only costs gas.'],
-  ])('an unread %s is priced as itself, not as a repayment', (_, held, approved, button, cost) => {
+  ])('an unread %s is priced as itself, not as a repayment', async (_, held, approved, button, cost) => {
     w.single = new Map<string, unknown>([['balanceOf', held], ['allowance', approved]]);
     w.receiptError = UNREAD();
     render(<ShieldPositionCard position={position} />);
-    fireEvent.click(screen.getByRole('button', { name: button }));
+    fireEvent.click(await screen.findByRole('button', { name: button }));
     expect(text()).toContain(cost);
     expect(text()).not.toContain('if a repayment landed');
+  });
+
+  // That read is the card's own proof. Until it is back the button waits and the card says
+  // nothing; a step it shows done leaves no "we can't tell" under the next step's button.
+  it('while the WETH is read again after an unread step, the button waits and no line shows', async () => {
+    w.receiptError = UNREAD();
+    render(<ShieldPositionCard position={position} />);
+    expect((screen.getByRole('button', { name: 'Waiting for the chain…' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(text()).not.toMatch(/can.?t tell/i);
+    expect(await screen.findByText(/can.?t tell whether it went\s+through/i)).toBeInTheDocument();
+    expect((screen.getByRole('button', { name: 'Review and sign repayment' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('an unread approval the allowance read shows done leaves no line: the card is on the repayment', async () => {
+    w.single = new Map<string, unknown>([['balanceOf', parseEther('5')], ['allowance', 0n]]);
+    w.receiptError = UNREAD();
+    const view = render(<ShieldPositionCard position={position} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Review and sign: approve WETH' }));
+    expect(text()).toContain('if the approval landed');
+    w.single.set('allowance', parseEther('5'));
+    view.rerender(<ShieldPositionCard position={position} />);
+    expect(screen.getByRole('button', { name: 'Review and sign repayment' })).toBeInTheDocument();
+    expect(text()).not.toMatch(/can.?t tell/i);
+    // Asked for again later (what is owed grew past it), it is a new approval: the old line stays down.
+    w.single.set('allowance', 0n);
+    view.rerender(<ShieldPositionCard position={position} />);
+    expect(screen.getByRole('button', { name: 'Review and sign: approve WETH' })).toBeInTheDocument();
+    expect(text()).not.toMatch(/can.?t tell/i);
+  });
+
+  it('an unread wrap the WETH read shows done leaves no line either', async () => {
+    w.single = new Map<string, unknown>([['balanceOf', 0n], ['allowance', parseEther('5')]]);
+    w.receiptError = UNREAD();
+    const view = render(<ShieldPositionCard position={position} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Review and sign: wrap ETH to WETH' }));
+    expect(text()).toContain('if the wrap landed');
+    w.single.set('balanceOf', parseEther('5'));
+    view.rerender(<ShieldPositionCard position={position} />);
+    expect(screen.getByRole('button', { name: 'Review and sign repayment' })).toBeInTheDocument();
+    expect(text()).not.toMatch(/can.?t tell/i);
+  });
+
+  // A repayment that landed spent the allowance: read again, the card would offer the approval
+  // of a loan already repaid. So an unread repayment asks the book, which reads that
+  // transaction itself; one it recorded stands confirmed, as a repayment read here does. The
+  // card touches no list (it is rendered here with no query client): the loan leaves in its time.
+  const bookSays = (status: string, loanId = '4') => recordLoanTx.mockResolvedValue({ loans: [{ loanId, status }] });
+  const unreadRepayment = () => {
+    const view = render(<ShieldPositionCard position={position} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Review and sign repayment' }));
+    w.refetched = [];
+    w.receiptError = UNREAD();
+    view.rerender(<ShieldPositionCard position={position} />);
+  };
+
+  it('an unread repayment asks the book about that transaction, and reads no WETH again', async () => {
+    unreadRepayment();
+    await waitFor(() => expect(recordLoanTx).toHaveBeenCalledWith(HASH));
+    // The book recorded no repayment in it: the line shows, under the repayment's own button.
+    expect(await screen.findByText(/can.?t tell whether it went\s+through/i)).toBeInTheDocument();
+    expect(text()).toContain('if a repayment landed');
+    expect(screen.getByRole('button', { name: 'Review and sign repayment' })).toBeInTheDocument();
+    expect(w.refetched).toEqual([]);
+  });
+
+  it('while the book is asked about an unread repayment, the button waits and no line shows', async () => {
+    let answer!: () => void;
+    recordLoanTx.mockReturnValue(new Promise((resolve) => { answer = () => resolve({ loans: [] }); }));
+    unreadRepayment();
+    const waiting = () => expect((screen.getByRole('button', { name: 'Waiting for the chain…' }) as HTMLButtonElement).disabled).toBe(true);
+    waiting();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    waiting();
+    expect(text()).not.toMatch(/can.?t tell/i);
+    answer();
+    expect(await screen.findByText(/can.?t tell whether it went\s+through/i)).toBeInTheDocument();
+  });
+
+  it('an unread repayment the book recorded reads as confirmed, with no "can\'t tell" line', async () => {
+    bookSays('repaid');
+    unreadRepayment();
+    expect(await screen.findByText(/Repayment confirmed on-chain/)).toBeInTheDocument();
+    expect(text()).not.toMatch(/can.?t tell/i);
+  });
+
+  it('a confirmation from the book belongs to that transaction: the next send starts clean', async () => {
+    bookSays('repaid');
+    const view = render(<ShieldPositionCard position={position} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Review and sign repayment' }));
+    w.receiptError = UNREAD();
+    view.rerender(<ShieldPositionCard position={position} />);
+    expect(await screen.findByText(/Repayment confirmed on-chain/)).toBeInTheDocument();
+    // Sent again: the wallet has not answered yet, so there is no transaction to speak of.
+    w.walletPending = true;
+    view.rerender(<ShieldPositionCard position={position} />);
+    expect(text()).not.toMatch(/Repayment confirmed/);
+  });
+
+  it.each([
+    ['closed this loan some other way', 'liquidated', '4'],
+    ['repaid another loan', 'repaid', '9'],
+    ['opened this loan', 'open', '4'],
+  ])('a transaction the book says %s is no confirmation of this repayment', async (_, status, loanId) => {
+    bookSays(status, loanId);
+    unreadRepayment();
+    expect(await screen.findByText(/can.?t tell whether it went\s+through/i)).toBeInTheDocument();
+    expect(text()).not.toMatch(/Repayment confirmed/);
+  });
+
+  it('a book that fails to answer proves nothing: the line shows', async () => {
+    recordLoanTx.mockRejectedValue(new Error('The offer book answered 404'));
+    unreadRepayment();
+    expect(await screen.findByText(/can.?t tell whether it went\s+through/i)).toBeInTheDocument();
   });
 
   // Once the wallet has answered, the step is on the chain, where a wait can last 30 minutes.

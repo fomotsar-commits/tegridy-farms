@@ -14,9 +14,10 @@ import { GONDI_LOAN_ABI } from '../../lib/gondi/abi.js';
 import { GONDI_LOAN_ADDRESS, WETH_ADDRESS, isWholeCollectionOffer, loansPerOffer, sameAddress } from '../../lib/gondi/loanOffer.js';
 import { downloadIcs, loanDueIcs } from '../../lib/gondi/calendar';
 import { loanEnd, loanFromJson, loanHash, owedAt, type Loan } from '../../lib/gondi/loanMath';
-import { nextRepayStep, repayCovered, repayLoanArgs, repayNeeded } from '../../lib/gondi/repay';
+import { nextRepayStep, repayCovered, repayLoanArgs, repayNeeded, repayStepPast } from '../../lib/gondi/repay';
 import {
   recordLoanTx,
+  useAskBook,
   syncOffer,
   useBookLoans,
   useBookOffers,
@@ -196,6 +197,13 @@ function LoanTotals({
 /* ─── Loan Card ─────────────────────────────────────────────────── */
 type LoanView = 'active' | 'overdue' | 'repaid' | 'defaulted' | 'closed' | 'moved' | 'unknown';
 
+/**
+ * The view that proves a closing step landed: the book names how the loan closed. A loan that
+ * only reads closed proves nothing: one another lender took over reads closed too, and a
+ * repayment sent at it reverted.
+ */
+const CLOSING_PROOF: Record<'repay' | 'claim', LoanView> = { repay: 'repaid', claim: 'defaulted' };
+
 type LoanStep = 'wrap' | 'approve' | 'repay' | 'claim';
 const SETTLED_COST = 'sending it again reverts if the loan is already settled.';
 /** What sending each step a second time does, for the unread-receipt warning. */
@@ -209,6 +217,7 @@ const REPEAT_COST: Record<LoanStep, string> = {
 function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: Hex | 'unread' | undefined; userAddress: Address }) {
   const chainId = useChainId();
   const refreshBook = useRefreshBook();
+  const askBook = useAskBook();
   const loan: Loan = loanFromJson(row.loan);
   const lender = loan.tranche[0]!.lender;
   const isBorrower = sameAddress(loan.borrower, userAddress);
@@ -216,12 +225,15 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
   const end = loanEnd(loan);
   const countdown = useCountdown(end);
 
+  // What the book answered about this card's own closing step, ahead of the list it rewrites.
+  const [closedAs, setClosedAs] = useState<BookLoan['status']>();
+  const status = closedAs ?? row.status;
   // The record says open; the chain decides. Same hash: open. Zero: closed since the
   // record (repaid, claimed or refinanced). Anything else or no read: no button.
   let view: LoanView;
-  if (row.status === 'repaid') view = 'repaid';
-  else if (row.status === 'liquidated') view = 'defaulted';
-  else if (row.status === 'refinanced') view = 'moved';
+  if (status === 'repaid') view = 'repaid';
+  else if (status === 'liquidated') view = 'defaulted';
+  else if (status === 'refinanced') view = 'moved';
   else if (chainHash === undefined || chainHash === 'unread') view = 'unknown';
   else if (chainHash === ZERO_HASH) view = 'closed';
   else if (chainHash.toLowerCase() !== loanHash(loan).toLowerCase()) view = 'unknown';
@@ -261,24 +273,27 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
   const txQuery = useWaitForTransactionReceipt({ hash: tx.data, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   // The last step sent: the unread warning prices a repeat of that step.
   const [sent, setSent] = useState<LoanStep>('repay');
-  const { isSuccess: txOk, isReverted: txReverted, isReceiptUnreadable: txUnread } = useReceiptOutcome(txQuery, {
+  const closing = sent === 'repay' || sent === 'claim';
+  // An unread step may have landed, so the card reads again before it warns: the WETH for a
+  // wrap or an approval, the book (which reads that transaction itself) for a repayment or a
+  // claim. Never the WETH for those: a repayment that landed spent the allowance. A step then
+  // shown done (a later one due, or the book names how the loan closed) draws no warning.
+  const { isSuccess: txOk, isReverted: txReverted, isRereading: txRereading, isReceiptUnreadable: txUnread } = useReceiptOutcome(txQuery, {
     hash: tx.data,
     chainId: CHAIN_ID,
     repeatCost: REPEAT_COST[sent],
+    reread: () => (closing ? askBook(tx.data!, row.loanId).then(setClosedAs) : Promise.allSettled([refetchWeth(), refetchAllowance()])),
+    landed: closing ? view === CLOSING_PROOF[sent] : repayStepPast(sent, repayStep),
   });
-  // An unread step may have landed: read the WETH again, or the button still offers it.
-  useEffect(() => {
-    if (!txUnread) return;
-    void refetchWeth();
-    void refetchAllowance();
-  }, [txUnread, refetchWeth, refetchAllowance]);
+  // A closing step the book shows done ends as a confirmed one does.
+  const closedUnread = txUnread && closing && view === CLOSING_PROOF[sent];
   // Which step the one transaction hook is carrying, for its confirmation toast. A ref: it
   // is read once, when that transaction settles.
   const pending = useRef<LoanStep | null>(null);
 
   useEffect(() => {
     const step = pending.current;
-    if (!txOk || !tx.data || !step) return;
+    if (!(txOk || closedUnread) || !tx.data || !step) return;
     if (step === 'wrap') {
       toast.success('ETH wrapped to WETH.');
       void refetchWeth();
@@ -287,12 +302,13 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
       void refetchAllowance();
     } else {
       toast.success(step === 'repay' ? 'Loan repaid. Your NFT is back in your wallet.' : 'The NFT is yours: it is in your wallet now.');
-      void recordLoanTx(tx.data).catch(() => undefined).finally(refreshBook);
+      // An unread one the book shows done is in the book already.
+      if (txOk) void recordLoanTx(tx.data).catch(() => undefined).finally(refreshBook);
     }
     pending.current = null;
     tx.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once per confirmed tx
-  }, [txOk]);
+  }, [txOk, closedUnread]);
   useEffect(() => {
     if (txReverted) {
       toast.error('The transaction reverted on-chain. The loan is unchanged.');
@@ -360,7 +376,7 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
     if (!ok) toast.error(`Could not build the calendar file. The loan is due ${formatDue(end)}.`);
   };
 
-  const busy = tx.isPending || txQuery.isLoading;
+  const busy = tx.isPending || txQuery.isLoading || txRereading;
   // Once it is sent the wallet has nothing left to confirm: the wait is on the chain.
   const busyLabel = tx.isPending ? 'Confirm in Wallet...' : 'Confirming...';
   const deadlineStr = (() => {

@@ -258,8 +258,9 @@ export function receiptOutcome(q: ReceiptQueryLike, hash: string | undefined): {
   };
 }
 
-/** Toast surface this helper needs — sonner's `warning(title, opts)`. */
+/** Toast surface this helper needs: sonner's `warning(title, opts)`, and `dismiss(id)` to take one down. */
 export type UnconfirmedToastLike = {
+  dismiss?: (id?: string) => unknown;
   warning: (msg: string, opts?: {
     id?: string;
     description?: string;
@@ -302,8 +303,10 @@ export function surfaceUnconfirmedTx(
   opts: { hash: string; explorerUrl: string; repeatCost: string },
 ): void {
   const pending = opts.hash.startsWith('0x') ? ` ${STILL_PENDING_ADVICE}` : '';
+  const id = `unconfirmed-${opts.hash}`;
+  unconfirmedShown.set(opts.hash, () => toast.dismiss?.(id));
   toast.warning("We couldn't confirm this transaction", {
-    id: `unconfirmed-${opts.hash}`,
+    id,
     description:
       `${shortHash(opts.hash)} was sent, but we couldn't read its result, so we can't tell ` +
       `whether it went through. Check it on the explorer before you send it again: if it ` +
@@ -311,6 +314,20 @@ export function surfaceUnconfirmedTx(
     action: checkOnExplorer(opts.explorerUrl),
     duration: 60_000,
   });
+}
+
+/** The unconfirmed warnings shown, by transaction: how to take each one down. */
+const unconfirmedShown = new Map<string, () => void>();
+
+/**
+ * Takes down the unconfirmed warning for `hash`, if one was shown. Once the answer is known,
+ * "we can't tell whether it went through" is false. Only for a surface that goes on to say what
+ * happened, or whose own read of the chain shows the step done: a warning taken down in
+ * silence leaves its reader with nothing.
+ */
+export function withdrawUnconfirmedTx(hash: string): void {
+  unconfirmedShown.get(hash)?.();
+  unconfirmedShown.delete(hash);
 }
 
 /**
@@ -381,6 +398,8 @@ export type DirectReceiptOutcome<R> =
 type DirectReceipt = { status: string; transactionHash: string };
 
 function directOutcome<R extends DirectReceipt>(receipt: R, hash: `0x${string}`): DirectReceiptOutcome<R> {
+  // A receipt was read, and every direct caller says what it found: the warning no longer holds.
+  withdrawUnconfirmedTx(hash);
   const o = receiptOutcome({ data: receipt, isSuccess: true, isError: false }, hash);
   if (o.isReverted) return { kind: 'reverted', receipt };
   if (o.isReplaced && o.replacement) return { kind: 'replaced', receipt, replacement: o.replacement };

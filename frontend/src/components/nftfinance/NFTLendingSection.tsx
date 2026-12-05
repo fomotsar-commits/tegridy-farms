@@ -365,27 +365,25 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
 
   const { writeContract: wrap, data: wrapTx, isPending: wrapping, reset: resetWrap } = useWriteContract();
   const wrapQuery = useWaitForTransactionReceipt({ hash: wrapTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
-  const { isSuccess: wrapOk, isReverted: wrapReverted, isReceiptUnreadable: wrapUnread } = useReceiptOutcome(wrapQuery, {
+  // An unread wrap or approval may have landed: its read is made again, or the form still offers
+  // it. The form waits for that read, and a step it shows done draws no warning.
+  const { isSuccess: wrapOk, isReverted: wrapReverted, isRereading: wrapRereading } = useReceiptOutcome(wrapQuery, {
     hash: wrapTx,
     chainId: CHAIN_ID,
     repeatCost: 'wrapping again turns more of your ETH into WETH, which you can unwrap.',
+    reread: refetchWeth,
+    landed: wethShort === 0n,
   });
   const { writeContract: approve, data: approveTx, isPending: approving, reset: resetApprove } = useWriteContract();
   const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
-  const { isSuccess: approveOk, isReverted: approveReverted, isReceiptUnreadable: approveUnread } = useReceiptOutcome(approveQuery, {
+  const { isSuccess: approveOk, isReverted: approveReverted, isRereading: approveRereading } = useReceiptOutcome(approveQuery, {
     hash: approveTx,
     chainId: CHAIN_ID,
     repeatCost: 'a second approval only costs gas.',
+    reread: refetchAllowance,
+    landed: needsApproval === false,
   });
   const { signTypedDataAsync } = useSignTypedData();
-
-  // An unread wrap or approval may have landed: read again, or the form still offers it.
-  useEffect(() => {
-    if (wrapUnread) void refetchWeth();
-  }, [wrapUnread, refetchWeth]);
-  useEffect(() => {
-    if (approveUnread) void refetchAllowance();
-  }, [approveUnread, refetchAllowance]);
 
   useEffect(() => {
     if (wrapOk) {
@@ -408,7 +406,9 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
     if (approveReverted) toast.error('Approval reverted on-chain. Nothing was approved.');
   }, [approveReverted]);
 
-  const busy = wrapping || wrapQuery.isLoading || approving || approveQuery.isLoading || signing;
+  const wrapWaits = wrapQuery.isLoading || wrapRereading;
+  const approveWaits = approveQuery.isLoading || approveRereading;
+  const busy = wrapping || wrapWaits || approving || approveWaits || signing;
 
   const preflight = (): boolean => {
     // Wrong chain: the loan contract only exists on Ethereum mainnet.
@@ -522,9 +522,9 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
   const primary = !isConnected
     ? { label: 'Connect Wallet', onClick: openConnectModal ?? (() => {}) }
     : step === 0 && wethShort !== null && wethShort > 0n
-    ? { label: wrapping ? 'Confirm in Wallet...' : wrapQuery.isLoading ? 'Wrapping...' : `Wrap ${fmtWethUp(wethShort)} ETH to WETH`, onClick: handleWrap }
+    ? { label: wrapping ? 'Confirm in Wallet...' : wrapWaits ? 'Wrapping...' : `Wrap ${fmtWethUp(wethShort)} ETH to WETH`, onClick: handleWrap }
     : step === 1
-    ? { label: approving ? 'Confirm in Wallet...' : approveQuery.isLoading ? 'Approving...' : `Approve ${needed !== null ? fmtWethUp(needed) : ''} WETH`, onClick: handleApprove }
+    ? { label: approving ? 'Confirm in Wallet...' : approveWaits ? 'Approving...' : `Approve ${needed !== null ? fmtWethUp(needed) : ''} WETH`, onClick: handleApprove }
     : { label: signing ? 'Sign in Wallet...' : 'Sign Offer (no gas)', onClick: () => void handleSign() };
   // Every box the offer needs holds a valid value: the button is faded until then, so a
   // full-colour button always means a click goes to the wallet, not to an error toast.
