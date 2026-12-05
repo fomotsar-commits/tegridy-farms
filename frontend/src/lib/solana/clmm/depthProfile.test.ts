@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { tickCount } from './bitmap';
-import { depthProfile, liquidityAt } from './depthProfile';
+import { depthProfile, liquidityAt, wholeSides } from './depthProfile';
+import { MAX_TICK, MIN_TICK } from './math';
 import type { TickArrayView, TickStateView } from './program';
 
 const SPACING = 10;
@@ -61,8 +62,43 @@ describe('depthProfile', () => {
     expect(liquidityAt(d, 150)).toBe(70n);
   });
 
+  it('runs to the end of the price range on a side with no used band past the ones read', () => {
+    const bands = new Map([band(0, [tick(100, 70n), tick(200, -70n)])]);
+    const pool = { liquidity: 70n, tickCurrent: 150, tickSpacing: SPACING };
+    const below = depthProfile(pool, bands, { below: true })!;
+    expect(below.from).toBe(MIN_TICK);
+    expect(below.to).toBe(SPAN);
+    expect(liquidityAt(below, -300_000)).toBe(0n);
+    expect(liquidityAt(below, SPAN)).toBeNull();
+    const both = depthProfile(pool, bands, { below: true, above: true })!;
+    expect(both.to).toBe(MAX_TICK + 1);
+    expect(liquidityAt(both, 300_000)).toBe(0n);
+    expect(liquidityAt(both, 150)).toBe(70n);
+  });
+
+  it('a pool whose map marks no band at all is known to be empty, end to end', () => {
+    const d = depthProfile({ liquidity: 0n, tickCurrent: 5, tickSpacing: SPACING }, new Map(), { below: true, above: true })!;
+    expect(d.steps).toEqual([{ from: MIN_TICK, to: MAX_TICK + 1, liquidity: 0n }]);
+    // Without that proof, no band read is still nothing known.
+    expect(depthProfile({ liquidity: 0n, tickCurrent: 5, tickSpacing: SPACING }, new Map(), { below: true })).toBeNull();
+  });
+
   it('throws when the bands do not add up to the pool’s liquidity', () => {
     // The pool says 10 is in use, but going down the band takes 70 away.
     expect(() => depthProfile({ liquidity: 10n, tickCurrent: 150, tickSpacing: SPACING }, new Map([band(0, [tick(100, 70n), tick(200, -70n)])]))).toThrow(/do not add up/);
+  });
+});
+
+describe('wholeSides', () => {
+  it('a side is whole when its outermost marked band was read', () => {
+    expect(wholeSides([0, 600, 1200], [0, 600, 1200])).toEqual({ below: true, above: true });
+    expect(wholeSides([0, 600, 1200], [600, 1200])).toEqual({ below: false, above: true });
+    expect(wholeSides([0, 600, 1200], [0, 600])).toEqual({ below: true, above: false });
+    expect(wholeSides([0, 600, 1200], [600])).toEqual({ below: false, above: false });
+  });
+
+  it('no band marked is whole on both sides; bands marked but none read is neither', () => {
+    expect(wholeSides([], [])).toEqual({ below: true, above: true });
+    expect(wholeSides([0, 600], [])).toEqual({});
   });
 });
