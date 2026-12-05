@@ -22,6 +22,7 @@ import { checkRateLimit, checkGlobalLimit } from "./ratelimit.js";
 import { isOriginAllowed, isRequestOriginAllowed } from "./aggregator-proxy.js";
 import { readBoundedText } from "./bodycap.js";
 import { logSafe } from "./logSafe.js";
+import { solanaRpcFetch, solanaRpcUpstreams } from "./solanaUpstreams.js";
 import { CP_SWAP_PROGRAM, OFFSETS, POOL_DISCRIMINATOR_B58, POOL_STATE_LEN, WSOL_MINT, TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from "./pool-index.js";
 import { RANGE_PROGRAM } from "./venueTvl.js";
 import { PRICE_IDS_MAX } from "../../scripts/lib/venue-volume-chain.mjs";
@@ -130,17 +131,16 @@ function isAddress(s) {
   }
 }
 
-function solanaUrl(env) {
-  return env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
-}
-
 async function solanaRpc(method, params, fetchImpl, env, capBytes = SCAN_CAP_BYTES) {
-  const res = await fetchImpl(solanaUrl(env), {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
-  });
+  // The keyed upstream, then the spares when it cannot answer (solanaUpstreams.js).
+  const res = await solanaRpcFetch(
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    },
+    { fetchImpl, urls: solanaRpcUpstreams(env), timeoutMs: RPC_TIMEOUT_MS },
+  );
   if (!res.ok) throw new Error(`the chain answered HTTP ${res.status}`);
   const { text, truncated } = await readBoundedText(res, capBytes);
   if (truncated) throw new Error("the chain's answer was over the cap");
