@@ -58,11 +58,11 @@ async function render(wallet) {
   return container;
 }
 
-// The rows were read at about 15:30 UTC on 2026-12-04, and the Nakamigos bids end at about
-// 16:06 UTC that day: My Bids hides an ended bid, so the clock is held at the read time.
+// The Nakamigos rows were read at 15:59:48 UTC on 2026-12-04 and those bids end at 16:06:34 UTC
+// that day: My Bids hides an ended bid, so the clock is held at the read time.
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date("2026-12-04T15:30:00Z"));
+  vi.setSystemTime(new Date("2026-12-04T15:59:48Z"));
 });
 
 afterEach(() => {
