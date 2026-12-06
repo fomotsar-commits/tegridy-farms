@@ -327,7 +327,7 @@ Get-Content $env:LOCALAPPDATA\git-hosting\backup.log -Tail 20
   Re-run the installer after the script changes. Re-running is safe.
 - It runs daily at 03:30 while you are logged on. A missed run starts at the next chance.
 - By default it bundles: the first vault (`tegridy-farms.git`), the dev clone, the OneDrive clone,
-  memetic-fun-lab-proxy, nakamigos-app and sartoshisiding.com. To change the list, create
+  memetic-fun-lab-proxy and nakamigos-app. To change the list, create
   `%LOCALAPPDATA%\git-hosting\backup-sources.txt` with one `name=path` per line.
 - A vault never changes, so each one is bundled once by hand. The v2 vault's bundle exists:
   `tegridy-farms-ALL-v2-2026-09-29.bundle`. For a newer vault (Git Bash):
@@ -341,8 +341,7 @@ Get-Content $env:LOCALAPPDATA\git-hosting\backup.log -Tail 20
 
 ### 2H. The other repos the account owns
 
-`memetic-fun-lab-proxy`, `nakamigos-app` (trunk `master`) and `sartoshisiding.com` are in the
-daily bundles. The mirror workflow covers only tegridy-farms. To give one a standby too, make a
+`memetic-fun-lab-proxy` and `nakamigos-app` (trunk `master`) are in the daily bundles. The mirror workflow covers only tegridy-farms. To give one a standby too, make a
 private project for it in the group and seed it from a mirror clone of GitHub:
 `push-all.sh <mirror clone> <its GitLab URL> --gitlab --trunk <its trunk>`.
 
