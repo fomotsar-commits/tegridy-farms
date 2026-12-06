@@ -31,6 +31,7 @@ import { checkRateLimit } from "./ratelimit.js";
 import { isRequestOriginAllowed } from "./aggregator-proxy.js";
 import { findProgramAddress } from "./launch-pins.js";
 import { logSafe } from "./logSafe.js";
+import { solanaRpcFetch, solanaRpcUpstreams } from "./solanaUpstreams.js";
 
 export const VENUE_PROGRAM = "EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT";
 /** What GeckoTerminal shows as the DEX. */
@@ -315,15 +316,21 @@ export function parseKey(v) {
   }
 }
 
-/** One JSON-RPC call against the keyed RPC (else the public one): `result`, or a throw. Three tries on a refusal. */
-export function makeRpc(fetchImpl = globalThis.fetch, url = process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com", pauseMs = 0) {
+/**
+ * One JSON-RPC call against the keyed RPC, then the spares when it cannot answer
+ * (solanaUpstreams.js): `result`, or a throw. Three tries on a refusal.
+ */
+export function makeRpc(fetchImpl = globalThis.fetch, urls = solanaRpcUpstreams(), pauseMs = 0) {
   return async function rpc(method, params) {
     let last = "";
     for (let i = 0; i < 3; i++) {
       if (pauseMs) await sleep(pauseMs);
       let r;
       try {
-        r = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+        r = await solanaRpcFetch(
+          { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) },
+          { fetchImpl, urls },
+        );
       } catch (e) {
         last = e?.message ?? String(e);
         await sleep(400 * (i + 1));
