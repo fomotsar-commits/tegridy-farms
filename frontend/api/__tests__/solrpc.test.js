@@ -298,3 +298,82 @@ describe("solrpc proxy", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+// 2026-11-30: the keyed upstream's allowance ran out (07:11Z to 00:03Z on 12-01). The relay had
+// no other upstream, the swap's test run could not run, and every Solana swap on the site stopped.
+describe("solrpc: when the keyed upstream cannot answer, the next one does", () => {
+  const KEYED = "https://keyed.test/?api-key=secret-k1";
+  const SPARE = "https://spare.test/?api-key=secret-k2";
+  const PUBLIC = "https://api.mainnet-beta.solana.com";
+  const shape = (status, payload) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: () => null },
+    body: null,
+    text: async () => JSON.stringify(payload),
+  });
+  const SIMULATE = { jsonrpc: "2.0", method: "simulateTransaction", params: ["AQ=="], id: 7 };
+
+  beforeEach(() => {
+    vi.resetModules();
+    process.env.NODE_ENV = "test";
+    process.env.SOLANA_RPC_URL = KEYED;
+  });
+  afterEach(() => {
+    delete process.env.NODE_ENV;
+    delete process.env.SOLANA_RPC_URL;
+    delete process.env.SOLANA_RPC_URL_FALLBACK;
+    vi.restoreAllMocks();
+  });
+
+  async function call(answers) {
+    globalThis.fetch = vi.fn(async (url) => answers(url));
+    const handler = (await import(MOD)).default;
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = makeRes();
+    await handler(makeReq({ body: SIMULATE }), out.res);
+    return { ...out, errors, urls: globalThis.fetch.mock.calls.map((c) => c[0]) };
+  }
+
+  it("a spent allowance (HTTP 429): the test run is answered by the public endpoint, and the answer says which", async () => {
+    const { statusSpy, sendSpy, headerSpy, urls } = await call((url) =>
+      url === KEYED ? shape(429, { error: { code: -32429, message: "max usage reached" } }) : shape(200, { jsonrpc: "2.0", result: { value: { err: null } }, id: 7 }),
+    );
+    expect(urls).toEqual([KEYED, PUBLIC]);
+    expect(statusSpy).toHaveBeenCalledWith(200);
+    expect(sendSpy.mock.calls[0][0]).toContain('"err":null');
+    expect(headerSpy).toHaveBeenCalledWith("X-Solana-Upstream", "2");
+  });
+
+  it("a second keyed provider, when one is set, is asked before the public endpoint", async () => {
+    process.env.SOLANA_RPC_URL_FALLBACK = SPARE;
+    const { statusSpy, headerSpy, urls } = await call((url) => (url === KEYED ? shape(429, {}) : shape(200, { jsonrpc: "2.0", result: 1, id: 7 })));
+    expect(urls).toEqual([KEYED, SPARE]);
+    expect(statusSpy).toHaveBeenCalledWith(200);
+    expect(headerSpy).toHaveBeenCalledWith("X-Solana-Upstream", "2");
+  });
+
+  it("while the keyed upstream answers, nothing else is asked and the answer says upstream 1", async () => {
+    const { urls, headerSpy } = await call(() => shape(200, { jsonrpc: "2.0", result: 1, id: 7 }));
+    expect(urls).toEqual([KEYED]);
+    expect(headerSpy).toHaveBeenCalledWith("X-Solana-Upstream", "1");
+  });
+
+  it("none can answer: the same 502 the browser's senders already read", async () => {
+    process.env.SOLANA_RPC_URL_FALLBACK = SPARE;
+    const { statusSpy, jsonSpy, urls } = await call((url) => (url === PUBLIC ? Promise.reject(new TypeError("fetch failed")) : shape(503, {})));
+    expect(urls).toEqual([KEYED, SPARE, PUBLIC]);
+    expect(statusSpy).toHaveBeenCalledWith(502);
+    expect(jsonSpy).toHaveBeenCalledWith({ error: "Upstream RPC error" });
+  });
+
+  it("no log line carries an upstream's URL: a keyed URL carries its key", async () => {
+    process.env.SOLANA_RPC_URL_FALLBACK = SPARE;
+    const { errors } = await call(() => shape(429, {}));
+    expect(errors).toHaveBeenCalled();
+    const logged = JSON.stringify(errors.mock.calls);
+    expect(logged).not.toContain("secret-k1");
+    expect(logged).not.toContain("secret-k2");
+    expect(logged).not.toContain("keyed.test");
+  });
+});

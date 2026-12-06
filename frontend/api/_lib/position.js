@@ -15,6 +15,7 @@
 
 import { checkGlobalLimit, checkRateLimit } from "./ratelimit.js";
 import { logSafe } from "./logSafe.js";
+import { solanaRpcFetch } from "./solanaUpstreams.js";
 import { MAX_FEE_RATE, feeCeiling, swapShareText } from "./shareOfSwap.js";
 
 /** The id the program source declared before the deploy: nobody holds its key, so no link is served for it. */
@@ -308,26 +309,19 @@ export function resolveId(query) {
   return isAddress(id) ? id : null;
 }
 
-function rpcUrl() {
-  return process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
-}
-
 async function getAccounts(addresses) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), RPC_TIMEOUT_MS);
-  let json;
-  try {
-    const res = await fetch(rpcUrl(), {
+  // The keyed upstream, then the spares when it cannot answer (solanaUpstreams.js). Each
+  // try's deadline covers its body too.
+  const res = await solanaRpcFetch(
+    {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getMultipleAccounts", params: [addresses, { encoding: "base64", commitment: "confirmed" }] }),
-      signal: ctrl.signal,
-    });
-    if (!res.ok) throw new Error(`solana rpc ${res.status}`);
-    json = await res.json();
-  } finally {
-    clearTimeout(timer);
-  }
+    },
+    { timeoutMs: RPC_TIMEOUT_MS },
+  );
+  if (!res.ok) throw new Error(`solana rpc ${res.status}`);
+  const json = await res.json();
   if (json.error || !Array.isArray(json.result?.value) || json.result.value.length !== addresses.length) throw new Error("solana rpc did not answer");
   return json.result.value.map((v) => {
     if (v === null) return null;
