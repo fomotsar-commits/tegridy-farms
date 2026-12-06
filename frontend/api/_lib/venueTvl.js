@@ -58,6 +58,7 @@ import { checkRateLimit, checkGlobalLimit } from "./ratelimit.js";
 import { isOriginAllowed, isRequestOriginAllowed } from "./aggregator-proxy.js";
 import { readBoundedText } from "./bodycap.js";
 import { logSafe } from "./logSafe.js";
+import { solanaRpcFetch } from "./solanaUpstreams.js";
 import { CP_SWAP_PROGRAM, OFFSETS, POOL_DISCRIMINATOR_B58, POOL_STATE_LEN, QUOTE_COINS } from "./pool-index.js";
 import { EVM_CHAINS, HYPEREVM_V3, PRICE_IDS_MAX, hyperEvmCounted, listV3Pools } from "../../scripts/lib/venue-volume-chain.mjs";
 import { spotPrice } from "../../scripts/venue-volume.mjs";
@@ -238,17 +239,16 @@ export function __resetVenueTvl() {
   decimalsCache.clear();
 }
 
-function solanaUrl() {
-  return process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
-}
-
 async function solanaRpc(method, params, fetchImpl, capBytes = 1024 * 1024) {
-  const res = await fetchImpl(solanaUrl(), {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
-  });
+  // The keyed upstream, then the spares when it cannot answer (solanaUpstreams.js).
+  const res = await solanaRpcFetch(
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    },
+    { fetchImpl, timeoutMs: RPC_TIMEOUT_MS },
+  );
   if (!res.ok) throw new Error(`solana HTTP ${res.status}`);
   const { text, truncated } = await readBoundedText(res, capBytes);
   if (truncated) throw new Error("solana answer over cap");
