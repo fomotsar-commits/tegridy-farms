@@ -15,6 +15,36 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-03: a free RPC's 429 on CI is the runner IP's budget, not our burst, and it outlasts anvil's retries
+
+**Believed:** anvil rides out a 429 itself (alloy's retry layer accepts 429), so the fork relay need only retry
+what anvil will not; and anvil's genesis burst (ten dev accounts read at once) is what trips drpc's free limit,
+so capping concurrency would stop it.
+
+**Measured:**
+- 150 concurrent `eth_getBalance` reads at eth.drpc.org from a home connection: 150 answered 200, none 429. On CI
+  the 429 (`You reached Public endpoint rate limit`, code 15) also came mid-suite, at about 5 reads/s: job
+  144063338235 lost anvil to SIGABRT on the EIP-2935 read 3.5 minutes in. The budget is spent by the shared
+  runner IP, so a concurrency cap would not have helped.
+- anvil 1.5.1 forking a fake upstream that answered drpc's verbatim 429 for 15 s: dead at 5.3 s after 6 requests,
+  `Max retries exceeded HTTP error 429`. On CI, anvil 1.7.1 died at genesis about 10 s after spawn. anvil's 429
+  retries last about 5 s.
+- The same storm through the relay retrying 429 (jittered backoff 250 ms to 8 s, `Retry-After` as a floor, 40 s
+  deadline): anvil bound at 19.8 s and served real WETH state. A 50 s storm: the relay gave up at 40 s, anvil's
+  own retry went back through it, and anvil bound at 57.9 s.
+- With the relay on CI (job 144356094110, 15:12Z): 76 reads, 543 attempts in 90 s, 498 of them 429 (92%), at
+  about 6 attempts/s. drpc's docs put the per-IP floor at about 40 eth_call/s, so that refusal was not this run's
+  rate, and no retry policy rides it. The same job on another branch 10 minutes earlier met no 429. anvil, still
+  waiting on refused reads, printed nothing: the failure box said "cause: unknown" above the relay's 429 count.
+
+**Do:**
+- A client that retries a status may still give up long before the upstream relents. Measure the client's retry
+  budget against how long the refusal lasts.
+- Before capping concurrency against a rate limit, burst the endpoint from another IP. If it does not trip, the
+  limit is other people's traffic and only waiting helps.
+- A startup wait in front of a retrying dependency must outlast its retry budget: derive it from that deadline.
+- A process waiting on a retrying middleman says nothing while it waits. Name the cause from the middleman's count.
+
 ## 2026-12-02: an RPC quota running out is not a blip the indexer rides out on its fallback list
 
 **Believed:** with `PONDER_RPC_URL_1..3` set, a provider that stops answering costs the EVM indexer a few
