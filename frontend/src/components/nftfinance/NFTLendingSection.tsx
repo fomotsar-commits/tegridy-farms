@@ -363,6 +363,12 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
   // step on a read that did not come back.
   const step = wethShort === null || needsApproval === null ? 0 : wethShort > 0n ? 0 : needsApproval ? 1 : 2;
 
+  // What the WETH and the allowance had to reach when each step was pressed. A step is done
+  // when the read reaches that, never the amount typed since: lowering the box under what is
+  // held made a wrap still pending read as landed, and its warning came down.
+  const [wrapTarget, setWrapTarget] = useState<bigint | null>(null);
+  const [approveTarget, setApproveTarget] = useState<bigint | null>(null);
+
   const { writeContract: wrap, data: wrapTx, isPending: wrapping, reset: resetWrap } = useWriteContract();
   const wrapQuery = useWaitForTransactionReceipt({ hash: wrapTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   // An unread wrap or approval may have landed: its read is made again, or the form still offers
@@ -372,7 +378,7 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
     chainId: CHAIN_ID,
     repeatCost: 'wrapping again turns more of your ETH into WETH, which you can unwrap.',
     reread: refetchWeth,
-    landed: wethShort === 0n,
+    landed: wrapTarget !== null && typeof wethBalance === 'bigint' && wethBalance >= wrapTarget,
   });
   const { writeContract: approve, data: approveTx, isPending: approving, reset: resetApprove } = useWriteContract();
   const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
@@ -381,7 +387,7 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
     chainId: CHAIN_ID,
     repeatCost: 'a second approval only costs gas.',
     reread: refetchAllowance,
-    landed: needsApproval === false,
+    landed: approveTarget !== null && typeof allowance === 'bigint' && allowance >= approveTarget,
   });
   const { signTypedDataAsync } = useSignTypedData();
 
@@ -421,11 +427,12 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
   };
 
   const handleWrap = () => {
-    if (!preflight() || wethShort === null || wethShort === 0n) return;
+    if (!preflight() || needed === null || wethShort === null || wethShort === 0n) return;
     if (ethBalance && ethBalance.value < wethShort) {
       toast.error(`You need ${fmtWethUp(wethShort)} more ETH to wrap.`);
       return;
     }
+    setWrapTarget(needed);
     wrap(
       { chainId: CHAIN_ID, address: WETH_ADDRESS, abi: WETH_DEPOSIT_ABI, functionName: 'deposit', value: wethShort },
       { onError: (err) => surfaceTxError(err, toast, { component: 'NFTLendingSection.wrap' }) },
@@ -434,6 +441,7 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
 
   const handleApprove = () => {
     if (!preflight() || needed === null) return;
+    setApproveTarget(needed);
     approve(
       { chainId: CHAIN_ID, address: WETH_ADDRESS, abi: ERC20_ABI, functionName: 'approve', args: [GONDI_LOAN_ADDRESS, needed] },
       { onError: (err) => surfaceTxError(err, toast, { component: 'NFTLendingSection.approveWeth' }) },

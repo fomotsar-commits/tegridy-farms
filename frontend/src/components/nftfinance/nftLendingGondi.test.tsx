@@ -332,9 +332,16 @@ describe('lend: what the offer means and where it stands', () => {
   const costs = () => vi.mocked(toast.warning).mock.calls.map(([, shown]) => (shown as { description: string }).description);
   /** The form, filled, with its wrap and its approval sent and both receipts unread. */
   function unreadOnTheForm(held: bigint, approved: bigint, hash: `0x${string}`) {
-    weth(held, approved);
+    // As a visitor does it: the wrap, then the approval, each pressed for the 1 WETH asked.
+    // `held` and `approved` are what the reads show once both are sent.
+    weth(0n, 0n);
     renderWithProviders(<NFTLendingSection />);
     fillLend();
+    fireEvent.click(screen.getByRole('button', { name: /^Wrap .* ETH to WETH$/ }));
+    weth(parseEther('1'), 0n);
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'APR (%)' }), { target: { value: '12' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Approve .* WETH$/ }));
+    weth(held, approved);
     vi.mocked(toast.warning).mockClear();
     // The double has one write for the page, so both are unread. It answers on the next render:
     // typing the rate again makes one.
@@ -379,6 +386,69 @@ describe('lend: what the offer means and where it stands', () => {
     release();
     await waitFor(() => expect(costs().some((d) => /a second approval only costs gas/.test(d))).toBe(true));
     expect((screen.getByRole('button', { name: /^Approve .* WETH$/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  // "Done" is judged against what the step sent had to reach, not the amount typed afterwards.
+  // Judged against the box, lowering the amount below what is held made an unread, still
+  // pending wrap look landed: its warning came down and the same wrap was offered again.
+  const dismissed = () => vi.mocked(toast.dismiss).mock.calls.map(([id]) => id);
+  const settle = () => new Promise((r) => setTimeout(r, 100));
+  const amountBox = () => screen.getByRole('spinbutton', { name: 'Loan amount (WETH)' });
+
+  it('lowering the amount does not take an unread wrap\'s warning down', async () => {
+    const hash = `0x${'7'.repeat(64)}` as const;
+    weth(parseEther('0.5'), 0n); // holds 0.5, wants to lend 1: "Wrap 0.5000 ETH to WETH"
+    renderWithProviders(<NFTLendingSection />);
+    fillLend();
+    fireEvent.click(screen.getByRole('button', { name: 'Wrap 0.5000 ETH to WETH' }));
+    vi.mocked(toast.warning).mockClear();
+    vi.mocked(toast.dismiss).mockClear();
+    wagmiMock.setWriteStatus({ hash, receiptError: new TransactionReceiptNotFoundError({ hash }) });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'APR (%)' }), { target: { value: '11' } });
+    await waitFor(() => expect(costs().some((d) => /wrapping again/.test(d))).toBe(true));
+    // The chain has said nothing new. The lender lowers the amount to what they already hold.
+    fireEvent.change(amountBox(), { target: { value: '0.4' } });
+    await settle();
+    expect(dismissed()).not.toContain(`unconfirmed-${hash}`);
+    // Back to 1: the wrap is offered again, and the warning about the first is still up.
+    fireEvent.change(amountBox(), { target: { value: '1' } });
+    await settle();
+    expect(dismissed()).not.toContain(`unconfirmed-${hash}`);
+  });
+
+  it('lowering the amount does not take an unread approval\'s warning down', async () => {
+    const hash = `0x${'8'.repeat(64)}` as const;
+    weth(parseEther('5'), parseEther('0.5')); // 0.5 approved, wants to lend 1: "Approve 1.0000 WETH"
+    renderWithProviders(<NFTLendingSection />);
+    fillLend();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve 1.0000 WETH' }));
+    vi.mocked(toast.warning).mockClear();
+    vi.mocked(toast.dismiss).mockClear();
+    wagmiMock.setWriteStatus({ hash, receiptError: new TransactionReceiptNotFoundError({ hash }) });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'APR (%)' }), { target: { value: '11' } });
+    await waitFor(() => expect(costs().some((d) => /a second approval only costs gas/.test(d))).toBe(true));
+    fireEvent.change(amountBox(), { target: { value: '0.4' } });
+    await settle();
+    expect(dismissed()).not.toContain(`unconfirmed-${hash}`);
+  });
+
+  it('a wrap the WETH read shows reached its target draws no warning, whatever is typed after', async () => {
+    const hash = `0x${'9'.repeat(64)}` as const;
+    weth(parseEther('0.5'), 0n);
+    renderWithProviders(<NFTLendingSection />);
+    fillLend();
+    fireEvent.click(screen.getByRole('button', { name: 'Wrap 0.5000 ETH to WETH' }));
+    vi.mocked(toast.warning).mockClear();
+    weth(parseEther('1'), 0n); // the wrap did land: 1 WETH held, the 1 it was sent to reach
+    wagmiMock.setWriteStatus({ hash, receiptError: new TransactionReceiptNotFoundError({ hash }) });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'APR (%)' }), { target: { value: '11' } });
+    // The read shows it: the form moves on to the approval, and the wrap says nothing.
+    await screen.findByRole('button', { name: /^Approve .* WETH$/ });
+    expect(wagmiMock.refetched()).toContain('balanceOf');
+    expect(costs().some((d) => /wrapping again/.test(d))).toBe(false);
+    fireEvent.change(amountBox(), { target: { value: '2' } }); // asking for more later changes nothing
+    await settle();
+    expect(costs().some((d) => /wrapping again/.test(d))).toBe(false);
   });
 
   it('says what the lender owns if it is not repaid, and that an empty book makes it the first offer', async () => {
