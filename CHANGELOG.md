@@ -9,6 +9,8 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-03
 
+- Swap (Solana): swaps between SOL, USDC, USDT and staked SOL (JitoSOL, mSOL, bSOL, INF) go through again. The site's check refused every one with "the swap charges a different fee than the venue set": the quote asked for the 0.05% these pairs pay, and the check expected 0.5%.
+- Solana: when the site's Solana data provider stops answering, swaps and every Solana figure on the site move to a spare by themselves. On 11-30 the provider stopped answering and no Solana swap went through on the site for about 17 hours.
 - Swap, launch and Range on Solana: a double tap on Cancel, Start over or Close no longer presses what appears under your finger as the form comes back (often Review, which built the transaction again).
 - The Gold Card: this site no longer sells it (it paid no ETH and nothing here needs it). If you hold a paid term, its page says about how much TOWELI ending it sends back and ends it in one transaction. The TOWELI room says its staking is closing wherever it invited a new stake or promised rewards, and its row on Earn reads Closing: claim only. Words that called the venue Tegridy, link previews included, now say memetics.finance.
 

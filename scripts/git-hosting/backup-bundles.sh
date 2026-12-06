@@ -21,7 +21,6 @@ DEFAULT_SOURCES=(
   "tegridy-farms-onedrive=/c/Users/jimbo/OneDrive/Desktop/tegriddy farms"
   "memetic-fun-lab-proxy=/c/Users/jimbo/OneDrive/Desktop/memetic.fun/lab-proxy"
   "nakamigos-app=/c/Users/jimbo/OneDrive/Desktop/nakamigos-app"
-  "sartoshisiding.com=/c/Users/jimbo/OneDrive/Desktop/siding/website"
 )
 SOURCES_FILE="$(dirname "$0")/backup-sources.txt"
 if [[ -n ${BACKUP_SOURCES+x} ]]; then

@@ -32,6 +32,56 @@ the file when and how it was read (`frontend/src/nakamigos/__fixtures__/openseaO
 agreeing on a field name proves nothing about the service: read it once. Copied rows carry real end times (these bids
 ended 7 minutes after the read), so a test that uses them holds the clock at the read time (`vi.setSystemTime`).
 
+## 2026-12-03: a free RPC's 429 on CI is the runner IP's budget, not our burst, and it outlasts anvil's retries
+
+**Believed:** anvil rides out a 429 itself (alloy's retry layer accepts 429), so the fork relay need only retry
+what anvil will not; and anvil's genesis burst (ten dev accounts read at once) is what trips drpc's free limit,
+so capping concurrency would stop it.
+
+**Measured:**
+- 150 concurrent `eth_getBalance` reads at eth.drpc.org from a home connection: 150 answered 200, none 429. On CI
+  the 429 (`You reached Public endpoint rate limit`, code 15) also came mid-suite, at about 5 reads/s: job
+  144063338235 lost anvil to SIGABRT on the EIP-2935 read 3.5 minutes in. The budget is spent by the shared
+  runner IP, so a concurrency cap would not have helped.
+- anvil 1.5.1 forking a fake upstream that answered drpc's verbatim 429 for 15 s: dead at 5.3 s after 6 requests,
+  `Max retries exceeded HTTP error 429`. On CI, anvil 1.7.1 died at genesis about 10 s after spawn. anvil's 429
+  retries last about 5 s.
+- The same storm through the relay retrying 429 (jittered backoff 250 ms to 8 s, `Retry-After` as a floor, 40 s
+  deadline): anvil bound at 19.8 s and served real WETH state. A 50 s storm: the relay gave up at 40 s, anvil's
+  own retry went back through it, and anvil bound at 57.9 s.
+- With the relay on CI (job 144356094110, 15:12Z): 76 reads, 543 attempts in 90 s, 498 of them 429 (92%), at
+  about 6 attempts/s. drpc's docs put the per-IP floor at about 40 eth_call/s, so that refusal was not this run's
+  rate, and no retry policy rides it. The same job on another branch 10 minutes earlier met no 429. anvil, still
+  waiting on refused reads, printed nothing: the failure box said "cause: unknown" above the relay's 429 count.
+
+**Do:**
+- A client that retries a status may still give up long before the upstream relents. Measure the client's retry
+  budget against how long the refusal lasts.
+- Before capping concurrency against a rate limit, burst the endpoint from another IP. If it does not trip, the
+  limit is other people's traffic and only waiting helps.
+- A startup wait in front of a retrying dependency must outlast its retry budget: derive it from that deadline.
+- A process waiting on a retrying middleman says nothing while it waits. Name the cause from the middleman's count.
+
+## 2026-12-02: an RPC quota running out is not a blip the indexer rides out on its fallback list
+
+**Believed:** with `PONDER_RPC_URL_1..3` set, a provider that stops answering costs the EVM indexer a few
+retries, then viem's `fallback` moves on and the service stays up.
+
+**Measured** (Railway logs of the 2026-09-04 build, ponder 0.8.33, viem 2.48.1; read 2026-12-02): on
+2026-11-30 at 14:57Z every call in the log came back "Monthly capacity limit exceeded" from Alchemy. Ponder
+retries a request 10 times (`RETRY_COUNT = 9` in `src/utils/requestQueue.ts`), then treats the error as
+uncaught and exits with code 1. Railway restarted it at 14:58Z, it died the same way at 15:01Z, and the card
+has read "Crashed" ever since. The final error named the Alchemy URL, and viem's fallback throws the last provider's error, so
+the list never reached a provider that answered. nginx stayed up: it refused `/metrics` itself in 3.6 s,
+while `/health`, `/ready` and `/graphql` hung 120 s and then returned nginx's own 504. With no
+`pollingInterval`, Ponder asks for the head every 1 s (`?? 1_000` in `src/build/configAndIndexingFunctions.ts`),
+twelve times per 12 s mainnet block.
+
+**Do:** when `/ready` times out, look past nginx first: a fast 404 on `/metrics` next to a slow 504 on
+`/health` means nginx is up and Ponder did not answer in time. Only the Railway service card and its
+logs tell a stopped process from a hung one. Keep one RPC in the list on a different provider or
+account from the others, and set `pollingInterval` per network.
+
 ## 2026-12-02: with a page change held, the browser's history is already one entry ahead, and a state reset can be dropped
 
 **Believed:** while the old page is held (the note below), the router's location and the browser agree, so a press on

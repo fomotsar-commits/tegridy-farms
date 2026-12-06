@@ -85,6 +85,7 @@ import { checkRateLimit, checkGlobalLimit } from "./ratelimit.js";
 import { readBoundedText, MAX_RESPONSE_BYTES } from "./bodycap.js";
 import { logSafe } from "./logSafe.js";
 import { isRequestOriginAllowed } from "./aggregator-proxy.js";
+import { solanaRpcFetch } from "./solanaUpstreams.js";
 
 /** The live cp-swap program (vault-owned), the same id on the local e2e validator. */
 export const CP_SWAP_PROGRAM = "EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT";
@@ -168,18 +169,17 @@ export function parseKey(v) {
   }
 }
 
-function upstreamUrl() {
-  return process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
-}
-
 /** One JSON-RPC call; returns `result`, throws on anything else (never "empty"). */
 async function rpc(method, params, fetchImpl) {
-  const res = await fetchImpl(upstreamUrl(), {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
-  });
+  // The keyed upstream, then the spares when it cannot answer (solanaUpstreams.js).
+  const res = await solanaRpcFetch(
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    },
+    { fetchImpl, timeoutMs: RPC_TIMEOUT_MS },
+  );
   if (!res.ok) throw new Error(`upstream HTTP ${res.status}`);
   const { text, truncated } = await readBoundedText(res, MAX_RESPONSE_BYTES);
   if (truncated) throw new Error("upstream response over cap");
