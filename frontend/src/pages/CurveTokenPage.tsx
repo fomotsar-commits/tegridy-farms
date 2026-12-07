@@ -37,7 +37,7 @@ import { CopyButton } from '../components/ui/CopyButton';
 import { getTokenUrl } from '../lib/explorer';
 import { ERC20_ABI } from '../lib/contracts';
 import { shortenAddress } from '../lib/formatting';
-import { noteReplacement } from '../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../lib/txErrors';
 
 const PAGE_ID = 'eth-curve';
 const cardStyle = { border: '1px solid rgba(255,255,255,0.12)', background: 'rgba(6,12,26,0.6)' } as const;
@@ -121,6 +121,7 @@ export function CurveCreatorClaim({ launcher, chainId, token, creator }: { launc
     chainId,
     query: { enabled: txHash !== null },
     onReplaced: noteReplacement,
+    timeout: RECEIPT_WAIT_TIMEOUT_MS,
   });
   // A claim the wallet cancelled or replaced is a fourth end: the wait resolves
   // with the cancel's success receipt, which said "Creator fees claimed."

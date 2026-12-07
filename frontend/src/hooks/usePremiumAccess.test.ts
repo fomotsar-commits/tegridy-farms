@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { parseEther } from 'viem';
+import { parseEther, TransactionReceiptNotFoundError } from 'viem';
+import { toast } from 'sonner';
 import { wagmiMock } from '../test-utils/wagmi-mocks';
 
 vi.mock('sonner', () => ({
@@ -140,6 +141,18 @@ describe('usePremiumAccess: the retired Gold Card', () => {
     const { result } = renderHook(() => usePremiumAccess());
     result.current.cancelSubscription();
     expect(wagmiMock.writeContract()).not.toHaveBeenCalled();
+  });
+
+  // surfaceUnconfirmedTx writes "if it landed, " before every repeat cost: said twice, it stutters.
+  it('an unread cancel says "if it landed" once, then what a second one would do', () => {
+    stubPaidTerm();
+    const sent = `0x${'9'.repeat(64)}` as const;
+    wagmiMock.setWriteStatus({ hash: sent, receiptError: new TransactionReceiptNotFoundError({ hash: sent }) });
+    vi.mocked(toast.warning).mockClear();
+    renderHook(() => usePremiumAccess());
+    const [, shown] = vi.mocked(toast.warning).mock.lastCall as unknown as [string, { description: string }];
+    expect(shown.description.match(/if it landed/g)).toHaveLength(1);
+    expect(shown.description).toContain('if it landed, your paid term has ended and its TOWELI is in your wallet; a second one only fails.');
   });
 });
 

@@ -5,6 +5,8 @@
 // a swap it did not read. Keyless endpoints only; every address is pinned to
 // scripts/addresses.json by venue-volume.test.mjs.
 
+import { solanaRpcFetch } from "../../api/_lib/solanaUpstreams.js";
+
 export const VENUE_PROGRAM = "EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT";
 export const JUPITER_PROGRAM = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
 // The Squads vault's WSOL, USDC and USDT accounts: the site's Jupiter fee lands in one of
@@ -350,15 +352,22 @@ async function postJson(fetchImpl, url, body, timeoutMs = 30_000) {
   return r;
 }
 
-/** Solana JSON-RPC with backoff on 429 and 5xx. Throws on an RPC error. */
-export function solanaRpc({ fetchImpl = globalThis.fetch, url = SOLANA_RPC, pauseMs = 250, wait = sleep } = {}) {
+/**
+ * Solana JSON-RPC with backoff on 429 and 5xx. Throws on an RPC error. `urls` are tried in
+ * order on each attempt, moving on when one cannot answer (api/_lib/solanaUpstreams.js); the
+ * hourly job passes none and reads the public endpoint alone, as it always has.
+ */
+export function solanaRpc({ fetchImpl = globalThis.fetch, url = SOLANA_RPC, urls = [url], pauseMs = 250, wait = sleep } = {}) {
   return async function call(method, params) {
     let last = "";
     for (let i = 0; i < 8; i++) {
       if (pauseMs) await wait(pauseMs);
       let r;
       try {
-        r = await postJson(fetchImpl, url, { jsonrpc: "2.0", id: 1, method, params });
+        r = await solanaRpcFetch(
+          { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) },
+          { fetchImpl, urls, timeoutMs: 30_000 },
+        );
       } catch (e) {
         last = e.message;
         await wait(2000 * (i + 1));
