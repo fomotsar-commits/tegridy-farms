@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { isCreatedPool, type PoolEntry, type PoolView } from '../../../lib/solana/lp/poolFinder';
 import { REFERENCE_NAME, formatWhen, vaultFreezer, type PoolHealth, type PriceReference, type WithdrawalsState } from '../../../lib/solana/lp/poolHealth';
 import { feeRateText, formatSolPrice, priceText, quoteText, tokenText, tradeCostText, turnedDiff } from '../../../lib/solana/lp/format';
@@ -267,15 +267,15 @@ function SheetPoolRows({ price, quote, unit, split }: { price: PoolHealth['price
 }
 
 /**
- * A wish that names this pool and cannot end in its Add form (PoolFinder `LpWish.pool`:
- * the pool refuses deposits, could not be checked or read, has a deposit pending, or
- * adding is paused). The card comes onto the screen and its heading takes focus, once,
- * so this pool's own reason is what the visitor reads, by eye, keyboard or screen
- * reader. Nothing else opens in its place.
+ * A wish naming this pool that cannot end in its Add form (PoolFinder `LpWish.pool`: refused,
+ * unchecked, unread, a deposit pending, or adding paused): nothing opens; the heading takes focus
+ * and the card comes onto the screen, once, so the visitor reads its reason by eye, keyboard or
+ * screen reader. In a layout effect, so both land in the commit that draws the reason; the ref
+ * keeps a Suspense boundary's re-show from repeating it (NOTES 2026-10-10).
  */
 function useShownOnce(showNow: number, onActed: ((n: number) => void) | undefined, card: RefObject<HTMLLIElement | null>, heading: RefObject<HTMLHeadingElement | null>, atTop = false) {
   const shown = useRef(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!showNow || shown.current === showNow) return;
     shown.current = showNow;
     heading.current?.focus({ preventScroll: true });

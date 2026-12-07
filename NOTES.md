@@ -31,6 +31,28 @@ toast's action button at `height: 24px`, so a 44 px target needs `min-height`;
 leaves the unnamed sides at the default). Assert the toast's box against the header's box at 390: the prop reading
 right proves nothing.
 
+## 2026-12-04: a focus check right after `findBy` races the effect that moves focus, and `waitFor` around it hides the race
+
+**Believed:** the refused-pool cases of `LpDoor.test.tsx` failed now and then on CI (#1109, #1159,
+2026-11-08) because the runner was slow, so waiting for the heading to take focus
+(`await waitFor(() => expect(heading).toHaveFocus())`, #1107) fixed them.
+
+**Measured** (React 19.3.1, scheduler 0.28.0, @testing-library/react 16.3.3, jsdom 30.1.1, Node 24;
+the file run 24 times, 6 at a time, on an 18-core PC): the card moved focus in a `useEffect`. A
+commit that no click caused (here, the answer to the lookup the press starts) runs its passive
+effects in a later scheduler task, a `setImmediate` under Node. `findBy*` resolves in an observer
+callback right after the commit, then RTL's `asyncWrapper` waits a `setTimeout(0)` before the test
+goes on; which fires first depends on load. The check without `waitFor` failed 7 of 24 runs, six
+different cases, focus on `<body>` each time. With `waitFor` it passed 24 of 24, while the card
+still drew its reason a task before its heading took focus. A `MutationObserver` that reads
+`document.activeElement` when the reason lands failed 24 of 24 on that card (all 12 cases) and
+passed 24 of 24 once the move was a `useLayoutEffect`.
+
+**Do:** move focus, and scroll, in `useLayoutEffect`, with a ref so one request acts once. Test
+it with the observer (the 2026-10-10 entry below), never with `waitFor` on focus: that passes on
+code that moves focus late. A click is not the risk: RTL fires it inside `act()`, so its effects
+have run when `fireEvent` returns. The risk is the effects of an async answer.
+
 ## 2026-12-03: a line added to a warning was not read as long as the warning lasted
 
 **Believed:** a long-lived toast with a "Check on Explorer" button stays while the visitor checks, and the callers of
