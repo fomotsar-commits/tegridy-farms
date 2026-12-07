@@ -15,6 +15,76 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-04: a focus check right after `findBy` races the effect that moves focus, and `waitFor` around it hides the race
+
+**Believed:** the refused-pool cases of `LpDoor.test.tsx` failed now and then on CI (#1109, #1159,
+2026-11-08) because the runner was slow, so waiting for the heading to take focus
+(`await waitFor(() => expect(heading).toHaveFocus())`, #1107) fixed them.
+
+**Measured** (React 19.3.1, scheduler 0.28.0, @testing-library/react 16.3.3, jsdom 30.1.1, Node 24;
+the file run 24 times, 6 at a time, on an 18-core PC): the card moved focus in a `useEffect`. A
+commit that no click caused (here, the answer to the lookup the press starts) runs its passive
+effects in a later scheduler task, a `setImmediate` under Node. `findBy*` resolves in an observer
+callback right after the commit, then RTL's `asyncWrapper` waits a `setTimeout(0)` before the test
+goes on; which fires first depends on load. The check without `waitFor` failed 7 of 24 runs, six
+different cases, focus on `<body>` each time. With `waitFor` it passed 24 of 24, while the card
+still drew its reason a task before its heading took focus. A `MutationObserver` that reads
+`document.activeElement` when the reason lands failed 24 of 24 on that card (all 12 cases) and
+passed 24 of 24 once the move was a `useLayoutEffect`.
+
+**Do:** move focus, and scroll, in `useLayoutEffect`, with a ref so one request acts once. Test
+it with the observer (the 2026-10-10 entry below), never with `waitFor` on focus: that passes on
+code that moves focus late. A click is not the risk: RTL fires it inside `act()`, so its effects
+have run when `fireEvent` returns. The risk is the effects of an async answer.
+
+## 2026-12-03: a line added to a warning was not read as long as the warning lasted
+
+**Believed:** a long-lived toast with a "Check on Explorer" button stays while the visitor checks, and the callers of
+the shared receipt helpers are all the screens that word an unread receipt.
+
+**Measured** (sonner 2.0.8 rendered for real, and a phone-width walk on a production build, 2026-12-03):
+- sonner closes a toast when its action button is pressed unless the handler calls `event.preventDefault()`. The press
+  that went to the explorer threw away the advice and the hash. A fake toast in a unit test cannot show this.
+- `useHyperEvm.ts` waits through the shared helper but writes its own failure line, so it never raised the shared
+  warning. A sweep for the helper's warning callers missed it; its words were "could not be confirmed yet".
+
+**Do:** render the real toaster for anything about what survives a press, and when changing what a warning says,
+search for the words an outcome is told in (`unreadable`, "could not be confirmed"), not only for the helper.
+
+**Also believed:** an unread warning ends a transaction's story. It does not: a return to the tab starts the wait
+again. `useYieldDeposit` marked the hash settled when it warned, so the later success was thrown away. **Do:** give
+"warned unread" its own marker, and test unread followed by a receipt, not only unread on its own.
+
+## 2026-12-03: a free RPC's 429 on CI is the runner IP's budget, not our burst, and it outlasts anvil's retries
+
+**Believed:** anvil rides out a 429 itself (alloy's retry layer accepts 429), so the fork relay need only retry
+what anvil will not; and anvil's genesis burst (ten dev accounts read at once) is what trips drpc's free limit,
+so capping concurrency would stop it.
+
+**Measured:**
+- 150 concurrent `eth_getBalance` reads at eth.drpc.org from a home connection: 150 answered 200, none 429. On CI
+  the 429 (`You reached Public endpoint rate limit`, code 15) also came mid-suite, at about 5 reads/s: job
+  144063338235 lost anvil to SIGABRT on the EIP-2935 read 3.5 minutes in. The budget is spent by the shared
+  runner IP, so a concurrency cap would not have helped.
+- anvil 1.5.1 forking a fake upstream that answered drpc's verbatim 429 for 15 s: dead at 5.3 s after 6 requests,
+  `Max retries exceeded HTTP error 429`. On CI, anvil 1.7.1 died at genesis about 10 s after spawn. anvil's 429
+  retries last about 5 s.
+- The same storm through the relay retrying 429 (jittered backoff 250 ms to 8 s, `Retry-After` as a floor, 40 s
+  deadline): anvil bound at 19.8 s and served real WETH state. A 50 s storm: the relay gave up at 40 s, anvil's
+  own retry went back through it, and anvil bound at 57.9 s.
+- With the relay on CI (job 144356094110, 15:12Z): 76 reads, 543 attempts in 90 s, 498 of them 429 (92%), at
+  about 6 attempts/s. drpc's docs put the per-IP floor at about 40 eth_call/s, so that refusal was not this run's
+  rate, and no retry policy rides it. The same job on another branch 10 minutes earlier met no 429. anvil, still
+  waiting on refused reads, printed nothing: the failure box said "cause: unknown" above the relay's 429 count.
+
+**Do:**
+- A client that retries a status may still give up long before the upstream relents. Measure the client's retry
+  budget against how long the refusal lasts.
+- Before capping concurrency against a rate limit, burst the endpoint from another IP. If it does not trip, the
+  limit is other people's traffic and only waiting helps.
+- A startup wait in front of a retrying dependency must outlast its retry budget: derive it from that deadline.
+- A process waiting on a retrying middleman says nothing while it waits. Name the cause from the middleman's count.
+
 ## 2026-12-02: an RPC quota running out is not a blip the indexer rides out on its fallback list
 
 **Believed:** with `PONDER_RPC_URL_1..3` set, a provider that stops answering costs the EVM indexer a few
@@ -83,6 +153,40 @@ files held. `recordVideo` does not stop the page; Playwright's own ffmpeg (ms-pl
 PNG with `-r 25` (it has no `fps` filter). The video runs a few hundred ms behind the page's clock.
 
 **Do:** record video for pictures and log frames in the page (rAF, or a MutationObserver for commits) for timings.
+
+## 2026-12-01: a minor viem bump with one red test was one assertion to re-pin
+
+**Believed:** Dependabot's viem 2.56.8 to 2.58.8 (wagmi 3.7.7 to 3.7.11) changed one error shape, so one of the
+14 tests in `lib/txErrors.receipt.test.ts` needed a new expectation.
+
+**Measured** (the real actions against a scripted EIP-1193 provider, and `config.getClient()` per chain, 2026-12-01):
+- A mined transaction whose receipt reads `null`: 2.56.8 threw `TransactionReceiptNotFoundError`; 2.58.8 keeps
+  polling. wagmi's action passes `timeout: 0` unless told, which is no timer, so a hook wait had no end.
+- A `timeout` is per attempt: with a TanStack client on `retry: 2` the timed-out wait ran three times
+  (`failureCount` 3).
+- viem reads the receipt again only when the head moves. A scripted node with a fixed `eth_blockNumber` read it
+  twice in 600 ms and looks like a wait that stopped; with an advancing head, more than ten times.
+- Base's client polling went from 1000 ms to 500 ms (the chain gained `blockTime: 200`). Nothing failed over it.
+- `package-lock.json` is marked `binary` in `.gitattributes`, so a rebase conflicts on it even when the two sides
+  touch different packages. `git merge-file -p trunk base theirs` merged it, with the same changed lines as the bump.
+- Green unit tests, red fork job (2026-12-02): three specs in `e2e/` pin "could not confirm" for a mined
+  transaction whose receipt reads `null`. A timeout in minutes never showed it in their window. The unit pin had
+  been re-pinned to the library's new behaviour, which hid that the site's own behaviour had moved.
+- A warning at about 30 s still failed the swap spec's second half: a quote older than 30 s only refreshes on the
+  next press, so "press Swap again" sent nothing. Locally, `CI=1 npm run e2e` is the run to believe: without it
+  the specs share one fork in parallel and fail for reasons of their own.
+- A 180 s bound also reached merely pending transactions, and handlers treat that as final: read in the code,
+  seven screens would not show a later landing. Screens now wait 30 minutes; `lib/minedUnread.ts` ends only the
+  mined-and-unread wait early. It overrides the client's `waitForTransactionReceipt`, which wagmi calls and
+  `client.extend(publicActions)` keeps.
+- That watch passed its tests and was wrong twice: one empty or refused read ended a wait, and a receipt it read
+  one look late was thrown away while viem waited for a new block. A fault pin that answers `null` forever sees
+  neither; script the node to answer late, empty once, and refused. Base's `cacheTime` had moved too (1000 to 100).
+
+**Do:** on a viem or wagmi bump, read `waitForTransactionReceipt`'s diff, print each chain's
+`pollingInterval` and `cacheTime` before and after, and run the fork specs (`CI=1 npm run e2e`) before calling it safe.
+Bound a wait where it is made, check the query client's retry, and ask what a caller does at the bound for a
+pending one.
 
 ## 2026-12-01: the advisory gate's "none published" does not mean no release fixes it
 
