@@ -28,6 +28,7 @@ import { assertMayLaunch } from '../../lib/heat/launchGate';
 import { getTxUrl } from '../../lib/explorer';
 import {
   readReceiptOutcome,
+  STILL_PENDING_ADVICE,
   surfaceReplacedTx,
   surfaceUnconfirmedTx,
   waitForReceiptOutcome,
@@ -173,7 +174,7 @@ export function CurveCreateView({
         <p className="text-amber-300/90 text-[11px] leading-relaxed">
           The create transaction was sent, but we couldn’t read its result, so we can’t tell whether your
           coin exists yet. Check it before you launch again: a second launch creates a second coin, with its
-          own opening buy.
+          own opening buy. {STILL_PENDING_ADVICE}
         </p>
         {unconfirmedTx && (
           <a

@@ -2,7 +2,7 @@
 // api/_lib/loanOffers.js). The book only stores and serves signed offers and loan
 // records; every screen re-checks what it shows against the loan contract.
 import { useEffect, useRef } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { Address, Hex } from 'viem';
 import type { LoanOfferJson } from './loanOffer.js';
 import type { LoanJson } from './loanMath';
@@ -54,7 +54,7 @@ export const syncOffer = (lender: Address, offerId: string) =>
   post<{ status: 'active' | 'closed' }>({ action: 'loan-offer-sync', lender, offerId });
 
 export const recordLoanTx = (txHash: Hex) =>
-  post<{ loans: { loanId: string; status: string }[] }>({ action: 'loan-record', txHash });
+  post<{ loans: { loanId: string; status: BookLoan['status'] }[] }>({ action: 'loan-record', txHash });
 
 export const syncLoan = (loanId: string) =>
   post<{ status: BookLoan['status']; loans: { loanId: string; status: string }[] }>({ action: 'loan-sync', loanId });
@@ -104,10 +104,27 @@ export function useSyncClosedLoans(
   }, [openRows, hashReads, refresh]);
 }
 
+/** Resolves once the book's offers and loans on screen have been read again. */
+const rereadBook = (qc: QueryClient) =>
+  Promise.all([qc.invalidateQueries({ queryKey: ['gondi-offers'] }), qc.invalidateQueries({ queryKey: ['gondi-loans'] })]);
+
 export function useRefreshBook() {
   const qc = useQueryClient();
   return () => {
-    void qc.invalidateQueries({ queryKey: ['gondi-offers'] });
-    void qc.invalidateQueries({ queryKey: ['gondi-loans'] });
+    void rereadBook(qc);
+  };
+}
+
+/**
+ * Has the book read `txHash` itself and resolves with how it closed loan `loanId`, if it did:
+ * the venue's read of a transaction this browser could not read. The book on screen is read
+ * again behind it. Rejects if the book could not read it either.
+ */
+export function useAskBook() {
+  const qc = useQueryClient();
+  return async (txHash: Hex, loanId: string) => {
+    const { loans } = await recordLoanTx(txHash);
+    void rereadBook(qc);
+    return loans.find((l) => l.loanId === loanId && l.status !== 'open')?.status;
   };
 }
