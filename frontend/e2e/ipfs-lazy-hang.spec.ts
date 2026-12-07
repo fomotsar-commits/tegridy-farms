@@ -47,7 +47,9 @@ test.beforeAll(async () => {
     const u = new URL(req.url ?? '/', 'http://x');
     if (u.pathname === '/page') {
       const lazy = u.searchParams.get('lazy') === '1';
-      const id = u.searchParams.get('id') ?? 'x';
+      // The id goes into the page's HTML and script, so it is cut down to the characters the
+      // tests' own ids are made of before it is written anywhere.
+      const id = encodeURIComponent((u.searchParams.get('id') ?? 'x').replace(/[^\w-]/g, ''));
       res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' });
       res.end(page(id, lazy));
       return;
