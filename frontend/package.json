@@ -37,7 +37,7 @@
     "@scure/base": "1.2.6",
     "@solana/kit": "8.3.0",
     "@solana/spl-token": "^0.4.15",
-    "@solana/wallet-adapter-base": "^0.9.27",
+    "@solana/wallet-adapter-base": "^0.9.28",
     "@solana/wallet-adapter-phantom": "^0.9.29",
     "@solana/wallet-adapter-react": "^0.15.39",
     "@solana/wallet-adapter-react-ui": "^0.9.39",
