@@ -10,7 +10,7 @@ import {
 } from '../hooks/useTransactionReceipt';
 import { formatTokenAmount, formatTokenAmountUp } from '../lib/formatting';
 import { getTxUrl, getChainLabel } from '../lib/explorer';
-import { noteReplacement, receiptOutcome } from '../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome } from '../lib/txErrors';
 import { pageArt } from '../lib/artConfig';
 import { RECEIPT_COPY } from '../lib/copy';
 import { VENUE } from '../lib/arrival';
@@ -242,6 +242,7 @@ function TransactionReceiptOverlay({
     confirmations: 2,
     query: { enabled: !!safeTxHash },
     onReplaced: noteReplacement,
+    timeout: RECEIPT_WAIT_TIMEOUT_MS,
   });
   const {
     isSuccess: rcptOk, isReverted: rcptReverted, isReceiptUnreadable: rcptUnreadable,

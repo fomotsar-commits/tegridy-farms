@@ -30,10 +30,13 @@ function match(ref: string, outputHex: string) {
   return { transaction_index: 0n, transaction_id: tx, output_index: BigInt(ix), address: o.address().to_bech32(undefined), value: { coins: BigInt(o.amount().coin().to_str()), assets }, datum_hash: d ? CSL.hash_plutus_data(d).to_hex() : null, datum: d ? d.to_hex() : null, ...(d ? { datum_type: 'inline' } : {}), script_hash: null, script: null, created_at: { slot_no: 1n, header_hash: 'ab'.repeat(32) }, spent_at: null };
 }
 
+/** Whether a stubbed request is for Ogmios: its host exactly, so no other host can pass for it. */
+const isOgmios = (url: string): boolean => new URL(String(url)).hostname === 'ogmios.invalid';
+
 /** Ogmios at TIP; Kupo answering `body()` at the checkpoint `checkpoint(url)` gives. */
 function serve(t: { mock: { method: (o: object, m: string, f: unknown) => unknown } }, checkpoint: (url: string) => bigint, body: () => unknown[]) {
   t.mock.method(globalThis, 'fetch', async (url: string) => {
-    if (url.startsWith('https://ogmios.invalid')) return new Response(stringifyExact({ jsonrpc: '2.0', method: 'queryNetwork/tip', result: { slot: TIP, id: 'cd'.repeat(32) } }), { status: 200 });
+    if (isOgmios(url)) return new Response(stringifyExact({ jsonrpc: '2.0', method: 'queryNetwork/tip', result: { slot: TIP, id: 'cd'.repeat(32) } }), { status: 200 });
     return new Response(stringifyExact(body()), { status: 200, headers: { 'x-most-recent-checkpoint': String(checkpoint(url)) } });
   });
 }
@@ -72,7 +75,7 @@ test('a round’s answers must come from one point: Kupo moving mid-round fails 
   // An answer that does not say how far Kupo had indexed is not believed.
   t.mock.restoreAll();
   t.mock.method(globalThis, 'fetch', async (url: string) =>
-    url.startsWith('https://ogmios.invalid') ? new Response(stringifyExact({ jsonrpc: '2.0', method: 'queryNetwork/tip', result: { slot: TIP, id: 'cd'.repeat(32) } }), { status: 200 }) : new Response('[]', { status: 200 }),
+    isOgmios(url) ? new Response(stringifyExact({ jsonrpc: '2.0', method: 'queryNetwork/tip', result: { slot: TIP, id: 'cd'.repeat(32) } }), { status: 200 }) : new Response('[]', { status: 200 }),
   );
   await v.tip();
   await assert.rejects(() => v.utxosAtCredential(DEX.poolScriptHash), /did not say how far/);

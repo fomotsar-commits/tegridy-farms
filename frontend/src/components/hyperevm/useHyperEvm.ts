@@ -4,7 +4,7 @@ import { useAccount, useChainId, usePublicClient, useSendTransaction, useSwitchC
 import { HYPEREVM_CHAIN_ID, type HyperEvmToken, type HyperEvmVenue } from '../../lib/chains/hyperEvm';
 import { readPools, type HyperEvmReader, type V3Pool } from '../../lib/hyperevm/pools';
 import { withDeadline } from '../../lib/hyperevm/format';
-import { isUserRejection, extractErrorMessage, waitForReceiptOutcome } from '../../lib/txErrors';
+import { isUserRejection, extractErrorMessage, STILL_PENDING_ADVICE, waitForReceiptOutcome } from '../../lib/txErrors';
 
 /** The chain-999 client the HyperEVM screens read through (null only while HyperEVM is hidden). */
 export function useHyperEvmClient() {
@@ -106,8 +106,11 @@ export function useHyperEvmSend() {
           setState({ kind: 'mining', step: step.label, hash });
           const outcome = await waitForReceiptOutcome(client, hash);
           if (outcome.kind !== 'success') {
-            const why = outcome.kind === 'reverted' ? 'was refused on chain' : outcome.kind === 'replaced' ? 'was replaced in your wallet' : 'could not be confirmed yet';
-            setState({ kind: 'failed', message: `${step.label} ${why}. Nothing after it was sent.`, hash });
+            const why =
+              outcome.kind === 'reverted' ? 'was refused on chain. Nothing after it was sent.'
+              : outcome.kind === 'replaced' ? 'was replaced in your wallet. Nothing after it was sent.'
+              : `could not be confirmed, and nothing after it was sent. Check it on HyperEVMScan before you send it again. ${STILL_PENDING_ADVICE}`;
+            setState({ kind: 'failed', message: `${step.label} ${why}`, hash });
             return false;
           }
         }

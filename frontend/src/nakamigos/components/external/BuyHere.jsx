@@ -5,6 +5,7 @@ import { getFriendlyError } from "../../lib/errorMessages";
 import { isTxNotice } from "../../lib/txOutcome";
 import { shownEth, listingPriceTitle } from "../../lib/formatPrice";
 import { askWalletToSwitch } from "../../lib/walletSwitch";
+import { STILL_PENDING_ADVICE } from "../../../lib/txErrors";
 
 /**
  * Buying one OpenSea listing of a Base buy collection here. The buy goes
@@ -74,7 +75,7 @@ export default function BuyHere({ collection, item, listing, listingsStatus, wal
     if (isTxNotice(res)) {
       setNotice({
         text: res.error === "unconfirmed"
-          ? "We couldn't confirm this purchase. Check it on Basescan before you buy again: if it landed, the NFT is already yours."
+          ? `We couldn't confirm this purchase. Check it on Basescan before you buy again: if it landed, the NFT is already yours. ${STILL_PENDING_ADVICE}`
           : res.message,
         href: chainTxUrl(collection.chain, res.hash),
       });

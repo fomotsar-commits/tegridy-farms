@@ -32,7 +32,7 @@ import {
 } from '../../lib/launcher/curveIdentity';
 import { useCurveIdentity } from '../../hooks/useCurveIdentity';
 import { useReceiptOutcome } from '../../hooks/useReceiptOutcome';
-import { noteReplacement } from '../../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 import { CardArt } from '../ui/CardArt';
 
 /** Completes "…before you send it again: if it landed, ___" per action. */
@@ -494,6 +494,7 @@ export function CurveTradePanel({ launcher, token, chainId, tokenSymbol = 'TOKEN
     chainId,
     query: { enabled: tx !== null },
     onReplaced: noteReplacement,
+    timeout: RECEIPT_WAIT_TIMEOUT_MS,
   });
   // A buy the wallet cancelled or replaced is a fourth end: the wait resolves with
   // the cancel's success receipt, which said "Buy confirmed." (lib/txErrors.ts).
