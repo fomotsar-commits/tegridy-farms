@@ -21,7 +21,7 @@ import { recordSettlement } from '../../lib/commerce/store';
 import { canSign, settlementStandingText, type SettlementAttestation } from '../../lib/commerce/settlement';
 import { judgeReceipt } from '../../lib/commerce/receiptProof';
 import { paymentLinkUrl } from '../../lib/commerce/paymentLink';
-import { noteReplacement, receiptOutcome, shortHash } from '../../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome, shortHash, STILL_PENDING_ADVICE } from '../../lib/txErrors';
 import { getTxUrl } from '../../lib/explorer';
 import { SettlementDisclosure } from './SettlementDisclosure';
 import { ProofOfPaymentPanel } from './ProofOfPaymentPanel';
@@ -169,7 +169,7 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
   });
 
   const { writeContract, data: txHash, isPending, reset } = useWriteContract();
-  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement });
+  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { data: receipt, isLoading: isConfirming, isSuccess: isReceiptFetched } = receiptQuery;
   // AUDIT (receipt-status, 2026-08-24): wagmi's `isSuccess` only means the receipt
   // was FETCHED. Only `receipt.status === 'success'` is a real success, and since
@@ -665,7 +665,7 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
                   </p>
                   <p className="mt-2 text-[13px] leading-relaxed text-white/75">
                     Check it on the explorer before you pay again: if it landed, paying again sends {due} a
-                    second time.
+                    second time. {STILL_PENDING_ADVICE}
                   </p>
                   <p className="mt-2 break-all font-mono text-[11px] text-white/60">{txHash}</p>
                   <a

@@ -107,41 +107,24 @@ export function surfaceTxError(err: unknown, toast: ToastLike, opts: SurfaceOpts
   toast.error(extractErrorMessage(err));
 }
 
-// ─────────────────────────────────────────────────────────────────────────
-// A FAILED RECEIPT WAIT IS TWO DIFFERENT FACTS.
-//
-// `useWaitForTransactionReceipt().isError` covers two outcomes that need
-// OPPOSITE advice, and every hook here used to treat them as one:
-//
-//   1. THE TRANSACTION REVERTED. @wagmi/core's waitForTransactionReceipt does
-//      not return a reverted receipt, it THROWS: on `status === 'reverted'` it
-//      replays the tx with `call` to recover a reason and throws the result.
-//      So a real revert never reaches `isSuccess` / `data.status`, and every
-//      `receipt.status !== 'success'` branch keyed off `isSuccess` was dead
-//      code. Advice: nothing moved, fix it and try again.
-//
-//   2. WE COULD NOT READ THE RECEIPT. The node was down, rate-limited, or had
-//      not indexed the tx; viem gave up. Nothing is known about what the
-//      transaction did. Advice: look before you resend, because if it landed a
-//      resend pays twice.
-//
-// Measured 2026-09-17 against the installed @wagmi/core 3.6.5 / viem 2.56.5 on
-// a local anvil, driving the real action through a proxy:
-//
-//   genuine revert                           -> CallExecutionError
-//   genuine revert, state moved since        -> CallExecutionError (replay is
-//                                               pinned to the tx's own block)
-//   genuine revert, replay slower than 10s   -> Error('unknown reason')
-//   success, receipts answered {result:null} -> TransactionReceiptNotFoundError
-//   REVERT,  receipts answered {result:null} -> TransactionReceiptNotFoundError
-//   success, receipt/tx reads HTTP 500       -> HttpRequestError
-//   revert, getTransaction 500s mid-replay   -> HttpRequestError
-//   node down / 429 on every call            -> never errors (stays loading)
-//
-// Rows 3, 5 and 7 are real reverts that land on the unreadable side (row 3 by
-// choice, below), which is why the unconfirmed copy never says the transaction
-// "may have succeeded". It says we cannot tell.
-// ─────────────────────────────────────────────────────────────────────────
+// A FAILED RECEIPT WAIT IS TWO FACTS. A REVERT: wagmi THROWS a reverted receipt (after replaying
+// the tx with `call`), so it is `isError`, never `isSuccess`: nothing moved, fix it and retry. AN
+// UNREADABLE RECEIPT: nothing is known, so look before you resend; if it landed, a resend pays
+// twice. Mined with no receipt ends at lib/minedUnread.ts, a node refusing every call only at the
+// wait's `timeout`; a receipt answered late is a success. Pinned by txErrors.receipt.test.ts.
+
+// EVERY RECEIPT WAIT HAS AN END. viem 2.58 keeps polling when a node shows a transaction
+// mined and answers no receipt, and wagmi's `timeout` defaults to 0. A hook's wait, on
+// screen, runs thirty minutes so a slow transaction that lands is still shown. A direct
+// wait, which a handler is awaiting, keeps three: viem's own default.
+export const RECEIPT_WAIT_TIMEOUT_MS = 30 * 60_000;
+export const DIRECT_RECEIPT_TIMEOUT_MS = 180_000;
+
+// The app's query client retries a failed query twice, and a retried wait starts its
+// whole timeout again. A wait that ran out is not retried: the bound is then the bound.
+export function retryUnlessReceiptTimedOut(failureCount: number, error: unknown): boolean {
+  return failureCount < 2 && (error as { name?: unknown } | null)?.name !== 'WaitForTransactionReceiptTimeoutError';
+}
 
 /**
  * True only on POSITIVE evidence that the receipt was read and said `reverted`.
@@ -275,51 +258,76 @@ export function receiptOutcome(q: ReceiptQueryLike, hash: string | undefined): {
   };
 }
 
-/** Toast surface this helper needs — sonner's `warning(title, opts)`. */
+/** Toast surface this helper needs: sonner's `warning(title, opts)`, and `dismiss(id)` to take one down. */
 export type UnconfirmedToastLike = {
+  dismiss?: (id?: string) => unknown;
   warning: (msg: string, opts?: {
     id?: string;
     description?: string;
     duration?: number;
-    action?: { label: string; onClick: () => void };
+    action?: { label: string; onClick: (press?: { preventDefault: () => void }) => void };
   }) => void;
 };
+
+/** The explorer button. sonner closes a toast on its action unless the press says not to, and
+ *  the visitor comes back from the explorer needing the advice and the hash. */
+function checkOnExplorer(url: string) {
+  return {
+    label: 'Check on Explorer',
+    onClick: (press?: { preventDefault: () => void }) => {
+      press?.preventDefault();
+      window.open(url, '_blank');
+    },
+  };
+}
 
 /** `0x1234abcd…9876fedc` — enough to match against an explorer, short enough for a toast. */
 export function shortHash(hash: string): string {
   return hash.length > 22 ? `${hash.slice(0, 10)}…${hash.slice(-8)}` : hash;
 }
 
+// An unread receipt may belong to a transaction no block holds yet, with the screen's button
+// usable again. A speed-up or a cancel reuses its nonce, so neither sends it twice. The wallet
+// is named first: an explorer never shows a private-RPC send or a Safe's queue as pending. EVM only.
+export const STILL_PENDING_ADVICE =
+  "If your wallet or the explorer still shows it pending, don't send it again: speed it up or cancel it in your wallet.";
+
 /**
- * Tell the user we could not confirm their transaction, and that we cannot tell
- * whether it went through.
- *
- * Measured 2026-09-10 by fault injection on an anvil fork: answering every
- * `eth_getTransactionReceipt` with `{result: null}` made an addLiquidityETH that
- * was MINED AND SUCCESSFUL toast "Transaction failed". "Failed" is an instruction
- * to resend, and a resent add, stake or swap pays twice.
- *
- * `repeatCost` completes "…before you send it again: if it landed, ___" and is
- * written per call site, because a duplicate add, swap and claim cost different
- * things.
- *
- * Deliberately `warning`, not `error`: nothing is known to have gone wrong.
- * Deliberately long-lived: the 4s the surrounding effects reset in is not long
- * enough to read this, let alone act on it.
+ * Warn that a sent transaction could not be confirmed. Never "failed": that is an instruction
+ * to resend, and a resent add, stake or swap pays twice. A warning, not an error, and long-lived
+ * so it can be read. `repeatCost` completes "if it landed, ___", written per call site.
+ * A Solana signature is base58, never "0x": that chain has no speed-up or cancel to advise.
  */
 export function surfaceUnconfirmedTx(
   toast: UnconfirmedToastLike,
   opts: { hash: string; explorerUrl: string; repeatCost: string },
 ): void {
+  const pending = opts.hash.startsWith('0x') ? ` ${STILL_PENDING_ADVICE}` : '';
+  const id = `unconfirmed-${opts.hash}`;
+  unconfirmedShown.set(opts.hash, () => toast.dismiss?.(id));
   toast.warning("We couldn't confirm this transaction", {
-    id: `unconfirmed-${opts.hash}`,
+    id,
     description:
       `${shortHash(opts.hash)} was sent, but we couldn't read its result, so we can't tell ` +
       `whether it went through. Check it on the explorer before you send it again: if it ` +
-      `landed, ${opts.repeatCost}`,
-    action: { label: 'Check on Explorer', onClick: () => window.open(opts.explorerUrl, '_blank') },
-    duration: 30_000,
+      `landed, ${opts.repeatCost}${pending}`,
+    action: checkOnExplorer(opts.explorerUrl),
+    duration: 60_000,
   });
+}
+
+/** The unconfirmed warnings shown, by transaction: how to take each one down. */
+const unconfirmedShown = new Map<string, () => void>();
+
+/**
+ * Takes down the unconfirmed warning for `hash`, if one was shown. Once the answer is known,
+ * "we can't tell whether it went through" is false. Only for a surface that goes on to say what
+ * happened, or whose own read of the chain shows the step done: a warning taken down in
+ * silence leaves its reader with nothing.
+ */
+export function withdrawUnconfirmedTx(hash: string): void {
+  unconfirmedShown.get(hash)?.();
+  unconfirmedShown.delete(hash);
 }
 
 /**
@@ -354,7 +362,7 @@ export function surfaceReplacedTx(
   toast.warning(title, {
     id: `replaced-${opts.hash}`,
     description,
-    action: { label: 'Check on Explorer', onClick: () => window.open(opts.explorerUrl, '_blank') },
+    action: checkOnExplorer(opts.explorerUrl),
     duration: 30_000,
   });
 }
@@ -366,8 +374,8 @@ export function surfaceReplacedTx(
 // through wagmi's hook) differs from the hook once and matches it once:
 //
 //   - It RETURNS a reverted receipt, where wagmi's action throws it. So its promise
-//     rejects only when no receipt was read (its 180s timeout, a receipt the node has
-//     not indexed, a transport error), and then nothing at all is known.
+//     rejects only when no receipt was read (its timeout, a transport error), and
+//     then nothing at all is known.
 //   - A replaced transaction RESOLVES it with the replacement's receipt, exactly as
 //     through the hook, and only `onReplaced` says why. A wallet cancel's receipt
 //     says success.
@@ -390,6 +398,8 @@ export type DirectReceiptOutcome<R> =
 type DirectReceipt = { status: string; transactionHash: string };
 
 function directOutcome<R extends DirectReceipt>(receipt: R, hash: `0x${string}`): DirectReceiptOutcome<R> {
+  // A receipt was read, and every direct caller says what it found: the warning no longer holds.
+  withdrawUnconfirmedTx(hash);
   const o = receiptOutcome({ data: receipt, isSuccess: true, isError: false }, hash);
   if (o.isReverted) return { kind: 'reverted', receipt };
   if (o.isReplaced && o.replacement) return { kind: 'replaced', receipt, replacement: o.replacement };
@@ -398,12 +408,14 @@ function directOutcome<R extends DirectReceipt>(receipt: R, hash: `0x${string}`)
 
 /** The receipt wait every direct caller uses: with `onReplaced`, and checked against `hash`. */
 export async function waitForReceiptOutcome<R extends DirectReceipt>(
-  client: { waitForTransactionReceipt(args: { hash: `0x${string}`; onReplaced: typeof noteReplacement }): Promise<R> },
+  client: {
+    waitForTransactionReceipt(args: { hash: `0x${string}`; onReplaced: typeof noteReplacement; timeout: number }): Promise<R>;
+  },
   hash: `0x${string}`,
 ): Promise<DirectReceiptOutcome<R>> {
   let receipt: R;
   try {
-    receipt = await client.waitForTransactionReceipt({ hash, onReplaced: noteReplacement });
+    receipt = await client.waitForTransactionReceipt({ hash, onReplaced: noteReplacement, timeout: DIRECT_RECEIPT_TIMEOUT_MS });
   } catch (error) {
     return { kind: 'unreadable', error };
   }

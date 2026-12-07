@@ -11,7 +11,8 @@ import {
 import { toast } from 'sonner';
 import { ERC20_ABI } from '../lib/contracts';
 import { getTxUrl } from '../lib/explorer';
-import { noteReplacement, receiptOutcome, surfaceReplacedTx, surfaceTxError, surfaceUnconfirmedTx } from '../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome, surfaceReplacedTx, surfaceTxError, surfaceUnconfirmedTx } from '../lib/txErrors';
+import { useWithdrawOnAnswer } from './useReceiptOutcome';
 import {
   depositPlan,
   YIELD_CHAIN_ID,
@@ -163,6 +164,8 @@ export function useYieldDeposit({ venue, amountText, rocket }: UseYieldDepositAr
   const stepCountRef = useRef(1);
   /** One terminal handling per transaction hash, whatever re-renders happen. */
   const settledHashRef = useRef<`0x${string}` | undefined>(undefined);
+  /** One unread warning per hash. Not a settlement: a later read of this hash still counts. */
+  const unreadHashRef = useRef<`0x${string}` | undefined>(undefined);
 
   // The wallet that is connected is an EXTERNAL system, and this effect
   // synchronises to a change in it. The state writes are queued rather than run
@@ -182,10 +185,13 @@ export function useYieldDeposit({ venue, amountText, rocket }: UseYieldDepositAr
     chainId: YIELD_CHAIN_ID,
     hash,
     onReplaced: noteReplacement,
+    timeout: RECEIPT_WAIT_TIMEOUT_MS,
   });
   const { data: receipt, isSuccess: receiptFetched, isError: receiptError } = receiptQuery;
   const { isReverted: receiptReverted, isReceiptUnreadable, isReplaced, replacement } =
     receiptOutcome(receiptQuery, hash);
+  // A receipt read after the unread warning is announced below, so that warning comes down.
+  useWithdrawOnAnswer(receiptFetched || receiptReverted, hash);
 
   useEffect(() => {
     if (!receiptFetched || !receipt || !hash) return;
@@ -278,7 +284,9 @@ export function useYieldDeposit({ venue, amountText, rocket }: UseYieldDepositAr
   useEffect(() => {
     if (!hash || !(receiptReverted || isReceiptUnreadable)) return;
     if (settledHashRef.current === hash) return;
-    settledHashRef.current = hash;
+    const marker = receiptReverted ? settledHashRef : unreadHashRef;
+    if (marker.current === hash) return;
+    marker.current = hash;
     // Same rule as the receipt effect: say nothing about a transaction this
     // account did not send.
     if (txAccountRef.current && txAccountRef.current !== address) return;
@@ -336,6 +344,7 @@ export function useYieldDeposit({ venue, amountText, rocket }: UseYieldDepositAr
     setPhase('idle');
     setReceiptBalances(null);
     settledHashRef.current = undefined;
+    unreadHashRef.current = undefined;
     resetWrite();
   }, [resetWrite]);
 
