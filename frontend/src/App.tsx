@@ -30,6 +30,7 @@ import { StaleBuildFallback } from './components/StaleBuildFallback';
 import { rangePoolsVisible } from './lib/solana/clmm/programId';
 import { cardanoOwnPoolsVisible, cardanoSwapVisible } from './lib/cardano/flags';
 import { hyperEvmLive } from './lib/chains/hyperEvm';
+import { retryUnlessReceiptTimedOut } from './lib/txErrors';
 import { earnPageCode, earnRoomCode, homePageCode, pageFrom } from './pages/roomCode';
 
 // One import per page: a room's door waits on the same promise its page loads, and once that code is here
@@ -125,7 +126,7 @@ class RouteErrorBoundary extends Component<{ children: ReactNode; resetKey?: str
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 2,
+      retry: retryUnlessReceiptTimedOut,
       staleTime: 30_000,
       gcTime: 300_000,
     },

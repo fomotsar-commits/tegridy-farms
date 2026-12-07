@@ -11,7 +11,7 @@ import { swapVenueOn, openingSwapVenue } from '../lib/chains/swapVenue';
 import { decodeRevertReason } from '../lib/revertDecoder';
 import { trackSwap } from '../lib/analytics';
 import { getTxUrl } from '../lib/explorer';
-import { surfaceUnconfirmedTx, receiptOutcome, noteReplacement, isUserRejection, extractErrorMessage } from '../lib/txErrors';
+import { surfaceUnconfirmedTx, receiptOutcome, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, isUserRejection, extractErrorMessage } from '../lib/txErrors';
 import { buyWithEth, sellForEth, permit2Domain, PERMIT2, PERMIT2_ALLOWANCE_ABI, PERMIT_SINGLE_TYPES, UNIVERSAL_ROUTER_ABI, type PermitSingle } from '../lib/evm/universalRouter';
 import { useReplacedTxNotice } from './useReceiptOutcome';
 import { useSwapQuote, QUOTE_MAX_AGE_MS as _QUOTE_MAX_AGE_MS } from './useSwapQuote';
@@ -313,7 +313,7 @@ export function useSwap(opts?: { chainId?: number }) {
     query: { enabled: !!address && !!toToken && !toToken.isNative, refetchInterval: 30_000 },
   });
 
-  const receiptQuery = useWaitForTransactionReceipt({ chainId: swapChain, hash, onReplaced: noteReplacement });
+  const receiptQuery = useWaitForTransactionReceipt({ chainId: swapChain, hash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isLoading: isConfirming } = receiptQuery;
   // AUDIT (receipt-status): wagmi's `isSuccess` only means "the receipt was
   // FETCHED", so on its own it fired "WAGMI! Swap confirmed" + trackSwap for

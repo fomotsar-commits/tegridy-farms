@@ -40,6 +40,24 @@ from the mock, the file passed.
 test file under an outer limit (`timeout 200 npx vitest run <file>`), and after stopping one, check that no `node`
 process of that worktree is left.
 
+## 2026-12-03: a line added to a warning was not read as long as the warning lasted
+
+**Believed:** a long-lived toast with a "Check on Explorer" button stays while the visitor checks, and the callers of
+the shared receipt helpers are all the screens that word an unread receipt.
+
+**Measured** (sonner 2.0.8 rendered for real, and a phone-width walk on a production build, 2026-12-03):
+- sonner closes a toast when its action button is pressed unless the handler calls `event.preventDefault()`. The press
+  that went to the explorer threw away the advice and the hash. A fake toast in a unit test cannot show this.
+- `useHyperEvm.ts` waits through the shared helper but writes its own failure line, so it never raised the shared
+  warning. A sweep for the helper's warning callers missed it; its words were "could not be confirmed yet".
+
+**Do:** render the real toaster for anything about what survives a press, and when changing what a warning says,
+search for the words an outcome is told in (`unreadable`, "could not be confirmed"), not only for the helper.
+
+**Also believed:** an unread warning ends a transaction's story. It does not: a return to the tab starts the wait
+again. `useYieldDeposit` marked the hash settled when it warned, so the later success was thrown away. **Do:** give
+"warned unread" its own marker, and test unread followed by a receipt, not only unread on its own.
+
 ## 2026-12-03: a free RPC's 429 on CI is the runner IP's budget, not our burst, and it outlasts anvil's retries
 
 **Believed:** anvil rides out a 429 itself (alloy's retry layer accepts 429), so the fork relay need only retry
@@ -138,6 +156,40 @@ files held. `recordVideo` does not stop the page; Playwright's own ffmpeg (ms-pl
 PNG with `-r 25` (it has no `fps` filter). The video runs a few hundred ms behind the page's clock.
 
 **Do:** record video for pictures and log frames in the page (rAF, or a MutationObserver for commits) for timings.
+
+## 2026-12-01: a minor viem bump with one red test was one assertion to re-pin
+
+**Believed:** Dependabot's viem 2.56.8 to 2.58.8 (wagmi 3.7.7 to 3.7.11) changed one error shape, so one of the
+14 tests in `lib/txErrors.receipt.test.ts` needed a new expectation.
+
+**Measured** (the real actions against a scripted EIP-1193 provider, and `config.getClient()` per chain, 2026-12-01):
+- A mined transaction whose receipt reads `null`: 2.56.8 threw `TransactionReceiptNotFoundError`; 2.58.8 keeps
+  polling. wagmi's action passes `timeout: 0` unless told, which is no timer, so a hook wait had no end.
+- A `timeout` is per attempt: with a TanStack client on `retry: 2` the timed-out wait ran three times
+  (`failureCount` 3).
+- viem reads the receipt again only when the head moves. A scripted node with a fixed `eth_blockNumber` read it
+  twice in 600 ms and looks like a wait that stopped; with an advancing head, more than ten times.
+- Base's client polling went from 1000 ms to 500 ms (the chain gained `blockTime: 200`). Nothing failed over it.
+- `package-lock.json` is marked `binary` in `.gitattributes`, so a rebase conflicts on it even when the two sides
+  touch different packages. `git merge-file -p trunk base theirs` merged it, with the same changed lines as the bump.
+- Green unit tests, red fork job (2026-12-02): three specs in `e2e/` pin "could not confirm" for a mined
+  transaction whose receipt reads `null`. A timeout in minutes never showed it in their window. The unit pin had
+  been re-pinned to the library's new behaviour, which hid that the site's own behaviour had moved.
+- A warning at about 30 s still failed the swap spec's second half: a quote older than 30 s only refreshes on the
+  next press, so "press Swap again" sent nothing. Locally, `CI=1 npm run e2e` is the run to believe: without it
+  the specs share one fork in parallel and fail for reasons of their own.
+- A 180 s bound also reached merely pending transactions, and handlers treat that as final: read in the code,
+  seven screens would not show a later landing. Screens now wait 30 minutes; `lib/minedUnread.ts` ends only the
+  mined-and-unread wait early. It overrides the client's `waitForTransactionReceipt`, which wagmi calls and
+  `client.extend(publicActions)` keeps.
+- That watch passed its tests and was wrong twice: one empty or refused read ended a wait, and a receipt it read
+  one look late was thrown away while viem waited for a new block. A fault pin that answers `null` forever sees
+  neither; script the node to answer late, empty once, and refused. Base's `cacheTime` had moved too (1000 to 100).
+
+**Do:** on a viem or wagmi bump, read `waitForTransactionReceipt`'s diff, print each chain's
+`pollingInterval` and `cacheTime` before and after, and run the fork specs (`CI=1 npm run e2e`) before calling it safe.
+Bound a wait where it is made, check the query client's retry, and ask what a caller does at the bound for a
+pending one.
 
 ## 2026-12-01: the advisory gate's "none published" does not mean no release fixes it
 
