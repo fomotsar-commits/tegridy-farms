@@ -277,6 +277,12 @@ function swapCalls(tx) {
         const { source, destination, tokenAmount } = c.parsed.info;
         transfers.push({ source, destination, amount: BigInt(tokenAmount.amount) });
       }
+      // The program moves both coins in every swap, each with one transferChecked. Any other
+      // count is an answer not read in full (no inner instructions, a transfer left unparsed):
+      // stop, rather than pass the swap as none and move the cursor past it.
+      if (transfers.length !== 2) {
+        throw new Error(`a swap call without its two transfers: ${tx.transaction.signatures?.[0] ?? "?"}`);
+      }
       calls.push(transfers);
     });
   });
@@ -472,6 +478,10 @@ export async function readSolanaPools(call, cursor = {}) {
   const next = { ...cursor };
   const swaps = [];
   for (const a of accounts) {
+    // The node was asked for a pool's size only: another size is an answer that could not be
+    // read, and a run that passed it would say it counted that pool.
+    const size = Buffer.from(a.account.data[0], "base64").length;
+    if (size !== POOL_SIZE) throw new Error(`account ${a.pubkey} is ${size} bytes, not ${POOL_SIZE}`);
     // A pool is known by its tag, not its size alone.
     if (!isPoolAccount(a.account.data[0])) continue;
     const pool = decodePool(a.pubkey, a.account.data[0]);

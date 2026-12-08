@@ -223,6 +223,26 @@ describe("our pools: only the pool program's own swap calls count", () => {
     expect(() => poolSwap(tx, SOL_BAYLA)).toThrow(/no stack height: built/);
   });
 
+  // The program moves both coins in every swap, each with one transferChecked. An answer that
+  // shows a swap call with any other count was not read in full: reading it as "no swap" would
+  // move the cursor past that swap for good.
+  it("refuses a swap call whose two transfers the answer does not show, instead of reading it as no swap", () => {
+    for (const inner of [null, undefined, []]) {
+      const bare = txOf(TRADER, [swapIn()]);
+      bare.meta.innerInstructions = inner;
+      expect(() => poolSwap(bare, SOL_BAYLA)).toThrow(/without its two transfers: built/);
+    }
+    const unparsed = txOf(TRADER, [swapIn()]);
+    const payOut = unparsed.meta.innerInstructions[0].instructions[1];
+    delete payOut.parsed;
+    payOut.data = base58(Buffer.alloc(9, 12));
+    expect(() => poolSwap(unparsed, SOL_BAYLA)).toThrow(/without its two transfers: built/);
+    const nested = txOf(TRADER, [call(ROUTER, "route", [call(VENUE_PROGRAM, "swap_base_input", [move("traderSol", SOL_VAULT, 500_000_000)])])]);
+    expect(() => poolSwap(nested, SOL_BAYLA)).toThrow(/without its two transfers: built/);
+    const three = txOf(TRADER, [call(VENUE_PROGRAM, "swap_base_input", [move("traderSol", SOL_VAULT, 500_000_000), move(BAYLA_VAULT, "traderBayla", 4_000_000_000), transfer()])]);
+    expect(() => poolSwap(three, SOL_BAYLA)).toThrow(/without its two transfers: built/);
+  });
+
   it("knows a pool account by its tag as well as its size", () => {
     expect(isPoolAccount(FX.pool_solBayla)).toBe(true);
     expect(isPoolAccount(Buffer.alloc(637).toString("base64"))).toBe(false);
@@ -429,6 +449,15 @@ describe("the Solana cursor: each run reads only what is new", () => {
     expect(got.swaps).toHaveLength(1);
     expect(got.cursor).toEqual({ [SOL_BAYLA.address]: "c" });
     expect(f.calls.filter(([m, p]) => m === "getSignaturesForAddress" && p[0] !== SOL_BAYLA.address)).toEqual([]);
+  });
+
+  it("throws on a listed account of another size, so a run never says it counted a pool it could not read", async () => {
+    const odd = base58(Buffer.alloc(32, 8));
+    const cut = Buffer.from(FX.pool_solBayla, "base64").subarray(0, 600).toString("base64");
+    for (const [data, size] of [[cut, 600], ["", 0]]) {
+      const f = fakeSolana(sigs, txs, [{ pubkey: odd, account: { data: [data, "base64"] } }]);
+      await expect(readSolanaPools(f.call, {})).rejects.toThrow(new RegExp(`${odd} is ${size} bytes, not 637`));
+    }
   });
 
   it("reads a version 1 transaction (on mainnet in our pools since 2026-11-05) and counts its swap", async () => {
