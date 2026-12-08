@@ -264,6 +264,39 @@ test.describe('Receipt screens on a phone', () => {
       .toBeGreaterThanOrEqual(0);
   });
 
+  test('a toast also leaves the wrong-network banner clear, upright and on its side (Anvil only)', async ({ page, walletMock }) => {
+    test.skip(!onAnvil, 'ANVIL_RPC_URL unset — needs the fork job (npm run e2e)');
+    test.setTimeout(180_000);
+
+    const toast = await unconfirmedToastOnAPhone(page, walletMock);
+    // The wallet moves to a chain the venue does not use (Polygon): the banner, and its
+    // switch, open under the header while the 60-second warning is still up.
+    await walletMock.switchChain(137);
+    const banner = page.getByText(/^You are connected to/i);
+    await expect(banner, 'the wrong-network banner never opened, so this leg proves nothing').toBeVisible();
+    expect((await banner.boundingBox())!.height).toBeGreaterThan(0);
+
+    /** px from the lower of the header's and the banner's bottoms to the highest toast's top. */
+    const clearance = async () => {
+      const header = (await page.locator('header').first().boundingBox())!;
+      const alert = (await banner.boundingBox())!;
+      const tops = await page.locator('[data-sonner-toast][data-visible="true"]')
+        .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+      return Math.min(...tops) - Math.max(header.y + header.height, alert.y + alert.height);
+    };
+    await expect
+      .poll(clearance, { message: 'upright: a toast rests over the banner, negative px is how far into it' })
+      .toBeGreaterThanOrEqual(0);
+
+    // A phone on its side is wider than 600px, where sonner reads its other offset.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect
+      .poll(clearance, { message: 'on its side: a toast rests over the header or the banner' })
+      .toBeGreaterThanOrEqual(0);
+    const explorer = (await toast.getByRole('button', { name: 'Check on Explorer' }).boundingBox())!;
+    expect(explorer.height, 'on its side: "Check on Explorer" is shorter than a thumb').toBeGreaterThanOrEqual(TOUCH_FLOOR);
+  });
+
   test('the "couldn\'t confirm" toast\'s explorer button takes a thumb (Anvil only)', async ({ page, walletMock }) => {
     test.skip(!onAnvil, 'ANVIL_RPC_URL unset — needs the fork job (npm run e2e)');
     test.setTimeout(180_000);
