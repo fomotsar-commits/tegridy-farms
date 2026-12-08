@@ -572,8 +572,8 @@ describe('Tangem: the QR on a computer, its app on a phone', () => {
     const qr = new WalletConnectWalletAdapter({ projectId: 'test-project' });
     mountWith([new FakeWallet('Phantom', WalletReadyState.Loadable), new TangemWalletAdapter({ projectId: 'test-project' }), qr]);
     const dialog = await openList();
-    // No QR row on a phone (rule 2), so Tangem's is the way in.
-    expect(within(dialog).queryByText('WalletConnect')).toBeNull();
+    // On a phone the WalletConnect row pairs with any wallet app (rule 2); Tangem's opens Tangem.
+    expect(within(dialog).getByText('WalletConnect').closest('button')).toHaveTextContent('WalletConnectApprove in app');
     const row = within(dialog).getByText('Tangem').closest('button')!;
     expect(row).toHaveTextContent('TangemOpen app');
     fireEvent.click(row);
@@ -623,3 +623,43 @@ describe('the list no longer says the top bar cannot connect Solana', () => {
 });
 
 void PublicKey;
+
+describe('the WalletConnect row on a phone (change 12)', () => {
+  const IPHONE =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  beforeEach(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: IPHONE, configurable: true });
+  });
+  afterEach(() => {
+    delete (navigator as unknown as Record<string, unknown>).userAgent;
+  });
+
+  it('is listed, offers wallet apps in place of a QR, and the approval there connects', async () => {
+    mount();
+    const dialog = await openList();
+    const row = within(dialog).getByText('WalletConnect').closest('button')!;
+    expect(row).toHaveTextContent('WalletConnectApprove in app');
+    fireEvent.click(row);
+    expect(await screen.findByRole('heading', { name: 'Approve in your wallet app' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open Trust Wallet' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open another wallet app' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'WalletConnect QR code' })).toBeNull();
+    expect(screen.getByRole('dialog').textContent).not.toContain('\u2014');
+
+    await act(async () => client.approve());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByTestId('pk')).toHaveTextContent(account);
+    expect(JSON.parse(localStorage.getItem('walletName') ?? 'null')).toBe('WalletConnect');
+  });
+
+  it('"Back to wallets" ends the attempt and the list returns', async () => {
+    mount();
+    fireEvent.click(within(await openList()).getByText('WalletConnect'));
+    await screen.findByRole('heading', { name: 'Approve in your wallet app' });
+    fireEvent.click(screen.getByRole('button', { name: 'Back to wallets' }));
+    expect(await within(screen.getByRole('dialog')).findByText('Trust Wallet')).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem('walletName')).toBeNull());
+    expect(wc.getPairing()).toEqual({ phase: 'idle' });
+  });
+});

@@ -88,6 +88,7 @@ export const SENDERS: Record<string, How> = {
   'lib/solana/sendSigned.ts': { ends: 'pollConfirm' },
   'lib/solana/v1Signer.ts': { plumbing: 'finds a wallet\'s version 1 signing feature; the caller sends' },
   'lib/solanaWallets.ts': { plumbing: 'wallet adapters; the page that asks sends' },
+  'lib/solanaPhantomConnect.ts': { plumbing: 'the Google or Apple wallet adapter, signs one transaction; the page that asks sends' },
 };
 
 /**

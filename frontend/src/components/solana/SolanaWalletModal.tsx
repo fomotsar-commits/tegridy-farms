@@ -20,6 +20,7 @@ import { WalletModalContext, useWalletModal } from '@solana/wallet-adapter-react
 import { toast } from 'sonner';
 import {
   PHONE_WALLET_ROW,
+  SIGN_IN_ROW,
   hasExtension,
   opensInWalletApp,
   orderWallets,
@@ -31,8 +32,12 @@ import {
 import {
   WalletConnectWalletAdapter,
   WalletConnectWalletName,
+  isPhoneBrowser,
+  phonePairingLinks,
   type WalletConnectPairing,
 } from '../../lib/solanaWalletConnect';
+import { PhantomSignInWalletAdapter, type PhantomSignInProvider } from '../../lib/solanaPhantomConnect';
+import { FinePrint } from '../ui/FinePrint';
 import { markSolanaHandoff, shortSolanaAddress } from '../../lib/solanaSurface';
 import { useWalletResync } from './useWalletResync';
 import { usePhoneWalletFailure, type PhoneWalletFailure } from './usePhoneWalletFailure';
@@ -115,6 +120,14 @@ import { usePhoneWalletFailure, type PhoneWalletFailure } from './usePhoneWallet
  *     pairs over WalletConnect like the QR row, so it keeps the dialog open the
  *     same way. In place of a QR the dialog offers a button into the Tangem
  *     app, and closes once the app's approval connects this page.
+ * 12. The WalletConnect row on a phone (2026-12-07) pairs the same way, with
+ *     no QR: the dialog offers the link to Trust Wallet or to any wallet app
+ *     on the phone, and the approval there connects this page.
+ * 13. "Continue with Google or Apple" (lib/solanaPhantomConnect.ts) opens a
+ *     panel here first, which says before anything leaves the page that
+ *     Phantom holds the wallet's keys (owner's answer to roadmap question 12:
+ *     yes, said on screen). Its Google and Apple buttons pick the sign-in and
+ *     select the row; the page then leaves for Phantom.
  */
 
 const FADE_MS = 150;
@@ -156,25 +169,43 @@ function SolanaWalletModal({ phoneWallet }: { phoneWallet: PhoneWalletFailure })
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const ordered = useMemo(() => orderWallets(wallets), [wallets]);
-  // The WalletConnect adapter that pairs HERE: the QR row on a computer or an
-  // iPad, Tangem's row on a phone (change 11). Never both: each is Loadable only
-  // where the other is not, and Tangem's computer row hands its click to the QR row.
-  const walletConnect = useMemo(
+  const onPhone = useMemo(() => isPhoneBrowser(), []);
+  // The WalletConnect adapters that pair HERE: the QR row on a computer or an
+  // iPad; on a phone the WalletConnect row and Tangem's (changes 11, 12), both
+  // Loadable there. Tangem's computer row hands its click to the QR row.
+  const pairable = useMemo(
     () =>
       wallets
         .map((w) => w.adapter)
-        .find(
+        .filter(
           (a): a is WalletConnectWalletAdapter =>
             a instanceof WalletConnectWalletAdapter && a.readyState === WalletReadyState.Loadable,
-        ) ?? null,
+        ),
     [wallets],
   );
+  // The one whose pairing this dialog shows: the row chosen, else the WalletConnect row.
+  const walletConnect = useMemo(
+    () =>
+      pairable.find((a) => a.name === selected?.adapter.name) ??
+      pairable.find((a) => a.name === WalletConnectWalletName) ??
+      pairable[0] ??
+      null,
+    [pairable, selected],
+  );
+  // The QR row (change 7): the WalletConnect row, where it draws a QR.
   const walletConnectWallet = useMemo(
-    () => (walletConnect ? (wallets.find((w) => w.adapter === walletConnect) ?? null) : null),
-    [wallets, walletConnect],
+    () =>
+      onPhone
+        ? null
+        : (wallets.find(
+            (w) => w.adapter.name === WalletConnectWalletName && w.readyState === WalletReadyState.Loadable,
+          ) ?? null),
+    [wallets, onPhone],
   );
   // The QR row exists here: Trust's, Jupiter's and Tangem's rows can show its QR (change 7).
-  const canScan = walletConnect?.name === WalletConnectWalletName;
+  const canScan = walletConnectWallet !== null;
+  // Change 13: the Google or Apple panel is showing in place of the list.
+  const [signIn, setSignIn] = useState(false);
   // The wallet whose row opened the QR (change 7), named on it; null for the
   // WalletConnect row itself.
   const [scanFor, setScanFor] = useState<ScanFor | null>(null);
@@ -258,6 +289,13 @@ function SolanaWalletModal({ phoneWallet }: { phoneWallet: PhoneWalletFailure })
     wasPairingActive.current = pairingActive;
     document.getElementById(titleId)?.focus();
   }, [pairingActive, titleId]);
+  // The same for the Google or Apple panel (change 13): its row, or its Back, is gone.
+  const wasSignIn = useRef(false);
+  useEffect(() => {
+    if (signIn === wasSignIn.current) return;
+    wasSignIn.current = signIn;
+    document.getElementById(titleId)?.focus();
+  }, [signIn, titleId]);
 
   const handleDisconnect = useCallback(() => {
     disconnect().catch(() => {
@@ -277,6 +315,11 @@ function SolanaWalletModal({ phoneWallet }: { phoneWallet: PhoneWalletFailure })
   const handleWalletClick = useCallback(
     (event: MouseEvent, clicked: Wallet) => {
       event.preventDefault();
+      // Change 13: the panel that says who holds the keys, before anything leaves.
+      if (clicked.adapter.name === SIGN_IN_ROW && !(connectedAs !== null && selected?.adapter.name === SIGN_IN_ROW)) {
+        setSignIn(true);
+        return;
+      }
       let wallet = clicked;
       if (clicked.readyState === WalletReadyState.NotDetected) {
         if (!walletConnectWallet || !scansForWallet(clicked.readyState, clicked.adapter.name, canScan)) {
@@ -312,9 +355,10 @@ function SolanaWalletModal({ phoneWallet }: { phoneWallet: PhoneWalletFailure })
             },
       );
       if (wallet.adapter.name === PHONE_WALLET_ROW) phoneWalletAsked();
-      // WalletConnect's QR is drawn in this dialog, so its row does not close it.
-      const keepOpen = wallet.adapter === walletConnect;
-      if (keepOpen) walletConnect.dismissPairing();
+      // WalletConnect's QR (or its phone links) is drawn in this dialog, so its row does not close it.
+      const keepOpen =
+        wallet.adapter instanceof WalletConnectWalletAdapter && wallet.readyState === WalletReadyState.Loadable;
+      if (keepOpen) (wallet.adapter as WalletConnectWalletAdapter).dismissPairing();
       if (selected?.adapter.name === wallet.adapter.name) {
         // Change 4: select() would be a no-op for the same name.
         if (!connected && !connecting) {
@@ -337,7 +381,28 @@ function SolanaWalletModal({ phoneWallet }: { phoneWallet: PhoneWalletFailure })
       select(wallet.adapter.name);
       if (!keepOpen) hideModal();
     },
-    [selected, connected, connecting, connect, select, hideModal, walletConnect, walletConnectWallet, canScan, phoneWalletAsked],
+    [selected, connected, connecting, connect, select, hideModal, walletConnectWallet, canScan, phoneWalletAsked, connectedAs],
+  );
+
+  // Change 13: Google or Apple picked. The row is selected like any other and connects in
+  // WalletProvider's effect, which leaves the page for Phantom's sign-in.
+  const handleSignIn = useCallback(
+    (provider: PhantomSignInProvider) => {
+      const row = wallets.find((w) => w.adapter.name === SIGN_IN_ROW);
+      if (!(row?.adapter instanceof PhantomSignInWalletAdapter)) return;
+      row.adapter.chooseProvider(provider);
+      if (selected?.adapter.name === SIGN_IN_ROW) {
+        if (!connected && !connecting) {
+          connect().catch(() => {
+            /* surfaced by the provider's error handler */
+          });
+        }
+      } else {
+        select(row.adapter.name);
+      }
+      hideModal();
+    },
+    [wallets, selected, connected, connecting, connect, select, hideModal],
   );
 
   // Focus in, Escape, Tab kept inside, scroll lock, focus back out.
@@ -426,8 +491,11 @@ function SolanaWalletModal({ phoneWallet }: { phoneWallet: PhoneWalletFailure })
               scanFor={scanFor}
               app={pairing.phase === 'scan' ? walletConnect.appLink(pairing.uri) : null}
               appLabel={walletLabel(walletConnect.name)}
+              phoneLinks={onPhone && walletConnect.name === WalletConnectWalletName}
               onBack={() => walletConnect.cancelPairing()}
             />
+          ) : signIn ? (
+            <SignInPanel titleId={titleId} onPick={handleSignIn} onBack={() => setSignIn(false)} />
           ) : ordered.length > 0 ? (
             <>
               {/* The top bar's address opens this list while connected: it then
@@ -473,6 +541,7 @@ function SolanaWalletModal({ phoneWallet }: { phoneWallet: PhoneWalletFailure })
                     key={wallet.adapter.name}
                     wallet={wallet}
                     canScan={canScan}
+                    onPhone={onPhone}
                     current={connectedAs !== null && selected?.adapter.name === wallet.adapter.name}
                     onClick={handleWalletClick}
                   />
@@ -502,11 +571,13 @@ function SolanaWalletModal({ phoneWallet }: { phoneWallet: PhoneWalletFailure })
 function WalletRow({
   wallet,
   canScan,
+  onPhone,
   current,
   onClick,
 }: {
   wallet: Wallet;
   canScan: boolean;
+  onPhone: boolean;
   /** The wallet connected right now. */
   current: boolean;
   onClick: (event: MouseEvent, wallet: Wallet) => void;
@@ -519,7 +590,7 @@ function WalletRow({
           <img src={wallet.adapter.icon} alt="" />
         </i>
         {label}
-        <span>{current ? 'Connected' : rowStatus(wallet.readyState, wallet.adapter.name, canScan)}</span>
+        <span>{current ? 'Connected' : rowStatus(wallet.readyState, wallet.adapter.name, canScan, onPhone)}</span>
       </button>
     </li>
   );
@@ -537,6 +608,7 @@ function WalletConnectQr({
   scanFor,
   app,
   appLabel,
+  phoneLinks,
   onBack,
 }: {
   pairing: WalletConnectPairing;
@@ -545,6 +617,8 @@ function WalletConnectQr({
   /** The link into the wallet's app on this device (change 11): shown in place of the QR. */
   app: string | null;
   appLabel: string;
+  /** The WalletConnect row on a phone (change 12): links into wallet apps, in place of the QR. */
+  phoneLinks: boolean;
   onBack: () => void;
 }) {
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -574,6 +648,34 @@ function WalletConnectQr({
         </p>
         <button type="button" className="wallet-adapter-button" onClick={() => (window.location.href = app)}>
           {`Open ${appLabel}`}
+        </button>
+        <button type="button" className="wallet-adapter-button" onClick={onBack}>
+          Back to wallets
+        </button>
+      </>
+    );
+  }
+  if (uri && phoneLinks) {
+    return (
+      <>
+        <h1 id={titleId} tabIndex={-1} className="wallet-adapter-modal-title">
+          Approve in your wallet app
+        </h1>
+        <p className="wallet-adapter-modal-note">
+          Open the app that holds your Solana wallet and approve. Then come back here. Signing works the same way.
+        </p>
+        {phonePairingLinks(uri).map((link) => (
+          <button
+            key={link.label}
+            type="button"
+            className="wallet-adapter-button"
+            onClick={() => (window.location.href = link.href)}
+          >
+            {link.label}
+          </button>
+        ))}
+        <button type="button" className="wallet-adapter-button" onClick={copyLink}>
+          {copy === 'copied' ? 'Link copied' : copy === 'failed' ? 'Couldn’t copy' : 'Copy link'}
         </button>
         <button type="button" className="wallet-adapter-button" onClick={onBack}>
           Back to wallets
@@ -618,6 +720,56 @@ function WalletConnectQr({
           {`Use the ${scanFor.label} extension instead`}
         </button>
       )}
+      <button type="button" className="wallet-adapter-button" onClick={onBack}>
+        Back to wallets
+      </button>
+    </>
+  );
+}
+
+/**
+ * Change 13: what "Continue with Google or Apple" means, said before the page leaves.
+ * Heading, one line (who holds the keys), the two sign-ins; the rest one press away.
+ * Every sentence is one Phantom's SDK build or its own docs state; the commit that
+ * added it names the source of each.
+ */
+function SignInPanel({
+  titleId,
+  onPick,
+  onBack,
+}: {
+  titleId: string;
+  onPick: (provider: PhantomSignInProvider) => void;
+  onBack: () => void;
+}) {
+  return (
+    <>
+      <h1 id={titleId} tabIndex={-1} className="wallet-adapter-modal-title">
+        Continue with Google or Apple
+      </h1>
+      <p className="wallet-adapter-modal-note" data-testid="sign-in-keys">
+        Phantom makes you a Solana wallet in seconds. Phantom holds its keys, not this site.
+      </p>
+      <div className="flex w-full flex-col gap-2 px-6 pb-2">
+        <button type="button" className="wallet-adapter-button wallet-adapter-button-trigger justify-center" onClick={() => onPick('google')}>
+          Continue with Google
+        </button>
+        <button type="button" className="wallet-adapter-button wallet-adapter-button-trigger justify-center" onClick={() => onPick('apple')}>
+          Continue with Apple
+        </button>
+      </div>
+      <div className="w-full px-6 pb-2 text-left">
+        <FinePrint summary="How it works" testId="sign-in-fine-print">
+          <ul className="space-y-1.5 text-[12px] leading-relaxed text-white/70">
+            <li>You sign in on Phantom’s page, then come back here with a wallet.</li>
+            <li>Your Google or Apple sign-in unlocks it. Phantom holds the keys and signs for it. This site never sees a key.</li>
+            <li>Phantom shows no approval screen of its own. This site’s review, before you press Sign, is your check.</li>
+            <li>Phantom’s own default caps spending at $1,000 a day on each site.</li>
+            <li>Phantom says the same sign-in opens this wallet in its own app.</li>
+            <li>Signing in is free, Phantom says. A trade costs what it costs from any wallet: the swap shows this site’s fee before you sign.</li>
+          </ul>
+        </FinePrint>
+      </div>
       <button type="button" className="wallet-adapter-button" onClick={onBack}>
         Back to wallets
       </button>

@@ -817,9 +817,11 @@ describe('the wallet switching accounts is heard when it happens, by every card'
 });
 
 describe('where the row exists', () => {
+  // Roadmap item 7 (2026-12-07): on a phone too. There it pairs with a wallet app on the
+  // same phone (phonePairingLinks), and the connection comes back to this page.
   it.each([
-    ['iPhone Safari', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', 0, WalletReadyState.Unsupported],
-    ['Android Chrome', 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36', 5, WalletReadyState.Unsupported],
+    ['iPhone Safari', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', 0, WalletReadyState.Loadable],
+    ['Android Chrome', 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36', 5, WalletReadyState.Loadable],
     ['iPad (desktop-class UA)', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15', 5, WalletReadyState.Loadable],
     ['desktop Chrome', DESKTOP, 0, WalletReadyState.Loadable],
   ] as const)('%s', (_label, ua, touch, expected) => {
@@ -829,6 +831,53 @@ describe('where the row exists', () => {
 
   it('is inert without a project id', () => {
     expect(new mod.WalletConnectWalletAdapter({ projectId: '' }).readyState).toBe(WalletReadyState.Unsupported);
+  });
+
+  it('is inert without a project id on a phone too', () => {
+    setUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1');
+    expect(new mod.WalletConnectWalletAdapter({ projectId: '' }).readyState).toBe(WalletReadyState.Unsupported);
+  });
+});
+
+describe('the WalletConnect row on a phone', () => {
+  const IPHONE =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  const URI = 'wc:pairtopic123@2?relay-protocol=irn&symKey=00';
+  const sentTo = () => (window as unknown as { location: { href?: string } }).location.href;
+
+  it('offers the pairing link to Trust Wallet and to any other wallet app, as RainbowKit 2.2.11 does', () => {
+    expect(mod.phonePairingLinks(URI)).toEqual([
+      { label: 'Open Trust Wallet', href: `trust://wc?uri=${encodeURIComponent(URI)}` },
+      { label: 'Open another wallet app', href: URI },
+    ]);
+  });
+
+  it('opens no app by itself: which app is the visitor’s press', async () => {
+    setUserAgent(IPHONE);
+    const adapter = make();
+    const done = adapter.connect().catch((e: unknown) => e);
+    await vi.waitFor(() => expect(adapter.getPairing().phase).toBe('scan'));
+    expect(sentTo()).toBeUndefined();
+    expect(adapter.appLink(URI)).toBeNull();
+    adapter.cancelPairing();
+    await done;
+  });
+
+  it('connects this page when the wallet app approves', async () => {
+    setUserAgent(IPHONE);
+    client.approval = async () => client.approveWith(solanaSession());
+    const adapter = make();
+    await adapter.connect();
+    expect(adapter.publicKey?.equals(wallet.publicKey)).toBe(true);
+  });
+
+  it('says it is on a phone; an iPad and a computer are not', () => {
+    setUserAgent(IPHONE);
+    expect(mod.isPhoneBrowser()).toBe(true);
+    setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15', 5);
+    expect(mod.isPhoneBrowser()).toBe(false);
+    setUserAgent(DESKTOP);
+    expect(mod.isPhoneBrowser()).toBe(false);
   });
 });
 
