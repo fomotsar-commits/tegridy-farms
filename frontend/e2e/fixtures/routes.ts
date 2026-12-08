@@ -47,8 +47,9 @@ export type RouteGate =
    */
   | 'unlisted'
   /**
-   * Routed only once what it needs is on the chain. Until then App.tsx declares no route for
-   * it in any build the suite runs, the nav lists nothing, and the path is the not-found page.
+   * Routed only once what it needs exists: a deploy on the chain, or an App ID in the build.
+   * Until then App.tsx declares no route for it in any build the suite runs, the nav lists
+   * nothing, and the path is the not-found page.
    */
   | 'not-yet-routed';
 
@@ -1014,6 +1015,16 @@ export const ROUTES: readonly RouteSpec[] = [
       'because a door is a shop window rather than a surface owned by the resident behind it. ' +
       'Unlisted in production on the same export-only footing as the surface studios; it takes ' +
       'no params, so there is no unknown-id leg to redirect.',
+    knownViolations: [],
+  },
+  {
+    path: '/x-wallet',
+    voice: null,
+    owner: 'pages/XWalletPage.tsx',
+    gate: 'not-yet-routed',
+    why:
+      'The way out for a wallet made at "Continue with X": Privy’s own window shows its key. Routed only in a build ' +
+      'with VITE_PRIVY_APP_ID (src/App.tsx), which no build this suite runs has. Walked on vite preview with one.',
     knownViolations: [],
   },
   {
