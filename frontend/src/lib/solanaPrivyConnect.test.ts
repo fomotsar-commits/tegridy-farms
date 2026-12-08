@@ -26,6 +26,8 @@ const h = vi.hoisted(() => ({
   urlAsks: [] as Array<[string, string]>,
   url: 'https://x.com/i/oauth2/authorize?state=s1',
   logins: [] as Array<[string, string, string | undefined]>,
+  /** The state Privy's SDK stored when this device started a sign-in. */
+  stored: 's1' as string | null,
   logouts: [] as Array<{ userId: string }>,
   heard: [] as unknown[],
   poster: null as null | { postMessage: (m: unknown, o: string) => void; reload: () => void },
@@ -61,6 +63,8 @@ vi.mock('@privy-io/js-sdk-core', () => ({
         },
         loginWithCode: async (code: string, state: string, provider?: string) => {
           h.logins.push([code, state, provider]);
+          // Privy's own first step (0.82.0): a state it did not store is refused, before any login.
+          if (state !== h.stored) throw new Error('Unexpected auth flow. This may be a phishing attempt.');
           h.token = 'access';
           return { user: h.user };
         },
@@ -180,6 +184,7 @@ beforeEach(() => {
   h.urlAsks.length = 0;
   h.url = 'https://x.com/i/oauth2/authorize?state=s1';
   h.logins.length = 0;
+  h.stored = 's1';
   h.logouts.length = 0;
   h.heard.length = 0;
   h.poster = null;
@@ -282,13 +287,35 @@ describe('the return from X', () => {
     expect(browser.win.location.href).toBe(`https://memetics.test/solana?${RETURN}`);
   });
 
-  it('spends no code from another sign-in than X', async () => {
+  it('lets nothing in the address decide: what it says the sign-in was is not read, and the code is spent as X', async () => {
     browser = stubBrowser('https://memetics.test/solana?privy_oauth_code=abc&privy_oauth_state=s1&privy_oauth_provider=google');
     privyTrip.mark('https://memetics.test/solana');
     const adapter = make();
+    await adapter.autoConnect();
+    expect(h.logins).toEqual([['abc', 's1', 'twitter']]);
+    expect(adapter.connected).toBe(true);
+  });
+
+  it('hands Privy the state as it came back, so a state Privy did not store connects nothing, and the trip is forgotten', async () => {
+    browser = stubBrowser('https://memetics.test/solana?privy_oauth_code=abc&privy_oauth_state=forged');
+    privyTrip.mark('https://memetics.test/solana');
+    const adapter = make();
     adapter.on('error', () => {});
-    await expect(adapter.autoConnect()).rejects.toBeInstanceOf(WalletConnectionError);
-    expect(h.logins).toEqual([]);
+    await expect(adapter.autoConnect()).rejects.toThrow(/phishing/);
+    expect(h.logins).toEqual([['abc', 'forged', 'twitter']]);
+    expect(adapter.connected).toBe(false);
+    expect(privyTrip.pending()).toBe(false);
+    expect(browser.win.location.href).toBe('https://memetics.test/solana');
+  });
+
+  it('a sign-in abandoned at X (no code, no state) connects nothing', async () => {
+    browser = stubBrowser('https://memetics.test/solana');
+    privyTrip.mark('https://memetics.test/solana');
+    const adapter = make();
+    adapter.on('error', () => {});
+    await expect(adapter.autoConnect()).rejects.toThrow(/phishing/);
+    expect(h.logins).toEqual([['', '', 'twitter']]);
+    expect(adapter.connected).toBe(false);
     expect(privyTrip.pending()).toBe(false);
   });
 

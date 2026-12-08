@@ -48,7 +48,7 @@ export const PrivySignInWalletName = 'Privy (X)' as WalletName<'Privy (X)'>;
 /** Privy's own host: its API and the frame that holds the key work. */
 export const PRIVY_ORIGIN = 'https://auth.privy.io';
 
-/** The one sign-in this row offers. Privy's own name for X. */
+/** The one sign-in this row starts. Privy's own name for X. */
 const PROVIDER = 'twitter';
 
 type PrivySdk = typeof import('@privy-io/js-sdk-core');
@@ -219,13 +219,17 @@ export class PrivySignInWalletAdapter extends BaseSignerWalletAdapter {
     let restored = false;
     try {
       const session = await this._privy();
-      const params = new URL(window.location.href).searchParams;
-      const code = params.get('privy_oauth_code');
-      const state = params.get('privy_oauth_state');
       let user: PrivyUser | null;
-      if (code && state && privyTrip.pending()) {
-        if (params.get('privy_oauth_provider') !== PROVIDER) throw new WalletConnectionError('Only X sign-in is offered here');
-        ({ user } = await session.privy.auth.oauth.loginWithCode(code, state, PROVIDER));
+      if (privyTrip.pending()) {
+        // Only this tab's own marker decides; nothing in the address does. Privy's SDK
+        // refuses a state it did not store, before any login, and Privy's server knows
+        // the sign-in from that state: the only one this site starts is X.
+        const params = new URL(window.location.href).searchParams;
+        ({ user } = await session.privy.auth.oauth.loginWithCode(
+          params.get('privy_oauth_code') ?? '',
+          params.get('privy_oauth_state') ?? '',
+          PROVIDER,
+        ));
       } else {
         user = await this._user(session.privy);
       }
