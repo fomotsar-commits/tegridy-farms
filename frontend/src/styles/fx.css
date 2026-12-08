@@ -66,19 +66,42 @@
 :is([data-fx-surface], [data-fx-still], .glass-card, .glass-card-strong):focus-within .fx-light-host { opacity: 0.3; }
 
 /* ─── 2. Light from the pointer, on every card (lib/fx.ts FX_SURFACE) ───
-   The card's own background-image, so it sits under the card's words; a card carrying CardArt
-   passes it to its art through CardArt's `background: inherit` screen layer, which lights the art. */
-html[data-fx='full'] :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated, [data-fx-surface], :has(> [data-card-art]))[data-fx-hot] {
+   Glass cards and CardArt cards: the card's own background-image, so it sits under the card's
+   words; a CardArt card passes it to its art through CardArt's `background: inherit` screen layer,
+   which lights the art. */
+html[data-fx='full'] :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated, :has(> [data-card-art]))[data-fx-hot] {
   background-image: radial-gradient(520px circle at var(--fx-x) var(--fx-y), rgba(167, 139, 250, 0.14), rgba(49, 208, 170, 0.05) 38%, transparent 62%);
 }
 /* A touch: one ring of light where the finger landed. */
-html:is([data-fx='full'], [data-fx='lite']) :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated, [data-fx-surface], [data-fx-magnet], [data-fx-sheen], :has(> [data-card-art]))[data-fx-press] {
-  background-image: radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(196, 181, 253, calc(0.30 * var(--fx-glow))) 0, rgba(49, 208, 170, calc(0.12 * var(--fx-glow))) var(--fx-ring), transparent calc(var(--fx-ring) + 40px));
-  animation: fx-press 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+html:is([data-fx='full'], [data-fx='lite']) :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated, :has(> [data-card-art]))[data-fx-press] {
+  background-image: radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(196, 181, 253, calc(0.55 * var(--fx-glow))) var(--fx-ring), rgba(49, 208, 170, calc(0.22 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)), radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(220, 210, 255, calc(0.38 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
+  animation: fx-press 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* [data-fx-surface]: a card that paints its own art layer over its background (the Solana swap
+   card) gets the light as an overlay instead, above its art and under its words (its content is
+   z-10). The host must be positioned and must not use its own ::after. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-surface]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  background: radial-gradient(480px circle at var(--fx-x) var(--fx-y), rgba(167, 139, 250, 0.18), rgba(49, 208, 170, 0.07) 38%, transparent 62%);
+}
+html[data-fx='full'] [data-fx-surface][data-fx-hot]::after { opacity: 1; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-surface][data-fx-press]::after {
+  opacity: 1;
+  transition: none;
+  background: radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(196, 181, 253, calc(0.55 * var(--fx-glow))) var(--fx-ring), rgba(49, 208, 170, calc(0.22 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)), radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(220, 210, 255, calc(0.38 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
+  animation: fx-press 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @keyframes fx-press {
   from { --fx-ring: 0px; --fx-glow: 1; }
-  to   { --fx-ring: 260px; --fx-glow: 0; }
+  to   { --fx-ring: 300px; --fx-glow: 0; }
 }
 
 /* Opt-in tilt (decorative cards only: a tilted box traps its fixed children while it is tilted). */

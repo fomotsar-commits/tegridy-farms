@@ -174,7 +174,7 @@ function installPointerLight(): void {
       target.removeAttribute('data-fx-press');
       void target.offsetWidth;
       target.setAttribute('data-fx-press', '');
-      window.setTimeout(() => target.removeAttribute('data-fx-press'), 650);
+      window.setTimeout(() => target.removeAttribute('data-fx-press'), 800);
     },
     { passive: true },
   );
