@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { MotionConfig } from "framer-motion";
 import { fetchTokensByIds } from "./api";
 import { holdReload } from "../lib/reloadHold";
+import { fxMorph } from "../lib/fx";
 // CSS imported eagerly in main.tsx to avoid Vite CSS preload errors on lazy chunks
 import { ThemeProvider, useTheme } from "./contexts/ThemeContext";
 import { TradingModeProvider, useTradingMode, LITE_HIDDEN_ALL } from "./contexts/TradingModeContext";
@@ -497,7 +498,11 @@ function CollectionView({ tab, deepLinkTokenId, collectionSlug, themeName, cycle
       if (!collectionSlug) { navigate("/nakamigos"); return; }
       // Emit the real /gallery segment (not an empty one) so the URL is
       // canonical and parseRoute doesn't fall through to another tab (F607).
-      navigate(`/nakamigos/${collectionSlug}/${newTab}`);
+      // FX: the new tab is plotted in over the old one (lib/fx fxMorph,
+      // styles/fx-marketplace-a.css section 9; the plain change where the
+      // browser or the tier has none). A tab is a view: no order or bid form
+      // reads this change back.
+      fxMorph(() => navigate(`/nakamigos/${collectionSlug}/${newTab}`));
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
     focusIndexRef.current = -1;
@@ -1028,7 +1033,7 @@ function CollectionView({ tab, deepLinkTokenId, collectionSlug, themeName, cycle
 
       {/* Keyboard help hint */}
       <div className="desktop-controls">
-        <button onClick={() => setShowKeyboardHelp(true)} data-tour="shortcuts" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
+        <button onClick={() => setShowKeyboardHelp(true)} data-tour="shortcuts" title="Keyboard shortcuts" aria-label="Keyboard shortcuts" className="fx-marketplace-a-trace">
           <kbd>?</kbd>
           <span>Keys</span>
         </button>

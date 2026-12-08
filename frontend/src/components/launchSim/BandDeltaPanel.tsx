@@ -73,9 +73,14 @@ function TargetCard({ target, slot }: { target: BandTarget; slot: number }) {
       }`}
     >
       <CardArt pageId="launch-simulator" idx={TARGET_ART_BASE + (slot % TARGET_ART_SLOTS)} />
+      {/* A reached band ignites its edge once, as it arrives or the moment an edit reaches it
+          (styles/fx-launch-sim.css): on the card's border, under its words; aria-hidden. */}
+      {met && <span aria-hidden="true" className="fx-launch-sim-ignite absolute -inset-px -z-1 rounded-[inherit] pointer-events-none text-emerald-300" />}
       <div className="flex items-center justify-between mb-2">
         <span className="text-white font-semibold text-sm">{BAND_TITLE[target.band]}</span>
         <span
+          key={met ? 'reached' : 'open'}
+          data-fx-launch-sim-lock=""
           className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
             met ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : 'bg-white/10 text-white/50 border-white/20'
           }`}
@@ -91,7 +96,7 @@ function TargetCard({ target, slot }: { target: BandTarget; slot: number }) {
       {!met && target.gateBlockers.length > 0 && (
         <div className="mb-3">
           <div className="text-rose-300/80 text-[11px] font-semibold mb-1">Hard blockers — must fix</div>
-          <ul className="space-y-1.5">
+          <ul className="space-y-1.5" data-fx-launch-sim-cascade="1">
             {target.gateBlockers.map((b) => (
               <li key={b.id} className="text-xs">
                 <div className="text-white/70">{b.detail}</div>
@@ -112,14 +117,15 @@ function TargetCard({ target, slot }: { target: BandTarget; slot: number }) {
           </div>
           {/* single risk bar: current vs cutoff */}
           <div className="h-1.5 rounded-full bg-white/10 overflow-hidden mb-2 relative">
-            <div className="h-full bg-amber-400/70" style={{ width: `${Math.min(100, target.softRisk * 100)}%` }} />
+            <div className="h-full bg-amber-400/70" data-fx-launch-sim-bar="" style={{ width: `${Math.min(100, target.softRisk * 100)}%` }} />
             <div
+              data-fx-launch-sim-cutoff=""
               className="absolute top-0 h-full w-px bg-emerald-300"
               style={{ left: `${Math.min(100, target.softCutoff * 100)}%` }}
               title="cutoff"
             />
           </div>
-          <ul className="space-y-1.5">
+          <ul className="space-y-1.5" data-fx-launch-sim-cascade="2">
             {target.levers.slice(0, 4).map((l) => (
               <LeverRow key={l.id} lever={l} />
             ))}
@@ -139,7 +145,7 @@ export function BandDeltaPanel({ targets }: { targets: BandTarget[] }) {
     <div>
       <h3 className="text-white font-semibold text-sm mb-1">What it takes to reach each band</h3>
       <p className="text-white/50 text-xs mb-3 leading-relaxed">Fix the hard blockers first.</p>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2 fx-stagger">
         {targets.map((t, i) => (
           <TargetCard key={t.band} target={t} slot={i} />
         ))}

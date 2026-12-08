@@ -4,6 +4,7 @@ import type { ScanOutcome } from '../../lib/scanner';
 import type { Band, ConfidenceLevel, HolderCategory } from '../../lib/detection';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { FxLight } from '../fx';
 
 // Presentational render of a completed scan — the descriptive measurement, framed
 // as a measurement (disclosed method, components, exclusions, timestamp, correction
@@ -79,7 +80,7 @@ function StatTile({
       style={{ background: 'var(--color-bg-elevated)', border: '1px solid var(--color-border)', opacity: muted ? 0.7 : 1 }}
     >
       <p className="text-[10px] uppercase tracking-wider text-text-muted mb-1">{label}</p>
-      <p className="text-[18px] font-semibold text-text-primary leading-none">{value}</p>
+      <p className="text-[18px] font-semibold text-text-primary leading-none fx-scan-figure">{value}</p>
       {sub && <p className="text-[11px] text-text-secondary mt-1">{sub}</p>}
     </div>
   );
@@ -119,10 +120,21 @@ export function ScanReport({ outcome }: { outcome: ScanOutcome }) {
   return (
     <m.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="space-y-4">
       {/* ── Verdict header ─────────────────────────────────────────── */}
-      <div className="relative isolate rounded-xl p-5" style={{ background: band.tint, border: `1px solid ${band.border}` }}>
+      <div className="relative isolate rounded-xl p-5" style={{ background: band.tint, border: `1px solid ${band.border}` }} data-fx-scan-band={analysis.band}>
         <CardArt pageId="scanner" idx={5} />
+        {/* FX, all decoration (aria-hidden, pointer-events none, out of flow), gone when motion is off:
+            - live light over the verdict's art, under its words: the page's second and last
+              (PageArtBackdrop holds the first; components/fx);
+            - one last turn of the scanner's arm, in the verdict's colour, as the read lands;
+            - the edge: a ring of that colour closes round the card, then follows the pointer
+              (styles/fx-scan.css §2). */}
+        <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-[5] overflow-hidden rounded-[inherit] mix-blend-screen">
+          <FxLight variant="fill" strength={0.45} />
+        </span>
+        <span aria-hidden="true" className="fx-scan-sweep pointer-events-none absolute inset-0 -z-[5] overflow-hidden rounded-[inherit] mix-blend-screen" />
+        <span aria-hidden="true" className="fx-scan-ring pointer-events-none absolute -inset-px rounded-[inherit]" />
         <div className="flex flex-wrap items-center gap-3 mb-2">
-          <span className="text-[22px] md:text-[26px] font-bold leading-none" style={{ color: band.color }}>
+          <span className="text-[22px] md:text-[26px] font-bold leading-none fx-scan-verdict" style={{ color: band.color }}>
             {band.label}
           </span>
           <span
@@ -153,7 +165,9 @@ export function ScanReport({ outcome }: { outcome: ScanOutcome }) {
       <div className="glass-card relative isolate rounded-xl p-4">
         <CardArt pageId="scanner" idx={7} />
         <h3 className="text-[13px] font-semibold text-text-primary mb-3">Concentration components</h3>
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
+        {/* fx-stagger: the tiles arrive one after another as they scroll in (styles/fx.css), and each
+            figure glows as its tile lands (fx-scan-figure, styles/fx-scan.css §3). */}
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 fx-stagger">
           <StatTile label="Effective holders (N_eff)" value={roundEff(m2.effectiveHolders)} sub={`over ${m2.includedHolders} holders`} />
           <StatTile label="Largest holder" value={pct(m2.top1ShareOfTotal)} sub="of total supply" />
           <StatTile label="Top 10 holders" value={pct(m2.topN.top10)} sub="of person-held supply" />
@@ -162,7 +176,7 @@ export function ScanReport({ outcome }: { outcome: ScanOutcome }) {
           <StatTile label="Gini (secondary)" value={m2.includedHolders > 1 ? m2.gini.toFixed(2) : '—'} sub="address ≠ person" muted />
         </div>
         {/* Behavioral shares — only shown as measured; a gap stays a gap. */}
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 mt-2.5">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 mt-2.5 fx-stagger">
           <StatTile
             label="Largest cluster"
             value={m2.clusteredSupplyShareOfTotal == null ? 'not measured' : pct(m2.clusteredSupplyShareOfTotal)}
@@ -185,6 +199,9 @@ export function ScanReport({ outcome }: { outcome: ScanOutcome }) {
       </div>
 
       {/* ── Hard-fact checks (the weakest-link gate) ───────────────── */}
+      {/* fx-rise on a wrapper, so the glass card keeps its own border glow (styles/fx.css); each
+          check's dot lights in its own colour as it scrolls past (styles/fx-scan.css §3). */}
+      <div className="fx-rise">
       <div className="glass-card relative isolate rounded-xl p-4">
         <CardArt pageId="scanner" idx={8} />
         <h3 className="text-[13px] font-semibold text-text-primary mb-1">Hard-fact checks</h3>
@@ -206,7 +223,11 @@ export function ScanReport({ outcome }: { outcome: ScanOutcome }) {
             const dotColor = f.fired ? 'var(--color-danger)' : unknown ? 'var(--color-text-muted)' : 'var(--color-success)';
             return (
               <li key={f.id} className="flex items-start gap-2">
-                <span className="mt-1.5 w-2 h-2 rounded-full flex-shrink-0" style={{ background: dotColor }} />
+                <span
+                  className="mt-1.5 w-2 h-2 rounded-full flex-shrink-0"
+                  style={{ background: dotColor }}
+                  data-fx-scan-dot={f.fired ? 'fired' : unknown ? 'unknown' : 'clear'}
+                />
                 <span className="text-[12px] text-text-secondary">{f.detail}</span>
               </li>
             );
@@ -218,8 +239,10 @@ export function ScanReport({ outcome }: { outcome: ScanOutcome }) {
           </p>
         )}
       </div>
+      </div>
 
       {/* ── Exclusions ─────────────────────────────────────────────── */}
+      <div className="fx-rise">
       <div className="glass-card relative isolate rounded-xl p-4">
         <CardArt pageId="scanner" idx={9} />
         <h3 className="text-[13px] font-semibold text-text-primary mb-1">What was excluded before the math</h3>
@@ -259,8 +282,10 @@ export function ScanReport({ outcome }: { outcome: ScanOutcome }) {
           </p>
         </FinePrint>
       </div>
+      </div>
 
       {/* ── Data confidence ────────────────────────────────────────── */}
+      <div className="fx-rise">
       <div className="glass-card relative isolate rounded-xl p-4">
         <CardArt pageId="scanner" idx={10} />
         <h3 className="text-[13px] font-semibold text-text-primary mb-2">
@@ -269,15 +294,17 @@ export function ScanReport({ outcome }: { outcome: ScanOutcome }) {
         <ul className="space-y-1.5">
           {analysis.confidence.reasons.map((r, i) => (
             <li key={i} className="text-[12px] text-text-secondary flex items-start gap-2">
-              <span className="mt-1.5 w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: conf.color }} />
+              <span className="mt-1.5 w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: conf.color }} data-fx-scan-dot="" />
               {r}
             </li>
           ))}
         </ul>
       </div>
+      </div>
 
       {/* ── Coverage + caveats ─────────────────────────────────────── */}
       {(outcome.coverageNotes.length > 0 || analysis.caveats.length > 0) && (
+        <div className="fx-rise">
         <div className="glass-card relative isolate rounded-xl p-4">
           <CardArt pageId="scanner" idx={11} />
           <h3 className="text-[13px] font-semibold text-text-primary">Read this with</h3>
@@ -292,9 +319,11 @@ export function ScanReport({ outcome }: { outcome: ScanOutcome }) {
             </ul>
           </FinePrint>
         </div>
+        </div>
       )}
 
       {/* ── Method + correction path ───────────────────────────────── */}
+      <div className="fx-rise">
       <div className="glass-card relative isolate rounded-xl p-4">
         <CardArt pageId="scanner" idx={12} />
         <details>
@@ -306,12 +335,14 @@ export function ScanReport({ outcome }: { outcome: ScanOutcome }) {
           <p className="text-[12px] text-text-secondary mt-3">{analysis.correctionPath}</p>
           <button
             onClick={copyCorrection}
+            data-fx-sheen=""
             className="btn-secondary text-[12px] px-3 py-1.5 mt-3"
             type="button"
           >
             {copied ? 'Copied correction report' : 'Copy a correction report'}
           </button>
         </details>
+      </div>
       </div>
     </m.div>
   );

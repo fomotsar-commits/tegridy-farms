@@ -2,6 +2,7 @@ import { m } from 'framer-motion';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
+import { FxLight } from '../components/fx';
 
 /** How many section cards have an art surface of their own (privacy-cards idx 0 to 9).
  *  The index wraps here, so a section added below reuses a registered surface. */
@@ -70,6 +71,9 @@ export default function PrivacyPage() {
         <ArtImg pageId="privacy" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
         {/* Dark scrim so the long-form privacy copy stays crisp no matter where you scroll */}
         <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(6,12,26,0.80) 0%, rgba(6,12,26,0.85) 40%, rgba(6,12,26,0.90) 100%)' }} />
+        {/* Live light over the art and its scrim, faint for long reading: it only adds light
+            (components/fx/FxLight.tsx). The layer is fixed to the viewport. The page's one. */}
+        <FxLight variant="fill" strength={0.38} />
       </div>
 
       <div className="relative z-10 max-w-[800px] mx-auto px-4 md:px-6 pt-28 pb-20">
@@ -79,7 +83,7 @@ export default function PrivacyPage() {
           transition={{ duration: 0.5 }}
           className="text-center mb-12"
         >
-          <h1 className="text-3xl md:text-4xl font-bold text-white mb-3">
+          <h1 className="text-3xl md:text-4xl font-bold text-white mb-3" data-fx-read-pages-title="">
             Privacy Policy
           </h1>
           <p className="text-white/70 text-sm">
@@ -99,6 +103,7 @@ export default function PrivacyPage() {
             background: 'rgba(13, 21, 48, 0.92)',
             border: '1px solid var(--color-purple-12)',
           }}
+          data-fx-read-pages-lamp=""
         >
           <CardArt pageId="privacy" idx={1} />
           <h2 id="notice-error-reports-heading" className="text-lg font-semibold text-white mb-3">
@@ -131,12 +136,16 @@ export default function PrivacyPage() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.4, delay: 0.1 + i * 0.05 }}
-              className="relative isolate rounded-2xl p-6 md:p-8 backdrop-blur-md scroll-mt-5"
+              // FX: a section below the fold rises into place as it scrolls in (styles/fx.css), and
+              // the reading lamp lights its edge while it is at the middle of the screen
+              // (styles/fx-read-pages.css). Its art takes the pointer's light by itself (CardArt).
+              className="relative isolate rounded-2xl p-6 md:p-8 backdrop-blur-md scroll-mt-5 fx-rise"
               style={{
                 background: 'rgba(13, 21, 48, 0.88)',
                 border: '1px solid var(--color-purple-12)',
               }}
               aria-labelledby={`${section.id}-heading`}
+              data-fx-read-pages-lamp=""
             >
               <CardArt pageId="privacy-cards" idx={i % PRIVACY_ART_SLOTS} />
               <h2 id={`${section.id}-heading`} className="text-lg font-semibold text-white mb-3">

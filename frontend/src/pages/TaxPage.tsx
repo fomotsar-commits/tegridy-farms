@@ -12,6 +12,7 @@ import type { IncomeEvent } from '../lib/tax/events';
 import type { TaxLotEvent } from '../lib/tax/lots';
 import { NOT_TAX_ADVICE } from '../lib/tax/methods';
 import type { CostBasisMethod } from '../lib/tax/methods';
+import { fxMorph } from '../lib/fx';
 
 // TAX REPORTS — capital gains and income, read from the wallet's own history.
 //
@@ -86,7 +87,8 @@ export default function TaxPage() {
     <div className="relative">
       <PageArtBackdrop pageId="tax" />
       <div className="relative z-10 mx-auto w-full max-w-5xl px-4 py-8">
-        <header>
+        {/* fx-records-head: the ledger's margin rule draws in beside the header (styles/fx-records.css). */}
+        <header className="fx-records-head">
           <h1 className="text-2xl font-bold text-white">Tax Reports</h1>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-white/75">
             Capital gains and income for one wallet and one period, read from your Ethereum mainnet history
@@ -98,7 +100,7 @@ export default function TaxPage() {
         </header>
 
         <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,20rem)_1fr]">
-          <div className="space-y-4">
+          <div className="space-y-4 fx-stagger">
             <section className="relative isolate rounded-xl border border-white/15 bg-white/[0.02] p-4">
               <CardArt pageId="tax" idx={1} />
               <label htmlFor="tax-year" className="text-[11px] uppercase tracking-wide text-white/55">
@@ -131,7 +133,10 @@ export default function TaxPage() {
               </button>
             </section>
 
-            <CostBasisPicker method={method} onChange={setMethod} />
+            {/* A method change melts the report into its recount (lib/fx fxMorph): report state, not a
+                money form, and nothing reads it back in the handler. The new method's stamp then lands
+                on the standing card and each changed total glows (styles/fx-records.css). */}
+            <CostBasisPicker method={method} onChange={(next) => fxMorph(() => setMethod(next))} />
 
             <section className="relative isolate rounded-xl border border-white/15 bg-white/[0.02] p-4">
               <CardArt pageId="tax" idx={3} />

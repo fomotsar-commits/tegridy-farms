@@ -1,0 +1,213 @@
+/* ═══ FX, THE ISLAND AND THE DRAWING SET ═══════════════════════════════════════════════════════
+   The island lobby (/island), the city (/city, sheet C-01) and the drawn figures every sheet shares
+   (components/dwg). Extends styles/fx.css in its own language: light laid over what is there, never
+   instead of it; no word, inline style or class of the page changed; nothing left transformed on a
+   box once its sequence has played. Every rule is scoped by html[data-fx] (lib/fx.ts), so reduced
+   motion and Save-Data get none of it; phones (lite) get transform and opacity only.
+
+   Imported by styles/dwg-city.css, which main.tsx imports: a stylesheet imported from a lazy page
+   ships with that page's chunk, and scripts/check-dist-graph.mjs (gate G) fails the build on one.
+   Not from dwg.css: PoolsFrame.test reads dwg.css block by block, and an @import before its first
+   rule would hide that rule from the test.
+   ═════════════════════════════════════════════════════════════════════════════════════════════ */
+
+@property --fx-island-spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+/* ─── 1. The island's doors (pages/IslandPage.tsx) ───
+   They arrive one after another (fx.css .fx-stagger). A glass card has an animation of its own, the
+   border's slow glow (index.css border-glow, 4s, infinite), which the stagger's animation-name would
+   replace, its count of infinite then applying to the entrance. Here the two run side by side: the
+   entrance once, on the door's passage into view; the glow as before. */
+@supports (animation-timeline: view()) {
+  html:is([data-fx='full'], [data-fx='lite']) .fx-stagger.fx-island-doors > .glass-card {
+    animation-name: fx-rise, border-glow;
+    animation-duration: auto, 4s;
+    animation-timing-function: linear, ease-in-out;
+    animation-iteration-count: 1, infinite;
+    animation-fill-mode: backwards, none;
+    animation-timeline: view(), auto;
+    animation-range: entry calc(var(--fx-i, 0) * 7%) entry calc(70% + var(--fx-i, 0) * 7%), normal;
+  }
+  html[data-fx='full'] .fx-stagger.fx-island-doors > .glass-card {
+    animation-name: fx-rise-lens, border-glow;
+  }
+}
+
+/* The threshold: a ring of light runs round a door's edge while it is under the pointer or the
+   keyboard. A conic gradient turned by a registered angle, cut to a hairline by a mask; it sits above
+   the door's art (CardArt is -z-10 in the door's own stacking context) and lets every press through.
+   Computers only: the turn repaints the ring each frame. */
+html[data-fx='full'] .fx-island-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--fx-island-spin),
+    transparent 0turn,
+    transparent 0.5turn,
+    rgba(49, 208, 170, 0.85) 0.7turn,
+    rgba(196, 181, 253, 1) 0.8turn,
+    rgba(212, 168, 67, 0.95) 0.89turn,
+    transparent 0.97turn
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+html[data-fx='full'] :is([data-fx-hot], :focus-visible) > .fx-island-ring {
+  opacity: 1;
+  animation: fx-island-spin 2.4s linear infinite;
+}
+@keyframes fx-island-spin {
+  to { --fx-island-spin: 360deg; }
+}
+
+/* ─── 2. The city (pages/CityPage.tsx) ───
+   The sheet's word: its outlined echo in hibiscus drifts off the word as the page scrolls, a double
+   exposure pulled apart. At the top of the page it stands exactly where it did. */
+@supports (animation-timeline: scroll()) {
+  html:is([data-fx='full'], [data-fx='lite']) [data-fx-island-echo] > span::after {
+    animation: fx-island-echo linear both;
+    animation-timeline: scroll(root block);
+    animation-range: 0px 520px;
+  }
+}
+@keyframes fx-island-echo {
+  to { translate: 0.07em 0.1em; }
+}
+
+/* A close-up as it lands: one blade of gallery light crosses the art and is gone. Keyed to the
+   picture's own arrival (CloseUp sets data-in once it has loaded), so each pick plays it once. The
+   frame clips it (overflow hidden); it only adds light. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-island-glint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  mix-blend-mode: screen;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-island-glint::before {
+  content: '';
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: 0;
+  width: 55%;
+  background: linear-gradient(100deg, transparent 18%, rgba(255, 236, 205, 0.26) 50%, transparent 82%);
+  opacity: 0;
+  transform: translate3d(-110%, 0, 0) skewX(-14deg);
+}
+html:is([data-fx='full'], [data-fx='lite']) .c01-next[data-in] + .fx-island-glint::before {
+  animation: fx-island-glint 1.15s cubic-bezier(0.22, 1, 0.36, 1) 0.12s backwards;
+}
+@keyframes fx-island-glint {
+  from { opacity: 1; transform: translate3d(-110%, 0, 0) skewX(-14deg); }
+  to { opacity: 1; transform: translate3d(240%, 0, 0) skewX(-14deg); }
+}
+
+/* ─── 3. The zone ruler (components/dwg/SheetRuler.tsx), on every sheet ───
+   As the sheet appears a plotter's head runs A to H once in the sheet's own ink (cyan on P-01, brass
+   on S-01, violet on L-01, hibiscus on C-01), and on computers each letter catches it as it passes.
+   The ruler shows from 48rem only, so a phone pays nothing. The head clips to the ruler. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-island-ruler] {
+  position: relative;
+  overflow: clip;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-island-ruler]::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 12.5%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--dwg-spot, #5ad1e6) 28%, transparent) 72%,
+    var(--dwg-spot, #5ad1e6) 97%,
+    transparent
+  );
+  opacity: 0;
+  transform: translate3d(-100%, 0, 0);
+  animation: fx-island-plot 1.8s linear 0.3s backwards;
+}
+@keyframes fx-island-plot {
+  from { opacity: 1; transform: translate3d(-100%, 0, 0); }
+  to { opacity: 1; transform: translate3d(800%, 0, 0); }
+}
+/* Letter n is under the head's bright edge 0.4s + n x 0.2s in; its flash peaks 35% into 0.6s. */
+html[data-fx='full'] [data-fx-island-ruler] > i::before {
+  animation: fx-island-zone 0.6s ease-out;
+  animation-delay: calc(0.19s + var(--fx-island-z, 0) * 0.2s);
+}
+html[data-fx='full'] [data-fx-island-ruler] > i:nth-child(2) { --fx-island-z: 1; }
+html[data-fx='full'] [data-fx-island-ruler] > i:nth-child(3) { --fx-island-z: 2; }
+html[data-fx='full'] [data-fx-island-ruler] > i:nth-child(4) { --fx-island-z: 3; }
+html[data-fx='full'] [data-fx-island-ruler] > i:nth-child(5) { --fx-island-z: 4; }
+html[data-fx='full'] [data-fx-island-ruler] > i:nth-child(6) { --fx-island-z: 5; }
+html[data-fx='full'] [data-fx-island-ruler] > i:nth-child(7) { --fx-island-z: 6; }
+html[data-fx='full'] [data-fx-island-ruler] > i:nth-child(8) { --fx-island-z: 7; }
+@keyframes fx-island-zone {
+  35% { color: var(--dwg-ink, #f5e4b8); text-shadow: 0 0 7px var(--dwg-spot, #5ad1e6); }
+}
+
+/* ─── 4. The Rates figure (components/dwg/FeeManifold.tsx) ───
+   The fee runs into its pipes, left to right, as the figure scrolls in; the captions arrive after it.
+   Fill backwards: once the figure is in, nothing is left on it. Computers only (clip-path repaints). */
+@supports (animation-timeline: view()) {
+  html[data-fx='full'] [data-fx-island-manifold] {
+    view-timeline: --fx-island-manifold block;
+  }
+  html[data-fx='full'] [data-fx-island-manifold] > svg {
+    animation: fx-island-pipe linear backwards;
+    animation-timeline: --fx-island-manifold;
+    animation-range: entry 15% cover 45%;
+  }
+  html[data-fx='full'] [data-fx-island-manifold] > .p01-mcap {
+    animation: fx-island-cap linear backwards;
+    animation-timeline: --fx-island-manifold;
+    animation-range: entry 60% cover 50%;
+  }
+}
+@keyframes fx-island-pipe {
+  from { clip-path: inset(0 100% 0 0); }
+}
+@keyframes fx-island-cap {
+  from { opacity: 0; }
+}
+
+/* ─── 5. S-01's house (components/dwg/LadderHouse.tsx) ───
+   In the hero only: the picked rung's mark keeps a surveyor's slow beacon. The rail's figure stands
+   beside the lock form, and a money form's neighbourhood stays still. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-island-ladder][data-place='hero'] .s01-pick-mark {
+  animation: fx-island-beacon 2.6s ease-in-out infinite;
+}
+@keyframes fx-island-beacon {
+  50% { opacity: 0.28; }
+}
+
+/* ─── 6. L-01's model (components/dwg/WallAxo.tsx) ───
+   As the sheet opens a gallery lamp's light crosses the three hung frames once, screen-blended, over
+   the drawing and under its labels. Computers only (the blade is a background that moves). */
+html[data-fx='full'] [data-fx-island-axo]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background-image: linear-gradient(100deg, transparent 38%, rgba(255, 236, 205, 0.2) 50%, transparent 62%);
+  background-repeat: no-repeat;
+  background-size: 300% 100%;
+  background-position: 120% 0;
+  opacity: 0;
+  animation: fx-island-lamp 1.9s cubic-bezier(0.45, 0, 0.25, 1) 0.6s backwards;
+}
+@keyframes fx-island-lamp {
+  from { opacity: 1; background-position: 120% 0; }
+  to { opacity: 1; background-position: -20% 0; }
+}

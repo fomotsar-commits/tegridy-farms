@@ -68,7 +68,7 @@ function StatTile({ label, value, sub, color }) {
       <div style={{ fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "0.08em", color: "var(--text-muted)", marginBottom: 6 }}>
         {label}
       </div>
-      <div style={{ fontFamily: "var(--display)", fontSize: 20, fontWeight: 700, color: color || "var(--text)", lineHeight: 1.1 }}>
+      <div className="fx-marketplace-a-fig" style={{ fontFamily: "var(--display)", fontSize: 20, fontWeight: 700, color: color || "var(--text)", lineHeight: 1.1 }}>
         {value}
       </div>
       {sub != null && (
@@ -80,7 +80,7 @@ function StatTile({ label, value, sub, color }) {
 
 function Section({ title, subtitle, chip, children }) {
   return (
-    <div className="analytics-panel" style={{ marginTop: 20 }}>
+    <div className="analytics-panel fx-rise" style={{ marginTop: 20 }}>
       <div className="analytics-panel-header" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
           <h3 style={{ margin: 0 }}>{title}</h3>
@@ -107,7 +107,7 @@ function SectionEmpty({ reason }) {
 
 function tileGrid(children) {
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10, marginTop: 12 }}>
+    <div className="fx-marketplace-a-ticks" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10, marginTop: 12 }}>
       {children}
     </div>
   );
@@ -407,7 +407,7 @@ export default function MarketIntegrity({ stats, addToast, onViewProfile }) {
     <div style={{ maxWidth: 1040, margin: "0 auto", padding: "8px 4px 40px" }}>
       {/* Intro / honest-framing banner */}
       <div style={{ marginTop: 8 }}>
-        <h2 style={{ fontFamily: "var(--display)", fontSize: 24, fontWeight: 800, margin: 0, color: "var(--text)" }}>
+        <h2 className="fx-marketplace-a-pen" style={{ fontFamily: "var(--display)", fontSize: 24, fontWeight: 800, margin: 0, color: "var(--text)" }}>
           Market Integrity
         </h2>
         <p style={{ fontFamily: "var(--mono)", fontSize: 12, color: "var(--text-dim)", lineHeight: 1.6, marginTop: 8, maxWidth: 720 }}>

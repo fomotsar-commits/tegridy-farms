@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { PublicKey } from '@solana/web3.js';
+import { fxMorph } from '../../../lib/fx';
 import {
   clipDetail,
   curveProgress,
@@ -112,7 +113,12 @@ export function LaunchList({
 
   const items = state.items;
   return (
-    <Card title="Launches" testId="launch-list" art={<CardArt pageId="curve-launch" idx={12} />}>
+    <Card
+      title="Launches"
+      testId="launch-list"
+      art={<CardArt pageId="curve-launch" idx={12} />}
+      className={`fx-curve-solana-list${state.status === 'loading' ? ' fx-curve-solana-reading' : ''}`}
+    >
       <div className="flex gap-1.5" role="group" aria-label="Which launches">
         {(
           [
@@ -123,7 +129,8 @@ export function LaunchList({
           <button
             key={v}
             type="button"
-            onClick={() => setView(v)}
+            // The list's view melts into the other (lib/fx fxMorph): a list filter, no money form reads it.
+            onClick={() => fxMorph(() => setView(v))}
             aria-pressed={view === v}
             disabled={v === 'mine' && !wallet}
             className={`${TOGGLE_CLS} disabled:opacity-50`}
@@ -145,7 +152,7 @@ export function LaunchList({
         <p>Launches your connected wallet created, read from its own history.</p>
       )}
       {items.length > 0 && (
-        <ul className="space-y-3">
+        <ul className="space-y-3 fx-stagger">
           {items.map((i) => (
             <LaunchRow key={i.mint.toBase58()} api={api} rpc={rpc} curveRpc={curveRpc} item={i} />
           ))}
@@ -173,6 +180,7 @@ export function LaunchList({
         // drop keyboard focus to the page. It does nothing until the page is in.
         <button
           type="button"
+          data-fx-sheen=""
           className={`btn-secondary w-full py-2 text-[12px] ${state.status === 'loading' ? 'opacity-60' : ''}`}
           aria-disabled={state.status === 'loading' || undefined}
           onClick={() => {
@@ -230,7 +238,12 @@ function LaunchRow({
   const facts = mintFacts?.kind === 'ok' ? mintFacts.value : null;
 
   return (
-    <li className="rounded-xl p-3 space-y-1.5" style={{ border: '1px solid rgba(255,255,255,0.1)' }} data-testid="launch-row">
+    <li
+      className="rounded-xl p-3 space-y-1.5 fx-curve-solana-row"
+      style={{ border: '1px solid rgba(255,255,255,0.1)' }}
+      data-testid="launch-row"
+      data-fx-surface=""
+    >
       <Link to={`/curve-launch/${mint}`} className="flex items-center gap-3 min-w-0">
         <LaunchImage src={safeImageUrl(meta, json)} size={44} />
         <span className="min-w-0">

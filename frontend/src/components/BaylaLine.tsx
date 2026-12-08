@@ -121,6 +121,8 @@ export function BaylaLine() {
           {intel}
         </p>
       )}
+      {/* A tide of light along the line's top hairline (styles/fx-rooms.css): out of flow, no words, none under reduced motion. */}
+      <span aria-hidden="true" className="fx-rooms-tide pointer-events-none absolute" />
     </div>
   );
 }

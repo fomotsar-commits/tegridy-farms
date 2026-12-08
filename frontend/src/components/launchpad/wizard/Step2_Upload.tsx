@@ -193,6 +193,7 @@ export function Step2_Upload({
           <button
             type="button"
             onClick={() => coverInputRef.current?.click()}
+            data-fx-sheen=""
             className="w-full py-4 rounded-xl text-[12px] text-white border-2 border-dashed border-white/20 hover:border-emerald-500/50 transition-colors bg-black/40"
           >
             {state.coverFile ? `✓ ${state.coverFile.name}` : '+ Cover image'}
@@ -210,6 +211,7 @@ export function Step2_Upload({
           <button
             type="button"
             onClick={() => bannerInputRef.current?.click()}
+            data-fx-sheen=""
             className="w-full py-4 rounded-xl text-[12px] text-white border-2 border-dashed border-white/20 hover:border-emerald-500/50 transition-colors bg-black/40"
           >
             {state.bannerFile ? `✓ ${state.bannerFile.name}` : '+ Banner image'}
@@ -232,6 +234,7 @@ export function Step2_Upload({
           <button
             type="button"
             onClick={() => imageInputRef.current?.click()}
+            data-fx-sheen=""
             className={`w-full py-6 rounded-xl text-sm text-white border-2 border-dashed border-white/20 hover:border-emerald-500/50 transition-colors bg-black/40`}
           >
             {state.imageFiles.length > 0
@@ -252,6 +255,7 @@ export function Step2_Upload({
           <button
             type="button"
             onClick={() => csvInputRef.current?.click()}
+            data-fx-sheen=""
             className={`w-full py-6 rounded-xl text-sm text-white border-2 border-dashed border-white/20 hover:border-emerald-500/50 transition-colors bg-black/40`}
           >
             {state.csvText

@@ -78,7 +78,7 @@ export function ProtocolStats() {
   const lgColsClass = lgCols[Math.min(Math.max(items.length, 1), 6)] ?? 'lg:grid-cols-6';
   return (
     <m.div
-      className={`grid grid-cols-2 md:grid-cols-3 ${lgColsClass} gap-3 justify-center`}
+      className={`grid grid-cols-2 md:grid-cols-3 ${lgColsClass} gap-3 justify-center fx-stagger`}
       initial={{ opacity: 0, y: 10 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
@@ -88,6 +88,7 @@ export function ProtocolStats() {
           key={it.l}
           className="relative isolate rounded-xl p-3 md:p-4"
           style={{ border: '1px solid var(--color-purple-75)', background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(2px)' }}
+          data-fx-surface=""
         >
           <CardArt pageId="protocol-stats" idx={0 + (i % STAT_ART_SLOTS)} />
           <p

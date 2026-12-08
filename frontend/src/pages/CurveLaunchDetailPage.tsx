@@ -125,7 +125,7 @@ const TRADE_PENDING_LEAD = (
 );
 
 const backLink = (
-  <Link to="/curve-launch" className="text-white/70 underline text-[12px]">
+  <Link to="/curve-launch" data-fx-sheen="" className="text-white/70 underline text-[12px]">
     Back to all launches
   </Link>
 );
@@ -612,7 +612,7 @@ export default function CurveLaunchDetailPage() {
     <>
       <PageArtBackdrop pageId="curve-launch" />
       <div className="relative z-10 max-w-xl mx-auto px-4 py-8 space-y-4">
-        <h1 className="heading-luxury text-[18px] text-white">Memetics Curve launch</h1>
+        <h1 className="heading-luxury text-[18px] text-white fx-curve-solana-title">Memetics Curve launch</h1>
         {mint ? (
           <SolanaProviders>
             {/* Keyed by mint: another address starts clean, with that mint's own notes. */}

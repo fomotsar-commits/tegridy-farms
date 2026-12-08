@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import type { CandleSeries } from '../../lib/chart/candles';
 import {
   DEFAULT_VIEWPORT,
@@ -47,6 +47,16 @@ const FLAT = 'rgba(255,255,255,0.72)';
 
 function colorOf(direction: 'up' | 'down' | 'flat'): string {
   return direction === 'up' ? UP : direction === 'down' ? DOWN : FLAT;
+}
+
+/**
+ * FX: a slot's place across the plot, 0 at the left edge and 1 at the right, so it rises
+ * as the arrival's front of light passes it (styles/fx-charts-numbers.css). Light only:
+ * nothing about where or how a candle is drawn depends on it.
+ */
+function fxAt(x: number): CSSProperties {
+  const t = Math.min(1, Math.max(0, x / DEFAULT_VIEWPORT.width));
+  return { '--fx-charts-numbers-t': t.toFixed(3) } as CSSProperties;
 }
 
 function utcLabel(unixSeconds: number): string {
@@ -110,7 +120,7 @@ export function CandleChart({ series, baseSymbol, quoteSymbol, newestMayBeOpen =
 
   return (
     <figure className="m-0">
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <svg
           viewBox={`0 0 ${DEFAULT_VIEWPORT.width} ${DEFAULT_VIEWPORT.height}`}
           preserveAspectRatio="xMidYMid meet"
@@ -154,6 +164,8 @@ export function CandleChart({ series, baseSymbol, quoteSymbol, newestMayBeOpen =
             box.kind === 'gap' ? (
               <rect
                 key={`gap-${box.slot.startSec}`}
+                className="fx-charts-numbers-gap"
+                style={fxAt(box.x)}
                 x={box.x}
                 y={area.y}
                 width={box.width}
@@ -165,7 +177,7 @@ export function CandleChart({ series, baseSymbol, quoteSymbol, newestMayBeOpen =
                 </title>
               </rect>
             ) : (
-              <g key={`candle-${box.slot.startSec}`}>
+              <g key={`candle-${box.slot.startSec}`} className="fx-charts-numbers-candle" style={fxAt(box.x)}>
                 <line
                   x1={box.wickX}
                   x2={box.wickX}
@@ -182,6 +194,7 @@ export function CandleChart({ series, baseSymbol, quoteSymbol, newestMayBeOpen =
                   height={box.bodyHeight}
                   fill={colorOf(box.direction)}
                   opacity={box.direction === 'flat' ? 0.9 : 0.85}
+                  className={newestMayBeOpen && box.slot.startSec === newestCandleStart ? 'fx-charts-numbers-open' : undefined}
                   {...(newestMayBeOpen && box.slot.startSec === newestCandleStart
                     ? { stroke: 'rgba(255,255,255,0.85)', strokeWidth: 1, strokeDasharray: '2 2' }
                     : {})}
@@ -222,6 +235,14 @@ export function CandleChart({ series, baseSymbol, quoteSymbol, newestMayBeOpen =
             </>
           ) : null}
         </svg>
+        {/* FX: as a series lands, one front of light sweeps the plot left to right and each candle
+            rises as it passes (styles/fx-charts-numbers.css). Keyed on the series, so a new read
+            replays it; at rest it is invisible, and with the layer off it draws nothing. */}
+        <span
+          key={`fx-sweep-${first ?? 'none'}-${last ?? 'none'}-${series.candleCount}`}
+          aria-hidden="true"
+          className="fx-charts-numbers-sweep pointer-events-none absolute inset-0 overflow-hidden"
+        />
       </div>
 
       <figcaption className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-white/60">

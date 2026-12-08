@@ -71,6 +71,9 @@ export function FeedTabs({ network, onNetworkChange, view, onViewChange }: FeedT
             ref={networkKeys.ref(n)}
             onClick={() => onNetworkChange(n)}
             className={tabClass(n === network)}
+            // The chain in hand carries a hairline of light and glides on a change (styles/fx-terminal-copy.css).
+            data-fx-terminal-copy-tab="net"
+            data-fx-sheen=""
           >
             {NETWORK_LABEL[n]}
           </button>
@@ -93,6 +96,9 @@ export function FeedTabs({ network, onNetworkChange, view, onViewChange }: FeedT
             ref={viewKeys.ref(v)}
             onClick={() => onViewChange(v)}
             className={tabClass(v === view)}
+            // The list in hand, the same (styles/fx-terminal-copy.css).
+            data-fx-terminal-copy-tab="view"
+            data-fx-sheen=""
           >
             {VIEW_LABEL[v]}
           </button>

@@ -77,13 +77,16 @@ export function YieldRouterPanel({ id, heading, intro, introDetail, kinds, marke
       </h2>
       <p className="text-[13px] text-text-secondary leading-relaxed mb-3">{intro}</p>
 
-      <div className="relative isolate glass-card rounded-xl p-3 mb-3">
+      {/* data-fx-yield-read: the chain read as a beam across this card, looping while Ethereum is
+          read and once when it answers (styles/fx-yield.css). Over the art, under the words. */}
+      <div className="relative isolate glass-card rounded-xl p-3 mb-3" data-fx-yield-read={markets.status}>
         <CardArt pageId="yield" idx={4} />
+        <span aria-hidden="true" className="fx-yield-scan pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]" />
         <p className="text-[12px] text-text-secondary leading-relaxed">
           {readStatusLine(markets.status, markets.block, markets.asOf, markets.unreadCells, markets.totalCells, markets.detail)}
         </p>
         {(markets.status === 'unavailable' || markets.status === 'partial') && (
-          <button type="button" onClick={markets.reload} className="btn-secondary mt-2 px-4 py-2 min-h-11 text-[12px]">
+          <button type="button" onClick={markets.reload} data-fx-sheen="" className="btn-secondary mt-2 px-4 py-2 min-h-11 text-[12px]">
             Read the chain again
           </button>
         )}
@@ -93,7 +96,10 @@ export function YieldRouterPanel({ id, heading, intro, introDetail, kinds, marke
         </FinePrint>
       </div>
 
-      <ul className="space-y-3 list-none p-0 m-0">
+      {/* fx-yield-rows: each row rises into place on scroll, except a row with its deposit open or
+          focus inside (styles/fx-yield.css). Nothing marks a row as best: only a complete
+          comparison may say that, and it says it in words. */}
+      <ul className="fx-yield-rows space-y-3 list-none p-0 m-0">
         {ordered.map((row) => {
           const artSlot = Math.max(0, rows.indexOf(row));
           const availability = yieldVenueAvailability(row.venue.id);
@@ -167,7 +173,10 @@ export function YieldRouterPanel({ id, heading, intro, introDetail, kinds, marke
                 )}
               </FinePrint>
               {routable && open && (
-                <div id={panelId}>
+                // The deposit card takes the pointer's light over its art frame, under its words, and
+                // the light settles while the form is in use (styles/fx-yield.css). Nothing in the
+                // form itself moves. The card's margin passes through this box.
+                <div id={panelId} className="fx-yield-deposit relative rounded-2xl" data-fx-surface="">
                   <YieldDepositPanel
                     venue={row.venue}
                     rocket={markets.rocket}

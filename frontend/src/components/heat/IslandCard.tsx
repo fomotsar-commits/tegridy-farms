@@ -26,7 +26,12 @@ export function IslandCard({ wallet, className = 'mb-4' }: { wallet: string; cla
       rel="noopener noreferrer"
       onClick={tick}
       data-testid="island-card"
-      className={`block max-w-[480px] rounded-xl overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8b5cf6] ${className}`}
+      // The island's card handled like one: it tilts toward the pointer and the pointer's light
+      // crosses it (styles/fx.css [data-fx-tilt], [data-fx-surface]; computers only, flat at rest).
+      // `relative` holds that light inside the card; it moves nothing.
+      data-fx-surface=""
+      data-fx-tilt=""
+      className={`relative block max-w-[480px] rounded-xl overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8b5cf6] ${className}`}
       style={{ background: 'rgba(0,0,0,0.45)', border: '1px solid var(--color-purple-25)' }}
     >
       {!broken && (

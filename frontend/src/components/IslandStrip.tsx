@@ -50,6 +50,10 @@ export function IslandStrip() {
   if (figures.length === 0 && !season && !last) return null;
 
   return (
+    // The strip rises into place on scroll (styles/fx.css .fx-rise). The wrapper was HomePage's
+    // (UX pilot 2026-12-07); it lives here so HomePage's mount stays the line its tests pin, and
+    // an unread strip still draws nothing at all.
+    <div className="fx-rise">
     <section aria-label="The island today" className="pb-16" data-testid="island-strip">
       <div
         className="relative isolate rounded-2xl p-5"
@@ -59,14 +63,25 @@ export function IslandStrip() {
           WebkitBackdropFilter: 'blur(8px)',
           border: '1px solid rgba(255,255,255,0.10)',
         }}
+        data-fx-surface=""
       >
         <CardArt pageId="island-strip" idx={0} />
+        {/* FX: embers of the island's fire drift up between the art and the words
+            (styles/fx-home-sections.css). Empty spans, no words, under the text. */}
+        <span aria-hidden="true" className="fx-home-sections-embers pointer-events-none absolute inset-0 -z-1 overflow-hidden rounded-[inherit]">
+          <span />
+          <span />
+          <span />
+          <span />
+          <span />
+          <span />
+        </span>
         {figures.length > 0 && (
-          <p className="text-white text-[15px] md:text-[17px] leading-loose m-0">
+          <p className="text-white text-[15px] md:text-[17px] leading-loose m-0 fx-home-sections-figures">
             {figures.map((f, i) => (
               <span key={f.key} data-testid={`island-strip-${f.key}`}>
                 {i > 0 && <span className="text-white/40"> &middot; </span>}
-                <span className="stat-value">{f.value}</span> {f.words}
+                <span className="stat-value fx-home-sections-figure">{f.value}</span> {f.words}
               </span>
             ))}
           </p>
@@ -92,5 +107,6 @@ export function IslandStrip() {
         )}
       </div>
     </section>
+    </div>
   );
 }

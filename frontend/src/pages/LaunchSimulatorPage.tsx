@@ -28,7 +28,7 @@ export default function LaunchSimulatorPage() {
       <PageArtBackdrop pageId="launch-simulator" />
       <div className="relative z-10 max-w-5xl mx-auto px-4 py-10">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-white">Launch Simulator</h1>
+        <h1 className="text-2xl font-bold text-white" data-fx-launch-sim-title="">Launch Simulator</h1>
         <p className="text-white/60 text-sm mt-1 max-w-2xl leading-relaxed">
           Preview your token&rsquo;s distribution band and Fact-Sheet tier before you launch.
         </p>
@@ -37,7 +37,7 @@ export default function LaunchSimulatorPage() {
       <LaunchSimulator />
 
       {/* launch-simulator art idx: 0 backdrop, 1-8 cards in components/launchSim, 9 this card */}
-      <div className="relative isolate mt-10 rounded-2xl border border-white/10 bg-black/20 p-5">
+      <div className="relative isolate mt-10 rounded-2xl border border-white/10 bg-black/20 p-5 fx-rise">
         <CardArt pageId="launch-simulator" idx={9} />
         <h2 className="text-white/80 font-semibold text-sm mb-1">How the score is built</h2>
         <p className="text-white/60 text-xs">A design tool, not a verdict or a guarantee.</p>

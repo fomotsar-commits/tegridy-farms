@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { m } from 'framer-motion';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -7,13 +7,15 @@ import { useSwapChainId } from '../hooks/useSwapChainId';
 import { CHAIN_ID } from '../lib/constants';
 import { DCATab } from '../components/swap/DCATab';
 import { LimitOrderTab } from '../components/swap/LimitOrderTab';
-import { EvmSwapPanel } from '../components/swap/EvmSwapPanel';
+import { EvmSwapPanel, SwapPanelLight } from '../components/swap/EvmSwapPanel';
 import { TwapOrderPanel } from '../components/swap/TwapOrderPanel';
 import { TriggerOrderTab } from '../components/swap/TriggerOrderTab';
 import { ChainSwitch } from '../components/swap/ChainSwitch';
 import { ChainSwapAvailability } from '../components/swap/ChainSwapAvailability';
 import { WrongChainBanner } from '../components/ui/WrongChainGuard';
 import { ArtImg } from '../components/ArtImg';
+import { FxLight } from '../components/fx';
+import { fxMorph, fxTier } from '../lib/fx';
 import { useTabListKeys } from '../hooks/useTabListKeys';
 
 type Tab = 'swap' | 'dca' | 'limit' | 'twap' | 'trigger';
@@ -128,24 +130,44 @@ export default function TradePage() {
     setSearchParams(params, { replace: true });
   };
 
+  // A tab change melts (lib/fx fxMorph): the pill glides to its tab, the heading rolls, the
+  // panel unrolls (styles/fx-swap-evm.css). The change itself is handleTabChange, unchanged; it
+  // is page state, never a money form's. The mark on the page's root scopes those transition
+  // names to this page's own morph, so another surface's transition (a sheet, the menu) never
+  // lifts this page's panel above it. Reduced motion: no mark, and fxMorph is the plain update.
+  const morphRef = useRef<HTMLDivElement>(null);
+  const morphTimer = useRef(0);
+  const morphTab = (next: Tab) => {
+    const root = morphRef.current;
+    if (root && fxTier() !== 'off') {
+      root.setAttribute('data-fx-swap-evm-morph', '');
+      window.clearTimeout(morphTimer.current);
+      morphTimer.current = window.setTimeout(() => root.removeAttribute('data-fx-swap-evm-morph'), 900);
+    }
+    fxMorph(() => handleTabChange(next));
+  };
+
   // T10 (F205): WAI-ARIA tabs roving-focus + arrow-key navigation. Shared hook
   // adds the missing keyboard behaviour without restructuring the existing
   // tablist markup.
-  const tabKeys = useTabListKeys(VALID_TABS, tab, handleTabChange);
+  const tabKeys = useTabListKeys(VALID_TABS, tab, morphTab);
 
   // The chain the Swap tab trades on: the wallet's, or `?c=` with no wallet.
   const swapChainId = useSwapChainId();
 
   return (
-    <div className="-mt-14 relative min-h-screen">
+    <div ref={morphRef} className="-mt-14 relative min-h-screen">
       <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
         <ArtImg pageId="trade" idx={0} fallbackPosition="center 15%" alt="" loading="lazy" className="w-full h-full object-cover" />
+        {/* Live light over the page's art, pinned to the screen: it only adds light
+            (components/fx/FxLight.tsx). The open panel's art carries the page's second one. */}
+        <FxLight strength={0.42} />
       </div>
 
       <div className="relative z-10 max-w-[600px] mx-auto px-4 md:px-6 pt-20 pb-28 md:pb-12">
         <m.div className="mb-5" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-          <h1 className="heading-luxury text-2xl md:text-3xl text-white tracking-tight mb-1" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>{titleByTab[tab].title}</h1>
-          <p className="text-white text-[13px]" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>{lineByTab[tab]}</p>
+          <h1 data-fx-swap-evm-title="" className="heading-luxury text-2xl md:text-3xl text-white tracking-tight mb-1" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>{titleByTab[tab].title}</h1>
+          <p data-fx-swap-evm-line="" className="text-white text-[13px]" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>{lineByTab[tab]}</p>
         </m.div>
 
         {/* Which chain — this surface is the Ethereum one, and the venue also
@@ -199,7 +221,9 @@ export default function TradePage() {
               aria-controls={`trade-panel-${t}`}
               tabIndex={tabKeys.tabIndex(t)}
               ref={tabKeys.ref(t)}
-              onClick={() => handleTabChange(t)}
+              onClick={() => morphTab(t)}
+              data-fx-swap-evm-tab=""
+              data-fx-sheen=""
               className="flex-1 px-3 md:px-4 py-2.5 min-h-[44px] rounded-xl text-[13px] md:text-sm font-medium transition-all whitespace-nowrap text-white"
               style={tab === t ? {
                 background: 'var(--color-stan)',
@@ -216,9 +240,10 @@ export default function TradePage() {
 
         {/* DCA Tab */}
         {tab === 'dca' && (
-          <m.div role="tabpanel" id="trade-panel-dca" aria-labelledby="trade-tab-dca" tabIndex={0} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative glass-card rounded-2xl overflow-hidden outline-none" style={{ border: '1px solid var(--color-purple-12)' }}>
+          <m.div role="tabpanel" id="trade-panel-dca" aria-labelledby="trade-tab-dca" tabIndex={0} data-fx-swap-evm-panel="" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative glass-card rounded-2xl overflow-hidden outline-none" style={{ border: '1px solid var(--color-purple-12)' }}>
             <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
               <ArtImg pageId="trade" idx={2} alt="" className="w-full h-full object-cover opacity-100" loading="lazy" />
+              <SwapPanelLight />
             </div>
             <div className="relative">
               <DCATab />
@@ -228,9 +253,10 @@ export default function TradePage() {
 
         {/* Limit Order Tab */}
         {tab === 'limit' && (
-          <m.div role="tabpanel" id="trade-panel-limit" aria-labelledby="trade-tab-limit" tabIndex={0} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative glass-card rounded-2xl overflow-hidden outline-none" style={{ border: '1px solid var(--color-purple-12)' }}>
+          <m.div role="tabpanel" id="trade-panel-limit" aria-labelledby="trade-tab-limit" tabIndex={0} data-fx-swap-evm-panel="" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative glass-card rounded-2xl overflow-hidden outline-none" style={{ border: '1px solid var(--color-purple-12)' }}>
             <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
               <ArtImg pageId="trade" idx={3} alt="" className="w-full h-full object-cover opacity-100" loading="lazy" />
+              <SwapPanelLight />
             </div>
             <div className="relative">
               <LimitOrderTab />
@@ -241,9 +267,10 @@ export default function TradePage() {
         {/* TWAP Tab — CoW time-weighted order (self-contained). Self-gates to Safe
             smart-account wallets; shows an EOA the exact ComposableCoW calldata instead. */}
         {tab === 'twap' && (
-          <m.div role="tabpanel" id="trade-panel-twap" aria-labelledby="trade-tab-twap" tabIndex={0} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative glass-card rounded-2xl overflow-hidden outline-none" style={{ border: '1px solid var(--color-purple-12)' }}>
+          <m.div role="tabpanel" id="trade-panel-twap" aria-labelledby="trade-tab-twap" tabIndex={0} data-fx-swap-evm-panel="" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative glass-card rounded-2xl overflow-hidden outline-none" style={{ border: '1px solid var(--color-purple-12)' }}>
             <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
               <ArtImg pageId="trade" idx={2} alt="" className="w-full h-full object-cover opacity-100" loading="lazy" />
+              <SwapPanelLight />
             </div>
             <div className="relative">
               <TwapOrderPanel />
@@ -258,9 +285,10 @@ export default function TradePage() {
             built, so `triggerArmState` reports "Not armed" with the reason and the
             submit button reads "Not armed yet". Mounting it does not arm anything. */}
         {tab === 'trigger' && (
-          <m.div role="tabpanel" id="trade-panel-trigger" aria-labelledby="trade-tab-trigger" tabIndex={0} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative glass-card rounded-2xl overflow-hidden outline-none" style={{ border: '1px solid var(--color-purple-12)' }}>
+          <m.div role="tabpanel" id="trade-panel-trigger" aria-labelledby="trade-tab-trigger" tabIndex={0} data-fx-swap-evm-panel="" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative glass-card rounded-2xl overflow-hidden outline-none" style={{ border: '1px solid var(--color-purple-12)' }}>
             <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
               <ArtImg pageId="trade" idx={3} alt="" className="w-full h-full object-cover opacity-100" loading="lazy" />
+              <SwapPanelLight />
             </div>
             <div className="relative">
               <TriggerOrderTab />

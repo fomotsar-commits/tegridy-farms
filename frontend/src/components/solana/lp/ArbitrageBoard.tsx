@@ -66,7 +66,10 @@ export function ArbitrageBoard({ live, prices, legQuote }: { live: LivePoolList;
   const pricesAge = prices.at === null ? null : Math.max(0, now - prices.at);
   return (
     <section data-testid="lp-arb" aria-label="Arbitrage" data-read-at={readAt ?? undefined}>
-      <Card title="Arbitrage" art={<CardArt pageId="solana-lp" idx={15} />}>
+      <Card title="Arbitrage" art={<CardArt pageId="solana-lp" idx={15} />} className="fx-solana-lp-a-band">
+        {/* Each fresh read of the list lands as a line of light running down the board, once
+            (keyed to the read; styles/fx-solana-lp-a.css). First, so the list's spacing is untouched. */}
+        {readAt !== null && <span key={readAt} aria-hidden="true" className="fx-solana-lp-a-sweep pointer-events-none absolute inset-0 m-0 overflow-hidden" />}
         {read === null ? (
           <p data-testid="lp-arb-reading" className="text-white/70 text-[13px]">Reading the pools from the chain…</p>
         ) : (
@@ -116,7 +119,7 @@ export function ArbitrageBoard({ live, prices, legQuote }: { live: LivePoolList;
             {none && !unsized?.clock && <p data-testid="lp-arb-none" className="text-white/70 text-[13px]">None right now.</p>}
             {board && board.rows.length > 0 && (
               // Keyed by pool, so a focused Swap stays focused when its row moves.
-              <ul className="space-y-2" aria-label="Arbitrage: ranked by profit, most first">
+              <ul className="space-y-2 fx-stagger" aria-label="Arbitrage: ranked by profit, most first">
                 {board.rows.map(({ o, check }) => (
                   <OpportunityRow key={o.view.address} o={o} profitUsd={check.kind === 'profit' ? check.usd : 0} />
                 ))}
@@ -205,7 +208,7 @@ function OpportunityRow({ o, profitUsd }: { o: Opportunity; profitUsd: number })
     (arb.transferFeeUsd > 0 ? ` · the token keeps back ${usdText(arb.transferFeeUsd)}` : '');
   const press = buy ? `Swap: buy ${symbol ?? 'the token'} with ${pay}` : `Swap: sell ${pay} for ${view.quote.symbol}`;
   return (
-    <li data-testid="lp-arb-row" data-pool={view.address} data-side={arb.side} className="rounded-lg px-3 py-2.5 space-y-1" style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.12)' }}>
+    <li data-testid="lp-arb-row" data-pool={view.address} data-side={arb.side} className="rounded-lg px-3 py-2.5 space-y-1 fx-solana-lp-a-row" style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.12)' }}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <p className="text-white font-semibold text-[14px] [overflow-wrap:anywhere]">{label}</p>
         <p data-testid="lp-arb-gap" className="text-rose-200/90 font-semibold text-[12.5px] ml-auto">{gap}</p>

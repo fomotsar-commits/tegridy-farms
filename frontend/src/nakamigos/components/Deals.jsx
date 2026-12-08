@@ -736,7 +736,7 @@ export default function Deals({
     return (
       <section style={S.page}>
         <div style={S.header}>
-          <div style={S.title}>DEALS</div>
+          <div className="fx-marketplace-a-pen" style={S.title}>DEALS</div>
           <div style={S.subtitle}>Finding underpriced listings based on trait floor arbitrage...</div>
         </div>
         <div style={S.emptyState}>
@@ -763,7 +763,7 @@ export default function Deals({
     return (
       <section style={S.page}>
         <div style={S.header}>
-          <div style={S.title}>DEALS</div>
+          <div className="fx-marketplace-a-pen" style={S.title}>DEALS</div>
           <div style={S.subtitle}>Trait floor arbitrage scanner for {collection.name}</div>
         </div>
         <div style={S.emptyState}>
@@ -780,7 +780,7 @@ export default function Deals({
     return (
       <section style={S.page}>
         <div style={S.header}>
-          <div style={S.title}>DEALS</div>
+          <div className="fx-marketplace-a-pen" style={S.title}>DEALS</div>
           <div style={S.subtitle}>Trait floor arbitrage scanner for {collection.name}</div>
         </div>
         <div style={S.emptyState}>
@@ -816,7 +816,7 @@ export default function Deals({
     <section style={S.page}>
       {/* Title */}
       <div style={S.header}>
-        <div style={S.title}>DEALS</div>
+        <div className="fx-marketplace-a-pen" style={S.title}>DEALS</div>
         <div style={S.subtitle}>
           NFTs listed below their trait floor value &mdash; {collection.name}
         </div>
@@ -830,18 +830,18 @@ export default function Deals({
       </div>
 
       {/* Summary Stats */}
-      <div style={S.statsRow}>
+      <div className="fx-marketplace-a-ticks" style={S.statsRow}>
         <div style={S.statCard}>
           <div style={S.statLabel}>Deals Found</div>
-          <div style={{ ...S.statValue, color: "var(--green, #2fd98b)" }}>{summaryStats.count}</div>
+          <div className="fx-marketplace-a-fig" style={{ ...S.statValue, color: "var(--green, #2fd98b)" }}>{summaryStats.count}</div>
         </div>
         <div style={S.statCard}>
           <div style={S.statLabel}>Avg Discount</div>
-          <div style={{ ...S.statValue, color: "var(--gold)" }}>{summaryStats.avgDiscount.toFixed(1)}%</div>
+          <div className="fx-marketplace-a-fig" style={{ ...S.statValue, color: "var(--gold)" }}>{summaryStats.avgDiscount.toFixed(1)}%</div>
         </div>
         <div style={S.statCard}>
           <div style={S.statLabel}>Best Deal</div>
-          <div style={{ ...S.statValue, color: "#ff5c5c" }}>
+          <div className="fx-marketplace-a-fig" style={{ ...S.statValue, color: "#ff5c5c" }}>
             {summaryStats.bestDeal ? `${summaryStats.bestDeal.discount.toFixed(0)}% off` : "--"}
           </div>
           {summaryStats.bestDeal && (
@@ -852,7 +852,7 @@ export default function Deals({
         </div>
         <div style={S.statCard}>
           <div style={S.statLabel}>Total Savings</div>
-          <div style={S.statValue}>
+          <div className="fx-marketplace-a-fig" style={S.statValue}>
             {summaryStats.totalValue.toFixed(2)} <span style={{ fontSize: 13 }}>ETH</span>
           </div>
         </div>

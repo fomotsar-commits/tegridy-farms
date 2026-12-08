@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { useMarketFeed, type MarketFeedRequest } from '../hooks/useMarketFeed';
@@ -34,6 +34,7 @@ import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { PairTable } from '../components/terminal/PairTable';
 import { QuickBuyPanel } from '../components/terminal/QuickBuyPanel';
 import { SafetyInspector } from '../components/terminal/SafetyInspector';
+import { fxMorph, fxTier } from '../lib/fx';
 
 // THE PRO TERMINAL — a multi-chain discovery feed where every row carries its
 // risk read, or says why it does not have one.
@@ -113,6 +114,24 @@ export default function TerminalPage() {
     },
     [network, view, selectedKey, setSearchParams],
   );
+
+  // A change of chain or list melts (lib/fx fxMorph): the chosen tab glides to its place
+  // (styles/fx-terminal-copy.css). The change itself is setParams, unchanged; it is the page's
+  // view, never the quick buy's state (that follows in its own effects). The selection of a row
+  // is NOT morphed: it loads the quick buy. The mark on the page's root scopes the transition
+  // names to this page's own morph, so another surface's transition never lifts these tabs above
+  // it. Reduced motion: no mark, and fxMorph is the plain update.
+  const morphRef = useRef<HTMLDivElement>(null);
+  const morphTimer = useRef(0);
+  const morphParams = (next: Partial<{ network: typeof network; view: typeof view }>) => {
+    const root = morphRef.current;
+    if (root && fxTier() !== 'off') {
+      root.setAttribute('data-fx-terminal-copy-morph', '');
+      window.clearTimeout(morphTimer.current);
+      morphTimer.current = window.setTimeout(() => root.removeAttribute('data-fx-terminal-copy-morph'), 900);
+    }
+    fxMorph(() => setParams(next));
+  };
 
   const isIndexerView = view === 'indexer';
 
@@ -235,13 +254,15 @@ export default function TerminalPage() {
     isIndexerView && (feed.status === 'ready' || feed.status === 'backfilling');
 
   return (
-    <div className="relative min-h-screen">
+    <div ref={morphRef} className="relative min-h-screen">
       {/* ART 2026-09-01: this page rendered no art surface at all, so it was
           invisible to both studios — a skin could not touch it. */}
       <PageArtBackdrop pageId="terminal" />
       <div className="relative z-10 mx-auto w-full max-w-7xl px-4 py-8">
         <header>
-          <h1 className="text-2xl font-bold text-white">Pro Terminal</h1>
+          {/* fx-terminal-copy-title: a tape of the venue's colours draws in under the title and
+              ends in a blinking cursor, in its bottom margin (styles/fx-terminal-copy.css). */}
+          <h1 className="text-2xl font-bold text-white fx-terminal-copy-title">Pro Terminal</h1>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-white/75">
             Live pools from GeckoTerminal. Select a row for our safety read.
           </p>
@@ -267,9 +288,9 @@ export default function TerminalPage() {
         <div className="mt-6">
           <FeedTabs
             network={network}
-            onNetworkChange={(n) => setParams({ network: n })}
+            onNetworkChange={(n) => morphParams({ network: n })}
             view={view}
-            onViewChange={(v) => setParams({ view: v })}
+            onViewChange={(v) => morphParams({ view: v })}
           />
         </div>
 
@@ -311,6 +332,12 @@ export default function TerminalPage() {
               scrolling inside their own overflow-x-auto box. */}
           <div className="relative isolate min-w-0 rounded-xl border border-white/15 bg-white/[0.02] p-4">
             <CardArt pageId="terminal" idx={1} />
+            {/* The card's art as a screen: faint phosphor lines and a slow refresh band, light
+                only, over the art and under every row (styles/fx-terminal-copy.css, computers). */}
+            <span
+              aria-hidden="true"
+              className="fx-terminal-copy-phosphor pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]"
+            />
             <div className="flex flex-wrap items-end gap-3">
               <label className="text-[11px] font-medium uppercase tracking-wide text-white/60">
                 Safety filter
@@ -353,6 +380,8 @@ export default function TerminalPage() {
                   type="button"
                   onClick={() => batch.run(visibleMarket)}
                   disabled={batch.running || visibleMarket.length === 0}
+                  // A read, not a trade: a blade of light on hover, never while it is busy or disabled.
+                  data-fx-sheen={batch.running || visibleMarket.length === 0 ? undefined : ''}
                   className="inline-flex min-h-11 items-center rounded-md border border-white/25 px-3 text-xs font-medium text-white hover:bg-white/10 disabled:opacity-40"
                 >
                   {batch.running ? 'Reading…' : 'Holder-read the top 5 visible rows'}
@@ -429,24 +458,31 @@ export default function TerminalPage() {
           </div>
 
           <div className="space-y-6">
-            <ArtCard pageId="terminal" idx={0} padding="p-0">
-              <SafetyInspector
-                token={selectedToken ?? ''}
-                safety={selectedToken ? safetyOf(selectedKey ?? '') : SAFETY_NOT_REQUESTED}
-                loading={live.loading}
-                deployer={deployer}
-                onDeployerChange={setDeployer}
-                network={selectedNetwork}
-              />
-            </ArtCard>
-            <ArtCard pageId="terminal" idx={0} padding="p-0">
-              <QuickBuyPanel
-                token={selectedToken ?? ''}
-                safety={selectedToken ? safetyOf(selectedKey ?? '') : SAFETY_NOT_REQUESTED}
-                network={selectedNetwork}
-                pool={selectedMarketRow?.pool}
-              />
-            </ArtCard>
+            {/* data-fx-surface: an ArtCard paints its own art, so the pointer's light and the tap
+                ring ride over that art, under the card's panel (styles/fx.css). Light around the
+                quick buy only: its amount, Approve and Buy are left still. */}
+            <div className="relative rounded-2xl" data-fx-surface="">
+              <ArtCard pageId="terminal" idx={0} padding="p-0">
+                <SafetyInspector
+                  token={selectedToken ?? ''}
+                  safety={selectedToken ? safetyOf(selectedKey ?? '') : SAFETY_NOT_REQUESTED}
+                  loading={live.loading}
+                  deployer={deployer}
+                  onDeployerChange={setDeployer}
+                  network={selectedNetwork}
+                />
+              </ArtCard>
+            </div>
+            <div className="relative rounded-2xl" data-fx-surface="">
+              <ArtCard pageId="terminal" idx={0} padding="p-0">
+                <QuickBuyPanel
+                  token={selectedToken ?? ''}
+                  safety={selectedToken ? safetyOf(selectedKey ?? '') : SAFETY_NOT_REQUESTED}
+                  network={selectedNetwork}
+                  pool={selectedMarketRow?.pool}
+                />
+              </ArtCard>
+            </div>
           </div>
         </div>
       </div>

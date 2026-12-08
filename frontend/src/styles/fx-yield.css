@@ -1,0 +1,178 @@
+/* ═══ FX: YIELD ROUTING (area key: yield) ═══════════════════════════════════════════════════════
+   The yield page's own touches, on top of the shared kit (styles/fx.css, lib/fx.ts): the section
+   switch carries its light from one button to the other, the chain read is a beam that crosses the
+   status card while Ethereum is being read and once more when it answers, each figure develops in
+   as it is read, and the venue rows rise into place. Imported once, from pages/YieldPage.tsx; every
+   class and attribute here is only drawn under that page (YieldRouterPanel, YieldMetricCell).
+
+   Rules this file keeps:
+   - Every effect is scoped under html[data-fx='full'] or html:is([data-fx='full'], [data-fx='lite']):
+     reduced motion and Save-Data (data-fx='off') get none of it.
+   - Phones (lite) get transform and opacity only. The turning ring, the blur and the text light are
+     'full' only.
+   - Money stays still. No rule here touches the deposit form, the route buttons or an amount. A venue
+     row whose deposit is open, or that holds focus, never rises; the deposit card's light dims while
+     it is in use. Nothing marks a row as "best": the page only says that after a complete comparison.
+   - Nothing changes a box's size or place: decorative layers are pseudo-elements or aria-hidden
+     spans, absolutely positioned, pointer-events none. Entrances fill `backwards` only, so once
+     played they leave no animation in effect.
+   ═════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+@property --fx-yield-spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+/* ─── 1. The section switch (YieldPage): the lit button's light travels to the one pressed ───
+   The glint is an aria-hidden span inside the pressed button only. Its view-transition name makes
+   fxMorph carry it from the old button to the new one while the panels melt into each other. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-yield-tab-glint {
+  box-shadow:
+    inset 0 0 0 1px rgba(196, 181, 253, 0.32),
+    inset 0 0 16px rgba(49, 208, 170, 0.16),
+    0 0 18px rgba(139, 92, 246, 0.26);
+}
+@supports (view-transition-name: none) {
+  html:is([data-fx='full'], [data-fx='lite']) .fx-yield-tab-glint {
+    view-transition-name: fx-yield-tab;
+  }
+}
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-group(fx-yield-tab) {
+  animation-duration: 0.5s;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Computers: a comet of the venue's colours runs round the pressed button's edge. */
+html[data-fx='full'] .fx-yield-tab-glint::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--fx-yield-spin),
+    transparent 0deg 240deg,
+    rgba(196, 181, 253, 0.9) 296deg,
+    rgba(49, 208, 170, 0.95) 332deg,
+    rgba(212, 168, 67, 0.8) 352deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: fx-yield-spin 3.6s linear infinite;
+}
+@keyframes fx-yield-spin {
+  to { --fx-yield-spin: 360deg; }
+}
+
+/* ─── 2. The chain read (YieldRouterPanel's status card): a beam crosses the card ───
+   Looping while Ethereum is being read, once when it answers (amber when some figures could not be
+   read), and not at all when nothing could be read: an unread chain is a gap, not an event. The
+   beam sits over the card's art and under its words (the card is its own stacking context). */
+html:is([data-fx='full'], [data-fx='lite']) .fx-yield-scan {
+  z-index: -1;
+  mix-blend-mode: screen;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-yield-scan::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 45%;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    rgba(49, 208, 170, 0.1) 30%,
+    rgba(196, 181, 253, 0.28) 52%,
+    rgba(49, 208, 170, 0.1) 72%,
+    transparent 100%
+  );
+  transform: translate3d(-110%, 0, 0);
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-yield-read='loading'] > .fx-yield-scan::before {
+  animation: fx-yield-scan 1.7s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+/* A new name, so the change from reading to read starts a fresh sweep rather than finishing the loop. */
+html:is([data-fx='full'], [data-fx='lite']) :is([data-fx-yield-read='ready'], [data-fx-yield-read='partial']) > .fx-yield-scan::before {
+  animation: fx-yield-scan-once 1.3s cubic-bezier(0.22, 1, 0.36, 1) 0.1s 1 backwards;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-yield-read='partial'] > .fx-yield-scan::before {
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    rgba(212, 168, 67, 0.1) 30%,
+    rgba(252, 211, 77, 0.24) 52%,
+    rgba(212, 168, 67, 0.1) 72%,
+    transparent 100%
+  );
+}
+@keyframes fx-yield-scan {
+  from { transform: translate3d(-110%, 0, 0); }
+  to { transform: translate3d(240%, 0, 0); }
+}
+@keyframes fx-yield-scan-once {
+  from { transform: translate3d(-110%, 0, 0); }
+  to { transform: translate3d(240%, 0, 0); }
+}
+
+/* ─── 3. Each figure develops as it is read (YieldMetricCell) ───
+   The figure's line is keyed to its text, so a reading that arrives (or changes) is a new line and
+   plays this once. An absence ("not read", "not applicable") is never lit: it is styled down. */
+html:is([data-fx='full'], [data-fx='lite']) :is([data-fx-yield-figure='read'], [data-fx-yield-figure='notable']) {
+  animation: fx-yield-develop-lite 0.7s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes fx-yield-develop-lite {
+  from { opacity: 0; transform: translate3d(0, 5px, 0); }
+}
+/* Computers: it comes into focus out of a breath of the venue's teal. */
+html[data-fx='full'] [data-fx-yield-figure='read'] {
+  animation-name: fx-yield-develop;
+  animation-duration: 0.95s;
+}
+@keyframes fx-yield-develop {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translate3d(0, 4px, 0) scale(0.98);
+    text-shadow: 0 0 14px rgba(49, 208, 170, 0.75), 0 0 2px rgba(49, 208, 170, 0.5);
+  }
+  60% {
+    opacity: 1;
+    filter: blur(0);
+    text-shadow: 0 0 10px rgba(49, 208, 170, 0.45), 0 1px 4px rgba(0, 0, 0, 0.9);
+  }
+}
+/* A discount to NAV (the one figure the page draws attention to) develops, then keeps a slow amber
+   breath, so the eye that skims the column finds it. */
+html[data-fx='full'] [data-fx-yield-figure='notable'] {
+  animation:
+    fx-yield-develop 0.95s cubic-bezier(0.22, 1, 0.36, 1) backwards,
+    fx-yield-amber 4.8s ease-in-out 1s infinite;
+}
+@keyframes fx-yield-amber {
+  50% { text-shadow: 0 0 12px rgba(252, 211, 77, 0.45), 0 1px 4px rgba(0, 0, 0, 0.9); }
+}
+
+/* ─── 4. The venue rows rise into place (YieldRouterPanel's list) ───
+   The kit's rise (fx.css keyframes), on each row's own passage into view. A row whose deposit is
+   open, or that holds focus, is left out: it holds a money form, and money stays still. The rows are
+   glass cards, whose border glow is an animation of its own, so the glow is listed again beside the
+   rise (index.css stops both on phones and tablets, where a glass card never animates). */
+@supports (animation-timeline: view()) {
+  html:is([data-fx='full'], [data-fx='lite']) .fx-yield-rows > li:not(:focus-within):not(:has([aria-expanded='true'])) {
+    animation:
+      fx-rise linear backwards,
+      border-glow 4s ease-in-out infinite;
+    animation-timeline: view(), auto;
+    animation-range: entry 0% entry 80%, normal;
+  }
+  html[data-fx='full'] .fx-yield-rows > li:not(:focus-within):not(:has([aria-expanded='true'])) {
+    animation-name: fx-rise-lens, border-glow;
+  }
+}
+
+/* ─── 5. The deposit card (a venue row's open deposit): its light settles while it is in use ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-yield-deposit[data-fx-surface]:focus-within::after {
+  opacity: 0.25;
+}

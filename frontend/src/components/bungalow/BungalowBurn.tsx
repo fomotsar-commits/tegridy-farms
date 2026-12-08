@@ -33,7 +33,7 @@ export function BungalowBurn({ bungalow }: { bungalow: Bungalow }) {
   const { symbol } = bungalow;
   return (
     <section
-      className="relative isolate rounded-2xl p-6"
+      className="fx-rise relative isolate rounded-2xl p-6"
       style={{ background: 'rgba(4,9,18,0.72)', border: '1px solid var(--color-purple-25)' }}
       aria-label={`${symbol} burn`}
     >
@@ -96,7 +96,7 @@ function BurnLedger({ bungalow, tally }: { bungalow: Bungalow; tally: Extract<Bu
       <div className="overflow-hidden rounded-[14px]" style={{ background: LEDGER_BG, border: `1px solid ${HAIR}` }}>
         <div className="px-4 py-4 sm:px-5">
           <p className="m-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-            <span className="text-white font-semibold tabular-nums leading-none text-[30px] sm:text-[36px]">
+            <span className="fx-rooms-live text-white font-semibold tabular-nums leading-none text-[30px] sm:text-[36px]">
               {formatBurnPercent(tally)}
             </span>
             <span className="text-[11px] uppercase tracking-[0.12em] text-white/60">burnt</span>
@@ -110,7 +110,8 @@ function BurnLedger({ bungalow, tally }: { bungalow: Bungalow; tally: Extract<Bu
             style={{ background: 'rgba(255,255,255,0.08)' }}
           >
             <div
-              className="h-full rounded-full"
+              // An ember runs along the burnt fill (styles/fx-rooms.css); its width is the percent's, as before.
+              className="fx-rooms-ember-bar h-full rounded-full"
               style={{
                 width: `${meterWidth}%`,
                 minWidth: tally.burntRaw > 0n ? 4 : 0,

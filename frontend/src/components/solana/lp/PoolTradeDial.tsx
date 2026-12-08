@@ -83,11 +83,12 @@ export function PoolTradeDial({ view, creatorFeeRate }: { view: PoolView; creato
               <stop offset="1" stopColor="#34d399" stopOpacity="0.4" />
             </linearGradient>
           </defs>
-          <polygon points={`${x(0)},${BASE} ${curve} ${x(DEPTH_STOPS)},${BASE}`} fill={`url(#${id}-fill)`} />
-          <polyline points={curve} fill="none" stroke="#34d399" strokeWidth="1.75" />
+          {/* Drawn in when the fold opens (fx-solana-lp-b.css): pathLength 1 makes the dash the whole curve at any width. */}
+          <polygon points={`${x(0)},${BASE} ${curve} ${x(DEPTH_STOPS)},${BASE}`} fill={`url(#${id}-fill)`} className="fx-solana-lp-b-area" />
+          <polyline points={curve} fill="none" stroke="#34d399" strokeWidth="1.75" pathLength={1} className="fx-solana-lp-b-curve" />
           <line x1={x(0)} y1={BASE} x2={x(DEPTH_STOPS)} y2={BASE} stroke="rgba(255,255,255,0.35)" strokeWidth="1" />
           <line x1={x(stop)} y1={y(point.move)} x2={x(stop)} y2={BASE} stroke="#ffffff" strokeWidth="1.5" strokeDasharray="2 2" />
-          <circle cx={x(stop)} cy={y(point.move)} r="6.5" fill="#10b981" stroke="#ffffff" strokeWidth="2" />
+          <circle cx={x(stop)} cy={y(point.move)} r="6.5" fill="#10b981" stroke="#ffffff" strokeWidth="2" className="fx-solana-lp-b-knob" />
         </svg>
         <input
           type="range"

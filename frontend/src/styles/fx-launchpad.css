@@ -1,0 +1,209 @@
+/* ═══ FX: THE NFT LAUNCHPAD (area key: launchpad) ═══════════════════════════════════════════════
+   The FX layer's own language (styles/fx.css, lib/fx.ts) on the launchpad: a drop's card takes the
+   pointer's light over its art, the sale's phases and the wizard's steps are a circuit (the step
+   you are on sends out a ring, the wires you have crossed carry a current), a wizard step arrives
+   in one front of light down the card, the mint feed lands row after row, a progress bar carries
+   a charge to its leading edge, and a figure glows as it arrives and again when it changes.
+   Imported once, from components/launchpad/launchpadShared.tsx (every launchpad surface loads it).
+
+   Rules this file keeps:
+   - Every rule is scoped under html[data-fx='full'] or html:is([data-fx='full'], [data-fx='lite']):
+     reduced motion and Save-Data (data-fx='off') get none of it.
+   - Phones (lite) get transform and opacity only. Box-shadow, text-shadow and filter motion are
+     computers' (full).
+   - Nothing here moves a form's control, a price, a quote or a button. Light lives on the card
+     around a form and settles while the form is in use; the mint, fund and deploy buttons are
+     never touched.
+   - Entrances use fill `backwards`, so once played no animation is in effect and no transform is
+     left on any box. Decorative layers are pseudo-elements or aria-hidden spans, pointer-free,
+     absolutely positioned inside an already-positioned box: nothing grows, moves or overflows.
+   ═════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ─── 1. A drop's card (launchpadShared ArtCard). Its art layer covers the card's background,
+   where the kit draws the pointer's light, so the card is a [data-fx-surface] (fx.css draws the
+   light over the art, under the words). Here it settles while a form in the card is in use. ─── */
+html[data-fx='full'] [data-fx-launchpad-card][data-fx-surface][data-fx-hot]:focus-within::after {
+  opacity: 0.35;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-card][data-fx-surface][data-fx-press]:focus-within::after {
+  opacity: 0.4;
+}
+
+/* ─── 2. The circuit (launchpadShared PhaseIndicator, wizard/WizardStepper). The node you are on
+   sends out a ring of the venue's green; a wire you have crossed draws in from its start when it
+   lights, then a current runs along it now and then. ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-node] {
+  position: relative;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-node][data-fx-launchpad-now]::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  pointer-events: none;
+  box-shadow: 0 0 0 1.5px rgba(52, 211, 153, 0.75), 0 0 10px rgba(52, 211, 153, 0.4);
+  opacity: 0;
+  animation: fx-launchpad-ping 2.8s cubic-bezier(0, 0, 0.2, 1) 0.4s infinite;
+}
+@keyframes fx-launchpad-ping {
+  0% { opacity: 0.85; transform: scale(1); }
+  70%, 100% { opacity: 0; transform: scale(2.1); }
+}
+
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-wire] {
+  position: relative;
+  overflow: clip;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-wire][data-fx-launchpad-lit] {
+  transform-origin: 0 50%;
+  animation: fx-launchpad-draw 0.8s cubic-bezier(0.22, 1, 0.36, 1) calc(0.15s + var(--fx-launchpad-i, 0) * 0.12s) backwards;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-wire][data-fx-launchpad-lit]::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 45%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(236, 253, 245, 0.95) 50%, transparent);
+  opacity: 0;
+  animation: fx-launchpad-current 4.2s cubic-bezier(0.45, 0, 0.25, 1) calc(1.2s + var(--fx-launchpad-i, 0) * 0.35s) infinite;
+}
+@keyframes fx-launchpad-draw {
+  from { transform: scaleX(0); }
+}
+@keyframes fx-launchpad-current {
+  0% { opacity: 0; transform: translate3d(-100%, 0, 0); }
+  4% { opacity: 1; }
+  26% { opacity: 1; }
+  30% { opacity: 0; transform: translate3d(240%, 0, 0); }
+  100% { opacity: 0; transform: translate3d(240%, 0, 0); }
+}
+/* Place along the circuit: the wires light one after another, left to right. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-path] > :nth-child(2) { --fx-launchpad-i: 1; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-path] > :nth-child(3) { --fx-launchpad-i: 2; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-path] > :nth-child(4) { --fx-launchpad-i: 3; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-path] > :nth-child(n + 5) { --fx-launchpad-i: 4; }
+
+/* ─── 3. A wizard step arrives (wizard/CreateWizard): one front of light runs down the card,
+   over its art and under its words, each time the step changes. The span is keyed by the step,
+   clipped to the card's panel, at rest invisible. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-launchpad-scan::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 42%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: 0;
+  background: linear-gradient(180deg, transparent, rgba(139, 92, 246, 0.12) 34%, rgba(52, 211, 153, 0.2) 58%, rgba(255, 236, 190, 0.26) 68%, transparent 72%);
+  animation: fx-launchpad-scan 1.5s cubic-bezier(0.3, 0.7, 0.2, 1) 0.08s backwards;
+}
+@keyframes fx-launchpad-scan {
+  from { opacity: 1; transform: translate3d(0, -100%, 0); }
+  75% { opacity: 0.85; }
+  to { opacity: 0; transform: translate3d(0, 250%, 0); }
+}
+
+/* ─── 4. The live mint feed (launchpadShared LiveMintFeed): the rows land newest first, one after
+   another; a mint that arrives live lands lit at the top. Rows are keyed by their transaction, so
+   a row already shown never plays again. ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-mint] {
+  animation: fx-launchpad-land 0.6s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--fx-launchpad-i, 0) * 0.07s) backwards;
+}
+html[data-fx='full'] [data-fx-launchpad-mint] {
+  animation-name: fx-launchpad-land-lit;
+  animation-duration: 1.1s;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-feed] > :nth-child(2) { --fx-launchpad-i: 1; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-feed] > :nth-child(3) { --fx-launchpad-i: 2; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-feed] > :nth-child(4) { --fx-launchpad-i: 3; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-feed] > :nth-child(5) { --fx-launchpad-i: 4; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-feed] > :nth-child(6) { --fx-launchpad-i: 5; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-feed] > :nth-child(7) { --fx-launchpad-i: 6; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-feed] > :nth-child(n + 8) { --fx-launchpad-i: 7; }
+@keyframes fx-launchpad-land {
+  from { opacity: 0; transform: translate3d(-10px, 0, 0); }
+}
+@keyframes fx-launchpad-land-lit {
+  0% { opacity: 0; transform: translate3d(-10px, 0, 0); box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.75), 0 0 18px rgba(52, 211, 153, 0.35); }
+  45% { opacity: 1; transform: none; box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.55), 0 0 14px rgba(52, 211, 153, 0.22); }
+}
+
+/* ─── 5. Figures (launchpadShared CreatorRevenueDashboard, wizard/Step4_FundUpload's stage ids):
+   keyed by their value, so a figure glows as it arrives and again when it changes. No price,
+   quote or amount being entered is ever one of these. ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-figure] {
+  animation: fx-launchpad-count 1.3s ease-out backwards;
+}
+html[data-fx='full'] [data-fx-launchpad-figure] {
+  animation-name: fx-launchpad-count-glow;
+}
+@keyframes fx-launchpad-count {
+  from { opacity: 0.35; }
+}
+@keyframes fx-launchpad-count-glow {
+  from { opacity: 0.35; text-shadow: 0 0 16px rgba(52, 211, 153, 0.95), 0 0 4px rgba(255, 255, 255, 0.9); }
+}
+
+/* ─── 6. The charge (CollectionDetailV2's mint progress, wizard/Step4_FundUpload's upload bar):
+   the fill's leading edge glows and a current runs along the fill toward it. Both inside the
+   fill's own box (clipped by it), so the bar's width, its value and its track are untouched. ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-charge] {
+  position: relative;
+  overflow: hidden;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-charge]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4) 50%, transparent);
+  opacity: 0;
+  animation: fx-launchpad-flow 2.6s cubic-bezier(0.45, 0, 0.55, 1) 0.9s infinite;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-charge]::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 12px;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(closest-side, rgba(255, 255, 255, 0.95), rgba(167, 243, 208, 0.55) 60%, transparent);
+  animation: fx-launchpad-head 1.6s ease-in-out infinite alternate;
+}
+@keyframes fx-launchpad-flow {
+  0% { opacity: 0; transform: translate3d(-100%, 0, 0); }
+  8% { opacity: 1; }
+  60% { opacity: 1; }
+  70% { opacity: 0; transform: translate3d(250%, 0, 0); }
+  100% { opacity: 0; transform: translate3d(250%, 0, 0); }
+}
+@keyframes fx-launchpad-head {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
+}
+
+/* ─── 7. The preview grid (wizard/MetadataGrid): each of the creator's pictures develops as it
+   comes into the grid's window (computers: out of a bright blur into focus; phones: a fade). ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-thumb] > img {
+  animation: fx-launchpad-develop-fade 0.5s ease-out backwards;
+}
+html[data-fx='full'] [data-fx-launchpad-thumb] > img {
+  animation-name: fx-launchpad-develop;
+  animation-duration: 0.9s;
+}
+@keyframes fx-launchpad-develop-fade {
+  from { opacity: 0; }
+}
+@keyframes fx-launchpad-develop {
+  from { opacity: 0.2; filter: blur(6px) saturate(0) brightness(1.5); }
+}

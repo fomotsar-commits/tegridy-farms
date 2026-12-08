@@ -287,7 +287,7 @@ export default function CurveTokenPage() {
       <PageArtBackdrop pageId={PAGE_ID} />
       <div className="relative z-10 max-w-xl mx-auto px-4 py-8 space-y-4">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <h1 className="heading-luxury text-2xl">Memetics Curve</h1>
+          <h1 className="heading-luxury text-2xl fx-curve-solana-title">Memetics Curve</h1>
           {resolved && (
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-semibold leading-none px-2 py-1 uppercase tracking-wide">
@@ -344,11 +344,11 @@ export default function CurveTokenPage() {
                   <CardArt pageId="eth-curve" idx={9} />
                   <div>
                     <p className="text-white/45 text-[11px]">Market cap</p>
-                    <p className="text-white/90 text-[13px] font-mono">{fmtEth(curveMarketCapWei(resolved.launch), 4)} ETH</p>
+                    <p className="text-white/90 text-[13px] font-mono fx-curve-solana-figure">{fmtEth(curveMarketCapWei(resolved.launch), 4)} ETH</p>
                   </div>
                   <div>
                     <p className="text-white/45 text-[11px]">Spot price</p>
-                    <p className="text-white/90 text-[13px] font-mono">{fmtEth(curveSpotPriceWei(resolved.launch), 9)} ETH</p>
+                    <p className="text-white/90 text-[13px] font-mono fx-curve-solana-figure">{fmtEth(curveSpotPriceWei(resolved.launch), 9)} ETH</p>
                   </div>
                 </div>
                 <EvmCurveChart
@@ -361,7 +361,7 @@ export default function CurveTokenPage() {
             )}
             <CurveTradePanel launcher={resolved.launcher} token={token} chainId={resolved.chainId} />
             {resolved.launch.graduated && (
-              <div className="relative isolate rounded-2xl p-4" style={cardStyle}>
+              <div className="relative isolate rounded-2xl p-4 fx-curve-solana-graduated" style={cardStyle}>
                 <CardArt pageId="eth-curve" idx={11} />
                 <p className="text-white/85 text-sm font-semibold mb-1">Graduated — it lives on the venue now</p>
                 <p className="text-white/55 text-[12px] leading-relaxed mb-3">
@@ -369,8 +369,8 @@ export default function CurveTokenPage() {
                   This is the aftermarket the island runs on:
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  <Link to="/swap" className="btn-primary px-4 py-2 text-[12px]">Trade it on the venue swap</Link>
-                  <Link to="/earn" className="btn-secondary px-4 py-2 text-[12px]">The farm</Link>
+                  <Link to="/swap" data-fx-magnet="" className="btn-primary px-4 py-2 text-[12px]">Trade it on the venue swap</Link>
+                  <Link to="/earn" data-fx-magnet="" data-fx-sheen="" className="btn-secondary px-4 py-2 text-[12px]">The farm</Link>
                 </div>
               </div>
             )}
@@ -379,7 +379,7 @@ export default function CurveTokenPage() {
             {/* Trust strip — the venue's whole pitch, placed where buyers decide.
                 Scan is chain-gated (RH 4663 has no holder source yet) and the
                 deployer graph reads mainnet only. */}
-            <div className="relative isolate rounded-2xl p-4 space-y-3" style={cardStyle}>
+            <div className="relative isolate rounded-2xl p-4 space-y-3 fx-rise" style={cardStyle}>
               <CardArt pageId="eth-curve" idx={13} />
               <p className="text-white/45 text-[11px]">Verify it yourself — every token here is checkable</p>
               <div className="flex items-center gap-2 flex-wrap">
@@ -399,17 +399,19 @@ export default function CurveTokenPage() {
                 {(resolved.chainId === 1 || resolved.chainId === 8453) && (
                   <Link
                     to={`/scan?token=${token}${resolved.chainId === 8453 ? '&chain=base' : ''}`}
+                    data-fx-magnet=""
+                    data-fx-sheen=""
                     className="btn-secondary px-4 py-2 text-[12px]"
                   >
                     Scan holders
                   </Link>
                 )}
                 {resolved.chainId === 1 && (
-                  <Link to={`/deployer?address=${resolved.creator}`} className="btn-secondary px-4 py-2 text-[12px]">
+                  <Link to={`/deployer?address=${resolved.creator}`} data-fx-magnet="" data-fx-sheen="" className="btn-secondary px-4 py-2 text-[12px]">
                     Creator&apos;s deploy history
                   </Link>
                 )}
-                <Link to="/trust" className="btn-secondary px-4 py-2 text-[12px]">
+                <Link to="/trust" data-fx-magnet="" data-fx-sheen="" className="btn-secondary px-4 py-2 text-[12px]">
                   Trust suite
                 </Link>
               </div>

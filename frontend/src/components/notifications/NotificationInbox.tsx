@@ -61,10 +61,20 @@ export function NotificationInbox({
 }: Props) {
   return (
     <section
-      className="rounded-xl p-4"
+      className="rounded-xl p-4 relative"
       style={{ background: 'transparent' }}
       aria-label="Notification inbox"
     >
+      {/* THE WATCH (styles/fx-records.css): while an alert waits unread, a comet of light circles
+          the inbox's edge. Unread gaps only (nothing could be read) get a still amber edge, never
+          the motion an alert gets. A 1.5px ring masked to the edge, over no word. */}
+      {unread.total > 0 && (
+        <span
+          aria-hidden="true"
+          data-fx-records-watch={unread.events > 0 ? 'event' : 'gap'}
+          className="fx-records-watch pointer-events-none absolute inset-0 rounded-lg"
+        />
+      )}
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-white text-[13px] font-medium">Inbox</h3>
         {/* Counted apart, always. One combined badge would let an hour of outage
@@ -99,14 +109,17 @@ export function NotificationInbox({
             {entries.map((entry) => (
               <li
                 key={entry.id}
-                className="py-2"
+                // fx-records-entry: an entry writes itself in as it lands, its top rule drawn in light
+                // (amber for a gap; styles/fx-records.css). On mount only, so a read or a dismissal
+                // never replays the others.
+                className="py-2 fx-records-entry"
                 style={{ borderTop: '1px solid var(--color-purple-75)' }}
                 data-entry-kind={entry.kind}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-[12px] font-medium" style={{ color: entry.kind === 'gap' ? '#FFD37C' : '#fff' }}>
-                      {!entry.read && <span aria-label="unread">• </span>}
+                      {!entry.read && <span aria-label="unread" className="fx-records-unread">• </span>}
                       {entry.title}
                     </p>
                     <p className="mt-1 text-white/70 text-[11px] leading-snug">{entry.body}</p>

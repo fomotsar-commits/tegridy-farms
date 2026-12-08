@@ -499,6 +499,8 @@ export function TowelieAssistant() {
         type="button"
         onClick={handleAvatarClick}
         aria-label="Towelie says hi"
+        // Now and then a glint crosses the towel, clipped by its round frame (styles/fx-ui-kit.css §6).
+        data-fx-ui-kit-towelie=""
         className="pointer-events-auto relative w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400/60 focus:ring-offset-2 focus:ring-offset-[#060c1a]"
         style={{
           border: '2px solid rgba(139, 92, 246, 0.5)',

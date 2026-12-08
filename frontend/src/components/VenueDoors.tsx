@@ -126,6 +126,11 @@ function DoorTile({ bungalow }: { bungalow: Bungalow }) {
           }}
         />
       </div>
+      {/* FX (styles/fx-home-sections.css): a walkable door's shaft of light, over its picture's box
+          exactly, widening from the middle under the pointer as a pushed door does. Empty, no words. */}
+      {state !== 'quiet' && (
+        <span aria-hidden="true" className="fx-home-sections-shaft pointer-events-none absolute inset-x-0 top-0 h-28 md:h-32" />
+      )}
       <span
         className="absolute top-2 right-2 text-[9px] font-bold tracking-[0.14em] rounded-full px-2 py-0.5"
         style={chip.style}
@@ -197,8 +202,22 @@ function DoorTile({ bungalow }: { bungalow: Bungalow }) {
         state === 'open' ? 'hover:scale-[1.03]' : 'opacity-75 hover:opacity-100'
       }`}
       style={frame}
+      data-fx-surface=""
+      data-fx-magnet=""
+      data-fx-home-sections-door=""
     >
       {face}
+      {/* FX: an open door wears a ring of its own accent light running round its edge, always;
+          the open doors are the ones that move (styles/fx-home-sections.css). */}
+      {state === 'open' && (
+        <span
+          aria-hidden="true"
+          className="fx-home-sections-ring pointer-events-none absolute inset-0 rounded-[inherit]"
+          style={{ '--fx-home-sections-accent': bungalow.accent ?? 'var(--color-kyle)' } as CSSProperties}
+        >
+          <span />
+        </span>
+      )}
     </Link>
   );
 }
@@ -206,6 +225,9 @@ function DoorTile({ bungalow }: { bungalow: Bungalow }) {
 export function VenueDoors() {
   const openCount = BUNGALOWS.filter((b) => doorState(b) === 'open').length;
   return (
+    // The hall rises into place on scroll (styles/fx.css .fx-rise). The wrapper was HomePage's
+    // (UX pilot 2026-12-07); it lives here so HomePage's mount stays the line its tests pin.
+    <div className="fx-rise">
     <m.section
       // The hall's anchor. Every "pick a bungalow" door in the wave points at
       // /#hall — the cold read, the three paths, and the hall's own header link —
@@ -253,6 +275,9 @@ export function VenueDoors() {
             {openCount} {openCount === 1 ? 'door is' : 'doors are'} open. Walk in where you hold.
           </p>
         </div>
+        {/* FX: the hall's horizon, a hairline of the venue's light in the gap under the heading,
+            drawn left to right as the hall scrolls in (styles/fx-home-sections.css). */}
+        <span aria-hidden="true" className="fx-home-sections-horizon pointer-events-none absolute left-0 right-0 -bottom-3 h-px" />
       </div>
       {/* The hall is a ROOM: the grid sits on its own dark panel (same glass
           as the picker) so thirteen doors read as one place, not thirteen
@@ -260,9 +285,10 @@ export function VenueDoors() {
       <div
         className="relative isolate rounded-2xl p-3"
         style={{ background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', border: '1px solid rgba(255,255,255,0.10)' }}
+        data-fx-surface=""
       >
         <CardArt pageId="venue-doors" idx={0} />
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 fx-stagger">
           {BUNGALOWS.map((b) => (
             <DoorTile key={b.id} bungalow={b} />
           ))}
@@ -280,10 +306,11 @@ export function VenueDoors() {
           The bar's Island word opens this home (2026-10-18), so this is the lobby's way in. */}
       <p className="mt-3 px-1 text-[13px]">
         <Link to={ISLAND_SECTION.hub} className="underline underline-offset-4 text-white/80 hover:text-white transition-colors"
-          style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>
-          The whole island <span aria-hidden="true">→</span>
+          style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }} data-fx-sheen="" data-fx-home-sections-door="">
+          The whole island <span aria-hidden="true" data-fx-home-sections-arrow="e">→</span>
         </Link>
       </p>
     </m.section>
+    </div>
   );
 }

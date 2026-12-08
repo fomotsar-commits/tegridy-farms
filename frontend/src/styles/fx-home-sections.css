@@ -1,0 +1,281 @@
+/* ═══ HOME SECTIONS: the signature layer ═══════════════════════════════════════════════════════
+   The venue home under its hero (the paths, the hall of doors, the island today, the timeline,
+   the board) and the TOWELI room's numbers and pulse. Built on the kit (styles/fx.css), in its
+   palette: purple, teal, the weed green and a thread of gold. Imported once, from FlamesBoard.tsx,
+   the one module of this area that both the home and the island page load.
+
+   Every rule is scoped by tier, so html[data-fx='off'] (reduced motion, Save-Data) gets none of
+   it. Every layer styled here is an empty, absolutely positioned, aria-hidden span with no pointer
+   events: with the rules off nothing is drawn, nothing moves and nothing takes room. Phones (lite)
+   get transform and opacity only. Entrances end with no animation in effect (fill `backwards`).
+   ═════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ─── 1. A door that leans keeps its own hover ───
+   The kit's magnet sets `transition: translate`, which would make a door's own hover snap (the
+   hall's scale and opacity lift, a path's brightness, a button's glow). A door marked
+   [data-fx-home-sections-door] keeps the magnet's spring for the lean and a soft ease for the rest;
+   while the pointer is on it, the sheen's blade keeps its sweep. A door with the sheen alone keeps
+   its colour and opacity fade under the blade (the kit's hover sets only background-position).
+   This rule comes first: on a door that also leans, the lean's rules below win the tie. */
+@media (hover: hover) {
+  html:is([data-fx='full'], [data-fx='lite']) [data-fx-home-sections-door][data-fx-sheen]:not([data-fx-press]):hover {
+    transition:
+      background-position 0.75s cubic-bezier(0.22, 1, 0.36, 1),
+      translate 0.45s cubic-bezier(0.34, 1.56, 0.64, 1),
+      scale 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+      transform 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+      opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+      filter 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+      box-shadow 0.3s ease,
+      background-color 0.3s ease,
+      border-color 0.3s ease,
+      color 0.3s ease,
+      text-decoration-color 0.3s ease;
+  }
+}
+html[data-fx='full'] [data-fx-home-sections-door][data-fx-magnet] {
+  transition:
+    translate 0.45s cubic-bezier(0.34, 1.56, 0.64, 1),
+    scale 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+    filter 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 0.3s ease,
+    background-color 0.3s ease,
+    border-color 0.3s ease,
+    color 0.3s ease;
+}
+html[data-fx='full'] [data-fx-home-sections-door][data-fx-magnet][data-fx-hot]:not(:focus-within, [data-fx-still]) {
+  transition:
+    translate 0.15s cubic-bezier(0.34, 1.56, 0.64, 1),
+    scale 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+    filter 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 0.3s ease,
+    background-color 0.3s ease,
+    border-color 0.3s ease,
+    color 0.3s ease,
+    background-position 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ─── 2. A ring of light that runs around a door's edge ───
+   The hall's two LIVE doors wear it always, in their own accent: the doors that are open are the
+   doors that move. A path card wears it, in its accent, while the pointer is on it, while it has
+   keyboard focus, or for the beat a finger presses it. The beam is an oversized conic square
+   turned by transform and seen only through a 1.5px band at the edge (the mask): the compositor's
+   work, no repaint, so phones get it too. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-ring {
+  overflow: hidden;
+  padding: 1.5px;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0.9;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-ring > span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240%;
+  aspect-ratio: 1;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 220deg,
+    var(--fx-home-sections-accent, #8b5cf6) 300deg,
+    #ffffff 336deg,
+    transparent 352deg
+  );
+  transform: translate3d(-50%, -50%, 0) rotate(0turn);
+  animation: fx-home-sections-orbit 7s linear infinite;
+  will-change: transform;
+}
+@keyframes fx-home-sections-orbit {
+  to { transform: translate3d(-50%, -50%, 0) rotate(1turn); }
+}
+/* The path cards' ring waits, still and unseen, for the pointer. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-ring[data-fx-home-sections-ring='hover'] {
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-ring[data-fx-home-sections-ring='hover'] > span {
+  animation-duration: 4.5s;
+  animation-play-state: paused;
+}
+@media (hover: hover) {
+  html:is([data-fx='full'], [data-fx='lite']) :hover > .fx-home-sections-ring[data-fx-home-sections-ring='hover'] {
+    opacity: 1;
+  }
+  html:is([data-fx='full'], [data-fx='lite']) :hover > .fx-home-sections-ring[data-fx-home-sections-ring='hover'] > span {
+    animation-play-state: running;
+  }
+}
+html:is([data-fx='full'], [data-fx='lite']) :is(:focus-visible, [data-fx-press]) > .fx-home-sections-ring[data-fx-home-sections-ring='hover'] {
+  opacity: 1;
+}
+html:is([data-fx='full'], [data-fx='lite']) :is(:focus-visible, [data-fx-press]) > .fx-home-sections-ring[data-fx-home-sections-ring='hover'] > span {
+  animation-play-state: running;
+}
+
+/* ─── 3. A door opens: light spills out of its picture ───
+   On a computer, the pointer on a hall door widens a shaft of warm light from the picture's
+   middle, as a door does when it is pushed open. Screen-blended: it only adds light to the art. */
+html[data-fx='full'] .fx-home-sections-shaft {
+  overflow: hidden;
+  mix-blend-mode: screen;
+}
+html[data-fx='full'] .fx-home-sections-shaft::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, transparent 22%, rgba(255, 232, 186, 0.1) 38%, rgba(255, 240, 210, 0.42) 50%, rgba(255, 232, 186, 0.1) 62%, transparent 78%),
+    radial-gradient(70% 80% at 50% 100%, rgba(212, 168, 67, 0.3), transparent 72%);
+  opacity: 0;
+  transform: scaleX(0.08);
+  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
+}
+html[data-fx='full'] :is(:hover, :focus-visible) > .fx-home-sections-shaft::before {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+/* ─── 4. Embers: the island's fire, rising behind its numbers and its board ───
+   A few sparks in the venue's gold drift up through the card, between its art and its words
+   (the layer sits at z -1, over CardArt's -10 and under the text). Transform and opacity only;
+   the climb is the card's own height (container units), so a short strip and a long board both
+   get the whole way up. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-embers {
+  container-type: size;
+  mix-blend-mode: screen;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-embers > span {
+  position: absolute;
+  bottom: -8px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 226, 160, 0.95) 0%, rgba(240, 150, 64, 0.5) 45%, transparent 72%);
+  opacity: 0;
+  animation: fx-home-sections-ember 9s linear infinite;
+  will-change: transform, opacity;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-embers > span:nth-child(1) { left: 8%; animation-duration: 9.5s; animation-delay: -1s; --fx-home-sections-drift: 14px; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-embers > span:nth-child(2) { left: 21%; animation-duration: 11s; animation-delay: -6s; --fx-home-sections-drift: -10px; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-embers > span:nth-child(3) { left: 37%; width: 4px; height: 4px; animation-duration: 8.5s; animation-delay: -3.5s; --fx-home-sections-drift: 18px; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-embers > span:nth-child(4) { left: 52%; animation-duration: 12s; animation-delay: -8s; --fx-home-sections-drift: -16px; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-embers > span:nth-child(5) { left: 66%; width: 5px; height: 5px; animation-duration: 10s; animation-delay: -2s; --fx-home-sections-drift: 10px; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-embers > span:nth-child(6) { left: 81%; width: 4px; height: 4px; animation-duration: 9s; animation-delay: -5s; --fx-home-sections-drift: -12px; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-embers > span:nth-child(7) { left: 92%; animation-duration: 13s; animation-delay: -10s; --fx-home-sections-drift: 8px; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-embers > span:nth-child(8) { left: 29%; width: 3px; height: 3px; animation-duration: 14s; animation-delay: -12s; --fx-home-sections-drift: -6px; }
+@keyframes fx-home-sections-ember {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) scale(1); }
+  10% { opacity: 0.85; }
+  55% { opacity: 0.5; }
+  100% { opacity: 0; transform: translate3d(var(--fx-home-sections-drift, 10px), calc(-100cqh - 16px), 0) scale(0.35); }
+}
+
+/* ─── 5. The live scan: a band of the venue's green passes down the pulse, then rests ───
+   Only drawn while the pulse is (it renders only with real trades behind it). */
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-scan {
+  container-type: size;
+  mix-blend-mode: screen;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-scan::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 72px;
+  background: linear-gradient(to bottom, transparent, rgba(49, 208, 170, 0.07) 60%, rgba(140, 240, 190, 0.22) 97%, transparent);
+  transform: translate3d(0, -80px, 0);
+  animation: fx-home-sections-scan 7s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform;
+}
+@keyframes fx-home-sections-scan {
+  0% { transform: translate3d(0, -80px, 0); }
+  62%, 100% { transform: translate3d(0, calc(100cqh + 8px), 0); }
+}
+
+/* ─── 6. The hall's horizon: a hairline of the venue's light under its heading ───
+   The same colours as the page's reading line (fx.css .fx-progress), fading out where the
+   heading's scrim does. It draws itself, left to right, as the hall scrolls in. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-horizon {
+  background: linear-gradient(90deg, rgba(139, 92, 246, 0.85), rgba(49, 208, 170, 0.7) 30%, rgba(212, 168, 67, 0.5) 48%, transparent 66%);
+  transform-origin: 0 50%;
+}
+html[data-fx='full'] .fx-home-sections-horizon::after {
+  content: '';
+  position: absolute;
+  inset: -3px 0;
+  background: inherit;
+  filter: blur(4px);
+  opacity: 0.55;
+}
+@supports (animation-timeline: view()) {
+  html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-horizon {
+    animation-name: fx-home-sections-draw;
+    animation-timing-function: linear;
+    animation-fill-mode: backwards;
+    animation-timeline: view();
+    animation-range: entry 0% cover 40%;
+  }
+}
+@keyframes fx-home-sections-draw {
+  from { opacity: 0; transform: scaleX(0); }
+}
+
+/* ─── 7. The island's figures arrive one after another as the strip rises ─── */
+@supports (animation-timeline: view()) {
+  html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-figure {
+    animation-name: fx-home-sections-tick;
+    animation-timing-function: linear;
+    animation-fill-mode: backwards;
+    animation-timeline: view();
+    animation-range: cover 0% cover 18%;
+  }
+  html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-figures > :nth-child(2) .fx-home-sections-figure {
+    animation-range: cover 4% cover 22%;
+  }
+  html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-figures > :nth-child(3) .fx-home-sections-figure {
+    animation-range: cover 8% cover 26%;
+  }
+}
+@keyframes fx-home-sections-tick {
+  from { opacity: 0; transform: translate3d(0, 0.6em, 0); }
+}
+
+/* ─── 8. The timeline's frame: a glint crosses the piece's glass ───
+   The newest piece hung on the island is shown framed; the pointer (or a finger) sends one
+   glint across it, as light crosses the glass of a hung picture. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-glint::before {
+  content: '';
+  position: absolute;
+  inset: -30% -80%;
+  background: linear-gradient(112deg, transparent 42%, rgba(255, 255, 255, 0.32) 49%, rgba(255, 255, 255, 0.08) 53%, transparent 58%);
+  transform: translate3d(-60%, 0, 0);
+}
+@media (hover: hover) {
+  html:is([data-fx='full'], [data-fx='lite']) :hover > .fx-home-sections-glint::before {
+    transform: translate3d(60%, 0, 0);
+    transition: transform 1s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-press] > .fx-home-sections-glint::before {
+  transform: translate3d(60%, 0, 0);
+  transition: transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ─── 9. An arrow steps toward where its link leads ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-home-sections-arrow] {
+  display: inline-block;
+  transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@media (hover: hover) {
+  html:is([data-fx='full'], [data-fx='lite']) a:hover [data-fx-home-sections-arrow='e'] {
+    transform: translate3d(3px, 0, 0);
+  }
+  html:is([data-fx='full'], [data-fx='lite']) a:hover [data-fx-home-sections-arrow='ne'] {
+    transform: translate3d(2px, -2px, 0);
+  }
+}

@@ -107,7 +107,9 @@ export default function ScannerPage() {
             placeholder="0x… (Ethereum / Base) or a Solana mint address"
             spellCheck={false}
             autoComplete="off"
-            className="flex-1 rounded-lg px-3 py-2.5 text-[13px] font-mono text-text-primary outline-none"
+            // While the holders are read, a blade of light crosses the field (styles/fx-scan.css §1).
+            data-fx-scan-reading={scan.status === 'loading' || undefined}
+            className="flex-1 rounded-lg px-3 py-2.5 text-[13px] font-mono text-text-primary outline-none fx-scan-field"
             style={{ background: 'var(--color-bg-input)', border: '1px solid var(--color-border)' }}
           />
           <button
@@ -150,7 +152,7 @@ export default function ScannerPage() {
               Not a recognized Ethereum, Base or Solana address yet
             </span>
           )}
-          <button type="button" onClick={loadExample} className="text-[11px] text-text-muted underline underline-offset-2 hover:text-text-secondary">
+          <button type="button" onClick={loadExample} data-fx-sheen="" className="text-[11px] text-text-muted underline underline-offset-2 hover:text-text-secondary">
             {example.label}
           </button>
         </div>
@@ -175,6 +177,9 @@ export default function ScannerPage() {
       {scan.status === 'loading' && (
         <div className="glass-card relative isolate rounded-xl p-6 text-center">
           <CardArt pageId="scanner" idx={4} />
+          {/* A radar arm turns over the art while the holders are read: over the art, under the
+              words, gone with the card (styles/fx-scan.css §1). */}
+          <span aria-hidden="true" className="fx-scan-radar pointer-events-none absolute inset-0 -z-[5] overflow-hidden rounded-[inherit] mix-blend-screen" />
           <p className="text-[13px] text-text-secondary animate-pulse">
             Reading {scan.chain ? CHAIN_LABEL[scan.chain] : ''} holders and computing distribution…
           </p>
@@ -213,7 +218,7 @@ export default function ScannerPage() {
       {scan.status === 'error' && (
         <StateCard tone="danger" title="Couldn't complete the scan">
           <p>{scan.errorMessage}</p>
-          <button onClick={scan.reload} className="btn-secondary text-[12px] px-3 py-1.5 mt-3" type="button">
+          <button onClick={scan.reload} data-fx-sheen="" className="btn-secondary text-[12px] px-3 py-1.5 mt-3" type="button">
             Try again
           </button>
         </StateCard>
@@ -223,7 +228,7 @@ export default function ScannerPage() {
         <>
           <div className="flex items-center justify-between gap-2 mb-3">
             <span className="badge badge-primary text-[10px]">{CHAIN_LABEL[scan.outcome.chain]}</span>
-            <button onClick={copyLink} className="btn-secondary text-[12px] px-3 py-1.5" type="button">
+            <button onClick={copyLink} data-fx-sheen="" className="btn-secondary text-[12px] px-3 py-1.5" type="button">
               {copiedLink ? 'Link copied' : 'Copy share link'}
             </button>
           </div>
@@ -237,12 +242,13 @@ export default function ScannerPage() {
               Launched on our curve? See{' '}
               <Link
                 to={`/eth-curve/${scan.outcome.address}${scan.outcome.chain === 'base' ? '?c=8453' : ''}`}
+                data-fx-sheen=""
                 className="text-emerald-400/80 hover:text-emerald-300 underline transition-colors"
               >
                 its token page
               </Link>
               . Swap at{' '}
-              <Link to="/swap" className="text-emerald-400/80 hover:text-emerald-300 underline transition-colors">
+              <Link to="/swap" data-fx-sheen="" className="text-emerald-400/80 hover:text-emerald-300 underline transition-colors">
                 /swap
               </Link>
               .
@@ -251,7 +257,7 @@ export default function ScannerPage() {
           {scan.outcome.chain === 'solana' && (
             <p className="text-[12px] text-text-muted mt-3 leading-relaxed">
               Trade it without leaving the venue on the{' '}
-              <Link to={`/solana?out=${scan.outcome.address}`} className="text-emerald-400/80 hover:text-emerald-300 underline transition-colors">
+              <Link to={`/solana?out=${scan.outcome.address}`} data-fx-sheen="" className="text-emerald-400/80 hover:text-emerald-300 underline transition-colors">
                 Solana swap
               </Link>
               .
@@ -260,11 +266,11 @@ export default function ScannerPage() {
           {scan.outcome.chain === 'ethereum' && (
             <p className="text-[12px] text-text-muted mt-4 leading-relaxed">
               Who deployed it? Try the{' '}
-              <Link to="/deployer" className="text-emerald-400/80 hover:text-emerald-300 underline transition-colors">
+              <Link to="/deployer" data-fx-sheen="" className="text-emerald-400/80 hover:text-emerald-300 underline transition-colors">
                 Deployer Graph
               </Link>
               . Your own holdings:{' '}
-              <Link to="/exposure" className="text-emerald-400/80 hover:text-emerald-300 underline transition-colors">
+              <Link to="/exposure" data-fx-sheen="" className="text-emerald-400/80 hover:text-emerald-300 underline transition-colors">
                 Wallet Exposure
               </Link>
               .
@@ -279,6 +285,8 @@ export default function ScannerPage() {
 
 function IdleHint() {
   return (
+    // fx-rise on a wrapper, not on the glass card: the card keeps its own border glow (styles/fx.css).
+    <div className="fx-rise">
     <div className="glass-card relative isolate rounded-xl p-5">
       <CardArt pageId="scanner" idx={2} />
       <h2 className="text-[14px] font-semibold text-text-primary mb-1">What you'll get</h2>
@@ -294,6 +302,7 @@ function IdleHint() {
           This tool never invents data. When a signal isn't measurable it says &ldquo;not measured&rdquo; rather than guessing.
         </p>
       </FinePrint>
+    </div>
     </div>
   );
 }

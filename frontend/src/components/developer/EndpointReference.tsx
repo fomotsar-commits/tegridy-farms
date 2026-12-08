@@ -10,8 +10,8 @@ const ENDPOINT_ART_SLOTS = 7;
 
 export function EndpointReference() {
   return (
-    <section aria-labelledby="endpoints-heading">
-      <h2 id="endpoints-heading" className="text-2xl font-bold mb-2">
+    <section aria-labelledby="endpoints-heading" className="fx-rise">
+      <h2 id="endpoints-heading" className="fx-dev-commerce-heading text-2xl font-bold mb-2">
         Endpoints
       </h2>
       <p className="text-sm opacity-80 mb-4">
@@ -20,11 +20,13 @@ export function EndpointReference() {
         host admits the venue&apos;s own origins only.
       </p>
 
-      <ul className="space-y-3" data-testid="endpoint-list">
+      {/* The cards arrive one after another (fx-stagger); each carries a wire on its top edge that a
+          request of light runs as it scrolls in, on hover and on a tap (styles/fx-dev-commerce.css §2). */}
+      <ul className="fx-stagger space-y-3" data-testid="endpoint-list">
         {ROUTES.map((route, i) => (
           <li
             key={route.id}
-            className="relative isolate rounded-xl px-4 py-3"
+            className="fx-dev-commerce-route relative isolate rounded-xl px-4 py-3"
             style={{ border: '1px solid var(--color-purple-12)' }}
           >
             <CardArt pageId="developer" idx={2 + (i % ENDPOINT_ART_SLOTS)} />
@@ -53,7 +55,7 @@ export function EndpointReference() {
         conclude the API covers them. Saying what is missing, and why, costs a
         paragraph and prevents an integration built on an assumption.
       */}
-      <h3 className="text-lg font-semibold mt-8 mb-2">Computed here, not served here yet</h3>
+      <h3 className="fx-dev-commerce-heading text-lg font-semibold mt-8 mb-2">Computed here, not served here yet</h3>
       <ul className="space-y-2 text-sm" data-testid="roadmap-list">
         {ROADMAP.map((entry) => (
           <li key={entry.id} className="opacity-80">

@@ -13,6 +13,7 @@
 import type { Band, ConfidenceLevel, DistributionAnalysis, HolderCategory } from '../../lib/detection';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { FxLight } from '../fx';
 
 function pct(x: number, dp = 1): string {
   return `${(x * 100).toFixed(dp)}%`;
@@ -52,7 +53,7 @@ function Metric({ label, value, hint, tone }: { label: string; value: string; hi
   return (
     <div className="rounded-xl border border-white/10 bg-black/20 p-3">
       <div className="text-white/50 text-[11px] leading-tight">{label}</div>
-      <div className={`mt-1 text-lg font-semibold tabular-nums ${tone === 'muted' ? 'text-white/60' : 'text-white'}`}>{value}</div>
+      <div key={value} data-fx-launch-sim-figure="" className={`mt-1 text-lg font-semibold tabular-nums ${tone === 'muted' ? 'text-white/60' : 'text-white'}`}>{value}</div>
       {hint && <div className="text-white/35 text-[10px] mt-0.5 leading-tight">{hint}</div>}
     </div>
   );
@@ -72,12 +73,20 @@ export function DistributionReport({ analysis }: { analysis: DistributionAnalysi
   const observed = new Date(analysis.observedAt * 1000);
 
   return (
-    <div className="relative isolate rounded-2xl border border-white/12 bg-[rgba(6,12,26,0.6)] p-5 sm:p-6">
+    <div className="relative isolate rounded-2xl border border-white/12 bg-[rgba(6,12,26,0.6)] p-5 sm:p-6 fx-rise">
       <CardArt pageId="launch-simulator" idx={5} />
+      {/* The instrument's light (styles/fx-launch-sim.css): live light over the art, and a scan
+          that re-reads the card each time the band changes (keyed by it). Over the art and its
+          scrim, under the words; aria-hidden, takes no pointer. The report is the simulator's
+          only light beside the page's: it mounts only when the empty card has gone. */}
+      <span aria-hidden="true" className="absolute inset-0 -z-1 overflow-hidden rounded-[inherit] pointer-events-none mix-blend-screen">
+        <FxLight variant="fill" strength={0.36} />
+        <span key={analysis.band} className="fx-launch-sim-scan absolute inset-x-0 top-0" />
+      </span>
       {/* Band + headline + confidence */}
       <div className="flex flex-wrap items-center gap-2 justify-between">
-        <span className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${band.cls}`}>{band.label}</span>
-        <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${CONFIDENCE_STYLE[analysis.confidence.level]}`}>
+        <span key={analysis.band} data-fx-launch-sim-lock="" className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${band.cls}`}>{band.label}</span>
+        <span key={analysis.confidence.level} data-fx-launch-sim-lock="" className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${CONFIDENCE_STYLE[analysis.confidence.level]}`}>
           {analysis.confidence.level} data-confidence
         </span>
       </div>
@@ -85,7 +94,7 @@ export function DistributionReport({ analysis }: { analysis: DistributionAnalysi
       <p className="text-white/45 text-xs mt-1.5">{analysis.bandReason}</p>
 
       {/* Lead + concentration metrics */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-4" data-fx-launch-sim-cascade="">
         <Metric label="Effective holders" value={m.includedHolders > 0 ? num(m.effectiveHolders) : '—'} hint="inverse-Simpson (lead)" />
         <Metric label="Holders counted" value={m.includedHolders.toLocaleString()} hint={`${analysis.holderCounts.excluded} excluded`} />
         <Metric label="Top-1 share" value={m.includedHolders > 0 ? pct(m.topN.top1) : '—'} hint="of person-held supply" />
@@ -97,7 +106,7 @@ export function DistributionReport({ analysis }: { analysis: DistributionAnalysi
       </div>
 
       {/* Behavioural shares (of TOTAL supply) — self-gate to "not measured" */}
-      <div className="grid grid-cols-3 gap-2.5 mt-2.5">
+      <div className="grid grid-cols-3 gap-2.5 mt-2.5" data-fx-launch-sim-cascade="2">
         <Metric label="Largest cluster" value={clustered.value} tone={clustered.tone} hint="coordinated, of total" />
         <Metric label="Bundle still held" value={bundled.value} tone={bundled.tone} hint="of total" />
         <Metric label="Sniper-held" value={sniper.value} tone={sniper.tone} hint="of total" />
@@ -110,7 +119,7 @@ export function DistributionReport({ analysis }: { analysis: DistributionAnalysi
             Labels & exclusions{' '}
             <span className="text-white/35 font-normal">(“—” rows are removed before the concentration math; “•” are counted)</span>
           </div>
-          <div className="rounded-xl border border-white/10 overflow-hidden">
+          <div className="rounded-xl border border-white/10 overflow-hidden" data-fx-launch-sim-cascade="3">
             {analysis.exclusions.buckets.map((b, i) => (
               <div key={b.category} className={`flex items-center justify-between px-3 py-1.5 text-xs ${i % 2 ? 'bg-white/[0.02]' : ''}`}>
                 <span className="flex items-center gap-2">
@@ -128,7 +137,7 @@ export function DistributionReport({ analysis }: { analysis: DistributionAnalysi
       {/* Confidence reasons */}
       <div className="mt-4">
         <div className="text-white/60 text-xs font-semibold mb-1">Data-confidence notes</div>
-        <ul className="space-y-1">
+        <ul className="space-y-1" data-fx-launch-sim-cascade="4">
           {analysis.confidence.reasons.map((r) => (
             <li key={r} className="text-white/45 text-[11px] leading-relaxed flex gap-1.5">
               <span className="text-white/25">·</span>

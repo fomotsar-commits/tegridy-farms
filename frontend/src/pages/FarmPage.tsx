@@ -59,6 +59,7 @@ import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { FinePrint } from '../components/ui/FinePrint';
+import { FxLight } from '../components/fx';
 import { lpFarmDeposit } from '../lib/lpEmissions';
 
 /**
@@ -118,13 +119,26 @@ function VenueEarn() {
             of every pool. The menu's editorial look (lib/editorial.ts), the same in both themes. */}
         <div className="relative border border-white/15" style={{ color: EDITORIAL_INK, textShadow: 'none' }}>
           <CropMarks />
+          {/* The frame is live: a point of light runs once round its hairline, then rests, as a
+              plotter's pen closes a border (styles/fx-earn-farm.css §3). Marks only, on the frame. */}
+          <span aria-hidden="true" data-fx-earn-farm-rim="" className="pointer-events-none absolute -inset-px overflow-hidden">
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
           {/* One heading, one line (owner, 2026-10-14: as few words as possible).
               The island's name is in the list's own heading below. */}
           <header
             className="relative isolate overflow-hidden px-4 pt-5 pb-4 md:px-7 md:pt-6 lg:px-10 lg:pt-7 max-md:flex max-md:flex-col md:grid md:grid-cols-1"
             style={{ background: 'rgba(5,8,15,0.9)' }}
+            data-fx-surface=""
+            data-fx-earn-farm-under=""
           >
             <div aria-hidden="true" className="absolute inset-0 -z-10 pointer-events-none opacity-[0.08] mix-blend-screen" style={{ backgroundImage: EDITORIAL_GRAIN }} />
+            {/* A drafting table's cursor where the pointer rests: dashed hairlines across the sheet,
+                ticked at its frame, and a reticle; over the model, under the words (fx-earn-farm.css §2). */}
+            <span aria-hidden="true" data-fx-earn-farm-cad="" className="pointer-events-none absolute inset-0" />
             {/* The village takes most of the sheet (owner, 2026-11-14: the bungalows "much much
                 further"), and the words stand in the corners its plan leaves empty: the count top
                 left, the title bottom left. All three share one grid cell from 768px, so the sheet
@@ -479,6 +493,9 @@ function ToweliFarm() {
         <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
           <ArtImg pageId="farm" idx={0} fallbackPosition="center 20%" alt="" loading="lazy" className="w-full h-full object-cover" />
           <div className="absolute inset-0" style={{ background: 'rgba(6, 12, 26, 0.55)' }} aria-hidden="true" />
+          {/* Live light over the farm's art and its scrim; the layer is fixed to the screen already,
+              so the light fills it. It only adds light (components/fx/FxLight.tsx). */}
+          <FxLight variant="fill" strength={0.45} />
         </div>
         <div className="relative z-10 pt-20">
           {/* F115 / F169 (T7): render the public read-only data for logged-out
@@ -528,7 +545,7 @@ function ToweliFarm() {
                   <h2 className="heading-luxury text-white text-[22px] tracking-tight">Liquidity Pools</h2>
                   <p className="text-white text-[13px] mt-0.5">Add two coins. Earn from every trade.</p>
                 </div>
-                <Link to="/liquidity" className="text-white/60 text-[12px] hover:text-white transition-colors">
+                <Link to="/liquidity" data-fx-magnet="" data-fx-sheen="" className="text-white/60 text-[12px] hover:text-white transition-colors">
                   All pools &#8594;
                 </Link>
               </div>
@@ -561,6 +578,8 @@ function ToweliFarm() {
     <div className="-mt-14 relative min-h-screen dwg" data-sheet="S">
       <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
         <ArtImg pageId="farm" idx={0} fallbackPosition="center 20%" alt="" loading="lazy" className="w-full h-full object-cover" />
+        {/* Live light over the farm's art, the first of this page's two (the season card holds the other). */}
+        <FxLight variant="fill" strength={0.45} />
       </div>
 
       <ErrorBoundary>
@@ -647,10 +666,13 @@ function ToweliFarm() {
         <RealYieldProof showWhenEmpty />
 
         {/* Season banner */}
+        {/* The pointer's light over its art and under its words (data-fx-surface); the art drifts with
+            the scroll inside the card (fx-earn-farm.css §4), with live light over it. */}
         <m.div className="relative overflow-hidden rounded-xl glass-card-animated mb-8" style={{ border: '1px solid var(--color-purple-75)' }}
-          initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-          <div className="absolute inset-0">
+          initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-surface="">
+          <div className="absolute inset-0" data-fx-earn-farm-parallax="">
             <ArtImg pageId="farm" idx={1} alt="" loading="lazy" className="w-full h-full object-cover" />
+            <FxLight variant="fill" strength={0.4} />
           </div>
           <div className="relative z-10 m-2 md:m-3 rounded-lg p-4 md:p-6 py-6 md:py-7 flex flex-col md:flex-row md:items-center justify-between gap-3" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(2px)', border: '1px solid rgba(255,255,255,0.08)' }}>
             <div>
@@ -683,7 +705,7 @@ function ToweliFarm() {
               <h2 className="heading-luxury text-white text-[22px] tracking-tight">Liquidity Pools</h2>
               <p className="text-white text-[13px] mt-0.5">Add two coins. Earn from every trade.</p>
             </div>
-            <Link to="/liquidity" className="text-white/60 text-[12px] hover:text-white transition-colors">
+            <Link to="/liquidity" data-fx-magnet="" data-fx-sheen="" className="text-white/60 text-[12px] hover:text-white transition-colors">
               All pools &#8594;
             </Link>
           </div>

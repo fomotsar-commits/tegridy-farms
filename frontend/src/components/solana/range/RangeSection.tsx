@@ -233,7 +233,7 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
         />
       )}
 
-      <Card title="Pick a pool" testId="range-pools" art={<CardArt pageId="range-pools" idx={1} />}>
+      <Card title="Pick a pool" testId="range-pools" art={<CardArt pageId="range-pools" idx={1} />} className="fx-range-card">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Token">
           {tokens.map((t) => (
             <button key={t.mint} type="button" aria-pressed={t.mint === tokenMint} disabled={busy} className={chipCls(t.mint === tokenMint)} onClick={() => pickToken(t.mint)}>
@@ -295,7 +295,7 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
         {tiers.read?.kind === 'unread' || pools.read?.kind === 'unread' ? (
           <div className="space-y-2">
             <Notice tone="warn">The range pools could not be read just now. This does not mean there are none.</Notice>
-            <button type="button" className="btn-secondary min-h-[44px] px-4 text-[12px]" onClick={finished}>
+            <button type="button" className="btn-secondary min-h-[44px] px-4 text-[12px]" onClick={finished} data-fx-sheen="">
               Read again
             </button>
           </div>
@@ -462,7 +462,7 @@ function HowItPays({ pool, pair }: { pool: RangePool | null; pair: NamedPair | n
     </div>
   );
   return (
-    <Card title="How a range position earns" testId="range-earns" art={<CardArt pageId="range-pools" idx={0} />}>
+    <Card title="How a range position earns" testId="range-earns" art={<CardArt pageId="range-pools" idx={0} />} className="fx-range-card">
       {s ? (
         <p className="text-white/85">
           {`Each swap through your range pays a ${s.fee} fee. Positions in range share ${s.lpOfFee} of it (${s.lpOfSwap} of the swap), split by how much liquidity each has at the current price. The venue keeps ${s.venueOfFee} (${s.venueOfSwap} of the swap). Both shares are read from this pool’s fee tier on the chain.`}

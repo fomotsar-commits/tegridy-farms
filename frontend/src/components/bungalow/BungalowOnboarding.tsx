@@ -4,6 +4,7 @@ import { Modal } from '../ui/Modal';
 import type { Bungalow, BungalowIdentity } from '../../lib/bungalows';
 import { stakePoolMembersOnly } from '../../lib/bungalows';
 import { pageArt } from '../../lib/artConfig';
+import { fxMorph } from '../../lib/fx';
 
 /**
  * First-visit welcome for a token-first bungalow (Bayla). Replaces the
@@ -82,8 +83,9 @@ export function BungalowOnboarding({
       <p className="text-white/90 text-[13px] leading-relaxed whitespace-pre-line mb-5">{current.body}</p>
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5" aria-label={`Step ${step + 1} of ${steps.length}`}>
+          {/* The step you are on breathes (styles/fx-rooms.css). */}
           {steps.map((_, i) => (
-            <span key={i} className="inline-block w-1.5 h-1.5 rounded-full"
+            <span key={i} className="fx-rooms-step inline-block w-1.5 h-1.5 rounded-full" data-on={i === step ? '' : undefined}
               style={{ background: i === step ? 'var(--color-kyle, #2D8B4E)' : 'rgba(255,255,255,0.25)' }} />
           ))}
         </div>
@@ -96,7 +98,8 @@ export function BungalowOnboarding({
               {membersOnly ? 'See the ladder' : 'See the lighthouse'}
             </Link>
           ) : (
-            <button type="button" onClick={() => setStep((s) => s + 1)} className="btn-primary px-5 py-2 text-[13px]">
+            // One step melts into the next (lib/fx fxMorph; at once where the browser or the tier has none).
+            <button type="button" onClick={() => fxMorph(() => setStep((s) => s + 1))} className="btn-primary px-5 py-2 text-[13px]">
               Next
             </button>
           )}

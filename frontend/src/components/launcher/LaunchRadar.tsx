@@ -125,7 +125,8 @@ export function LaunchRadar() {
 
       {state.phase === 'ready' && state.entries.length > 0 && (
         <>
-          <ol className="space-y-2">
+          {/* fx-stagger: below the fold, the rows arrive one after another as they scroll in (styles/fx.css). */}
+          <ol className="fx-stagger space-y-2">
             {state.entries.map((e, i) => (
               <m.li
                 key={e.token}
@@ -144,7 +145,7 @@ export function LaunchRadar() {
                 </div>
                 <div className="text-right shrink-0">
                   <div className="text-white/70 text-[12px] tabular-nums">{eth(e.liquidityEth)}</div>
-                  <Link to={`/scan?token=${e.token}`} className="text-emerald-400/80 hover:text-emerald-300 text-[11px]">
+                  <Link to={`/scan?token=${e.token}`} data-fx-sheen="" className="text-emerald-400/80 hover:text-emerald-300 text-[11px]">
                     Scan →
                   </Link>
                 </div>

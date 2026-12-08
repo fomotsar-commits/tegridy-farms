@@ -60,7 +60,7 @@ export function BungalowMarket({ bungalow, wideGrid = false }: { bungalow: Bunga
 
   return (
     <section
-      className="relative isolate rounded-2xl p-6"
+      className="fx-rise relative isolate rounded-2xl p-6"
       style={{ background: 'rgba(4,9,18,0.72)', border: '1px solid var(--color-purple-25)' }}
       aria-label={`${bungalow.symbol} market`}
     >
@@ -168,7 +168,9 @@ function Stat({ label, value, color, title }: {
       title={title}
     >
       <p className="text-[10px] uppercase tracking-wider text-white/50 mb-1">{label}</p>
-      <p className="text-white text-[15px] tabular-nums" style={color ? { color } : undefined}>
+      {/* Keyed by its figure: a figure that changes on a read arrives lit, then settles (styles/fx-rooms.css).
+          A dash (unread) is never lit. */}
+      <p key={value} className={`${value === '—' ? '' : 'fx-rooms-live '}text-white text-[15px] tabular-nums`} style={color ? { color } : undefined}>
         {value}
       </p>
     </div>

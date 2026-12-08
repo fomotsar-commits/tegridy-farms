@@ -278,7 +278,8 @@ export function CurveChart({ state, tokenDecimals, className }: CurveChartProps)
         {targetSeparate && <Swatch color="var(--color-text-muted)">graduation target</Swatch>}
       </div>
 
-      <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
+      {/* fx-stagger: the curve's four figures arrive one after another as the card scrolls in (styles/fx.css). */}
+      <dl className="fx-stagger grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
         <Stat label="SOL raised" value={`${formatSol(g.current.raisedLamports)} SOL`} />
         <Stat label="Progress" value={`${progressPct}%`} hint="of target + migration reserve" />
         <Stat

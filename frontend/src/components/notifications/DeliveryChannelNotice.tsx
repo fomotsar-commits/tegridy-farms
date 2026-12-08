@@ -63,11 +63,14 @@ export function DeliveryChannelNotice({ channels, onSubscribe }: Props) {
             <div className="flex items-center justify-between gap-3">
               <span className="text-white text-[12px]">{channel.label}</span>
               <span
-                className="text-[11px] px-2 py-[2px] rounded-full"
+                className="text-[11px] px-2 py-[2px] rounded-full fx-records-badge"
                 style={{
                   color: channel.state === 'ready' ? '#7CFFB2' : '#FFD37C',
                   border: '1px solid currentColor',
                 }}
+                // Only a channel that is delivering breathes a glow of its own colour (styles/fx-records.css);
+                // every other state holds still, so a dead channel never looks alive.
+                data-fx-records-state={channel.state}
               >
                 {(channel.state === 'ready' && READY_WORD[channel.id]) || STATE_WORD[channel.state]}
               </span>
@@ -87,6 +90,7 @@ export function DeliveryChannelNotice({ channels, onSubscribe }: Props) {
                 onClick={onSubscribe}
                 className="mt-2 min-h-11 px-4 rounded-lg text-[11px] text-white"
                 style={{ background: 'var(--color-purple-80)' }}
+                data-fx-sheen=""
               >
                 {SUBSCRIBE_LABEL[channel.id]}
               </button>

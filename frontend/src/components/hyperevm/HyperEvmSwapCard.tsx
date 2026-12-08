@@ -8,6 +8,7 @@ import { feeSplitText, feeTierText } from '../../lib/hyperevm/pools';
 import { buildSwapTx, minReceived, priceImpactBps, quoteSwap, type QuoteResult } from '../../lib/hyperevm/swap';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { FxLight } from '../fx';
 import { asReader, useBalance, useHyperEvmClient, useHyperEvmSend, usePools } from './useHyperEvm';
 import { CoinLine, CoinSelect, Line, SendStatus } from './parts';
 import { PRIMARY_BTN, PRIMARY_STYLE, deadlineIn } from './styles';
@@ -132,11 +133,23 @@ function SwapForm({ venue, lead, pageHeading }: { venue: HyperEvmVenue; lead?: R
   const split = best ? feeSplitText(best.pool.fee, sideShare(best)) : null;
 
   return (
-    <section className="relative isolate overflow-hidden rounded-2xl p-5" style={{ border: '1px solid rgba(255,255,255,0.12)' }} data-testid="hyperevm-swap" data-ui-card="">
+    <section
+      className="relative isolate overflow-hidden rounded-2xl p-5" style={{ border: '1px solid rgba(255,255,255,0.12)' }} data-testid="hyperevm-swap" data-ui-card=""
+      data-fx-still=""
+      data-fx-other-chains-card="hyperevm"
+      data-fx-other-chains-hold={review || send.state.kind === 'wallet' || send.state.kind === 'mining' ? '' : undefined}
+    >
       <CardArt pageId="trade" idx={1} />
+      {/* FX, over the card's art and under its words (the words are z-10): the live light on /hyperevm only (the
+          sheet and the home's card leave it out: one GL context fewer), then a comet on the edge and one tide of
+          mint light as the card arrives (styles/fx-other-chains.css). data-fx-still settles the light while the
+          form is in use (fx.css); a review or a send on its way settles all of it. */}
+      {pageHeading && <FxLight variant="fill" strength={0.38} />}
+      <span aria-hidden="true" className="absolute inset-0 pointer-events-none fx-other-chains-comet" />
+      <span aria-hidden="true" className="absolute inset-0 pointer-events-none fx-other-chains-tide" />
       <div className="relative z-10 space-y-3">
         <div className="flex items-center justify-between gap-3">
-          <Title className="text-white font-semibold text-[15px]">Swap on HyperEVM</Title>
+          <Title className="text-white font-semibold text-[15px]" data-fx-other-chains-title="hyperevm">Swap on HyperEVM</Title>
           {lead}
         </div>
         <p className="text-white/75 text-[12px]">Our own pools. The site keeps {bpsText(venue.siteFeeBps)} of each swap, paid to the venue's treasury in the same transaction.</p>

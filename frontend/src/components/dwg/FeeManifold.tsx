@@ -21,8 +21,9 @@ export function FeeManifold({ tier }: { tier: TierRates | null }) {
     style: { left: `${x * 100}%`, top: `${y * 100}%` },
     'data-below': side === 'below' ? '' : undefined,
   });
+  // FX (styles/fx-island.css): the fee runs into its pipes, left to right, as the figure scrolls in.
   return (
-    <div ref={ref} className="p01-manifold" aria-hidden="true" data-dwg-paused={paused ? '' : undefined}>
+    <div ref={ref} className="p01-manifold" aria-hidden="true" data-dwg-paused={paused ? '' : undefined} data-fx-island-manifold="">
       <svg className="dwg-fig" viewBox={`0 0 ${MANIFOLD_BOX.w} ${MANIFOLD_BOX.h}`} focusable="false">
         <line className="p01-pipe-in" x1={x0} y1={cy} x2={xs} y2={cy} strokeWidth={widths.in} />
         {s.pool && <path className="p01-pipe-pool" d={s.pool} strokeWidth={widths.pool} />}

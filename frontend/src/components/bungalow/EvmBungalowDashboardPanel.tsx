@@ -115,12 +115,14 @@ export function EvmBungalowDashboardPanel({ bungalow }: { bungalow: Bungalow }) 
               {trade.kind === 'chart' ? `${bungalow.symbol} chart ↗` : `Trade ${bungalow.symbol} ↗`}
             </a>
           ))}
+          {/* Scan and the community's home lean and catch the light (styles/fx.css); Trade stays still. */}
           {scanRoute && (
-            <Link to={scanRoute} className="btn-secondary px-5 py-2 text-[13px]">Scan {bungalow.symbol}</Link>
+            <Link to={scanRoute} data-fx-magnet="" data-fx-sheen="" className="btn-secondary px-5 py-2 text-[13px]">Scan {bungalow.symbol}</Link>
           )}
           {bungalow.community && (
             <a href={bungalow.community.url} target="_blank" rel="noopener noreferrer"
               aria-label={`${bungalow.name}'s community home (opens in new tab)`}
+              data-fx-magnet="" data-fx-sheen=""
               className="btn-secondary px-5 py-2 text-[13px]">
               {bungalow.community.label} ↗
             </a>
@@ -154,7 +156,7 @@ export function EvmBungalowDashboardPanel({ bungalow }: { bungalow: Bungalow }) 
           waiting to happen; there is now exactly one. */}
       {bungalow.stakePool && (
         <section
-          className="relative isolate rounded-2xl p-6"
+          className="fx-rise relative isolate rounded-2xl p-6"
           style={{ background: 'rgba(4,9,18,0.72)', border: '1px solid var(--color-purple-25)' }}
           aria-label={`${bungalow.symbol} lighthouse position`}
         >

@@ -16,9 +16,10 @@ export function ShieldCoverageNotice() {
   if (dark.length === 0) return null;
 
   return (
+    // fx-rise: the plate rises into place as it scrolls in and ends exactly as it was (styles/fx.css).
     <section
       data-dwg="plate"
-      className="relative isolate rounded-xl p-4"
+      className="relative isolate rounded-xl p-4 fx-rise"
       style={{ background: '#000', border: '1px solid var(--color-purple-75)' }}
       aria-label="Coverage"
     >

@@ -89,17 +89,19 @@ export function BungalowHero({ bungalow }: { bungalow: Bungalow & { identity: Bu
         >
           {bungalow.stakePool ? `Stake ${bungalow.symbol}` : 'The lighthouse'}
         </Link>
+        {/* The trust-hue doors lean toward the pointer and catch a blade of light (styles/fx.css),
+            as the venue hero's doors do. Trade, the LP door and Stake stay still: they lead to money. */}
         {bungalowScanRoute(bungalow) && (
-          <Link to={bungalowScanRoute(bungalow)!} className={doorClass} style={doorStyle}>
+          <Link to={bungalowScanRoute(bungalow)!} data-fx-magnet="" data-fx-sheen="" className={doorClass} style={doorStyle}>
             Scan {bungalow.symbol}
           </Link>
         )}
         {/* The two doors this room never showed (owner, 2026-10-14): the marketplace and
             NFT loans. Outlines in Scan's trust hue, so the row stays one filled Trade. */}
-        <Link to="/nakamigos" className={doorClass} style={doorStyle}>
+        <Link to="/nakamigos" data-fx-magnet="" data-fx-sheen="" className={doorClass} style={doorStyle}>
           Marketplace
         </Link>
-        <Link to="/nft-finance" className={doorClass} style={doorStyle}>
+        <Link to="/nft-finance" data-fx-magnet="" data-fx-sheen="" className={doorClass} style={doorStyle}>
           NFT loans
         </Link>
       </div>

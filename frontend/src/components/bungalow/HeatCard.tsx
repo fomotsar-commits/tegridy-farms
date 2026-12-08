@@ -42,7 +42,7 @@ export function HeatCard({ defaultAddress }: { defaultAddress?: string }) {
   };
 
   return (
-    <div className="relative isolate mt-6 rounded-2xl p-6" data-heat-card="" style={{ background: 'rgba(4,9,18,0.72)', border: '1px solid var(--color-purple-25)' }}>
+    <div className="fx-rise relative isolate mt-6 rounded-2xl p-6" data-heat-card="" style={{ background: 'rgba(4,9,18,0.72)', border: '1px solid var(--color-purple-25)' }}>
       <CardArt pageId="bungalow-heat-card" idx={0} />
       {/* The kicker is the card's one heading now; one line under it, the rest folded below. */}
       <h2 className="heading-luxury text-xl text-white mb-1">Check your heat</h2>
@@ -85,7 +85,7 @@ export function HeatCard({ defaultAddress }: { defaultAddress?: string }) {
         <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px]">
           <span className="text-white">
             <span className="text-white/60">Heat:</span>{' '}
-            <strong>{reading.degrees.toLocaleString(undefined, { maximumFractionDigits: 1 })}°</strong>
+            <strong className="fx-rooms-live">{reading.degrees.toLocaleString(undefined, { maximumFractionDigits: 1 })}°</strong>
           </span>
           {/* Never the word Drifter (island answer twenty-six): under Observer, where the clock starts. */}
           <span className="text-white">

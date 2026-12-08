@@ -22,6 +22,7 @@ import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { HeatCard } from '../components/HeatCard';
 import { CardArt } from '../components/ui/CardArt';
 import { FinePrint } from '../components/ui/FinePrint';
+import { FxLight } from '../components/fx';
 
 // WalletExposurePage — connect a wallet, see every ERC-20 position, and read each
 // one's concentration / bundle / rug exposure from the shared detection core.
@@ -122,6 +123,7 @@ function UnmeasuredBody({ exposure, token }: { exposure: HoldingExposure; token:
         href={etherscanHoldersUrl(token)}
         target="_blank"
         rel="noopener noreferrer"
+        data-fx-sheen=""
         className="inline-block text-[12px] text-[#7ee2a8] hover:underline underline-offset-2"
       >
         Inspect this token’s holders on Etherscan →
@@ -132,6 +134,9 @@ function UnmeasuredBody({ exposure, token }: { exposure: HoldingExposure; token:
 
 function HoldingCard({ holding, exposure }: { holding: WalletHolding; exposure: HoldingExposure }) {
   return (
+    // Each position rises into place as it scrolls in (styles/fx.css fx-rise), on a wrapper so the
+    // card's own framer entrance is left as it is. The card's art takes the pointer's light (CardArt).
+    <div className="fx-rise">
     <m.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
@@ -162,7 +167,7 @@ function HoldingCard({ holding, exposure }: { holding: WalletHolding; exposure: 
             </a>
             {/* Same engine, full report: this row summarises one position, /scan gives
                 the token's whole holder distribution with its exclusions + method. */}
-            <Link to={`/scan?token=${holding.address}`} className="text-white/35 text-[11px] hover:text-white/60">
+            <Link to={`/scan?token=${holding.address}`} data-fx-magnet="" data-fx-sheen="" className="text-white/35 text-[11px] hover:text-white/60">
               full scan →
             </Link>
           </div>
@@ -185,6 +190,7 @@ function HoldingCard({ holding, exposure }: { holding: WalletHolding; exposure: 
         <UnmeasuredBody exposure={exposure} token={holding.address} />
       )}
     </m.div>
+    </div>
   );
 }
 
@@ -366,8 +372,13 @@ export default function WalletExposurePage() {
           </div>
 
           {/* Add-a-token */}
-          <div className="relative isolate rounded-2xl p-4 mb-6" style={{ background: CARD_BG, border: CARD_BORDER }}>
+          <div className="relative isolate rounded-2xl p-4 mb-6 fx-rise" style={{ background: CARD_BG, border: CARD_BORDER }} data-fx-still="">
             <CardArt pageId="wallet-exposure" idx={1} />
+            {/* Live light over the card's art, under its words: the page's second and last (PageArtBackdrop
+                holds the first; components/fx). It settles while the field is in use (data-fx-still). */}
+            <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-[5] overflow-hidden rounded-[inherit] mix-blend-screen">
+              <FxLight variant="fill" strength={0.4} />
+            </span>
             <label htmlFor="paste-token" className="block text-white/70 text-[12px] mb-2">
               Check a specific token not in the tracked list
             </label>
@@ -396,6 +407,7 @@ export default function WalletExposurePage() {
                 <button
                   onClick={() => { void discoverTokens(); }}
                   disabled={discovery.kind === 'reading' || !address}
+                  data-fx-sheen={discovery.kind === 'reading' || !address ? undefined : ''}
                   className="btn-secondary px-4 py-2 text-[13px] min-h-11 disabled:opacity-50"
                 >
                   {discovery.kind === 'reading' ? 'Reading the transfer log…' : 'Discover my tokens'}
@@ -465,13 +477,13 @@ export default function WalletExposurePage() {
           {isLoading ? (
             <div className="text-white/50 text-[13px] py-10 text-center">Reading your on-chain balances…</div>
           ) : error ? (
-            <div className="relative isolate rounded-2xl p-5 text-[13px] text-white/70"
+            <div className="relative isolate rounded-2xl p-5 text-[13px] text-white/70 fx-rise"
               style={{ background: CARD_BG, border: CARD_BORDER }}>
               <CardArt pageId="wallet-exposure" idx={3} />
               Couldn’t read balances right now. Not a signal about any token. Try again shortly.
             </div>
           ) : holdings.length === 0 ? (
-            <div className="relative isolate rounded-2xl p-6 text-center"
+            <div className="relative isolate rounded-2xl p-6 text-center fx-rise"
               style={{ background: CARD_BG, border: CARD_BORDER }}>
               <CardArt pageId="wallet-exposure" idx={4} />
               <p className="text-white/80 text-[14px] mb-1">

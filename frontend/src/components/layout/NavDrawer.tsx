@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type Ref } from 'react';
 import { DASHBOARD_NAV, INDEX_GROUPS, ISLAND_SECTION, indexName, type IndexGroup, type NavItem } from '../../lib/navConfig';
 import { VENUE } from '../../lib/arrival';
 import { ArtImg } from '../ArtImg';
+import { fxTier } from '../../lib/fx';
 // The menu's own look (lib/editorial.ts), the same in both themes. A full-screen index that opens
 // as a circle from the menu button.
 import { EDITORIAL_BG as BG, EDITORIAL_INK as INK, EDITORIAL_EASE as EASE, EDITORIAL_GRAIN as GRAIN, HEADING_FONT, pad2 as pad } from '../../lib/editorial';
@@ -55,7 +56,10 @@ function narrow(groups: readonly IndexGroup[], q: string): IndexGroup[] {
 function IndexLink({ n, name, item, here, onHover, onGo }: { n: number; name: string; item: NavItem; here: boolean; onHover: () => void; onGo: () => void }) {
   return (
     // 44px rows wherever a finger taps, an iPad on its side included; 38px only from 900px with a mouse.
-    <li className="group/page relative flex items-center gap-2 min-h-[44px] py-1.5 min-[900px]:pointer-fine:min-h-[38px] min-[900px]:pointer-fine:py-1 border-b border-white/[0.09]" onMouseEnter={onHover}>
+    // The row takes the pointer's light and a tap's ring in the menu's cream and green, arrives in the
+    // opening cascade, and where you are a glint runs along its rule (styles/fx-shell-nav.css).
+    <li className="group/page relative flex items-center gap-2 min-h-[44px] py-1.5 min-[900px]:pointer-fine:min-h-[38px] min-[900px]:pointer-fine:py-1 border-b border-white/[0.09] fx-shell-nav-row" onMouseEnter={onHover}
+      data-fx-surface="" data-fx-shell-nav-here={here ? '' : undefined}>
       <Link to={item.to} onClick={onGo} onFocus={onHover} aria-current={here ? 'page' : undefined}
         className={`min-w-0 truncate font-black leading-tight tracking-[-0.03em] text-[17px] min-[900px]:text-[16px] transition-colors after:absolute after:inset-0 after:z-10 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-[#22c55e] ${here ? 'text-[#22c55e]' : 'text-[#f5e4b8] group-hover/page:text-white'}`}
         style={HEADING_FONT}>
@@ -66,7 +70,7 @@ function IndexLink({ n, name, item, here, onHover, onGo }: { n: number; name: st
         {pad(n)}
       </span>
       <span aria-hidden="true"
-        className={`absolute left-0 right-0 -bottom-px h-px origin-left pointer-events-none bg-[#22c55e] transition-transform duration-500 ease-out ${here ? 'scale-x-100' : 'scale-x-0 group-hover/page:scale-x-100'}`} />
+        className={`absolute left-0 right-0 -bottom-px h-px origin-left pointer-events-none bg-[#22c55e] transition-transform duration-500 ease-out ${here ? 'scale-x-100' : 'scale-x-0 group-hover/page:scale-x-100'} overflow-hidden fx-shell-nav-rule`} />
     </li>
   );
 }
@@ -91,6 +95,8 @@ function IndexGroupBlock({ i, group, first, here, pathname, onHover, onGo }: {
   const wordClass = 'font-black leading-[0.95] tracking-[-0.05em] text-[clamp(1.75rem,7vw,2.5rem)] min-[600px]:text-[2.125rem]';
   return (
     <section aria-labelledby={id} className="min-w-0"
+      // The group's place in the opening cascade (styles/fx-shell-nav.css).
+      data-fx-shell-nav-g={i}
       onMouseEnter={() => onHover({ art: group.art, caption: group.heading })}>
       <div className="group/word relative flex items-end gap-3 pb-2 border-b border-white/20">
         <h2 id={id} className={`min-w-0 ${wordClass} ${here ? 'text-[#22c55e]' : 'text-[#f5e4b8]'}`} style={HEADING_FONT}>
@@ -131,7 +137,9 @@ function IndexGroupBlock({ i, group, first, here, pathname, onHover, onGo }: {
 function Figure({ art, caption, className }: { art: number; caption: string; className: string }) {
   return (
     <div className={className} aria-hidden="true">
-      <div className="relative w-full h-full overflow-hidden border border-white/10 bg-white/[0.03]">
+      {/* A decorative picture: it takes the pointer's light and a tap's ring, and leans to the
+          pointer on a computer (styles/fx.css); a slow beam turns over it (styles/fx-shell-nav.css). */}
+      <div className="relative w-full h-full overflow-hidden border border-white/10 bg-white/[0.03]" data-fx-surface="" data-fx-tilt="">
         <AnimatePresence initial={false}>
           <m.div key={art} className="absolute inset-0"
             initial={{ opacity: 0, scale: 1.06 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}
@@ -140,6 +148,7 @@ function Figure({ art, caption, className }: { art: number; caption: string; cla
             <ArtImg pageId="nav-drawer" idx={art} alt="" loading="lazy" className="w-full h-full object-cover art-bright" />
           </m.div>
         </AnimatePresence>
+        <span className="fx-shell-nav-figlight pointer-events-none absolute inset-0" />
       </div>
       <div className="mt-2 flex justify-between gap-3 font-mono text-[11px] tracking-[0.12em] text-[#f5e4b8]/60">
         <span>fig. {pad(art)}</span>
@@ -174,6 +183,14 @@ function Panel({ ref, onClose, from, pathname, isConnected, showAdmin, focusSear
   useEffect(() => {
     if (focusSearch) searchRef.current?.focus();
   }, [focusSearch]);
+  // The pages cascade in behind the opening circle, once per open (styles/fx-shell-nav.css). The mark
+  // comes off after two seconds, and a search's pages arrive at once. Never with reduced motion.
+  const [opening, setOpening] = useState(() => !reduce && fxTier() !== 'off');
+  useEffect(() => {
+    if (!opening) return;
+    const timer = setTimeout(() => setOpening(false), 2000);
+    return () => clearTimeout(timer);
+  }, [opening]);
 
   const all = groupsFor(isConnected, showAdmin);
   const groups = narrow(all, q);
@@ -208,6 +225,7 @@ function Panel({ ref, onClose, from, pathname, isConnected, showAdmin, focusSear
       aria-modal="true"
       aria-label="Navigation menu"
       className="fixed inset-0 z-[70] flex flex-col overflow-hidden"
+      data-fx-shell-nav-opening={opening && q === '' ? '' : undefined}
       style={{ background: BG, color: INK, textShadow: 'none', paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       initial={reduce ? { opacity: 0 } : { clipPath: circle(0) }}
       animate={reduce ? { opacity: 1, transition: { duration: 0.15 } } : { clipPath: circle(150), transition: { duration: 0.8, ease: EASE } }}
@@ -216,8 +234,9 @@ function Panel({ ref, onClose, from, pathname, isConnected, showAdmin, focusSear
       <div className="absolute inset-0 pointer-events-none opacity-[0.08] mix-blend-screen" aria-hidden="true" style={{ backgroundImage: GRAIN }} />
       {/* The venue's name, outlined and cut by the bottom of the screen. textShadow is off on the
           panel: body's (index.css) would fill these hollow letters black. */}
+      {/* fx-shell-nav-hollow: once the circle has opened, a blade of light crosses these hollow letters. */}
       <div aria-hidden="true"
-        className="absolute inset-x-0 bottom-0 translate-y-[34%] text-center whitespace-nowrap select-none pointer-events-none font-black leading-none tracking-[-0.06em] text-transparent text-[min(19vw,26vh)] [-webkit-text-stroke:1px_rgba(245,228,184,0.10)]"
+        className="absolute inset-x-0 bottom-0 translate-y-[34%] text-center whitespace-nowrap select-none pointer-events-none font-black leading-none tracking-[-0.06em] text-transparent text-[min(19vw,26vh)] [-webkit-text-stroke:1px_rgba(245,228,184,0.10)] fx-shell-nav-hollow"
         style={HEADING_FONT}>
         {VENUE.markMain}
       </div>
@@ -225,11 +244,12 @@ function Panel({ ref, onClose, from, pathname, isConnected, showAdmin, focusSear
       {/* Laid out like the top bar, so the close button lands where the menu button was. */}
       <div className="relative z-10 flex-shrink-0 mx-auto w-full page-column h-14 px-2 min-[400px]:px-3 min-[480px]:px-4 md:px-6 flex items-center justify-between gap-3">
         <span className="ml-3 min-[400px]:ml-2 md:ml-0 min-w-0 flex items-center gap-2 font-mono text-[11px] tracking-[0.08em]">
-          <span aria-hidden="true" className="w-1.5 h-1.5 flex-shrink-0 bg-[#22c55e]" />
+          <span aria-hidden="true" className="w-1.5 h-1.5 flex-shrink-0 bg-[#22c55e] relative fx-shell-nav-live" />
           <span className="truncate"><span className="opacity-60">{venue}</span>{pathname}</span>
         </span>
         <button onClick={onClose} aria-label="Close navigation menu"
-          className="group/close -mr-1 w-11 h-11 flex-shrink-0 flex items-center justify-center border border-white/20 transition-colors hover:border-[#22c55e] hover:text-[#22c55e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22c55e]">
+          data-fx-magnet=""
+          className="group/close -mr-1 w-11 h-11 flex-shrink-0 flex items-center justify-center border border-white/20 transition-colors hover:border-[#22c55e] hover:text-[#22c55e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22c55e] fx-shell-nav-door">
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"
             className="transition-transform duration-300 group-hover/close:rotate-90">
             <path d="M4 4l12 12M16 4L4 16" />
@@ -258,6 +278,8 @@ function Panel({ ref, onClose, from, pathname, isConnected, showAdmin, focusSear
                 className="hidden min-[900px]:inline-block absolute right-0 top-1/2 -translate-y-1/2 px-1.5 py-0.5 border border-white/15 font-mono text-[10px] tracking-[0.14em] text-[#f5e4b8]/50">
                 {mac ? '⌘K' : 'CTRL K'}
               </kbd>
+              {/* While the field has the cursor a glint scans its rule (styles/fx-shell-nav.css). */}
+              <span aria-hidden="true" className="fx-shell-nav-scan pointer-events-none absolute left-0 right-0 -bottom-px h-px overflow-hidden" />
             </div>
 
             {/* The index: the sections the menu keeps, with their pages, in the order a visitor

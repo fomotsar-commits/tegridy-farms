@@ -15,6 +15,7 @@ import { artImgProps } from '../../lib/artSrcSet';
 import { ArtImg } from '../ArtImg';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { FxLight } from '../fx';
 import { HeatCard } from './HeatCard';
 import { BungalowMarket } from './BungalowMarket';
 
@@ -85,6 +86,9 @@ export function BungalowDoorLanding({ bungalow }: { bungalow: Bungalow }) {
           />
         )}
         <div className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.62)' }} />
+        {/* Live light over the wall's art and its scrim: it only adds light (components/fx/FxLight.tsx).
+            The landing's one; nothing else on it draws one. */}
+        <FxLight variant="fill" strength={0.5} />
       </div>
       {/* The plaque's place (6rem down, the whole column, the eyebrow above the heading)
           is what the lot's frame holds: LOT_FRAME in scripts/render-bungalow-doors.mjs. */}
@@ -121,9 +125,9 @@ export function BungalowDoorLanding({ bungalow }: { bungalow: Bungalow }) {
         </div>
 
         {hasToken && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Contract + live surfaces */}
-            <div className="relative isolate overflow-hidden rounded-2xl glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }}>
+          <div className="fx-stagger grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Contract + live surfaces. data-fx-surface: the pointer's light lands over its own veil. */}
+            <div className="relative isolate overflow-hidden rounded-2xl glass-card-animated" data-fx-surface="" style={{ border: '1px solid var(--color-purple-75)' }}>
               <CardArt pageId="bungalow-door" idx={2} scrim="transparent" />
               <div className="absolute inset-0" style={{ background: 'rgba(4,9,18,0.82)' }} />
               <div className="relative z-10 p-6">
@@ -145,13 +149,14 @@ export function BungalowDoorLanding({ bungalow }: { bungalow: Bungalow }) {
                     </a>
                   ))}
                   {scanRoute && (
-                    <Link to={scanRoute} className="btn-secondary px-6 py-2.5 text-[13px]">
+                    <Link to={scanRoute} data-fx-magnet="" data-fx-sheen="" className="btn-secondary px-6 py-2.5 text-[13px]">
                       Scan {bungalow.symbol}
                     </Link>
                   )}
                   {(bungalow.pools ?? []).map((p) => (
                     <a key={p.url} href={p.url} target="_blank" rel="noopener noreferrer"
                       aria-label={`${p.label} (opens in new tab)`}
+                      data-fx-magnet="" data-fx-sheen=""
                       className="btn-secondary px-6 py-2.5 text-[13px]">
                       {p.label} ↗
                     </a>
@@ -159,6 +164,7 @@ export function BungalowDoorLanding({ bungalow }: { bungalow: Bungalow }) {
                   {bungalow.community && (
                     <a href={bungalow.community.url} target="_blank" rel="noopener noreferrer"
                       aria-label={`${bungalow.name}'s community home (opens in new tab)`}
+                      data-fx-magnet="" data-fx-sheen=""
                       className="btn-secondary px-6 py-2.5 text-[13px]">
                       {bungalow.community.label} ↗
                     </a>
@@ -178,8 +184,9 @@ export function BungalowDoorLanding({ bungalow }: { bungalow: Bungalow }) {
               </div>
             </div>
 
-            {/* The art-drop invitation */}
-            <div className="relative overflow-hidden rounded-2xl glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }}>
+            {/* The art-drop invitation: decorative, so it tilts with the pointer, and its own art layer
+                takes the pointer's light over its veil (styles/fx.css). */}
+            <div className="relative overflow-hidden rounded-2xl glass-card-animated" data-fx-surface="" data-fx-tilt="" style={{ border: '1px solid var(--color-purple-75)' }}>
               <div className="absolute inset-0">
                 <ArtImg pageId="bungalow-door" idx={1} alt="" loading="lazy" className="w-full h-full object-cover" />
               </div>
@@ -226,11 +233,13 @@ export function BungalowDoorLanding({ bungalow }: { bungalow: Bungalow }) {
           <button
             type="button"
             onClick={() => window.dispatchEvent(new Event(OPEN_BUNGALOWS_EVENT))}
+            data-fx-magnet=""
+            data-fx-sheen=""
             className="btn-secondary px-6 py-2.5 text-[13px]"
           >
             🏝️ Browse the island
           </button>
-          <Link to="/" className="btn-secondary px-6 py-2.5 text-[13px] inline-block text-center">
+          <Link to="/" data-fx-magnet="" data-fx-sheen="" className="btn-secondary px-6 py-2.5 text-[13px] inline-block text-center">
             Enter the venue
           </Link>
         </div>

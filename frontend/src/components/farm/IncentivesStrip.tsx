@@ -80,10 +80,14 @@ export function IncentivesStrip({ apr, aprNum, rewardPool, dailyEmissions, rewar
       transition={{ delay: 0.05 }}
     >
       {items.map((s, i) => (
+        // The pointer's light and a touch's ring over the tile's art, under its figures (data-fx-surface,
+        // set down by styles/fx-earn-farm.css §1): the inline background keeps the kit's own light out.
         <div
           key={s.l}
           className="relative isolate rounded-xl p-3 md:p-4"
           style={{ border: '1px solid var(--color-purple-75)', background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(2px)' }}
+          data-fx-surface=""
+          data-fx-earn-farm-under=""
         >
           <CardArt pageId="incentives-strip" idx={0 + (i % INCENTIVE_ART_SLOTS)} />
           <p

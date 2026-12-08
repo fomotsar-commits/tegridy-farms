@@ -30,7 +30,11 @@ export function SafetyBadge({ safety, withDetail = false }: SafetyBadgeProps) {
   const style = TONE_STYLE[badge.tone];
   return (
     <span className="inline-flex flex-col gap-1 align-top">
+      {/* Keyed by its tone: a mark that arrives with a finding pops into place and flares once in
+          its own colour; an unscored mark never moves (styles/fx-terminal-copy.css). */}
       <span
+        key={badge.tone}
+        data-fx-terminal-copy-badge=""
         data-testid="safety-badge"
         data-tone={badge.tone}
         className="inline-flex w-fit items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold"

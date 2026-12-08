@@ -85,7 +85,8 @@ export function LaunchAfterlife({ outcomes }: LaunchAfterlifeProps) {
         </ArtCard>
       ) : (
         <ArtCard pageId="launch" idx={41} padding="p-4 sm:p-5">
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {/* fx-stagger: the six tallies arrive one after another as the ledger scrolls in (styles/fx.css). */}
+          <div className="fx-stagger grid grid-cols-2 sm:grid-cols-3 gap-3">
             <Stat label="Launches tracked" value={summary.tracked.toLocaleString()} />
             <Stat
               label="Still liquid"

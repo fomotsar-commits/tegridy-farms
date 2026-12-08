@@ -197,7 +197,9 @@ export function EvmLighthousePoolLive({ bungalow, harvest }: { bungalow: Bungalo
   const stakeClosed = rewardsEnded || paysNothing || periodFinishRaw === null || big(2) === null;
 
   return (
-    <div className={positionHost('relative isolate overflow-hidden rounded-2xl glass-card-animated', userStakedRaw !== null && userStakedRaw > 0n)} style={{ border: '1px solid var(--color-purple-75)' }}>
+    // data-fx-surface: the card paints its own veil over its art, so the pointer's light is drawn above
+    // the veil and under the words (styles/fx.css), as on the swap card. Nothing on the card moves.
+    <div className={positionHost('relative isolate overflow-hidden rounded-2xl glass-card-animated', userStakedRaw !== null && userStakedRaw > 0n)} data-fx-surface="" style={{ border: '1px solid var(--color-purple-75)' }}>
       <PositionMark inPosition={userStakedRaw !== null && userStakedRaw > 0n} />
       <CardArt pageId="evm-lighthouse-pool-live" idx={0} scrim="transparent" />
       {/* ART VISIBILITY 2026-08-31 (owner): this scrim was 0.85 and the

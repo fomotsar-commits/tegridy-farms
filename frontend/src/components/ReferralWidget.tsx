@@ -159,6 +159,10 @@ export function ReferralWidget({
       style={{ border: '1px solid var(--color-purple-75)' }}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
+      // FX: the card paints its own art, so the pointer's light goes over it (styles/fx.css
+      // [data-fx-surface]); the art settles into frame as the card comes into view (fx-dashboard.css).
+      data-fx-surface=""
+      data-fx-dashboard-land=""
     >
       <div className="absolute inset-0">
         <ArtImg pageId="referral-widget" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
@@ -191,7 +195,7 @@ export function ReferralWidget({
         </p>
 
         {/* Stats */}
-        <div className="grid grid-cols-3 gap-3 mb-5">
+        <div className="fx-stagger grid grid-cols-3 gap-3 mb-5">
           <div className="bg-black/40 hover:bg-black/60 rounded-lg p-3 text-center transition-colors">
             <p className="text-white text-[10px] uppercase tracking-wider label-pill mb-1">Referrals</p>
             <p className="stat-value text-[18px] text-white">{referredCount}</p>
@@ -299,6 +303,8 @@ export function ReferralWidget({
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Tweet referral link (opens in new tab)"
+              data-fx-magnet=""
+              data-fx-sheen=""
               className="flex items-center gap-2 bg-black/40 hover:bg-black/60 border border-white/20 rounded-lg px-4 py-2.5 text-white hover:text-white text-[12px] transition-colors"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
@@ -309,6 +315,7 @@ export function ReferralWidget({
             <button
               onClick={() => handleCopy('full')}
               aria-label="Copy referral link"
+              data-fx-sheen=""
               className="flex items-center gap-2 bg-black/40 hover:bg-black/60 border border-white/20 rounded-lg px-4 py-2.5 text-white hover:text-white text-[12px] transition-colors"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

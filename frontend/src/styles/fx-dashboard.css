@@ -1,0 +1,144 @@
+/* ═══ FX · DASHBOARD: the portfolio's own touches ═══════════════════════════════════════════════
+   The /dashboard page, its portfolio card, its stat tiles, its cards with art, the price alerts and
+   the referral card. Laid over the shared layer (styles/fx.css) on the same switch, html[data-fx]:
+   - every rule is scoped under full, or full and lite, and keyed to an fx-dashboard-* class or a
+     data-fx-dashboard-* attribute;
+   - the loops run on decorative layers and pseudo-elements only, never on a word, a figure's box or
+     a control, and nothing here changes a box's size or place;
+   - phones (lite) get transform and opacity only; off (reduced motion, Save-Data) gets none of it.
+   Imported once, from pages/DashboardPage.tsx. */
+
+@property --fx-dashboard-turn { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+/* ─── 1. THE ORBIT: a thread of light circles the portfolio card's edge ───
+   (components/portfolio/UnifiedPortfolio.tsx). A comet of the venue's colours (purple, teal, a
+   thread of gold) on a 1px ring just inside the card's border; brighter while the pointer is on the
+   card. Computers with a mouse turn it (the turn repaints the ring each frame). Phones, and tablets,
+   where index.css stops every card's infinite glow for the battery, keep it still and let it
+   breathe by opacity alone. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-dashboard-orbit {
+  padding: 1px;
+  background: conic-gradient(from 200deg, transparent 0deg 30deg, rgba(167, 139, 250, 0.6) 100deg, rgba(49, 208, 170, 0.65) 160deg, rgba(212, 168, 67, 0.5) 205deg, transparent 250deg, transparent 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: fx-dashboard-breathe 6s ease-in-out infinite alternate;
+}
+@keyframes fx-dashboard-breathe {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-fx='full'] .fx-dashboard-orbit {
+    background: conic-gradient(from var(--fx-dashboard-turn), transparent 0deg 190deg, rgba(167, 139, 250, 0) 200deg, rgba(167, 139, 250, 0.75) 262deg, rgba(49, 208, 170, 0.85) 312deg, rgba(212, 168, 67, 0.7) 346deg, transparent 360deg);
+    opacity: 0.75;
+    transition: opacity 0.5s ease;
+    animation: fx-dashboard-orbit 10s linear infinite;
+  }
+  html[data-fx='full'] [data-fx-hot] > .fx-dashboard-orbit { opacity: 1; }
+}
+@keyframes fx-dashboard-orbit { to { --fx-dashboard-turn: 360deg; } }
+
+/* ─── 2. THE PULSE: the portfolio figure is read again, and the card's edge glows once ───
+   The layer is keyed on the total (UnifiedPortfolio.tsx), so a new figure mounts a new layer and the
+   glow plays once, by opacity, then rests invisible. Nothing touches the figure itself. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-dashboard-pulse {
+  opacity: 0;
+  box-shadow: inset 0 0 0 1px rgba(196, 181, 253, 0.55), inset 0 0 36px rgba(139, 92, 246, 0.28), inset 0 0 90px rgba(49, 208, 170, 0.1);
+  animation: fx-dashboard-pulse 1.6s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes fx-dashboard-pulse { from { opacity: 1; } }
+
+/* ─── 3. THE WAVE: a blade of light passes along the four stat tiles, one after another ───
+   Every eleven seconds, left to right, over each tile's art and under its glass panel (the panel's
+   own blur softens it). The tile's ::after is the shared layer's pointer light; this is its ::before. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-dashboard-wave] > *::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 30%, rgba(196, 181, 253, 0.1) 44%, rgba(255, 255, 255, 0.16) 50%, rgba(49, 208, 170, 0.08) 56%, transparent 70%);
+  transform: translate3d(-120%, 0, 0);
+  animation: fx-dashboard-wave 11s cubic-bezier(0.45, 0, 0.2, 1) infinite;
+  animation-delay: calc(1.2s + var(--fx-dashboard-i, 0) * 0.32s);
+  will-change: transform;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-dashboard-wave] > :nth-child(2) { --fx-dashboard-i: 1; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-dashboard-wave] > :nth-child(3) { --fx-dashboard-i: 2; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-dashboard-wave] > :nth-child(4) { --fx-dashboard-i: 3; }
+@keyframes fx-dashboard-wave {
+  0% { transform: translate3d(-120%, 0, 0); }
+  24%, 100% { transform: translate3d(120%, 0, 0); }
+}
+
+/* ─── 4. THE ART LANDS: a card's art settles into its own frame as the card comes into view ───
+   Scroll-driven, on the art's <img> only: it arrives a little close and eases back to exactly the
+   framing the studio set (the individual `scale` property composes with a studio zoom's inline
+   transform). The card's box never moves. The timeline is named on the card, because the card is
+   `overflow: hidden` and an anonymous view() inside it would measure against the card, not the page.
+   The range is the first 280px after the card's top edge enters, whatever its height, so a card in
+   full view always shows its art as framed, and one on screen at load is already landed.
+   Computers also develop the colour, from muted to the art's own. */
+@supports (animation-timeline: view()) {
+  html:is([data-fx='full'], [data-fx='lite']) [data-fx-dashboard-land] {
+    view-timeline-name: --fx-dashboard-land;
+  }
+  html:is([data-fx='full'], [data-fx='lite']) [data-fx-dashboard-land] > * > img {
+    animation-name: fx-dashboard-land;
+    animation-fill-mode: backwards;
+    animation-timing-function: linear;
+    animation-timeline: --fx-dashboard-land;
+    animation-range: entry 0% entry 280px;
+  }
+  html[data-fx='full'] [data-fx-dashboard-land] > * > img { animation-name: fx-dashboard-land-develop; }
+}
+@keyframes fx-dashboard-land {
+  from { scale: 1.14; }
+}
+@keyframes fx-dashboard-land-develop {
+  from { scale: 1.14; filter: saturate(0.4) brightness(0.72); }
+}
+
+/* ─── 5. A TAB CHANGE: the lit tab glides to the one pressed ───
+   pages/DashboardPage.tsx runs the switch through lib/fx fxMorph (morphTab) and marks the tab bar
+   with data-fx-dashboard-morph for the length of it, so the name exists only while THIS page's
+   morph runs: another surface's transition (the onboarding sheet over the page) never lifts the
+   pill above itself. The pill glides on a spring and its label cross-fades in flight, the same
+   motion as the swap's tab bar (fx-swap-evm.css). Where :active-view-transition is unknown the rule
+   drops and the switch is the kit's plain cross-fade. */
+html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-dashboard-morph] > [role='tab'][aria-selected='true'] {
+  view-transition-name: fx-dashboard-tab;
+}
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-group(fx-dashboard-tab) {
+  animation-duration: 0.52s;
+  animation-timing-function: cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+/* ─── 6. THE HORIZONS arrive and keep their glow (DashboardPage.tsx Projections) ───
+   Each projection tile is a glass card, whose own animation is the border's slow glow (index.css
+   border-glow, 4s, infinite). The stagger's animation-name (fx.css .fx-stagger > *) would replace
+   it, and its count of infinite would then apply to the entrance, which a scroll timeline cuts to
+   nothing: the glow gone for good, the tile hidden below the fold and then popping in. Here the two
+   run side by side, as the island's doors do (fx-island.css): the entrance once, on the tile's
+   passage into view; the glow as before. Phones and tablets keep index.css's still border (its
+   !important stops both, so the tiles there simply stand, as they did). */
+@supports (animation-timeline: view()) {
+  html:is([data-fx='full'], [data-fx='lite']) .fx-stagger[data-fx-dashboard-horizons] > .glass-card {
+    animation-name: fx-rise, border-glow;
+    animation-duration: auto, 4s;
+    animation-timing-function: linear, ease-in-out;
+    animation-iteration-count: 1, infinite;
+    animation-fill-mode: backwards, none;
+    animation-timeline: view(), auto;
+    animation-range: entry calc(var(--fx-i, 0) * 7%) entry calc(70% + var(--fx-i, 0) * 7%), normal;
+  }
+  html[data-fx='full'] .fx-stagger[data-fx-dashboard-horizons] > .glass-card {
+    animation-name: fx-rise-lens, border-glow;
+  }
+}
+
+/* Off means off: every rule above is under html[data-fx='full'] or 'lite', and lib/fx.ts sets 'off'
+   the moment the visitor asks for reduced motion, so nothing here runs for them. */

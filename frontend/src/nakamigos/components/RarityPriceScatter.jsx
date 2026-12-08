@@ -766,6 +766,7 @@ export default function RarityPriceScatter({ tokens, listings, activities, onPic
       <div style={S.canvasWrap}>
         <canvas
           ref={canvasRef}
+          className="fx-marketplace-b-sweep"
           style={{ width: "100%", height: "100%", display: "block" }}
           onClick={handleClick}
           onMouseMove={handleMouseMove}
@@ -780,12 +781,12 @@ export default function RarityPriceScatter({ tokens, listings, activities, onPic
       </div>
 
       {/* Stats Panel */}
-      <div style={S.statsPanel}>
+      <div className="fx-marketplace-b-grid" style={S.statsPanel}>
         {/* Quartile averages */}
         {quartileAvgs.map((q) => (
           <div key={q.label} style={S.statCard}>
             <div style={S.statLabel}>{q.label}</div>
-            <div style={S.statValue}>
+            <div className="fx-marketplace-b-tick" style={S.statValue}>
               <Eth size={12} /> {q.avg.toFixed(4)}
             </div>
             <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)", marginTop: 2 }}>
@@ -797,7 +798,7 @@ export default function RarityPriceScatter({ tokens, listings, activities, onPic
         {/* Correlation */}
         <div style={S.statCard}>
           <div style={S.statLabel}>Rank-Price Correlation</div>
-          <div style={{
+          <div className="fx-marketplace-b-tick" style={{
             ...S.statValue,
             color: Math.abs(correlation) > 0.5 ? "var(--gold)" : "var(--text-dim)",
           }}>
@@ -815,7 +816,7 @@ export default function RarityPriceScatter({ tokens, listings, activities, onPic
             onClick={() => onPick?.(bestValue.token)}
           >
             <div style={S.statLabel}>Best Value</div>
-            <div style={{ ...S.statValue, color: "var(--green, #2fd98b)" }}>
+            <div className="fx-marketplace-b-tick" style={{ ...S.statValue, color: "var(--green, #2fd98b)" }}>
               #{bestValue.id}
             </div>
             <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)", marginTop: 2 }}>

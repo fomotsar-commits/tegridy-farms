@@ -224,7 +224,10 @@ function CreateCard({
   return (
     <section
       ref={sectionRef}
-      className={`${CARD} isolate`}
+      // fx-solana-lp-a-band: the pointer's light and the plotter's pass on the sheet; -read: while the card
+      // reads again (aria-busy) a waterline runs down it, never while its form is open (styles/fx-solana-lp-a.css).
+      // No entrance: it holds a money form.
+      className={`${CARD} isolate fx-solana-lp-a-band fx-solana-lp-a-read`}
       style={CARD_STYLE}
       data-testid="lp-create"
       data-create={offer}
@@ -426,6 +429,7 @@ function ReadAgain({ onClick, busy = false }: { onClick: () => void; busy?: bool
       type="button"
       className="btn-secondary w-full sm:w-auto min-h-[44px] px-4 text-[13px] aria-disabled:opacity-60"
       aria-disabled={busy}
+      data-fx-sheen={busy ? undefined : ''}
       onClick={() => {
         if (!busy) onClick();
       }}

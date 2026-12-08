@@ -7,6 +7,7 @@ import { usePageTitle } from '../hooks/usePageTitle';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
+import { FxLight } from '../components/fx';
 import { FinePrint } from '../components/ui/FinePrint';
 import { shortenAddress, formatTimeAgo } from '../lib/formatting';
 import { collectTokenFacts, viemChainReader } from '../lib/launcher/collector';
@@ -205,7 +206,7 @@ function TokenHeader({ address, sheet }: { address: Address; sheet: LaunchFactSh
   return (
     <m.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
       <p className="text-[11px] uppercase tracking-wider text-text-muted mb-2">
-        <Link to="/launch" className="hover:text-text-secondary underline underline-offset-2">
+        <Link data-fx-sheen="" to="/launch" className="hover:text-text-secondary underline underline-offset-2">
           Launch rail
         </Link>{' '}
         · token record
@@ -220,17 +221,19 @@ function TokenHeader({ address, sheet }: { address: Address; sheet: LaunchFactSh
           href={`${ETHERSCAN}/token/${address}`}
           target="_blank"
           rel="noopener noreferrer"
+          data-fx-sheen=""
           className="text-text-muted hover:text-text-secondary underline underline-offset-2"
         >
           Etherscan
         </a>
-        <Link to={`/scan?token=${address}`} className="text-text-muted hover:text-text-secondary underline underline-offset-2">
+        <Link data-fx-sheen="" to={`/scan?token=${address}`} className="text-text-muted hover:text-text-secondary underline underline-offset-2">
           Scan holders
         </Link>
         <a
           href={`https://easscan.org/address/${address}`}
           target="_blank"
           rel="noopener noreferrer"
+          data-fx-sheen=""
           className="text-text-muted hover:text-text-secondary underline underline-offset-2"
         >
           Attestations on EAS
@@ -265,7 +268,8 @@ function DossierView({
     );
   }
   return (
-    <div className="space-y-4">
+    // The dossier's cards arrive one after another as they scroll in (styles/fx.css fx-stagger).
+    <div className="space-y-4 fx-stagger">
       {d.presence === 'unreadable' && (
         <StateCard tone="muted" title="Contract presence unverified">
           <p>
@@ -456,7 +460,7 @@ function FactSheetSection({
         </Pill>
       </div>
 
-      <ul className="mt-3 space-y-1.5">
+      <ul className="mt-3 space-y-1.5 fx-stagger">
         {sheet.gateChecks.map((c) => {
           const unknown = unverified[c.id];
           return (
@@ -510,8 +514,11 @@ function FactSheetSection({
       </div>
 
       {/* Art is additive page furniture, in the pattern sibling sections already use. */}
-      <div className="mt-4 h-24 sm:h-28 rounded-lg overflow-hidden">
+      <div className="mt-4 h-24 sm:h-28 rounded-lg overflow-hidden relative">
         <ArtImg pageId="launch-token" idx={1} alt="" loading="lazy" className="w-full h-full object-cover" />
+        {/* Live light over this strip of art: the page's second and last (PageArtBackdrop holds
+            the first). It only adds light, and is gone when motion is off (components/fx). */}
+        <FxLight variant="fill" strength={0.5} />
       </div>
     </section>
   );
@@ -629,7 +636,7 @@ function NotFoundState({ reason, raw }: { reason: string; raw?: string }) {
             </p>
           )}
           <p className="mt-3">
-            <Link to="/launch" className="underline underline-offset-2 hover:text-text-primary">
+            <Link data-fx-sheen="" to="/launch" className="underline underline-offset-2 hover:text-text-primary">
               Back to the launch rail
             </Link>
           </p>

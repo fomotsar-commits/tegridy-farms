@@ -437,7 +437,9 @@ export function HeatCard({
             autoComplete="off"
             aria-label="Wallet address to read Heat for (Ethereum, Base, or Solana)"
             placeholder="0x… or a Solana address"
-            className="flex-1 min-w-0 sm:min-w-[280px] px-3 py-2 rounded-lg font-mono text-[12.5px] text-white outline-none focus-visible:ring-2 focus-visible:ring-[#8b5cf6]"
+            // While the island reads, a scan of light crosses the field (styles/fx-home-hero.css).
+            data-fx-home-hero-scan={state.kind === 'loading' || undefined}
+            className="flex-1 min-w-0 sm:min-w-[280px] px-3 py-2 rounded-lg font-mono text-[12.5px] text-white outline-none focus-visible:ring-2 focus-visible:ring-[#8b5cf6] fx-home-hero-field"
             style={{ background: 'rgba(0,0,0,0.55)', border: '1px solid var(--color-purple-40)' }}
           />
           {/* One green button per screen (island answer twenty-eight, §2.2): Read Heat has done its
@@ -699,7 +701,9 @@ function Reading({
         {/* The served word, except under Observer: the venue never prints Drifter (island answer
             twenty-six), and says where the clock starts in its place. */}
         {printedTier(reading.tier) ? (
-          <div className="text-[22px] leading-none tracking-[0.10em] uppercase font-semibold" style={{ color }}>
+          // The reading arrives in a sequence: this word pulls into focus, the days rise, the
+          // rooms' bars fill (fx-home-hero-*, styles/fx-home-hero.css).
+          <div className="text-[22px] leading-none tracking-[0.10em] uppercase font-semibold fx-home-hero-tier" style={{ color }}>
             {printedTier(reading.tier)}
           </div>
         ) : (
@@ -708,7 +712,7 @@ function Reading({
 
         {days !== null && (
           <div className="flex items-baseline gap-2 mt-2">
-            <span className="stat-value text-[40px] leading-none" style={{ color }}>
+            <span className="stat-value text-[40px] leading-none fx-home-hero-days" style={{ color }}>
               {days.toLocaleString('en-US')}
             </span>
             <span className="text-[15px] text-white/70">days held</span>
@@ -780,7 +784,7 @@ function Reading({
           {doors.map(({ symbol, door }) => (
             <p key={symbol} className="text-[13px] text-white/85 leading-relaxed">
               You hold {symbol}. Earn from every {symbol} trade:{' '}
-              <Link to={door.to} className="font-semibold underline underline-offset-2" style={{ color: '#31d0aa' }}>
+              <Link to={door.to} data-fx-sheen="" className="font-semibold underline underline-offset-2" style={{ color: '#31d0aa' }}>
                 {door.label}
               </Link>
             </p>
@@ -859,7 +863,7 @@ function Reading({
           <div className="text-[11px] uppercase tracking-[0.16em] text-white/45 mb-2">
             Your rooms, deepest first
           </div>
-          <ul className="space-y-1.5 mb-4">
+          <ul className="space-y-1.5 mb-4 fx-home-hero-rooms">
             {rows.map((r) => (
               <li key={`${r.chain}:${r.tokenAddress}`} data-retired={r.retired ? 'true' : undefined}>
                 <div className="flex items-center gap-2 text-[12.5px]">
@@ -878,7 +882,7 @@ function Reading({
                     </span>
                   ) : (
                     <span className="flex-1 min-w-[40px] h-1.5 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.08)' }}>
-                      <span className="block h-full rounded-full" style={{ width: `${(r.degrees / max) * 100}%`, background: color, opacity: 0.75 }} />
+                      <span className="block h-full rounded-full fx-home-hero-bar" style={{ width: `${(r.degrees / max) * 100}%`, background: color, opacity: 0.75 }} />
                     </span>
                   )}
                   <span className={`w-[58px] shrink-0 text-right stat-value ${r.retired ? 'text-white/40' : 'text-white/85'}`}>
@@ -907,6 +911,8 @@ function Reading({
           </p>
           <Link
             to="/#hall"
+            data-fx-magnet=""
+            data-fx-sheen=""
             className="inline-block mt-2 text-[13px] underline underline-offset-4"
             style={{ color: 'var(--color-kyle)' }}
           >
@@ -927,6 +933,8 @@ function Reading({
           href={shareIntent}
           target="_blank"
           rel="noopener noreferrer"
+          data-fx-magnet=""
+          data-fx-sheen=""
           className="inline-block mb-4 mr-4 px-5 py-2 text-[13px] font-semibold rounded-lg transition-all hover:brightness-110"
           style={{ background: 'rgba(0,0,0,0.72)', border: `1px solid ${color}`, color }}
         >
@@ -1027,7 +1035,8 @@ function TierLadder({ degrees, next }: { degrees: number; next: ReturnType<typeo
   return (
     <div className="mb-4" data-element="b-ladder">
       <div className="text-[11px] uppercase tracking-[0.16em] text-white/45 mb-1.5">The ladder</div>
-      <ul className="space-y-1.5">
+      {/* fx-stagger: the rungs climb into place, one after another, as the ladder scrolls in (styles/fx.css). */}
+      <ul className="space-y-1.5 fx-stagger">
         {rungs.map((rung) => {
           const reached = degrees >= rung.floor;
           const isNext = next !== null && next.tier === rung.tier;
@@ -1100,7 +1109,7 @@ function Eligibility({ reading, now, countdown }: { reading: HeatReading; now: n
       {d.state !== 'STALE' && (
         <div className="h-1 rounded-full overflow-hidden mb-1.5" style={{ background: 'rgba(255,255,255,0.10)' }}>
           <div
-            className="h-full rounded-full transition-[width] duration-700"
+            className="h-full rounded-full transition-[width] duration-700 fx-home-hero-bar"
             style={{ width: `${pct}%`, background: warm ? 'var(--color-kyle)' : 'var(--color-purple-70)' }}
           />
         </div>

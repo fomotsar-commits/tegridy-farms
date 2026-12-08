@@ -110,6 +110,9 @@ export function AlertRuleBuilder({ rules, limit, writeError, storeWarning, onAdd
                 }}
                 className="min-h-11 px-3 rounded-lg text-[11px] text-white/80"
                 style={{ background: '#111', border: '1px solid var(--color-purple-75)' }}
+                // A blade of light on hover (styles/fx.css): a shortcut that fills the form, not a
+                // money action. The form's own controls and Add rule stay still.
+                data-fx-sheen=""
               >
                 {resident.symbol} — {resident.label}
               </button>
@@ -221,7 +224,9 @@ export function AlertRuleBuilder({ rules, limit, writeError, storeWarning, onAdd
           return (
             <li
               key={rule.id}
-              className="flex items-start justify-between gap-2 py-2"
+              // fx-records-entry: a rule writes itself in as it is added, its top rule drawn in light
+              // (styles/fx-records.css). Time-based, on mount only; it ends with nothing in effect.
+              className="flex items-start justify-between gap-2 py-2 fx-records-entry"
               style={{ borderTop: '1px solid var(--color-purple-75)' }}
             >
               <div className="min-w-0">

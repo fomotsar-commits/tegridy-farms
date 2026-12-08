@@ -1,0 +1,304 @@
+/* ═══ FX: THE SHELL ════════════════════════════════════════════════════════════════════════════
+   The chrome on every page: the top bar, the phone bar, the menu, the wallet sheet and the TOWELI
+   band. Imported once, from components/layout/TopNav.tsx. Built on the kit (lib/fx.ts, fx.css):
+   every rule here is scoped by html[data-fx], so 'off' (reduced motion, Save-Data) gets none of it,
+   and phones ('lite') get transform and opacity only.
+
+   THE CHROME CARRIES A CURRENT. A thread of light runs along the top bar's edge and, the other way,
+   along the phone bar's; the bar under the pointer lights where the pointer is, and gathers a lit
+   edge as the page scrolls under it; the lit word lands with a pulse; the mark catches the light.
+   The menu opens as its circle, then its pages arrive in a cascade, a blade of light crosses the
+   venue's hollow name once, and its picture turns under a slow beam.
+
+   Nothing here changes a box's size or place: every layer is absolute, inert (pointer-events none,
+   aria-hidden in the markup) and clipped by a box that already clips. Entrances end with no
+   animation in effect (fill `backwards`), so no transform is left on anything that holds an overlay.
+   ═════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ─── 1. The current: a thread of light along a bar's edge (inside .fx-shell-nav-edge, which clips) ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-current {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 34%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(196, 181, 253, 0.85) 40%, rgba(240, 236, 255, 1) 50%, rgba(49, 208, 170, 0.8) 62%, transparent);
+  box-shadow: 0 0 6px rgba(167, 139, 250, 0.7);
+  transform: translate3d(-110%, 0, 0);
+  animation: fx-shell-nav-current 14s cubic-bezier(0.45, 0, 0.2, 1) 1.8s infinite;
+  will-change: transform;
+}
+/* The phone bar's and the band's run along their other edge, the other way, out of step with the top. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-current-bottom {
+  top: auto;
+  bottom: 0;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-current-reverse {
+  animation-direction: reverse;
+  animation-delay: 5.2s;
+}
+@keyframes fx-shell-nav-current {
+  0% { transform: translate3d(-110%, 0, 0); }
+  30%, 100% { transform: translate3d(330%, 0, 0); }
+}
+
+/* ─── 2. The top bar: a point of light on its lower edge, under the pointer (computers) ───
+   The header is a [data-fx-surface] (fx.css draws the pool of light over it); this is the bright
+   point where that light meets the bar's edge. Off while a word or a door under it has the light. */
+html[data-fx='full'] .fx-shell-nav-spot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 22px;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  background:
+    radial-gradient(110px 1.5px at var(--fx-x) 100%, rgba(240, 236, 255, 0.95), transparent),
+    radial-gradient(200px 22px at var(--fx-x) 100%, rgba(167, 139, 250, 0.26), rgba(49, 208, 170, 0.07) 55%, transparent 80%);
+}
+html[data-fx='full'] [data-fx-hot] > .fx-shell-nav-edge > .fx-shell-nav-spot {
+  opacity: 1;
+  transition-duration: 0.2s;
+}
+
+/* ─── 3. The top bar lifts off the page as it scrolls: its lower edge gathers light ───
+   Scrubbed by the page's own scroll over its first 240px; the reading line (fx.css) hangs under it. */
+@supports (animation-timeline: scroll()) {
+  html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-lift::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent 2%, rgba(139, 92, 246, 0.6) 26%, rgba(49, 208, 170, 0.5) 74%, transparent 98%);
+    box-shadow: 0 0 12px 1px rgba(139, 92, 246, 0.35);
+    opacity: 0;
+    animation: fx-shell-nav-lift linear both;
+    animation-timeline: scroll(root block);
+    animation-range: 0px 240px;
+  }
+}
+@keyframes fx-shell-nav-lift {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ─── 4. The bar's words and doors: the kit's magnet, keeping each one's own colour fade ───
+   fx.css's magnet sets `transition` whole, which would drop .nav-link's colour fade and Tailwind's
+   transition-colors; these lists carry both, and the sheen's sweep while the pointer is on it. */
+html[data-fx='full'] .fx-shell-nav-word[data-fx-magnet] {
+  transition: translate 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease;
+}
+html[data-fx='full'] .fx-shell-nav-word[data-fx-magnet][data-fx-hot]:not(:focus-within, [data-fx-still]) {
+  transition: translate 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease, background-position 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html[data-fx='full'] .fx-shell-nav-door[data-fx-magnet] {
+  transition: translate 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.15s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+}
+html[data-fx='full'] .fx-shell-nav-door[data-fx-magnet][data-fx-hot]:not(:focus-within, [data-fx-still]) {
+  transition: translate 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.15s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), background-position 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* The lit word's rule (index.css .nav-link.active::after) glints now and then. A 2px strip: its
+   repaint is nothing, but it is a repaint, so computers only. */
+html[data-fx='full'] .fx-shell-nav-word[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -2px;
+  z-index: 1;
+  width: 100%;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 40%, rgba(255, 255, 255, 0.95) 50%, transparent 60%) no-repeat;
+  background-size: 300% 100%;
+  background-position: 0% 0;
+  animation: fx-shell-nav-glint 7s cubic-bezier(0.45, 0, 0.2, 1) 1.2s infinite;
+}
+@keyframes fx-shell-nav-glint {
+  0% { background-position: 100% 0; }
+  22%, 100% { background-position: 0% 0; }
+}
+
+/* ─── 5. The mark catches the light: a blade crosses the logo now and then, and on the pointer ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-logo-glint {
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: 0;
+  width: 60%;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent 15%, rgba(255, 255, 255, 0.38) 50%, transparent 85%);
+  transform: translate3d(-140%, 0, 0) skewX(-14deg);
+  animation: fx-shell-nav-logo 10s cubic-bezier(0.45, 0, 0.2, 1) 2.6s infinite;
+}
+html[data-fx='full'] .fx-shell-nav-door[data-fx-hot] .fx-shell-nav-logo-glint {
+  animation: fx-shell-nav-logo-once 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes fx-shell-nav-logo {
+  0% { transform: translate3d(-140%, 0, 0) skewX(-14deg); }
+  12%, 100% { transform: translate3d(240%, 0, 0) skewX(-14deg); }
+}
+@keyframes fx-shell-nav-logo-once {
+  from { transform: translate3d(-140%, 0, 0) skewX(-14deg); }
+  to { transform: translate3d(240%, 0, 0) skewX(-14deg); }
+}
+
+/* ─── 6. The phone bar: the lit word lands with a pulse of light behind its icon, then breathes ───
+   The pip sits under the icon and its word (z -1 in the bar's own stacking context). The icon hops
+   once when its word lights: a press lights it at once (BottomNav.tsx), so the hop is the press. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-pip {
+  left: calc(50% - 23px);
+  top: calc(0.5rem + 10px - 23px);
+  width: 46px;
+  height: 46px;
+  z-index: -1;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(167, 139, 250, 0.42), rgba(139, 92, 246, 0.14) 46%, transparent 70%);
+  animation: fx-shell-nav-pip-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards, fx-shell-nav-breathe 5s ease-in-out 0.6s infinite alternate;
+}
+@keyframes fx-shell-nav-pip-in {
+  from { transform: scale(0.3); opacity: 0; }
+}
+@keyframes fx-shell-nav-breathe {
+  from { transform: scale(1); opacity: 1; }
+  to { transform: scale(0.86); opacity: 0.65; }
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-lit='true'] > .fx-shell-nav-icon {
+  animation: fx-shell-nav-hop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes fx-shell-nav-hop {
+  0%, 100% { transform: none; }
+  45% { transform: translate3d(0, -3px, 0) scale(1.12); }
+}
+
+/* ─── 7. The menu (NavDrawer.tsx): its own palette, cream and green, on the kit's mechanisms ─── */
+
+/* "Where you are": the green square sends out a ring, as a live mark does. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-live::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(34, 197, 94, 0.9);
+  animation: fx-shell-nav-ping 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+@keyframes fx-shell-nav-ping {
+  0% { transform: scale(1); opacity: 0.9; }
+  75%, 100% { transform: scale(3.4); opacity: 0; }
+}
+
+/* The venue's hollow name at the foot: once the circle has opened, a blade of light crosses its
+   letters (the fill is clipped to the text; at rest the blade is off the box and the letters are as
+   hollow as ever). A one-off repaint of a large word: computers only. */
+html[data-fx='full'] .fx-shell-nav-hollow {
+  background-image: linear-gradient(100deg, transparent 43%, rgba(245, 228, 184, 0.55) 48.5%, rgba(34, 197, 94, 0.6) 51.5%, transparent 57%);
+  background-size: 300% 100%;
+  background-repeat: no-repeat;
+  background-position: 0% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: fx-shell-nav-hollow 2.6s cubic-bezier(0.45, 0, 0.2, 1) 0.7s backwards;
+}
+@keyframes fx-shell-nav-hollow {
+  from { background-position: 100% 0; }
+}
+
+/* The pages arrive one after another behind the opening circle, group after group, once per open
+   ([data-fx-shell-nav-opening], set for the first two seconds and never while a search is typed). */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-nav-opening] .fx-shell-nav-row {
+  animation: fx-shell-nav-row 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(340ms + var(--fx-shell-nav-g, 0) * 70ms + var(--fx-shell-nav-r, 0) * 32ms);
+}
+html[data-fx='full'] [data-fx-shell-nav-opening] .fx-shell-nav-row {
+  animation-name: fx-shell-nav-row-lens;
+}
+@keyframes fx-shell-nav-row {
+  from { opacity: 0; transform: translate3d(0, 12px, 0); }
+}
+@keyframes fx-shell-nav-row-lens {
+  from { opacity: 0; transform: translate3d(0, 12px, 0); filter: blur(5px); }
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-nav-g='1'] { --fx-shell-nav-g: 1; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-nav-g='2'] { --fx-shell-nav-g: 2; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-nav-g='3'] { --fx-shell-nav-g: 3; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-nav-g='4'] { --fx-shell-nav-g: 4; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-nav-g='5'] { --fx-shell-nav-g: 5; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-nav-g='6'] { --fx-shell-nav-g: 6; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-nav-g='7'] { --fx-shell-nav-g: 7; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-row:nth-child(2) { --fx-shell-nav-r: 1; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-row:nth-child(3) { --fx-shell-nav-r: 2; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-row:nth-child(4) { --fx-shell-nav-r: 3; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-row:nth-child(5) { --fx-shell-nav-r: 4; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-row:nth-child(6) { --fx-shell-nav-r: 5; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-row:nth-child(7) { --fx-shell-nav-r: 6; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-row:nth-child(8) { --fx-shell-nav-r: 7; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-row:nth-child(n + 9) { --fx-shell-nav-r: 8; }
+
+/* A page's row takes the kit's light and its tap ring ([data-fx-surface]) in the menu's own
+   colours, cream and green, where the rest of the site's light is violet and teal. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-row[data-fx-surface]::after {
+  background: radial-gradient(240px circle at var(--fx-x) var(--fx-y), rgba(245, 228, 184, 0.11), rgba(34, 197, 94, 0.07) 42%, transparent 66%);
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-row[data-fx-surface][data-fx-press]::after {
+  background:
+    radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(245, 228, 184, calc(0.5 * var(--fx-glow))) var(--fx-ring), rgba(34, 197, 94, calc(0.3 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)),
+    radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(245, 228, 184, calc(0.32 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
+}
+
+/* The page you are on: a glint runs along its green rule. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-nav-here] > .fx-shell-nav-rule::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 36%;
+  background: linear-gradient(90deg, transparent, rgba(245, 228, 184, 0.95), transparent);
+  transform: translate3d(-110%, 0, 0);
+  animation: fx-shell-nav-current 6s cubic-bezier(0.45, 0, 0.2, 1) 1.2s infinite;
+}
+
+/* "Jump to" listens: while the field has the cursor, a glint scans its rule. */
+html:is([data-fx='full'], [data-fx='lite']) :focus-within > .fx-shell-nav-scan::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 28%;
+  background: linear-gradient(90deg, transparent, rgba(245, 228, 184, 0.9), transparent);
+  transform: translate3d(-110%, 0, 0);
+  animation: fx-shell-nav-scan 2.8s cubic-bezier(0.45, 0, 0.2, 1) infinite;
+}
+@keyframes fx-shell-nav-scan {
+  0% { transform: translate3d(-110%, 0, 0); }
+  55%, 100% { transform: translate3d(380%, 0, 0); }
+}
+
+/* The menu's picture turns under a slow beam, cream one way and green the other: the CSS light of
+   the kit's lite tier, as a lighthouse. No WebGL here: the menu opens over pages that already hold
+   their two live lights. The frame clips it; `screen` only ever adds light to the art. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-figlight {
+  mix-blend-mode: screen;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-figlight::before {
+  content: '';
+  position: absolute;
+  inset: -45%;
+  background: conic-gradient(from 210deg at 50% 50%, transparent 0deg, rgba(245, 228, 184, 0.18) 28deg, transparent 70deg, transparent 180deg, rgba(34, 197, 94, 0.14) 212deg, transparent 260deg);
+  animation: fx-shell-nav-beam 22s linear infinite;
+  will-change: transform;
+}
+@keyframes fx-shell-nav-beam {
+  to { transform: rotate(1turn); }
+}
+
+/* ─── 8. The wallet sheet: its two networks arrive one after the other ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-wallets > li {
+  animation: fx-shell-nav-row 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.1s backwards;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-nav-wallets > li:nth-child(2) {
+  animation-delay: 0.18s;
+}

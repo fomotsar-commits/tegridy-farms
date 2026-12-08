@@ -110,7 +110,8 @@ export function ProofOfClaims() {
       <p className="text-[12px] text-text-secondary mb-2">
         Read live from the contracts. Tap a row to check it on Etherscan.
       </p>
-      <div className="space-y-0.5">
+      {/* The verified rows arrive one after another as the card comes into view (fx-stagger). */}
+      <div className="fx-stagger space-y-0.5">
         {rows.map((r) => (
           <Row key={r.label} label={r.label} value={r.value} verified href={r.href} />
         ))}

@@ -129,8 +129,11 @@ export function TelegramLinkPanel({ fetchImpl }: Props) {
   );
 
   return (
+    // fx-rise: the panel rises into place as it scrolls in (styles/fx.css). It is the last card of
+    // /alerts, under three art cards, so it starts below the fold. Its buttons bind or unbind a chat
+    // to a wallet: they stay still.
     <section
-      className="relative isolate rounded-xl p-4"
+      className="relative isolate rounded-xl p-4 fx-rise"
       style={{ background: '#000', border: '1px solid var(--color-purple-75)' }}
       aria-label="Telegram"
     >

@@ -24,7 +24,20 @@ const BLOCK_COPY: Record<GateBlock, string> = {
 export function WriteGateBanner({ state }: { state: WriteGateState }) {
   if (state.status === 'disabled') return null;
   return (
-    <Card title="Launch and trade" testId="write-gate-banner" art={<CardArt pageId="curve-launch" idx={13} />}>
+    <Card
+      title="Launch and trade"
+      testId="write-gate-banner"
+      art={<CardArt pageId="curve-launch" idx={13} />}
+      // A hairline of light runs along the card while the chain is read; its edge ignites once
+      // when the chain says open (styles/fx-curve-solana.css).
+      className={
+        state.status === 'loading'
+          ? 'fx-curve-solana-reading'
+          : state.status === 'ready' && state.gate.kind === 'open'
+            ? 'fx-curve-solana-open'
+            : undefined
+      }
+    >
       {state.status === 'loading' && <Notice>Checking the network before offering anything…</Notice>}
       {state.status === 'load-failed' && (
         <>

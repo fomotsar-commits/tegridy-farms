@@ -117,6 +117,8 @@ function PriceHistoryChart({ tokenId, contract }) {
       </div>
       <svg width="100%" height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={`Price history sparkline, ${sales.length} sale${sales.length !== 1 ? "s" : ""}`} style={{ display: "block", opacity: 0.8, maxWidth: w }}>
         <polyline
+          className="fx-marketplace-a-line"
+          pathLength="1"
           fill="none"
           stroke="var(--gold)"
           strokeWidth="1.5"
@@ -131,7 +133,7 @@ function PriceHistoryChart({ tokenId, contract }) {
             : null;
           const tip = [dateLabel, `${formatPrice(s.price)} ETH`, s.marketplace].filter(Boolean).join(" · ");
           return (
-            <circle key={i} cx={x} cy={y} r="2.5" fill="var(--gold)" opacity="0.7">
+            <circle key={i} className="fx-marketplace-a-dot" cx={x} cy={y} r="2.5" fill="var(--gold)" opacity="0.7">
               <title>{tip}</title>
             </circle>
           );
@@ -669,7 +671,7 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
               )}
             </div>
             {Array.isArray(nft.attributes) && nft.attributes.length > 0 ? (
-              <div className="traits-grid">
+              <div className="traits-grid fx-marketplace-a-resolve">
                 {nft.attributes.map((attr, i) => {
                   const traitKey = `${attr.key}::${attr.value}`;
                   const count = traitCountMap?.[traitKey] ?? attr.count ?? null;
@@ -725,7 +727,7 @@ export default function Modal({ nft, onClose, onTheater, onShare, isFavorite, on
               ["OpenSea", openSeaUrl],
               ["Etherscan", ETHERSCAN_TOKEN(nft.id, collection.contract)],
             ].map(([label, url]) => (
-              <a key={label} href={url} target="_blank" rel="noopener noreferrer" className="ext-link">
+              <a key={label} href={url} target="_blank" rel="noopener noreferrer" className="ext-link fx-marketplace-a-trace">
                 {label} {"\u2197"}
               </a>
             ))}

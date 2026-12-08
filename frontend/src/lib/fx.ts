@@ -67,11 +67,12 @@ export const FX_TIER_EVENT = 'fx:tier';
 
 /**
  * Every surface that takes light from the pointer. Glass cards and every card that carries
- * CardArt (its art takes the light through CardArt's `background: inherit` screen layer), plus
- * anything marked `data-fx-surface`. One selector, so CSS and the listener agree.
+ * CardArt (its art takes the light through a layer inside it, styles/fx.css section 2), plus
+ * anything marked `data-fx-surface` or `data-fx-tilt` (a tilt needs the pointer's place). One
+ * selector, so CSS and the listener agree.
  */
 const FX_SURFACE_NO_HAS =
-  '[data-fx-magnet], [data-fx-sheen], .glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated, [data-fx-surface]';
+  '[data-fx-magnet], [data-fx-sheen], [data-fx-tilt], .glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated, [data-fx-surface]';
 export const FX_SURFACE = `${FX_SURFACE_NO_HAS}, :has(> [data-card-art])`;
 
 let installed = false;

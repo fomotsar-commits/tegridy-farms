@@ -2,6 +2,7 @@ import { m } from 'framer-motion';
 import { useAccount, useChainId, useChains, useSwitchChain } from 'wagmi';
 import { CHAIN_ID } from '../../lib/constants';
 import { ArtImg } from '../ArtImg';
+import { FxLight } from '../fx';
 import { CardArt } from './CardArt';
 
 /**
@@ -72,6 +73,8 @@ export function WrongChainBanner({
       role="alert"
       initial={{ opacity: 0, y: -8 }}
       animate={{ opacity: 1, y: 0 }}
+      // Its rim rings twice in amber as it arrives, then rests (styles/fx-ui-kit.css §5).
+      data-fx-ui-kit-alarm=""
       className={`relative isolate rounded-xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap ${className ?? ''}`}
       style={{ background: 'rgba(245, 158, 11, 0.10)', border: '1px solid rgba(245, 158, 11, 0.35)' }}
     >
@@ -132,6 +135,9 @@ export function WrongChainScreen({
     <div className="-mt-14 relative min-h-screen">
       <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
         <ArtImg pageId={pageId} idx={artIdx} alt="" loading="lazy" className="w-full h-full object-cover" />
+        {/* Live light over the screen's art (components/fx/FxLight.tsx): it only adds light. This
+            screen replaces the whole page, so it is the page's one. */}
+        <FxLight variant="fill" strength={0.5} />
       </div>
       <div className="relative z-10 min-h-screen flex items-center justify-center px-6">
         <div className="glass-card p-8 rounded-2xl text-center max-w-md">

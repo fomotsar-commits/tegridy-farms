@@ -159,7 +159,7 @@ function Brick({ seed }: { seed: string }) {
       aria-hidden="true"
       data-testid="lp-brick"
       data-lit="true"
-      className="inline-block shrink-0"
+      className="inline-block shrink-0 fx-solana-lp-b-brick"
       style={{
         width: 17,
         height: 9,
@@ -215,7 +215,7 @@ export function YourPositions({
   const inPosition = Boolean(owner) && state?.status === 'done' && state.read.kind !== 'unread' && state.read.positions.length > 0;
   return (
     <section ref={sectionRef} tabIndex={sectionRef ? -1 : undefined} className="outline-none" data-testid="lp-positions" aria-label="Your positions">
-      <Card title="Your positions" art={<CardArt pageId="solana-lp" idx={3} />} className={positionHost('', inPosition).trim() || undefined}>
+      <Card title="Your positions" art={<CardArt pageId="solana-lp" idx={3} />} className={positionHost('fx-solana-lp-b-band', inPosition).trim() || undefined}>
         <PositionMark inPosition={inPosition} />
         {/* One live region for the whole section, always mounted: only its text changes. */}
         <p role="status" aria-live="polite" className="sr-only" data-testid="lp-positions-status">
@@ -356,7 +356,7 @@ function PositionsList({
             This wallet holds {plural(more, 'more pool share', 'more pool shares')} that {more === 1 ? 'is' : 'are'} not looked up yet. Anyone
             can send pool shares to any wallet, so some of them may be junk.
           </Notice>
-          <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={onMore}>
+          <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={onMore} data-fx-sheen="">
             Look up {Math.min(more, MAX_POSITIONS)} more
           </button>
         </div>
@@ -368,7 +368,7 @@ function PositionsList({
 
 function ReadAgain({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={onClick}>
+    <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={onClick} data-fx-sheen="">
       Read my positions again
     </button>
   );

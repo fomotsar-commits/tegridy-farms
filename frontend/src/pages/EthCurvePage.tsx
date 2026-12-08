@@ -13,6 +13,7 @@ import { usePageTitle } from '../hooks/usePageTitle';
 import { useCurveChainId } from '../hooks/useCurveChainId';
 import { trackPageView } from '../lib/analytics';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
+import { FxLight } from '../components/fx';
 import { CardArt } from '../components/ui/CardArt';
 import { FinePrint } from '../components/ui/FinePrint';
 import { FeatureNotDeployed } from '../components/ui/FeatureNotDeployed';
@@ -40,8 +41,21 @@ export function CurveHowItWorks() {
     { k: 'Creators keep 0.40% of volume', v: 'On-chain, claimable any time from the token page — multiples of the going launchpad creator share.' },
   ];
   return (
-    <div className="relative isolate rounded-2xl p-5 space-y-3" style={cardStyle}>
+    <div className="relative isolate rounded-2xl p-5 space-y-3 fx-rise" style={cardStyle} data-fx-launch-hub-under="">
       <CardArt pageId="eth-curve" idx={3} />
+      {/* FX, all over the art and under the words (aria-hidden, no pointer, out of flow), gone when
+          motion is off: the page's second and last live light (PageArtBackdrop holds the first),
+          and the curve itself in light: drawn as the card scrolls in, a spark riding it up to a
+          gold flare at the graduation (styles/fx-launch-hub.css). Never the last child: the card's
+          space-y would move its margin onto the text. */}
+      <FxLight variant="fill" strength={0.45} />
+      <span aria-hidden="true" className="fx-launch-hub-curve pointer-events-none absolute inset-0 m-0 overflow-hidden supports-[overflow:clip]:overflow-clip rounded-[inherit]">
+        <span className="fx-launch-hub-curve-track">
+          <span className="fx-launch-hub-curve-x">
+            <span className="fx-launch-hub-curve-y" />
+          </span>
+        </span>
+      </span>
       <h2 className="text-white font-semibold text-sm">How the Memetics curve works</h2>
       {/* What a trader pays and where it goes, in one visible line; the rest folds. */}
       <p className="text-white/70 text-[12px] leading-relaxed">
@@ -67,12 +81,12 @@ export function CurveHowItWorks() {
           Launchpads optimize the launch moment; almost everything they emit dies at the floor.
           This venue is built for the part AFTER: burned-LP graduation, the discretionary
           ecosystem reserve, and a trust suite anyone can point at any token —{' '}
-          <Link to="/scan" className="text-sky-300/80 hover:text-sky-200 underline">holder scanner</Link>,{' '}
-          <Link to="/deployer" className="text-sky-300/80 hover:text-sky-200 underline">deployer graph</Link>,{' '}
-          <Link to="/exposure" className="text-sky-300/80 hover:text-sky-200 underline">wallet exposure</Link>{' '}
-          — plus <Link to="/trust" className="text-sky-300/80 hover:text-sky-200 underline">the whole trust hub</Link>.
+          <Link data-fx-sheen="" to="/scan" className="text-sky-300/80 hover:text-sky-200 underline">holder scanner</Link>,{' '}
+          <Link data-fx-sheen="" to="/deployer" className="text-sky-300/80 hover:text-sky-200 underline">deployer graph</Link>,{' '}
+          <Link data-fx-sheen="" to="/exposure" className="text-sky-300/80 hover:text-sky-200 underline">wallet exposure</Link>{' '}
+          — plus <Link data-fx-sheen="" to="/trust" className="text-sky-300/80 hover:text-sky-200 underline">the whole trust hub</Link>.
           Community tokens get full homes on{' '}
-          <Link to="/bayla" className="text-sky-300/80 hover:text-sky-200 underline">Jungle Bay Island</Link>.
+          <Link data-fx-sheen="" to="/bayla" className="text-sky-300/80 hover:text-sky-200 underline">Jungle Bay Island</Link>.
         </p>
       </div>
       </FinePrint>
@@ -219,7 +233,7 @@ export default function EthCurvePage() {
       <div className="relative z-10 max-w-xl mx-auto px-4 py-8 space-y-4">
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="heading-luxury text-2xl">Memetics Curve</h1>
+            <h1 className="heading-luxury text-2xl fx-launch-hub-title">Memetics Curve</h1>
             {launchOpen && (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-semibold leading-none px-2 py-1 uppercase tracking-wide">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />

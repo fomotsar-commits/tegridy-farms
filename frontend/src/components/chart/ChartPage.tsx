@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useGeckoCandles } from '../../hooks/useGeckoCandles';
@@ -15,6 +15,8 @@ import {
 import { GECKO_TIMEFRAMES, GECKO_TIMEFRAME_IDS, type GeckoTimeframeId } from '../../lib/chart/ohlcv';
 import { GECKO_NETWORKS } from '../../lib/geckoTerminal/pools';
 import { ETH_ADDRESS_RE, SOL_ADDRESS_RE } from '../../lib/scanner/scanner';
+import { fxMorph, fxTier } from '../../lib/fx';
+import { FxLight } from '../fx';
 import { PageArtBackdrop } from '../PageArtBackdrop';
 import { ArtCard } from '../ui/ArtCard';
 import { CardArt } from '../ui/CardArt';
@@ -118,6 +120,24 @@ export default function ChartPage() {
     commit(market, tf);
   };
 
+  // FX: a pool or timeframe change melts (lib/fx fxMorph): the lit chip glides to the one
+  // pressed and the pair's name rolls (styles/fx-charts-numbers.css). The selections above are
+  // unchanged and are chart state, never a money form's. The mark on the page scopes the glide's
+  // transition names to this page's own morph, so another surface's transition (a sheet, the
+  // menu) never lifts a chip above itself. Pressing the lit chip again is the plain update, and
+  // with reduced motion there is no mark and fxMorph is the plain update.
+  const pageRef = useRef<HTMLDivElement>(null);
+  const morphTimer = useRef(0);
+  const morph = (update: () => void) => {
+    const page = pageRef.current;
+    if (page && fxTier() !== 'off') {
+      page.setAttribute('data-fx-charts-numbers-morph', '');
+      window.clearTimeout(morphTimer.current);
+      morphTimer.current = window.setTimeout(() => page.removeAttribute('data-fx-charts-numbers-morph'), 900);
+    }
+    fxMorph(update);
+  };
+
   const activeKey = market ? marketKey(market.network, market.pool) : null;
   const pairHeading = market
     ? `${candles.baseSymbol ?? market.label} / ${candles.quoteSymbol ?? 'quote token (unnamed upstream)'}`
@@ -125,7 +145,7 @@ export default function ChartPage() {
   const scanHref = market ? scanHrefFor(market, candles.baseAddress) : null;
 
   return (
-    <div className="relative min-h-screen">
+    <div ref={pageRef} className="relative min-h-screen">
       <PageArtBackdrop pageId="chart" />
 
       <div className="relative z-10 mx-auto w-full max-w-5xl px-4 py-10 sm:px-6">
@@ -150,8 +170,8 @@ export default function ChartPage() {
           </ul>
         ) : null}
 
-        <ArtCard pageId="chart" idx={1} className="mb-5">
-          <section aria-label="Pool">
+        <ArtCard pageId="chart" idx={1} className="mb-5 fx-rise">
+          <section aria-label="Pool" data-fx-charts-numbers-pools="">
             <h2 className="mb-1 text-xs font-semibold uppercase tracking-wider text-white/50">Pool</h2>
             <p className="mb-3 max-w-2xl text-xs leading-relaxed text-white/60">
               Every pool the island's own registry names: this venue's token and each resident's
@@ -180,7 +200,7 @@ export default function ChartPage() {
                           <button
                             key={key}
                             type="button"
-                            onClick={() => selectMarket(m)}
+                            onClick={() => (active ? selectMarket(m) : morph(() => selectMarket(m)))}
                             aria-pressed={active}
                             className={`min-h-[44px] rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
                               active
@@ -200,16 +220,16 @@ export default function ChartPage() {
           </section>
         </ArtCard>
 
-        <section aria-label="Chart">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <h2 className="mr-auto text-xs font-semibold uppercase tracking-wider text-white/50">
+        <section aria-label="Chart" className="fx-rise">
+          <div className="mb-3 flex flex-wrap items-center gap-2" data-fx-charts-numbers-tf="">
+            <h2 className="mr-auto text-xs font-semibold uppercase tracking-wider text-white/50" data-fx-charts-numbers-pair="">
               {pairHeading}
             </h2>
             {GECKO_TIMEFRAME_IDS.map((id) => (
               <button
                 key={id}
                 type="button"
-                onClick={() => selectTimeframe(id)}
+                onClick={() => (timeframe === id ? selectTimeframe(id) : morph(() => selectTimeframe(id)))}
                 aria-pressed={timeframe === id}
                 className={`min-h-[44px] rounded-md border px-3 py-1 text-[11px] font-medium transition-colors ${
                   timeframe === id
@@ -228,6 +248,12 @@ export default function ChartPage() {
           {candles.status === 'ready' && candles.series && candles.series.candleCount > 0 && market ? (
             <div className="relative isolate mb-3 rounded-xl border border-white/12 bg-black/25 p-3">
               <CardArt pageId="chart" idx={4} />
+              {/* FX: live light over the chart's art, under the candles (the page's second and last
+                  light, after PageArtBackdrop's). The layer sits at the art's depth and blends with it
+                  as a group, so it only adds light (components/fx/FxLight.tsx). */}
+              <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit] mix-blend-screen">
+                <FxLight variant="fill" strength={0.35} />
+              </span>
               <CandleChart
                 series={candles.series}
                 baseSymbol={candles.baseSymbol ?? market.label}
@@ -255,7 +281,7 @@ export default function ChartPage() {
           )}
         </section>
 
-        <ArtCard pageId="chart" idx={2} className="mt-6">
+        <ArtCard pageId="chart" idx={2} className="mt-6 fx-rise">
           <section aria-label="Sources">
             <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-white/50">
               Sources
@@ -276,6 +302,8 @@ export default function ChartPage() {
                   href={chartPoolUrl(market)}
                   target="_blank"
                   rel="noopener noreferrer"
+                  data-fx-magnet=""
+                  data-fx-sheen=""
                   className="inline-flex min-h-[44px] items-center rounded-lg border border-white/20 px-3 py-1.5 text-xs font-medium text-white/85 hover:bg-white/10"
                 >
                   Pool page ↗
@@ -283,6 +311,8 @@ export default function ChartPage() {
                 {scanHref ? (
                   <Link
                     to={scanHref}
+                    data-fx-magnet=""
+                    data-fx-sheen=""
                     className="inline-flex min-h-[44px] items-center rounded-lg border border-white/20 px-3 py-1.5 text-xs font-medium text-white/85 hover:bg-white/10"
                   >
                     Scan this token

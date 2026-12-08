@@ -11,6 +11,7 @@ import { fmtUsd } from '../lib/wallet/walletRows';
 import { PIECE_NAME, buildPlan, type CivicId, type Plot, type PoolRead } from '../lib/city/plan';
 import type { SceneData } from '../lib/city/scene';
 import { PIECE_MEDIUM, closeUpSrc } from '../lib/city/render';
+import { FxLight } from '../components/fx';
 
 /**
  * Sheet C-01: the island drawn as a city (owner, 2026-11-17: "a visualized city ... showcasing
@@ -64,8 +65,10 @@ function poolLine(read: PoolRead | undefined, readAt: number | null): string {
 function CloseUp({ plot }: { plot: Plot }) {
   const src = closeUpSrc(plot.id);
   const [shown, setShown] = useState<string | null>(null);
+  // FX: the frame takes the pointer's light over its art and leans toward the pointer (it holds
+  // pictures only); a blade of gallery light crosses each close-up once as it lands (styles/fx-island.css).
   return (
-    <div className="c01-frame">
+    <div className="c01-frame" data-fx-surface="" data-fx-tilt="">
       {shown && shown !== src && <img className="c01-shot" src={shown} alt="" aria-hidden="true" />}
       <img
         key={src}
@@ -81,6 +84,7 @@ function CloseUp({ plot }: { plot: Plot }) {
           if (el?.complete && el.naturalWidth > 0) setShown(src);
         }}
       />
+      <span aria-hidden="true" className="fx-island-glint" />
     </div>
   );
 }
@@ -104,7 +108,7 @@ function PlotCard({ plot, read, readAt }: { plot: Plot; read: PoolRead | undefin
       ) : (
         <p className="dwg-fact">{CIVIC_LINE[plot.civic!]}</p>
       )}
-      {href && <Link className="dwg-link c01-go" to={href}>Open {plot.kind === 'room' ? plot.name : plot.name.toLowerCase()}</Link>}
+      {href && <Link className="dwg-link c01-go" to={href} data-fx-magnet="" data-fx-sheen="">Open {plot.kind === 'room' ? plot.name : plot.name.toLowerCase()}</Link>}
     </article>
   );
 }
@@ -171,15 +175,19 @@ export default function CityPage() {
           <SheetRuler />
           <div className="c01-hero dwg-grain">
             <p className="dwg-cap" aria-hidden="true"><span className="dwg-t" data-t="Sheet C-01 · The island" /></p>
-            <h1 className="dwg-word"><span data-echo="City.">City.</span></h1>
+            {/* FX: the word's outlined echo drifts off the word as the page scrolls (styles/fx-island.css). */}
+            <h1 className="dwg-word" data-fx-island-echo=""><span data-echo="City.">City.</span></h1>
             <p className="dwg-lede">Every bungalow on the island as a building, with its pool beside it.</p>
           </div>
 
           <div className="c01-view">
             <div className="c01-stage" ref={stage}>
               <CityCanvas ref={canvas} plan={plan} data={data} selectedId={picked} onSelect={pick} paused={paused} hint={hint} />
+              {/* Live light over the island's night picture, under the strip that names the pick: it
+                  only adds light, and lets every press through to the drawing (components/fx/FxLight.tsx). */}
+              <FxLight variant="fill" strength={0.42} />
               {touched && (
-                <button type="button" className="c01-peek" data-testid="city-peek" onClick={() => cardRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>
+                <button type="button" className="c01-peek" data-testid="city-peek" data-fx-sheen="" onClick={() => cardRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>
                   <img src={closeUpSrc(plot.id)} alt="" width={44} height={55} decoding="async" />
                   <span className="c01-peek-name">{plot.tick}</span>
                   {plot.kind === 'room' && read?.state === 'level' && <span className="c01-peek-usd">{fmtUsd(read.usd)}</span>}
@@ -207,7 +215,7 @@ export default function CityPage() {
             </section>
           </div>
 
-          <section className="dwg-band" data-split="" data-testid="city-wallet">
+          <section className="dwg-band fx-rise" data-split="" data-testid="city-wallet">
             <div className="dwg-band-head" data-n="02"><h2 className="dwg-h2">Your staking pay</h2></div>
             <div className="c01-card">
               {reads.wallet === 'none' && <p className="dwg-fact">Connect a wallet at the top. Your pay then walks from each pool to your door.</p>}
@@ -247,7 +255,7 @@ export default function CityPage() {
 
           <nav className="dwg-band" data-split="" aria-label="Every plot">
             <div className="dwg-band-head" data-n="03"><h2 className="dwg-h2">Every plot</h2></div>
-            <ul className="c01-plots">
+            <ul className="c01-plots fx-stagger">
               {plan.plots.map((p) => (
                 <li key={p.id}>
                   <button type="button" className="dwg-chip" aria-pressed={p.id === plot.id} onClick={() => show(p.id)}>
@@ -258,7 +266,7 @@ export default function CityPage() {
             </ul>
           </nav>
 
-          <div className="dwg-title" aria-hidden="true">
+          <div className="dwg-title fx-rise" aria-hidden="true">
             <div><div className="dwg-tcap" data-cap="Sheet" /><div className="dwg-sheetno" data-no="C-01" /></div>
             <div><div className="dwg-tcap" data-cap="Title" /><div className="dwg-tval" data-val="The island as a city" /></div>
             <div><div className="dwg-tcap" data-cap="Plots" /><div className="dwg-tval" data-val={String(plan.plots.length)} /></div>

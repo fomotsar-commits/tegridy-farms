@@ -4,6 +4,7 @@
 // its own page, so the door cannot promise more than the room. LAUNCH says the floor:
 // heatLaunchFloor(), the value the launch gate enforces, read at render and never typed.
 
+import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { heatLaunchFloor } from '../lib/heat/heatGateConfig';
 import { tierAtFloor } from '../lib/heat/heatOracle';
@@ -49,6 +50,9 @@ export function VenuePaths() {
               WebkitBackdropFilter: 'blur(8px)',
               border: '1px solid rgba(255,255,255,0.10)',
             }}
+            data-fx-surface=""
+            data-fx-magnet=""
+            data-fx-home-sections-door=""
           >
             <CardArt pageId="three-paths" idx={p.artIdx} />
             {/* h2, not h3: since answer twenty the paths sit directly under the hero's h1,
@@ -60,6 +64,16 @@ export function VenuePaths() {
               {p.title}
             </h2>
             <p className="text-white/80 text-[13.5px] leading-relaxed">{p.line}</p>
+            {/* FX: a ring of the path's own accent light runs round its edge while the pointer is
+                on it (styles/fx-home-sections.css). Empty, a 1.5px band at the edge, no words. */}
+            <span
+              aria-hidden="true"
+              data-fx-home-sections-ring="hover"
+              className="fx-home-sections-ring pointer-events-none absolute inset-0 rounded-[inherit]"
+              style={{ '--fx-home-sections-accent': p.accent } as CSSProperties}
+            >
+              <span />
+            </span>
           </Link>
         ))}
       </div>

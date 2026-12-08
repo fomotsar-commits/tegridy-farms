@@ -33,9 +33,13 @@ export function ArtCard({
   children: React.ReactNode;
 }) {
   return (
+    // data-fx-surface: the pointer's light and the tap ring are drawn over this card's art, under
+    // its words (styles/fx.css); they settle while a form in it is in use (styles/fx-launchpad.css).
     <div
       className={`relative overflow-hidden rounded-xl glass-card-animated ${className}`}
       style={{ border: '1px solid var(--color-purple-75)' }}
+      data-fx-surface=""
+      data-fx-launchpad-card=""
     >
       <div className="absolute inset-0">
         <img src={art.src} {...artImgProps(art.src)} alt="" loading="lazy" className="w-full h-full object-cover" style={{ opacity }} />
@@ -80,8 +84,10 @@ export function PhaseBadge({ phase }: { phase: number }) {
 
 /* ─── Phase Indicator ─── */
 export function PhaseIndicator({ current }: { current: number }) {
+  // The sale's circuit (styles/fx-launchpad.css): the phase it is in sends out a ring, and each
+  // wire it has crossed draws in and carries a current. Marks only; no word or colour changes.
   return (
-    <div className="flex items-center gap-0">
+    <div className="flex items-center gap-0" data-fx-launchpad-path="">
       {PHASE_LABELS.map((label, i) => (
         <div key={label} className="flex items-center">
           {i > 0 && (
@@ -89,10 +95,14 @@ export function PhaseIndicator({ current }: { current: number }) {
               className={`w-8 sm:w-12 h-[2px] transition-colors duration-500 ${
                 i <= current ? 'bg-emerald-500' : 'bg-black/60'
               }`}
+              data-fx-launchpad-wire=""
+              data-fx-launchpad-lit={i <= current ? '' : undefined}
             />
           )}
           <div className="flex flex-col items-center gap-1.5">
             <div
+              data-fx-launchpad-node=""
+              data-fx-launchpad-now={i === current ? '' : undefined}
               className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all duration-500 ${
                 i === current
                   ? 'border-emerald-400 bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.4)]'
@@ -288,21 +298,27 @@ export function CreatorRevenueDashboard({
       <h3 className="text-white font-semibold tracking-wide uppercase text-[11px] mb-4">
         Creator Revenue Dashboard
       </h3>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {/* fx-stagger: the three tiles arrive one after another on scroll (styles/fx.css). Each figure is
+          keyed by its value, so it glows as it arrives and again when it changes (styles/fx-launchpad.css). */}
+      <div className="fx-stagger grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="text-center p-3 rounded-lg bg-black/60 border border-white/20">
           <p className={LABEL}>Total Minted</p>
-          <p className="text-white font-mono text-xl tabular-nums">{drop.totalMinted}</p>
+          <p key={drop.totalMinted} data-fx-launchpad-figure="" className="text-white font-mono text-xl tabular-nums">{drop.totalMinted}</p>
         </div>
         <div className="text-center p-3 rounded-lg bg-black/60 border border-white/20">
           {/* F270: mintPrice × totalMinted assumes a flat price — wrong for
               Dutch-auction or repriced drops, so label it an estimate. */}
           <p className={LABEL}>Est. Revenue</p>
-          <p className="text-white font-mono text-xl tabular-nums">{totalRevenue.toFixed(4)} <span className="text-white text-sm">ETH</span></p>
+          <p key={totalRevenue.toFixed(4)} data-fx-launchpad-figure="" className="text-white font-mono text-xl tabular-nums">{totalRevenue.toFixed(4)} <span className="text-white text-sm">ETH</span></p>
           <p className="text-[9px] text-white mt-0.5">Flat-price estimate</p>
         </div>
         <div className="text-center p-3 rounded-lg bg-black/60 border border-white/20">
           <p className={LABEL}>Unique Minters</p>
-          <p className="text-white font-mono text-xl tabular-nums">
+          <p
+            key={loading && uniqueMinters === 0 ? 'reading' : uniqueMinters}
+            data-fx-launchpad-figure=""
+            className="text-white font-mono text-xl tabular-nums"
+          >
             {loading && uniqueMinters === 0 ? '…' : uniqueMinters.toLocaleString()}
           </p>
           <p className="text-[9px] text-white mt-0.5">Recent on-chain mints</p>
@@ -323,7 +339,9 @@ export function LiveMintFeed({ dropAddress }: { dropAddress?: string }) {
       <h3 className="text-white font-semibold tracking-wide uppercase text-[11px] mb-4">
         Live Mint Feed
       </h3>
-      <div className="space-y-2.5 max-h-48 overflow-y-auto pr-1 custom-scrollbar">
+      {/* The rows land newest first, one after another; a mint that arrives live lands lit at the
+          top. Keyed by transaction, so a row already shown never plays again (styles/fx-launchpad.css). */}
+      <div className="space-y-2.5 max-h-48 overflow-y-auto pr-1 custom-scrollbar" data-fx-launchpad-feed="">
         {showSkeleton ? (
           [0, 1, 2].map((i) => (
             <div key={i} className="h-9 rounded-lg bg-black/40 border border-white/10 animate-pulse" />
@@ -332,6 +350,7 @@ export function LiveMintFeed({ dropAddress }: { dropAddress?: string }) {
           visible.map((mintRow) => (
             <div
               key={mintRow.txHash}
+              data-fx-launchpad-mint=""
               className="flex items-center justify-between py-2 px-3 rounded-lg bg-black/60 border border-white/20"
             >
               <div className="flex items-center gap-2.5">

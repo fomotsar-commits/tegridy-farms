@@ -76,8 +76,10 @@ export function BungalowPicker({ open, onClose }: { open: boolean; onClose: () =
           : `${BUNGALOW_COUNT} bungalows, one island. Open doors show in full color; settled doors are greyed while their people move in, and each still opens to its plaque, contract and trade route. Walk in where you hold.`}
       </p>
 
+      {/* fx-stagger: doors below the hall's fold rise in, one after another, as the hall scrolls
+          (styles/fx.css; the hall is their scroller, so the doors on view at opening stand as they are). */}
       <div
-        className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-[52vh] overflow-y-auto p-2 rounded-xl"
+        className="fx-stagger grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-[52vh] overflow-y-auto p-2 rounded-xl"
         style={{ background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}
       >
         {/* THE WAY BACK lives on the WORDMARK, not in here (owner, 2026-08-31).
@@ -100,7 +102,11 @@ export function BungalowPicker({ open, onClose }: { open: boolean; onClose: () =
               disabled={locked}
               onClick={() => select(b)}
               aria-current={isCurrent ? 'true' : undefined}
-              className={`relative text-left rounded-xl overflow-hidden transition-transform ${
+              // A door you can walk through leans toward the pointer and catches a blade of light;
+              // the locked slot never moves (styles/fx-rooms.css keeps the hover scale smooth).
+              data-fx-magnet={locked ? undefined : ''}
+              data-fx-sheen={locked ? undefined : ''}
+              className={`fx-rooms-door relative text-left rounded-xl overflow-hidden transition-transform ${
                 locked ? 'opacity-55 cursor-not-allowed' : 'hover:scale-[1.02] cursor-pointer'
               }`}
               style={{
@@ -154,7 +160,7 @@ export function BungalowPicker({ open, onClose }: { open: boolean; onClose: () =
         <p className="text-white/50 text-[11px]">
           Backgrounds only — buttons and contracts never change.
         </p>
-        <button type="button" onClick={dismiss} className="btn-secondary px-4 py-2 text-[13px] flex-shrink-0">
+        <button type="button" onClick={dismiss} data-fx-sheen="" className="btn-secondary px-4 py-2 text-[13px] flex-shrink-0">
           Stay here
         </button>
       </div>

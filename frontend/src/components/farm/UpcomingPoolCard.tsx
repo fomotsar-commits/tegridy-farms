@@ -7,8 +7,10 @@ import { artImgProps } from '../../lib/artSrcSet';
 /** Coming soon pool card */
 export function UpcomingPoolCard({ pool }: { pool: typeof UPCOMING_POOLS[number] }) {
   return (
-    <div className="relative overflow-hidden rounded-xl glass-card-animated card-hover group" style={{ border: '1px solid var(--color-purple-75)' }}>
-      <div className="absolute inset-0">
+    // The pointer's light over the card's art and under its words (data-fx-surface); the art drifts with
+    // the scroll inside the card (styles/fx-earn-farm.css §4).
+    <div className="relative overflow-hidden rounded-xl glass-card-animated card-hover group" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="">
+      <div className="absolute inset-0" data-fx-earn-farm-parallax="">
         <img src={pool.art.src} {...artImgProps(pool.art.src)} alt="" loading="lazy" className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" style={artStyle(pool.art, pool.artPos)} />
       </div>
       <div className="relative z-10 p-5">

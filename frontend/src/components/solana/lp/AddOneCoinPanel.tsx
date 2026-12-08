@@ -1271,8 +1271,9 @@ function OneCoinInner({
                 role="img"
                 aria-label={`About ${shareText(sharePct)} of the pool`}
               >
+                {/* fx-solana-lp-a-share: light at the bar's leading edge, where the number lands; still while the form is in use. */}
                 <div
-                  className="h-full rounded-full motion-safe:transition-[width] motion-safe:duration-300"
+                  className="h-full rounded-full motion-safe:transition-[width] motion-safe:duration-300 fx-solana-lp-a-share"
                   style={{ width: `${Math.min(100, sharePct)}%`, minWidth: '3px', background: '#31d0aa' }}
                 />
               </div>
@@ -1314,7 +1315,7 @@ function OneCoinInner({
             <p>{RISK_SHORT}</p>
           </FinePrint>
           {onPair && (
-            <button type="button" className="min-h-[44px] text-[13px] text-white/85 underline underline-offset-2 text-left" onClick={onPair}>
+            <button type="button" data-fx-sheen="" className="min-h-[44px] text-[13px] text-white/85 underline underline-offset-2 text-left" onClick={onPair}>
               I have both coins
             </button>
           )}

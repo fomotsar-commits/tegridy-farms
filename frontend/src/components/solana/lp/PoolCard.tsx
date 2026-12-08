@@ -488,7 +488,7 @@ export function PoolCard({
   return (
     <li
       ref={cardRef}
-      className={`${CARD} isolate`}
+      className={`${CARD} isolate fx-solana-lp-b-band`}
       style={CARD_STYLE}
       data-testid="lp-pool"
       data-pool={view.address}
@@ -534,7 +534,7 @@ export function PoolCard({
           <PriceRows price={price} quote={view.quote} unit={unit} />
           {/* The pair on the swap page, under the price it would trade at (owner, 2026-10-30: Swap beside Add). */}
           <div className="pt-1">
-            <Link to={pairSwapLink(view)} className="btn-secondary min-h-[44px] px-4 text-[13px] inline-flex items-center" data-testid="lp-pool-swap" aria-label={`Swap ${pairLabel(view, safety)}`}>
+            <Link to={pairSwapLink(view)} className="btn-secondary min-h-[44px] px-4 text-[13px] inline-flex items-center" data-testid="lp-pool-swap" aria-label={`Swap ${pairLabel(view, safety)}`} data-fx-magnet="">
               Swap
             </Link>
           </div>
@@ -868,7 +868,7 @@ export function UnreadPoolCard({
   const shownFor = useShownFor(showNow);
   const whyId = useId();
   return (
-    <li ref={cardRef} className={`${CARD} isolate`} style={CARD_STYLE} data-testid="lp-pool" data-pool={entry.address} data-deposits="unchecked" data-swaps="unread">
+    <li ref={cardRef} className={`${CARD} isolate fx-solana-lp-b-band`} style={CARD_STYLE} data-testid="lp-pool" data-pool={entry.address} data-deposits="unchecked" data-swaps="unread">
       <CardArt pageId="solana-lp" idx={8} />
       <h3 ref={headingRef} tabIndex={-1} aria-describedby={shownFor ? whyId : undefined} className="text-white font-semibold text-[13px] mb-1 outline-none" style={SHADOW}>Pool not read</h3>
       {shownFor > 0 && <WishWhy id={whyId} why="this pool could not be read just now. Press Add more liquidity on your position again in a minute." />}

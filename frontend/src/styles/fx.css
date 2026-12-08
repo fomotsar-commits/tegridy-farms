@@ -66,20 +66,43 @@
 :is([data-fx-surface], [data-fx-still], .glass-card, .glass-card-strong):focus-within .fx-light-host { opacity: 0.3; }
 
 /* ─── 2. Light from the pointer, on every card (lib/fx.ts FX_SURFACE) ───
-   Glass cards and CardArt cards: the card's own background-image, so it sits under the card's
-   words; a CardArt card passes it to its art through CardArt's `background: inherit` screen layer,
-   which lights the art. */
-html[data-fx='full'] :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated, :has(> [data-card-art]))[data-fx-hot] {
+   A card with art (CardArt): the light is a layer INSIDE the art, after its scrim, so it lights the
+   art and sits under the card's words. A layer of its own, because most such cards paint an inline
+   `background:` (or a drawing sheet paints one with !important) that a background-image here would
+   lose to; and the tap ring animates that layer, never the card, so it cannot cut into the card's
+   own scroll entrance. A glass card without art: its own background-image, under its words. */
+html:is([data-fx='full'], [data-fx='lite']) [data-card-art]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  background: radial-gradient(520px circle at var(--fx-x) var(--fx-y), rgba(167, 139, 250, 0.2), rgba(49, 208, 170, 0.07) 38%, transparent 62%);
+}
+html[data-fx='full'] [data-fx-hot] > [data-card-art]::after { opacity: 1; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-press] > [data-card-art]::after {
+  opacity: 1;
+  transition: none;
+  background: radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(196, 181, 253, calc(0.55 * var(--fx-glow))) var(--fx-ring), rgba(49, 208, 170, calc(0.22 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)), radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(220, 210, 255, calc(0.38 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
+  animation: fx-press 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+html[data-fx='full'] :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated):not(:has(> [data-card-art]), [data-fx-surface])[data-fx-hot] {
   background-image: radial-gradient(520px circle at var(--fx-x) var(--fx-y), rgba(167, 139, 250, 0.14), rgba(49, 208, 170, 0.05) 38%, transparent 62%);
 }
-/* A touch: one ring of light where the finger landed. */
-html:is([data-fx='full'], [data-fx='lite']) :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated, :has(> [data-card-art]))[data-fx-press] {
+/* A touch: one ring of light where the finger landed. `!important` because index.css stops every
+   glass card's animation on phones and tablets (`animation: none !important`, for the border glow);
+   the ring is one short run, not that glow. */
+html:is([data-fx='full'], [data-fx='lite']) :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated):not(:has(> [data-card-art]), [data-fx-surface])[data-fx-press] {
   background-image: radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(196, 181, 253, calc(0.55 * var(--fx-glow))) var(--fx-ring), rgba(49, 208, 170, calc(0.22 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)), radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(220, 210, 255, calc(0.38 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
-  animation: fx-press 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: fx-press 0.8s cubic-bezier(0.22, 1, 0.36, 1) both !important;
 }
 /* [data-fx-surface]: a card that paints its own art layer over its background (the Solana swap
    card) gets the light as an overlay instead, above its art and under its words (its content is
-   z-10). The host must be positioned and must not use its own ::after. */
+   z-10). The host must be positioned and must not use its own ::after. A surface that also holds
+   CardArt already has the light inside its art (above), under its words: no overlay on top. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-surface]:has(> [data-card-art])::after { content: none; }
 html:is([data-fx='full'], [data-fx='lite']) [data-fx-surface]::after {
   content: '';
   position: absolute;
@@ -93,6 +116,9 @@ html:is([data-fx='full'], [data-fx='lite']) [data-fx-surface]::after {
   background: radial-gradient(480px circle at var(--fx-x) var(--fx-y), rgba(167, 139, 250, 0.18), rgba(49, 208, 170, 0.07) 38%, transparent 62%);
 }
 html[data-fx='full'] [data-fx-surface][data-fx-hot]::after { opacity: 1; }
+/* A form in use under the light: it settles, as FxLight does. */
+html[data-fx='full'] [data-fx-surface][data-fx-hot]:focus-within::after,
+html[data-fx='full'] [data-fx-hot]:focus-within > [data-card-art]::after { opacity: 0.35; }
 html:is([data-fx='full'], [data-fx='lite']) [data-fx-surface][data-fx-press]::after {
   opacity: 1;
   transition: none;
@@ -113,27 +139,35 @@ html[data-fx='full'] [data-fx-tilt][data-fx-hot]:not(:focus-within) {
   transition-duration: 0.12s;
 }
 
+/* The magnet and the sheen each need a transition of their own. A `transition` here replaces the
+   element's whole list, so each one also carries the fades a link or a button usually has (colour,
+   border, opacity, filter, shadow, transform), or a door's own hover would snap. */
+html[data-fx] {
+  --fx-own-tr: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease, filter 0.15s ease, box-shadow 0.2s ease, transform 0.15s ease, text-decoration-color 0.15s ease;
+}
 /* Opt-in magnet: a door leans toward the pointer, a few pixels, and springs back. Links only. */
 html[data-fx='full'] [data-fx-magnet] {
-  transition: translate 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: translate 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), background-position 0.75s cubic-bezier(0.22, 1, 0.36, 1), var(--fx-own-tr);
 }
-html[data-fx='full'] [data-fx-magnet][data-fx-hot]:not(:focus-within, [data-fx-still]) {
+html[data-fx='full'] [data-fx-magnet][data-fx-hot]:not(:focus-within, [data-fx-still], :disabled, [aria-disabled='true'], [aria-busy='true']) {
   translate: calc(var(--fx-nx) * 7px) calc(var(--fx-ny) * 6px);
-  transition-duration: 0.15s;
+  transition: translate 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), background-position 0.75s cubic-bezier(0.22, 1, 0.36, 1), var(--fx-own-tr);
 }
 
 /* Opt-in sheen: a blade of light crosses the element once on hover. `!important` because a
-   button's inline `background:` shorthand resets the image; its colour is left as it was. */
-html:is([data-fx='full'], [data-fx='lite']) [data-fx-sheen]:not([data-fx-press]) {
+   button's inline `background:` shorthand resets the image; its colour is left as it was. Never on
+   an element that paints its own gradient (it would wipe it): .btn-primary, a Tailwind gradient,
+   an inline gradient. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-sheen]:not([data-fx-press], :disabled, [aria-disabled='true'], [aria-busy='true'], .btn-primary, [style*='gradient'], [class*='bg-gradient'], [class*='bg-linear'], [class*='bg-radial'], [class*='bg-conic'], [class*='bg-[url'], [class*='bg-[linear']) {
   background-image: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.16) 48%, rgba(255, 255, 255, 0.04) 54%, transparent 62%) !important;
   background-size: 260% 100% !important;
   background-position: 130% 0 !important;
   background-repeat: no-repeat !important;
 }
 @media (hover: hover) {
-  html:is([data-fx='full'], [data-fx='lite']) [data-fx-sheen]:not([data-fx-press]):hover {
+  html:is([data-fx='full'], [data-fx='lite']) [data-fx-sheen]:not([data-fx-press], :disabled, [aria-disabled='true'], [aria-busy='true'], .btn-primary, [style*='gradient'], [class*='bg-gradient'], [class*='bg-linear'], [class*='bg-radial'], [class*='bg-conic'], [class*='bg-[url'], [class*='bg-[linear']):hover {
     background-position: -30% 0 !important;
-    transition: background-position 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: background-position 0.75s cubic-bezier(0.22, 1, 0.36, 1), translate 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), var(--fx-own-tr);
   }
 }
 
@@ -142,14 +176,25 @@ html:is([data-fx='full'], [data-fx='lite']) [data-fx-sheen]:not([data-fx-press])
    past its entrance and shows as it is: the first frame never blanks. Fill `backwards` only, so
    after the entrance no animation is in effect and no transform is left on the box. */
 @supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) :is(.fx-rise, .fx-stagger > *, :is(h2, h3).heading-luxury) {
+  html:is([data-fx='full'], [data-fx='lite']) :is(.fx-rise, [data-fx-rise], .fx-stagger > *, :is(h2, h3).heading-luxury) {
+    /* Every longhand, so nothing the element already animates with (a glass card's 4s infinite
+       border glow) leaks its duration or its count into the entrance. */
+    animation-duration: auto;
+    animation-delay: 0s;
+    animation-iteration-count: 1;
+    animation-direction: normal;
+    animation-play-state: running;
     animation-fill-mode: backwards;
     animation-timing-function: linear;
     animation-timeline: view();
   }
-  html:is([data-fx='full'], [data-fx='lite']) .fx-rise {
+  /* The entrance lasts at most 260px of scroll: a section taller than the screen (or a form near the
+     foot of it) is never left half faded for a whole screen of scrolling. The first line stays for a
+     browser that refuses min() in a range. */
+  html:is([data-fx='full'], [data-fx='lite']) :is(.fx-rise, [data-fx-rise]) {
     animation-name: fx-rise;
     animation-range: entry 0% entry 85%;
+    animation-range: entry 0% entry min(85%, 260px);
   }
   html:is([data-fx='full'], [data-fx='lite']) .fx-stagger > * {
     animation-name: fx-rise;
@@ -160,6 +205,14 @@ html:is([data-fx='full'], [data-fx='lite']) [data-fx-sheen]:not([data-fx-press])
   .fx-stagger > :nth-child(4) { --fx-i: 3; }
   .fx-stagger > :nth-child(5) { --fx-i: 4; }
   .fx-stagger > :nth-child(6) { --fx-i: 5; }
+  .fx-stagger > :nth-child(7) { --fx-i: 6; }
+  .fx-stagger > :nth-child(8) { --fx-i: 7; }
+  /* A loading placeholder keeps its own pulse: it is not an arrival. */
+  html:is([data-fx='full'], [data-fx='lite']) .fx-stagger > .animate-pulse {
+    animation: var(--animate-pulse, pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite);
+    animation-timeline: auto;
+    animation-range: normal;
+  }
   /* Section headings pull into focus as they arrive: tracking closes, the blur clears. */
   html:is([data-fx='full'], [data-fx='lite']) :is(h2, h3).heading-luxury {
     animation-name: fx-focus;
@@ -176,7 +229,27 @@ html:is([data-fx='full'], [data-fx='lite']) [data-fx-sheen]:not([data-fx-press])
 }
 /* Computers add a lens: the section arrives out of focus and sharpens as it lands. */
 @supports (animation-timeline: view()) {
-  html[data-fx='full'] :is(.fx-rise, .fx-stagger > *) { animation-name: fx-rise-lens; }
+  html[data-fx='full'] :is(.fx-rise, [data-fx-rise], .fx-stagger > *) { animation-name: fx-rise-lens; }
+  /* A glass card keeps its slow border glow (index.css) alongside its entrance: two animations, one
+     on the scroll, one on the clock. Phones and tablets stop both (index.css, !important). */
+  html:is([data-fx='full'], [data-fx='lite']) :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated):is(.fx-rise, [data-fx-rise], .fx-stagger > *) {
+    animation-name: fx-rise, border-glow;
+    animation-duration: auto, 4s;
+    animation-timing-function: linear, ease-in-out;
+    animation-iteration-count: 1, infinite;
+    animation-fill-mode: backwards, none;
+    animation-timeline: view(), auto;
+  }
+  html[data-fx='full'] :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated):is(.fx-rise, [data-fx-rise], .fx-stagger > *) {
+    animation-name: fx-rise-lens, border-glow;
+  }
+  html:is([data-fx='full'], [data-fx='lite']) :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated):is(.fx-rise, [data-fx-rise]) {
+    animation-range: entry 0% entry 85%, normal;
+    animation-range: entry 0% entry min(85%, 260px), normal;
+  }
+  html:is([data-fx='full'], [data-fx='lite']) .fx-stagger > :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated) {
+    animation-range: entry calc(var(--fx-i, 0) * 7%) entry calc(70% + var(--fx-i, 0) * 7%), normal;
+  }
 }
 @keyframes fx-rise-lens {
   from { opacity: 0; transform: translate3d(0, 34px, 0) scale(0.975); filter: blur(7px); }

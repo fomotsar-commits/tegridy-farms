@@ -49,7 +49,8 @@ export default function AlertsPage() {
     <>
       <PageArtBackdrop pageId="alerts" />
       <div className="relative z-10 max-w-4xl mx-auto px-4 py-10">
-        <div className="mb-6">
+        {/* fx-records-head: the ledger's margin rule draws in beside the header (styles/fx-records.css). */}
+        <div className="mb-6 fx-records-head">
           <h1 className="text-2xl font-bold text-white">Alerts</h1>
           <p className="text-white/60 text-sm mt-1 max-w-2xl leading-relaxed">
             Watch a token, wallet, deployer or pool. Alerts land in an inbox.
@@ -61,7 +62,7 @@ export default function AlertsPage() {
         <h2 className="sr-only">Your rules, inbox and delivery</h2>
         <AlertsPanel />
 
-        <div className="relative isolate mt-10 rounded-2xl border border-white/10 bg-black/20 p-5">
+        <div className="relative isolate mt-10 rounded-2xl border border-white/10 bg-black/20 p-5 fx-rise">
           <CardArt pageId="alerts" idx={5} />
           <h2 className="text-white/80 font-semibold text-sm mb-1">What this page does and does not promise</h2>
           <p className="text-white/60 text-xs">Rules stay in this browser and run only while this page is open.</p>

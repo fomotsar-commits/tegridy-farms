@@ -21,6 +21,7 @@ import { fetchAddressTxList, type TxRecord } from '../lib/txHistory';
 import { CopyButton } from '../components/ui/CopyButton';
 import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
+import { FxLight } from '../components/fx';
 
 const fade = { hidden: { opacity: 0, y: 24 }, visible: { opacity: 1, y: 0 } };
 // Cards sit on a darkened glass layer so stat text stays readable against
@@ -433,6 +434,8 @@ export default function TreasuryPage() {
       <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
         <ArtImg pageId="treasury" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
         <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(6,12,26,0.50) 0%, rgba(6,12,26,0.78) 40%, rgba(6,12,26,0.90) 100%)' }} />
+        {/* Live light over the page's art and its scrim, under every word (components/fx/FxLight.tsx): this page's one. */}
+        <FxLight variant="fill" strength={0.5} />
       </div>
 
       <m.section
@@ -445,7 +448,7 @@ export default function TreasuryPage() {
         {/* Header */}
         <div className="mb-6">
           <p className="text-white/65 text-[11px] uppercase tracking-[0.2em] label-pill mb-3">Public Transparency</p>
-          <h1 className="heading-luxury text-4xl md:text-5xl text-white mb-3" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9)' }}>Treasury</h1>
+          <h1 data-fx-trust-title="" className="heading-luxury text-4xl md:text-5xl text-white mb-3" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9)' }}>Treasury</h1>
           <p className="text-white/80 text-[14px] max-w-[640px] leading-relaxed" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.85)' }}>
             Live, on-chain view of protocol treasury, protocol-owned liquidity, lifetime fees, and how
             revenue is distributed. All figures are read directly from Ethereum mainnet.
@@ -496,16 +499,17 @@ export default function TreasuryPage() {
         )}
 
         {/* Top stats — each tile overlays its own ArtImg so the grid feels art-first. */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-10 fx-stagger">
           {stats.map((s) => (
-            <div key={s.label} className="relative overflow-hidden rounded-xl" style={{ border: '1px solid var(--color-purple-12)' }}>
+            <div key={s.label} className="relative overflow-hidden rounded-xl" style={{ border: '1px solid var(--color-purple-12)' }} data-fx-surface="" data-fx-trust-read="">
               <div className="absolute inset-0">
                 <ArtImg pageId="treasury" idx={s.idx} alt="" loading="lazy" className="w-full h-full object-cover" />
                 <div className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.72)' }} />
+                <span aria-hidden="true" className="fx-trust-scan pointer-events-none absolute inset-0" />
               </div>
               <div className="relative z-10 p-5">
                 <p className="text-white/65 text-[10px] uppercase tracking-wider label-pill mb-2" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.9)' }}>{s.label}</p>
-                <p className="heading-luxury text-2xl text-white" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>{s.value}</p>
+                <p key={s.value} data-fx-trust-figure="" className="heading-luxury text-2xl text-white" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>{s.value}</p>
                 <p className="text-white/55 text-[11px] mt-2" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.85)' }}>{s.sub}</p>
               </div>
             </div>
@@ -522,10 +526,12 @@ export default function TreasuryPage() {
         </p>
 
         {/* Distribution split — inner card layer over the page art. */}
-        <div className="relative overflow-hidden rounded-xl p-6 md:p-8 mb-10" style={glass}>
+        <div className="relative overflow-hidden rounded-xl p-6 md:p-8 mb-10" style={glass} data-fx-surface="" data-fx-trust-read="" data-fx-trust-rise="">
           <div className="absolute inset-0 opacity-30">
             <ArtImg pageId="treasury" idx={5} alt="" loading="lazy" className="w-full h-full object-cover" />
           </div>
+          {/* The reading front over the card's art, under its words (styles/fx-trust.css). */}
+          <span aria-hidden="true" data-fx-trust-scan="long" className="fx-trust-scan pointer-events-none absolute inset-0" />
           <div className="relative z-10">
         <div className="flex items-baseline justify-between mb-2">
           <h2 className="heading-luxury text-xl text-white">Revenue Distribution</h2>
@@ -544,6 +550,7 @@ export default function TreasuryPage() {
         </p>
         <div
           className="flex h-3 rounded-full overflow-hidden mb-4"
+          data-fx-trust-flow="1"
           role="img"
           aria-label={`Stage 1 split at collection: ${stageOne.filter(s => s.bps > 0).map(s => `${(s.bps / 100).toFixed(0)}% ${s.label}`).join(', ')}`}
         >
@@ -579,6 +586,7 @@ export default function TreasuryPage() {
             polBps or treasuryBps is 0. */}
         <div
           className="flex h-3 rounded-full overflow-hidden mb-5"
+          data-fx-trust-flow="2"
           role="img"
           aria-label={`Revenue distribution split: ${split.filter(s => s.bps > 0).map(s => `${(s.bps / 100).toFixed(0)}% ${s.label}`).join(', ')}`}
         >
@@ -623,7 +631,7 @@ export default function TreasuryPage() {
                     {row.source ? <> <SourceLink chainId={chainId} address={row.source} label={row.label} /></> : null}
                   </p>
                 </div>
-                <p className={`font-mono text-[13px] tabular-nums shrink-0 ${row.emphasis ? 'text-amber-200' : 'text-white'}`}>
+                <p key={formatEthFine(row.wei)} data-fx-trust-figure="" className={`font-mono text-[13px] tabular-nums shrink-0 ${row.emphasis ? 'text-amber-200' : 'text-white'}`}>
                   {formatEthFine(row.wei)}
                   {row.pct ? <span className="text-white/40"> · {row.pct}</span> : null}
                 </p>
@@ -646,10 +654,11 @@ export default function TreasuryPage() {
         </div>
 
         {/* Addresses */}
-        <div className="relative overflow-hidden rounded-xl p-6 md:p-8 mb-10" style={glass}>
+        <div className="relative overflow-hidden rounded-xl p-6 md:p-8 mb-10" style={glass} data-fx-surface="" data-fx-trust-read="" data-fx-trust-rise="">
           <div className="absolute inset-0 opacity-25">
             <ArtImg pageId="treasury" idx={6} alt="" loading="lazy" className="w-full h-full object-cover" />
           </div>
+          <span aria-hidden="true" data-fx-trust-scan="long" className="fx-trust-scan pointer-events-none absolute inset-0" />
           <div className="relative z-10">
             <h2 className="heading-luxury text-xl text-white mb-5" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.85)' }}>On-chain Addresses</h2>
             <div className="space-y-3">
@@ -753,10 +762,11 @@ function RecentTreasuryTransactions({ chainId }: { chainId: number }) {
   const treasury = TREASURY_ADDRESS.toLowerCase();
 
   return (
-    <div className="relative overflow-hidden rounded-xl p-6 md:p-8" style={glass}>
+    <div className="relative overflow-hidden rounded-xl p-6 md:p-8" style={glass} data-fx-surface="" data-fx-trust-read="" data-fx-trust-rise="">
       <div className="absolute inset-0 opacity-25">
         <ArtImg pageId="treasury" idx={7} alt="" loading="lazy" className="w-full h-full object-cover" />
       </div>
+      <span aria-hidden="true" data-fx-trust-scan="long" className="fx-trust-scan pointer-events-none absolute inset-0" />
       <div className="relative z-10">
         <div className="flex items-center justify-between gap-3 mb-3">
           <h2 className="heading-luxury text-xl text-white" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.85)' }}>Recent Treasury Transactions</h2>
@@ -795,7 +805,7 @@ function RecentTreasuryTransactions({ chainId }: { chainId: number }) {
             <a href={getAddressUrl(chainId, TREASURY_ADDRESS)} target="_blank" rel="noopener noreferrer" className="text-white underline hover:text-white/80">block explorer ↗</a>.
           </p>
         ) : rows && rows.length > 0 ? (
-          <div className="divide-y divide-white/10">
+          <div className="divide-y divide-white/10" data-fx-trust-print="">
             {rows.map((tx, i) => {
               const inflow = tx.to.toLowerCase() === treasury;
               const counterparty = inflow ? (tx.from ?? tx.to) : tx.to;

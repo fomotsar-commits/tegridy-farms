@@ -21,6 +21,7 @@ import { CopyButton } from '../ui/CopyButton';
 import { ProofOfPaymentPanel } from './ProofOfPaymentPanel';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { FxLight } from '../fx';
 
 // The merchant's side: SIGN a debt, hand out the link, then read the chain.
 //
@@ -259,8 +260,14 @@ export function InvoiceBuilder({ fetchImpl }: { fetchImpl?: typeof fetch }) {
 
   return (
     <div className="space-y-4">
-      <section className={`relative isolate ${CARD}`}>
+      <section className={`relative isolate ${CARD}`} data-fx-still="">
         <CardArt pageId="checkout" idx={8} />
+        {/* The Get paid tab's live light (PageArtBackdrop holds the page's first): over the card's
+            art, under the form, faint; it settles while a field is in use (data-fx-still,
+            styles/fx.css). Nothing on the form itself moves or lights. */}
+        <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-[5] overflow-hidden rounded-[inherit] mix-blend-screen">
+          <FxLight variant="fill" strength={0.36} />
+        </span>
         <h2 className="text-sm font-semibold text-white">Sign an invoice</h2>
         <p className="mt-1 text-[12px] leading-relaxed text-white/60">
           You are the payee. The signed link is the invoice.

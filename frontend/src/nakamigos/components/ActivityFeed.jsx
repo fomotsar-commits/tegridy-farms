@@ -5,6 +5,7 @@ import { isSelfSale } from "../lib/washTrade";
 import { EnsName } from "../hooks/useEns.jsx";
 import { fetchActivity } from "../api";
 import { useActiveCollection } from "../contexts/CollectionContext";
+import { fxMorph } from "../../lib/fx";
 
 const EVENT_COLORS = {
   sale: "var(--green)",
@@ -205,7 +206,7 @@ export default memo(function ActivityFeed({ activities: propActivities, isLive, 
 
   return (
     <section className="activity-section">
-      <div className="activity-header">
+      <div className="activity-header fx-marketplace-a-pen">
         <div>
           <div className="activity-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
             ACTIVITY FEED
@@ -242,15 +243,15 @@ export default memo(function ActivityFeed({ activities: propActivities, isLive, 
               : "Recent trades and transfers"}
           </div>
         </div>
-        <div className="activity-stats-mini">
+        <div className="activity-stats-mini fx-marketplace-a-ticks">
           <div className="activity-stat-mini">
-            <span style={{ color: "var(--green)", fontFamily: "var(--mono)", fontSize: 16, fontWeight: 700 }}>
+            <span className="fx-marketplace-a-fig" style={{ color: "var(--green)", fontFamily: "var(--mono)", fontSize: 16, fontWeight: 700 }}>
               {salesCount}
             </span>
             <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)" }}>SALES</span>
           </div>
           <div className="activity-stat-mini">
-            <span style={{ color: "var(--gold)", fontFamily: "var(--mono)", fontSize: 16, fontWeight: 700 }}>
+            <span className="fx-marketplace-a-fig" style={{ color: "var(--gold)", fontFamily: "var(--mono)", fontSize: 16, fontWeight: 700 }}>
               <Eth size={12} /> {formatPrice(totalVolume)}
             </span>
             <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)" }}>VOLUME</span>
@@ -307,7 +308,7 @@ export default memo(function ActivityFeed({ activities: propActivities, isLive, 
           <button
             key={f}
             className={`activity-filter-btn ${filter === f ? "active" : ""}`}
-            onClick={() => setFilter(f)}
+            onClick={() => (filter === f ? setFilter(f) : fxMorph(() => setFilter(f)))}
             style={filter === f && f !== "all" ? { borderColor: EVENT_COLORS[f], color: EVENT_COLORS[f] } : undefined}
           >
             {f === "all" ? "All" : EVENT_LABELS[f] || f}
@@ -323,7 +324,7 @@ export default memo(function ActivityFeed({ activities: propActivities, isLive, 
       </div>
 
       {/* Activity List */}
-      <div className="activity-list">
+      <div className="activity-list fx-marketplace-a-rows">
         {loadingFresh && filtered.length === 0 && (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {Array.from({ length: 8 }, (_, i) => (

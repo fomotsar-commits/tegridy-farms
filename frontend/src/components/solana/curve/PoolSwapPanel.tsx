@@ -107,7 +107,13 @@ export function PoolSwapPanel({
 
   if (pool === null) {
     return (
-      <Card title="Trade in the pool" testId="pool-swap-panel" art={<CardArt pageId="curve-launch" idx={22} />}>
+      <Card
+        title="Trade in the pool"
+        testId="pool-swap-panel"
+        art={<CardArt pageId="curve-launch" idx={22} />}
+        // No form yet: a hairline of light runs along the card while the pool is read.
+        className="fx-curve-solana-reading"
+      >
         <Notice>Reading the pool…</Notice>
       </Card>
     );
@@ -130,7 +136,15 @@ export function PoolSwapPanel({
   const creatorPpm = p.snapshot.pool.enableCreatorFee ? p.ammConfig.creatorFeeRate : 0n;
 
   return (
-    <Card title="Trade in the pool" testId="pool-swap-panel" headingRef={headingRef} art={<CardArt pageId="curve-launch" idx={22} />}>
+    <Card
+      title="Trade in the pool"
+      testId="pool-swap-panel"
+      headingRef={headingRef}
+      art={<CardArt pageId="curve-launch" idx={22} />}
+      // While the form is idle only: a comet of light on the card's edge, never on the form. It
+      // holds still while the form is in use, and is gone on the review and the signature.
+      className={flow.state.step === 'idle' ? 'fx-curve-solana-orbit' : undefined}
+    >
       {flow.state.step !== 'idle' ? (
         <TxFlowView flow={flow} api={api} cluster={gate.cfg.cluster} decimals={decimals} signer={signer} />
       ) : (

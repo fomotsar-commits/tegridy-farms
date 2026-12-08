@@ -15,6 +15,7 @@ import {
 import { useCheckoutSubscription } from '../../hooks/useCheckoutSubscription';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { FxLight } from '../fx';
 
 // Recurring billing as it actually exists on this venue.
 //
@@ -187,8 +188,14 @@ export function SubscriptionPanel() {
 
   return (
     <div className="space-y-4">
-      <section className="relative isolate rounded-xl border border-white/15 bg-white/[0.02] p-4">
+      <section className="relative isolate rounded-xl border border-white/15 bg-white/[0.02] p-4" data-fx-still="">
         <CardArt pageId="checkout" idx={14} />
+        {/* The Subscriptions tab's live light (PageArtBackdrop holds the page's first): over the
+            card's art, under the terms, faint; it settles while a field is in use (data-fx-still,
+            styles/fx.css). Nothing on the form itself moves or lights. */}
+        <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-[5] overflow-hidden rounded-[inherit] mix-blend-screen">
+          <FxLight variant="fill" strength={0.36} />
+        </span>
         <h2 className="text-sm font-semibold text-white">Terms</h2>
         <p className="mt-1 text-[12px] leading-relaxed text-white/60">
           Your own record, kept in this browser. Nothing on chain enforces it.

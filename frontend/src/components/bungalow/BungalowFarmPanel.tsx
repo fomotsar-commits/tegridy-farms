@@ -41,6 +41,7 @@ import { shortenAddress } from '../../lib/formatting';
 import { ArtImg } from '../ArtImg';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { FxLight } from '../fx';
 import { EDITORIAL_GREEN, pad2 } from '../../lib/editorial';
 import { rowTerms, venuePoolRows } from '../../lib/venuePools';
 import { SheetRuler } from '../dwg/SheetRuler';
@@ -103,6 +104,9 @@ export function BungalowFarmPanel({ bungalow }: { bungalow: Bungalow }) {
         <ArtImg pageId="bungalow-farm" idx={2} alt="" loading="lazy" className="w-full h-full object-cover" />
         {/* A light scrim (0.38), so the resident's art reads through. */}
         <div className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.38)' }} />
+        {/* Live light over the resident's art and its scrim, as Earn's own sheet has it (PageArtBackdrop):
+            it only adds light (components/fx/FxLight.tsx). The page's one; the pool cards draw none. */}
+        <FxLight variant="fill" strength={0.45} />
       </div>
       <div className="relative z-10 page-column mx-auto px-4 md:px-6 pt-8 pb-16">
       <BackToEarn />
@@ -184,7 +188,8 @@ export function BungalowFarmPanel({ bungalow }: { bungalow: Bungalow }) {
             )}
           </Suspense>
         ) : (
-        <div className="relative overflow-hidden rounded-2xl glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }}>
+        // data-fx-surface: this card paints its own art and veil, so the pointer's light lands over them.
+        <div className="relative overflow-hidden rounded-2xl glass-card-animated" data-fx-surface="" style={{ border: '1px solid var(--color-purple-75)' }}>
           <div className="absolute inset-0">
             <ArtImg pageId="bungalow-farm" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
           </div>
@@ -218,6 +223,7 @@ export function BungalowFarmPanel({ bungalow }: { bungalow: Bungalow }) {
         <div
           className={`relative overflow-hidden rounded-2xl min-w-0 ${fundingAlone ? 'lg:col-span-2' : ''}`}
           data-s01="funding"
+          data-fx-surface=""
           style={{ border: '1px solid var(--color-purple-25)' }}
         >
           <div className="absolute inset-0">
@@ -245,8 +251,8 @@ export function BungalowFarmPanel({ bungalow }: { bungalow: Bungalow }) {
         </div>
       </div>
 
-      {/* While-you-wait: the live surfaces. */}
-      <div className="relative isolate mt-6 rounded-2xl p-6" data-s01="live" style={{ background: 'rgba(4,9,18,0.72)', border: '1px solid var(--color-purple-25)' }}>
+      {/* While-you-wait: the live surfaces. It rises into place on scroll (styles/fx.css). */}
+      <div className="fx-rise relative isolate mt-6 rounded-2xl p-6" data-s01="live" style={{ background: 'rgba(4,9,18,0.72)', border: '1px solid var(--color-purple-25)' }}>
         <CardArt pageId="bungalow-farm" idx={3} />
         <p className="text-[10px] uppercase tracking-wider mb-3" style={{ color: 'var(--color-kyle)' }}>Live today</p>
         <div className="flex flex-wrap items-center gap-3">

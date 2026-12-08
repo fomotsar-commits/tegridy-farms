@@ -158,10 +158,15 @@ function ArtCard({
   className?: string;
   children: React.ReactNode;
 }) {
+  // FX: this card paints its own art over its glass, so the kit's pointer light is drawn as an
+  // overlay above the art and under the content (z-10): data-fx-surface (styles/fx.css). It settles
+  // while a form inside is in use (styles/fx-nft-finance.css).
   return (
     <div
       className={`relative overflow-hidden rounded-xl glass-card-animated ${className}`}
       style={{ border: `1px solid ${border}` }}
+      data-fx-surface=""
+      data-fx-nft-finance-lit=""
     >
       <div className="absolute inset-0">
         <img src={art.src} {...artImgProps(art.src)} alt="" loading="lazy" className="w-full h-full object-cover" style={{ opacity }} />
@@ -531,6 +536,7 @@ function TabNav({ active, onChange }: { active: Tab; onChange: (t: Tab) => void 
           {active === t.id && (
             <m.div
               layoutId="amm-tab-underline"
+              data-fx-nft-finance-ink=""
               className="absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-emerald-400 to-emerald-500"
               transition={{ type: 'spring', stiffness: 400, damping: 30 }}
             />
@@ -1702,7 +1708,7 @@ function PoolCard({
   // knows why — the MyPoolsTab remove button sits over this card.
   if (poolInfoError) {
     return (
-      <div className="relative isolate rounded-2xl border border-[rgba(239,68,68,0.2)] bg-[rgba(13,21,48,0.6)] backdrop-blur-[20px] p-4">
+      <div className="relative isolate rounded-2xl border border-[rgba(239,68,68,0.2)] bg-[rgba(13,21,48,0.6)] backdrop-blur-[20px] p-4" data-fx-surface="" data-fx-nft-finance-lit="">
         <CardArt pageId="nft-finance" idx={21} />
         <p className="text-sm font-medium text-red-400 mb-1">Pool unreachable</p>
         <p className="text-[12px] text-white/70 mb-1">
@@ -2982,6 +2988,8 @@ export function AMMSection() {
         <div
           className="relative isolate rounded-xl px-4 py-3 text-center text-[13px] text-amber-400/80 border border-amber-500/20 mb-6"
           style={{ background: 'rgba(245,158,11,0.06)' }}
+          data-fx-surface=""
+          data-fx-nft-finance-lit=""
         >
           <CardArt pageId="nft-finance" idx={22} />
           The NFT pool factory is deployed on mainnet; this notice appears only if its address is ever unset. Explore the interface below. <Link to="/security" className="underline hover:text-amber-300 transition-colors">View security details</Link>

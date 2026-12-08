@@ -85,7 +85,7 @@ export function BeforeYouTrade({
     );
   }
   return (
-    <Card title="Before you trade" testId="before-you-trade" art={<CardArt pageId="curve-launch" idx={18} />}>
+    <Card title="Before you trade" testId="before-you-trade" art={<CardArt pageId="curve-launch" idx={18} />} className="fx-rise">
       {list}
     </Card>
   );

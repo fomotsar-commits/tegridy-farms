@@ -229,7 +229,7 @@ function NativeListingsTable({ wallet, onConnect, addToast, floorPrice }) {
       marginBottom: 24,
     }}>
       {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+      <div className="fx-marketplace-b-rule" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
         <div>
           <div style={{ fontFamily: "var(--pixel)", fontSize: 11, color: "var(--naka-blue)", letterSpacing: "0.1em" }}>
             NATIVE LISTINGS
@@ -405,7 +405,7 @@ function DepthChart({ listings = [], collectionOffers = [] }) {
       padding: "20px",
       marginBottom: 24,
     }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+      <div className="fx-marketplace-b-rule" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
         <div>
           <div style={{ fontFamily: "var(--pixel)", fontSize: 11, color: "var(--naka-blue)", letterSpacing: "0.1em" }}>
             ORDER BOOK

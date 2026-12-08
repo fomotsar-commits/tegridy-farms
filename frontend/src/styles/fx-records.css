@@ -1,0 +1,305 @@
+/* ═══ FX · RECORDS: History, Tax, Alerts (area key `records`) ══════════════════════════════════════
+   The venue's records in the FX layer's own language (styles/fx.css, lib/fx.ts): light and motion
+   laid over what is there, never instead of it. The family's one idea is THE LEDGER:
+   - a margin rule in the reading line's colours (purple, teal, gold) draws in beside each page's
+     header, and a glint runs down it now and then;
+   - THE PRINT: while a record is read, a scanner's light runs down its card's art, and once more as
+     the rows land; THE PAGE TURN: History's Prev / Next melt one page of rows into the next;
+   - THE STAMP: the tax report's verdict lands on its card's edge in its own colour each time the
+     standing settles or the method changes, and each changed total glows like fresh ink;
+   - rows write themselves in (a rule, an inbox entry), their top rule drawn in light; THE WATCH:
+     while an alert waits unread, a comet circles the inbox; a delivering channel breathes.
+   Rules this file keeps:
+   - Every rule sits under html[data-fx='full'] or html:is([data-fx='full'], [data-fx='lite']):
+     `off` (reduced motion, Save-Data) gets none of it, and nothing applies before the layer boots.
+   - Entrances use fill `backwards` (or none, on a layer whose rest is invisible): once played, no
+     animation is in effect and no transform is left on any box.
+   - Phones (`lite`) get transform and opacity only; filter, text-shadow, clip-path and the turning
+     conic are computers' (`full`).
+   - Decorative layers are aria-hidden spans and pseudo-elements: pointer-events none, absolutely
+     placed inside an already positioned box, so nothing moves, grows or overflows at rest.
+   - Nothing here touches a control, a quote or a money action: the light lives on art layers, edges
+     and rules, and the cost-basis radios, the rule form and every button stay still.
+   Imported once, from pages/HistoryPage.tsx.
+   ═════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ─── 1. THE MARGIN RULE (HistoryPage, TaxPage, AlertsPage headers): a 2px rule beside the header
+   block, in the reading line's colours, draws in from the top a beat after the page settles; a
+   glint runs down it every few seconds. It sits in the page column's own padding (10px out, the
+   column keeps 16px), so nothing moves and a 375px phone gains no overflow. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-head {
+  position: relative;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-head::before,
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-head::after {
+  content: '';
+  position: absolute;
+  top: 0.3rem;
+  bottom: 0.3rem;
+  left: -10px;
+  width: 2px;
+  pointer-events: none;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-head::before {
+  border-radius: 2px;
+  background: linear-gradient(180deg, #8b5cf6, #31d0aa 55%, #d4a843);
+  box-shadow: 0 0 10px rgba(139, 92, 246, 0.5), 0 0 18px rgba(49, 208, 170, 0.2);
+  opacity: 0.85;
+  transform-origin: 50% 0;
+  animation: fx-records-rule 1.1s cubic-bezier(0.22, 1, 0.36, 1) 0.35s backwards;
+}
+/* The glint's box is the rule's height; its spot is the box's middle, so -50% to 50% runs the spot
+   from the rule's top to its foot, unseen at both ends. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-head::after {
+  z-index: 1;
+  left: -11px;
+  width: 4px;
+  background: radial-gradient(closest-side, #fff, rgba(196, 181, 253, 0.75) 45%, transparent) 50% 50% / 4px 26px no-repeat;
+  opacity: 0;
+  animation: fx-records-glint 8s cubic-bezier(0.45, 0, 0.25, 1) 2.4s infinite;
+}
+@keyframes fx-records-rule {
+  from { opacity: 0; transform: scaleY(0); }
+}
+@keyframes fx-records-glint {
+  0% { opacity: 0; transform: translate3d(0, -50%, 0); }
+  3% { opacity: 1; }
+  18% { opacity: 1; }
+  22% { opacity: 0; transform: translate3d(0, 50%, 0); }
+  100% { opacity: 0; transform: translate3d(0, 50%, 0); }
+}
+
+/* ─── 2. THE PRINT (HistoryPage's ledger, LedgerStatusCard): a scanner's light runs down the card's
+   art. The band is the box's whole height with its light in its bottom 240px (a bright leading edge,
+   a trail of teal into purple, faint ruled lines), so -100% to 240px carries it from above the card
+   to below it at any height. The wrapper clips it and screens it onto the art (on a card that holds
+   CardArt the wrapper is -z-1: over the art, under the words). At rest the band is invisible. While
+   the record is read ([data-fx-records-reading]) it repeats; the read landing remounts it once. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-print {
+  mix-blend-mode: screen;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-band {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background:
+    linear-gradient(180deg, transparent 0, rgba(139, 92, 246, 0.1) 40%, rgba(49, 208, 170, 0.2) 82%, rgba(255, 236, 190, 0.55) 97%, transparent 100%) 0 100% / 100% 240px no-repeat,
+    repeating-linear-gradient(180deg, transparent 0 13px, rgba(196, 181, 253, 0.16) 13px 14px) 0 100% / 100% 240px no-repeat;
+  animation: fx-records-scan 1.6s cubic-bezier(0.3, 0.7, 0.2, 1) 0.1s backwards;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-records-reading] .fx-records-band {
+  animation-duration: 1.8s;
+  animation-iteration-count: infinite;
+}
+@keyframes fx-records-scan {
+  from { opacity: 1; transform: translate3d(0, -100%, 0); }
+  80% { opacity: 0.9; }
+  to { opacity: 0; transform: translate3d(0, 240px, 0); }
+}
+
+/* ─── 3. THE PAGE TURN (HistoryPage turnPage -> lib/fx fxMorph). The name exists only while THIS
+   page's own turn runs: HistoryPage marks the ledger with data-fx-records-turn for the length of
+   it, so another surface's transition (a sheet, the menu) never lifts the ledger above itself.
+   Where :active-view-transition is unknown the rule drops and the turn is the kit's cross-fade.
+   The old page lifts away; the new one rises into place (computers: it unrolls from the top in a
+   flash of light that settles, and the print then runs down it). ─── */
+html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-records-turn] {
+  view-transition-name: fx-records-ledger;
+}
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-group(fx-records-ledger) {
+  animation-duration: 0.5s;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-records-ledger) {
+  animation: fx-records-turn-out 0.3s cubic-bezier(0.4, 0, 1, 1) both;
+}
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-records-ledger) {
+  animation: fx-records-turn-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+html[data-fx='full']::view-transition-old(fx-records-ledger) {
+  animation-name: fx-records-turn-out-lens;
+}
+html[data-fx='full']::view-transition-new(fx-records-ledger) {
+  animation-name: fx-records-turn-in-print;
+  animation-duration: 0.6s;
+}
+@keyframes fx-records-turn-out {
+  to { opacity: 0; transform: translate3d(0, -18px, 0); }
+}
+@keyframes fx-records-turn-in {
+  from { opacity: 0; transform: translate3d(0, 18px, 0); }
+}
+@keyframes fx-records-turn-out-lens {
+  to { opacity: 0; transform: translate3d(0, -18px, 0); filter: blur(6px); }
+}
+@keyframes fx-records-turn-in-print {
+  from { opacity: 0.25; clip-path: inset(0 0 100% 0 round 12px); filter: brightness(1.5) saturate(1.2); }
+}
+
+/* ─── 4. THE STAMP (TaxReportPanel's standing card): the verdict's own colour (emerald when the
+   report is usable as filed, amber when it is not) lands on the card's edge and in its corner once,
+   like ink, and fades. Keyed by method, standing and gaps, so a new method is stamped as the file
+   says it is. Opacity only; -z-1 in the isolated card, over the art, under the words. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-stamp {
+  --fx-records-tone: 52, 211, 153;
+  opacity: 0;
+  mix-blend-mode: screen;
+  box-shadow: inset 0 0 0 1.5px rgba(var(--fx-records-tone), 0.9), inset 0 0 26px -4px rgba(var(--fx-records-tone), 0.55);
+  background: radial-gradient(120% 90% at 0% 0%, rgba(var(--fx-records-tone), 0.22), transparent 60%);
+  animation: fx-records-stamp 1.5s cubic-bezier(0.22, 1, 0.36, 1) 0.15s backwards;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-stamp[data-fx-records-stamp='open'] {
+  --fx-records-tone: 251, 191, 36;
+}
+@keyframes fx-records-stamp {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* ─── 5. FRESH INK (TaxReportPanel's totals, CostBasisPicker's "Selected" line): keyed by its value,
+   a figure settles in as it arrives and each time it changes. Phones: opacity; computers: a teal
+   glow that cools. The figure's box never moves. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-ink {
+  animation: fx-records-ink 1.3s ease-out backwards;
+}
+html[data-fx='full'] .fx-records-ink {
+  animation-name: fx-records-ink-glow;
+}
+@keyframes fx-records-ink {
+  from { opacity: 0.35; }
+}
+@keyframes fx-records-ink-glow {
+  from { opacity: 0.35; text-shadow: 0 0 14px rgba(49, 208, 170, 0.9), 0 0 4px rgba(255, 255, 255, 0.85); }
+}
+
+/* ─── 6. ROWS WRITE THEMSELVES IN (AlertRuleBuilder's rules, NotificationInbox's entries): on mount
+   only, so a read, a toggle or a dismissal never replays the others. The row rises 6px into place
+   and its top rule is drawn in light, left to right, then fades into the row's own border: violet
+   into teal for an alert or a rule, amber for a gap. The first six arrive a beat apart. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-entry {
+  position: relative;
+  animation: fx-records-land 0.6s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--fx-records-i, 0) * 0.07s) backwards;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-entry::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(167, 139, 250, 0), #c4b5fd 25%, #31d0aa 70%, rgba(49, 208, 170, 0));
+  box-shadow: 0 0 8px rgba(139, 92, 246, 0.55);
+  opacity: 0;
+  transform-origin: 0 50%;
+  animation: fx-records-draw 1.2s cubic-bezier(0.22, 1, 0.36, 1) calc(0.08s + var(--fx-records-i, 0) * 0.07s) backwards;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-entry[data-entry-kind='gap']::before {
+  background: linear-gradient(90deg, rgba(255, 211, 124, 0), #ffd37c 30%, rgba(255, 211, 124, 0));
+  box-shadow: 0 0 8px rgba(255, 211, 124, 0.45);
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-entry:nth-child(2) { --fx-records-i: 1; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-entry:nth-child(3) { --fx-records-i: 2; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-entry:nth-child(4) { --fx-records-i: 3; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-entry:nth-child(5) { --fx-records-i: 4; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-entry:nth-child(n + 6) { --fx-records-i: 5; }
+@keyframes fx-records-land {
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+}
+@keyframes fx-records-draw {
+  0% { opacity: 1; transform: scaleX(0); }
+  55% { opacity: 1; transform: scaleX(1); }
+  100% { opacity: 0; transform: scaleX(1); }
+}
+
+/* History's day headers: a hairline in the reading line's colours under each day's label, drawn in
+   as the day's rows arrive, then held faint. Inside the cell (relative), so the table never moves. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-day {
+  position: relative;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-day::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(139, 92, 246, 0.7), rgba(49, 208, 170, 0.45) 40%, rgba(212, 168, 67, 0.2) 70%, transparent);
+  opacity: 0.6;
+  transform-origin: 0 50%;
+  animation: fx-records-rule-x 1s cubic-bezier(0.22, 1, 0.36, 1) 0.25s backwards;
+}
+@keyframes fx-records-rule-x {
+  from { opacity: 0; transform: scaleX(0); }
+}
+
+/* ─── 7. THE WATCH (NotificationInbox): while an alert waits unread, a comet of light rides the
+   inbox panel's edge: a 1.5px ring cut out by a mask, over no word. Computers with a mouse turn it
+   (the kit's registered --fx-spin); phones and tablets hold it still and let it breathe by opacity.
+   Unread gaps alone (nothing could be read) get a still, faint amber edge: never the motion an
+   alert gets. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-watch {
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--fx-spin),
+    transparent 0turn 0.58turn,
+    rgba(139, 92, 246, 0.5) 0.8turn,
+    rgba(49, 208, 170, 0.85) 0.92turn,
+    rgba(255, 236, 190, 0.95) 0.985turn,
+    transparent 1turn
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0.8;
+  animation: fx-records-breathe 2.6s ease-in-out infinite alternate;
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-fx='full'] .fx-records-watch[data-fx-records-watch='event'] {
+    opacity: 0.85;
+    animation: fx-records-orbit 7s linear infinite;
+  }
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-watch[data-fx-records-watch='gap'] {
+  background: rgba(255, 211, 124, 0.45);
+  opacity: 0.55;
+  animation: none;
+}
+@keyframes fx-records-orbit {
+  from { --fx-spin: 0deg; }
+  to { --fx-spin: 360deg; }
+}
+@keyframes fx-records-breathe {
+  from { opacity: 1; }
+  to { opacity: 0.45; }
+}
+
+/* The unread dot breathes in its row's own colour (white for an alert, amber for a gap). */
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-unread {
+  animation: fx-records-breathe 2.4s ease-in-out infinite alternate;
+}
+html[data-fx='full'] .fx-records-unread {
+  text-shadow: 0 0 8px currentColor;
+}
+
+/* DeliveryChannelNotice: only a channel that is delivering breathes a glow of its own colour; every
+   other state holds still, so a dead channel never looks alive. The glow is the pill's own layer. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-badge[data-fx-records-state='ready'] {
+  position: relative;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-records-badge[data-fx-records-state='ready']::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 0 10px currentColor, inset 0 0 6px -2px currentColor;
+  opacity: 0;
+  animation: fx-records-glow 2.8s ease-in-out infinite alternate;
+}
+@keyframes fx-records-glow {
+  from { opacity: 0.15; }
+  to { opacity: 0.8; }
+}

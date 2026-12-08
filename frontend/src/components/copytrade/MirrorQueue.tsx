@@ -69,7 +69,8 @@ export function MirrorQueue({ candidates, loggedTxHashes, onLog, heading = 'Mirr
           No fills by the followed addresses came back in what was read.
         </p>
       ) : (
-        <ul className="mt-4 space-y-3">
+        // fx-stagger: the fills rise into place one after another as they scroll in (styles/fx.css).
+        <ul className="mt-4 space-y-3 fx-stagger">
           {candidates.map((candidate) => (
             <li key={candidate.key} className="rounded-lg border border-white/10 bg-black/20 px-3 py-2.5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -107,6 +108,10 @@ export function MirrorQueue({ candidates, loggedTxHashes, onLog, heading = 'Mirr
                         <Link
                           to={candidate.plan.trade.to}
                           className="min-h-11 inline-flex items-center text-[11px] text-white/70 underline hover:text-white"
+                          // A door to the trade page, not a trade: it leans toward the pointer and
+                          // takes a blade of light (styles/fx.css). Logging stays still.
+                          data-fx-magnet=""
+                          data-fx-sheen=""
                         >
                           {candidate.plan.trade.label}
                         </Link>
@@ -116,6 +121,8 @@ export function MirrorQueue({ candidates, loggedTxHashes, onLog, heading = 'Mirr
                           target="_blank"
                           rel="noopener noreferrer"
                           className="min-h-11 inline-flex items-center text-[11px] text-white/70 underline hover:text-white"
+                          data-fx-magnet=""
+                          data-fx-sheen=""
                         >
                           {candidate.plan.trade.label} ↗
                         </a>

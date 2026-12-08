@@ -15,6 +15,7 @@ import { useActiveCollection } from "../contexts/CollectionContext";
 import { IpfsImg } from "../../components/IpfsImg";
 import { useSiweAuth } from "../hooks/useSiweAuth";
 import DirectMessages from "./DirectMessages";
+import { fxMorph } from "../../lib/fx";
 
 const MAX_CHARS = 280;
 const FEED_TABS = ["All", "Alpha", "Discussion"];
@@ -651,7 +652,7 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
               {["room", "dms"].map((v) => (
                 <button
                   key={v}
-                  onClick={() => setChatView(v)}
+                  onClick={() => (chatView === v ? setChatView(v) : fxMorph(() => setChatView(v)))}
                   style={{
                     fontFamily: "var(--mono)", fontSize: 11, letterSpacing: "0.06em",
                     padding: "3px 10px", borderRadius: 4, cursor: "pointer",
@@ -700,7 +701,7 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
             <button
               key={tab}
               style={styles.filterTab(feedFilter === tab)}
-              onClick={() => setFeedFilter(tab)}
+              onClick={() => (feedFilter === tab ? setFeedFilter(tab) : fxMorph(() => setFeedFilter(tab)))}
             >
               {tab}
             </button>
@@ -755,7 +756,7 @@ export default function CommunityChat({ tokenId, wallet, onConnect, addToast, ho
             const tag = detectTag(msg.text);
 
             return (
-              <div key={msg.id} style={styles.bubble(isOwn)}>
+              <div key={msg.id} className="fx-marketplace-a-msg" style={styles.bubble(isOwn)}>
                 <div style={styles.authorRow}>
                   <span style={styles.authorName}>
                     {shortenAddress(msg.author)}

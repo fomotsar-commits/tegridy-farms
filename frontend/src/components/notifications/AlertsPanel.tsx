@@ -52,7 +52,9 @@ export function AlertsPanel() {
 
   return (
     <div className="space-y-4">
-      <ArtCard pageId="alerts" idx={2} padding="p-0">
+      {/* fx-rise on each art card: it rises into place as it scrolls in (styles/fx.css), and ends
+          with no animation in effect. TelegramLinkPanel carries its own. */}
+      <ArtCard pageId="alerts" idx={2} padding="p-0" className="fx-rise">
         <AlertRuleBuilder
           rules={alerts.rules}
           limit={alerts.limit}
@@ -64,7 +66,7 @@ export function AlertsPanel() {
         />
       </ArtCard>
 
-      <ArtCard pageId="alerts" idx={3} padding="p-0">
+      <ArtCard pageId="alerts" idx={3} padding="p-0" className="fx-rise">
         <NotificationInbox
           entries={inbox.entries}
           unread={inbox.unread}
@@ -77,7 +79,7 @@ export function AlertsPanel() {
         />
       </ArtCard>
 
-      <ArtCard pageId="alerts" idx={4} padding="p-0">
+      <ArtCard pageId="alerts" idx={4} padding="p-0" className="fx-rise">
         <DeliveryChannelNotice channels={inbox.channels} onSubscribe={inbox.requestNotificationPermission} />
       </ArtCard>
 

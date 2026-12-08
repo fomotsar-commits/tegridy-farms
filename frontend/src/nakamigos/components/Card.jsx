@@ -25,7 +25,7 @@ export default memo(function Card({ nft, idx, onPick, view, isFavorite, onToggle
 
   return (
     <div
-      className={skipReveal ? undefined : "card-reveal"}
+      className={skipReveal ? undefined : "card-reveal fx-marketplace-a-card"}
       style={skipReveal ? undefined : { animationDelay: `${Math.min(idx * 25, 250)}ms` }}
       onClick={handleClick}
       role="button"
@@ -34,7 +34,7 @@ export default memo(function Card({ nft, idx, onPick, view, isFavorite, onToggle
       onKeyDown={handleKeyDown}
       aria-label={`${nft.name}${nft.rank ? `, rank ${nft.rank}` : ""}${nft.price != null ? `, ${formatListingPrice(nft)} ETH` : ""}`}
     >
-      <div className={`nft-card ${view}`}>
+      <div className={`nft-card ${view} fx-marketplace-a-trace`}>
         <div className="card-image-wrap">
           <NftImage nft={nft} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
 

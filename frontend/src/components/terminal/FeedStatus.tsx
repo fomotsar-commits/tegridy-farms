@@ -3,6 +3,7 @@ import type { TerminalFeed } from '../../lib/terminal/feed';
 import { NOT_A_ZERO } from '../../lib/terminal/feedBanner';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { FxLight } from '../fx';
 
 // What the feed is, in words, before any row is drawn.
 //
@@ -41,8 +42,23 @@ export function FeedStatus({ status, detail, feed, syncedAt, onRetry }: FeedStat
   const showRetry = status === 'unavailable' || status === 'backfilling';
 
   return (
-    <div className={`relative isolate rounded-xl border px-4 py-3 ${TONES[status]}`} role="status">
+    <div
+      className={`relative isolate rounded-xl border px-4 py-3 ${TONES[status]}`}
+      role="status"
+      data-fx-terminal-copy-read={status}
+    >
       <CardArt pageId="terminal" idx={3} />
+      {/* The feed's live light and its read beam, as on the market banner (MarketFeedStatus.tsx,
+          styles/fx-terminal-copy.css): over the art, under the words. The two banners never show
+          together, so the page keeps to two lights. */}
+      <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]">
+        <FxLight variant="fill" strength={0.45} />
+      </span>
+      <span
+        key={status}
+        aria-hidden="true"
+        className="fx-terminal-copy-scan pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]"
+      />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-white">{TITLES[status]}</h2>
         {showRetry ? (
@@ -50,6 +66,7 @@ export function FeedStatus({ status, detail, feed, syncedAt, onRetry }: FeedStat
             type="button"
             onClick={onRetry}
             className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-white/25 px-3 text-xs font-medium text-white hover:bg-white/10"
+            data-fx-sheen=""
           >
             Try again
           </button>

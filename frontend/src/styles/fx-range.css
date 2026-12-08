@@ -1,0 +1,230 @@
+/* ═══ RANGE POOLS: the area's own light (on top of styles/fx.css, read with lib/fx.ts) ═══════════
+   One idea, said four ways: a range is a band of prices between two edges, and it earns while the
+   price is inside it.
+   - .fx-range-rails   the page's art: two rails of green light and the band between them breathe
+                       apart and together, and a gold thread (the price) wanders between them.
+   - .fx-range-title   the heading's mark: two edges and a band under it, and a glint that travels
+                       from edge to edge and back, as a price inside a range does.
+   - .fx-range-strip   the range picture: while the price is in range, light flows through the band
+                       (it earns) and the band glows; out of range it is still. Its price lines glow
+                       in their own colours.
+   - .fx-range-dial    the holdings dial's curve glows; its handle glows green in range, amber out.
+   And the kit's language on the cards:
+   - .fx-range-card    the curve Card (curve/ui.tsx) paints its colour inline, which beats fx.css's
+                       pointer light, so the light and the tap ring are drawn here as an overlay over
+                       the card's art and under its words (z -1 inside the card's `isolate`), as
+                       [data-fx-surface] draws them. It dims while a form in it is in use and goes
+                       dark while a review, a send or an outcome is on the card. Its title comes
+                       into focus as it scrolls in.
+   - .fx-range-risks   the Risks list: opened, its lines arrive one after another.
+   Every rule is under html[data-fx] full or lite: off (reduced motion, Save-Data) gets none of it.
+   Phones (lite) get transform and opacity only. Entrances fill `backwards`, so nothing is left
+   transformed. Nothing here sizes or moves a box at rest. The money controls (amounts, prices,
+   the drag, the presets, slippage, Review and the position buttons) carry none of it.
+   ═════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ─── 1. The page's art: the range's rails (off: three empty spans, nothing drawn) ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-rails {
+  display: block;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: 0.8;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-rails-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 30%;
+  right: 30%;
+  border-left: 1px solid rgba(110, 231, 183, 0.34);
+  border-right: 1px solid rgba(110, 231, 183, 0.34);
+  background: linear-gradient(90deg, rgba(34, 197, 94, 0.09), rgba(49, 208, 170, 0.02) 22%, transparent 50%, rgba(49, 208, 170, 0.02) 78%, rgba(34, 197, 94, 0.09));
+  box-shadow: inset 16px 0 26px -18px rgba(52, 211, 153, 0.55), inset -16px 0 26px -18px rgba(52, 211, 153, 0.55);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 18%, #000 82%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 18%, #000 82%, transparent);
+  transform-origin: 50% 50%;
+  animation: fx-range-breathe 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-rails-now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: linear-gradient(to bottom, transparent 8%, rgba(245, 228, 184, 0.3) 35%, rgba(245, 228, 184, 0.3) 65%, transparent 92%);
+  animation: fx-range-wander 34s ease-in-out infinite alternate;
+  will-change: transform;
+}
+/* The band is 40% of the screen; at its narrowest a half is 16% across, and the price wanders 10% at most: always inside. */
+@keyframes fx-range-breathe {
+  from { transform: scaleX(0.8); }
+  to { transform: scaleX(1.1); }
+}
+@keyframes fx-range-wander {
+  0% { transform: translate3d(-9vw, 0, 0); }
+  45% { transform: translate3d(3vw, 0, 0); }
+  100% { transform: translate3d(10vw, 0, 0); }
+}
+
+/* ─── 2. The heading's mark: two edges, the band, and a price travelling inside it ───
+   Both marks sit in the heading's own bottom margin (mb-3), out of flow: nothing moves. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-title { position: relative; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-title::after {
+  content: '';
+  position: absolute;
+  left: 0.06em;
+  bottom: -0.6rem;
+  width: 3.2em;
+  height: 0.45rem;
+  pointer-events: none;
+  background:
+    linear-gradient(#34d399, #34d399) left center / 2px 100% no-repeat,
+    linear-gradient(#34d399, #34d399) right center / 2px 100% no-repeat,
+    linear-gradient(90deg, rgba(34, 197, 94, 0.6), rgba(49, 208, 170, 0.22) 50%, rgba(34, 197, 94, 0.6)) center / calc(100% - 4px) 3px no-repeat;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-title::before {
+  content: '';
+  position: absolute;
+  left: calc(0.06em + 2px);
+  bottom: calc(-0.6rem + (0.45rem - 3px) / 2);
+  width: 0.7em;
+  height: 3px;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(236, 253, 245, 0.95), transparent);
+  animation: fx-range-glint 5.5s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+  will-change: transform;
+}
+@keyframes fx-range-glint {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(calc(3.2em - 0.7em - 4px), 0, 0); }
+}
+
+/* ─── 3. The cards: the pointer's light and the tap ring, over the art and under the words ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-card:not([data-fx-surface])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  background: radial-gradient(480px circle at var(--fx-x) var(--fx-y), rgba(167, 139, 250, 0.18), rgba(49, 208, 170, 0.07) 38%, transparent 62%);
+}
+html[data-fx='full'] .fx-range-card:not([data-fx-surface])[data-fx-hot]::after { opacity: 1; }
+/* A form in use: the light settles down, as fx.css settles the art's. */
+html[data-fx='full'] .fx-range-card:not([data-fx-surface])[data-fx-hot]:focus-within::after { opacity: 0.35; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-card:not([data-fx-surface])[data-fx-press]::after {
+  opacity: 1;
+  transition: none;
+  background: radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(196, 181, 253, calc(0.55 * var(--fx-glow))) var(--fx-ring), rgba(49, 208, 170, calc(0.22 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)), radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(220, 210, 255, calc(0.38 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
+  animation: fx-press 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* A review, a send or its outcome on the card, or a form sending: no light at all. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-card:has([data-testid^='tx-'], fieldset:disabled)::after { display: none; }
+
+/* The card's title comes into focus as it scrolls in (as fx.css does for section headings),
+   without the tracking, so no line of it rewraps. Ends with nothing in effect. */
+@supports (animation-timeline: view()) {
+  html:is([data-fx='full'], [data-fx='lite']) .fx-range-card > h2 {
+    animation-name: fx-range-title-in;
+    animation-fill-mode: backwards;
+    animation-timing-function: linear;
+    animation-timeline: view();
+    animation-range: cover 0% cover 16%;
+  }
+  html[data-fx='full'] .fx-range-card > h2 { animation-name: fx-range-title-in-lens; }
+}
+@keyframes fx-range-title-in {
+  from { opacity: 0.1; transform: translate3d(-12px, 0, 0); }
+}
+@keyframes fx-range-title-in-lens {
+  from { opacity: 0.1; transform: translate3d(-12px, 0, 0); filter: blur(5px); }
+}
+
+/* ─── 4. The range picture: in range, it earns, and light flows through the band ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-strip[data-where='inside'] .fx-range-flow { overflow: hidden; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-strip[data-where='inside'] .fx-range-flow::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 55%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(74, 222, 128, 0.2) 40%, rgba(220, 252, 231, 0.38) 50%, rgba(74, 222, 128, 0.2) 60%, transparent);
+  transform: translate3d(-100%, 0, 0);
+  animation: fx-range-flow 4.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-strip[data-where='inside'] .fx-range-flow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 14px rgba(34, 197, 94, 0.42);
+  animation: fx-range-pulse 2.8s ease-in-out infinite alternate;
+}
+@keyframes fx-range-flow {
+  from { transform: translate3d(-100%, 0, 0); }
+  to { transform: translate3d(185%, 0, 0); }
+}
+@keyframes fx-range-pulse {
+  from { opacity: 0.25; }
+  to { opacity: 1; }
+}
+/* A form in use, or one sending: the picture holds still. */
+html:is([data-fx='full'], [data-fx='lite']) :is(fieldset:focus-within, fieldset:disabled, [data-fx-still]) .fx-range-strip[data-where='inside'] .fx-range-flow::before,
+html:is([data-fx='full'], [data-fx='lite']) :is(fieldset:focus-within, fieldset:disabled, [data-fx-still]) .fx-range-strip[data-where='inside'] .fx-range-flow::after {
+  animation: none;
+  opacity: 0;
+}
+/* The price lines glow in their own colours (still: they move only when the prices do). */
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-strip .fx-range-mark-now { box-shadow: 0 0 8px 1px rgba(34, 197, 94, 0.7); }
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-strip .fx-range-mark-market { box-shadow: 0 0 8px 1px rgba(245, 228, 184, 0.45); }
+
+/* ─── 5. The holdings dial: a lit curve, and a handle that glows the way the position stands ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-dial .fx-range-curve { filter: drop-shadow(0 0 3px rgba(196, 181, 253, 0.7)); }
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-dial[data-where='inside'] .fx-range-handle { filter: drop-shadow(0 0 5px rgba(16, 185, 129, 0.85)); }
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-dial:not([data-where='inside']) .fx-range-handle { filter: drop-shadow(0 0 5px rgba(245, 158, 11, 0.85)); }
+
+/* ─── 6. Risks: opened, the lines arrive one after another ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-risks[open] > ul > li {
+  animation: fx-range-line-in 0.44s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--fx-range-i, 0) * 42ms);
+}
+html[data-fx='full'] .fx-range-risks[open] > ul > li { animation-name: fx-range-line-in-lens; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-risks > ul > li:nth-child(2) { --fx-range-i: 1; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-risks > ul > li:nth-child(3) { --fx-range-i: 2; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-risks > ul > li:nth-child(4) { --fx-range-i: 3; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-risks > ul > li:nth-child(5) { --fx-range-i: 4; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-risks > ul > li:nth-child(6) { --fx-range-i: 5; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-risks > ul > li:nth-child(7) { --fx-range-i: 6; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-risks > ul > li:nth-child(8) { --fx-range-i: 7; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-risks > ul > li:nth-child(n + 9) { --fx-range-i: 8; }
+@keyframes fx-range-line-in {
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+}
+@keyframes fx-range-line-in-lens {
+  from { opacity: 0; transform: translate3d(0, 6px, 0); filter: blur(4px); }
+}
+
+/* ─── 7. Off means off, even before lib/fx.ts has heard the change ─── */
+@media (prefers-reduced-motion: reduce) {
+  .fx-range-rails,
+  .fx-range-rails-band,
+  .fx-range-rails-now,
+  .fx-range-title::before,
+  .fx-range-card > h2,
+  .fx-range-strip .fx-range-flow::before,
+  .fx-range-strip .fx-range-flow::after,
+  .fx-range-risks > ul > li {
+    animation: none !important;
+  }
+}

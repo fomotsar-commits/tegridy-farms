@@ -85,6 +85,7 @@ export function ClockLine() {
            trade: the address is posted because the buyer chose to post it. */
         <a
           href={`https://x.com/intent/post?text=${encodeURIComponent(post)}`}
+          data-fx-sheen=""
           target="_blank"
           rel="noopener noreferrer"
           onClick={() => {

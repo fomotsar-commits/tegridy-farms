@@ -45,7 +45,8 @@ export function CostBasisPicker({
         ))}
       </div>
 
-      <p className="mt-3 text-[11px] leading-relaxed text-white/50">Selected: {methodInfo(method).label}</p>
+      {/* Keyed by the method: each new choice settles in like fresh ink (styles/fx-records.css). */}
+      <p key={method} className="mt-3 text-[11px] leading-relaxed text-white/50 fx-records-ink">Selected: {methodInfo(method).label}</p>
     </fieldset>
   );
 }

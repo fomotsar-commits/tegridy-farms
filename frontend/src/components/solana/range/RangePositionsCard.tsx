@@ -58,7 +58,7 @@ export function RangePositionsCard(p: {
   const list = p.read?.kind === 'ok' ? p.read.value : null;
 
   return (
-    <Card title="Your range positions" testId="range-positions" art={<CardArt pageId="range-pools" idx={3} />}>
+    <Card title="Your range positions" testId="range-positions" art={<CardArt pageId="range-pools" idx={3} />} className="fx-range-card">
       {!connected ? (
         <>
           <p className="text-white/70">Connect a wallet to see the range positions it holds.</p>
@@ -69,7 +69,7 @@ export function RangePositionsCard(p: {
       ) : p.read.kind === 'unread' ? (
         <div className="space-y-2">
           <Notice tone="warn">Your positions could not be read just now. This does not mean you have none.</Notice>
-          <button type="button" className="btn-secondary min-h-[44px] px-4 text-[12px]" onClick={p.onReadAgain}>
+          <button type="button" className="btn-secondary min-h-[44px] px-4 text-[12px]" onClick={p.onReadAgain} data-fx-sheen="">
             Read again
           </button>
         </div>

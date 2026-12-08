@@ -147,8 +147,8 @@ const actionBtnStyle = {
 function LegendaryGallery({ onFindInGallery }) {
   return (
     <div style={{ marginTop: 40 }}>
-      <h3 style={sectionHeadingStyle}>{"\u{1F451}"} 20 LEGENDARY 1/1 APES</h3>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
+      <h3 className="fx-marketplace-a-pen" style={sectionHeadingStyle}>{"\u{1F451}"} 20 LEGENDARY 1/1 APES</h3>
+      <div className="fx-stagger" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
         {JB_LEGENDARIES.map(({ name, description }) => {
           const category = LEGENDARY_CATEGORIES[name] || "Legendary";
           return (
@@ -206,8 +206,8 @@ function RarestTraitsTable({ onViewInGallery }) {
 
   return (
     <div style={{ marginTop: 40 }}>
-      <h3 style={sectionHeadingStyle}>{"\u{1F48E}"} RAREST STANDARD TRAITS</h3>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 10 }}>
+      <h3 className="fx-marketplace-a-pen" style={sectionHeadingStyle}>{"\u{1F48E}"} RAREST STANDARD TRAITS</h3>
+      <div className="fx-stagger" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 10 }}>
         {traits.map(({ trait, category, count, percentage }) => {
           const tier = getTierLabel(count);
           return (
@@ -253,8 +253,8 @@ function RarestTraitsTable({ onViewInGallery }) {
 function SkinTierPyramid() {
   return (
     <div style={{ marginTop: 40 }}>
-      <h3 style={sectionHeadingStyle}>{"\u{1F3C6}"} SKIN TIER PYRAMID</h3>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 600, margin: "0 auto" }}>
+      <h3 className="fx-marketplace-a-pen" style={sectionHeadingStyle}>{"\u{1F3C6}"} SKIN TIER PYRAMID</h3>
+      <div className="fx-marketplace-a-resolve" style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 600, margin: "0 auto" }}>
         {SKIN_TIERS.map(({ tier, skins, color, bg }, idx) => {
           // Pyramid widths: top narrow, bottom wide
           const widths = ["50%", "70%", "85%", "100%"];
@@ -372,7 +372,7 @@ function RugToRichesTimeline() {
 
   return (
     <div style={{ marginTop: 40 }}>
-      <h3 style={sectionHeadingStyle}>{"\u{1F4C5}"} RUG-TO-RICHES TIMELINE</h3>
+      <h3 className="fx-marketplace-a-pen" style={sectionHeadingStyle}>{"\u{1F4C5}"} RUG-TO-RICHES TIMELINE</h3>
       <TimelineGroup label="Rug-to-riches timeline" events={TIMELINE_EVENTS} group="apes" expanded={expanded} setExpanded={setExpanded} />
       {FAMILY_EVENTS.length > 0 && (
         <>
@@ -411,8 +411,8 @@ function FamilyEntry({ collection }) {
 function EcosystemMap() {
   return (
     <div style={{ marginTop: 40 }}>
-      <h3 style={sectionHeadingStyle}>{"\u{1F30D}"} ECOSYSTEM MAP</h3>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 12 }}>
+      <h3 className="fx-marketplace-a-pen" style={sectionHeadingStyle}>{"\u{1F30D}"} ECOSYSTEM MAP</h3>
+      <div className="fx-stagger" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 12 }}>
         {ECOSYSTEM_CHAINS.map(({ chain, color, bg, items }) => (
           <div key={chain} style={{
             ...cardBase,

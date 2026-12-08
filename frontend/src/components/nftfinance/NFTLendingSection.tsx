@@ -151,7 +151,7 @@ export function NFTLendingSection() {
       </m.div>
 
       {!LENDING_LIVE && (
-        <div className="relative isolate rounded-xl p-4" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }}>
+        <div className="relative isolate rounded-xl p-4" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }} data-fx-surface="" data-fx-nft-finance-lit="">
           <CardArt pageId="nft-finance" idx={17} />
           <p className="text-white text-[13px] font-semibold" style={LABEL_STYLE}>
             Opening soon on Gondi&apos;s lending contracts.
@@ -165,8 +165,11 @@ export function NFTLendingSection() {
         </div>
       )}
 
-      {/* Stats: two across on a phone so the tabs sit within one scroll of the top. */}
-      <m.div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-dwg="labels" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ ease: EASE, delay: 0.03 }}>
+      {/* Stats: two across on a phone so the tabs sit within one scroll of the top.
+          FX (styles/fx.css, fx-nft-finance.css): the labels arrive one after another as they scroll
+          in, each figure surfaces as it lands (keyed by its value, so a new reading lands again),
+          and the glass over each framed picture catches the light as the page scrolls past. */}
+      <m.div className="fx-stagger grid grid-cols-2 lg:grid-cols-4 gap-3" data-dwg="labels" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ ease: EASE, delay: 0.03 }}>
         {[
           {
             label: 'Open Offers',
@@ -200,9 +203,10 @@ export function NFTLendingSection() {
         ].map((s) => (
           // Only the art is clipped to the rounded tile: a clipping tile hid its own tooltip.
           // The tile with a tooltip open sits above its neighbours.
-          <div key={s.label} className="relative rounded-xl [&:has([role=tooltip])]:z-20" style={{ border: `1px solid ${CARD_BORDER}` }}>
+          <div key={s.label} className="relative rounded-xl [&:has([role=tooltip])]:z-20" style={{ border: `1px solid ${CARD_BORDER}` }} data-fx-nft-finance-frame="">
             <div className="absolute inset-0 overflow-hidden rounded-[11px]">
               <img src={s.art.src} {...artImgProps(s.art.src)} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" style={artStyle(s.art)} />
+              <span aria-hidden="true" className="fx-nft-finance-glare" />
             </div>
             <div
               className="relative z-10 m-2 rounded-lg p-3 md:p-4"
@@ -212,7 +216,7 @@ export function NFTLendingSection() {
                 {s.label}
                 <InfoTooltip text={s.tooltip} />
               </p>
-              <p className="text-white text-xl font-semibold" data-unread={s.value === '–' || s.value === 'Unavailable' ? '' : undefined} style={LABEL_STYLE}>
+              <p key={s.value} className="text-white text-xl font-semibold" data-unread={s.value === '–' || s.value === 'Unavailable' ? '' : undefined} data-fx-nft-finance-figure="" style={LABEL_STYLE}>
                 {s.value}
               </p>
               {s.basis && (
@@ -253,6 +257,7 @@ export function NFTLendingSection() {
             {activeTab === tab && (
               <m.div
                 data-dwg="pill"
+                data-fx-nft-finance-pill=""
                 layoutId="lending-tab-indicator"
                 className="absolute inset-0 rounded-lg"
                 style={{ background: 'var(--color-stan)', boxShadow: '0 4px 12px var(--color-stan-40)' }}
@@ -282,8 +287,9 @@ export function NFTLendingSection() {
         )}
       </AnimatePresence>
 
-      {/* How it works, one press away; the visible line is the risk line. */}
-      <div className="space-y-1" data-dwg="foot">
+      {/* How it works, one press away; the visible line is the risk line. It rises into place as it
+          scrolls in (styles/fx.css fx-rise). */}
+      <div className="space-y-1 fx-rise" data-dwg="foot">
         <p className="text-white/80 text-[13px]" style={LABEL_STYLE}>
           Lock NFT, get WETH. Repay on time or the lender keeps it.
         </p>
@@ -545,8 +551,9 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
     : !openConnectModal;
 
   return (
-    <div className="space-y-5" data-dwg="desk">
-      {/* Two groups, so a wide screen can stand the terms beside their result and the wall. */}
+    <div className="space-y-5" data-dwg="desk" data-fx-nft-finance-desk="">
+      {/* Two groups, so a wide screen can stand the terms beside their result and the wall.
+          FX: while this desk is in use, the loan's picture does not plot itself (fx-nft-finance.css). */}
       <div className="space-y-5" data-dwg="terms">
       <div>
         <label className="text-white/90 text-[11px] uppercase tracking-wider mb-2 block" style={LABEL_STYLE}>Collection</label>
@@ -738,6 +745,8 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
       {interestPerLoan !== null && principalWei !== null && (
         <m.div
           data-dwg="run"
+          data-fx-surface=""
+          data-fx-nft-finance-lit=""
           initial={{ opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
           className="relative isolate rounded-xl p-3 md:p-5"
@@ -811,7 +820,7 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
       </button>
       {/* A card like the ones above it, so the small print reads over the page's art. It reads as one
           press, so its summary takes the card's whole width (FinePrint's own is inline). */}
-      <div className="relative isolate rounded-xl px-3 [&_summary]:flex [&_summary]:w-full" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }} data-testid="lend-about-offers">
+      <div className="relative isolate rounded-xl px-3 [&_summary]:flex [&_summary]:w-full" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }} data-testid="lend-about-offers" data-fx-surface="" data-fx-nft-finance-lit="">
         <CardArt pageId="nft-finance" idx={30} />
         <FinePrint summary="About signed offers">
           <p>
@@ -949,7 +958,7 @@ function BorrowTab() {
           }}
         />
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" data-dwg="tickets">
+        <div className="fx-stagger grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" data-dwg="tickets">
           {shown.map(({ row, status }) => {
             const key = `${row.offer.lender}:${row.offer.offerId}`;
             return (
@@ -971,14 +980,16 @@ function BorrowTab() {
 }
 
 function EmptyCard({ title, line, action }: { title: string; line: string; action?: { label: string; onClick: () => void } }) {
+  // FX: a card that paints its own art takes the pointer's light over it, under its words; the
+  // one press here copies a link (no money), so a blade of light crosses it on hover (styles/fx.css).
   return (
-    <div className="relative overflow-hidden rounded-xl" data-dwg="empty" style={{ border: `1px solid ${CARD_BORDER}` }}>
+    <div className="relative overflow-hidden rounded-xl" data-dwg="empty" style={{ border: `1px solid ${CARD_BORDER}` }} data-fx-surface="">
       <ArtImg pageId="nft-lending" idx={4} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" />
       <div className="relative z-10 m-2 rounded-lg p-6 md:p-8 text-center" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(2px)', border: '1px solid rgba(255,255,255,0.08)' }}>
         <p className="text-[13px]" style={{ color: '#22c55e', textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>{title}</p>
         <p className="text-[11px] mt-1" style={{ color: '#22c55e', opacity: 0.85, textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>{line}</p>
         {action && (
-          <button type="button" onClick={action.onClick} className="btn-primary mt-3 min-h-[44px] px-4 rounded-xl text-[13px]">
+          <button type="button" onClick={action.onClick} className="btn-primary mt-3 min-h-[44px] px-4 rounded-xl text-[13px]" data-fx-sheen="">
             {action.label}
           </button>
         )}
@@ -1136,6 +1147,8 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
     <div
       data-dwg="ticket"
       data-kind="offer"
+      data-fx-surface=""
+      data-fx-nft-finance-lit=""
       className="relative isolate rounded-xl overflow-hidden cursor-pointer transition-all hover:border-purple-500/25"
       style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }}
       onClick={onToggle}

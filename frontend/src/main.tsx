@@ -52,6 +52,42 @@ installFx();
 import './nakamigos/App.css';
 // Last, so the FX layer's light lands over every card's own background.
 import './styles/fx.css';
+// Each area's own light and motion (styles/fx-<area>.css), after the kit so an area's rule wins a
+// tie. Here, never in a page: a stylesheet a lazy chunk imports fails check-dist-graph gate G and
+// would reach only that chunk's routes.
+import './styles/fx-charts-numbers.css';
+import './styles/fx-community.css';
+import './styles/fx-curve-solana.css';
+import './styles/fx-dashboard.css';
+import './styles/fx-dev-commerce.css';
+import './styles/fx-earn-farm.css';
+import './styles/fx-home-hero.css';
+import './styles/fx-home-sections.css';
+import './styles/fx-island.css';
+import './styles/fx-launch-hub.css';
+import './styles/fx-launch-sim.css';
+import './styles/fx-launchpad.css';
+import './styles/fx-marketplace-a.css';
+import './styles/fx-marketplace-b.css';
+import './styles/fx-nft-finance.css';
+import './styles/fx-other-chains.css';
+import './styles/fx-pools.css';
+import './styles/fx-range.css';
+import './styles/fx-read-pages.css';
+import './styles/fx-records.css';
+import './styles/fx-rooms.css';
+import './styles/fx-scan.css';
+import './styles/fx-shell-footer-tabs.css';
+import './styles/fx-shell-nav.css';
+import './styles/fx-solana-lp-a.css';
+import './styles/fx-solana-lp-b.css';
+import './styles/fx-swap-evm.css';
+import './styles/fx-swap-solana.css';
+import './styles/fx-terminal-copy.css';
+import './styles/fx-transitions-loading.css';
+import './styles/fx-trust.css';
+import './styles/fx-ui-kit.css';
+import './styles/fx-yield.css';
 
 const el = document.getElementById('root');
 if (!el) throw new Error('Missing #root element');

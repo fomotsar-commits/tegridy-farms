@@ -20,6 +20,7 @@ import {
 } from '../lib/constants';
 import { GONDI_LOAN_ADDRESS } from '../lib/gondi/loanOffer.js';
 import { artImgProps } from '../lib/artSrcSet';
+import { FxLight } from '../components/fx';
 
 const fade = { hidden: { opacity: 0, y: 24 }, visible: { opacity: 1, y: 0 } };
 
@@ -61,19 +62,29 @@ function ArtCard({
   children,
   className = '',
   padding = 'p-5 md:p-6',
+  tilt = false,
 }: {
   art: ArtPiece;
   children: React.ReactNode;
   className?: string;
   padding?: string;
+  /** A purely decorative card (no link, no control) leans with the pointer (styles/fx.css). */
+  tilt?: boolean;
 }) {
   return (
+    // data-fx-surface: the pointer's light over the art frame, under the panel (styles/fx.css).
+    // data-fx-trust-read: the card's own view timeline, for the reading front, the ticks and the
+    // icons inside it (styles/fx-trust.css).
     <div
       className={`rounded-2xl relative overflow-hidden ${className}`}
       style={{ border: '1px solid var(--color-purple-12)' }}
+      data-fx-surface=""
+      data-fx-trust-read=""
+      data-fx-tilt={tilt ? '' : undefined}
     >
       <div className="absolute inset-0">
         <img src={art.src} {...artImgProps(art.src)} alt="" loading="lazy" className="w-full h-full object-cover" style={artStyle(art)} />
+        <span aria-hidden="true" data-fx-trust-scan={tilt ? undefined : 'long'} className="fx-trust-scan pointer-events-none absolute inset-0" />
       </div>
       <div
         className={`relative z-10 m-2 md:m-3 rounded-lg ${padding}`}
@@ -86,25 +97,25 @@ function ArtCard({
 }
 
 function ShieldIcon() {
-  return (<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><path d="M12 2l7 4v5c0 5.25-3.5 9.74-7 11-3.5-1.26-7-5.75-7-11V6l7-4z"/></svg>);
+  return (<svg className="fx-trust-sketch" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><path d="M12 2l7 4v5c0 5.25-3.5 9.74-7 11-3.5-1.26-7-5.75-7-11V6l7-4z"/></svg>);
 }
 function LockIcon() {
-  return (<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>);
+  return (<svg className="fx-trust-sketch" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>);
 }
 function ClockIcon() {
-  return (<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>);
+  return (<svg className="fx-trust-sketch" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>);
 }
 function EyeOffIcon() {
-  return (<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>);
+  return (<svg className="fx-trust-sketch" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>);
 }
 function ZapOffIcon() {
-  return (<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><polyline points="12.41 6.75 13 2 10.57 4.92"/><polyline points="18.57 12.91 21 10 15.66 10"/><polyline points="8 8 3 14 12 14 11 22 16 16"/><line x1="1" y1="1" x2="23" y2="23"/></svg>);
+  return (<svg className="fx-trust-sketch" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><polyline points="12.41 6.75 13 2 10.57 4.92"/><polyline points="18.57 12.91 21 10 15.66 10"/><polyline points="8 8 3 14 12 14 11 22 16 16"/><line x1="1" y1="1" x2="23" y2="23"/></svg>);
 }
 function PauseIcon() {
-  return (<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/></svg>);
+  return (<svg className="fx-trust-sketch" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/></svg>);
 }
 function CheckIcon() {
-  return (<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>);
+  return (<svg className="fx-trust-tick" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>);
 }
 
 const iconMap: Record<string, () => React.ReactNode> = {
@@ -135,12 +146,14 @@ export default function SecurityPage() {
     <div className="-mt-14 relative min-h-screen">
       <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
         <ArtImg pageId="security" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
+        {/* Live light over the page's art, under every word (components/fx/FxLight.tsx): this page's one. */}
+        <FxLight variant="fill" strength={0.4} />
       </div>
       <div className="relative z-10 page-column mx-auto px-4 md:px-6 pt-32 pb-20">
 
         {/* Hero */}
         <m.div initial="hidden" animate="visible" variants={fade} transition={{ duration: 0.6 }} className="text-center mb-16">
-          <h1 className="text-4xl md:text-5xl font-bold mb-4 text-white" style={{ fontFamily: 'var(--font-family-heading)', textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>Security &amp; Transparency</h1>
+          <h1 data-fx-trust-title="" className="text-4xl md:text-5xl font-bold mb-4 text-white" style={{ fontFamily: 'var(--font-family-heading)', textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>Security &amp; Transparency</h1>
           <p className="text-white/85 max-w-2xl mx-auto text-lg" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>Every claim on this page is one you can verify yourself: source-verified contracts on Etherscan, a public audit trail, and code that stays immutable after deployment. Here is the full record, including what we haven't done yet.</p>
         </m.div>
 
@@ -172,6 +185,8 @@ export default function SecurityPage() {
             <CardArt pageId="security" idx={22} />
             <h2 className="text-lg md:text-xl font-bold text-amber-300 mb-2" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>No paid third-party audit yet. Here is exactly what we do instead</h2>
             <p className="text-white/85 text-sm md:text-base" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>We have not commissioned a paid audit from an outside security firm. In its place we run repeated internal multi-agent security reviews backed by an extensive Foundry test suite, track every finding and fix in public audit files, and keep the code immutable and non-upgradeable after deployment. The methodology, artifacts, and still-open items are all linked below: read the source of truth directly.</p>
+            {/* This notice's seal: a ring of light at its edge (styles/fx-trust.css). Out of flow, no words. */}
+            <span aria-hidden="true" data-fx-trust-seal="amber" className="fx-trust-seal pointer-events-none absolute inset-0 rounded-[inherit]" />
           </div>
         </m.div>
 
@@ -191,7 +206,7 @@ export default function SecurityPage() {
           <h3 className="text-2xl font-bold mb-6 flex items-center gap-3"><ShieldIcon /> Audit Methodology</h3>
           <ArtCard art={pageArt('security', 1)}>
             <p className="text-[#22c55e] mb-5" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>Our internal security audit employed red team testing across the full protocol surface. The final audit round included comprehensive re-testing of every previously identified finding.</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div data-fx-trust-ticks="" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {[
                 '90+ Foundry test files, 1,500+ tests across the suite',
                 'Reentrancy attack simulations',
@@ -207,12 +222,12 @@ export default function SecurityPage() {
                 live in the repo as markdown so they version with the code. */}
             <div className="flex flex-wrap gap-3 mt-5">
               <a href={`${SOURCE_URL}/docs/archive/SECURITY_AUDIT_300_AGENT.md`}
-                target="_blank" rel="noopener noreferrer"
+                target="_blank" rel="noopener noreferrer" data-fx-magnet="" data-fx-sheen=""
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-purple-600 hover:bg-purple-500 transition-colors">
                 View Full Audit
               </a>
               <a href={`${SOURCE_URL}/docs/AUDITS.md`}
-                target="_blank" rel="noopener noreferrer"
+                target="_blank" rel="noopener noreferrer" data-fx-magnet="" data-fx-sheen=""
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-white/90 border border-white/15 hover:border-white/30 transition-colors">
                 All Audit Artifacts
               </a>
@@ -234,42 +249,42 @@ export default function SecurityPage() {
             <div className="flex flex-wrap gap-3">
               <a
                 href={`${SOURCE_URL}/docs/audits/audit_101/PASS7_2026_05_03.md`}
-                target="_blank" rel="noopener noreferrer"
+                target="_blank" rel="noopener noreferrer" data-fx-magnet="" data-fx-sheen=""
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-500 transition-colors"
               >
                 Pass-7 audit + remediation (May 3)
               </a>
               <a
                 href={`${SOURCE_URL}/docs/audits/audit_101/PASS6_2026_05_03.md`}
-                target="_blank" rel="noopener noreferrer"
+                target="_blank" rel="noopener noreferrer" data-fx-magnet="" data-fx-sheen=""
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-500 transition-colors"
               >
                 Pass-6 fresh-eyes audit (May 3)
               </a>
               <a
                 href={`${SOURCE_URL}/docs/audits/audit_101/POST_REMEDIATION_LEDGER.md`}
-                target="_blank" rel="noopener noreferrer"
+                target="_blank" rel="noopener noreferrer" data-fx-magnet="" data-fx-sheen=""
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-500 transition-colors"
               >
                 Post-remediation ledger (Apr 26)
               </a>
               <a
                 href={`${SOURCE_URL}/docs/archive/SECURITY_AUDIT_300_AGENT.md`}
-                target="_blank" rel="noopener noreferrer"
+                target="_blank" rel="noopener noreferrer" data-fx-magnet="" data-fx-sheen=""
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white bg-purple-600 hover:bg-purple-500 transition-colors"
               >
                 300-agent review
               </a>
               <a
                 href={`${SOURCE_URL}/docs/audits/archive/SECURITY_AUDIT_OPUS.md`}
-                target="_blank" rel="noopener noreferrer"
+                target="_blank" rel="noopener noreferrer" data-fx-magnet="" data-fx-sheen=""
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white/90 border border-white/15 hover:border-white/30 transition-colors"
               >
                 Opus review
               </a>
               <a
                 href={`${SOURCE_URL}/docs/AUDITS.md`}
-                target="_blank" rel="noopener noreferrer"
+                target="_blank" rel="noopener noreferrer" data-fx-magnet="" data-fx-sheen=""
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white/90 border border-white/15 hover:border-white/30 transition-colors"
               >
                 All audit files
@@ -281,12 +296,12 @@ export default function SecurityPage() {
         {/* Smart Contract Design */}
         <m.section initial="hidden" whileInView="visible" viewport={{ once: true }} variants={fade} transition={{ duration: 0.5, delay: 0.1 }} className="mb-14">
           <h3 className="text-2xl font-bold mb-6">Smart Contract Design</h3>
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 fx-stagger">
             {PROTECTIONS.map((p, i) => {
               const Icon = iconMap[p.icon];
               const artPiece = pageArt('security', 3 + i);
               return (
-                <ArtCard key={p.title} art={artPiece} padding="p-5">
+                <ArtCard key={p.title} art={artPiece} padding="p-5" tilt>
                   <div className="mb-3">{Icon && <Icon />}</div>
                   <h4 className="font-semibold text-white text-sm md:text-base mb-1" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>{p.title}</h4>
                   <p className="text-[#22c55e] text-xs md:text-sm" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.85)' }}>{p.desc}</p>
@@ -299,14 +314,15 @@ export default function SecurityPage() {
         {/* Contract Addresses */}
         <m.section initial="hidden" whileInView="visible" viewport={{ once: true }} variants={fade} transition={{ duration: 0.5, delay: 0.15 }} className="mb-14">
           <h3 className="text-2xl font-bold mb-6">Contract Addresses</h3>
-          <div className="space-y-3">
+          <div className="space-y-3 fx-stagger">
             {CONTRACTS.map((c, i) => {
               const artPiece = pageArt('security', 9 + i);
               const deployed = isDeployed(c.address);
               return (
-                <div key={c.name} className="rounded-xl relative overflow-hidden" style={{ border: '1px solid var(--color-purple-12)' }}>
+                <div key={c.name} className="rounded-xl relative overflow-hidden" style={{ border: '1px solid var(--color-purple-12)' }} data-fx-surface="" data-fx-trust-read="">
                   <div className="absolute inset-0">
                     <img src={artPiece.src} {...artImgProps(artPiece.src)} alt="" loading="lazy" className="w-full h-full object-cover" />
+                    <span aria-hidden="true" className="fx-trust-scan pointer-events-none absolute inset-0" />
                   </div>
                   <div className="relative z-10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
@@ -341,7 +357,7 @@ export default function SecurityPage() {
         <m.section initial="hidden" whileInView="visible" viewport={{ once: true }} variants={fade} transition={{ duration: 0.5, delay: 0.2 }} className="mb-14">
           <h3 className="text-2xl font-bold mb-6">Transparency</h3>
           <ArtCard art={pageArt('security', 15)}>
-            <div className="space-y-3">
+            <div data-fx-trust-ticks="" className="space-y-3">
               {[
                 "Protocol swap fees go on-chain, after a referral share, to the venue's treasury Safe (see Treasury)",
                 'Sensitive admin changes are timelocked (24-48h); emergency pause and some operational setters act immediately',
@@ -364,7 +380,7 @@ export default function SecurityPage() {
               {BOUNTY_TIERS.map((t, i) => {
                 const artPiece = pageArt('security', 17 + i);
                 return (
-                  <div key={t.severity} className="rounded-xl relative overflow-hidden" style={{ border: '1px solid var(--color-purple-12)' }}>
+                  <div key={t.severity} className="rounded-xl relative overflow-hidden" style={{ border: '1px solid var(--color-purple-12)' }} data-fx-surface="" data-fx-tilt="">
                     <div className="absolute inset-0">
                       <img src={artPiece.src} {...artImgProps(artPiece.src)} alt="" loading="lazy" className="w-full h-full object-cover" />
                     </div>
@@ -384,7 +400,7 @@ export default function SecurityPage() {
         <m.section initial="hidden" whileInView="visible" viewport={{ once: true }} variants={fade} transition={{ duration: 0.5, delay: 0.3 }}>
           <h3 className="text-2xl font-bold mb-6 flex items-center gap-3"><LockIcon /> Multisig &amp; Governance</h3>
           <ArtCard art={pageArt('security', 21)}>
-            <div className="space-y-3">
+            <div data-fx-trust-ticks="" className="space-y-3">
               {[
                 'Single-operator admin key today (one EOA); multisig migration in progress',
                 'Sensitive parameter changes (treasury, fee recipients, fees, emission budget, oracle floors) require a 24-48h timelock',

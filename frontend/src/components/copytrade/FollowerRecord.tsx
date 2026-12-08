@@ -111,7 +111,8 @@ export function FollowerRecord({
         </p>
       ) : (
         <>
-          <ul className="mt-4 space-y-1.5 text-xs text-white/85">
+          {/* fx-stagger: each followed address's record rises into place, one after another (styles/fx.css). */}
+          <ul className="mt-4 space-y-1.5 text-xs text-white/85 fx-stagger">
             {byLeader.map((row) => (
               <li key={row.leader} className="flex flex-wrap items-baseline gap-x-2">
                 <span className="font-mono">{shortenAddress(row.leader, 6)}</span>

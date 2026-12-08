@@ -10,6 +10,7 @@ import { usePageTitle } from '../hooks/usePageTitle';
 import { trackPageView } from '../lib/analytics';
 import { ArtImg } from '../components/ArtImg';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
+import { FxLight } from '../components/fx';
 import { CardArt } from '../components/ui/CardArt';
 import { FinePrint } from '../components/ui/FinePrint';
 import { LaunchGate } from '../components/LaunchGate';
@@ -164,15 +165,20 @@ export function DeploymentBanner({
       transition={{ duration: 0.4 }}
       className={CARD}
       style={CARD_STYLE}
+      data-fx-surface=""
     >
       <div className="absolute inset-0">
         <ArtImg pageId="curve-launch" idx={1} alt="" loading="lazy" className="w-full h-full object-cover" style={{ filter: 'blur(1.5px)' }} />
         <div className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.72)' }} />
+        {/* Live light over the banner's veil (components/fx/FxLight.tsx), then the curve itself drawn
+            in light across the art, a bead riding it toward graduation (styles/fx-curve-solana.css). */}
+        <FxLight variant="fill" strength={0.42} />
+        <span aria-hidden="true" className="fx-curve-solana-arc absolute inset-0 pointer-events-none" />
       </div>
       <div className="relative z-10" style={SHADOW}>
         <div className="flex flex-wrap items-center gap-2 mb-1.5">
           <h1 className="heading-luxury text-[18px] text-white">Memetics Curve</h1>
-          <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-semibold border ${c.tone}`}>{c.badge}</span>
+          <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-semibold border ${c.tone}`} data-fx-curve-solana-probe={key}>{c.badge}</span>
         </div>
         <p className="text-white/60 text-[11px] leading-relaxed">{c.line}</p>
         {probe?.kind === 'unreadable' && <p className="text-rose-200/80 text-[10px] mt-1.5 break-all">{probe.detail}</p>}
@@ -202,11 +208,11 @@ export function DeploymentBanner({
         {(probe?.kind === 'closed' || probe?.kind === 'not-a-program' || probe?.kind === 'not-deployed') && (
           <div className="mt-3 flex flex-wrap gap-2">
             {isCurveLaunchOpen() && (
-              <Link to="/eth-curve" className="btn-primary px-4 py-2 text-[12px]">
+              <Link to="/eth-curve" data-fx-magnet="" className="btn-primary px-4 py-2 text-[12px]">
                 The Memetics Curve is LIVE on Ethereum, Base + Robinhood →
               </Link>
             )}
-            <Link to="/solana" className="btn-secondary px-4 py-2 text-[12px]">
+            <Link to="/solana" data-fx-magnet="" data-fx-sheen="" className="btn-secondary px-4 py-2 text-[12px]">
               Swap any Solana token
             </Link>
           </div>
@@ -534,7 +540,7 @@ export function CreateChecklist({
   const g = global;
   const treasury = describeTreasury(g?.feeRecipient ?? null);
   return (
-    <Card title="Open a launch" art={<CardArt pageId="curve-launch" idx={5} />}>
+    <Card title="Open a launch" art={<CardArt pageId="curve-launch" idx={5} />} className="fx-rise">
       {launchingOff && <p className="text-white/85">{launchingOff}</p>}
 
       <p className="text-white/50 pt-1">Your mint must satisfy:</p>
@@ -813,7 +819,7 @@ export function CurveLaunchView({
 
 function CurveExplainer({ treasury }: { treasury: TreasuryDescription }) {
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 fx-stagger">
       <Card title="What this is" art={<CardArt pageId="curve-launch" idx={7} />}>
         <p>Our own Solana bonding curve. A launch graduates into our own AMM.</p>
         <FinePrint>

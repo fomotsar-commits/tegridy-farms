@@ -353,7 +353,7 @@ export default function SpeciesEncyclopedia({ onNavigateGallery }) {
           <div style={S.tierLabel(tier.color, tier.bg)}>
             {tier.label} ({tier.species.length})
           </div>
-          <div style={S.speciesGrid}>
+          <div className="fx-marketplace-b-grid fx-marketplace-b-scroll" style={S.speciesGrid}>
             {tier.species.map(sp => {
               const tierConf = TIER_MAP[sp.rarityTier];
               const color = tierConf?.color || "var(--text-dim)";
@@ -363,6 +363,7 @@ export default function SpeciesEncyclopedia({ onNavigateGallery }) {
               return (
                 <div
                   key={sp.letter}
+                  className="fx-marketplace-b-trace"
                   style={{
                     ...S.card(sp.rarityTier),
                     ...(isHovered ? S.cardHover : {}),
@@ -449,7 +450,7 @@ export default function SpeciesEncyclopedia({ onNavigateGallery }) {
         <div style={S.sectionSubtitle}>
           Each being carries one of 8 alignment lights. Only XEN (purple) is confirmed by the artist.
         </div>
-        <div style={S.alignmentGrid}>
+        <div className="fx-marketplace-b-grid fx-marketplace-b-scroll" style={S.alignmentGrid}>
           {Object.entries(alignments).map(([name, data]) => {
             const display = ALIGNMENT_DISPLAY[name] || { hex: "#666", confirmed: false };
             return (
@@ -473,7 +474,7 @@ export default function SpeciesEncyclopedia({ onNavigateGallery }) {
       {Object.keys(atomicNumbers).length > 0 && (
         <div style={{ marginTop: 36 }}>
           <h3 style={S.sectionTitle}>ATOMIC NUMBERS</h3>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 10 }}>
+          <div className="fx-marketplace-b-grid fx-marketplace-b-scroll" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 10 }}>
             {Object.entries(atomicNumbers).map(([num, data]) => (
               <div key={num} style={S.paramCard}>
                 <div style={S.paramName}>
@@ -492,7 +493,7 @@ export default function SpeciesEncyclopedia({ onNavigateGallery }) {
         <div style={S.sectionSubtitle}>
           Each GNSS being is defined by on-chain parameters that control its generative form.
         </div>
-        <div style={S.paramGrid}>
+        <div className="fx-marketplace-b-grid fx-marketplace-b-scroll" style={S.paramGrid}>
           {Object.entries(traitParams).map(([param, desc]) => (
             <div key={param} style={S.paramCard}>
               <div style={S.paramName}>{param}</div>
@@ -509,12 +510,12 @@ export default function SpeciesEncyclopedia({ onNavigateGallery }) {
           <div style={S.sectionSubtitle}>
             Horizontal bars showing known population counts, colored by rarity tier.
           </div>
-          <div style={S.chartWrapper}>
+          <div className="fx-marketplace-b-rows fx-marketplace-b-scroll" style={S.chartWrapper}>
             {chartData.map(sp => (
               <div key={sp.letter} style={S.chartRow}>
                 <div style={S.chartLabel}>{sp.name}</div>
                 <div style={S.chartBarOuter}>
-                  <div style={S.chartBarInner(sp.pct, sp.tierColor)} />
+                  <div className="fx-marketplace-b-meter" style={S.chartBarInner(sp.pct, sp.tierColor)} />
                 </div>
                 <div style={S.chartCount(sp.tierColor)}>
                   {sp.supply.toLocaleString()}

@@ -146,7 +146,7 @@ export default function Watchlist({ tokens, onPick, addToast, setTab, wallet }) 
 
   return (
     <section className="watchlist-section">
-      <div className="watchlist-header">
+      <div className="watchlist-header fx-marketplace-b-rule">
         <div>
           <div className="watchlist-title">WATCHLIST</div>
           <div className="watchlist-subtitle">Track {collection.name} NFTs and set price alerts</div>
@@ -194,12 +194,12 @@ export default function Watchlist({ tokens, onPick, addToast, setTab, wallet }) 
       )}
 
       {/* Watchlist items */}
-      <div className="watchlist-grid">
+      <div className="watchlist-grid fx-marketplace-b-grid">
         {watchedNfts.map((nft) => {
           const data = getWatchData(nft.id);
           const belowTarget = data.targetPrice && nft.price && nft.price <= data.targetPrice;
           return (
-            <div key={nft.id} className={`watchlist-card ${belowTarget ? "alert" : ""}`}>
+            <div key={nft.id} className={`watchlist-card fx-marketplace-b-trace ${belowTarget ? "alert" : ""}`}>
               <div className="watchlist-card-image" onClick={() => onPick(nft)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(nft); } }} role="button" tabIndex={0} aria-label={`View ${nft.name}`}>
                 <NftImage nft={nft} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
               </div>

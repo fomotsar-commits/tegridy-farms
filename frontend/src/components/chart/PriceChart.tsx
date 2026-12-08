@@ -326,6 +326,13 @@ function PriceChartInner({ market }: { market: ChartMarket }) {
 
       <div className="flex-1 relative min-h-0">
         <div ref={containerRef} className="absolute inset-0" />
+        {/* FX: as the candles land, one front of light sweeps the chart left to right, the same
+            arrival /chart's candles have (styles/fx-charts-numbers.css). Mounted only once a read
+            has drawn, so each new read replays it; pointer-free, so the chart's own crosshair and
+            drag are untouched; with the layer off it draws nothing. */}
+        {!loading && !error && freshness ? (
+          <span aria-hidden="true" className="fx-charts-numbers-sweep pointer-events-none absolute inset-0 overflow-hidden" />
+        ) : null}
         {loading && (
           <div className="absolute inset-0 flex items-center justify-center z-10">
             <div className="flex items-center gap-2">

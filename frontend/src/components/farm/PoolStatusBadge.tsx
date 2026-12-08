@@ -12,9 +12,11 @@ const styles: Record<PoolStatus, { bg: string; border: string; color: string; la
 export function PoolStatusBadge({ status }: { status: PoolStatus }) {
   const s = styles[status];
   return (
+    // A live pool's badge sends out a ring of light now and then (styles/fx-earn-farm.css §5).
     <span
       className="text-[10px] font-bold tracking-wider px-2 py-0.5 rounded-full"
       style={{ background: s.bg, border: `1px solid ${s.border}`, color: s.color }}
+      data-fx-earn-farm-badge={status}
     >
       {s.label}
     </span>

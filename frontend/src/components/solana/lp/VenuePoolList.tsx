@@ -86,7 +86,7 @@ export function VenuePoolList({
     <>
       {/* The list is the first card under the finder; the Arbitrage board, a trader's card, sits under it (answer twenty-seven, cut 4). */}
       <section ref={sectionRef} tabIndex={sectionRef ? -1 : undefined} className="outline-none" data-testid="lp-all-pools" data-priced-in={pricedIn?.symbol} aria-label={title}>
-        <Card title={title} art={<CardArt pageId="solana-lp" idx={13} />}>
+        <Card title={title} art={<CardArt pageId="solana-lp" idx={13} />} className="fx-solana-lp-b-band">
           {pricedIn && <PricedInCoin coin={pricedIn} everyPool={`${pathname}${everyPoolSearch(search)}`} onEveryPool={onEveryPool} />}
           {read === null ? (
             <p className="text-white/70 text-[13px]">Reading the pools from the chain…</p>
@@ -170,7 +170,7 @@ function PricedInCoin({ coin, everyPool, onEveryPool }: { coin: QuoteCoin; every
     <div data-testid="lp-priced-in-coin" className="space-y-1">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <CoinName name={coin.symbol} address={coin.mint} nameClassName="text-white text-[13px]" />
-        <Link to={everyPool} onClick={onEveryPool} className="btn-secondary min-h-[44px] px-4 text-[13px] inline-flex items-center">
+        <Link to={everyPool} onClick={onEveryPool} className="btn-secondary min-h-[44px] px-4 text-[13px] inline-flex items-center" data-fx-magnet="" data-fx-sheen="">
           Every pool
         </Link>
       </div>
@@ -253,7 +253,8 @@ function PoolRows({
         !truncated &&
         (pricedIn ? <p data-testid="lp-priced-in-none">No pool is priced in {pricedIn.symbol} yet.</p> : <p data-testid="lp-all-pools-none">No pools yet.</p>)}
       {pools.length > 0 && (
-        <ul className="space-y-2" aria-label={named}>
+        // The rows arrive one after another as the list scrolls in; each tank fills as its row lands (fx-solana-lp-b.css).
+        <ul className="space-y-2 fx-stagger fx-solana-lp-b-rows" aria-label={named}>
           {pools.map((view) => (
             <PoolRow
               key={view.address}
@@ -401,10 +402,10 @@ function PoolRow({
           </button>
         )}
         {/* The pair on the swap page, paying with the pool's coin to buy its token (owner, 2026-10-30: "go to that pair and swap"). */}
-        <Link to={pairSwapLink(view)} className="btn-secondary min-h-[44px] px-4 text-[13px] inline-flex items-center" data-testid="lp-all-pools-swap" aria-label={`Swap ${label}`}>
+        <Link to={pairSwapLink(view)} className="btn-secondary min-h-[44px] px-4 text-[13px] inline-flex items-center" data-testid="lp-all-pools-swap" aria-label={`Swap ${label}`} data-fx-magnet="">
           Swap
         </Link>
-        <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" aria-label={`View ${label}`} onClick={() => onView(view.tokenMint)}>
+        <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" aria-label={`View ${label}`} onClick={() => onView(view.tokenMint)} data-fx-magnet="">
           View
         </button>
       </div>

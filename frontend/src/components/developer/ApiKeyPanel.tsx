@@ -97,8 +97,8 @@ export function ApiKeyPanel({ status }: { status: ApiStatusState }) {
   );
 
   return (
-    <section aria-labelledby="keys-heading">
-      <h2 id="keys-heading" className="text-2xl font-bold mb-2">
+    <section aria-labelledby="keys-heading" className="fx-rise">
+      <h2 id="keys-heading" className="fx-dev-commerce-heading text-2xl font-bold mb-2">
         Get a key
       </h2>
 
@@ -199,6 +199,15 @@ export function ApiKeyPanel({ status }: { status: ApiStatusState }) {
               data-testid="issued-key"
             >
               <CardArt pageId="developer" idx={10} />
+              {/* One blade of light across the new key's card, under the key itself; keyed by the
+                  key so each new one gets its own (styles/fx-dev-commerce.css §5). */}
+              <span
+                key={issued}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 -z-[5] overflow-hidden rounded-[inherit] mix-blend-screen"
+              >
+                <span className="fx-dev-commerce-mint" />
+              </span>
               <code className="break-all">{issued}</code>
             </div>
           )}

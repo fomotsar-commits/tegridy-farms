@@ -148,7 +148,9 @@ export function StakingCard({
 
   return (
     <m.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }}>
-      <div className={positionHost('relative overflow-hidden rounded-xl glass-card-animated card-hover', pos.hasPosition)} style={{ border: '1px solid var(--color-purple-75)' }}>
+      {/* The pointer's light over the card's art, under the form (data-fx-surface: its content is z-10),
+          as the swap card's. Nothing on the form itself moves. */}
+      <div className={positionHost('relative overflow-hidden rounded-xl glass-card-animated card-hover', pos.hasPosition)} style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="">
         <PositionMark inPosition={pos.hasPosition} />
         <div className="absolute inset-0">
           <ArtImg pageId="staking-card" idx={0} fallbackPosition="center 40%" alt="" loading="lazy" className="w-full h-full object-cover" />

@@ -534,7 +534,8 @@ function HoldingsSplit({ shares }: { shares: HoldingShare[] }) {
   const said = shares.map((s) => `${keyWord(s.symbol, s.chain, shares)} ${pctText(s.pct)}`).join(', ');
   return (
     <div data-testid="holdings-split" className="lg:col-span-2">
-      <div role="img" aria-label={`Holdings by value: ${said}`} className="flex h-1.5 w-full gap-px overflow-hidden">
+      {/* fx-home-hero-split: the split fills in, coin by coin (styles/fx-home-hero.css). */}
+      <div role="img" aria-label={`Holdings by value: ${said}`} className="flex h-1.5 w-full gap-px overflow-hidden fx-home-hero-split">
         {shares.map((s) => (
           <span key={s.key} className="h-full min-w-[2px]" style={{ width: `${s.pct}%`, background: colorOf(s.roomId, s.chain) }} />
         ))}
@@ -706,7 +707,9 @@ function Figure({ fig, mode, unpinned, quick, progress, frameRef }: {
       <div ref={frameRef} aria-hidden="true" data-testid="dashboard-figure" className={layout.frame} style={unpinned ? { position: 'static' } : undefined}>
         <div className={`relative overflow-hidden border-white/15 [container-type:size] ${layout.plate}`} style={{ background: EDITORIAL_BG }}>
           <AnimatePresence initial={false}>
-            <m.div key={plate} className="absolute inset-0"
+            {/* fx-home-hero-plate: after each wipe, one blade of light crosses the picture, clipped
+                by the frame (styles/fx-home-hero.css). */}
+            <m.div key={plate} className="absolute inset-0 fx-home-hero-plate"
               initial={reduce ? { opacity: 0 } : { clipPath: 'inset(100% 0% 0% 0%)' }}
               animate={reduce ? { opacity: 1 } : { clipPath: 'inset(0% 0% 0% 0%)' }}
               exit={{ opacity: 0, transition: { duration: 0.3 } }}
@@ -831,8 +834,11 @@ export function IslandDashboard({ headingLevel = 2 }: { headingLevel?: 1 | 2 }) 
       id="dashboard"
       aria-labelledby="island-dashboard-heading"
       // overflow-clip lets the frame pin to the screen (FIG_CLASS); `hidden` stays for a browser without clip.
-      className="relative isolate overflow-hidden supports-[overflow:clip]:overflow-clip scroll-mt-24 border border-white/15 px-4 pt-5 pb-4 md:px-7 md:pt-7 lg:px-10 lg:pt-9 lg:pb-6"
+      className="relative isolate overflow-hidden supports-[overflow:clip]:overflow-clip scroll-mt-24 border border-white/15 px-4 pt-5 pb-4 md:px-7 md:pt-7 lg:px-10 lg:pt-9 lg:pb-6 fx-home-hero-board"
       style={{ background: EDITORIAL_BG, color: EDITORIAL_INK, textShadow: 'none' }}
+      // The pointer's light over the board's art, under its grain and words (styles/fx.css, and
+      // fx-home-hero.css lays it at -1 in the board's own stacking context).
+      data-fx-surface=""
     >
       <CardArt pageId="island-dashboard" idx={0} scrim="rgba(5,8,15,0.8)" />
       <div aria-hidden="true" className="absolute inset-0 pointer-events-none opacity-[0.08] mix-blend-screen" style={{ backgroundImage: EDITORIAL_GRAIN }} />
@@ -956,7 +962,8 @@ export function IslandDashboard({ headingLevel = 2 }: { headingLevel?: 1 | 2 }) 
             <LadderWedge className="text-[#22c55e]" />
             Longer lock, bigger share
           </p>
-          <ol className="min-w-0" aria-label="Pools on the island">
+          {/* fx-stagger: the pool rows rise in, one after another, as they scroll in (styles/fx.css). */}
+          <ol className="min-w-0 fx-stagger" aria-label="Pools on the island">
             {pools.map((row, i) => {
               const f = poolFig(row, i);
               return <PoolRow key={row.id} n={i + 1} row={row} onShow={show(f)} figKey={f.key} current={isCurrent(f)} />;
@@ -965,6 +972,8 @@ export function IslandDashboard({ headingLevel = 2 }: { headingLevel?: 1 | 2 }) 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6">
             {/* The venue's OWN earning surface: its pools belong to the factory this venue deployed. */}
             <Link to="/liquidity"
+              data-fx-magnet=""
+              data-fx-sheen=""
               // The colour is a class: an inline colour would beat hover:text-*.
               className="group/lp inline-flex items-center gap-2 min-h-[44px] font-mono text-[11px] uppercase tracking-[0.14em] no-underline text-[#f5e4b8] transition-colors hover:text-[#22c55e]">
               Provide liquidity on venue pools

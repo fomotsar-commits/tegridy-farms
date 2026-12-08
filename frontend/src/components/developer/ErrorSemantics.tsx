@@ -1,6 +1,7 @@
 import type { ApiErrorSemantic } from '../../../api/_lib/apiTiers';
 import { API_ERROR_SEMANTICS } from '../../../api/_lib/apiTiers.js';
 import { CardArt } from '../ui/CardArt';
+import { FxLight } from '../fx';
 
 const SEMANTICS = API_ERROR_SEMANTICS as ApiErrorSemantic[];
 
@@ -12,8 +13,8 @@ function toneFor(status: number): string {
 
 export function ErrorSemantics() {
   return (
-    <section aria-labelledby="errors-heading">
-      <h2 id="errors-heading" className="text-2xl font-bold mb-2">
+    <section aria-labelledby="errors-heading" className="fx-rise">
+      <h2 id="errors-heading" className="fx-dev-commerce-heading text-2xl font-bold mb-2">
         What a failure means
       </h2>
 
@@ -29,6 +30,13 @@ export function ErrorSemantics() {
         data-testid="scanned-flag-contract"
       >
         <CardArt pageId="developer" idx={1} />
+        {/* The page's second live light (PageArtBackdrop holds the first): over this card's art,
+            under its words, screen-blended so it only adds light (components/fx). The halo is a
+            1px ring on the card's own border (styles/fx-dev-commerce.css §3). */}
+        <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-[5] overflow-hidden rounded-[inherit] mix-blend-screen">
+          <FxLight variant="fill" strength={0.42} />
+        </span>
+        <span aria-hidden="true" className="fx-dev-commerce-halo pointer-events-none absolute" />
         <p className="mb-2">
           Every scan response carries a top-level <code>scanned</code> boolean, and every refusal
           omits <code>distribution</code> entirely. A <strong>502 is not a clean scan</strong> — it

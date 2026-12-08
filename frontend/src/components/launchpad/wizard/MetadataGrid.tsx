@@ -90,11 +90,14 @@ function Cell({ pair, onSelect }: { pair: MatchedPair; onSelect: (i: number) => 
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
 
   return (
+    // data-fx-launchpad-thumb: the creator's picture develops as it enters the grid's window
+    // (styles/fx-launchpad.css). An entrance on the picture only; the tile and its name stay put.
     <button
       type="button"
       onClick={() => onSelect(pair.index)}
       className="relative aspect-square rounded-lg overflow-hidden border border-white/10 bg-black/40 group focus:outline-none focus:ring-2 focus:ring-emerald-400/60"
       aria-label={`Edit ${pair.row.name}`}
+      data-fx-launchpad-thumb=""
     >
       <img
         src={url}

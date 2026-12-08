@@ -1,0 +1,209 @@
+/* ═══ FX: THE TOKEN SCANNER (/scan, area key: scan) ══════════════════════════════════════════════
+   The FX layer's own language (styles/fx.css, lib/fx.ts) on the scanner: the instrument reads,
+   then answers. While a token is read, a scan of light crosses the address field and a radar arm
+   turns over the loading card's art. When the read lands, one last turn of the arm in the
+   verdict's own colour runs over the verdict's art, a ring of that colour closes round its edge,
+   and the verdict's word pulls into focus. Further down, each hard-fact check and each confidence
+   reason lights as it scrolls past, and every measured figure glows as its tile lands.
+   Imported once, from pages/ScannerPage.tsx (ScanReport renders only there).
+
+   Rules this file keeps:
+   - Every rule is scoped under html[data-fx='full'] or html:is([data-fx='full'], [data-fx='lite']):
+     reduced motion and Save-Data (data-fx='off') get none of it.
+   - Phones (lite) get transform and opacity only. The field's scan, the edge ring, blur and glows
+     are 'full' only.
+   - Decorative layers are aria-hidden, pointer-events none spans, absolutely positioned inside an
+     already positioned (and isolated) card: over the art, under the words. Nothing at rest moves,
+     grows or overflows.
+   - Nothing is left in effect: one-shot entrances end on the element's own style (fill
+     backwards), and a layer whose rest is invisible rests at opacity 0 with no transform.
+   - No form control, button or quote is lit or moved; the address field only scans while the
+     instrument reads, never while it is being typed in.
+   ═════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+@property --fx-scan-sweep { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+/* The verdict's colour, as the report's own band tokens (index.css --color-success / -warning /
+   -danger), for every layer inside the verdict card. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-scan-band='well-distributed'] { --fx-scan-tone: 49, 208, 170; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-scan-band='mixed'] { --fx-scan-tone: 255, 178, 55; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-scan-band='concentrated'] { --fx-scan-tone: 255, 78, 163; }
+
+/* ─── 1. The instrument reads (ScannerPage) ───
+   The address field: a blade of light crosses it while the read runs (computers; its background,
+   under its text; it stops the moment the field takes focus). Same beat as the Heat field's. */
+html[data-fx='full'] .fx-scan-field[data-fx-scan-reading]:not(:focus) {
+  animation: fx-scan-field 1.15s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes fx-scan-field {
+  from {
+    background-image: linear-gradient(100deg, transparent 40%, rgba(167, 139, 250, 0.28) 48%, rgba(49, 208, 170, 0.22) 53%, transparent 60%);
+    background-size: 260% 100%;
+    background-repeat: no-repeat;
+    background-position: 130% 0;
+  }
+  to {
+    background-image: linear-gradient(100deg, transparent 40%, rgba(167, 139, 250, 0.28) 48%, rgba(49, 208, 170, 0.22) 53%, transparent 60%);
+    background-size: 260% 100%;
+    background-repeat: no-repeat;
+    background-position: -30% 0;
+  }
+}
+
+/* The loading card: a radar arm turns over its art while the holders are read. The arm is a
+   square, one and a half times the card's width, centred on the card and clipped by it; it turns
+   by `rotate` alone (the compositor's work), so phones get it too. It lives only as long as the
+   loading card does. */
+html:is([data-fx='full'], [data-fx='lite']) :is(.fx-scan-radar, .fx-scan-sweep)::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 150%;
+  aspect-ratio: 1 / 1;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-scan-radar::before {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0turn 0.7turn,
+    rgba(139, 92, 246, 0.1) 0.84turn,
+    rgba(49, 208, 170, 0.26) 0.97turn,
+    rgba(255, 236, 190, 0.6) 0.997turn,
+    transparent 1turn
+  );
+  opacity: 0.85;
+  animation: fx-scan-radar 2.4s linear infinite;
+}
+@keyframes fx-scan-radar {
+  from { rotate: 0turn; }
+  to { rotate: 1turn; }
+}
+
+/* ─── 2. The read lands (ScanReport's verdict card) ───
+   One last turn of the arm, in the verdict's colour, then it fades: at rest the layer is
+   invisible and unturned (fill backwards). It starts at nine o'clock, so it crosses the verdict's
+   word (top left) first, as the word comes into focus. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-scan-sweep::before {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0turn 0.66turn,
+    rgba(var(--fx-scan-tone, 167, 139, 250), 0.08) 0.8turn,
+    rgba(var(--fx-scan-tone, 167, 139, 250), 0.32) 0.97turn,
+    rgba(255, 255, 255, 0.62) 0.997turn,
+    transparent 1turn
+  );
+  opacity: 0;
+  animation: fx-scan-sweep 1.5s cubic-bezier(0.45, 0.05, 0.25, 1) 0.1s backwards;
+}
+@keyframes fx-scan-sweep {
+  from { rotate: -0.25turn; opacity: 1; }
+  78% { opacity: 0.9; }
+  to { rotate: 0.75turn; opacity: 0; }
+}
+
+/* The edge (computers): a ring of the verdict's colour closes round the card behind the arm (both
+   centred on the card, same start, same beat, so the ring's head is where the arm meets the edge),
+   then fades; afterwards a pool of that colour follows the pointer round the edge. Both are
+   masked to a 1.5px ring on the card's border, so they never lie over a word. */
+html[data-fx='full'] .fx-scan-ring::before,
+html[data-fx='full'] .fx-scan-ring::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  padding: 1.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0;
+}
+html[data-fx='full'] .fx-scan-ring::before {
+  background: conic-gradient(
+    from -90deg,
+    rgba(var(--fx-scan-tone, 167, 139, 250), 0.25) 0deg,
+    rgba(var(--fx-scan-tone, 167, 139, 250), 0.9) calc(var(--fx-scan-sweep) - 12deg),
+    rgba(255, 255, 255, 0.95) var(--fx-scan-sweep),
+    transparent var(--fx-scan-sweep)
+  );
+  animation: fx-scan-trace 1.5s cubic-bezier(0.45, 0.05, 0.25, 1) 0.1s backwards;
+}
+@keyframes fx-scan-trace {
+  from { --fx-scan-sweep: 0deg; opacity: 1; }
+  80% { opacity: 1; }
+  to { --fx-scan-sweep: 360deg; opacity: 0; }
+}
+html[data-fx='full'] .fx-scan-ring::after {
+  background: radial-gradient(200px circle at var(--fx-x) var(--fx-y), rgba(var(--fx-scan-tone, 167, 139, 250), 0.95), rgba(var(--fx-scan-tone, 167, 139, 250), 0.25) 45%, transparent 72%);
+  transition: opacity 0.35s ease;
+}
+html[data-fx='full'] [data-fx-hot] > .fx-scan-ring::after {
+  opacity: 1;
+}
+
+/* The verdict's word pulls into focus as the arm passes it: phones, a short rise; computers, the
+   word sharpens out of a glow of its own colour. Scale, not letter-spacing, so the badge beside it
+   never moves. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-scan-verdict {
+  transform-origin: 0 60%;
+  animation: fx-scan-arrive 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.45s backwards;
+}
+html[data-fx='full'] .fx-scan-verdict {
+  animation-name: fx-scan-focus;
+  animation-duration: 0.95s;
+}
+@keyframes fx-scan-arrive {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+}
+@keyframes fx-scan-focus {
+  from { opacity: 0; transform: scale(1.08); filter: blur(7px); text-shadow: 0 0 26px currentColor, 0 0 6px currentColor; }
+}
+
+/* ─── 3. The report, read down the page (scroll-driven; nothing where unsupported) ───
+   Each check's and each reason's dot lights as it passes the lower third of the screen, in its
+   own colour; each measured figure glows as its tile lands (the tiles themselves arrive through
+   the kit's fx-stagger). A dot or a figure already above that band shows as it is. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-scan-dot] { --fx-scan-dot: 196, 181, 253; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-scan-dot='clear'] { --fx-scan-dot: 49, 208, 170; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-scan-dot='fired'] { --fx-scan-dot: 255, 78, 163; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-scan-dot='unknown'] { --fx-scan-dot: 154, 164, 178; }
+
+@supports (animation-timeline: view()) {
+  html:is([data-fx='full'], [data-fx='lite']) [data-fx-scan-dot] {
+    animation-name: fx-scan-ignite;
+    animation-fill-mode: backwards;
+    animation-timing-function: linear;
+    animation-timeline: view();
+    animation-range: entry 0% cover 30%;
+  }
+  html[data-fx='full'] [data-fx-scan-dot] {
+    animation-name: fx-scan-ignite-glow;
+  }
+  html:is([data-fx='full'], [data-fx='lite']) .fx-scan-figure {
+    animation-name: fx-scan-figure;
+    animation-fill-mode: backwards;
+    animation-timing-function: linear;
+    animation-timeline: view();
+    animation-range: entry 40% cover 35%;
+  }
+  html[data-fx='full'] .fx-scan-figure {
+    animation-name: fx-scan-figure-glow;
+  }
+}
+@keyframes fx-scan-ignite {
+  from { opacity: 0.15; transform: scale(0.35); }
+  60% { opacity: 1; transform: scale(1.5); }
+}
+@keyframes fx-scan-ignite-glow {
+  from { opacity: 0.15; transform: scale(0.35); box-shadow: 0 0 0 0 rgba(var(--fx-scan-dot), 0); }
+  60% { opacity: 1; transform: scale(1.5); box-shadow: 0 0 10px 2px rgba(var(--fx-scan-dot), 0.85); }
+}
+@keyframes fx-scan-figure {
+  from { opacity: 0.3; }
+}
+@keyframes fx-scan-figure-glow {
+  from { opacity: 0.3; text-shadow: 0 0 18px rgba(196, 181, 253, 0.95), 0 0 4px rgba(255, 255, 255, 0.9); }
+}

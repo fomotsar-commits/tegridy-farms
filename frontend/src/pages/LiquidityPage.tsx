@@ -102,7 +102,7 @@ export default function LiquidityPage() {
         {/* "Pools" opens here, on the Ethereum form, under a tab named Add / Remove. A visitor
             with a Solana token stopped on this screen (owner on a phone, 2026-10-03). */}
         <p className="mb-3 text-[14px]" data-testid="solana-lp-pointer">
-          <Link to="/pools" className="inline-block py-2 underline underline-offset-2 text-white hover:text-white/80">
+          <Link to="/pools" className="inline-block py-2 underline underline-offset-2 text-white hover:text-white/80" data-fx-magnet="" data-fx-sheen="">
             {SOLANA_POINTER[lpWriteMode()]}
           </Link>
         </p>
@@ -183,7 +183,9 @@ export default function LiquidityPage() {
           is that it is now in front of the person making the decision it is
           about. The heading is a question rather than a label because that is
           the question a first-time LP actually has. */}
-      <section className="mt-10">
+      {/* Rises by its top edge only (styles/fx-pools.css): the calculator opens in place, and opening it
+          never sends the section back into its entrance. */}
+      <section className="mt-10 fx-pools-rise">
         <h2 className="text-white text-lg font-semibold mb-1">What could go wrong?</h2>
         <p className="text-white/60 text-[12.5px] mb-2">
           You can end up worth less than simply holding both tokens.

@@ -75,6 +75,7 @@ import {
 import { useLpEmissionsPhase } from '../hooks/useLpEmissionsPhase';
 import { useTOWELIPriceOptional } from '../contexts/PriceContext';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
+import { FxLight } from '../components/fx';
 import { CardArt } from '../components/ui/CardArt';
 import { FinePrint } from '../components/ui/FinePrint';
 import { LaunchGate } from '../components/LaunchGate';
@@ -542,9 +543,15 @@ export default function LaunchPage() {
         transition={{ duration: 0.3 }}
         className="relative isolate rounded-2xl p-6 sm:p-8 mt-4"
         style={{ border: '1px solid rgba(255,255,255,0.12)', background: 'rgba(6,12,26,0.6)' }}
+        data-fx-still=""
+        data-fx-launch-hub-under=""
       >
         {/* launch art idx: 50 wizard, 51-57 explainers (passed in as `art`), 58-62 panels and banners, 63-66 explorer rows */}
         <CardArt pageId="launch" idx={50} />
+        {/* Live light over the wizard's art, faint, under every field (styles/fx-launch-hub.css):
+            the page's second and last (PageArtBackdrop holds the first). The wizard is a money
+            form, so it is marked still: the light settles while a field is in use (styles/fx.css). */}
+        <FxLight variant="fill" strength={0.35} />
         {step === 0 && <StepDetails w={w} set={set} />}
         {step === 1 && <StepTier w={w} set={set} />}
         {step === 2 && <StepFees w={w} set={set} sheet={sheet} />}
@@ -615,7 +622,7 @@ export default function LaunchPage() {
         className="group rounded-2xl overflow-hidden mt-10"
         style={{ background: 'rgba(4,9,18,0.6)', border: '1px solid var(--color-purple-25)' }}
       >
-        <summary className="cursor-pointer list-none px-4 py-3.5 min-h-[48px] flex items-center justify-between gap-3 text-white text-[14px] font-semibold">
+        <summary data-fx-sheen="" className="cursor-pointer list-none px-4 py-3.5 min-h-[48px] flex items-center justify-between gap-3 text-white text-[14px] font-semibold">
           <span>How the rail works</span>
           <svg
             width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"
@@ -656,7 +663,7 @@ export default function LaunchPage() {
       {/* Discovery / outcomes surface. Enriched via the aggregator-catchall adapter
           (GeckoTerminal + Etherscan) once a discovery feed populates baselines;
           degrades to honest empty states until then. */}
-      <div className="mt-12 space-y-8">
+      <div className="mt-12 space-y-8 fx-stagger">
         {/* The unread banner sits ABOVE both cohort surfaces, not between them. It says
             "the cohort below may be incomplete", and the Afterlife ledger is one of the two
             surfaces it is correcting: on an unread outcomes fetch that ledger renders "No
@@ -1087,7 +1094,7 @@ function LauncherExplainer() {
   const flagshipLockDays = Math.floor(g.flagshipLpLockMinSeconds / DAY);
   const flagshipTeamPct = g.flagshipMaxTeamBps / 100;
   return (
-    <div className="mt-8 space-y-4">
+    <div className="mt-8 space-y-4 fx-stagger">
       <ExplainerCard title="What the launch rail does" art={<CardArt pageId="launch" idx={51} />}>
         <ol className="list-decimal pl-4 space-y-1.5 marker:text-white/30">
           <li>
@@ -1262,7 +1269,7 @@ function LauncherExplainer() {
           the gated rail below this is a real CTA — preview your distribution before launching. */}
       <p className="text-white/50 text-xs leading-relaxed">
         Planning a launch? Preview your distribution band and Fact-Sheet tier and fix concentration first with the{' '}
-        <Link to="/launch-simulator" className="text-emerald-400/80 hover:text-emerald-300 underline transition-colors">Launch Simulator</Link>.
+        <Link data-fx-sheen="" to="/launch-simulator" className="text-emerald-400/80 hover:text-emerald-300 underline transition-colors">Launch Simulator</Link>.
       </p>
       {/* The Meteora rail was retired 2026-08-23 and /solana-launch was removed with
           deliberately no redirect — this cross-link now points at the surviving Solana
@@ -1271,7 +1278,7 @@ function LauncherExplainer() {
       <p className="text-white/40 text-xs leading-relaxed">
         The old Solana leg over Meteora&rsquo;s Dynamic Bonding Curve was retired on 2026-08-23. The Solana story now runs
         through our own curve program: no TOWELI on Solana, fee capture only.{' '}
-        <Link to="/curve-launch" className="text-white/60 hover:text-white underline transition-colors">
+        <Link data-fx-sheen="" to="/curve-launch" className="text-white/60 hover:text-white underline transition-colors">
           See the Memetics Curve
         </Link>
       </p>
@@ -1282,7 +1289,7 @@ function LauncherExplainer() {
 function LaunchHeader() {
   return (
     <div className="mb-6">
-      <h1 className="text-2xl font-bold text-white">Launch a token</h1>
+      <h1 className="text-2xl font-bold text-white fx-launch-hub-title">Launch a token</h1>
       {/* WAVE SEVEN, element F: ONE SENTENCE. This was 38 words carrying four
           claims — the rail, the audited template, the Fact Sheet, the V4
           graduation and the day-2 economy — stacked above a wizard nobody had
@@ -1307,10 +1314,12 @@ function Stepper({ step }: { step: number }) {
     <div className="flex flex-wrap items-center gap-2">
       {STEPS.map((label, i) => (
         <div key={label} className="flex items-center gap-2 shrink-0">
+          {/* The step that becomes current sends out one ring of light (styles/fx-launch-hub.css). */}
           <div
             className={`h-6 w-6 rounded-full grid place-items-center text-[11px] font-semibold ${
               i <= step ? 'bg-emerald-500 text-black' : 'bg-white/10 text-white/50'
-            }`}
+            } fx-launch-hub-step`}
+            data-fx-launch-hub-now={i === step ? '' : undefined}
           >
             {i + 1}
           </div>

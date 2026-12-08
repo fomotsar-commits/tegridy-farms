@@ -67,6 +67,8 @@ export function PairTable({
               <tr
                 key={row.pair}
                 className={`border-b border-white/10 align-top ${isSelected ? 'bg-white/[0.06]' : ''}`}
+                // Rows land one after another when the feed answers (styles/fx-terminal-copy.css).
+                data-fx-terminal-copy-row=""
               >
                 <td className="px-2 py-2">
                   <button
@@ -84,6 +86,8 @@ export function PairTable({
                     type="button"
                     onClick={() => onSelect(row.pair)}
                     className="inline-flex min-h-11 min-w-11 items-center font-mono text-xs text-white underline decoration-white/30 underline-offset-2 hover:decoration-white"
+                    // The pair being read keeps a ring of light (styles/fx-terminal-copy.css).
+                    data-fx-terminal-copy-reading={isSelected ? '' : undefined}
                   >
                     {short(row.pair)}
                   </button>

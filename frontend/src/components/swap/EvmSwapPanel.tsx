@@ -23,6 +23,7 @@ import { ArtImg } from '../ArtImg';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
 import { useTowelie } from '../../hooks/useTowelie';
+import { FxLight } from '../fx';
 
 /**
  * Truncate to 6dp, never round up. The 50%/MAX quick-fills previously used
@@ -54,6 +55,25 @@ function CoinDisc({ token }: { token: { address: string; symbol: string; logoURI
     <span aria-hidden="true" className="w-7 h-7 rounded-full shrink-0 flex items-center justify-center text-[12px] font-bold text-white" style={{ background: 'var(--color-purple-75)' }}>
       {token?.symbol?.charAt(0) ?? '?'}
     </span>
+  );
+}
+
+/**
+ * The light on a /swap panel's art (styles/fx-swap-evm.css): the live light over the art, the
+ * pointer's light and a touch's ring, a comet that orbits the panel's edge (computers), and one
+ * sweep of light down the art as the panel arrives. Placed in a panel's art layer AFTER the art,
+ * so the form above it is untouched; every part is aria-hidden and takes no pointer. It settles
+ * while the form is in use. Only /swap's own panels draw it (one live light per panel, one panel
+ * on screen at a time, with the page's own: two on the page).
+ */
+export function SwapPanelLight() {
+  return (
+    <>
+      <FxLight variant="fill" strength={0.35} />
+      <span aria-hidden="true" className="fx-swap-evm-glint absolute inset-0 pointer-events-none" />
+      <span aria-hidden="true" className="fx-swap-evm-halo absolute inset-0 pointer-events-none" />
+      <span aria-hidden="true" className="fx-swap-evm-scan absolute inset-0 pointer-events-none" />
+    </>
   );
 }
 
@@ -165,10 +185,12 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
 
   return (
     <>
-          <m.div {...(page ? { role: 'tabpanel', id: 'trade-panel-swap', 'aria-labelledby': 'trade-tab-swap', tabIndex: 0 } : {})} data-testid="evm-swap-panel" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={page ? 'relative glass-card rounded-2xl overflow-hidden outline-none' : 'relative outline-none'} style={page ? { border: '1px solid var(--color-purple-12)' } : undefined}>
+          <m.div {...(page ? { role: 'tabpanel', id: 'trade-panel-swap', 'aria-labelledby': 'trade-tab-swap', tabIndex: 0 } : {})} data-fx-swap-evm-panel={page ? '' : undefined} data-testid="evm-swap-panel" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={page ? 'relative glass-card rounded-2xl overflow-hidden outline-none' : 'relative outline-none'} style={page ? { border: '1px solid var(--color-purple-12)' } : undefined}>
             {page && (
             <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
               <ArtImg pageId="trade" idx={1} fallbackPosition="center 15%" alt="" className="w-full h-full object-cover opacity-100" loading="lazy" />
+              {/* Light over the card's art, under the form (SwapPanelLight above). */}
+              <SwapPanelLight />
             </div>
             )}
             <div className={page ? 'relative p-5 flex flex-col min-h-[640px]' : 'relative flex flex-col'}>
@@ -629,11 +651,11 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
               islandV3={universalRouterOn(swap.swapChainId) !== null}
               referral={getChainConfig(swap.swapChainId)?.contracts.referralSplitter != null}
             />
-            <div className="relative isolate glass-card rounded-2xl p-4 mt-4" style={{ border: '1px solid var(--color-purple-12)' }}>
+            <div className="relative isolate glass-card rounded-2xl p-4 mt-4 fx-rise" style={{ border: '1px solid var(--color-purple-12)' }}>
               <CardArt pageId="trade" idx={4} />
               <p className="text-[13px] text-text-secondary leading-relaxed">
                 <span className="text-text-primary font-medium">Launching something?</span>{' '}
-                The <Link to="/eth-curve" className="text-emerald-400/80 hover:text-emerald-300 underline">Memetics Curve</Link>{' '}
+                The <Link to="/eth-curve" data-fx-sheen="" className="text-emerald-400/80 hover:text-emerald-300 underline">Memetics Curve</Link>{' '}
                 pays creators <span className="text-text-primary font-medium">0.40% of every trade</span> (40% of the 1% fee).
               </p>
               <FinePrint summary="Details">
@@ -671,7 +693,7 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
  */
 export function SwapFeeLine({ name, islandV3, referral }: { name: string; islandV3: boolean; referral: boolean }) {
   return (
-    <div className="relative isolate glass-card rounded-2xl p-4 mt-4" style={{ border: '1px solid var(--color-purple-12)' }}>
+    <div className="relative isolate glass-card rounded-2xl p-4 mt-4 fx-rise" style={{ border: '1px solid var(--color-purple-12)' }}>
       <CardArt pageId="trade" idx={6} />
       <p className="text-[13px] text-text-secondary leading-relaxed" data-testid="swap-fee-line">
         <span className="text-text-primary font-medium">Where the fee goes on {name}.</span>{' '}
