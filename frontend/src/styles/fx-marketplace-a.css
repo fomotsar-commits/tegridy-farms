@@ -231,7 +231,7 @@ html:is([data-fx='full'], [data-fx='lite']) .nakamigos-app .fx-marketplace-a-msg
 
 /* The kit's entrances (fx-rise, fx-stagger) speak the marketplace's dialect here: a short, flat
    resolve as the section arrives, with no scale and no lens (no glow, no haze on these planes). */
-html:is([data-fx='full'], [data-fx='lite']) .nakamigos-app :is(.fx-rise, .fx-stagger > *)[data-fx-in]:not(:focus-within) {
+html:is([data-fx='full'], [data-fx='lite']) .nakamigos-app :is(.fx-rise, .fx-stagger > *)[data-fx-in] {
   animation-name: fx-marketplace-a-resolve;
 }
 

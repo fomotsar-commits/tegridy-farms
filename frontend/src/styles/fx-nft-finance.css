@@ -149,17 +149,19 @@ html[data-fx='full'] [data-fx-nft-finance-figure] {
 
 /* ─── 7. A loan's life plots itself (components/nftfinance/LoanTimeline.tsx) ───
    As the picture mounts (an offer opened, a loan listed) the plotter draws it from day 1 to the
-   wall, left to right. Computers only (a clip-path). Never while the Lend desk around it is in use:
-   that picture appears as an amount is typed, and a form in use stays still. The range input laid
-   over the picture is a sibling: it is never clipped and works from the first frame. */
+   wall, left to right. Computers only (a clip-path). Never on the Lend desk: that picture appears
+   as an amount is typed, and a form in use stays still (always, not only under :focus-within,
+   which would play the plot again each time focus left the desk). The range input laid over the
+   picture is a sibling: it is never clipped and works from the first frame. */
 html[data-fx='full'] [data-fx-nft-finance-plot] {
   animation: fx-nft-finance-plot 1.1s cubic-bezier(0.65, 0, 0.35, 1) 0.12s backwards;
 }
-html[data-fx='full'] [data-fx-nft-finance-desk]:focus-within [data-fx-nft-finance-plot] {
+html[data-fx='full'] [data-fx-nft-finance-desk] [data-fx-nft-finance-plot] {
   animation: none;
 }
 @keyframes fx-nft-finance-plot {
   from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
 }
 
 /* ─── 8. The NFT AMM's tab line (components/nftfinance/AMMSection.tsx) ───

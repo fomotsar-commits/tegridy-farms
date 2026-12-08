@@ -253,6 +253,7 @@ html[data-fx='full'] [data-fx-read-pages-answer]:not([hidden]) {
 }
 @keyframes fx-read-pages-unroll-lens {
   from { opacity: 0; transform: translate3d(0, -6px, 0); clip-path: inset(0 0 100% 0); filter: blur(4px); }
+  to { clip-path: inset(0 0 0 0); }
 }
 
 /* ─── 7. Tokenomics ─── */

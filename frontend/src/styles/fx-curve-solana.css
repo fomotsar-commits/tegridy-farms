@@ -72,6 +72,7 @@ html[data-fx='full'] .fx-curve-solana-arc::after {
 }
 @keyframes fx-curve-solana-draw {
   from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
 }
 @keyframes fx-curve-solana-bead {
   0% { opacity: 0; background-position: -20% 0; }

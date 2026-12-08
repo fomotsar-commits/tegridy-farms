@@ -234,6 +234,7 @@ html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-print] > :nth-child(n
 }
 @keyframes fx-trust-print-wipe {
   from { opacity: 0; transform: translate3d(-12px, 0, 0); clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
 }
 
 /* ─── 9. A hazard sign sends out one ring (RisksPage): as a risk's card rises into view, a ring of

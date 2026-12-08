@@ -231,6 +231,7 @@ html[data-fx='full'] .fx-solana-lp-a-addr > [data-ui-row] {
 }
 @keyframes fx-solana-lp-a-unroll {
   from { opacity: 0.25; clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
 }
 
 /* ─── 9. The Risks lists unfold line by line when they are opened ───

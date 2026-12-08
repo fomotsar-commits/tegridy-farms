@@ -192,18 +192,3 @@ html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-charge]::after {
   to { opacity: 1; }
 }
 
-/* ─── 7. The preview grid (wizard/MetadataGrid): each of the creator's pictures develops as it
-   comes into the grid's window (computers: out of a bright blur into focus; phones: a fade). ─── */
-html:is([data-fx='full'], [data-fx='lite']) [data-fx-launchpad-thumb] > img {
-  animation: fx-launchpad-develop-fade 0.5s ease-out backwards;
-}
-html[data-fx='full'] [data-fx-launchpad-thumb] > img {
-  animation-name: fx-launchpad-develop;
-  animation-duration: 0.9s;
-}
-@keyframes fx-launchpad-develop-fade {
-  from { opacity: 0; }
-}
-@keyframes fx-launchpad-develop {
-  from { opacity: 0.2; filter: blur(6px) saturate(0) brightness(1.5); }
-}

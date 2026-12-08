@@ -185,7 +185,7 @@ export default function CityPage() {
               <CityCanvas ref={canvas} plan={plan} data={data} selectedId={picked} onSelect={pick} paused={paused} hint={hint} />
               {/* Live light over the island's night picture, under the strip that names the pick: it
                   only adds light, and lets every press through to the drawing (components/fx/FxLight.tsx). */}
-              <FxLight variant="fill" strength={0.42} />
+              <FxLight variant="fill" strength={0.42} paused={paused} />
               {touched && (
                 <button type="button" className="c01-peek" data-testid="city-peek" data-fx-sheen="" onClick={() => cardRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>
                   <img src={closeUpSrc(plot.id)} alt="" width={44} height={55} decoding="async" />

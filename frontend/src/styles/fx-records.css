@@ -134,6 +134,7 @@ html[data-fx='full']::view-transition-new(fx-records-ledger) {
 }
 @keyframes fx-records-turn-in-print {
   from { opacity: 0.25; clip-path: inset(0 0 100% 0 round 12px); filter: brightness(1.5) saturate(1.2); }
+  to { clip-path: inset(0 0 0 0 round 12px); }
 }
 
 /* ─── 4. THE STAMP (TaxReportPanel's standing card): the verdict's own colour (emerald when the

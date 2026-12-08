@@ -30,6 +30,8 @@ class FakeIO {
 
 async function boot(reducedMotion: boolean) {
   vi.resetModules();
+  // A desktop, whatever machine runs the test (jsdom reports the host's own core count).
+  Object.defineProperty(navigator, 'hardwareConcurrency', { value: 8, configurable: true });
   vi.stubGlobal('IntersectionObserver', FakeIO);
   vi.stubGlobal(
     'matchMedia',
@@ -53,6 +55,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  delete (navigator as unknown as { hardwareConcurrency?: number }).hardwareConcurrency;
   document.body.innerHTML = '';
 });
 
@@ -95,6 +98,75 @@ describe('installReveal: entrances play once, as a section comes into view', () 
     io.fire(h, false);
     io.fire(h, true);
     expect(h.hasAttribute('data-fx-in')).toBe(false);
+  });
+
+  it('a section that scrolls into view with focus inside (a form in use) never animates', async () => {
+    const { io } = await boot(false);
+    const section = document.createElement('section');
+    section.className = 'fx-rise';
+    const input = document.createElement('input');
+    section.append(input);
+    document.body.append(section);
+    await settle();
+    io.fire(section, false);
+    input.focus();
+    io.fire(section, true);
+    expect(section.hasAttribute('data-fx-in')).toBe(false);
+  });
+
+  it('focus landing in an arriving section ends its entrance at once, and only one-time ones', async () => {
+    await boot(false);
+    const section = document.createElement('section');
+    section.setAttribute('data-fx-in', '');
+    const input = document.createElement('input');
+    section.append(input);
+    document.body.append(section);
+    // Like a real one, an animation that has finished says so (each test's boot adds a listener).
+    const anim = (iterations: number) => {
+      const a = {
+        effect: { getComputedTiming: () => ({ iterations }) },
+        timeline: document.timeline,
+        playState: 'running',
+        finish: vi.fn(() => {
+          a.playState = 'finished';
+        }),
+      };
+      return a;
+    };
+    const entrance = anim(1);
+    const glow = anim(Infinity);
+    (section as unknown as { getAnimations: () => unknown[] }).getAnimations = () => [entrance, glow];
+    input.focus();
+    expect(entrance.finish).toHaveBeenCalledTimes(1);
+    expect(glow.finish).not.toHaveBeenCalled();
+  });
+
+  it('stepping down a tier mid-visit never plays what had arrived again', async () => {
+    const { fx } = await boot(false);
+    expect(fx.fxTier()).toBe('full');
+    // Like a real one, an animation that has finished says so.
+    const anim = (iterations: number) => {
+      const a = {
+        effect: { getComputedTiming: () => ({ iterations }) },
+        timeline: document.timeline,
+        playState: 'running',
+        finish: vi.fn(() => {
+          a.playState = 'finished';
+        }),
+      };
+      return a;
+    };
+    const replay = anim(1);
+    const loop = anim(Infinity);
+    (document as unknown as { getAnimations: () => unknown[] }).getAnimations = () => [replay, loop];
+    try {
+      fx.fxStepDown('lite');
+    } finally {
+      delete (document as unknown as { getAnimations?: unknown }).getAnimations;
+    }
+    expect(fx.fxTier()).toBe('lite');
+    expect(replay.finish).toHaveBeenCalledTimes(1);
+    expect(loop.finish).not.toHaveBeenCalled();
   });
 
   it('a section that leaves the page stops being watched', async () => {

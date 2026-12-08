@@ -245,16 +245,25 @@ export default function HistoryPage() {
   // display state, never a money form's. The mark on the ledger scopes its transition name to this
   // page's own turn, so another surface's morph (a sheet, the menu) never lifts the ledger above it.
   // Reduced motion: no mark, and fxMorph is the plain update.
+  // The turn lands a frame later (fxMorph). A new set of transactions resets the ledger to its first
+  // page; a turn pressed before that reset is dropped, never laid over it.
   const ledgerRef = useRef<HTMLDivElement>(null);
   const turnTimer = useRef(0);
+  const txGen = useRef(0);
+  useEffect(() => {
+    txGen.current += 1;
+  }, [txs.length]);
   const turnPage = useCallback((update: () => void) => {
+    const gen = txGen.current;
     const ledger = ledgerRef.current;
     if (ledger && fxTier() !== 'off') {
       ledger.setAttribute('data-fx-records-turn', '');
       window.clearTimeout(turnTimer.current);
       turnTimer.current = window.setTimeout(() => ledger.removeAttribute('data-fx-records-turn'), 900);
     }
-    fxMorph(update);
+    fxMorph(() => {
+      if (txGen.current === gen) update();
+    });
   }, []);
 
   if (!isConnected) {

@@ -177,8 +177,10 @@ html:is([data-fx='full'], [data-fx='lite']) [data-fx-sheen]:not([data-fx-press],
    it mounted, so the first frame never moves. The entrance then plays once, on the clock: nothing
    is ever left half played where the reader stops scrolling. Fill `backwards` only, so once played
    no animation is in effect and no transform is left on the box. A box with focus inside (a form
-   in use) never plays it. Area sheets key their own entrances off [data-fx-in] the same way. */
-html:is([data-fx='full'], [data-fx='lite']) :is(.fx-rise, [data-fx-rise], .fx-stagger > *, [data-fx-stagger] > *)[data-fx-in]:not(:focus-within) {
+   in use) never plays it, and focus landing in one ends its entrance at once (lib/fx.ts; never a
+   `:not(:focus-within)` here, which would play the entrance again when focus leaves). Area sheets
+   key their own entrances off [data-fx-in] the same way. */
+html:is([data-fx='full'], [data-fx='lite']) :is(.fx-rise, [data-fx-rise], .fx-stagger > *, [data-fx-stagger] > *)[data-fx-in] {
   animation: fx-rise 0.75s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 html:is([data-fx='full'], [data-fx='lite']) :is(.fx-stagger, [data-fx-stagger]) > [data-fx-in] {
@@ -193,7 +195,7 @@ html:is([data-fx='full'], [data-fx='lite']) :is(.fx-stagger, [data-fx-stagger]) 
 :is(.fx-stagger, [data-fx-stagger]) > :nth-child(8) { --fx-i: 7; }
 /* A glass card keeps its slow border glow (index.css) alongside its entrance. Phones and tablets
    stop both (index.css, !important), so there a glass card simply stands, as it did. */
-html:is([data-fx='full'], [data-fx='lite']) :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated):is(.fx-rise, [data-fx-rise], .fx-stagger > *, [data-fx-stagger] > *)[data-fx-in]:not(:focus-within) {
+html:is([data-fx='full'], [data-fx='lite']) :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated):is(.fx-rise, [data-fx-rise], .fx-stagger > *, [data-fx-stagger] > *)[data-fx-in] {
   animation: fx-rise 0.75s cubic-bezier(0.22, 1, 0.36, 1) backwards, border-glow 4s ease-in-out infinite;
 }
 html:is([data-fx='full'], [data-fx='lite']) :is(.fx-stagger, [data-fx-stagger]) > :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated)[data-fx-in] {

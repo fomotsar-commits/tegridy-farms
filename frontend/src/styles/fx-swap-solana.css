@@ -248,7 +248,7 @@ html[data-fx='full'] [data-fx-swap-solana-draw] {
 html[data-fx='lite'] [data-fx-swap-solana-draw] {
   animation: fx-swap-solana-fade 0.6s ease-out 0.1s backwards;
 }
-@keyframes fx-swap-solana-wipe { from { clip-path: inset(0 100% 0 0); } }
+@keyframes fx-swap-solana-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 
 /* ─── 12. The trending rail. While it loads, its six placeholders keep their own pulse (Tailwind's
    animate-pulse): the kit's stagger (fx.css `.fx-stagger > *`) would otherwise take their animation

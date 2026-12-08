@@ -20,10 +20,13 @@ import { FX_TIER_EVENT, fxPointer, fxStepDown, fxTier, type FxTier } from '../..
 export function FxLight({
   variant = 'viewport',
   strength = 0.55,
+  paused = false,
 }: {
   variant?: 'viewport' | 'fill';
   /** 0 to 1: how much light the layer may add. */
   strength?: number;
+  /** Holds the light still where the page offers its own Pause (the city's drawing). */
+  paused?: boolean;
 }) {
   const [mode, setMode] = useState<FxTier>(fxTier);
   useEffect(() => {
@@ -35,9 +38,9 @@ export function FxLight({
   if (mode === 'off') return null;
   const inner =
     mode === 'full' ? (
-      <FxLightGl strength={strength} />
+      <FxLightGl strength={strength} paused={paused} />
     ) : (
-      <span className="fx-light-css" style={{ opacity: strength }} />
+      <span className="fx-light-css" style={{ opacity: strength, animationPlayState: paused ? 'paused' : undefined }} />
     );
   return (
     <span aria-hidden="true" data-fx-light={mode} className="fx-light-host">
@@ -84,11 +87,27 @@ const SCALE = 0.5;
 const MAX_W = 960;
 const FRAME_MS = 1000 / 30;
 
-function FxLightGl({ strength }: { strength: number }) {
+// A context is given back a beat after its canvas lets go of it, so a setup that runs again on the
+// same canvas (React's StrictMode in development, a new strength) takes it back alive instead of
+// reaching a lost one and stepping the whole site down.
+const releasing = new WeakMap<HTMLCanvasElement, number>();
+
+function FxLightGl({ strength, paused }: { strength: number; paused: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const pausedRef = useRef(paused);
+  const kickRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    pausedRef.current = paused;
+    if (!paused) kickRef.current();
+  }, [paused]);
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
+    const pending = releasing.get(canvas);
+    if (pending !== undefined) {
+      window.clearTimeout(pending);
+      releasing.delete(canvas);
+    }
     const gl = canvas.getContext('webgl', {
       alpha: true,
       premultipliedAlpha: true,
@@ -174,7 +193,7 @@ function FxLightGl({ strength }: { strength: number }) {
 
     const draw = (now: number) => {
       raf = 0;
-      if (lost || !visible || document.hidden) return;
+      if (lost || !visible || document.hidden || pausedRef.current) return;
       raf = requestAnimationFrame(draw);
       const dt = now - last;
       if (dt < FRAME_MS - 2) return;
@@ -205,6 +224,7 @@ function FxLightGl({ strength }: { strength: number }) {
     const kick = () => {
       if (!raf && !lost) raf = requestAnimationFrame(draw);
     };
+    kickRef.current = kick;
     const onVisibility = () => {
       if (!document.hidden) kick();
     };
@@ -227,8 +247,16 @@ function FxLightGl({ strength }: { strength: number }) {
       gl.deleteProgram(prog);
       gl.deleteShader(vs);
       gl.deleteShader(fs);
-      // Give the context back now: a browser holds only so many, and pages come and go.
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      kickRef.current = () => {};
+      // Give the context back: a browser holds only so many, and pages come and go. A beat later,
+      // so a setup that runs again on this canvas takes it back instead (releasing, above).
+      releasing.set(
+        canvas,
+        window.setTimeout(() => {
+          releasing.delete(canvas);
+          gl.getExtension('WEBGL_lose_context')?.loseContext();
+        }, 0),
+      );
     };
   }, [strength]);
   return <canvas ref={ref} className="fx-light-canvas" />;

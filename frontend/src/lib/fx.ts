@@ -60,6 +60,10 @@ export function fxStepDown(to: Exclude<FxTier, 'full'>): void {
   if (tier === 'off' || tier === to) return;
   tier = to;
   document.documentElement.dataset.fx = tier;
+  // An entrance named differently on each tier (a lens on computers) would start again under its
+  // new name the moment the tier changes: every picture that had arrived, all at once. What had
+  // arrived stays arrived: every one-time animation running now ends at once.
+  if (typeof document.getAnimations === 'function') document.getAnimations().forEach(settle);
   window.dispatchEvent(new CustomEvent(FX_TIER_EVENT, { detail: tier }));
 }
 
@@ -113,6 +117,11 @@ export const FX_REVEAL =
  * near the foot of the screen faded and blurred). Whatever is already on screen when it mounts
  * (the first frame, a page that just opened, a list that just loaded in view) never moves: its
  * first notice marks it done.
+ *
+ * A form in use never moves: an element with focus inside when it comes into view (a field the
+ * keyboard scrolled to) is not stamped, and focus landing inside one mid-entrance ends the
+ * entrance at once (settleFor). Done here, not with `:not(:focus-within)` in CSS: that drops the
+ * animation while focus is inside and re-applies it when focus leaves, which plays it again.
  */
 function installReveal(): void {
   if (typeof IntersectionObserver !== 'function' || typeof MutationObserver !== 'function') return;
@@ -128,7 +137,7 @@ function installReveal(): void {
         }
         if (!e.isIntersecting) continue;
         io.unobserve(el);
-        if (tier !== 'off') el.setAttribute('data-fx-in', '');
+        if (tier !== 'off' && !el.matches(':focus-within')) el.setAttribute('data-fx-in', '');
       }
     },
     // A little before its top edge shows, so the first pixels to appear are already arriving.
@@ -149,6 +158,33 @@ function installReveal(): void {
       r.removedNodes.forEach((n) => each(n, (el) => io.unobserve(el)));
     }
   }).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener(
+    'focusin',
+    (e) => {
+      if (!(e.target instanceof Element)) return;
+      for (let host = e.target.closest('[data-fx-in]'); host; host = host.parentElement?.closest('[data-fx-in]') ?? null) {
+        settleFor(host);
+      }
+    },
+    true,
+  );
+}
+
+/** Ends at once every one-time animation running in an arrived section (its rest is its end). */
+function settleFor(host: Element): void {
+  if (typeof host.getAnimations !== 'function') return;
+  host.getAnimations({ subtree: true }).forEach(settle);
+}
+
+/** Ends one animation at once, if it plays once on the clock (a loop or a scroll gauge is left). */
+function settle(a: Animation): void {
+  const timing = a.effect?.getComputedTiming();
+  if (!timing || timing.iterations === Infinity || a.timeline !== document.timeline || a.playState === 'finished') return;
+  try {
+    a.finish();
+  } catch {
+    // An animation that cannot finish is left as it is.
+  }
 }
 
 /** Where the pointer was last, in viewport fractions: the art's light follows it (FxLight). */
