@@ -124,9 +124,12 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
   // already turns a SOL link away.
   const coins = quotesFor(tokenMint);
   // A link may name the pairing coin too (`&quote=`: the dashboard's range rows open their own
-  // pair). One the token does not pair with, or none, is the first, SOL (`coin`, below).
-  const [coinMint, setCoinMint] = useState(() => params.get('quote') ?? coins[0]!.mint);
-  const coin = coins.find((q) => q.mint === coinMint) ?? coins[0]!;
+  // pair). While the address names one it wins, so Back to a linked pair opens that pair again; a
+  // press takes it out of the address (pickCoin, pickToken), and then the coin picked here is the
+  // one. One the token does not pair with, or none, is the first, SOL.
+  const [coinMint, setCoinMint] = useState(coins[0]!.mint);
+  const linkedQuote = params.get('quote');
+  const coin = coins.find((q) => q.mint === (linkedQuote ?? coinMint)) ?? coins[0]!;
 
   const [nonce, setNonce] = useState(0);
   // One range transaction at a time: each card says when its own is under way.

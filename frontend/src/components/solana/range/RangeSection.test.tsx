@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { cleanup, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { act, cleanup, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
+import { useEffect } from 'react';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { PublicKey } from '@solana/web3.js';
 import * as validate from '../../../lib/launchMetadata/validate.js';
 import { BAYLA_MINT, WSOL_MINT, type TokenSafety } from '../../../lib/solana/lp/tokenSafety';
@@ -121,8 +122,13 @@ function readers(o: { tiers?: Read<AmmConfigView[]>; pools?: Read<RangePool[]>; 
   };
 }
 
-/** The page's address as it stands, for the tests that check what a reload would open. */
+/** The page's address as it stands, for the tests that check what a reload would open; and Back. */
+let go: ((delta: number) => void) | null = null;
 function Where() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    go = (delta) => { void navigate(delta); };
+  });
   return <output data-testid="where" hidden>{useLocation().search}</output>;
 }
 const where = () => new URLSearchParams(screen.getByTestId('where').textContent ?? '');
@@ -1096,6 +1102,19 @@ describe('picking the token (owner, 2026-11-11: the page was BAYLA only, with no
     await waitFor(() => expect(where().has('quote')).toBe(false));
     expect(where().get('mint')).toBe(BRAINLET_QUOTE.mint);
     expect(within(await screen.findByRole('group', { name: 'Paired with' })).getByRole('button', { name: 'With SOL' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  // PR #1454 review: the coin was picked once, at mount, so Back to the linked address showed
+  // BRAINLET with SOL while the address said USDC.
+  it('Back to a linked pair opens that pair again, its pairing coin with it', async () => {
+    const r = readers({ pools: { kind: 'ok', value: [] } });
+    show(r, fakeApi(), 'on', `/range-pools?mint=${BRAINLET_QUOTE.mint}&quote=${USDC_QUOTE.mint}`);
+    fireEvent.click(within(await tokenGroup()).getByRole('button', { name: 'BAYLA' }));
+    await waitFor(() => expect(where().has('mint')).toBe(false));
+    act(() => go!(-1));
+    await waitFor(() => expect(where().get('quote')).toBe(USDC_QUOTE.mint));
+    expect(within(await screen.findByRole('group', { name: 'Paired with' })).getByRole('button', { name: 'With USDC' })).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect((r.pairPools as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.slice(0, 2)).toEqual([BRAINLET_QUOTE.mint, USDC_QUOTE.mint]));
   });
 
   it('the old "Back to BAYLA" link is gone: the BAYLA button does it', async () => {
