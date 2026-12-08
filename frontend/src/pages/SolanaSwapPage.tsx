@@ -119,6 +119,7 @@ import {
   type TriggerOrder,
 } from '../lib/jupiter';
 import { prepareJupiterSwap, refusalWhy, refusedSaid, NO_SITE_FEE_ROUTE_COPY, NOT_TEST_RUN_COPY, type PreparedJupiterSwap } from '../lib/solana/swap/jupiterFeeRetry';
+import { JupiterTxRefused } from '../lib/solana/swap/jupiterTxGuard';
 import { OWN_ROUTE_COPY, freshDecision, ownPoolNowWins, prepareOwnPoolSwap, within } from '../lib/solana/swap/ownPoolRoute';
 import { whileJupiterBusy } from '../lib/solana/swap/jupiterBusy';
 import { tokenFromChain } from '../lib/solana/swap/chainToken';
@@ -174,6 +175,9 @@ const pressBuild = whileJupiterBusy((p: Parameters<typeof buildSwapTransaction>[
 const pressSwapInstructions = whileJupiterBusy((p: Parameters<typeof buildSwapInstructions>[0]) => buildSwapInstructions(p));
 
 const SLIPPAGE_PRESETS = [50, 100, 300]; // bps
+
+/** A split's figure is its worse part's: said as that, never as the larger part's (which may be the other one). */
+const SPLIT_IMPACT_LABEL = 'Higher price impact of the two parts';
 
 /** The pay field's amounts in one press when SOL is paid, beside MAX (island answer twenty-four). */
 const SOL_CHIPS = ['0.05', '0.5'] as const;
@@ -1535,6 +1539,11 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   // trade (useSolanaRoute). `why`: the cause that test run gave (refusalWhy). Dropped only
   // when a later test run of it answers and passes.
   const [refusedTrade, setRefusedTrade] = useState<{ key: string; why: string | null } | null>(null);
+  // The trade (as refusedTrade's key) whose split was refused at the press: by its builder, or
+  // because Jupiter's part failed this site's checks. That trade is not split again; its next
+  // press goes to the best single route. A changed amount, slippage or wallet is another trade.
+  // A check that could not run (NotSent.retry, or Jupiter not answering) refuses nothing.
+  const [refusedSplit, setRefusedSplit] = useState<string | null>(null);
   // Presses in a row whose Jupiter test run could not run (a run that answers resets it). From
   // the second, the trade pressed (key) and Jupiter's quote for it (out) are kept: when one of
   // our pools quotes that trade, its review is offered (owner, 2026-10-14, D2).
@@ -1910,7 +1919,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   // THE SPLIT (lib/solana/swap/splitRoute.ts): the order cut between our best pool and
   // Jupiter, in one transaction, pays more than either alone. It then takes the press,
   // whichever single route the decision named, a tie in our pool's favour included.
-  const splitOn = route.split && !venueSwap.unavailable && !swapping ? route.split : null;
+  const splitOn = route.split && refusedSplit !== refusalKey && !venueSwap.unavailable && !swapping ? route.split : null;
   // While Jupiter's transaction is being prepared or is at the wallet (`swapping`), the page
   // describes that trade: a pool read landing meanwhile does not turn the screen to our pool.
   // Our pool takes the WHOLE trade only when no split is on.
@@ -2215,6 +2224,8 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
       split: true,
     };
     const label = route.aggregatorLabel;
+    // The trade pressed, whatever the form shows by the time its build answers.
+    const pressedKey = refusalKey;
     void venueSwap.flow.prepare(
       async () => {
         let whole: JupiterQuote;
@@ -2225,10 +2236,14 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
           whole = await pressQuote({ inputMint, outputMint, amount: baseAmount, slippageBps: bps });
           part = await pressQuote({ inputMint, outputMint, amount: offer.otherIn.toString(), slippageBps: bps, maxAccounts: SPLIT_MAX_ACCOUNTS });
           leg = await pressSwapInstructions({ quote: part, userPublicKey: user });
-        } catch {
-          return { ok: false, outcome: { status: 'not-sent', stage: 'build', message: SPLIT_ROUTE_COPY.jupiterUnasked } };
+        } catch (e) {
+          // Jupiter's part failed this site's checks: asking again builds the same part. Any
+          // other failure (no answer, a busy allowance) learned nothing about the split.
+          const refused = e instanceof JupiterTxRefused;
+          if (refused) setRefusedSplit(pressedKey);
+          return { ok: false, outcome: { status: 'not-sent', stage: 'build', ...(refused ? { message: SPLIT_ROUTE_COPY.jupiterRefused } : { message: SPLIT_ROUTE_COPY.jupiterUnasked, retry: true as const }) } };
         }
-        return ready.api.prepareSplitSwap(venueSwap.rpc, ready.gate, {
+        const built = await ready.api.prepareSplitSwap(venueSwap.rpc, ready.gate, {
           owner,
           txVersion: 1,
           pool: new PublicKey(pool),
@@ -2245,6 +2260,9 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
             whole: BigInt(whole.outAmount),
           },
         });
+        // Refused on what it read and built: this trade is not split again.
+        if (!built.ok && built.outcome.status === 'not-sent' && !built.outcome.retry) setRefusedSplit(pressedKey);
+        return built;
       },
       { repeatable: true },
     );
@@ -3029,7 +3047,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
               )}
             </div>
             {/* What the page says under its quote, said here too: the trade's own price impact. */}
-            {quoted && priceImpact !== null && row('Price impact', `${priceImpact < 0.01 ? '<0.01' : priceImpact.toFixed(2)}%`, 'sheet-impact')}
+            {quoted && priceImpact !== null && row(splitOn ? SPLIT_IMPACT_LABEL : 'Price impact', `${priceImpact < 0.01 ? '<0.01' : priceImpact.toFixed(2)}%`, 'sheet-impact')}
             {feeLine && (
               <p data-testid="sheet-fee-line" data-hold-line="" className="text-[12px]" style={{ color: 'var(--color-text-secondary)' }}>
                 {feeLine}
@@ -3413,7 +3431,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
             {priceImpact !== null && (
               <div className="flex items-center justify-between text-white/70">
                 {/* Our pool's figure is worked out from its reserves, so its fee is in it. */}
-                <span>{splitOn ? 'Price impact (the larger part)' : ownBest ? 'Price impact (pool fee included)' : 'Price impact'}</span>
+                <span>{splitOn ? SPLIT_IMPACT_LABEL : ownBest ? 'Price impact (pool fee included)' : 'Price impact'}</span>
                 <span className="font-mono">{priceImpact < 0.01 ? '<0.01' : priceImpact.toFixed(2)}%</span>
               </div>
             )}

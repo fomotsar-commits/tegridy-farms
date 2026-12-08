@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { SPLIT_LOOK_BPS, aggregatorCurve, bestSplit, splitShares, worthAsking, type OutputCurve } from './split';
+import { swapBaseInput } from '../cpswap/math';
+import { SPLIT_LOOK_BPS, aggregatorCurve, bestSplit, feeStep, splitShares, worthAsking, type OutputCurve } from './split';
 
 /** A constant-product pool with a fee taken from what goes in, as cp-swap takes it. */
 const cp = (reserveIn: bigint, reserveOut: bigint, feeBps = 0n): OutputCurve => (x) => {
@@ -139,6 +140,55 @@ describe('bestSplit', () => {
     expect(plan).not.toBeNull();
     expect(plan!.ownIn).toBe(50n);
     expect(plan!.total).toBe(200n);
+  });
+});
+
+/** Our pool as the pool program prices it (cpswap/math.ts): its fee on what goes in is rounded UP. */
+const program = (reserveIn: bigint, reserveOut: bigint, feeRate: bigint): OutputCurve => (x) =>
+  x <= 0n
+    ? 0n
+    : (swapBaseInput({ inputAmount: x, inputVaultAmount: reserveIn, outputVaultAmount: reserveOut, tradeFeeRate: feeRate, creatorFeeRate: 0n, protocolFeeRate: 0n, fundFeeRate: 0n, isCreatorFeeOnInput: true })?.outputAmount ?? 0n);
+
+describe('bestSplit on the pool program’s own maths', () => {
+  it('feeStep: the inputs at which a fee rounded up comes out exact', () => {
+    expect(feeStep(10_000n)).toBe(100n); // 1%
+    expect(feeStep(2_500n)).toBe(400n); // 0.25%
+    expect(feeStep(3_000n)).toBe(1_000n); // 0.3%
+    expect(feeStep(0n)).toBe(1n);
+  });
+
+  it('is not led to the wrong side of the peak by the fee’s rounding (a thin pool beside a flat price)', () => {
+    const own = program(66_457n, 5_252_612_416_000n, 10_000n);
+    const other = aggregatorCurve(642n, 642n * 77_488_000n);
+    // Read cut by cut: 300 pays most. A search over every input stops at 500, which pays 0.066% less.
+    expect(bruteForce(642n, own, other)).toEqual({ x: 300n, total: 49_870_669_909n });
+    const plan = bestSplit(642n, own, other, feeStep(10_000n))!;
+    expect(plan.ownIn).toBe(300n);
+    expect(plan.total).toBe(49_870_669_909n);
+  });
+
+  it('reaches the best cut found by reading every cut, on thin pools at several fee rates', () => {
+    const r = lcg(11);
+    let splits = 0;
+    for (let i = 0; i < 80; i++) {
+      const rate = [2_500n, 10_000n, 3_000n, 20_000n][i % 4]!;
+      const amountIn = r(200, 4_000);
+      const reserveIn = r(2_000, 200_000);
+      const reserveOut = r(1_000_000, 2_000_000_000) * 1_000n;
+      const own = program(reserveIn, reserveOut, rate);
+      // The aggregator within a few percent of the pool's price, flat or moving.
+      const other = aggregatorCurve(amountIn, (amountIn * (reserveOut / reserveIn) * r(95, 101)) / 100n, Number(r(0, 30)) / 1_000);
+      const brute = bruteForce(amountIn, own, other);
+      const single = own(amountIn) > other(amountIn) ? own(amountIn) : other(amountIn);
+      const plan = bestSplit(amountIn, own, other, feeStep(rate));
+      if (plan === null) {
+        expect(brute.total <= single).toBe(true);
+      } else {
+        splits++;
+        expect(plan.total).toBe(brute.total);
+      }
+    }
+    expect(splits).toBeGreaterThan(20);
   });
 });
 

@@ -300,12 +300,14 @@ export function useSolanaRoute({ inputMint, outputMint, amountInRaw, aggregatorQ
   // THE SPLIT (lib/solana/swap/splitRoute.ts). Modelled from what is on screen; only a cut
   // worth a look asks the aggregator about its part, once for that cut. Not with a quote on
   // its way, nor beside a refused one: the aggregator's own route is then not in the running.
+  // Every pool of ours that quoted is a single route it must beat, our range pools included.
+  const rangeReading = rangeOn && hasAmount && rangeQuoted === null;
   const ask = useMemo(
     () =>
       splitOk && hasAmount && !aggregatorPending && !aggregatorRefused && venue?.kind === 'live'
-        ? splitToAsk({ read, inputMint, amountIn: amountInRaw, pools: candidates.filter((c): c is VenuePoolCandidate => !isRangeCandidate(c)), aggregator: aggregatorQuote })
+        ? splitToAsk({ read, inputMint, amountIn: amountInRaw, pools: candidates, rangeReading, aggregator: aggregatorQuote })
         : null,
-    [splitOk, hasAmount, aggregatorPending, aggregatorRefused, venue, read, inputMint, amountInRaw, candidates, aggregatorQuote],
+    [splitOk, hasAmount, aggregatorPending, aggregatorRefused, venue, read, inputMint, amountInRaw, candidates, rangeReading, aggregatorQuote],
   );
   const askKey = ask ? [pairKey, inputMint, String(amountInRaw), aggregatorQuote?.outAmount ?? '', ask.pool.poolAddress, String(ask.plan.otherIn)].join('|') : null;
   const [remainder, setRemainder] = useState<{ key: string; quote: RemainderQuote | null } | null>(null);

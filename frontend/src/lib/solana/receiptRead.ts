@@ -4,6 +4,9 @@ import { fundFee, protocolFee } from './cpswap/math';
 import { RECEIPT_WORDS } from '../arrival';
 import { settleReceipt, type ReceiptFee } from '../receipt';
 
+/** Wrapped SOL's mint. */
+const WSOL_MINT_ADDRESS = 'So11111111111111111111111111111111111111112';
+
 /**
  * The receipt card's figures, read from the confirmed transaction (island answer twenty-five,
  * screen 3: "Never a typed figure: the rows are what the signature paid"). A swap in the
@@ -167,7 +170,10 @@ export function receivedIn(tx: Tx, wallet: string, got: { mint: string; native: 
   const payer = tx.transaction.message.staticAccountKeys[0]?.toBase58();
   const pre = tx.meta?.preBalances[0];
   const post = tx.meta?.postBalances[0];
-  return payer === wallet && pre !== undefined && post !== undefined ? BigInt(post) - BigInt(pre) + BigInt(meta.fee) : null;
+  if (payer !== wallet || pre === undefined || post === undefined) return null;
+  // SOL received can stay wrapped: a sell into a wrapped-SOL account the wallet already held
+  // keeps it open, and the proceeds stay in it. What the wallet holds wrapped is counted too.
+  return BigInt(post) - BigInt(pre) + BigInt(meta.fee) + ownerDelta(meta, wallet, WSOL_MINT_ADDRESS);
 }
 
 export interface Coin {

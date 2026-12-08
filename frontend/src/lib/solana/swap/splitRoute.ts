@@ -12,12 +12,14 @@
  *    aggregator alone. A tie is a single route. The builder holds it again on fresh reads
  *    (launcher/solana/write/venueSwap.ts prepareSplitSwap).
  *
- * Range pools take no part: the split's builder is for our constant-product pools only.
- * Nor does a token that keeps a fee on every transfer: the two venues' quotes would each
+ * Range pools take no part: the split's builder is for our constant-product pools only. They
+ * still compete: a split is offered only when it pays more than each of them alone, and not
+ * while they are being read. Nor does a token that keeps a fee on every transfer: the two venues' quotes would each
  * have to carry it the same way, and the builder refuses it.
  */
 import { applySlippage } from '../../launcher/solana/curve/math';
-import { aggregatorCurve, bestSplit, worthAsking, type SplitPlan } from './split';
+import { aggregatorCurve, bestSplit, feeStep, worthAsking, type SplitPlan } from './split';
+import type { RangePoolCandidate } from './rangePools';
 import { quoteVenuePools, type VenuePoolCandidate, type VenuePoolsRead } from './venuePools';
 
 /** A cut worth one more aggregator quote: the pool it uses, the modelled plan, and each venue's quote for the whole order. */
@@ -26,6 +28,8 @@ export interface SplitAsk {
   plan: SplitPlan;
   ownOnly: bigint;
   aggregatorOnly: bigint;
+  /** Our best range pool's quote for the whole order; 0n when none quoted. The split must beat it too. */
+  rangeOnly: bigint;
   /** Our part's price impact, as a fraction, the pool's fee included; null when our pool could not quote the part. */
   ownImpact: number | null;
 }
@@ -50,41 +54,59 @@ export interface SplitOffer<Q> {
 
 const toBig = (s: string): bigint | null => (/^\d+$/.test(s) ? BigInt(s) : null);
 
+const isRange = (c: VenuePoolCandidate | RangePoolCandidate): c is RangePoolCandidate => 'range' in c;
+const most = (xs: readonly bigint[]): bigint => xs.reduce((m, x) => (x > m ? x : m), 0n);
+
 export function splitToAsk(o: {
   read: VenuePoolsRead | null;
   inputMint: string;
   amountIn: bigint;
-  /** Our constant-product pools that quoted the whole order. */
-  pools: readonly VenuePoolCandidate[];
+  /** Our pools that quoted the whole order. The split uses a constant-product one; every one is a single route it must beat. */
+  pools: readonly (VenuePoolCandidate | RangePoolCandidate)[];
+  /** Our range pools are still being read: what they pay is not known, so no split is asked about yet. */
+  rangeReading?: boolean;
   /** The aggregator's quote for the whole order; null when there is none to split with. */
   aggregator: { outAmount: string; priceImpactPct?: string } | null;
 }): SplitAsk | null {
   const { read, aggregator } = o;
-  if (!read || read.kind !== 'ok' || !aggregator || o.pools.length === 0 || o.amountIn < 2n) return null;
+  const cp = o.pools.filter((c): c is VenuePoolCandidate => !isRange(c));
+  if (!read || read.kind !== 'ok' || !aggregator || cp.length === 0 || o.amountIn < 2n || o.rangeReading) return null;
   if (read.tokenFee) return null;
   const aggregatorOnly = toBig(aggregator.outAmount);
   if (aggregatorOnly === null || aggregatorOnly <= 0n) return null;
-  const pool = [...o.pools].sort((a, b) => (a.outAmount === b.outAmount ? 0 : a.outAmount > b.outAmount ? -1 : 1))[0]!;
+  const pool = [...cp].sort((a, b) => (a.outAmount === b.outAmount ? 0 : a.outAmount > b.outAmount ? -1 : 1))[0]!;
   // Our pool, priced at any amount exactly as the whole order was: the same read, the same pool.
   const one: VenuePoolsRead = { ...read, pools: read.pools.filter((v) => v.address === pool.poolAddress) };
   const own = (x: bigint) => (x <= 0n ? 0n : (quoteVenuePools(one, o.inputMint, x).candidates[0]?.outAmount ?? 0n));
   const impact = aggregator.priceImpactPct === undefined ? undefined : Number(aggregator.priceImpactPct);
-  const plan = bestSplit(o.amountIn, own, aggregatorCurve(o.amountIn, aggregatorOnly, impact));
+  const plan = bestSplit(o.amountIn, own, aggregatorCurve(o.amountIn, aggregatorOnly, impact), inputFeeStep(pool));
   if (!plan) return null;
   const ownOnly = pool.outAmount;
-  const bestSingle = ownOnly > aggregatorOnly ? ownOnly : aggregatorOnly;
-  if (!worthAsking(plan, bestSingle)) return null;
+  const rangeOnly = most(o.pools.filter(isRange).map((c) => c.outAmount));
+  if (!worthAsking(plan, most([ownOnly, aggregatorOnly, rangeOnly]))) return null;
   const ownImpact = quoteVenuePools(one, o.inputMint, plan.ownIn).candidates[0]?.quote.priceImpact ?? null;
-  return { pool, plan, ownOnly, aggregatorOnly, ownImpact };
+  return { pool, plan, ownOnly, aggregatorOnly, rangeOnly, ownImpact };
 }
 
-/** The split, with the aggregator's real quote for its part: offered only when it pays more than either venue alone. */
+/**
+ * How far apart the inputs are at which our pool's fee on what is paid in, rounded up,
+ * comes out exact (split.ts `feeStep`). That fee is the trade fee, with the creator's fee
+ * when the pool takes it on the way in.
+ */
+function inputFeeStep(pool: VenuePoolCandidate): bigint {
+  const config = pool.view.config;
+  if (!config) return 1n;
+  const creator = pool.quote.creatorFeeOnInput && pool.view.snapshot.pool.enableCreatorFee ? config.creatorFeeRate : 0n;
+  return feeStep(config.tradeFeeRate + creator);
+}
+
+/** The split, with the aggregator's real quote for its part: offered only when it pays more than every single route. */
 export function confirmSplit<Q extends { inAmount: string; outAmount: string; priceImpactPct?: string }>(ask: SplitAsk, remainder: Q): SplitOffer<Q> | null {
   const otherIn = toBig(remainder.inAmount);
   const otherOut = toBig(remainder.outAmount);
   if (otherIn !== ask.plan.otherIn || otherOut === null || otherOut <= 0n) return null;
   const total = ask.plan.ownOut + otherOut;
-  if (total <= ask.ownOnly || total <= ask.aggregatorOnly) return null;
+  if (total <= ask.ownOnly || total <= ask.aggregatorOnly || total <= ask.rangeOnly) return null;
   const said = remainder.priceImpactPct === undefined ? NaN : Number(remainder.priceImpactPct);
   return {
     pool: ask.pool,

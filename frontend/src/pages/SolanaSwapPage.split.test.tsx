@@ -7,6 +7,7 @@ import type { JupiterQuote } from '../lib/jupiter';
 import type { PreparedTx, SplitSwapArgs, SubmitDeps, VenueSwapArgs } from '../components/solana/curve/ports';
 import { SOL_QUOTE } from '../lib/solana/lp/quotes';
 import { SPLIT_ROUTE_COPY } from '../lib/solana/swap/splitCopy';
+import { JupiterTxRefused } from '../lib/solana/swap/jupiterTxGuard';
 
 /**
  * THE SPLIT ON THE SWAP PAGE. When the order cut between our pool and Jupiter pays more than
@@ -332,6 +333,52 @@ describe('a split on the swap page', () => {
     await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith('Route changed', { description: SPLIT_ROUTE_COPY.noLongerBetter }));
     expect(screen.queryByText('Review your split swap')).toBeNull();
     expect(h.submitPrepared).not.toHaveBeenCalled();
+  });
+
+  it('a split its builder refused is not built again for that trade: the next press goes to the best single route', async () => {
+    const BLOCKED = 'Blocked: the simulation shows more SOL leaving your wallet than this screen says.';
+    h.prepareSplitSwap.mockResolvedValue({ ok: false, outcome: { status: 'not-sent', stage: 'simulate', message: BLOCKED } });
+    const buy = await readyToBuy();
+    await waitFor(() => expect(receive()).toBe('1.016'));
+    fireEvent.click(buy);
+    expect(await screen.findByText(BLOCKED, {}, { timeout: 20_000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    // The form no longer offers the split for this trade: the tie stays in our pool.
+    await waitFor(() => expect(screen.queryByTestId('split-route')).toBeNull());
+    expect(screen.getByTestId('solana-route-line').textContent).not.toMatch(/Split/);
+    fireEvent.click(await screen.findByRole('button', { name: 'Buy BAYLA' }, { timeout: 20_000 }));
+    expect(await screen.findByText('Review your swap', {}, { timeout: 20_000 })).toBeInTheDocument();
+    expect(h.prepareVenueSwap).toHaveBeenCalledTimes(1);
+    expect(h.prepareSplitSwap).toHaveBeenCalledTimes(1);
+  });
+
+  it('nor when Jupiter’s part failed this site’s checks; a part Jupiter did not answer for is asked again', async () => {
+    h.buildSwapInstructions.mockRejectedValueOnce(new Error('Could not build swap (429)'));
+    h.buildSwapInstructions.mockRejectedValueOnce(new JupiterTxRefused('it needs another signer than your wallet'));
+    const buy = await readyToBuy();
+    await waitFor(() => expect(receive()).toBe('1.016'));
+    // No answer: nothing was learned about the split, so it is said as a check that could not run, and stays.
+    fireEvent.click(buy);
+    expect(await screen.findByText(/A check this transaction needs could not be run just now/, {}, { timeout: 20_000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    await waitFor(() => expect(screen.getByTestId('split-route')).toBeInTheDocument());
+    // Refused by this site's checks: that trade is not split again.
+    fireEvent.click(await screen.findByRole('button', { name: 'Buy BAYLA' }, { timeout: 20_000 }));
+    expect(await screen.findByText(SPLIT_ROUTE_COPY.jupiterRefused, {}, { timeout: 20_000 })).toBeInTheDocument();
+    expect(h.buildSwapInstructions).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    await waitFor(() => expect(screen.queryByTestId('split-route')).toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: 'Buy BAYLA' }, { timeout: 20_000 }));
+    expect(await screen.findByText('Review your swap', {}, { timeout: 20_000 })).toBeInTheDocument();
+    expect(h.prepareVenueSwap).toHaveBeenCalledTimes(1);
+    expect(h.prepareSplitSwap).not.toHaveBeenCalled();
+  });
+
+  it('says its price impact as the higher of the two parts’', async () => {
+    await readyToBuy();
+    await waitFor(() => expect(receive()).toBe('1.016'));
+    expect(screen.getByText('Higher price impact of the two parts')).toBeInTheDocument();
+    expect(screen.queryByText(/the larger part/)).toBeNull();
   });
 
   it('in a coin’s sheet: the fee line names both parts’ fees, and Buy is a tap that opens the split’s review (its Sign is the held press)', async () => {

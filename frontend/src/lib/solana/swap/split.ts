@@ -44,25 +44,58 @@ export interface SplitPlan {
   total: bigint;
 }
 
+/** The pool program's fee rates are parts of a million (cpswap/math.ts FEE_RATE_DENOMINATOR). */
+const FEE_DENOMINATOR = 1_000_000n;
+
+/**
+ * The steps at which a fee of `rate` parts per million, rounded UP as the pool program
+ * rounds what a trader pays, comes out exact: every multiple of the returned amount. Between
+ * them the rounding takes up to one base unit more, so a pool's exact output is a curve
+ * with small teeth, not a smooth one (1n: no fee, nothing rounded).
+ */
+export function feeStep(rate: bigint): bigint {
+  if (rate <= 0n || rate >= FEE_DENOMINATOR) return 1n;
+  let [a, b] = [rate, FEE_DENOMINATOR];
+  while (b > 0n) [a, b] = [b, a % b];
+  return FEE_DENOMINATOR / a;
+}
+
+/** Past this many base units a step is not walked point by point: the search then reads every point as it did. */
+const STEP_WALK_MAX = 1_024n;
+
+/** The best cut by ternary search over the multiples of `step` in [lo, hi] (a step of 1n: every point). */
+function peakOn(total: OutputCurve, lo: bigint, hi: bigint, step: bigint): bigint {
+  let a = lo / step;
+  let b = hi / step;
+  while (b - a > 3n) {
+    const third = (b - a) / 3n;
+    const m1 = a + third;
+    const m2 = b - third;
+    // A tie keeps both ends' sides of the peak in range.
+    if (total(m1 * step) < total(m2 * step)) a = m1;
+    else b = m2;
+  }
+  let best = a * step;
+  for (let k = a + 1n; k <= b; k++) if (total(k * step) > total(best)) best = k * step;
+  return best;
+}
+
 /**
  * The cut of `amountIn` that pays most in total: our pool takes `x`, the aggregator the
- * rest. Both curves are concave, so their sum has one peak, found by ternary search and
- * then read exactly over the last few points. Null when the best cut gives everything to
- * one side: that is a single route, which route.ts already compares.
+ * rest. Smoothly, both curves are concave and their sum has one peak, found by ternary
+ * search. Our pool's exact curve has teeth where its fee is rounded up (`feeStep`), enough
+ * on a thin pool to lead the search to the wrong side of the peak. So the search runs on the
+ * inputs where the fee is exact, where the curve is smooth, and then reads every input within
+ * a step of the peak it found. Null when the best cut gives everything to one side: that is
+ * a single route, which route.ts already compares.
  */
-export function bestSplit(amountIn: bigint, own: OutputCurve, other: OutputCurve): SplitPlan | null {
+export function bestSplit(amountIn: bigint, own: OutputCurve, other: OutputCurve, ownFeeStep: bigint = 1n): SplitPlan | null {
   if (amountIn < 2n) return null;
   const total = (x: bigint) => own(x) + other(amountIn - x);
-  let lo = 0n;
-  let hi = amountIn;
-  while (hi - lo > 3n) {
-    const third = (hi - lo) / 3n;
-    const m1 = lo + third;
-    const m2 = hi - third;
-    // A tie keeps both ends' sides of the peak in range.
-    if (total(m1) < total(m2)) lo = m1;
-    else hi = m2;
-  }
+  const step = ownFeeStep > 1n && ownFeeStep <= STEP_WALK_MAX && amountIn / ownFeeStep >= 2n ? ownFeeStep : 1n;
+  const near = peakOn(total, 0n, amountIn, step);
+  const lo = near > step ? near - step : 0n;
+  const hi = near + step < amountIn ? near + step : amountIn;
   let best = lo;
   for (let x = lo + 1n; x <= hi; x++) if (total(x) > total(best)) best = x;
   // The ends themselves are single routes; a peak at either is no split.

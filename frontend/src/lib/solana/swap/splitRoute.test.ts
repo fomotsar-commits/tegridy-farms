@@ -7,6 +7,7 @@ import { EXT, encodeMint2022, writeTransferFee } from '../../launcher/solana/wri
 import { confirmSplit, splitFloor, splitImpact, splitToAsk } from './splitRoute';
 import { aggregatorCurve, bestSplit } from './split';
 import { quoteVenuePools, readVenuePools, type VenuePoolsRead } from './venuePools';
+import type { RangePoolCandidate } from './rangePools';
 
 const NOW = 2_000_000_000n;
 const SOL = 10n ** 9n;
@@ -67,6 +68,29 @@ describe('the split the swap page offers', () => {
     expect(confirmSplit(ask, { inAmount: String(ask.plan.otherIn), outAmount: String(tie + 1n) })).not.toBeNull();
     // A quote for another amount than the cut is not this split's.
     expect(confirmSplit(ask, { inAmount: String(ask.plan.otherIn + 1n), outAmount: String(tie + 1_000n) })).toBeNull();
+  });
+
+  it('must pay more than our range pools too, which take no part in it, and waits while they are read', async () => {
+    const { read } = await readPool({ quoteReserve: 24n * SOL, tokenReserve: 5_000_000n * TOK });
+    const amountIn = 6n * SOL;
+    const pools = quoteVenuePools(read, WSOL_MINT, amountIn).candidates;
+    const other = venue(30n, 208_333n);
+    const aggregator = quoteOf(amountIn, other(amountIn), 6 / 36);
+    const range = (outAmount: bigint) =>
+      ({ venue: 'own-pool', poolAddress: 'a-range-pool', label: 'range pool', outAmount, priceImpact: 0, range: {}, quote: { outAmount, priceImpact: 0, bands: [] } }) as unknown as RangePoolCandidate;
+    const plain = splitToAsk({ read, inputMint: WSOL_MINT, amountIn, pools, aggregator })!;
+    const remainder = { inAmount: String(plain.plan.otherIn), outAmount: String(other(plain.plan.otherIn)) };
+    const total = confirmSplit(plain, remainder)!.total;
+    // A range pool that alone pays what the cut would: no split is asked about.
+    expect(splitToAsk({ read, inputMint: WSOL_MINT, amountIn, pools: [...pools, range(plain.plan.total)], aggregator })).toBeNull();
+    // One that pays less: the cut is still our constant-product pool's, and the split must beat the range pool once confirmed.
+    const ask = splitToAsk({ read, inputMint: WSOL_MINT, amountIn, pools: [range(plain.ownOnly), ...pools], aggregator })!;
+    expect(ask.pool.poolAddress).toBe(pools[0]!.poolAddress);
+    expect(ask.rangeOnly).toBe(plain.ownOnly);
+    expect(confirmSplit({ ...ask, rangeOnly: total }, remainder)).toBeNull();
+    expect(confirmSplit({ ...ask, rangeOnly: total - 1n }, remainder)!.total).toBe(total);
+    // While the range pools are being read, what they pay is not known: nothing is asked.
+    expect(splitToAsk({ read, inputMint: WSOL_MINT, amountIn, pools, aggregator, rangeReading: true })).toBeNull();
   });
 
   it('is not asked about for a small order that one route fills best', async () => {
