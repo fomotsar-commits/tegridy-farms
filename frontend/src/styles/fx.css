@@ -85,7 +85,7 @@ html[data-fx='full'] [data-fx-hot] > [data-card-art]::after { opacity: 1; }
 html:is([data-fx='full'], [data-fx='lite']) [data-fx-press] > [data-card-art]::after {
   opacity: 1;
   transition: none;
-  background: radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(196, 181, 253, calc(0.55 * var(--fx-glow))) var(--fx-ring), rgba(49, 208, 170, calc(0.22 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)), radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(220, 210, 255, calc(0.38 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
+  background: radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(196, 181, 253, calc(0.85 * var(--fx-glow))) var(--fx-ring), rgba(49, 208, 170, calc(0.35 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)), radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(220, 210, 255, calc(0.5 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
   animation: fx-press 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 html[data-fx='full'] :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated):not(:has(> [data-card-art]), [data-fx-surface])[data-fx-hot] {
@@ -95,7 +95,7 @@ html[data-fx='full'] :is(.glass-card, .glass-card-strong, .glass-card-subtle, .g
    glass card's animation on phones and tablets (`animation: none !important`, for the border glow);
    the ring is one short run, not that glow. */
 html:is([data-fx='full'], [data-fx='lite']) :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated):not(:has(> [data-card-art]), [data-fx-surface])[data-fx-press] {
-  background-image: radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(196, 181, 253, calc(0.55 * var(--fx-glow))) var(--fx-ring), rgba(49, 208, 170, calc(0.22 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)), radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(220, 210, 255, calc(0.38 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
+  background-image: radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(196, 181, 253, calc(0.85 * var(--fx-glow))) var(--fx-ring), rgba(49, 208, 170, calc(0.35 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)), radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(220, 210, 255, calc(0.5 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
   animation: fx-press 0.8s cubic-bezier(0.22, 1, 0.36, 1) both !important;
 }
 /* [data-fx-surface]: a card that paints its own art layer over its background (the Solana swap
@@ -122,7 +122,7 @@ html[data-fx='full'] [data-fx-hot]:focus-within > [data-card-art]::after { opaci
 html:is([data-fx='full'], [data-fx='lite']) [data-fx-surface][data-fx-press]::after {
   opacity: 1;
   transition: none;
-  background: radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(196, 181, 253, calc(0.55 * var(--fx-glow))) var(--fx-ring), rgba(49, 208, 170, calc(0.22 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)), radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(220, 210, 255, calc(0.38 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
+  background: radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(196, 181, 253, calc(0.85 * var(--fx-glow))) var(--fx-ring), rgba(49, 208, 170, calc(0.35 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)), radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(220, 210, 255, calc(0.5 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
   animation: fx-press 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @keyframes fx-press {
@@ -171,91 +171,63 @@ html:is([data-fx='full'], [data-fx='lite']) [data-fx-sheen]:not([data-fx-press],
   }
 }
 
-/* ─── 3. Sequences on scroll (CSS scroll-driven animations; nothing where unsupported) ───
-   The timeline is the element's own passage into view, so a section on screen at load is already
-   past its entrance and shows as it is: the first frame never blanks. Fill `backwards` only, so
-   after the entrance no animation is in effect and no transform is left on the box. */
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) :is(.fx-rise, [data-fx-rise], .fx-stagger > *, :is(h2, h3).heading-luxury) {
-    /* Every longhand, so nothing the element already animates with (a glass card's 4s infinite
-       border glow) leaks its duration or its count into the entrance. */
-    animation-duration: auto;
-    animation-delay: 0s;
-    animation-iteration-count: 1;
-    animation-direction: normal;
-    animation-play-state: running;
-    animation-fill-mode: backwards;
-    animation-timing-function: linear;
-    animation-timeline: view();
-  }
-  /* The entrance lasts at most 260px of scroll: a section taller than the screen (or a form near the
-     foot of it) is never left half faded for a whole screen of scrolling. The first line stays for a
-     browser that refuses min() in a range. */
-  html:is([data-fx='full'], [data-fx='lite']) :is(.fx-rise, [data-fx-rise]) {
-    animation-name: fx-rise;
-    animation-range: entry 0% entry 85%;
-    animation-range: entry 0% entry min(85%, 260px);
-  }
-  html:is([data-fx='full'], [data-fx='lite']) .fx-stagger > * {
-    animation-name: fx-rise;
-    animation-range: entry calc(var(--fx-i, 0) * 7%) entry calc(70% + var(--fx-i, 0) * 7%);
-  }
-  .fx-stagger > :nth-child(2) { --fx-i: 1; }
-  .fx-stagger > :nth-child(3) { --fx-i: 2; }
-  .fx-stagger > :nth-child(4) { --fx-i: 3; }
-  .fx-stagger > :nth-child(5) { --fx-i: 4; }
-  .fx-stagger > :nth-child(6) { --fx-i: 5; }
-  .fx-stagger > :nth-child(7) { --fx-i: 6; }
-  .fx-stagger > :nth-child(8) { --fx-i: 7; }
-  /* A loading placeholder keeps its own pulse: it is not an arrival. */
-  html:is([data-fx='full'], [data-fx='lite']) .fx-stagger > .animate-pulse {
-    animation: var(--animate-pulse, pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite);
-    animation-timeline: auto;
-    animation-range: normal;
-  }
-  /* Section headings pull into focus as they arrive: tracking closes, the blur clears. */
-  html:is([data-fx='full'], [data-fx='lite']) :is(h2, h3).heading-luxury {
-    animation-name: fx-focus;
-    animation-range: entry 10% entry 100%;
-  }
-  /* The page's reading line, under the top bar. */
+/* ─── 3. Sequences as things arrive ───
+   lib/fx.ts (installReveal) stamps data-fx-in on a section, a grid's child, a section heading or
+   anything marked data-fx-reveal as it comes into view; never on what was already on screen when
+   it mounted, so the first frame never moves. The entrance then plays once, on the clock: nothing
+   is ever left half played where the reader stops scrolling. Fill `backwards` only, so once played
+   no animation is in effect and no transform is left on the box. A box with focus inside (a form
+   in use) never plays it. Area sheets key their own entrances off [data-fx-in] the same way. */
+html:is([data-fx='full'], [data-fx='lite']) :is(.fx-rise, [data-fx-rise], .fx-stagger > *, [data-fx-stagger] > *)[data-fx-in]:not(:focus-within) {
+  animation: fx-rise 0.75s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+html:is([data-fx='full'], [data-fx='lite']) :is(.fx-stagger, [data-fx-stagger]) > [data-fx-in] {
+  animation-delay: calc(var(--fx-i, 0) * 70ms);
+}
+:is(.fx-stagger, [data-fx-stagger]) > :nth-child(2) { --fx-i: 1; }
+:is(.fx-stagger, [data-fx-stagger]) > :nth-child(3) { --fx-i: 2; }
+:is(.fx-stagger, [data-fx-stagger]) > :nth-child(4) { --fx-i: 3; }
+:is(.fx-stagger, [data-fx-stagger]) > :nth-child(5) { --fx-i: 4; }
+:is(.fx-stagger, [data-fx-stagger]) > :nth-child(6) { --fx-i: 5; }
+:is(.fx-stagger, [data-fx-stagger]) > :nth-child(7) { --fx-i: 6; }
+:is(.fx-stagger, [data-fx-stagger]) > :nth-child(8) { --fx-i: 7; }
+/* A glass card keeps its slow border glow (index.css) alongside its entrance. Phones and tablets
+   stop both (index.css, !important), so there a glass card simply stands, as it did. */
+html:is([data-fx='full'], [data-fx='lite']) :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated):is(.fx-rise, [data-fx-rise], .fx-stagger > *, [data-fx-stagger] > *)[data-fx-in]:not(:focus-within) {
+  animation: fx-rise 0.75s cubic-bezier(0.22, 1, 0.36, 1) backwards, border-glow 4s ease-in-out infinite;
+}
+html:is([data-fx='full'], [data-fx='lite']) :is(.fx-stagger, [data-fx-stagger]) > :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated)[data-fx-in] {
+  animation-delay: calc(var(--fx-i, 0) * 70ms), 0s;
+}
+/* A loading placeholder keeps its own pulse: it is not an arrival. */
+html:is([data-fx='full'], [data-fx='lite']) :is(.fx-stagger, [data-fx-stagger]) > .animate-pulse[data-fx-in] {
+  animation: var(--animate-pulse, pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite);
+}
+/* Section headings pull into focus as they arrive; computers add a lens. Transform and opacity
+   only on phones, and never the tracking (it would re-wrap the heading as it plays). */
+html:is([data-fx='full'], [data-fx='lite']) :is(h2, h3).heading-luxury[data-fx-in] {
+  animation: fx-focus 0.8s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+html[data-fx='full'] :is(h2, h3).heading-luxury[data-fx-in] { animation-name: fx-focus-lens; }
+/* The page's reading line, under the top bar: this one does follow the scroll, it is a gauge. */
+@supports (animation-timeline: scroll()) {
   html:is([data-fx='full'], [data-fx='lite']) .fx-progress {
     animation: fx-progress linear both;
     animation-timeline: scroll(root block);
   }
 }
 @keyframes fx-rise {
-  from { opacity: 0; transform: translate3d(0, 34px, 0) scale(0.975); }
+  from { opacity: 0; transform: translate3d(0, 28px, 0) scale(0.985); }
 }
-/* Computers add a lens: the section arrives out of focus and sharpens as it lands. */
-@supports (animation-timeline: view()) {
-  html[data-fx='full'] :is(.fx-rise, [data-fx-rise], .fx-stagger > *) { animation-name: fx-rise-lens; }
-  /* A glass card keeps its slow border glow (index.css) alongside its entrance: two animations, one
-     on the scroll, one on the clock. Phones and tablets stop both (index.css, !important). */
-  html:is([data-fx='full'], [data-fx='lite']) :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated):is(.fx-rise, [data-fx-rise], .fx-stagger > *) {
-    animation-name: fx-rise, border-glow;
-    animation-duration: auto, 4s;
-    animation-timing-function: linear, ease-in-out;
-    animation-iteration-count: 1, infinite;
-    animation-fill-mode: backwards, none;
-    animation-timeline: view(), auto;
-  }
-  html[data-fx='full'] :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated):is(.fx-rise, [data-fx-rise], .fx-stagger > *) {
-    animation-name: fx-rise-lens, border-glow;
-  }
-  html:is([data-fx='full'], [data-fx='lite']) :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated):is(.fx-rise, [data-fx-rise]) {
-    animation-range: entry 0% entry 85%, normal;
-    animation-range: entry 0% entry min(85%, 260px), normal;
-  }
-  html:is([data-fx='full'], [data-fx='lite']) .fx-stagger > :is(.glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated) {
-    animation-range: entry calc(var(--fx-i, 0) * 7%) entry calc(70% + var(--fx-i, 0) * 7%), normal;
-  }
-}
+/* Kept for area sheets that still name it: the rise with a lens. */
 @keyframes fx-rise-lens {
-  from { opacity: 0; transform: translate3d(0, 34px, 0) scale(0.975); filter: blur(7px); }
+  from { opacity: 0; transform: translate3d(0, 28px, 0) scale(0.985); filter: blur(6px); }
 }
 @keyframes fx-focus {
-  from { opacity: 0.15; letter-spacing: 0.14em; filter: blur(8px); }
+  from { opacity: 0.12; transform: translate3d(0, 10px, 0); }
+}
+@keyframes fx-focus-lens {
+  from { opacity: 0.12; transform: translate3d(0, 10px, 0); filter: blur(6px); }
 }
 @keyframes fx-progress {
   from { transform: scaleX(0); }
@@ -297,11 +269,14 @@ html[data-fx='off'] .fx-grain { display: none; }
   100% { transform: translate3d(0, 0, 0); }
 }
 
-/* ─── 5. Morphs (lib/fx.ts fxMorph): what was there melts into what replaces it ─── */
-::view-transition-old(root) { animation: fx-vt-out 0.28s cubic-bezier(0.4, 0, 1, 1) both; }
-::view-transition-new(root) { animation: fx-vt-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both; }
-@keyframes fx-vt-out { to { opacity: 0; filter: blur(6px); transform: scale(0.992); } }
-@keyframes fx-vt-in { from { opacity: 0; filter: blur(8px); transform: scale(1.008); } }
+/* ─── 5. Morphs (lib/fx.ts fxMorph): what was there melts into what replaces it ───
+   A plain cross-fade of the page, the old and the new on the same clock and curve, so whatever did
+   not change stays exactly as it was (the browser's plus-lighter pair) and only what changed melts.
+   Areas name their own parts for the showier moves (a pill that glides, a title that rolls). */
+::view-transition-old(root) { animation: fx-vt-out 0.3s cubic-bezier(0.4, 0, 0.2, 1) both; }
+::view-transition-new(root) { animation: fx-vt-in 0.3s cubic-bezier(0.4, 0, 0.2, 1) both; }
+@keyframes fx-vt-out { to { opacity: 0; } }
+@keyframes fx-vt-in { from { opacity: 0; } }
 
 /* ─── 6. Off means off ─── */
 @media (prefers-reduced-motion: reduce) {

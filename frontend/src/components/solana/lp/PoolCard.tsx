@@ -491,6 +491,7 @@ export function PoolCard({
       className={`${CARD} isolate fx-solana-lp-b-band`}
       style={CARD_STYLE}
       data-testid="lp-pool"
+      data-fx-reveal=""
       data-pool={view.address}
       data-origin={view.origin}
       data-quote={view.quote.symbol}
@@ -868,7 +869,7 @@ export function UnreadPoolCard({
   const shownFor = useShownFor(showNow);
   const whyId = useId();
   return (
-    <li ref={cardRef} className={`${CARD} isolate fx-solana-lp-b-band`} style={CARD_STYLE} data-testid="lp-pool" data-pool={entry.address} data-deposits="unchecked" data-swaps="unread">
+    <li ref={cardRef} className={`${CARD} isolate fx-solana-lp-b-band`} style={CARD_STYLE} data-testid="lp-pool" data-fx-reveal="" data-pool={entry.address} data-deposits="unchecked" data-swaps="unread">
       <CardArt pageId="solana-lp" idx={8} />
       <h3 ref={headingRef} tabIndex={-1} aria-describedby={shownFor ? whyId : undefined} className="text-white font-semibold text-[13px] mb-1 outline-none" style={SHADOW}>Pool not read</h3>
       {shownFor > 0 && <WishWhy id={whyId} why="this pool could not be read just now. Press Add more liquidity on your position again in a minute." />}

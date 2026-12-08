@@ -64,6 +64,8 @@ export function TaxReportPanel({ report }: { report: TaxReport }) {
   const cg = report.capitalGains;
 
   return (
+    // data-fx-records-stack: tall report cards, so each entrance is capped in pixels, as a rise's is
+    // (styles/fx-records.css §8): a card on screen is never left half faded at rest.
     <div className="space-y-4 fx-stagger">
       <section
         className={`relative isolate rounded-xl border p-4 ${

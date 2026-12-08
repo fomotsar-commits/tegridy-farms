@@ -14,7 +14,7 @@ function toneFor(status: number): string {
 export function ErrorSemantics() {
   return (
     <section aria-labelledby="errors-heading" className="fx-rise">
-      <h2 id="errors-heading" className="fx-dev-commerce-heading text-2xl font-bold mb-2">
+      <h2 id="errors-heading" className="fx-dev-commerce-heading text-2xl font-bold mb-2" data-fx-reveal="">
         What a failure means
       </h2>
 

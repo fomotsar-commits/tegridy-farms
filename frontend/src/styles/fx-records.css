@@ -303,3 +303,4 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-records-badge[data-fx-records-st
   from { opacity: 0.15; }
   to { opacity: 0.8; }
 }
+

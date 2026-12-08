@@ -1,8 +1,8 @@
 /* ═══ FX: THE ETHEREUM SWAP (/swap, area key: swap-evm) ═══════════════════════════════════════════
    The FX layer's own language (styles/fx.css, lib/fx.ts) on /swap: light on each tab panel's art,
-   a comet of light that orbits the panel's edge, one sweep of light down the art as a panel
-   arrives, and a tab change that melts (the pill glides to its tab, the heading rolls, the panel
-   unrolls). Imported once, from components/swap/EvmSwapPanel.tsx (SwapPanelLight lives there).
+   a comet of light that orbits the panel's edge, and one sweep of light down the art as a panel
+   arrives (the first visit and every tab change). A tab change is the plain update, with no view
+   transition: pages/TradePage.tsx says why. SwapPanelLight lives in components/swap/EvmSwapPanel.tsx.
 
    Rules this file keeps:
    - Every rule is scoped under html[data-fx='full'] or html:is([data-fx='full'], [data-fx='lite']):
@@ -11,8 +11,7 @@
    - Nothing here touches a form's control, a figure or a button. The light lives in each panel's
      art layer (after the art, under the form), on aria-hidden, pointer-free spans that are
      absolutely positioned inside the art layer, and it settles while the form is in use.
-   - No animation is left in effect on any box: the sweep ends on its own style (fill backwards),
-     and the transition names exist only while this page's own morph runs.
+   - No animation is left in effect on any box: the sweep ends on its own style (fill backwards).
    ═════════════════════════════════════════════════════════════════════════════════════════════════ */
 
 /* ─── 1. The pointer's light on a panel's art ───
@@ -91,75 +90,4 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-swap-evm-scan {
   from { opacity: 1; transform: translate3d(0, -100%, 0); }
   75% { opacity: 0.85; }
   to { opacity: 0; transform: translate3d(0, 230%, 0); }
-}
-
-/* ─── 4. A tab change melts (pages/TradePage.tsx morphTab -> lib/fx fxMorph) ───
-   The names exist only while THIS page's morph runs: TradePage marks its root with
-   data-fx-swap-evm-morph for the length of it. Another surface's transition (a sheet, the menu)
-   never lifts this page's panel or pill above itself. Where :active-view-transition is unknown
-   these rules drop and the morph is the kit's plain cross-fade. */
-html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-swap-evm-morph] [data-fx-swap-evm-tab][aria-selected='true'] {
-  view-transition-name: fx-swap-evm-tab;
-}
-html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-swap-evm-morph] [data-fx-swap-evm-title] {
-  view-transition-name: fx-swap-evm-title;
-}
-html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-swap-evm-morph] [data-fx-swap-evm-line] {
-  view-transition-name: fx-swap-evm-line;
-}
-html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-swap-evm-morph] [data-fx-swap-evm-panel] {
-  view-transition-name: fx-swap-evm-panel;
-}
-
-/* The pill glides from the old tab to the new one, on a spring; its label cross-fades in flight. */
-html:is([data-fx='full'], [data-fx='lite'])::view-transition-group(fx-swap-evm-tab) {
-  animation-duration: 0.52s;
-  animation-timing-function: cubic-bezier(0.34, 1.4, 0.64, 1);
-}
-
-/* The heading and its line roll: the old words lift away, the new ones rise into place. */
-html:is([data-fx='full'], [data-fx='lite'])::view-transition-group(fx-swap-evm-title) {
-  animation-duration: 0.46s;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-}
-html:is([data-fx='full'], [data-fx='lite'])::view-transition-group(fx-swap-evm-line) {
-  animation-duration: 0.5s;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-}
-html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-swap-evm-title) {
-  animation: fx-swap-evm-roll-out 0.26s cubic-bezier(0.4, 0, 1, 1) both;
-}
-html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-swap-evm-line) {
-  animation: fx-swap-evm-roll-out 0.26s cubic-bezier(0.4, 0, 1, 1) both;
-}
-html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-swap-evm-title) {
-  animation: fx-swap-evm-roll-in 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-swap-evm-line) {
-  animation: fx-swap-evm-roll-in 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both;
-}
-@keyframes fx-swap-evm-roll-out {
-  to { opacity: 0; transform: translate3d(0, -55%, 0); }
-}
-@keyframes fx-swap-evm-roll-in {
-  from { opacity: 0; transform: translate3d(0, 55%, 0); }
-}
-
-/* The panel (computers): the old one melts out of focus while the new one unrolls from the top
-   in a flash of light that settles. Phones keep the browser's own cross-fade for it. */
-html[data-fx='full']::view-transition-group(fx-swap-evm-panel) {
-  animation-duration: 0.5s;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-}
-html[data-fx='full']::view-transition-old(fx-swap-evm-panel) {
-  animation: fx-swap-evm-panel-out 0.3s cubic-bezier(0.4, 0, 1, 1) both;
-}
-html[data-fx='full']::view-transition-new(fx-swap-evm-panel) {
-  animation: fx-swap-evm-panel-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-@keyframes fx-swap-evm-panel-out {
-  to { opacity: 0; filter: blur(8px) brightness(1.25); }
-}
-@keyframes fx-swap-evm-panel-in {
-  from { opacity: 0.2; clip-path: inset(0 0 100% 0 round 16px); filter: brightness(1.6) saturate(1.3); }
 }

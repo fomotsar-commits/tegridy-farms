@@ -98,11 +98,12 @@ html:is([data-fx='full'], [data-fx='lite']) [data-fx-nft-finance-pill]::after {
 }
 
 /* ─── 5. The glass over each hung picture (the wall labels' frames, the overview's figures) ───
-   A soft reflection crosses the picture as the page scrolls it past, like a lamp in glass: it
-   enters from the left as the frame rises into view and leaves to the right as it goes. Screen-
-   blended and faint, so it only adds light. Scrubbed by the frame's own passage through the page
-   (a named view timeline on the frame: the picture's own box clips, and a clipping box would be
-   the timeline's scroller). Where scroll timelines are unknown, nothing shows. */
+   A soft reflection crosses the picture as the frame arrives, like a lamp passing over glass: it
+   enters from the left and leaves to the right, once, on the clock (the frame is a reveal host,
+   data-fx-reveal; lib/fx.ts stamps data-fx-in as it comes into view). Screen-blended and faint,
+   so it only adds light; at rest it is invisible. It used to be scrubbed by the frame's passage
+   through the page, and a reader who stopped with a frame mid screen kept the band parked across
+   the picture. */
 html:is([data-fx='full'], [data-fx='lite']) .fx-nft-finance-glare {
   position: absolute;
   inset: 0;
@@ -111,15 +112,8 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-nft-finance-glare {
   opacity: 0;
   background: linear-gradient(115deg, transparent 26%, rgba(255, 240, 214, 0.17) 43%, rgba(183, 156, 255, 0.13) 52%, transparent 70%);
 }
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) [data-fx-nft-finance-frame] {
-    view-timeline: --fx-nft-finance-pass block;
-  }
-  html:is([data-fx='full'], [data-fx='lite']) .fx-nft-finance-glare {
-    animation: fx-nft-finance-glare linear;
-    animation-timeline: --fx-nft-finance-pass;
-    animation-range: cover 0% cover 100%;
-  }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-nft-finance-frame][data-fx-in] .fx-nft-finance-glare {
+  animation: fx-nft-finance-glare 1.1s cubic-bezier(0.45, 0, 0.55, 1) 0.2s backwards;
 }
 @keyframes fx-nft-finance-glare {
   from { opacity: 0; transform: translate3d(-80%, 0, 0); }

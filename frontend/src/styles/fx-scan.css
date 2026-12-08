@@ -162,36 +162,28 @@ html[data-fx='full'] .fx-scan-verdict {
   from { opacity: 0; transform: scale(1.08); filter: blur(7px); text-shadow: 0 0 26px currentColor, 0 0 6px currentColor; }
 }
 
-/* ─── 3. The report, read down the page (scroll-driven; nothing where unsupported) ───
-   Each check's and each reason's dot lights as it passes the lower third of the screen, in its
-   own colour; each measured figure glows as its tile lands (the tiles themselves arrive through
-   the kit's fx-stagger). A dot or a figure already above that band shows as it is. */
+/* ─── 3. The report, read down the page ───
+   Each check's and each reason's dot lights in its own colour as it comes into view; each measured
+   figure glows as its tile lands (the tiles themselves arrive through the kit's fx-stagger). On the
+   clock, once: each dot is a reveal host (data-fx-reveal) and each tile is a child of an
+   fx-stagger, so lib/fx.ts stamps data-fx-in as they arrive; nothing is left half lit where the
+   reader stops. A dot or a figure on screen when the report opens shows as it is. */
 html:is([data-fx='full'], [data-fx='lite']) [data-fx-scan-dot] { --fx-scan-dot: 196, 181, 253; }
 html:is([data-fx='full'], [data-fx='lite']) [data-fx-scan-dot='clear'] { --fx-scan-dot: 49, 208, 170; }
 html:is([data-fx='full'], [data-fx='lite']) [data-fx-scan-dot='fired'] { --fx-scan-dot: 255, 78, 163; }
 html:is([data-fx='full'], [data-fx='lite']) [data-fx-scan-dot='unknown'] { --fx-scan-dot: 154, 164, 178; }
 
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) [data-fx-scan-dot] {
-    animation-name: fx-scan-ignite;
-    animation-fill-mode: backwards;
-    animation-timing-function: linear;
-    animation-timeline: view();
-    animation-range: entry 0% cover 30%;
-  }
-  html[data-fx='full'] [data-fx-scan-dot] {
-    animation-name: fx-scan-ignite-glow;
-  }
-  html:is([data-fx='full'], [data-fx='lite']) .fx-scan-figure {
-    animation-name: fx-scan-figure;
-    animation-fill-mode: backwards;
-    animation-timing-function: linear;
-    animation-timeline: view();
-    animation-range: entry 40% cover 35%;
-  }
-  html[data-fx='full'] .fx-scan-figure {
-    animation-name: fx-scan-figure-glow;
-  }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-scan-dot][data-fx-in] {
+  animation: fx-scan-ignite 0.8s ease-out 0.15s backwards;
+}
+html[data-fx='full'] [data-fx-scan-dot][data-fx-in] {
+  animation-name: fx-scan-ignite-glow;
+}
+html:is([data-fx='full'], [data-fx='lite']) :is(.fx-stagger, [data-fx-stagger]) > [data-fx-in] .fx-scan-figure {
+  animation: fx-scan-figure 1s ease-out calc(var(--fx-i, 0) * 70ms + 0.3s) backwards;
+}
+html[data-fx='full'] :is(.fx-stagger, [data-fx-stagger]) > [data-fx-in] .fx-scan-figure {
+  animation-name: fx-scan-figure-glow;
 }
 @keyframes fx-scan-ignite {
   from { opacity: 0.15; transform: scale(0.35); }

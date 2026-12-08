@@ -238,6 +238,7 @@ function NotificationItem({ notification, onRead, onRemove }) {
 
   return (
     <div
+      data-fx-reveal=""
       style={{
         ...notifItemStyle,
         opacity: notification.read ? 0.6 : 1,

@@ -43,8 +43,10 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-dev-commerce-caret::after {
 /* ─── 2. The endpoints (EndpointReference): a wire on each card's top edge, and a request of light
    that runs it. The wire is a hairline of the venue's colours laid on the card's own border; the
    request is a line that draws from the left with a bright head, then fades. scaleX only, so it
-   never reaches past the card (no overflow at a phone's edge). It runs as the card scrolls into
-   view (its own view timeline), again whenever the pointer reaches the card, and on a tap. ─── */
+   never reaches past the card (no overflow at a phone's edge). It runs once as the card arrives, on
+   the clock (the card is a child of the list's fx-stagger, so lib/fx.ts stamps data-fx-in on it as
+   it comes into view: scrubbed by the scroll, it was left half drawn on a card resting at the foot
+   of the screen), again whenever the pointer reaches the card, and on a tap. ─── */
 html:is([data-fx='full'], [data-fx='lite']) .fx-dev-commerce-route::before,
 html:is([data-fx='full'], [data-fx='lite']) .fx-dev-commerce-route::after {
   content: '';
@@ -67,40 +69,38 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-dev-commerce-route::after {
   background: linear-gradient(90deg, transparent 0%, rgba(139, 92, 246, 0.35) 45%, rgba(49, 208, 170, 0.9) 90%, #fff 98.5%, transparent 100%);
   opacity: 0;
 }
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) .fx-dev-commerce-route {
-    view-timeline-name: --fx-dev-commerce-route;
-  }
-  html:is([data-fx='full'], [data-fx='lite']) .fx-dev-commerce-route::after {
-    animation-name: fx-dev-commerce-request;
-    animation-duration: auto;
-    animation-delay: 0s;
-    animation-iteration-count: 1;
-    animation-direction: normal;
-    animation-play-state: running;
-    animation-fill-mode: backwards;
-    animation-timing-function: linear;
-    animation-timeline: --fx-dev-commerce-route;
-    animation-range: entry 25% entry 100%;
-  }
+/* The arrival, a beat after the card's own rise, the cards a beat apart (the kit's --fx-i). Its
+   own keyframes name (-in): a card that arrived keeps it listed, finished, under the pointer's run
+   and the tap's (below), so either starts afresh and leaving the card never replays the arrival. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-dev-commerce-route[data-fx-in]::after {
+  animation: fx-dev-commerce-request-in 0.8s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--fx-i, 0) * 70ms + 0.15s) backwards;
 }
-/* On the clock, not the scroll: the timeline and range are said again after the shorthand, for a
-   browser whose shorthand leaves them as they were. */
 @media (hover: hover) {
   html[data-fx='full'] .fx-dev-commerce-route:hover::after {
     animation: fx-dev-commerce-request 0.95s cubic-bezier(0.22, 1, 0.36, 1) backwards;
-    animation-timeline: auto;
-    animation-range: normal;
+  }
+  html[data-fx='full'] .fx-dev-commerce-route[data-fx-in]:hover::after {
+    animation:
+      fx-dev-commerce-request-in 0.8s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--fx-i, 0) * 70ms + 0.15s) backwards,
+      fx-dev-commerce-request 0.95s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 }
 /* A tap: the kit marks the card data-fx-press for one beat (0.8 s, lib/fx.ts), so the run ends
    inside it and is never cut off when the mark goes. */
 html:is([data-fx='full'], [data-fx='lite']) .fx-dev-commerce-route[data-fx-press]::after {
   animation: fx-dev-commerce-request 0.76s cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  animation-timeline: auto;
-  animation-range: normal;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-dev-commerce-route[data-fx-in][data-fx-press]::after {
+  animation:
+    fx-dev-commerce-request-in 0.8s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--fx-i, 0) * 70ms + 0.15s) backwards,
+    fx-dev-commerce-request 0.76s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 @keyframes fx-dev-commerce-request {
+  0% { opacity: 1; transform: scaleX(0); }
+  78% { opacity: 1; transform: scaleX(1); }
+  100% { opacity: 0; transform: scaleX(1); }
+}
+@keyframes fx-dev-commerce-request-in {
   0% { opacity: 1; transform: scaleX(0); }
   78% { opacity: 1; transform: scaleX(1); }
   100% { opacity: 0; transform: scaleX(1); }
@@ -152,23 +152,14 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-dev-commerce-route[data-fx-press
 
 /* ─── 4. Section headings (Endpoints, What a failure means, Tiers, Get a key, the limits) pull
    into focus as they arrive: phones, a short rise out of the dark; computers, the blur clears too.
-   No letter-spacing, so a heading never re-wraps mid-scroll and nothing under it moves. ─── */
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) .fx-dev-commerce-heading {
-    animation-name: fx-dev-commerce-arrive;
-    animation-duration: auto;
-    animation-delay: 0s;
-    animation-iteration-count: 1;
-    animation-direction: normal;
-    animation-play-state: running;
-    animation-fill-mode: backwards;
-    animation-timing-function: linear;
-    animation-timeline: view();
-    animation-range: entry 10% entry 100%;
-  }
-  html[data-fx='full'] .fx-dev-commerce-heading {
-    animation-name: fx-dev-commerce-focus;
-  }
+   No letter-spacing, so a heading never re-wraps mid-scroll and nothing under it moves. On the
+   clock, once: each heading is marked data-fx-reveal and lib/fx.ts stamps data-fx-in as it comes
+   into view, so a heading is never left faint or blurred where the reader stops. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-dev-commerce-heading[data-fx-in] {
+  animation: fx-dev-commerce-arrive 0.8s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+html[data-fx='full'] .fx-dev-commerce-heading[data-fx-in] {
+  animation-name: fx-dev-commerce-focus;
 }
 @keyframes fx-dev-commerce-arrive {
   from { opacity: 0.15; transform: translate3d(0, 10px, 0); }

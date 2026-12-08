@@ -24,10 +24,10 @@ import { CardArt } from '../ui/CardArt';
  */
 export function LiquidityPrimer() {
   return (
-    // fx-pools-rise: it rises by its top edge only, so opening it never sends it back into its entrance;
+    // fx-rise: it rises into place once as it comes into view (styles/fx.css), so opening it moves nothing;
     // fx-pools-unfold: its four answers arrive one after another as it opens (styles/fx-pools.css).
     <details
-      className="group relative isolate rounded-2xl overflow-hidden fx-pools-rise"
+      className="group relative isolate rounded-2xl overflow-hidden fx-rise"
       style={{ background: 'rgba(4,9,18,0.6)', border: '1px solid var(--color-purple-25)' }}
     >
       <summary

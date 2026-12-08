@@ -55,7 +55,7 @@ export default function DeveloperPage() {
         <ApiKeyPanel status={status} />
 
         <section aria-labelledby="operator-heading" className="fx-rise text-sm opacity-75">
-          <h2 id="operator-heading" className="fx-dev-commerce-heading text-lg font-semibold mb-2">
+          <h2 id="operator-heading" className="fx-dev-commerce-heading text-lg font-semibold mb-2" data-fx-reveal="">
             Current limits of this deployment
           </h2>
           <ul className="list-disc pl-5 space-y-1">

@@ -73,13 +73,14 @@ function ArtCard({
 }) {
   return (
     // data-fx-surface: the pointer's light over the art frame, under the panel (styles/fx.css).
-    // data-fx-trust-read: the card's own view timeline, for the reading front, the ticks and the
-    // icons inside it (styles/fx-trust.css).
+    // data-fx-trust-read + data-fx-reveal: the card whose arrival runs the reading front over its
+    // art, on the clock (styles/fx-trust.css); its tick lists and icons are hosts of their own.
     <div
       className={`rounded-2xl relative overflow-hidden ${className}`}
       style={{ border: '1px solid var(--color-purple-12)' }}
       data-fx-surface=""
       data-fx-trust-read=""
+      data-fx-reveal=""
       data-fx-tilt={tilt ? '' : undefined}
     >
       <div className="absolute inset-0">
@@ -97,22 +98,22 @@ function ArtCard({
 }
 
 function ShieldIcon() {
-  return (<svg className="fx-trust-sketch" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><path d="M12 2l7 4v5c0 5.25-3.5 9.74-7 11-3.5-1.26-7-5.75-7-11V6l7-4z"/></svg>);
+  return (<svg className="fx-trust-sketch" data-fx-reveal="" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><path d="M12 2l7 4v5c0 5.25-3.5 9.74-7 11-3.5-1.26-7-5.75-7-11V6l7-4z"/></svg>);
 }
 function LockIcon() {
-  return (<svg className="fx-trust-sketch" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>);
+  return (<svg className="fx-trust-sketch" data-fx-reveal="" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>);
 }
 function ClockIcon() {
-  return (<svg className="fx-trust-sketch" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>);
+  return (<svg className="fx-trust-sketch" data-fx-reveal="" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>);
 }
 function EyeOffIcon() {
-  return (<svg className="fx-trust-sketch" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>);
+  return (<svg className="fx-trust-sketch" data-fx-reveal="" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>);
 }
 function ZapOffIcon() {
-  return (<svg className="fx-trust-sketch" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><polyline points="12.41 6.75 13 2 10.57 4.92"/><polyline points="18.57 12.91 21 10 15.66 10"/><polyline points="8 8 3 14 12 14 11 22 16 16"/><line x1="1" y1="1" x2="23" y2="23"/></svg>);
+  return (<svg className="fx-trust-sketch" data-fx-reveal="" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><polyline points="12.41 6.75 13 2 10.57 4.92"/><polyline points="18.57 12.91 21 10 15.66 10"/><polyline points="8 8 3 14 12 14 11 22 16 16"/><line x1="1" y1="1" x2="23" y2="23"/></svg>);
 }
 function PauseIcon() {
-  return (<svg className="fx-trust-sketch" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/></svg>);
+  return (<svg className="fx-trust-sketch" data-fx-reveal="" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5"><circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/></svg>);
 }
 function CheckIcon() {
   return (<svg className="fx-trust-tick" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>);
@@ -206,7 +207,7 @@ export default function SecurityPage() {
           <h3 className="text-2xl font-bold mb-6 flex items-center gap-3"><ShieldIcon /> Audit Methodology</h3>
           <ArtCard art={pageArt('security', 1)}>
             <p className="text-[#22c55e] mb-5" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>Our internal security audit employed red team testing across the full protocol surface. The final audit round included comprehensive re-testing of every previously identified finding.</p>
-            <div data-fx-trust-ticks="" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div data-fx-trust-ticks="" data-fx-reveal="" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {[
                 '90+ Foundry test files, 1,500+ tests across the suite',
                 'Reentrancy attack simulations',
@@ -319,7 +320,7 @@ export default function SecurityPage() {
               const artPiece = pageArt('security', 9 + i);
               const deployed = isDeployed(c.address);
               return (
-                <div key={c.name} className="rounded-xl relative overflow-hidden" style={{ border: '1px solid var(--color-purple-12)' }} data-fx-surface="" data-fx-trust-read="">
+                <div key={c.name} className="rounded-xl relative overflow-hidden" style={{ border: '1px solid var(--color-purple-12)' }} data-fx-surface="" data-fx-trust-read="" data-fx-reveal="">
                   <div className="absolute inset-0">
                     <img src={artPiece.src} {...artImgProps(artPiece.src)} alt="" loading="lazy" className="w-full h-full object-cover" />
                     <span aria-hidden="true" className="fx-trust-scan pointer-events-none absolute inset-0" />
@@ -357,7 +358,7 @@ export default function SecurityPage() {
         <m.section initial="hidden" whileInView="visible" viewport={{ once: true }} variants={fade} transition={{ duration: 0.5, delay: 0.2 }} className="mb-14">
           <h3 className="text-2xl font-bold mb-6">Transparency</h3>
           <ArtCard art={pageArt('security', 15)}>
-            <div data-fx-trust-ticks="" className="space-y-3">
+            <div data-fx-trust-ticks="" data-fx-reveal="" className="space-y-3">
               {[
                 "Protocol swap fees go on-chain, after a referral share, to the venue's treasury Safe (see Treasury)",
                 'Sensitive admin changes are timelocked (24-48h); emergency pause and some operational setters act immediately',
@@ -400,7 +401,7 @@ export default function SecurityPage() {
         <m.section initial="hidden" whileInView="visible" viewport={{ once: true }} variants={fade} transition={{ duration: 0.5, delay: 0.3 }}>
           <h3 className="text-2xl font-bold mb-6 flex items-center gap-3"><LockIcon /> Multisig &amp; Governance</h3>
           <ArtCard art={pageArt('security', 21)}>
-            <div data-fx-trust-ticks="" className="space-y-3">
+            <div data-fx-trust-ticks="" data-fx-reveal="" className="space-y-3">
               {[
                 'Single-operator admin key today (one EOA); multisig migration in progress',
                 'Sensitive parameter changes (treasury, fee recipients, fees, emission budget, oracle floors) require a 24-48h timelock',

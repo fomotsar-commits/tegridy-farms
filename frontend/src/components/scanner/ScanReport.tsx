@@ -200,7 +200,7 @@ export function ScanReport({ outcome }: { outcome: ScanOutcome }) {
 
       {/* ── Hard-fact checks (the weakest-link gate) ───────────────── */}
       {/* fx-rise on a wrapper, so the glass card keeps its own border glow (styles/fx.css); each
-          check's dot lights in its own colour as it scrolls past (styles/fx-scan.css §3). */}
+          check's dot lights in its own colour as it arrives (styles/fx-scan.css §3). */}
       <div className="fx-rise">
       <div className="glass-card relative isolate rounded-xl p-4">
         <CardArt pageId="scanner" idx={8} />
@@ -227,6 +227,7 @@ export function ScanReport({ outcome }: { outcome: ScanOutcome }) {
                   className="mt-1.5 w-2 h-2 rounded-full flex-shrink-0"
                   style={{ background: dotColor }}
                   data-fx-scan-dot={f.fired ? 'fired' : unknown ? 'unknown' : 'clear'}
+                  data-fx-reveal=""
                 />
                 <span className="text-[12px] text-text-secondary">{f.detail}</span>
               </li>
@@ -294,7 +295,7 @@ export function ScanReport({ outcome }: { outcome: ScanOutcome }) {
         <ul className="space-y-1.5">
           {analysis.confidence.reasons.map((r, i) => (
             <li key={i} className="text-[12px] text-text-secondary flex items-start gap-2">
-              <span className="mt-1.5 w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: conf.color }} data-fx-scan-dot="" />
+              <span className="mt-1.5 w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: conf.color }} data-fx-scan-dot="" data-fx-reveal="" />
               {r}
             </li>
           ))}

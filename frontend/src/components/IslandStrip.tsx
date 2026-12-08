@@ -77,7 +77,7 @@ export function IslandStrip() {
           <span />
         </span>
         {figures.length > 0 && (
-          <p className="text-white text-[15px] md:text-[17px] leading-loose m-0 fx-home-sections-figures">
+          <p className="text-white text-[15px] md:text-[17px] leading-loose m-0 fx-home-sections-figures" data-fx-reveal="">
             {figures.map((f, i) => (
               <span key={f.key} data-testid={`island-strip-${f.key}`}>
                 {i > 0 && <span className="text-white/40"> &middot; </span>}

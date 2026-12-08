@@ -9,6 +9,7 @@ const ItemCard = memo(function ItemCard({ collection, item, onPick, price }) {
     <button
       type="button"
       className="ext-card"
+      data-fx-reveal=""
       onClick={() => onPick(item)}
       aria-label={name}
     >

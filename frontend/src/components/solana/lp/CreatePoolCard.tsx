@@ -226,10 +226,12 @@ function CreateCard({
       ref={sectionRef}
       // fx-solana-lp-a-band: the pointer's light and the plotter's pass on the sheet; -read: while the card
       // reads again (aria-busy) a waterline runs down it, never while its form is open (styles/fx-solana-lp-a.css).
-      // No entrance: it holds a money form.
+      // No entrance: it holds a money form. data-fx-reveal only times the plotter's pass (a layer at
+      // z -1); the card itself never moves.
       className={`${CARD} isolate fx-solana-lp-a-band fx-solana-lp-a-read`}
       style={CARD_STYLE}
       data-testid="lp-create"
+      data-fx-reveal=""
       data-create={offer}
       // The first pool pointed to, SOL's before any other coin's; each line below names its own coin.
       data-advice={pointers[0]?.kind ?? 'none'}

@@ -109,7 +109,7 @@ export default function TrustHubPage() {
         </FinePrint>
 
         {/* ── How to read a result ───────────────────────────────────── */}
-        <div data-fx-trust-rise="" className="glass-card relative isolate rounded-xl p-4 mt-4">
+        <div data-fx-rise="" className="glass-card relative isolate rounded-xl p-4 mt-4">
           <CardArt pageId="trust" idx={3} />
           <h2 className="text-text-primary font-semibold text-[14px] mb-1">How to read a result</h2>
           <p className="text-[13px] text-text-secondary">Measurements, not verdicts. A gap shows as a gap, never zero.</p>
@@ -194,13 +194,13 @@ export default function TrustHubPage() {
               <a key={b.label} href={b.href} target="_blank" rel="noopener noreferrer" data-fx-sheen=""
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] transition-all hover:opacity-90"
                 style={{ background: 'rgba(139, 92, 246, 0.12)', border: '1px solid rgba(245, 228, 184, 0.25)', color: '#f5e4b8' }}>
-                <span data-fx-trust-check="" className="text-emerald-400">&#10003;</span> {b.label}
+                <span data-fx-trust-check="" data-fx-reveal="" className="text-emerald-400">&#10003;</span> {b.label}
               </a>
             ) : (
               <Link key={b.label} to={b.to} data-fx-sheen=""
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] transition-all hover:opacity-90"
                 style={{ background: 'rgba(139, 92, 246, 0.12)', border: '1px solid rgba(245, 228, 184, 0.25)', color: '#f5e4b8' }}>
-                <span data-fx-trust-check="" className="text-emerald-400">&#10003;</span> {b.label}
+                <span data-fx-trust-check="" data-fx-reveal="" className="text-emerald-400">&#10003;</span> {b.label}
               </Link>
             )
           ))}

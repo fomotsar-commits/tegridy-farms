@@ -8,58 +8,30 @@
    transform is ever left on a box: only pseudo-elements and the gauge's water move.
    ═════════════════════════════════════════════════════════════════════════════════════════════ */
 
-/* ─── 1. The bands' light, back on sheet P-01 ───
-   The sheet paints every band's background with its film, !important (dwg-pools.css "Bands"), and
-   that replaces the kit's pointer light, which fx.css draws into the same background. So on the
-   sheet the light comes back as a layer inside the band: above its art (CardArt sits at z -10),
-   under its words (z -1 in the band's own stacking context; every band with art is `isolate`).
-   The kit's listener still marks the band (data-fx-hot, --fx-x/--fx-y, data-fx-press): a band
-   with CardArt is in FX_SURFACE. A form in use inside a band dims it. */
-html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] .fx-solana-lp-b-band::after {
+/* ─── 1. The bands' light on sheet P-01 ───
+   The kit's own (styles/fx.css section 2): every band holds CardArt, and the kit lights that art
+   layer from inside, after its scrim, under the words, film or no film; a form in use dims it. The
+   local copy that once sat here (an ::after at z -1) lit each band a second time, so it is gone. */
+
+/* ─── 2. The plotter's pass: a band's top rule is drawn as it arrives ───
+   The sheet is an architect's drawing, so each band's hairline is inked in by a pen line that runs
+   left to right as the band comes into view, then lifts off. Once, on the clock, on the
+   pseudo-element alone: the band (curve/ui Card, or its own box, marked data-fx-reveal) is stamped
+   data-fx-in by lib/fx.ts, so the line is never left half drawn where the reader stops; before and
+   after it the layer is invisible. The band you have money in is inked in the sheet's green, as
+   its ring is. */
+html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] .fx-solana-lp-b-band:not(.fx-solana-lp-b-lead, .fx-solana-lp-b-scan)[data-fx-in]::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  border-radius: inherit;
-  mix-blend-mode: screen;
+  background: linear-gradient(90deg, var(--fx-solana-lp-b-pen, #f5e4b8), var(--dwg-spot, #5ad1e6) 72%, transparent) left top / 100% 2px no-repeat;
+  transform-origin: 0 0;
   opacity: 0;
-  transition: opacity 0.35s ease;
-  background: radial-gradient(520px circle at var(--fx-x) var(--fx-y), rgba(90, 209, 230, 0.16), rgba(167, 139, 250, 0.07) 38%, transparent 62%);
+  animation: fx-solana-lp-b-plot 0.9s cubic-bezier(0.45, 0, 0.2, 1) 0.15s backwards;
 }
-html[data-fx='full'] .dwg-sheet[data-sheet='P'] .fx-solana-lp-b-band[data-fx-hot]::after { opacity: 1; }
-html[data-fx='full'] .dwg-sheet[data-sheet='P'] .fx-solana-lp-b-band[data-fx-hot]:focus-within:not([data-fx-press])::after { opacity: 0.35; }
-/* A touch: the kit's ring of light where the finger landed (fx.css @keyframes fx-press), in the sheet's ink. */
-html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] .fx-solana-lp-b-band[data-fx-press]::after {
-  opacity: 1;
-  transition: none;
-  background:
-    radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(245, 228, 184, calc(0.5 * var(--fx-glow))) var(--fx-ring), rgba(90, 209, 230, calc(0.24 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)),
-    radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(220, 240, 255, calc(0.36 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
-  animation: fx-press 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* ─── 2. The plotter's pass: a band's top rule is drawn as it arrives ───
-   The sheet is an architect's drawing, so each band's hairline is inked in by a pen line that runs
-   left to right as the band scrolls into view, then lifts off. Scroll-driven (the band's own
-   passage), on the pseudo-element alone; before and after its range it is invisible. The band you
-   have money in is inked in the sheet's green, as its ring is. */
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] .fx-solana-lp-b-band:not(.fx-solana-lp-b-lead, .fx-solana-lp-b-scan)::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background: linear-gradient(90deg, var(--fx-solana-lp-b-pen, #f5e4b8), var(--dwg-spot, #5ad1e6) 72%, transparent) left top / 100% 2px no-repeat;
-    transform-origin: 0 0;
-    opacity: 0;
-    animation: fx-solana-lp-b-plot linear backwards;
-    animation-timeline: view();
-    animation-range: entry 0% entry 70%;
-  }
-  html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] .fx-solana-lp-b-band.position-glow { --fx-solana-lp-b-pen: var(--dwg-green, #22c55e); }
-}
+html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] .fx-solana-lp-b-band.position-glow { --fx-solana-lp-b-pen: var(--dwg-green, #22c55e); }
 @keyframes fx-solana-lp-b-plot {
   0% { opacity: 1; transform: scaleX(0); }
   72% { opacity: 1; transform: scaleX(1); }
@@ -128,16 +100,14 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-scan::before {
 
 /* ─── 5. All pools: each tank fills as its row arrives; the hot pool's water rises ───
    The row's level gauge (dwg-pools.css .p01-gauge, the tank farm's water) fills from empty as the
-   row lands (scroll-driven, after the row's own fx-stagger entrance has begun). The pool that is
+   row lands: on the clock, once, a beat after the row's own fx-stagger entrance begins (the row is
+   a child of the fx-stagger list, so lib/fx.ts stamps data-fx-in on it), never left part filled
+   where the reader stops; a row on screen at load reads its level as it is. The pool that is
    hot, under the pointer or under the tank farm's (data-hot), shows light rising through its
    water. The gauge is hidden under 48rem, so phones keep their rows as they are. */
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-rows .p01-gauge > i {
-    transform-origin: 50% 100%;
-    animation: fx-solana-lp-b-fill linear backwards;
-    animation-timeline: view();
-    animation-range: entry 30% cover 40%;
-  }
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-rows > [data-fx-in] .p01-gauge > i {
+  transform-origin: 50% 100%;
+  animation: fx-solana-lp-b-fill 0.9s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--fx-i, 0) * 70ms + 0.25s) backwards;
 }
 @keyframes fx-solana-lp-b-fill {
   from { transform: scaleY(0); }
@@ -222,7 +192,6 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-knob {
 /* ─── 9. Off means off, even before the tier is read ─── */
 @media (prefers-reduced-motion: reduce) {
   .fx-solana-lp-b-band::before,
-  .fx-solana-lp-b-band::after,
   .fx-solana-lp-b-lead::before,
   .fx-solana-lp-b-scan::before,
   .fx-solana-lp-b-rows .p01-gauge > i,

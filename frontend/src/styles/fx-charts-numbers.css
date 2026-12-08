@@ -8,7 +8,7 @@
    - What is live looks live: the newest candle, still filling at the source, breathes; a sparkline
      draws itself and its live end lights; the live dot turns a slow sweep of light.
    - A pool or timeframe change on /chart melts (ChartPage / IndexedVenueChart -> lib/fx fxMorph):
-     the lit chip glides to the one pressed and the pair's name rolls.
+     the lit timeframe chip glides to the one pressed and the pair's name rolls.
    Rules this file keeps:
    - Every rule sits under html[data-fx='full'] or html:is([data-fx='full'], [data-fx='lite']):
      reduced motion and Save-Data (data-fx='off') get none of it.
@@ -258,6 +258,8 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-charts-numbers-radar {
 }
 
 /* ─── 9. A pool or timeframe change melts (ChartPage, IndexedVenueChart) ───
+   Only the lit timeframe chip glides, with the pair's name rolling. A pool or pair chip does not:
+   their labels are long and wrap over rows, and one in flight drew its label over its neighbours'.
    The names exist only while that chart's own morph runs: it marks its root with
    data-fx-charts-numbers-morph (the GeckoTerminal half) or data-fx-charts-numbers-imorph (the
    indexed half) for the length of it, so another surface's transition (a sheet, the menu) never
@@ -266,29 +268,55 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-charts-numbers-radar {
 html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-charts-numbers-morph] [data-fx-charts-numbers-tf] > [aria-pressed='true'] {
   view-transition-name: fx-charts-numbers-tf;
 }
-html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-charts-numbers-morph] [data-fx-charts-numbers-pools] [aria-pressed='true'] {
-  view-transition-name: fx-charts-numbers-pool;
-}
 html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-charts-numbers-morph] [data-fx-charts-numbers-pair] {
   view-transition-name: fx-charts-numbers-pair;
 }
 html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-charts-numbers-imorph] [data-fx-charts-numbers-itf] > [aria-pressed='true'] {
   view-transition-name: fx-charts-numbers-itf;
 }
-html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-charts-numbers-imorph] [data-fx-charts-numbers-ipairs] > [aria-pressed='true'] {
-  view-transition-name: fx-charts-numbers-ipair;
-}
 html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-charts-numbers-imorph] [data-fx-charts-numbers-ititle] {
   view-transition-name: fx-charts-numbers-ititle;
 }
 
-/* The lit chip glides from the old choice to the new one, on a spring; its label cross-fades in flight. */
+/* The lit chip glides from the old choice to the new one; its label cross-fades in flight. No
+   overshoot: on a spring the chip dropped below its row and swelled past its own size. */
 html:is([data-fx='full'], [data-fx='lite'])::view-transition-group(fx-charts-numbers-tf),
-html:is([data-fx='full'], [data-fx='lite'])::view-transition-group(fx-charts-numbers-pool),
-html:is([data-fx='full'], [data-fx='lite'])::view-transition-group(fx-charts-numbers-itf),
-html:is([data-fx='full'], [data-fx='lite'])::view-transition-group(fx-charts-numbers-ipair) {
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-group(fx-charts-numbers-itf) {
   animation-duration: 0.52s;
-  animation-timing-function: cubic-bezier(0.34, 1.4, 0.64, 1);
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Each picture in flight keeps its own size: a chip's picture stretched to another chip's width
+   drew its label taller across the row. */
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-charts-numbers-tf),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-charts-numbers-tf),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-charts-numbers-itf),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-charts-numbers-itf) {
+  height: 100%;
+  object-fit: none;
+}
+/* The old label leaves quickly and the new one arrives as the chip lands, so the two words hardly
+   sit on top of each other in flight. */
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-charts-numbers-tf),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-charts-numbers-itf) {
+  animation: fx-charts-numbers-chip-out 0.2s ease-in both;
+}
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-charts-numbers-tf),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-charts-numbers-itf) {
+  animation: fx-charts-numbers-chip-in 0.32s ease-out 0.1s both;
+}
+@keyframes fx-charts-numbers-chip-out {
+  to { opacity: 0; }
+}
+@keyframes fx-charts-numbers-chip-in {
+  from { opacity: 0; }
+}
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-charts-numbers-pair),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-charts-numbers-pair),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-charts-numbers-ititle),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-charts-numbers-ititle) {
+  height: 100%;
+  object-fit: none;
+  object-position: left center;
 }
 
 /* The pair's name rolls: the old one lifts away, the new one rises into place. */
@@ -310,4 +338,21 @@ html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-charts-numbe
 }
 @keyframes fx-charts-numbers-roll-in {
   from { opacity: 0; transform: translate3d(0, 55%, 0); }
+}
+
+/* The rest of the page holds still while this chart's own morph runs: the old frame stays as it
+   is and the new one is laid over it, so only what changed (the chips, the name, the plot) fades.
+   The kit's lens blur and fade-through dimmed and blurred the whole page on every chip press.
+   (The marketplace does the same for its own: styles/fx-marketplace-a.css.) */
+html:is([data-fx='full'], [data-fx='lite']):has(:is([data-fx-charts-numbers-morph], [data-fx-charts-numbers-imorph]))::view-transition-old(root) {
+  mix-blend-mode: normal;
+  animation: fx-charts-numbers-hold 0.3s linear both;
+}
+html:is([data-fx='full'], [data-fx='lite']):has(:is([data-fx-charts-numbers-morph], [data-fx-charts-numbers-imorph]))::view-transition-new(root) {
+  mix-blend-mode: normal;
+  animation: fx-charts-numbers-chip-in 0.3s ease-out both;
+}
+@keyframes fx-charts-numbers-hold {
+  from { opacity: 1; }
+  to { opacity: 1; }
 }

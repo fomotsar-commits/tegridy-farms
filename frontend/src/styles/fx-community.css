@@ -4,8 +4,9 @@
    crosses it); the pointer lights the piece it is over with the house's light and a band of foil
    that turns as the pointer crosses it; a ring of light runs round the frame of the piece under the
    pointer or the keyboard's focus; a tap leaves the kit's ring of light on the art; and a gilded
-   line draws in under the collection's name. Imported once, from pages/GalleryPage.tsx.
-   /community and /premium use the kit alone (their chunks never load this file).
+   line draws in under the collection's name. Imported once, from main.tsx with every area's sheet
+   (never from a page: check-dist-graph gate G). /community and /premium use the kit alone (no
+   fx-community-* class sits on either page, so nothing here reaches them).
 
    Rules this file keeps:
    - Every rule sits under html[data-fx='full'] or html:is([data-fx='full'], [data-fx='lite']):
@@ -19,9 +20,9 @@
      layers are clear until the pointer or a finger calls them. They are spans the page adds
      (aria-hidden, pointer-events none, absolutely positioned inside the piece's own box): nothing
      moves, grows or overflows, and nothing is put between a press and the piece.
-   - A piece's box is its own scroll container (overflow hidden), so a view() timeline inside it
-     would read the piece, not the page. The piece names its own view timeline; its art and its
-     light read that one.
+   - A piece develops once, on the clock, as it comes into view (lib/fx.ts stamps data-fx-in on the
+     piece, a data-fx-reveal host), never scrubbed by the scroll: nothing is left half developed
+     where the reader stops.
    ═════════════════════════════════════════════════════════════════════════════════════════════════ */
 
 /* ─── 1. The collection's line. A gilded hairline (gold into the house's purple and teal) draws in
@@ -71,9 +72,12 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-community-head::before {
 /* ─── 2. A piece develops into view. As a piece rises into the screen its art settles into its
    frame (it starts a little large and a little low); on computers and tablets it also opens out
    from inside the frame and comes up from grey to its own colour. A blade of light crosses it as
-   it lands. Scrubbed by the scroll: a piece wholly on screen at load shows as it is, and scrolling
-   back plays it backwards. The piece's own entrance (framer, a short fade and rise) is untouched:
-   this runs on the art and the light inside it, never on the piece's box. ─── */
+   it lands. Once, on the clock, as the piece comes into view: the piece is a reveal host
+   (data-fx-reveal) and lib/fx.ts stamps data-fx-in on it. A piece on screen at load shows as it is,
+   and once played nothing is in effect, so a piece resting at the foot of the screen is never left
+   zoomed, clipped or grey (scrubbed by the scroll, it was). The piece's own entrance (framer, a
+   short fade and rise) is untouched: this runs on the art and the light inside it, never on the
+   piece's box. ─── */
 html:is([data-fx='full'], [data-fx='lite']) .fx-community-glint::after {
   content: '';
   position: absolute;
@@ -83,37 +87,16 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-community-glint::after {
   opacity: 0;
   background: linear-gradient(105deg, transparent 30%, rgba(255, 236, 190, 0.16) 44%, rgba(255, 255, 255, 0.2) 50%, rgba(196, 181, 253, 0.16) 55%, rgba(49, 208, 170, 0.08) 60%, transparent 70%);
 }
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) .fx-community-piece {
-    view-timeline-name: --fx-community-piece;
-  }
-  /* Every longhand, so nothing else the element animates with leaks its duration or count in.
-     Fill none, not backwards: before its entry a piece is wholly below the screen, so the start
-     state would show nothing, and leaving it off means the eighty pieces below the fold carry no
-     effect at all (no layer, no filter, no clip) until each one actually arrives. */
-  html:is([data-fx='full'], [data-fx='lite']) .fx-community-piece > img,
-  html:is([data-fx='full'], [data-fx='lite']) .fx-community-piece > .fx-community-glint::after {
-    animation-duration: auto;
-    animation-delay: 0s;
-    animation-iteration-count: 1;
-    animation-direction: normal;
-    animation-play-state: running;
-    animation-fill-mode: none;
-    animation-timeline: --fx-community-piece;
-  }
-  html:is([data-fx='full'], [data-fx='lite']) .fx-community-piece > img {
-    animation-name: fx-community-develop;
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-    animation-range: entry 0% entry 100%;
-  }
-  html[data-fx='full'] .fx-community-piece > img {
-    animation-name: fx-community-develop-lens;
-  }
-  html:is([data-fx='full'], [data-fx='lite']) .fx-community-piece > .fx-community-glint::after {
-    animation-name: fx-community-blade;
-    animation-timing-function: linear;
-    animation-range: entry 25% entry 100%;
-  }
+/* Keyed on data-fx-in, so the pieces below the fold carry no effect at all (no layer, no filter,
+   no clip) until each one actually arrives. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-community-piece[data-fx-in] > img {
+  animation: fx-community-develop 1.1s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+html[data-fx='full'] .fx-community-piece[data-fx-in] > img {
+  animation-name: fx-community-develop-lens;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-community-piece[data-fx-in] > .fx-community-glint::after {
+  animation: fx-community-blade 0.9s cubic-bezier(0.45, 0, 0.55, 1) 0.3s backwards;
 }
 /* Large and low enough that the art always covers its frame while it settles. The hover's own
    zoom (the `scale` property) composes with this, so it keeps working throughout. */

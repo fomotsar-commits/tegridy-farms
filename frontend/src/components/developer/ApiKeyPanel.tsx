@@ -98,7 +98,7 @@ export function ApiKeyPanel({ status }: { status: ApiStatusState }) {
 
   return (
     <section aria-labelledby="keys-heading" className="fx-rise">
-      <h2 id="keys-heading" className="fx-dev-commerce-heading text-2xl font-bold mb-2">
+      <h2 id="keys-heading" className="fx-dev-commerce-heading text-2xl font-bold mb-2" data-fx-reveal="">
         Get a key
       </h2>
 

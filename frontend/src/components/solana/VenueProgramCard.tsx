@@ -10,8 +10,8 @@ const CARD = { background: 'rgba(4,9,18,0.90)', border: '1px solid var(--color-p
  */
 export function VenueProgramCard() {
   return (
-    // FX: rises into place on scroll; on sheet P-01 the pointer's light comes back over its art (styles/fx-swap-solana.css).
-    <section className="relative isolate rounded-2xl p-6 mt-6 fx-rise" style={CARD} aria-label="The program" data-dwg="band" data-fx-swap-solana-band="">
+    // FX: rises into place on scroll. The pointer's light is the kit's, inside its CardArt (styles/fx.css).
+    <section className="relative isolate rounded-2xl p-6 mt-6 fx-rise" style={CARD} aria-label="The program" data-dwg="band">
       <CardArt pageId="venue-amm" idx={1} />
       <p className="text-[10px] uppercase tracking-wider mb-2" style={{ color: 'var(--color-kyle)' }}>The program</p>
       {/* True of the program running since its upgrades and of the source: both carry our authority

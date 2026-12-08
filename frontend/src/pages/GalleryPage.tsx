@@ -137,6 +137,7 @@ export default function GalleryPage() {
               }}
               className="w-full block relative group cursor-pointer break-inside-avoid rounded-xl overflow-hidden glass-card-animated card-hover fx-community-piece"
               style={{ border: '1px solid var(--color-purple-75)' }}
+              data-fx-reveal=""
               initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }} transition={{ duration: 0.35, delay: (i % 3) * 0.06 }}>
               {/* Fix #7: loading="lazy" on gallery images.

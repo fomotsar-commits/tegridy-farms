@@ -16,55 +16,28 @@
 
 @property --fx-solana-lp-a-spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 
-/* ─── 1. The pointer's light, back on the sheet's bands and on the door ───
-   The sheet paints a band's background with its film, !important, and the door's with its panel,
-   and that wipes the kit's pointer light, which fx.css draws into the same background. Here it is a
-   layer inside the card instead: above its art (CardArt at z -10), under its words (z -1 in the
-   card's own stacking context; each of these cards is `isolate`). The kit's listener still marks the
-   card (data-fx-hot, --fx-x/--fx-y, data-fx-press): a card with CardArt is in FX_SURFACE. */
-html:is([data-fx='full'], [data-fx='lite']) :is(.dwg-sheet[data-sheet='P'] .fx-solana-lp-a-band, section[data-dwg='door'][data-fx-solana-lp-a-door])::after {
+/* ─── 1. The pointer's light on the sheet's bands and on the door ───
+   The kit's own (styles/fx.css section 2): every one of these cards holds CardArt, and the kit lights
+   that art layer from inside, after its scrim, under the words, film or no film. The local copy
+   that once sat here (an ::after at z -1) lit each card a second time, so it is gone. */
+
+/* ─── 2. The plotter's pass: a band's top rule is inked in as it arrives ───
+   As on the second half's bands: a pen line runs left to right along the band's hairline as the
+   band comes into view, then lifts off. Once, on the clock, on the pseudo-element alone: the band
+   (curve/ui Card, or its own section, marked data-fx-reveal) is stamped data-fx-in by lib/fx.ts,
+   so the line is never left half drawn where the reader stops; a band on screen at load is drawn
+   as it always was. The read's waterline (section 3) names both classes and comes later, so it
+   still takes the layer while the card reads again. */
+html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] .fx-solana-lp-a-band[data-fx-in]::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  border-radius: inherit;
-  mix-blend-mode: screen;
+  background: linear-gradient(90deg, #f5e4b8, var(--dwg-spot, #5ad1e6) 72%, transparent) left top / 100% 2px no-repeat;
+  transform-origin: 0 0;
   opacity: 0;
-  transition: opacity 0.35s ease;
-  background: radial-gradient(520px circle at var(--fx-x) var(--fx-y), rgba(90, 209, 230, 0.16), rgba(167, 139, 250, 0.07) 38%, transparent 62%);
-}
-html[data-fx='full'] :is(.dwg-sheet[data-sheet='P'] .fx-solana-lp-a-band, section[data-dwg='door'][data-fx-solana-lp-a-door])[data-fx-hot]::after { opacity: 1; }
-/* A form in use inside the card: its light settles. */
-html[data-fx='full'] :is(.dwg-sheet[data-sheet='P'] .fx-solana-lp-a-band, section[data-dwg='door'][data-fx-solana-lp-a-door])[data-fx-hot]:focus-within:not([data-fx-press])::after { opacity: 0.35; }
-/* A touch: the kit's ring of light where the finger landed (fx.css @keyframes fx-press), in the sheet's ink. */
-html:is([data-fx='full'], [data-fx='lite']) :is(.dwg-sheet[data-sheet='P'] .fx-solana-lp-a-band, section[data-dwg='door'][data-fx-solana-lp-a-door])[data-fx-press]::after {
-  opacity: 1;
-  transition: none;
-  background:
-    radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(245, 228, 184, calc(0.5 * var(--fx-glow))) var(--fx-ring), rgba(90, 209, 230, calc(0.24 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)),
-    radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(220, 240, 255, calc(0.36 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
-  animation: fx-press 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* ─── 2. The plotter's pass: a band's top rule is inked in as it arrives ───
-   As on the second half's bands: a pen line runs left to right along the band's hairline while the
-   band scrolls into view, then lifts off. Scroll-driven, on the pseudo-element alone; before and
-   after its range it is invisible, so a band on screen at load is drawn as it always was. */
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] .fx-solana-lp-a-band::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background: linear-gradient(90deg, #f5e4b8, var(--dwg-spot, #5ad1e6) 72%, transparent) left top / 100% 2px no-repeat;
-    transform-origin: 0 0;
-    opacity: 0;
-    animation: fx-solana-lp-a-plot linear backwards;
-    animation-timeline: view();
-    animation-range: entry 0% entry 70%;
-  }
+  animation: fx-solana-lp-a-plot 0.9s cubic-bezier(0.45, 0, 0.2, 1) 0.15s backwards;
 }
 @keyframes fx-solana-lp-a-plot {
   0% { opacity: 1; transform: scaleX(0); }
@@ -103,7 +76,7 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-sweep::before {
 /* Open a pool while it reads again (aria-busy): the waterline runs on, until the answer lands.
    Never while its form is open (an input, or the panel at any step, review and signing included):
    nothing moves over a money form. Replaces the plotter's pass (the card is a band too: naming
-   both classes outranks the pass's sheet-scoped rule). */
+   both classes ties the pass's sheet-scoped rule, and this one comes later, so it wins). */
 html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-read.fx-solana-lp-a-band[aria-busy='true']:not(:has(input, [data-testid='lp-create-panel']))::before {
   content: '';
   position: absolute;
@@ -122,8 +95,6 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-read.fx-solana-lp-a-
   transform: translate3d(0, -100%, 0);
   transform-origin: 50% 50%;
   animation: fx-solana-lp-a-waterline 1.6s cubic-bezier(0.45, 0, 0.2, 1) 0.15s infinite backwards;
-  animation-timeline: auto;
-  animation-range: normal;
 }
 
 /* ─── 4. The LP door: water light over its picture, and a pulse round its frame while the pool is read ───
@@ -282,8 +253,6 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-unfold > :nth-child(
 /* ─── 10. Off means off, even before the tier is read ─── */
 @media (prefers-reduced-motion: reduce) {
   .fx-solana-lp-a-band::before,
-  .fx-solana-lp-a-band::after,
-  [data-fx-solana-lp-a-door]::after,
   .fx-solana-lp-a-read::before,
   .fx-solana-lp-a-sweep::before,
   .fx-solana-lp-a-caustic::before,

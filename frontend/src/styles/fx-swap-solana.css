@@ -211,33 +211,8 @@ html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] [data-fx-
   animation: fx-swap-solana-pulse 2.6s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
-/* ─── 9. The venue's cards on sheet P-01 (/pools): the sheet paints every band's background with
-   its film, !important (dwg-pools.css "Bands"), which takes the kit's pointer light with it. It
-   comes back as a layer inside the band, above its art (CardArt, z -10) and under its words (z -1
-   in the band's own stacking context: both cards are `isolate`), in the same light as the LP
-   section's bands beside them (fx-solana-lp-b.css). ─── */
-html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] [data-fx-swap-solana-band]::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  border-radius: inherit;
-  mix-blend-mode: screen;
-  opacity: 0;
-  transition: opacity 0.35s ease;
-  background: radial-gradient(520px circle at var(--fx-x) var(--fx-y), rgba(90, 209, 230, 0.16), rgba(167, 139, 250, 0.07) 38%, transparent 62%);
-}
-html[data-fx='full'] .dwg-sheet[data-sheet='P'] [data-fx-swap-solana-band][data-fx-hot]::after { opacity: 1; }
-html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] [data-fx-swap-solana-band][data-fx-press]::after {
-  opacity: 1;
-  transition: none;
-  background:
-    radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(245, 228, 184, calc(0.5 * var(--fx-glow))) var(--fx-ring), rgba(90, 209, 230, calc(0.24 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)),
-    radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(220, 240, 255, calc(0.36 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
-  /* The kit's ring (fx.css @keyframes fx-press). Fill `backwards`: at its end --fx-glow is back to 0, unseen. */
-  animation: fx-press 0.8s cubic-bezier(0.22, 1, 0.36, 1) backwards;
-}
+/* ─── 9. (The venue's cards on sheet P-01 take the pointer's light from the kit now, inside their
+   CardArt: styles/fx.css. A copy here drew it twice.) ─── */
 
 /* ─── 10. A dialog over the page blooms in (the token's detail): its veil fades, its panel rises out
    of focus, and its facts arrive one after another. ─── */
@@ -280,8 +255,6 @@ html[data-fx='lite'] [data-fx-swap-solana-draw] {
    over. Once the coins are in, they arrive one after another as the kit's stagger has it. ─── */
 html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-rail] > .animate-pulse {
   animation: var(--animate-pulse, pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite);
-  animation-timeline: auto;
-  animation-range: normal;
 }
 
 /* The trending coins' day change glows in its own colour (still: a number never moves). */

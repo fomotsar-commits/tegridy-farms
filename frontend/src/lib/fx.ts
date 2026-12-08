@@ -93,6 +93,59 @@ export function installFx(): void {
     window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', apply);
   }
   installPointerLight();
+  installReveal();
+}
+
+/**
+ * What arrives (styles/fx.css section 3): a section, a grid's children, a section heading, and
+ * anything an area marks `data-fx-reveal` to key its own entrance off `[data-fx-in]`.
+ */
+export const FX_REVEAL =
+  '.fx-rise, [data-fx-rise], .fx-stagger > *, [data-fx-stagger] > *, h2.heading-luxury, h3.heading-luxury, [data-fx-reveal]';
+
+/**
+ * Entrances play once, on the clock, as an element comes into view: the observer stamps
+ * data-fx-in and fx.css runs the entrance from it. Never tied to the scroll position, so nothing
+ * can stop half played where the reader stops (a scroll-scrubbed entrance left whatever rested
+ * near the foot of the screen faded and blurred). Whatever is already on screen when it mounts
+ * (the first frame, a page that just opened, a list that just loaded in view) never moves: its
+ * first notice marks it done.
+ */
+function installReveal(): void {
+  if (typeof IntersectionObserver !== 'function' || typeof MutationObserver !== 'function') return;
+  const noticed = new WeakSet<Element>();
+  const io = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        const el = e.target;
+        if (!noticed.has(el)) {
+          noticed.add(el);
+          if (e.isIntersecting) io.unobserve(el);
+          continue;
+        }
+        if (!e.isIntersecting) continue;
+        io.unobserve(el);
+        if (tier !== 'off') el.setAttribute('data-fx-in', '');
+      }
+    },
+    // A little before its top edge shows, so the first pixels to appear are already arriving.
+    { rootMargin: '0px 0px 24px 0px' },
+  );
+  const each = (node: Node, fn: (el: Element) => void) => {
+    if (!(node instanceof Element)) return;
+    if (node.matches(FX_REVEAL)) fn(node);
+    node.querySelectorAll(FX_REVEAL).forEach(fn);
+  };
+  const watch = (el: Element) => {
+    if (!el.hasAttribute('data-fx-in')) io.observe(el);
+  };
+  each(document.documentElement, watch);
+  new MutationObserver((records) => {
+    for (const r of records) {
+      r.addedNodes.forEach((n) => each(n, watch));
+      r.removedNodes.forEach((n) => each(n, (el) => io.unobserve(el)));
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true });
 }
 
 /** Where the pointer was last, in viewport fractions: the art's light follows it (FxLight). */
@@ -186,12 +239,38 @@ function installPointerLight(): void {
  * what was on screen morphs into what replaces it (a tab's panel, a sheet's step). Elsewhere it
  * is the plain update, at once. Inside a transition the update runs a frame later, once the old
  * frame is captured: never use it for anything a money form reads back in the same handler.
+ *
+ * `settle`: for a change the router commits (setSearchParams, navigate). React Router wraps those in
+ * a React transition, which flushSync does not flush, so the new frame would be captured before the
+ * new view exists (the old view melting into itself, then the new one snapping in). With settle the
+ * capture waits a beat for the router's commit.
+ *
+ * A transition the browser aborts (a resize, a second morph on top) is not the page's error: its
+ * promises are caught here, and the update has still run.
  */
-export function fxMorph(update: () => void): void {
-  const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+export function fxMorph(update: () => void, opts: { settle?: boolean } = {}): void {
+  type Vt = { ready?: Promise<unknown>; finished?: Promise<unknown>; updateCallbackDone?: Promise<unknown> };
+  const doc = document as Document & { startViewTransition?: (cb: () => void | Promise<void>) => Vt };
   if (tier === 'off' || typeof doc.startViewTransition !== 'function') {
     update();
     return;
   }
-  doc.startViewTransition(() => flushSync(update));
+  let vt: Vt;
+  try {
+    vt = doc.startViewTransition(
+      opts.settle
+        ? async () => {
+            flushSync(update);
+            await new Promise((resolve) => window.setTimeout(resolve, 80));
+          }
+        : () => flushSync(update),
+    );
+  } catch {
+    update();
+    return;
+  }
+  const quiet = () => {};
+  vt?.ready?.catch(quiet);
+  vt?.finished?.catch(quiet);
+  vt?.updateCallbackDone?.catch(quiet);
 }

@@ -185,7 +185,7 @@ export default function LiquidityPage() {
           the question a first-time LP actually has. */}
       {/* Rises by its top edge only (styles/fx-pools.css): the calculator opens in place, and opening it
           never sends the section back into its entrance. */}
-      <section className="mt-10 fx-pools-rise">
+      <section className="mt-10 fx-rise">
         <h2 className="text-white text-lg font-semibold mb-1">What could go wrong?</h2>
         <p className="text-white/60 text-[12.5px] mb-2">
           You can end up worth less than simply holding both tokens.

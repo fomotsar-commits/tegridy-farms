@@ -199,7 +199,9 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-scan::before {
 
 /* ─── 6. The hall's horizon: a hairline of the venue's light under its heading ───
    The same colours as the page's reading line (fx.css .fx-progress), fading out where the
-   heading's scrim does. It draws itself, left to right, as the hall scrolls in. */
+   heading's scrim does. It draws itself, left to right, once, as the hall scrolls in: on the clock,
+   keyed on the data-fx-in lib/fx.ts stamps on it (it is marked data-fx-reveal), never scrubbed, so
+   it is never left half drawn where the reader stops. */
 html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-horizon {
   background: linear-gradient(90deg, rgba(139, 92, 246, 0.85), rgba(49, 208, 170, 0.7) 30%, rgba(212, 168, 67, 0.5) 48%, transparent 66%);
   transform-origin: 0 50%;
@@ -212,34 +214,24 @@ html[data-fx='full'] .fx-home-sections-horizon::after {
   filter: blur(4px);
   opacity: 0.55;
 }
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-horizon {
-    animation-name: fx-home-sections-draw;
-    animation-timing-function: linear;
-    animation-fill-mode: backwards;
-    animation-timeline: view();
-    animation-range: entry 0% cover 40%;
-  }
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-horizon[data-fx-in] {
+  animation: fx-home-sections-draw 1.1s cubic-bezier(0.22, 1, 0.36, 1) 0.15s backwards;
 }
 @keyframes fx-home-sections-draw {
   from { opacity: 0; transform: scaleX(0); }
 }
 
-/* ─── 7. The island's figures arrive one after another as the strip rises ─── */
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-figure {
-    animation-name: fx-home-sections-tick;
-    animation-timing-function: linear;
-    animation-fill-mode: backwards;
-    animation-timeline: view();
-    animation-range: cover 0% cover 18%;
-  }
-  html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-figures > :nth-child(2) .fx-home-sections-figure {
-    animation-range: cover 4% cover 22%;
-  }
-  html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-figures > :nth-child(3) .fx-home-sections-figure {
-    animation-range: cover 8% cover 26%;
-  }
+/* ─── 7. The island's figures arrive one after another as the strip rises ───
+   On the clock, once, as the line of figures comes into view (it is marked data-fx-reveal; lib/fx.ts
+   stamps data-fx-in). A line already on screen when it loads stands as it is. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-figures[data-fx-in] .fx-home-sections-figure {
+  animation: fx-home-sections-tick 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.2s backwards;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-figures[data-fx-in] > :nth-child(2) .fx-home-sections-figure {
+  animation-delay: 0.32s;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-home-sections-figures[data-fx-in] > :nth-child(3) .fx-home-sections-figure {
+  animation-delay: 0.44s;
 }
 @keyframes fx-home-sections-tick {
   from { opacity: 0; transform: translate3d(0, 0.6em, 0); }

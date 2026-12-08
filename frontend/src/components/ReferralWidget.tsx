@@ -162,7 +162,7 @@ export function ReferralWidget({
       // FX: the card paints its own art, so the pointer's light goes over it (styles/fx.css
       // [data-fx-surface]); the art settles into frame as the card comes into view (fx-dashboard.css).
       data-fx-surface=""
-      data-fx-dashboard-land=""
+      data-fx-dashboard-land="" data-fx-reveal=""
     >
       <div className="absolute inset-0">
         <ArtImg pageId="referral-widget" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />

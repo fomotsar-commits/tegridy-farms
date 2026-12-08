@@ -135,7 +135,7 @@ export default function PoolsPage() {
           {/* Light under its words (the sheet's film replaces its background, so the kit's own light
               cannot reach it), a pen of light drafting its top rule, and a rise by its top edge only,
               so opening its small print never sends it back into its entrance (styles/fx-pools.css). */}
-          <section className="relative isolate rounded-2xl p-6 mt-6 fx-pools-rise" style={CARD} data-dwg="band" data-fx-surface="" data-fx-pools-under="" data-fx-pools-band="">
+          <section className="relative isolate rounded-2xl p-6 mt-6 fx-rise" style={CARD} data-dwg="band" data-fx-surface="" data-fx-pools-under="" data-fx-pools-band="">
             <CardArt pageId="venue-amm" idx={3} />
             {/* One heading, in a person's words: the share is an LP token, which the small print says. */}
             <h2 className="heading-luxury text-lg text-white mb-3">

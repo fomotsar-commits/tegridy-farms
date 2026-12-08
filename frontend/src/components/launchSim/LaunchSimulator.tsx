@@ -269,11 +269,18 @@ export function LaunchSimulator() {
   // morph and set by the same setRows; nothing reads them back in the handler, and this is a
   // what-if tool (no wallet, no money). The mark on the results column scopes the transition's
   // name to this morph alone. Reduced motion: no mark, and fxMorph is the plain update.
+  // Computers only (tier 'full'). On a phone the results sit under the rows, out of sight, and a
+  // reading can widen the page as it lands, which aborts the transition with an uncaught
+  // InvalidStateError (checked 12-08): a phone gets the plain update.
   const resultsRef = useRef<HTMLDivElement>(null);
   const morphTimer = useRef(0);
   const morphRows = (next: AllocRow[]) => {
+    if (fxTier() !== 'full') {
+      setRows(next);
+      return;
+    }
     const col = resultsRef.current;
-    if (col && fxTier() !== 'off') {
+    if (col) {
       col.setAttribute('data-fx-launch-sim-morph', '');
       window.clearTimeout(morphTimer.current);
       morphTimer.current = window.setTimeout(() => col.removeAttribute('data-fx-launch-sim-morph'), 900);

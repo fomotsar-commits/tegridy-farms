@@ -501,7 +501,7 @@ export default function TreasuryPage() {
         {/* Top stats — each tile overlays its own ArtImg so the grid feels art-first. */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-10 fx-stagger">
           {stats.map((s) => (
-            <div key={s.label} className="relative overflow-hidden rounded-xl" style={{ border: '1px solid var(--color-purple-12)' }} data-fx-surface="" data-fx-trust-read="">
+            <div key={s.label} className="relative overflow-hidden rounded-xl" style={{ border: '1px solid var(--color-purple-12)' }} data-fx-surface="" data-fx-trust-read="" data-fx-reveal="">
               <div className="absolute inset-0">
                 <ArtImg pageId="treasury" idx={s.idx} alt="" loading="lazy" className="w-full h-full object-cover" />
                 <div className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.72)' }} />
@@ -526,12 +526,13 @@ export default function TreasuryPage() {
         </p>
 
         {/* Distribution split — inner card layer over the page art. */}
-        <div className="relative overflow-hidden rounded-xl p-6 md:p-8 mb-10" style={glass} data-fx-surface="" data-fx-trust-read="" data-fx-trust-rise="">
+        <div className="relative overflow-hidden rounded-xl p-6 md:p-8 mb-10" style={glass} data-fx-surface="" data-fx-trust-read="" data-fx-rise="">
           <div className="absolute inset-0 opacity-30">
             <ArtImg pageId="treasury" idx={5} alt="" loading="lazy" className="w-full h-full object-cover" />
           </div>
-          {/* The reading front over the card's art, under its words (styles/fx-trust.css). */}
-          <span aria-hidden="true" data-fx-trust-scan="long" className="fx-trust-scan pointer-events-none absolute inset-0" />
+          {/* No reading front on the three long glass cards (checker, 12-08): it is a band of light
+              tied to the scroll, so it stopped wherever the reader stopped, across the paragraphs,
+              and the last card on the page could never scroll it off. The short stat tiles keep it. */}
           <div className="relative z-10">
         <div className="flex items-baseline justify-between mb-2">
           <h2 className="heading-luxury text-xl text-white">Revenue Distribution</h2>
@@ -654,11 +655,10 @@ export default function TreasuryPage() {
         </div>
 
         {/* Addresses */}
-        <div className="relative overflow-hidden rounded-xl p-6 md:p-8 mb-10" style={glass} data-fx-surface="" data-fx-trust-read="" data-fx-trust-rise="">
+        <div className="relative overflow-hidden rounded-xl p-6 md:p-8 mb-10" style={glass} data-fx-surface="" data-fx-trust-read="" data-fx-rise="">
           <div className="absolute inset-0 opacity-25">
             <ArtImg pageId="treasury" idx={6} alt="" loading="lazy" className="w-full h-full object-cover" />
           </div>
-          <span aria-hidden="true" data-fx-trust-scan="long" className="fx-trust-scan pointer-events-none absolute inset-0" />
           <div className="relative z-10">
             <h2 className="heading-luxury text-xl text-white mb-5" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.85)' }}>On-chain Addresses</h2>
             <div className="space-y-3">
@@ -762,11 +762,10 @@ function RecentTreasuryTransactions({ chainId }: { chainId: number }) {
   const treasury = TREASURY_ADDRESS.toLowerCase();
 
   return (
-    <div className="relative overflow-hidden rounded-xl p-6 md:p-8" style={glass} data-fx-surface="" data-fx-trust-read="" data-fx-trust-rise="">
+    <div className="relative overflow-hidden rounded-xl p-6 md:p-8" style={glass} data-fx-surface="" data-fx-trust-read="" data-fx-rise="">
       <div className="absolute inset-0 opacity-25">
         <ArtImg pageId="treasury" idx={7} alt="" loading="lazy" className="w-full h-full object-cover" />
       </div>
-      <span aria-hidden="true" data-fx-trust-scan="long" className="fx-trust-scan pointer-events-none absolute inset-0" />
       <div className="relative z-10">
         <div className="flex items-center justify-between gap-3 mb-3">
           <h2 className="heading-luxury text-xl text-white" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.85)' }}>Recent Treasury Transactions</h2>

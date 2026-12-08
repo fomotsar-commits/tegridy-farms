@@ -380,6 +380,7 @@ export default function LendingPage() {
                     data-fx-magnet=""
                     data-fx-surface=""
                     data-fx-nft-finance-frame=""
+                    data-fx-reveal=""
                     data-current={section === card.key ? '' : undefined}
                     onClick={() => handleSectionChange(card.key)}
                     aria-label={`Open ${card.title}`}

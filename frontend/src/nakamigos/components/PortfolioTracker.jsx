@@ -471,6 +471,7 @@ export default function PortfolioTracker({ wallet, onConnect, onPick }) {
             {pnlData.tokenDetails.map(token => (
               <div
                 key={token.tokenId}
+                data-fx-reveal=""
                 onClick={() => onPick?.({ id: token.tokenId, name: token.name, image: token.image })}
                 style={{
                   display: "grid", gridTemplateColumns: "40px 2fr 1fr 1fr 1fr 1fr",

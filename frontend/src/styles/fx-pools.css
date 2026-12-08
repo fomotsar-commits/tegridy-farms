@@ -116,38 +116,26 @@ html:is([data-fx='full'], [data-fx='lite']) [data-fx-pools-aperture]::before {
   100% { transform: scale(1.65); opacity: 0; }
 }
 
-/* ─── 5. Rising by the top edge only (scroll-driven; nothing where unsupported) ───
-   The kit's fx-rise ranges over the box's own entry, so a section that opens (a <details>, the IL
-   calculator) would fall back into its entrance. These range over the first 170px its top edge
-   travels (about the kit's for a section that size, and reachable for a page's last section), so
-   opening one changes nothing. The kit's own keyframes, fill `backwards`: once past, no animation
-   is in effect and no transform is left on the box. */
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) .fx-pools-rise {
-    animation: fx-rise linear backwards;
-    animation-timeline: view();
-    animation-range: cover 0px cover 170px;
-  }
-  html[data-fx='full'] .fx-pools-rise { animation-name: fx-rise-lens; }
-
-  /* A band's top rule, drafted by a pen of light as the band arrives, then left as it was. */
-  html:is([data-fx='full'], [data-fx='lite']) [data-fx-pools-band] { view-timeline-name: --fx-pools-band; }
-  html:is([data-fx='full'], [data-fx='lite']) [data-fx-pools-band]::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: -1px;
-    height: 1px;
-    pointer-events: none;
-    transform-origin: 0 50%;
-    background: linear-gradient(90deg, var(--dwg-spot, #5ad1e6), var(--dwg-ink, #f5e4b8) 58%, rgba(245, 228, 184, 0));
-    box-shadow: 0 0 10px rgba(90, 209, 230, 0.55);
-    opacity: 0;
-    animation: fx-pools-draft linear backwards;
-    animation-timeline: --fx-pools-band;
-    animation-range: cover 0px cover 40vh;
-  }
+/* ─── 5. A band arrives ───
+   The kit's own entrance (fx.css section 3) plays once, on the clock, as a band comes into view, so
+   a section that opens later (a <details>, the IL calculator) never falls back into it. */
+/* A band's top rule, drafted by a pen of light as the band arrives, then left as it was. On the
+   clock, once: the band is a kit entrance (fx-rise), so lib/fx.ts stamps data-fx-in on it as it
+   comes into view; scrubbed by the scroll, a band resting low on the screen kept its rule half
+   drawn. The pen exists only once the band has arrived, and rests invisible. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-pools-band][data-fx-in]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 1px;
+  pointer-events: none;
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, var(--dwg-spot, #5ad1e6), var(--dwg-ink, #f5e4b8) 58%, rgba(245, 228, 184, 0));
+  box-shadow: 0 0 10px rgba(90, 209, 230, 0.55);
+  opacity: 0;
+  animation: fx-pools-draft 1.1s cubic-bezier(0.45, 0, 0.2, 1) 0.2s backwards;
 }
 @keyframes fx-pools-draft {
   0% { transform: scaleX(0); opacity: 1; }

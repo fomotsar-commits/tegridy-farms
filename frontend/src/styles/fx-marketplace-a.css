@@ -22,8 +22,8 @@
      inside their own positioned host, so nothing moves, grows or overflows at rest.
    - The marketplace's own colourways (lime, Ice, Amber) ride through: the pen is neutral, the
      focus trace is the theme's own --focus.
-   Loaded once, by an @import at the top of nakamigos/App.css, which main.tsx imports eagerly (a
-   stylesheet that arrived with the lazy marketplace chunk would fail check-dist-graph gate G).
+   Imported once, from main.tsx with every area's sheet (a stylesheet that arrived with the lazy
+   marketplace chunk would fail check-dist-graph gate G).
    ════════════════════════════════════════════════════════════════════════════════════════════════ */
 
 @property --fx-marketplace-a-scan { syntax: '<length-percentage>'; inherits: false; initial-value: -10px; }
@@ -229,12 +229,10 @@ html:is([data-fx='full'], [data-fx='lite']) .nakamigos-app .fx-marketplace-a-msg
   to { clip-path: inset(0 0 0 0); }
 }
 
-/* The kit's scroll sequences (fx-rise, fx-stagger) speak the marketplace's dialect here: the same
-   rise as the section arrives, without the lens blur (no glow, no haze on these planes). */
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) .nakamigos-app :is(.fx-rise, .fx-stagger > *) {
-    animation-name: fx-marketplace-a-resolve;
-  }
+/* The kit's entrances (fx-rise, fx-stagger) speak the marketplace's dialect here: a short, flat
+   resolve as the section arrives, with no scale and no lens (no glow, no haze on these planes). */
+html:is([data-fx='full'], [data-fx='lite']) .nakamigos-app :is(.fx-rise, .fx-stagger > *)[data-fx-in]:not(:focus-within) {
+  animation-name: fx-marketplace-a-resolve;
 }
 
 /* ─── 5. Figures tick into place: a container's figures come up from a short drop and settle,

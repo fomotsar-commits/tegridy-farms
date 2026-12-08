@@ -130,7 +130,7 @@ export default function TerminalPage() {
       window.clearTimeout(morphTimer.current);
       morphTimer.current = window.setTimeout(() => root.removeAttribute('data-fx-terminal-copy-morph'), 900);
     }
-    fxMorph(() => setParams(next));
+    fxMorph(() => setParams(next), { settle: true });
   };
 
   const isIndexerView = view === 'indexer';

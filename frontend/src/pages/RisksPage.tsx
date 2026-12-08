@@ -258,7 +258,7 @@ export default function RisksPage() {
         >
           <CardArt pageId="risk-cards" idx={artBase + (i % artSlots)} />
           <div className="flex items-start gap-3">
-            <span className="text-red-400 text-lg mt-0.5 shrink-0" aria-hidden="true" data-fx-trust-hazard="">&#9888;</span>
+            <span className="text-red-400 text-lg mt-0.5 shrink-0" aria-hidden="true" data-fx-trust-hazard="" data-fx-reveal="">&#9888;</span>
             <div className="flex-1">
               <div className="flex items-center flex-wrap gap-2 mb-3">
                 <h3 className="text-lg font-semibold text-white">
@@ -496,7 +496,7 @@ export default function RisksPage() {
             >
               <CardArt pageId="risk-cards" idx={16 + (i % GENERAL_RISK_ART_SLOTS)} />
               <div className="flex items-start gap-3">
-                <span className="text-amber-400 text-lg mt-0.5 shrink-0" aria-hidden="true" data-fx-trust-hazard="">&#9888;</span>
+                <span className="text-amber-400 text-lg mt-0.5 shrink-0" aria-hidden="true" data-fx-trust-hazard="" data-fx-reveal="">&#9888;</span>
                 <div>
                   <h3 className="text-lg font-semibold text-white mb-3">
                     {risk.title}

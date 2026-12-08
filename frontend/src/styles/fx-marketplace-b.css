@@ -23,7 +23,8 @@
      their own positioned host, so nothing moves, grows or overflows at rest.
    - Not scoped under .nakamigos-app, so the notification panel (drawn at the end of <body>, in a
      .nakamigos-portal) speaks it too.
-   Imported once, from nakamigos/components/PriceAlerts.jsx (App.jsx imports that file eagerly).
+   Imported once, from main.tsx with every area's sheet (never from a component: a sheet the lazy
+   marketplace chunk imports fails check-dist-graph gate G).
    ═════════════════════════════════════════════════════════════════════════════════════════════ */
 
 html:is([data-fx='full'], [data-fx='lite']) {
@@ -49,54 +50,37 @@ html:is([data-fx='full'], [data-fx='lite']) :is(.fx-marketplace-b-seq, .fx-marke
 /* ─── 1. Grids and lists resolve into place, 45 ms apart (the first twelve, which are on screen
    when a tab or a panel opens). Phones: a cell rises 10px into place, a row is fed in from the
    left. Computers: a cell is plotted top to bottom behind a hard edge, a row is printed left to
-   right. Anything past the twelfth resolves as it scrolls in. ─── */
-html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-grid > :nth-child(-n + 12) {
+   right. Anything past the twelfth resolves as it scrolls in: on the clock, once, as the child
+   comes into view (each child of a long grid or list is marked data-fx-reveal, and lib/fx.ts
+   stamps data-fx-in on it), so nothing is left half resolved where the reader stops. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-grid:not(.fx-marketplace-b-scroll) > :nth-child(-n + 12) {
   animation: fx-marketplace-b-resolve 0.5s var(--fx-marketplace-b-ease) calc(var(--fx-marketplace-b-i, 0) * 45ms + 40ms) backwards;
 }
-html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-rows > :nth-child(-n + 12) {
+html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-rows:not(.fx-marketplace-b-scroll) > :nth-child(-n + 12) {
   animation: fx-marketplace-b-feed 0.42s var(--fx-marketplace-b-ease) calc(var(--fx-marketplace-b-i, 0) * 35ms + 40ms) backwards;
 }
-html[data-fx='full'] .fx-marketplace-b-grid > :nth-child(-n + 12) {
+html[data-fx='full'] .fx-marketplace-b-grid:not(.fx-marketplace-b-scroll) > :nth-child(-n + 12) {
   animation-name: fx-marketplace-b-plot;
   animation-duration: 0.6s;
 }
-html[data-fx='full'] .fx-marketplace-b-rows > :nth-child(-n + 12) {
+html[data-fx='full'] .fx-marketplace-b-rows:not(.fx-marketplace-b-scroll) > :nth-child(-n + 12) {
   animation-name: fx-marketplace-b-print;
   animation-duration: 0.5s;
 }
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-grid > :nth-child(n + 13) {
-    animation: fx-marketplace-b-resolve linear backwards;
-    animation-timeline: view();
-    animation-range: entry 0% entry 80%;
-  }
-  html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-rows > :nth-child(n + 13) {
-    animation: fx-marketplace-b-feed linear backwards;
-    animation-timeline: view();
-    animation-range: entry 0% entry 80%;
-  }
-  /* .fx-marketplace-b-scroll: a grid or list that sits below the fold when its tab opens (the
-     About page's encyclopedia) resolves as it scrolls in instead, its columns a beat apart. */
-  html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-grid.fx-marketplace-b-scroll > * {
-    animation: fx-marketplace-b-resolve linear backwards;
-    animation-timeline: view();
-    animation-range: entry calc(var(--fx-marketplace-b-i, 0) * 4%) entry calc(70% + var(--fx-marketplace-b-i, 0) * 4%);
-  }
-  html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-rows.fx-marketplace-b-scroll > * {
-    animation: fx-marketplace-b-feed linear backwards;
-    animation-timeline: view();
-    animation-range: entry 0% entry 80%;
-  }
-  /* A bar sits in its own clipped track (overflow hidden is a scroll container of its own), so
-     inside a scroll list it reads its row's passage: each row names its view timeline. */
-  html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-scroll > * {
-    view-timeline: --fx-marketplace-b-row block;
-  }
-  html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-scroll .fx-marketplace-b-meter {
-    animation: fx-marketplace-b-ink linear backwards;
-    animation-timeline: --fx-marketplace-b-row;
-    animation-range: entry 40% cover 50%;
-  }
+html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-grid:not(.fx-marketplace-b-scroll) > :nth-child(n + 13)[data-fx-in] {
+  animation: fx-marketplace-b-resolve 0.5s var(--fx-marketplace-b-ease) 40ms backwards;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-rows:not(.fx-marketplace-b-scroll) > :nth-child(n + 13)[data-fx-in] {
+  animation: fx-marketplace-b-feed 0.42s var(--fx-marketplace-b-ease) 40ms backwards;
+}
+/* .fx-marketplace-b-scroll: a grid or list that sits below the fold when its tab opens (the About
+   page's encyclopedia) resolves as it scrolls in instead, each child as it comes into view, a
+   beat apart along the line (the first twelve's places). Nothing moves before it arrives. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-grid.fx-marketplace-b-scroll > [data-fx-in] {
+  animation: fx-marketplace-b-resolve 0.5s var(--fx-marketplace-b-ease) calc(var(--fx-marketplace-b-i, 0) * 30ms + 40ms) backwards;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-rows.fx-marketplace-b-scroll > [data-fx-in] {
+  animation: fx-marketplace-b-feed 0.42s var(--fx-marketplace-b-ease) 40ms backwards;
 }
 @keyframes fx-marketplace-b-resolve {
   from { opacity: 0; transform: translate3d(0, 10px, 0); }
@@ -163,6 +147,14 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-draw {
 html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-meter {
   transform-origin: 0 50%;
   animation: fx-marketplace-b-ink 0.7s var(--fx-marketplace-b-ease) calc(var(--fx-marketplace-b-i, 0) * 40ms + 80ms) backwards;
+}
+/* In a scroll list a bar waits for its row, then draws out on the clock just after the row feeds
+   in (section 1), never left part drawn where the reader stops. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-scroll .fx-marketplace-b-meter {
+  animation: none;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-marketplace-b-scroll > [data-fx-in] .fx-marketplace-b-meter {
+  animation: fx-marketplace-b-ink 0.7s var(--fx-marketplace-b-ease) 0.15s backwards;
 }
 @keyframes fx-marketplace-b-ink {
   from { transform: scaleX(0); }

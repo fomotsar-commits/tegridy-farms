@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { m } from 'framer-motion';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -15,7 +15,6 @@ import { ChainSwapAvailability } from '../components/swap/ChainSwapAvailability'
 import { WrongChainBanner } from '../components/ui/WrongChainGuard';
 import { ArtImg } from '../components/ArtImg';
 import { FxLight } from '../components/fx';
-import { fxMorph, fxTier } from '../lib/fx';
 import { useTabListKeys } from '../hooks/useTabListKeys';
 
 type Tab = 'swap' | 'dca' | 'limit' | 'twap' | 'trigger';
@@ -130,44 +129,33 @@ export default function TradePage() {
     setSearchParams(params, { replace: true });
   };
 
-  // A tab change melts (lib/fx fxMorph): the pill glides to its tab, the heading rolls, the
-  // panel unrolls (styles/fx-swap-evm.css). The change itself is handleTabChange, unchanged; it
-  // is page state, never a money form's. The mark on the page's root scopes those transition
-  // names to this page's own morph, so another surface's transition (a sheet, the menu) never
-  // lifts this page's panel above it. Reduced motion: no mark, and fxMorph is the plain update.
-  const morphRef = useRef<HTMLDivElement>(null);
-  const morphTimer = useRef(0);
-  const morphTab = (next: Tab) => {
-    const root = morphRef.current;
-    if (root && fxTier() !== 'off') {
-      root.setAttribute('data-fx-swap-evm-morph', '');
-      window.clearTimeout(morphTimer.current);
-      morphTimer.current = window.setTimeout(() => root.removeAttribute('data-fx-swap-evm-morph'), 900);
-    }
-    fxMorph(() => handleTabChange(next));
-  };
+  // FX (styles/fx-swap-evm.css): a tab change is the plain update, with no view transition. A
+  // morph here (lib/fx fxMorph) froze the page for half a second and showed an empty panel, then
+  // the old one again: the URL sync effect above bounces the tab while the router's update is
+  // still pending, so the transition captured the wrong tab. Each panel's own entrance and the
+  // sweep of light down its art (SwapPanelLight) carry the change instead.
 
   // T10 (F205): WAI-ARIA tabs roving-focus + arrow-key navigation. Shared hook
   // adds the missing keyboard behaviour without restructuring the existing
   // tablist markup.
-  const tabKeys = useTabListKeys(VALID_TABS, tab, morphTab);
+  const tabKeys = useTabListKeys(VALID_TABS, tab, handleTabChange);
 
   // The chain the Swap tab trades on: the wallet's, or `?c=` with no wallet.
   const swapChainId = useSwapChainId();
 
   return (
-    <div ref={morphRef} className="-mt-14 relative min-h-screen">
+    <div className="-mt-14 relative min-h-screen">
       <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
         <ArtImg pageId="trade" idx={0} fallbackPosition="center 15%" alt="" loading="lazy" className="w-full h-full object-cover" />
         {/* Live light over the page's art, pinned to the screen: it only adds light
-            (components/fx/FxLight.tsx). The open panel's art carries the page's second one. */}
+            (components/fx/FxLight.tsx). The page's only one: the panels' light is CSS (SwapPanelLight). */}
         <FxLight strength={0.42} />
       </div>
 
       <div className="relative z-10 max-w-[600px] mx-auto px-4 md:px-6 pt-20 pb-28 md:pb-12">
         <m.div className="mb-5" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-          <h1 data-fx-swap-evm-title="" className="heading-luxury text-2xl md:text-3xl text-white tracking-tight mb-1" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>{titleByTab[tab].title}</h1>
-          <p data-fx-swap-evm-line="" className="text-white text-[13px]" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>{lineByTab[tab]}</p>
+          <h1 className="heading-luxury text-2xl md:text-3xl text-white tracking-tight mb-1" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>{titleByTab[tab].title}</h1>
+          <p className="text-white text-[13px]" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>{lineByTab[tab]}</p>
         </m.div>
 
         {/* Which chain — this surface is the Ethereum one, and the venue also
@@ -221,8 +209,7 @@ export default function TradePage() {
               aria-controls={`trade-panel-${t}`}
               tabIndex={tabKeys.tabIndex(t)}
               ref={tabKeys.ref(t)}
-              onClick={() => morphTab(t)}
-              data-fx-swap-evm-tab=""
+              onClick={() => handleTabChange(t)}
               data-fx-sheen=""
               className="flex-1 px-3 md:px-4 py-2.5 min-h-[44px] rounded-xl text-[13px] md:text-sm font-medium transition-all whitespace-nowrap text-white"
               style={tab === t ? {

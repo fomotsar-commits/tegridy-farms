@@ -193,7 +193,6 @@ html:is([data-fx='full'], [data-fx='lite']) :is([data-fx-launch-sim-cascade], [d
 @keyframes fx-launch-sim-row {
   from { opacity: 0; transform: translate3d(-10px, 0, 0); }
 }
-
 /* ─── 7. A band target's risk bar fills as it arrives and, on computers, glides to its new value
    as the allocation is edited; the cutoff it has to clear carries a thread of light. Inside the
    bar's own clipped track. ─── */
@@ -315,14 +314,15 @@ html[data-fx='full'] [data-fx-launch-sim-reading] {
 /* ─── 12. An example (or Clear all) melts into its reading (LaunchSimulator morphRows -> lib/fx
    fxMorph). The name exists only while THIS morph runs: the simulator marks its results column
    with data-fx-launch-sim-morph for the length of it, so another surface's transition (a sheet,
-   the menu) never lifts the column above itself. Computers: the old reading melts out of focus and
-   the new one unrolls from the top in a flash of light that settles, like a printout. Phones: a
-   fade and a short rise. Where :active-view-transition is unknown these rules drop and the morph
-   is the kit's plain cross-fade. ─── */
-html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-launch-sim-results][data-fx-launch-sim-morph] {
+   the menu) never lifts the column above itself. Computers only: the old reading melts out of
+   focus and the new one unrolls from the top in a flash of light that settles, like a printout.
+   Phones take the plain update (LaunchSimulator morphRows): their results sit out of sight under
+   the rows, and a reading that widens the page aborted the transition. Where
+   :active-view-transition is unknown these rules drop and the morph is the kit's plain cross-fade. ─── */
+html[data-fx='full']:active-view-transition [data-fx-launch-sim-results][data-fx-launch-sim-morph] {
   view-transition-name: fx-launch-sim-results;
 }
-html:is([data-fx='full'], [data-fx='lite'])::view-transition-group(fx-launch-sim-results) {
+html[data-fx='full']::view-transition-group(fx-launch-sim-results) {
   animation-duration: 0.55s;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -332,21 +332,9 @@ html[data-fx='full']::view-transition-old(fx-launch-sim-results) {
 html[data-fx='full']::view-transition-new(fx-launch-sim-results) {
   animation: fx-launch-sim-results-in 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-html[data-fx='lite']::view-transition-old(fx-launch-sim-results) {
-  animation: fx-launch-sim-fade-out 0.22s ease-in both;
-}
-html[data-fx='lite']::view-transition-new(fx-launch-sim-results) {
-  animation: fx-launch-sim-rise-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
 @keyframes fx-launch-sim-results-out {
   to { opacity: 0; filter: blur(8px) brightness(1.3); }
 }
 @keyframes fx-launch-sim-results-in {
   from { opacity: 0.25; clip-path: inset(0 0 100% 0 round 16px); filter: brightness(1.7) saturate(1.3); }
-}
-@keyframes fx-launch-sim-fade-out {
-  to { opacity: 0; }
-}
-@keyframes fx-launch-sim-rise-in {
-  from { opacity: 0; transform: translate3d(0, 14px, 0); }
 }

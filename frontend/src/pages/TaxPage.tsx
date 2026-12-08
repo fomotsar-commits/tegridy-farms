@@ -100,6 +100,8 @@ export default function TaxPage() {
         </header>
 
         <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,20rem)_1fr]">
+          {/* data-fx-records-stack: a column of tall form cards, so each one's entrance is capped in
+              pixels, as a rise's is (styles/fx-records.css §8): never left half faded at rest. */}
           <div className="space-y-4 fx-stagger">
             <section className="relative isolate rounded-xl border border-white/15 bg-white/[0.02] p-4">
               <CardArt pageId="tax" idx={1} />

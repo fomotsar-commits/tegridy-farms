@@ -50,7 +50,7 @@ export function CurveHowItWorks() {
           space-y would move its margin onto the text. */}
       <FxLight variant="fill" strength={0.45} />
       <span aria-hidden="true" className="fx-launch-hub-curve pointer-events-none absolute inset-0 m-0 overflow-hidden supports-[overflow:clip]:overflow-clip rounded-[inherit]">
-        <span className="fx-launch-hub-curve-track">
+        <span className="fx-launch-hub-curve-track" data-fx-reveal="">
           <span className="fx-launch-hub-curve-x">
             <span className="fx-launch-hub-curve-y" />
           </span>

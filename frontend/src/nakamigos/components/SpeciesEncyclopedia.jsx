@@ -363,6 +363,7 @@ export default function SpeciesEncyclopedia({ onNavigateGallery }) {
               return (
                 <div
                   key={sp.letter}
+                  data-fx-reveal=""
                   className="fx-marketplace-b-trace"
                   style={{
                     ...S.card(sp.rarityTier),
@@ -454,7 +455,7 @@ export default function SpeciesEncyclopedia({ onNavigateGallery }) {
           {Object.entries(alignments).map(([name, data]) => {
             const display = ALIGNMENT_DISPLAY[name] || { hex: "#666", confirmed: false };
             return (
-              <div key={name} style={S.alignmentCard}>
+              <div key={name} style={S.alignmentCard} data-fx-reveal="">
                 <div style={S.colorSwatch(display.hex)} />
                 <div>
                   <div style={S.alignName}>{name}</div>
@@ -476,7 +477,7 @@ export default function SpeciesEncyclopedia({ onNavigateGallery }) {
           <h3 style={S.sectionTitle}>ATOMIC NUMBERS</h3>
           <div className="fx-marketplace-b-grid fx-marketplace-b-scroll" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 10 }}>
             {Object.entries(atomicNumbers).map(([num, data]) => (
-              <div key={num} style={S.paramCard}>
+              <div key={num} style={S.paramCard} data-fx-reveal="">
                 <div style={S.paramName}>
                   #{num} -- {data.element}
                 </div>
@@ -495,7 +496,7 @@ export default function SpeciesEncyclopedia({ onNavigateGallery }) {
         </div>
         <div className="fx-marketplace-b-grid fx-marketplace-b-scroll" style={S.paramGrid}>
           {Object.entries(traitParams).map(([param, desc]) => (
-            <div key={param} style={S.paramCard}>
+            <div key={param} style={S.paramCard} data-fx-reveal="">
               <div style={S.paramName}>{param}</div>
               <div style={S.paramDesc}>{desc}</div>
             </div>
@@ -512,7 +513,7 @@ export default function SpeciesEncyclopedia({ onNavigateGallery }) {
           </div>
           <div className="fx-marketplace-b-rows fx-marketplace-b-scroll" style={S.chartWrapper}>
             {chartData.map(sp => (
-              <div key={sp.letter} style={S.chartRow}>
+              <div key={sp.letter} style={S.chartRow} data-fx-reveal="">
                 <div style={S.chartLabel}>{sp.name}</div>
                 <div style={S.chartBarOuter}>
                   <div className="fx-marketplace-b-meter" style={S.chartBarInner(sp.pct, sp.tierColor)} />

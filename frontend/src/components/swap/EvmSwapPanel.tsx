@@ -23,7 +23,6 @@ import { ArtImg } from '../ArtImg';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
 import { useTowelie } from '../../hooks/useTowelie';
-import { FxLight } from '../fx';
 
 /**
  * Truncate to 6dp, never round up. The 50%/MAX quick-fills previously used
@@ -59,17 +58,16 @@ function CoinDisc({ token }: { token: { address: string; symbol: string; logoURI
 }
 
 /**
- * The light on a /swap panel's art (styles/fx-swap-evm.css): the live light over the art, the
- * pointer's light and a touch's ring, a comet that orbits the panel's edge (computers), and one
- * sweep of light down the art as the panel arrives. Placed in a panel's art layer AFTER the art,
- * so the form above it is untouched; every part is aria-hidden and takes no pointer. It settles
- * while the form is in use. Only /swap's own panels draw it (one live light per panel, one panel
- * on screen at a time, with the page's own: two on the page).
+ * The light on a /swap panel's art (styles/fx-swap-evm.css): the pointer's light and a touch's
+ * ring, a comet that orbits the panel's edge (computers), and one sweep of light down the art as
+ * the panel arrives. Placed in a panel's art layer AFTER the art, so the form above it is
+ * untouched; every part is aria-hidden and takes no pointer. It settles while the form is in use.
+ * CSS only: a live light (WebGL) per panel was built again on every tab change, a long task each
+ * time; the page's own live light (TradePage) lights the art around the panel.
  */
 export function SwapPanelLight() {
   return (
     <>
-      <FxLight variant="fill" strength={0.35} />
       <span aria-hidden="true" className="fx-swap-evm-glint absolute inset-0 pointer-events-none" />
       <span aria-hidden="true" className="fx-swap-evm-halo absolute inset-0 pointer-events-none" />
       <span aria-hidden="true" className="fx-swap-evm-scan absolute inset-0 pointer-events-none" />

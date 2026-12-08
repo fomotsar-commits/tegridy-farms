@@ -62,8 +62,9 @@ export function IndexedVenueChart() {
 
   const feedAnswered = feed.status === 'ready' || feed.status === 'backfilling';
 
-  // FX: a pair or timeframe change melts (lib/fx fxMorph) and the lit chip glides to the one
-  // pressed (styles/fx-charts-numbers.css), as on the GeckoTerminal half above. The mark on this
+  // FX: a pair or timeframe change melts (lib/fx fxMorph) and the lit timeframe chip glides to the
+  // one pressed (styles/fx-charts-numbers.css), as on the GeckoTerminal half above. A pair chip
+  // does not glide: its labels are long and wrap over rows. The mark on this
   // section scopes the glide's names to this section's own morph. Chart state only; pressing the
   // lit chip again, or reduced motion, is the plain update.
   const sectionRef = useRef<HTMLElement>(null);
@@ -102,7 +103,7 @@ export function IndexedVenueChart() {
       </p>
 
       {feedAnswered && rows.length > 0 ? (
-        <div className="mb-3 flex flex-wrap gap-2" data-fx-charts-numbers-ipairs="">
+        <div className="mb-3 flex flex-wrap gap-2">
           {rows.map((row) => {
             const active = activeRow?.pair === row.pair;
             const resolved = resolvePairTokens(row.token0, row.token1);

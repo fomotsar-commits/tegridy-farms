@@ -21,10 +21,11 @@
      under its words.
    - Entrances end on the element's own style (fill `backwards`): nothing is left in effect, and no
      transform stays on any box.
-   - A sequence INSIDE a card reads the CARD's view timeline (named on it): the card is
-     `overflow: hidden`, and an anonymous view() inside it would measure against the card, not the
-     page. Ranges are lengths from the card's top edge, so a card that grows (a read landing, a
-     fold opening) never falls back into its entrance.
+   - Entrances play once, on the clock, as their host comes into view: the host is marked
+     data-fx-reveal (or is already a kit entrance) and lib/fx.ts stamps data-fx-in on it; nothing
+     is scrubbed by the scroll, so nothing is left half played where the reader stops (checker,
+     12-08: a band of light parked across a card's paragraphs on /security). What is on screen
+     when the page opens never moves, and a card that grows never plays its entrance again.
    ═════════════════════════════════════════════════════════════════════════════════════════════════ */
 
 /* ─── 1. The title's pass (computers): one blade of light reads across the page's title, a beat
@@ -51,30 +52,25 @@ html[data-fx='full'] [data-fx-trust-title]::after {
   to { opacity: 1; background-position: 0% 0; }
 }
 
-/* ─── 2. The reading: a front of light runs down a card's art as the card scrolls in ───
+/* ─── 2. The reading: a front of light runs down a card's art as the card arrives ───
    The span sits in the card's art layer, after the art (and its scrim), under the words. Its band
    starts above the card's top edge and ends at its bottom, clipped by the card: before and after,
-   nothing shows. Short cards (tiles, rows) run it over the first half screen of travel; long cards
-   (`data-fx-trust-scan="long"`) over a little more than a screen, down the first 70vh of the card,
-   so the front stays in view however tall the card is. Transform and opacity: phones get it too. */
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-read] {
-    view-timeline-name: --fx-trust-read;
-  }
-  html:is([data-fx='full'], [data-fx='lite']) .fx-trust-scan {
-    opacity: 0;
-    mix-blend-mode: screen;
-    background-image: linear-gradient(180deg, transparent 0, rgba(139, 92, 246, 0.12) 44px, rgba(49, 208, 170, 0.24) 96px, rgba(255, 236, 190, 0.34) 114px, transparent 128px);
-    background-size: 100% 128px;
-    background-repeat: no-repeat;
-    animation: fx-trust-scan linear backwards;
-    animation-timeline: --fx-trust-read;
-    animation-range: cover 0px cover 50vh;
-  }
-  html:is([data-fx='full'], [data-fx='lite']) .fx-trust-scan[data-fx-trust-scan='long'] {
-    animation-name: fx-trust-scan-long;
-    animation-range: cover 0px cover 110vh;
-  }
+   nothing shows. Once, on the clock, as the card ([data-fx-trust-read], a reveal host) comes into
+   view; long cards (`data-fx-trust-scan="long"`) run it down the first 70vh of the card only, so
+   the front stays where it can be seen. At rest the band is invisible. Transform and opacity:
+   phones get it too. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-trust-scan {
+  opacity: 0;
+  mix-blend-mode: screen;
+  background-image: linear-gradient(180deg, transparent 0, rgba(139, 92, 246, 0.12) 44px, rgba(49, 208, 170, 0.24) 96px, rgba(255, 236, 190, 0.34) 114px, transparent 128px);
+  background-size: 100% 128px;
+  background-repeat: no-repeat;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-read][data-fx-in] .fx-trust-scan {
+  animation: fx-trust-scan 1.1s cubic-bezier(0.45, 0, 0.55, 1) 0.15s backwards;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-read][data-fx-in] .fx-trust-scan[data-fx-trust-scan='long'] {
+  animation-name: fx-trust-scan-long;
 }
 @keyframes fx-trust-scan {
   0% { opacity: 1; transform: translate3d(0, -128px, 0); }
@@ -88,19 +84,18 @@ html[data-fx='full'] [data-fx-trust-title]::after {
 }
 
 /* ─── 3. The ticks (SecurityPage's CheckIcon): each claim's tick draws itself, pen-wise, from the
-   short stroke to the long one, a row after the row before it, as its card scrolls in (computers).
-   Phones get a stamp instead: the tick lands from a little larger. The stroke properties inherit,
-   so the svg carries them for its polyline; at rest the tick is exactly as drawn. ─── */
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) .fx-trust-tick {
-    transform-origin: 50% 50%;
-    animation: fx-trust-stamp linear backwards;
-    animation-timeline: --fx-trust-read;
-    animation-range: cover calc(30vh + var(--fx-trust-i, 0) * 4vh) cover calc(42vh + var(--fx-trust-i, 0) * 4vh);
-  }
-  html[data-fx='full'] .fx-trust-tick {
-    animation-name: fx-trust-tick;
-  }
+   short stroke to the long one, a row after the row before it, as its list comes into view
+   (computers): the list ([data-fx-trust-ticks]) is the reveal host, on the clock, once. Phones get
+   a stamp instead: the tick lands from a little larger. The stroke properties inherit, so the svg
+   carries them for its polyline; at rest the tick is exactly as drawn. ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-ticks][data-fx-in] .fx-trust-tick {
+  transform-origin: 50% 50%;
+  animation: fx-trust-stamp 0.45s cubic-bezier(0.22, 1, 0.36, 1) calc(0.2s + var(--fx-trust-i, 0) * 0.09s) backwards;
+}
+html[data-fx='full'] [data-fx-trust-ticks][data-fx-in] .fx-trust-tick {
+  animation-name: fx-trust-tick;
+  animation-duration: 0.5s;
+  animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
 }
 html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-ticks] > :nth-child(2) { --fx-trust-i: 1; }
 html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-ticks] > :nth-child(3) { --fx-trust-i: 2; }
@@ -117,22 +112,16 @@ html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-ticks] > :nth-child(n
 }
 
 /* ─── 4. The icons sketch in (SecurityPage's shield, lock, clock and the rest): every stroke draws
-   at once as the icon arrives (computers); phones get a fade and a settle. An icon in a card reads
-   the card's timeline, one in a heading its own. ─── */
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) .fx-trust-sketch {
-    transform-origin: 50% 50%;
-    animation: fx-trust-sketch-in linear backwards;
-    animation-timeline: view();
-    animation-range: cover 6vh cover 24vh;
-  }
-  html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-read] .fx-trust-sketch {
-    animation-timeline: --fx-trust-read;
-    animation-range: cover 12vh cover 32vh;
-  }
-  html[data-fx='full'] .fx-trust-sketch {
-    animation-name: fx-trust-sketch;
-  }
+   at once as the icon arrives (computers); phones get a fade and a settle. Each icon is its own
+   reveal host (data-fx-reveal on the svg), in a card or in a heading: on the clock, once. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-trust-sketch[data-fx-in] {
+  transform-origin: 50% 50%;
+  animation: fx-trust-sketch-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.1s backwards;
+}
+html[data-fx='full'] .fx-trust-sketch[data-fx-in] {
+  animation-name: fx-trust-sketch;
+  animation-duration: 0.9s;
+  animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
 }
 @keyframes fx-trust-sketch-in {
   from { opacity: 0; transform: scale(0.6); }
@@ -271,15 +260,10 @@ html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-hazard]::after {
 html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-hazard='now']::after {
   animation: fx-trust-ping 1.7s cubic-bezier(0, 0, 0.2, 1) 0.9s backwards;
 }
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-hazard=''] {
-    view-timeline-name: --fx-trust-hazard;
-  }
-  html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-hazard='']::after {
-    animation: fx-trust-ping linear backwards;
-    animation-timeline: --fx-trust-hazard;
-    animation-range: cover 12vh cover 36vh;
-  }
+/* A risk's sign is its own reveal host (data-fx-reveal): its ring goes out once, on the clock, as it
+   comes into view, never caught half grown where the reader stops. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-hazard=''][data-fx-in]::after {
+  animation: fx-trust-ping 1.1s cubic-bezier(0, 0, 0.2, 1) 0.2s backwards;
 }
 @keyframes fx-trust-ping {
   0% { opacity: 0; transform: scale(0.5); }
@@ -287,13 +271,12 @@ html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-hazard='now']::after 
   100% { opacity: 0; transform: scale(2.4); }
 }
 
-/* ─── 10. The trust strip's checks land like a stamp (TrustHubPage), as their pills rise in. ─── */
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-check] {
-    animation: fx-trust-check linear backwards;
-    animation-timeline: view();
-    animation-range: cover 3vh cover 14vh;
-  }
+/* ─── 10. The trust strip's checks land like a stamp (TrustHubPage), as their pills rise in. On the
+   clock, once, as each check (a reveal host) comes into view; a check on screen when the page opens
+   stands as it is (checker, 12-08: scrubbed, the four checks were left half-stamped, larger and
+   turned, on a computer's first frame, where the strip sits just above the fold). ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-check][data-fx-in] {
+  animation: fx-trust-check 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.1s backwards;
 }
 @keyframes fx-trust-check {
   from { opacity: 0; transform: scale(2.1) rotate(-16deg); }
@@ -307,20 +290,6 @@ html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-hazard='now']::after 
   }
   html[data-fx='full'] :hover > [data-fx-trust-go] {
     translate: 4px 0;
-  }
-}
-
-/* ─── 12. A card rises into place on scroll: the kit's own keyframes (fx-rise, and the lens on
-   computers), over the first 200px its top edge travels, so a card that grows when a read lands
-   or a fold opens never falls back into its entrance. Fill `backwards` only. ─── */
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) [data-fx-trust-rise] {
-    animation: fx-rise linear backwards;
-    animation-timeline: view();
-    animation-range: cover 0px cover 200px;
-  }
-  html[data-fx='full'] [data-fx-trust-rise] {
-    animation-name: fx-rise-lens;
   }
 }
 

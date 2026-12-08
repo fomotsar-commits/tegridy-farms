@@ -10,12 +10,9 @@
                        in their own colours.
    - .fx-range-dial    the holdings dial's curve glows; its handle glows green in range, amber out.
    And the kit's language on the cards:
-   - .fx-range-card    the curve Card (curve/ui.tsx) paints its colour inline, which beats fx.css's
-                       pointer light, so the light and the tap ring are drawn here as an overlay over
-                       the card's art and under its words (z -1 inside the card's `isolate`), as
-                       [data-fx-surface] draws them. It dims while a form in it is in use and goes
-                       dark while a review, a send or an outcome is on the card. Its title comes
-                       into focus as it scrolls in.
+   - .fx-range-card    the curve Card (curve/ui.tsx) takes the kit's pointer light and tap ring inside
+                       its art (fx.css); here they go dark while a review, a send or an outcome is
+                       on the card. Its title comes into focus as it scrolls in.
    - .fx-range-risks   the Risks list: opened, its lines arrive one after another.
    Every rule is under html[data-fx] full or lite: off (reduced motion, Save-Data) gets none of it.
    Phones (lite) get transform and opacity only. Entrances fill `backwards`, so nothing is left
@@ -104,43 +101,21 @@ html:is([data-fx='full'], [data-fx='lite']) .fx-range-title::before {
   to { transform: translate3d(calc(3.2em - 0.7em - 4px), 0, 0); }
 }
 
-/* ─── 3. The cards: the pointer's light and the tap ring, over the art and under the words ─── */
-html:is([data-fx='full'], [data-fx='lite']) .fx-range-card:not([data-fx-surface])::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-  mix-blend-mode: screen;
-  opacity: 0;
-  transition: opacity 0.35s ease;
-  background: radial-gradient(480px circle at var(--fx-x) var(--fx-y), rgba(167, 139, 250, 0.18), rgba(49, 208, 170, 0.07) 38%, transparent 62%);
-}
-html[data-fx='full'] .fx-range-card:not([data-fx-surface])[data-fx-hot]::after { opacity: 1; }
-/* A form in use: the light settles down, as fx.css settles the art's. */
-html[data-fx='full'] .fx-range-card:not([data-fx-surface])[data-fx-hot]:focus-within::after { opacity: 0.35; }
-html:is([data-fx='full'], [data-fx='lite']) .fx-range-card:not([data-fx-surface])[data-fx-press]::after {
-  opacity: 1;
-  transition: none;
-  background: radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(196, 181, 253, calc(0.55 * var(--fx-glow))) var(--fx-ring), rgba(49, 208, 170, calc(0.22 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)), radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(220, 210, 255, calc(0.38 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
-  animation: fx-press 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-/* A review, a send or its outcome on the card, or a form sending: no light at all. */
-html:is([data-fx='full'], [data-fx='lite']) .fx-range-card:has([data-testid^='tx-'], fieldset:disabled)::after { display: none; }
+/* ─── 3. The cards: the pointer's light and the tap ring are the kit's (styles/fx.css section 2) ───
+   Every range card holds CardArt, and the kit lights that art layer from inside, after its scrim,
+   under the words, and settles it while a form is in use. The local copy that once sat here (an
+   ::after at z -1) lit each card a second time, so it is gone. What stays is this card's own rule:
+   a review, a send or its outcome on the card, or a form sending, and there is no light at all. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-card:has([data-testid^='tx-'], fieldset:disabled) > [data-card-art]::after { display: none; }
 
-/* The card's title comes into focus as it scrolls in (as fx.css does for section headings),
-   without the tracking, so no line of it rewraps. Ends with nothing in effect. */
-@supports (animation-timeline: view()) {
-  html:is([data-fx='full'], [data-fx='lite']) .fx-range-card > h2 {
-    animation-name: fx-range-title-in;
-    animation-fill-mode: backwards;
-    animation-timing-function: linear;
-    animation-timeline: view();
-    animation-range: cover 0% cover 16%;
-  }
-  html[data-fx='full'] .fx-range-card > h2 { animation-name: fx-range-title-in-lens; }
+/* The card's title comes into focus as the card arrives (as fx.css does for section headings),
+   without the tracking, so no line of it rewraps. On the clock, once: the card (curve/ui Card, marked
+   data-fx-reveal) is stamped data-fx-in by lib/fx.ts as it comes into view, so a title is never left
+   faint or blurred where the reader stops. Ends with nothing in effect. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-range-card[data-fx-in] > h2 {
+  animation: fx-range-title-in 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.1s backwards;
 }
+html[data-fx='full'] .fx-range-card[data-fx-in] > h2 { animation-name: fx-range-title-in-lens; }
 @keyframes fx-range-title-in {
   from { opacity: 0.1; transform: translate3d(-12px, 0, 0); }
 }

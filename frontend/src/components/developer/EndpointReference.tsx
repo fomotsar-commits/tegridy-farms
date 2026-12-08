@@ -11,7 +11,7 @@ const ENDPOINT_ART_SLOTS = 7;
 export function EndpointReference() {
   return (
     <section aria-labelledby="endpoints-heading" className="fx-rise">
-      <h2 id="endpoints-heading" className="fx-dev-commerce-heading text-2xl font-bold mb-2">
+      <h2 id="endpoints-heading" className="fx-dev-commerce-heading text-2xl font-bold mb-2" data-fx-reveal="">
         Endpoints
       </h2>
       <p className="text-sm opacity-80 mb-4">
@@ -55,7 +55,7 @@ export function EndpointReference() {
         conclude the API covers them. Saying what is missing, and why, costs a
         paragraph and prevents an integration built on an assumption.
       */}
-      <h3 className="fx-dev-commerce-heading text-lg font-semibold mt-8 mb-2">Computed here, not served here yet</h3>
+      <h3 className="fx-dev-commerce-heading text-lg font-semibold mt-8 mb-2" data-fx-reveal="">Computed here, not served here yet</h3>
       <ul className="space-y-2 text-sm" data-testid="roadmap-list">
         {ROADMAP.map((entry) => (
           <li key={entry.id} className="opacity-80">

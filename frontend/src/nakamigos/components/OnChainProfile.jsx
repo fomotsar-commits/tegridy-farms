@@ -641,6 +641,7 @@ export default function OnChainProfile({ address, onClose, onPick, wallet, onEdi
               {displayTokens.map((nft) => (
                 <div
                   key={nft.id}
+                  data-fx-reveal=""
                   onClick={() => onPick?.(nft)}
                   style={{
                     position: "relative",
@@ -726,6 +727,7 @@ export default function OnChainProfile({ address, onClose, onPick, wallet, onEdi
                 return (
                   <div
                     key={i}
+                    data-fx-reveal=""
                     style={{
                       display: "flex",
                       alignItems: "center",

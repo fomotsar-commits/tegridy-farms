@@ -96,10 +96,10 @@ export function YieldRouterPanel({ id, heading, intro, introDetail, kinds, marke
         </FinePrint>
       </div>
 
-      {/* fx-yield-rows: each row rises into place on scroll, except a row with its deposit open or
-          focus inside (styles/fx-yield.css). Nothing marks a row as best: only a complete
-          comparison may say that, and it says it in words. */}
-      <ul className="fx-yield-rows space-y-3 list-none p-0 m-0">
+      {/* data-fx-stagger: the rows arrive one after another as they come into view, once; a row with
+          focus inside never plays it (styles/fx.css section 3). Nothing marks a row as best: only a
+          complete comparison may say that, and it says it in words. */}
+      <ul className="fx-yield-rows space-y-3 list-none p-0 m-0" data-fx-stagger="">
         {ordered.map((row) => {
           const artSlot = Math.max(0, rows.indexOf(row));
           const availability = yieldVenueAvailability(row.venue.id);

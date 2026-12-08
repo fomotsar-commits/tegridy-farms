@@ -517,7 +517,7 @@ export default function ChangelogPage() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.1 + Math.min(idx, 8) * 0.08 }}
                 // FX: a day below the fold rises into place as it scrolls in (styles/fx.css), and
-                // its dot sparks as it crosses the middle of the screen (styles/fx-read-pages.css).
+                // its dot sparks as it arrives (styles/fx-read-pages.css).
                 className="relative pl-12 md:pl-14 fx-rise"
                 data-fx-read-pages-entry=""
               >

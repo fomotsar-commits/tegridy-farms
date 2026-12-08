@@ -113,7 +113,7 @@ export default function TokenomicsPage() {
             { l: 'Price', v: price.priceInUsd > 0 ? undefined : '–', numVal: price.priceInUsd, decimals: price.priceInUsd < 0.01 ? 8 : 6, prefix: '$', showSparkline: true, art: pageArt('tokenomics', 3), pos: 'center 30%' },
             { l: 'FDV', v: price.priceInUsd > 0 ? undefined : '–', numVal: TOWELI_TOTAL_SUPPLY * price.priceInUsd, decimals: 2, prefix: '$', art: pageArt('tokenomics', 4), pos: 'center 20%' },
           ].map((i) => (
-            <div key={i.l} className="relative overflow-hidden rounded-xl glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="" data-fx-read-pages-iris="">
+            <div key={i.l} className="relative overflow-hidden rounded-xl glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="" data-fx-read-pages-iris="" data-fx-reveal="">
               <div className="absolute inset-0">
                 <img src={i.art.src} {...artImgProps(i.art.src)} alt="" loading="lazy" className="w-full h-full object-cover" style={artStyle(i.art, i.pos)} />
               </div>
@@ -144,7 +144,7 @@ export default function TokenomicsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-8">
           {/* Chart */}
           <m.div className="relative overflow-hidden rounded-xl glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }}
-            initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} data-fx-surface="" data-fx-read-pages-iris="">
+            initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} data-fx-surface="" data-fx-read-pages-iris="" data-fx-reveal="">
             <div className="absolute inset-0">
               <ArtImg pageId="tokenomics" idx={5} fallbackPosition="center 15%" alt="" loading="lazy" className="w-full h-full object-cover" />
             </div>
@@ -185,7 +185,7 @@ export default function TokenomicsPage() {
 
           {/* Emissions */}
           <m.div className="relative overflow-hidden rounded-xl glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }}
-            initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} data-fx-surface="" data-fx-read-pages-iris="">
+            initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} data-fx-surface="" data-fx-read-pages-iris="" data-fx-reveal="">
             <div className="absolute inset-0">
               <ArtImg pageId="tokenomics" idx={6} alt="" loading="lazy" className="w-full h-full object-cover" />
             </div>
@@ -221,7 +221,7 @@ export default function TokenomicsPage() {
 
         {/* Community Treasury */}
         <m.div className="relative overflow-hidden rounded-xl glass-card-animated mb-8" style={{ border: '1px solid var(--color-purple-75)' }}
-          initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} data-fx-surface="" data-fx-read-pages-iris="">
+          initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} data-fx-surface="" data-fx-read-pages-iris="" data-fx-reveal="">
           <div className="absolute inset-0">
             <ArtImg pageId="tokenomics" idx={7} alt="" loading="lazy" className="w-full h-full object-cover" />
           </div>
@@ -265,7 +265,7 @@ export default function TokenomicsPage() {
 
         {/* Contracts */}
         <m.div className="relative overflow-hidden rounded-xl glass-card-animated mb-8" style={{ border: '1px solid var(--color-purple-75)' }}
-          initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} data-fx-surface="" data-fx-read-pages-iris="">
+          initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} data-fx-surface="" data-fx-read-pages-iris="" data-fx-reveal="">
           <div className="absolute inset-0">
             <ArtImg pageId="tokenomics" idx={8} alt="" loading="lazy" className="w-full h-full object-cover" />
           </div>

@@ -203,7 +203,7 @@ export function NFTLendingSection() {
         ].map((s) => (
           // Only the art is clipped to the rounded tile: a clipping tile hid its own tooltip.
           // The tile with a tooltip open sits above its neighbours.
-          <div key={s.label} className="relative rounded-xl [&:has([role=tooltip])]:z-20" style={{ border: `1px solid ${CARD_BORDER}` }} data-fx-nft-finance-frame="">
+          <div key={s.label} className="relative rounded-xl [&:has([role=tooltip])]:z-20" style={{ border: `1px solid ${CARD_BORDER}` }} data-fx-nft-finance-frame="" data-fx-reveal="">
             <div className="absolute inset-0 overflow-hidden rounded-[11px]">
               <img src={s.art.src} {...artImgProps(s.art.src)} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" style={artStyle(s.art)} />
               <span aria-hidden="true" className="fx-nft-finance-glare" />

@@ -277,7 +277,7 @@ export function VenueDoors() {
         </div>
         {/* FX: the hall's horizon, a hairline of the venue's light in the gap under the heading,
             drawn left to right as the hall scrolls in (styles/fx-home-sections.css). */}
-        <span aria-hidden="true" className="fx-home-sections-horizon pointer-events-none absolute left-0 right-0 -bottom-3 h-px" />
+        <span aria-hidden="true" className="fx-home-sections-horizon pointer-events-none absolute left-0 right-0 -bottom-3 h-px" data-fx-reveal="" />
       </div>
       {/* The hall is a ROOM: the grid sits on its own dark panel (same glass
           as the picker) so thirteen doors read as one place, not thirteen

@@ -57,7 +57,7 @@ export function UnifiedPortfolio({ sources, total, summary, onRefresh, isRefresh
       style={{ border: '1px solid var(--color-purple-75)', background: 'rgba(6,12,26,0.72)' }}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      data-fx-dashboard-land=""
+      data-fx-dashboard-land="" data-fx-reveal=""
     >
       <CardArt pageId="portfolio" idx={0} />
       {/* FX, all decoration over the art and under the words (aria-hidden, pointer-events none, out of

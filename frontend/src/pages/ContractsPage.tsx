@@ -499,7 +499,7 @@ export default function ContractsPage() {
         </p>
         <div className="space-y-8 md:space-y-10" data-record="contracts">
           {GROUPS.map((group, groupIdx) => (
-            <section key={group.title} aria-labelledby={`group-${group.title}`} data-fx-trust-rise="">
+            <section key={group.title} aria-labelledby={`group-${group.title}`} data-fx-rise="">
               <div className="mb-4 flex items-baseline justify-between gap-4 flex-wrap">
                 <h2
                   id={`group-${group.title}`}
@@ -520,6 +520,7 @@ export default function ContractsPage() {
                 }}
                 data-fx-surface=""
                 data-fx-trust-read=""
+                data-fx-reveal=""
               >
                 <div className="absolute inset-0">
                   <ArtImg pageId="contracts" idx={groupIdx + 1} alt="" loading="lazy" className="w-full h-full object-cover" />

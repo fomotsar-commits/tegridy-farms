@@ -5,7 +5,8 @@
    - the loops run on decorative layers and pseudo-elements only, never on a word, a figure's box
      or a control, and nothing here changes a box's size or place;
    - phones (lite) get transform and opacity only; off (reduced motion, Save-Data) gets none of it.
-   Imported once, from components/BaylaLine.tsx (the entry chunk), so every room page has it. */
+   Imported once, from main.tsx with every area's sheet (never from a page or component: a sheet a
+   lazy chunk imports fails scripts/check-dist-graph.mjs gate G), so every room page has it. */
 
 @property --fx-rooms-spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 

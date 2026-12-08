@@ -16,7 +16,6 @@ import { GECKO_TIMEFRAMES, GECKO_TIMEFRAME_IDS, type GeckoTimeframeId } from '..
 import { GECKO_NETWORKS } from '../../lib/geckoTerminal/pools';
 import { ETH_ADDRESS_RE, SOL_ADDRESS_RE } from '../../lib/scanner/scanner';
 import { fxMorph, fxTier } from '../../lib/fx';
-import { FxLight } from '../fx';
 import { PageArtBackdrop } from '../PageArtBackdrop';
 import { ArtCard } from '../ui/ArtCard';
 import { CardArt } from '../ui/CardArt';
@@ -120,8 +119,9 @@ export default function ChartPage() {
     commit(market, tf);
   };
 
-  // FX: a pool or timeframe change melts (lib/fx fxMorph): the lit chip glides to the one
-  // pressed and the pair's name rolls (styles/fx-charts-numbers.css). The selections above are
+  // FX: a pool or timeframe change melts (lib/fx fxMorph): the lit timeframe chip glides to the
+  // one pressed and the pair's name rolls (styles/fx-charts-numbers.css). A pool chip does not
+  // glide: its labels are long and wrap over rows, so one in flight drew over its neighbours. The selections above are
   // unchanged and are chart state, never a money form's. The mark on the page scopes the glide's
   // transition names to this page's own morph, so another surface's transition (a sheet, the
   // menu) never lifts a chip above itself. Pressing the lit chip again is the plain update, and
@@ -171,7 +171,7 @@ export default function ChartPage() {
         ) : null}
 
         <ArtCard pageId="chart" idx={1} className="mb-5 fx-rise">
-          <section aria-label="Pool" data-fx-charts-numbers-pools="">
+          <section aria-label="Pool">
             <h2 className="mb-1 text-xs font-semibold uppercase tracking-wider text-white/50">Pool</h2>
             <p className="mb-3 max-w-2xl text-xs leading-relaxed text-white/60">
               Every pool the island's own registry names: this venue's token and each resident's
@@ -220,7 +220,9 @@ export default function ChartPage() {
           </section>
         </ArtCard>
 
-        <section aria-label="Chart" className="fx-rise">
+        {/* FX: no scroll entrance on the chart itself. It sits at the fold on a 900px screen, where
+            an entrance stays half played (faded, blurred timeframes) until the visitor scrolls. */}
+        <section aria-label="Chart">
           <div className="mb-3 flex flex-wrap items-center gap-2" data-fx-charts-numbers-tf="">
             <h2 className="mr-auto text-xs font-semibold uppercase tracking-wider text-white/50" data-fx-charts-numbers-pair="">
               {pairHeading}
@@ -248,12 +250,9 @@ export default function ChartPage() {
           {candles.status === 'ready' && candles.series && candles.series.candleCount > 0 && market ? (
             <div className="relative isolate mb-3 rounded-xl border border-white/12 bg-black/25 p-3">
               <CardArt pageId="chart" idx={4} />
-              {/* FX: live light over the chart's art, under the candles (the page's second and last
-                  light, after PageArtBackdrop's). The layer sits at the art's depth and blends with it
-                  as a group, so it only adds light (components/fx/FxLight.tsx). */}
-              <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit] mix-blend-screen">
-                <FxLight variant="fill" strength={0.35} />
-              </span>
+              {/* FX: no live light in this frame. The frame is built again on every pool or
+                  timeframe change, and its WebGL light with it: that froze the melt for up to a
+                  tenth of a second on each press. The page's own light (PageArtBackdrop) stays. */}
               <CandleChart
                 series={candles.series}
                 baseSymbol={candles.baseSymbol ?? market.label}

@@ -51,13 +51,13 @@ export function VenueStatusCard({ status, onRefresh, lpMode, feeSheetBelow = tru
   const green = { background: 'rgba(6,24,14,0.92)', border: '1px solid rgba(34,197,94,0.45)' };
   // A card that is scrolled to stops with air above it. The page's scroll-padding
   // (index.css) is what clears the fixed header and the tab strip.
-  // FX: every state of the card rises into place on scroll; on sheet P-01 the pointer's light comes back over
-  // its art (data-fx-swap-solana-band); the live card's label carries a beacon (styles/fx-swap-solana.css).
+  // FX: every state of the card rises into place on scroll; the pointer's light is the kit's, inside its CardArt
+  // (styles/fx.css); the live card's label carries a beacon (styles/fx-swap-solana.css).
   const frame = ref ? 'relative isolate rounded-2xl p-6 scroll-mt-5' : 'relative isolate rounded-2xl p-6';
 
   if (status === null) {
     return (
-      <section ref={ref} className={frame} data-fx-rise="" style={CARD} data-dwg="band" data-tone="reading" data-fx-swap-solana-band="">
+      <section ref={ref} className={frame} data-fx-rise="" style={CARD} data-dwg="band" data-tone="reading">
         <CardArt pageId="venue-amm" idx={0} />
         <p className="text-white/70 text-[13px]">Reading the venue&rsquo;s status from the chain…</p>
       </section>
@@ -68,7 +68,7 @@ export function VenueStatusCard({ status, onRefresh, lpMode, feeSheetBelow = tru
   // Refresh), so a re-read that changes the state keeps the pressed Refresh and its focus.
   if (status.kind === 'live') {
     return (
-      <section ref={ref} className={frame} data-fx-rise="" style={green} aria-label="Venue status" data-dwg="band" data-tone="live" data-fx-swap-solana-band="">
+      <section ref={ref} className={frame} data-fx-rise="" style={green} aria-label="Venue status" data-dwg="band" data-tone="live">
         <CardArt pageId="venue-amm" idx={0} />
         <div className="flex items-center justify-between gap-3 flex-wrap mb-2">
           <p className="text-[10px] uppercase tracking-wider" style={{ color: '#4ade80' }} data-fx-swap-solana-beacon="">Venue · LIVE</p>
@@ -140,7 +140,7 @@ export function VenueStatusCard({ status, onRefresh, lpMode, feeSheetBelow = tru
   })();
 
   return (
-    <section ref={ref} className={frame} data-fx-rise="" style={amber} aria-label="Venue status" data-dwg="band" data-tone="warn" data-fx-swap-solana-band="">
+    <section ref={ref} className={frame} data-fx-rise="" style={amber} aria-label="Venue status" data-dwg="band" data-tone="warn">
       <CardArt pageId="venue-amm" idx={0} />
       <div className="flex items-center justify-between gap-3 flex-wrap mb-2">
         <p className="text-[10px] uppercase tracking-wider" style={{ color: '#e3b341' }}>Venue status · live chain read</p>

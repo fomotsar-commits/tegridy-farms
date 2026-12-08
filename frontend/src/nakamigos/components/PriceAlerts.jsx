@@ -616,7 +616,7 @@ export default function PriceAlertPanel({ tokens = [], addToast, engine }) {
               (t) => (t.id ?? t.tokenId) === alert.tokenId
             );
             return (
-              <li key={alert.id} style={styles.alertItem(alert.triggered)}>
+              <li key={alert.id} style={styles.alertItem(alert.triggered)} data-fx-reveal="">
                 {token && (
                   <NftImage
                     nft={token}

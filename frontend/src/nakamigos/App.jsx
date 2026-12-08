@@ -502,7 +502,7 @@ function CollectionView({ tab, deepLinkTokenId, collectionSlug, themeName, cycle
       // styles/fx-marketplace-a.css section 9; the plain change where the
       // browser or the tier has none). A tab is a view: no order or bid form
       // reads this change back.
-      fxMorph(() => navigate(`/nakamigos/${collectionSlug}/${newTab}`));
+      fxMorph(() => navigate(`/nakamigos/${collectionSlug}/${newTab}`), { settle: true });
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
     focusIndexRef.current = -1;

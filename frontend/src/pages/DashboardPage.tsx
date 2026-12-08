@@ -57,7 +57,6 @@ import { isToweliVoice } from '../lib/arrival';
 import { IslandDashboard } from '../components/IslandDashboard';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { FxLight } from '../components/fx';
-import { fxMorph, fxTier } from '../lib/fx';
 
 // Jungle Bay bungalows: lazy so the @solana/* wallet stack rides ONLY the
 // bungalow-dashboard chunk — the default EVM dashboard never pays for it.
@@ -170,20 +169,6 @@ function ToweliDashboard() {
   };
   // T10 (F145): WAI-ARIA tabs roving-focus + arrow-key navigation.
   const tabKeys = useTabListKeys(VALID_DASH_TABS, tab, handleTabChange);
-  // FX: a tab change melts (lib/fx fxMorph) and the lit tab glides to the one pressed
-  // (styles/fx-dashboard.css). handleTabChange itself is unchanged: page state, never a money
-  // form's. The mark on the tab bar scopes the glide's transition name to this page's own morph,
-  // so another surface's transition (the onboarding sheet) never lifts the pill above itself.
-  // Reduced motion: no mark, and fxMorph is the plain update.
-  const tabMorphTimer = useRef(0);
-  const morphTab = (bar: HTMLElement | null, next: DashTab) => {
-    if (bar && fxTier() !== 'off') {
-      bar.setAttribute('data-fx-dashboard-morph', '');
-      window.clearTimeout(tabMorphTimer.current);
-      tabMorphTimer.current = window.setTimeout(() => bar.removeAttribute('data-fx-dashboard-morph'), 900);
-    }
-    fxMorph(() => handleTabChange(next));
-  };
   // R047 M1: chain-pin balance reads so a wrong-network wallet doesn't price
   // another chain's native balance as mainnet ETH in the Portfolio Value.
   const { data: ethBalance, isLoading: isEthLoading, error: ethError } = useBalance({ address, chainId: CHAIN_ID });
@@ -383,7 +368,7 @@ function ToweliDashboard() {
           </div>
 
           {/* TOWELI price chart — wallet-independent. */}
-          <div className="relative isolate rounded-xl glass-card-animated p-4 mb-2" style={{ border: '1px solid var(--color-purple-75)', background: 'rgba(6,12,26,0.72)' }} data-fx-dashboard-land="">
+          <div className="relative isolate rounded-xl glass-card-animated p-4 mb-2" style={{ border: '1px solid var(--color-purple-75)', background: 'rgba(6,12,26,0.72)' }} data-fx-dashboard-land="" data-fx-reveal="">
             <CardArt pageId="dashboard" idx={16} />
             <div className="h-[260px]">
               <ErrorBoundary fallback={<div className="flex items-center justify-center h-full text-white text-[13px]">Chart unavailable</div>}><PriceChart market={TOWELI_MARKET} /></ErrorBoundary>
@@ -471,7 +456,7 @@ function ToweliDashboard() {
             // leg has answered or failed (priceSettled) with nothing to show, the card says so.
             { l: 'TOWELI Price', numVal: price.priceInUsd, decimals: price.priceInUsd < 0.01 ? 8 : 6, prefix: '$', sub: priceUnread ? 'Could not load' : priceChangeStr || (price.priceInUsd > 0 ? 'Live' : (price.oracleStale ? 'Stale' : '–')), priceUp: price.priceChange > 0, priceDown: price.priceChange < 0, stale: !priceUnread && price.oracleStale, art: pageArt('dashboard', 5), showSparkline: true, isPrice: true, loading: price.priceInUsd <= 0 && !price.priceSettled, error: priceUnread, unread: priceUnread },
           ].map((s) => (
-            <div key={s.l} className="relative overflow-hidden rounded-xl glass-card-animated card-hover" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="" data-fx-dashboard-land="">
+            <div key={s.l} className="relative overflow-hidden rounded-xl glass-card-animated card-hover" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="" data-fx-dashboard-land="" data-fx-reveal="">
               <div className="absolute inset-0">
                 <img src={s.art.src} {...artImgProps(s.art.src)} alt="" loading="lazy" className="w-full h-full object-cover" style={artStyle(s.art)} />
               </div>
@@ -558,11 +543,10 @@ function ToweliDashboard() {
               aria-controls={tab === key ? `dash-panel-${key}` : undefined}
               tabIndex={tabKeys.tabIndex(key)}
               ref={tabKeys.ref(key)}
-              // FX: the panel melts into the next one and the lit tab glides there (morphTab above;
-              // the plain switch where the browser has no view transitions or motion is off).
-              // Navigation state only: no money form reads it back. The tab already open, and the
-              // arrow keys, switch as before, at once. A blade of light crosses the tab on hover.
-              onClick={(e) => (tab === key ? handleTabChange(key) : morphTab(e.currentTarget.parentElement, key))}
+              // FX: a blade of light crosses the tab on hover. No view-transition morph here: the tab
+              // lives in the URL, whose update the router runs as a React transition, so the morph
+              // captured the old panel twice and the new one snapped in after it.
+              onClick={() => handleTabChange(key)}
               data-fx-sheen=""
               className={`flex-1 px-3 md:px-4 py-2.5 min-h-[44px] rounded-xl text-[13px] md:text-sm font-medium transition-all whitespace-nowrap ${
                 tab === key ? 'text-white' : 'text-white/70 hover:text-white'
@@ -584,7 +568,7 @@ function ToweliDashboard() {
             {/* DCA Due Alerts */}
             {dca.dueSchedules.length > 0 && (
               <m.div className="relative overflow-hidden rounded-xl glass-card-animated mb-5" style={{ border: '1px solid var(--color-purple-75)' }}
-                initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-surface="" data-fx-dashboard-land="">
+                initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-surface="" data-fx-dashboard-land="" data-fx-reveal="">
                 <div className="absolute inset-0">
                   <ArtImg pageId="dashboard" idx={9} alt="" loading="lazy" className="w-full h-full object-cover" />
                 </div>
@@ -601,7 +585,7 @@ function ToweliDashboard() {
             {/* Active Limit Orders */}
             {limitOrders.activeOrders.length > 0 && (
               <m.div className="relative overflow-hidden rounded-xl glass-card-animated mb-5" style={{ border: '1px solid var(--color-purple-75)' }}
-                initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-surface="" data-fx-dashboard-land="">
+                initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-surface="" data-fx-dashboard-land="" data-fx-reveal="">
                 <div className="absolute inset-0">
                   <ArtImg pageId="dashboard" idx={10} alt="" loading="lazy" className="w-full h-full object-cover" />
                 </div>
@@ -620,7 +604,7 @@ function ToweliDashboard() {
             {/* Chart */}
             <m.div initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
               <h3 className="heading-luxury text-[16px] text-white mb-3">Price Chart</h3>
-              <div className="relative isolate rounded-xl overflow-hidden glass-card-animated h-[280px] md:h-[400px]" style={{ background: '#000', border: '1px solid var(--color-purple-75)' }} data-fx-dashboard-land="">
+              <div className="relative isolate rounded-xl overflow-hidden glass-card-animated h-[280px] md:h-[400px]" style={{ background: '#000', border: '1px solid var(--color-purple-75)' }} data-fx-dashboard-land="" data-fx-reveal="">
                 <CardArt pageId="dashboard" idx={18} />
                 <ErrorBoundary fallback={<div className="flex items-center justify-center h-full text-white text-[13px]">Chart unavailable</div>}><PriceChart market={TOWELI_MARKET} /></ErrorBoundary>
               </div>
@@ -657,7 +641,7 @@ function ToweliDashboard() {
             <h2 className="heading-luxury text-[16px] text-white mb-4">Your Position</h2>
             {pos.hasPosition ? (
               <m.div className={positionHost('relative overflow-hidden rounded-xl glass-card-animated mb-10 card-hover', pos.hasPosition)} style={{ border: '1px solid var(--color-purple-75)' }}
-                initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} data-fx-surface="" data-fx-dashboard-land="">
+                initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} data-fx-surface="" data-fx-dashboard-land="" data-fx-reveal="">
                 <PositionMark inPosition={pos.hasPosition} />
                 <div className="absolute inset-0">
                   <ArtImg pageId="dashboard" idx={12} alt="" loading="lazy" className="w-full h-full object-cover" />
@@ -702,7 +686,7 @@ function ToweliDashboard() {
               <div
                 className="relative isolate rounded-xl border border-amber-500/40 bg-amber-500/10 p-5 mb-10 text-[13px] text-amber-100"
                 data-testid="dashboard-position-unread"
-                data-fx-dashboard-land=""
+                data-fx-dashboard-land="" data-fx-reveal=""
               >
                 <CardArt pageId="dashboard" idx={19} />
                 <p>
@@ -726,7 +710,7 @@ function ToweliDashboard() {
               </div>
             ) : (
               <m.div className="relative overflow-hidden rounded-xl glass-card-animated mb-10" style={{ border: '1px solid var(--color-purple-75)' }}
-                initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-surface="" data-fx-tilt="" data-fx-dashboard-land="">
+                initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-surface="" data-fx-tilt="" data-fx-dashboard-land="" data-fx-reveal="">
                 <div className="absolute inset-0">
                   <ArtImg pageId="dashboard" idx={13} fallbackPosition="center 20%" alt="" loading="lazy" className="w-full h-full object-cover" />
                 </div>
@@ -754,7 +738,7 @@ function ToweliDashboard() {
             {lpPos.lpUnread && (
               <m.div className="mb-10" initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
                 <h3 className="heading-luxury text-[16px] text-white mb-4">Your Liquidity</h3>
-                <div className="relative isolate overflow-hidden rounded-xl glass-card-animated" style={{ border: '1px solid rgba(255,178,55,0.35)' }} data-fx-dashboard-land="">
+                <div className="relative isolate overflow-hidden rounded-xl glass-card-animated" style={{ border: '1px solid rgba(255,178,55,0.35)' }} data-fx-dashboard-land="" data-fx-reveal="">
                   <CardArt pageId="dashboard" idx={20} />
                   <div className="relative z-10 p-8 py-12 text-center" data-testid="dash-lp-unread">
                     <p className="text-amber-300 text-[15px] mb-2">Couldn't read your liquidity position</p>
@@ -776,7 +760,7 @@ function ToweliDashboard() {
             {!lpPos.lpUnread && lpPos.hasPosition && (
               <m.div className="mb-10" initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
                 <h3 className="heading-luxury text-[16px] text-white mb-4">Your Liquidity</h3>
-                <div className={positionHost('relative overflow-hidden rounded-xl glass-card-animated card-hover', lpPos.hasPosition)} style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="" data-fx-dashboard-land="">
+                <div className={positionHost('relative overflow-hidden rounded-xl glass-card-animated card-hover', lpPos.hasPosition)} style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="" data-fx-dashboard-land="" data-fx-reveal="">
                   <PositionMark inPosition={lpPos.hasPosition} />
                   <div className="absolute inset-0">
                     <ArtImg pageId="dashboard" idx={14} fallbackPosition="center 30%" alt="" loading="lazy" className="w-full h-full object-cover" />
@@ -871,7 +855,7 @@ function ToweliDashboard() {
               // Don't render "no loans" when the reads actually FAILED — that
               // showed the borrow CTAs as if the user had none. Say so honestly.
               <m.div className="relative isolate overflow-hidden rounded-xl glass-card-animated mb-10" style={{ border: '1px solid var(--color-purple-75)' }}
-                initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-dashboard-land="">
+                initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-dashboard-land="" data-fx-reveal="">
                 <CardArt pageId="dashboard" idx={21} />
                 <div className="relative z-10 p-8 py-12 text-center">
                   <p className="text-white text-[15px] mb-2">Couldn’t load your loans</p>
@@ -885,7 +869,7 @@ function ToweliDashboard() {
               // answer, so "No outstanding loans" - under two borrow CTAs - would
               // be a claim about a set we already know has holes in it.
               <m.div className="relative isolate overflow-hidden rounded-xl glass-card-animated mb-10" style={{ border: '1px solid var(--color-purple-75)' }}
-                initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-dashboard-land="">
+                initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-dashboard-land="" data-fx-reveal="">
                 <CardArt pageId="dashboard" idx={22} />
                 <div className="relative z-10 p-8 py-12 text-center">
                   <p className="text-amber-300 text-[15px] mb-2">Some loan records couldn't be read</p>
@@ -905,7 +889,7 @@ function ToweliDashboard() {
               </m.div>
             ) : (
               <m.div className="relative overflow-hidden rounded-xl glass-card-animated mb-10" style={{ border: '1px solid var(--color-purple-75)' }}
-                initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-surface="" data-fx-dashboard-land="">
+                initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-surface="" data-fx-dashboard-land="" data-fx-reveal="">
                 <div className="absolute inset-0">
                   <ArtImg pageId="dashboard" idx={11} fallbackPosition="center 30%" alt="" loading="lazy" className="w-full h-full object-cover" />
                 </div>
@@ -950,7 +934,7 @@ function ToweliDashboard() {
                 getReward() won't sweep; claimUnsettled() recovers them. */}
             {pos.unsettledRewards > 0n && (
               <m.div className="relative isolate overflow-hidden rounded-xl glass-card-animated mb-5" style={{ border: '1px solid var(--color-purple-75)' }}
-                initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-dashboard-land="">
+                initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-dashboard-land="" data-fx-reveal="">
                 <CardArt pageId="dashboard" idx={23} />
                 <div className="relative z-10 p-4 flex items-center justify-between flex-wrap gap-2">
                   <div>
@@ -980,7 +964,7 @@ function ToweliDashboard() {
                 forfeiture clocks — silence here runs them down. */}
             {!revenueStats.pendingUnread && pendingTotal < 0.01 && pos.unsettledRewards <= 0n && revenueStats.pendingRevenue < 0.000001 && revenueStats.referralPending < 0.000001 && (
               <m.div className="relative isolate overflow-hidden rounded-xl glass-card-animated mb-5" style={{ border: '1px solid var(--color-purple-75)' }}
-                initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-tilt="" data-fx-dashboard-land="">
+                initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-tilt="" data-fx-dashboard-land="" data-fx-reveal="">
                 <CardArt pageId="dashboard" idx={24} />
                 <div className="relative z-10 p-6 text-center">
                   <p className="text-white text-[14px] mb-1">All caught up — nothing to claim right now</p>
@@ -1110,7 +1094,7 @@ export function POLAccumulatorCard() {
 
   return (
     <m.div className="relative overflow-hidden rounded-xl glass-card-animated mb-5" style={{ border: '1px solid var(--color-purple-75)' }}
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-surface="" data-fx-dashboard-land="">
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-surface="" data-fx-dashboard-land="" data-fx-reveal="">
       <div className="absolute inset-0">
         <ArtImg pageId="dashboard" idx={8} alt="" loading="lazy" className="w-full h-full object-cover" />
       </div>
@@ -1232,7 +1216,7 @@ export function ETHRevenueClaim({ address, isWrongNetwork }: { address: string; 
   if (pendingError && !pending) {
     return (
       <m.div className="relative isolate overflow-hidden rounded-xl glass-card-animated mb-5" style={{ border: '1px solid rgba(239,68,68,0.25)' }}
-        initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-dashboard-land="">
+        initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-dashboard-land="" data-fx-reveal="">
         <CardArt pageId="dashboard" idx={25} />
         <div className="relative z-10 p-4 flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-danger shrink-0" aria-hidden="true" />
@@ -1248,7 +1232,7 @@ export function ETHRevenueClaim({ address, isWrongNetwork }: { address: string; 
   if (pending > 0) {
     return (
       <m.div className="relative overflow-hidden rounded-xl glass-card-animated mb-5" style={{ border: '1px solid var(--color-purple-75)' }}
-        initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-surface="" data-fx-dashboard-land="">
+        initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-fx-surface="" data-fx-dashboard-land="" data-fx-reveal="">
         <div className="absolute inset-0">
           <ArtImg pageId="dashboard" idx={7} fallbackPosition="center 55%" alt="" loading="lazy" className="w-full h-full object-cover" />
         </div>
@@ -1302,7 +1286,7 @@ function OutstandingLoans({ loans, unreadCount }: {
           Manage in NFT Finance &#8594;
         </Link>
       </div>
-      <div className="relative overflow-hidden rounded-xl glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="" data-fx-dashboard-land="">
+      <div className="relative overflow-hidden rounded-xl glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="" data-fx-dashboard-land="" data-fx-reveal="">
         <div className="absolute inset-0">
           <ArtImg pageId="dashboard" idx={11} fallbackPosition="center 45%" alt="" loading="lazy" className="w-full h-full object-cover" />
         </div>
@@ -1429,7 +1413,7 @@ function Projections({ staked, apr, price, boost = 1, secondsRemaining = 0, aprD
         {[{ l: '7 Days', m: 7 }, { l: '30 Days', m: 30 }, { l: '90 Days', m: 90 }, { l: '1 Year', m: 365 }].map(({ l, m }, i) => {
           const exceedsRunway = runwayDays > 0 && m > runwayDays;
           return (
-            <div key={l} className="relative isolate glass-card rounded-lg p-3 text-center card-hover" style={exceedsRunway ? { opacity: 0.6 } : undefined} data-fx-dashboard-land="">
+            <div key={l} className="relative isolate glass-card rounded-lg p-3 text-center card-hover" style={exceedsRunway ? { opacity: 0.6 } : undefined} data-fx-dashboard-land="" data-fx-reveal="">
               <CardArt pageId="dashboard" idx={26 + (i % PROJECTION_ART_SLOTS)} />
               <p className="text-white text-[10px] mb-1">{l}</p>
               <AnimatedCounter value={daily * m} decimals={0} className="stat-value text-[14px] text-white" />
