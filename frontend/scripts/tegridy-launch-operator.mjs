@@ -118,13 +118,13 @@
  *   SOLANA_RPC_URL=… OPERATOR_KEYPAIR=/abs/path/authority.json \
  *   node scripts/tegridy-launch-operator.mjs init-global \
  *     --fee-bps 100 --creator-fee-share-bps 5000 --platform-reserve-bps 369 \
- *     --virtual-sol 30000000000 --virtual-token 1033406300000000 \
- *     --supply 1000000000000000 --target 11685689681 --reserve 42156720 \
+ *     --virtual-sol 30000000000 --virtual-token 70306300000000 \
+ *     --supply 1000000000000000 --target 85062184708 --reserve 50000000 \
  *     --fee-recipient <base58>
  *
- * (`--virtual-token` there is 1,073,000,000,000,000 scaled by (1 - 3.69%), which keeps
- * the graduation target of the no-reserve book to the lamport. `check-config` prints
- * the recipe for any book.)
+ * (That is the pump.fun-scale book the owner chose 2026-12-08: the price rises about 15x
+ * from the first buy to graduation at 85.06 SOL, this book's continuity target on the
+ * curve supply. `check-config` prints the recipe for any book.)
  *
  * Commands: status | derive | check-config | init-global | update-global |
  *           create-amm-config | create-permission | migrate | help
@@ -1039,8 +1039,8 @@ function printReserveSplit(params, report) {
       console.log(`                           Or keep this Vt and move --target to ${report.continuityTarget ?? '?'} (above).`);
     }
   }
-  console.log('                           Only initialize_global sets Vt. update_global cannot, so a later');
-  console.log('                           reserve change must be absorbed by virtual SOL, target or reserve.');
+  console.log('                           update_global sets Vt too (--virtual-token), with a target or');
+  console.log('                           virtual SOL that keeps the listing price. Live curves keep theirs.');
 }
 
 /** Pure pre-flight of the economics, with no RPC and no key. */
@@ -1905,8 +1905,8 @@ EXAMPLES
   SOLANA_RPC_URL=… node scripts/tegridy-launch-operator.mjs status
   node scripts/tegridy-launch-operator.mjs check-config --fee-bps 100 \\
     --platform-reserve-bps 369 \\
-    --virtual-sol 30000000000 --virtual-token 1033406300000000 \\
-    --supply 1000000000000000 --target 11685689681 --reserve 42156720
+    --virtual-sol 30000000000 --virtual-token 70306300000000 \\
+    --supply 1000000000000000 --target 85062184708 --reserve 50000000
 `);
 }
 

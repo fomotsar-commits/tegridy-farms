@@ -1397,7 +1397,7 @@ is created**, on every chain (owner decision 2026-09-26). How the program does i
 
 **Scale `initial_virtual_token` with it, at `initialize_global`.** The program runs every
 config check against the curve supply (supply minus the reserve). Pass
-`initial_virtual_token × (1 − b)`: for the operator example, 1,073,000,000,000,000 becomes
+`initial_virtual_token × (1 − b)`: for pump.fun's 1,073,000,000,000,000, that is
 **1,033,406,300,000,000**, and the graduation target (and the SOL raise) stays the same to the
 lamport. Leave it unscaled and the pool lists at **10,488 bps** of the final curve price —
 inside the ±5% band, so `initialize_global` does NOT reject it, and every pool opens ~4.9%
@@ -1407,9 +1407,12 @@ book's. Since the opening-fee build (design note 9), `update_global` can set
 shape; `update_global` re-runs the economics check for any of these, a reserve-only change
 included.
 
-With the scaled book, a graduating launch splits **sold 56.11% / pool 40.20% / reserve
-3.69%** of supply. The reserve is about **9.2% of the pool's token side**: selling all of it
-into the pool at a ~75 SOL target returns ~6.3 SOL and leaves the price at ~84% of listing.
+On the pump.fun-scale book the owner chose (2026-12-08, "Opening fee and curve shape"
+below), a graduating launch splits **sold 76.41% / pool 19.90% / reserve 3.69%** of supply.
+The reserve is about **18.5% of the pool's token side**: selling all of it into the pool at
+the 85.06 SOL target returns ~13.3 SOL and leaves the price at ~71% of listing. (On the
+scaled 2x book, 1,033,406,300,000,000 virtual tokens at a ~75 SOL target, it was 56.11% /
+40.20%, 9.2%, ~6.3 SOL and ~84%.)
 
 **Disclosure — do not launch without it.** The launch page's terms must say it in plain
 words: *"Platform reserve: the platform receives 3.69% of supply when the token is created.
@@ -1419,8 +1422,8 @@ treasury holding 3.69% of **every** launched token from its first block, graduat
 ⚖️ **Treasury policy — the program no longer enforces this.** The escrow design guaranteed
 the treasury could never sell into a live curve against its own buyers. Paid at launch, the
 treasury holds 3.69% before anyone has bought, and a sell into the curve would take SOL that
-buyers put in (at the planned 25 SOL book, roughly 2.2 SOL at the opening price — an
-estimate). Only policy stops that now: publish the rule (the EVM intent is LP incentives,
+buyers put in (on the pump.fun-scale book, about 1.07 SOL at the opening price: 3.69% of
+its 29.03 SOL opening value, and less in practice, since the sale moves the price). Only policy stops that now: publish the rule (the EVM intent is LP incentives,
 bounties and bribes), or lock the reserves. The recipient is the Squads vault, a 2-of-2
 today (§0), so both keys are needed to move any of it.
 
@@ -1463,7 +1466,8 @@ Ships in the same upgrade as the 2026-11-15 audit fixes. The launcher stays paus
   The target is the continuity target at the 0.05 SOL reserve and 369 bps read 2026-12-07:
   re-read the global first, and if either moved, re-derive it (the operator's listing gate
   refuses a target off the curve's price). The validator suite runs this shape at a 0.5 SOL
-  reserve (`tests/tegridy-launch-opening.test.ts`, target 85,470,886,757).
+  reserve (`tests/tegridy-launch-opening.test.ts`, target 85,470,886,757). Once it executes,
+  update the global's row in `frontend/scripts/addresses.json`, which records the 25 SOL book.
 
   A vault proposal, so it waits 48 hours like every other. It goes after the upgrade and the
   site deploy, before the unpause.
@@ -1500,7 +1504,8 @@ Too small and migration fails *after* the pool exists — the worst possible mom
 
 ### ⚠️ `graduation_target_lamports` — computed, NOT chosen
 
-**Recommended raise ≈ 75 SOL** (`docs/CURVE_ECONOMICS.md`, 2026-08-23 research). pump.fun
+**Chosen: 85.06 SOL** (owner, 2026-12-08: the pump.fun-scale book, "Opening fee and curve
+shape" above). The 2026-08-23 research (`docs/CURVE_ECONOMICS.md`) recommended ≈ 75 SOL: pump.fun
 graduates at ~85 SOL (~$12–15k) and under 2% of tokens ever graduate; sitting slightly
 BELOW that lifts the graduation rate — more up-and-coming projects actually reach a real
 pool — while ~75 SOL still clears Jupiter's routing-liquidity threshold. This is the raise
@@ -1517,10 +1522,11 @@ final price. `initialize_global` now REJECTS anything more than ±5% off
 A ±5% band on price is only ~±0.7% on the target, so compute it:
 
 ```python
-# T = sqrt(Vs*(Vt+S)*(Vs+R)/Vt) - Vs - R      (all in base units)
-from decimal import Decimal as D, getcontext; getcontext().prec=50
-Vs, Vt, S, R = D(30_000_000_000), D('1.073e15'), D('1e15'), D(500_000_000)
-print(int((Vs*(Vt+S)*(Vs+R)/Vt).sqrt() - Vs - R))   # -> 11544610844
+# T = sqrt(Vs*(Vt+S)*(Vs+R)/Vt) - Vs - R      (all in base units, the owner's book)
+# Integer, and dividing before the second multiply, as curve::continuity_target does.
+from math import isqrt
+Vs, Vt, S, R = 30_000_000_000, 70_306_300_000_000, 963_100_000_000_000, 50_000_000
+print(isqrt(Vs*(Vt+S)//Vt*(Vs+R)) - Vs - R)   # -> 85062184708
 ```
 
 `S` there is the **curve** supply — the whole supply minus the platform reserve — because

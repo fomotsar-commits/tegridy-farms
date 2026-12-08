@@ -9,7 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-07
 
-- Coin launcher (not open yet): a buy in a coin's first minute pays an opening fee that starts at 50% and falls every second to the coin's normal 1% at 60 seconds, timed by the chain's own clock; like every buy fee it goes half to the coin's creator and half to the venue, and the creator's own opening buy pays it too. Selling never pays it. The trade panel shows the fee a buy pays right now before you sign. The launcher can also now be set to a steeper curve, where a coin's price rises about 15 times from its first buy to graduation instead of about 2 times.
+- Coin launcher (not open yet): a buy in a coin's first minute pays an opening fee that starts at 50% and falls every second to the coin's normal 1% at 60 seconds, timed by the chain's own clock; like every buy fee it goes half to the coin's creator and half to the venue, and the creator's own opening buy pays it too. Selling never pays it. The trade panel shows the fee a buy pays right now before you sign. The launcher can also now be set to a steeper curve, where a coin's price rises about 15 times from its first buy to graduation instead of about 2 times; on it a coin graduates after about 85 SOL of buys instead of 25.
 
 ### 2026-11-27
 
