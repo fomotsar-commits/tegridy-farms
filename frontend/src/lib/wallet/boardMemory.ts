@@ -76,5 +76,5 @@ export function isHoldingRow(r: unknown): r is HoldingRow {
 export function isPositionRow(r: unknown): r is PositionRow {
   const o = r as Partial<PositionRow> | null;
   return !!o && str(o.key) && strOrNull(o.roomId) && chainOk(o.chain) && str(o.title)
-    && Array.isArray(o.facts) && o.facts.every(str) && usdOk(o.usd) && pathOk(o.to);
+    && Array.isArray(o.facts) && o.facts.every(str) && usdOk(o.usd) && (o.to === null || pathOk(o.to));
 }

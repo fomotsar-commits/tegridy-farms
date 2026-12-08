@@ -75,6 +75,16 @@ describe('IslandDashboard: a range position is part of the whole', () => {
     expect(screen.getByTestId('positions-worth')).toHaveTextContent('Positions $250.00');
   });
 
+  // PR #1454 review: closing the Range tab (rangePoolsVisible) takes its route away.
+  it('a range position whose tab is closed still counts in the total, and its row opens nothing', async () => {
+    sol.range.mockResolvedValue({ status: 'ok', rows: [{ ...RANGE_ROW, to: null }] });
+    await mount();
+    expect(screen.getByTestId('wallet-worth')).toHaveTextContent('$350.00');
+    const positions = screen.getByRole('region', { name: 'Positions' });
+    expect(within(positions).getByText('BAYLA / SOL range')).toBeInTheDocument();
+    expect(within(positions).queryByRole('link', { name: /BAYLA \/ SOL range/ })).toBeNull();
+  });
+
   it('prints no total over a range read that failed, and says that part could not be read', async () => {
     // A stake that did read, so the board has a whole to print: the failed range part must hold it back.
     sol.stakes.mockImplementation(async (_o: string, t: { room: { id: string }; retired: boolean }) => (t.room.id === 'bayla' && !t.retired

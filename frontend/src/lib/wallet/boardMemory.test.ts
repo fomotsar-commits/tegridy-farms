@@ -60,6 +60,8 @@ describe('boardMemory', () => {
     expect(isHoldingRow({ ...sol, to: '//example.com' })).toBe(false);
     expect(isHoldingRow(null)).toBe(false);
     expect(isPositionRow(lock)).toBe(true);
+    // A range position kept while the Range tab is closed opens nothing (readSolanaRangePositions).
+    expect(isPositionRow({ ...lock, to: null })).toBe(true);
     expect(isPositionRow({ ...lock, facts: '3,000 BAYLA' })).toBe(false);
     expect(isPositionRow({ ...lock, chain: 'bitcoin' })).toBe(false);
     expect(isPositionRow({ ...lock, to: 'javascript:alert(1)' })).toBe(false);

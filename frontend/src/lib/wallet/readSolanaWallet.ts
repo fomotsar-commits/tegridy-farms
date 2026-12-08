@@ -28,6 +28,7 @@ import { bungalowByAddress, type Bungalow } from '../bungalows';
 import { OTHER_COIN_MIN_USD, clipReason, fmtAmount, islandCoinsOn, unlockWords, usdOf, type HoldingRow, type Leg, type PositionRow, type StakeTarget } from './walletRows';
 import { offIslandCoinsOn, type OffIslandCoin } from './offIslandCoins';
 import { RANGE_PROGRAM_ID, rangeProgramNamed } from '../solana/clmm/program';
+import { rangePoolsVisible } from '../solana/clmm/programId';
 import { readWalletPositions, type Read, type WalletPositionsRead } from '../solana/clmm/read';
 import { readPair } from '../solana/lp/quotes';
 
@@ -352,11 +353,15 @@ type RangePositionsReader = (owner: string) => Promise<Read<WalletPositionsRead>
  *
  * A position the reader found but could not read is this leg unread, never left off the list:
  * the board's total is then not printed, rather than printed without it.
+ *
+ * While the Range tab is closed (rangePoolsVisible), its positions are still read and counted (they
+ * hold the wallet's coins all the same) but their rows open nothing: the route is not there.
  */
 export async function readSolanaRangePositions(
   owner: string,
-  opts: { read?: RangePositionsReader; prices?: PriceRead } = {},
+  opts: { read?: RangePositionsReader; prices?: PriceRead; visible?: boolean } = {},
 ): Promise<Leg<PositionRow>> {
+  const open = opts.visible ?? rangePoolsVisible();
   const read: RangePositionsReader | null = opts.read
     ?? (rangeProgramNamed() ? (o) => readWalletPositions(rpcFor(undefined), RANGE_PROGRAM_ID, new PublicKey(o)) : null);
   if (!read) return { status: 'ok', rows: [] };
@@ -408,7 +413,7 @@ export async function readSolanaRangePositions(
       return {
         key: `range:${w.position.address}`, roomId: home?.id ?? null, ...(room ? {} : { mint: token.mint }), chain: 'solana',
         // The Range tab on this position's own pair: its coin, and the pairing coin when it has one.
-        title: `${tokenSym} / ${quoteSym} range`, facts, usd, to: `/range-pools?mint=${token.mint}${paired ? `&quote=${quote.mint}` : ''}`,
+        title: `${tokenSym} / ${quoteSym} range`, facts, usd, to: open ? `/range-pools?mint=${token.mint}${paired ? `&quote=${quote.mint}` : ''}` : null,
       };
     });
     return { status: 'ok', rows };

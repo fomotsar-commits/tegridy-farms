@@ -415,7 +415,7 @@ describe('readSolanaRangePositions', () => {
 
   it('lists a position: its pair, in or out of range, what it holds now, its fees, and its worth at both sides’ prices', async () => {
     for (const tokenFirst of [false, true]) {
-      const leg = await readSolanaRangePositions(OWNER, { read: answer([position({ tokenFirst })]), prices });
+      const leg = await readSolanaRangePositions(OWNER, { read: answer([position({ tokenFirst })]), prices, visible: true });
       expect(leg.status === 'ok' && leg.rows.map((r) => [r.key, r.title, r.roomId, r.to, ...r.facts])).toEqual([[
         'range:Pos1', `${bayla.symbol} / SOL range`, 'bayla', `/range-pools?mint=${bayla.address}&quote=${WSOL_MINT}`,
         'in range', `1,000 ${bayla.symbol} + 1.5 SOL`, `fees earned 12 ${bayla.symbol} + 0.01 SOL`,
@@ -423,6 +423,13 @@ describe('readSolanaRangePositions', () => {
       // 1,000 BAYLA at $0.05 plus 1.5 SOL at $200. Fees not yet collected are not in it, as a lock's earned is not.
       expect(leg.status === 'ok' && leg.rows[0]!.usd).toBeCloseTo(50 + 300, 9);
     }
+  });
+
+  // PR #1454 review: the Range tab can be closed (rangePoolsVisible) and its route with it.
+  it('while the Range tab is closed, a position is still read and counted, and its row opens nothing', async () => {
+    const leg = await readSolanaRangePositions(OWNER, { read: answer([position()]), prices, visible: false });
+    expect(leg.status === 'ok' && leg.rows.map((r) => [r.title, r.to])).toEqual([[`${bayla.symbol} / SOL range`, null]]);
+    expect(leg.status === 'ok' && leg.rows[0]!.usd).toBeCloseTo(350, 9);
   });
 
   it('an out-of-range position holding one coin is worth that coin alone: the side it holds none of needs no price', async () => {
