@@ -14,6 +14,7 @@
 // storage sweeper may reclaim it (lib/storage.ts), and the board then reads as it did before.
 import { safeGetItem, safeJsonParse, safeSetItem } from '../storage';
 import type { HoldingRow, PositionRow } from './walletRows';
+import { rangePoolsVisible } from '../solana/clmm/programId';
 
 export const BOARD_MEMORY_KEY = 'tegridy-wallet-board-v1';
 /** A read older than this is not drawn: after a week it is history, not what the wallet holds. */
@@ -71,6 +72,15 @@ export function isHoldingRow(r: unknown): r is HoldingRow {
   const o = r as Partial<HoldingRow> | null;
   return !!o && str(o.key) && str(o.symbol) && chainOk(o.chain) && str(o.amount) && usdOk(o.usd)
     && strOrNull(o.roomId) && (o.to === null || pathOk(o.to));
+}
+
+/**
+ * A kept row may link a page closed since it was read: the Range tab, by its switch
+ * (rangePoolsVisible). Drawn again it opens nothing, as a new read of it would
+ * (readSolanaRangePositions); what it holds and its worth stay as read.
+ */
+export function withOpenLink<T extends { to: string | null }>(row: T, rangeOpen: boolean = rangePoolsVisible()): T {
+  return !rangeOpen && row.to !== null && /^\/range-pools(?:[/?#]|$)/.test(row.to) ? { ...row, to: null } : row;
 }
 
 export function isPositionRow(r: unknown): r is PositionRow {

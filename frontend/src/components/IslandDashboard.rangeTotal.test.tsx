@@ -10,6 +10,8 @@ import type { ReactNode } from 'react';
 
 const OWNER = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
 const sol = vi.hoisted(() => ({ range: vi.fn(), stakes: vi.fn() }));
+// The Range tab's switch (rangePoolsVisible), open unless a test closes it.
+const vis = vi.hoisted(() => ({ rangeOpen: true }));
 const none = { status: 'ok', rows: [] } as const;
 
 vi.mock('wagmi', () => ({
@@ -36,8 +38,13 @@ vi.mock('@rainbow-me/rainbowkit', () => ({
   ConnectButton: { Custom: ({ children }: { children: (p: { openConnectModal: () => void; mounted: boolean }) => ReactNode }) => children({ openConnectModal: () => {}, mounted: true }) },
 }));
 vi.mock('./farm/HarvestCard', () => ({ HarvestCard: () => null }));
+vi.mock('../lib/solana/clmm/programId', async (orig) => ({
+  ...(await orig<typeof import('../lib/solana/clmm/programId')>()),
+  rangePoolsVisible: () => vis.rangeOpen,
+}));
 
 import { IslandDashboard } from './IslandDashboard';
+import { rememberLegs } from '../lib/wallet/boardMemory';
 
 const RANGE_ROW = {
   key: 'range:5mQWnD3xV1x4p2Kq9cRcKf1cG7b3rYhHq6Fv2Wk8NoDe', roomId: 'bayla', chain: 'solana', title: 'BAYLA / SOL range',
@@ -59,6 +66,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   sol.range.mockReset();
+  vis.rangeOpen = true;
   sol.stakes.mockReset().mockResolvedValue(none);
 });
 afterEach(() => vi.useRealTimers());
@@ -95,5 +103,29 @@ describe('IslandDashboard: a range position is part of the whole', () => {
     expect(screen.getByTestId('wallet-worth')).toHaveTextContent('—');
     expect(screen.getByTestId('positions-worth')).toHaveTextContent('Positions — not every position read');
     expect(screen.getByText(/Couldn.t read your range positions on Solana just now/)).toBeInTheDocument();
+  });
+
+  // PR #1454 review: a row this browser kept from before the Range tab closed is drawn while the
+  // new read is out, and it linked the page that is gone.
+  it('a range row kept from before the Range tab closed opens nothing either, and keeps its worth', async () => {
+    localStorage.clear();
+    rememberLegs(OWNER, { 'sol-range': [{ ...RANGE_ROW, to: '/range-pools?mint=M&quote=Q' }] });
+    vis.rangeOpen = false;
+    sol.range.mockResolvedValue({ status: 'unread', detail: 'the RPC proxy did not answer' });
+    await mount();
+    const positions = screen.getByRole('region', { name: 'Positions' });
+    expect(within(positions).getByText('BAYLA / SOL range')).toBeInTheDocument();
+    expect(within(positions).queryByRole('link', { name: /BAYLA \/ SOL range/ })).toBeNull();
+    expect(screen.getByTestId('positions-worth')).toHaveTextContent('Positions $250.00');
+    localStorage.clear();
+  });
+  it('while the Range tab is open, a kept range row still opens it', async () => {
+    localStorage.clear();
+    rememberLegs(OWNER, { 'sol-range': [{ ...RANGE_ROW, to: '/range-pools?mint=M&quote=Q' }] });
+    sol.range.mockResolvedValue({ status: 'unread', detail: 'the RPC proxy did not answer' });
+    await mount();
+    const row = within(screen.getByRole('region', { name: 'Positions' })).getByRole('link', { name: /^BAYLA \/ SOL range: \$250\.00,/ });
+    expect(row.getAttribute('href')).toBe('/range-pools?mint=M&quote=Q');
+    localStorage.clear();
   });
 });

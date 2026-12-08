@@ -21,7 +21,7 @@ import {
   type PositionRow,
   type WalletChain,
 } from '../lib/wallet/walletRows';
-import { isHoldingRow, isPositionRow, recallWallet, rememberLegs } from '../lib/wallet/boardMemory';
+import { isHoldingRow, isPositionRow, recallWallet, rememberLegs, withOpenLink } from '../lib/wallet/boardMemory';
 import { evmTicker, fetchWalletCoins, type EvmWalletChain, type WalletCoinsRead } from '../lib/wallet/walletCoins';
 
 /**
@@ -398,10 +398,10 @@ function useRemembered(owner: string | null, legs: Legs): Legs {
 
   const waiting = [...legs.holdings, ...legs.positions].some((l) => l.leg.status !== 'ok');
   const kept = owner && waiting ? recallWallet(owner) : null;
-  const shown = <T,>(l: NamedLeg<T>, isRow: (r: unknown) => r is T): NamedLeg<T> => {
+  const shown = <T extends { to: string | null }>(l: NamedLeg<T>, isRow: (r: unknown) => r is T): NamedLeg<T> => {
     const k = kept?.[l.key];
     if (l.leg.status === 'ok' || !k || !k.rows.every(isRow)) return l;
-    return { ...l, leg: { status: 'ok', rows: k.rows }, readAt: k.at, ...(l.leg.status === 'unread' ? { failed: l.leg.detail } : {}) };
+    return { ...l, leg: { status: 'ok', rows: k.rows.map((r) => withOpenLink(r)) }, readAt: k.at, ...(l.leg.status === 'unread' ? { failed: l.leg.detail } : {}) };
   };
   return {
     holdings: legs.holdings.map((l) => shown(l, isHoldingRow)),
