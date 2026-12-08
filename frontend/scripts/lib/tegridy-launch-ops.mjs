@@ -176,8 +176,10 @@ export function listingGap(ratioBps) {
  * Must an `update-global` pass the listing gate?
  *
  * Yes whenever the pre-flight re-ran the economics check (`economics` is not null:
- * a --target, --reserve, --virtual-sol or --platform-reserve-bps change) and the
- * update either changes the reserve or leaves a book that still carries one. The
+ * a --target, --reserve, --virtual-sol, --virtual-token or --platform-reserve-bps
+ * change) and the update changes the reserve or the curve's shape, or leaves a book
+ * that still carries a reserve. A shape change moves the listing price of every new
+ * launch, reserve or not. The
  * gate used to fire only on --platform-reserve-bps, but a target alone moves the
  * listing too: on a book holding 369 bps with the target retuned for it,
  * `--target 11685689681` (the no-reserve target) lists at 10488 bps, and the
@@ -186,9 +188,15 @@ export function listingGap(ratioBps) {
  * A book with no reserve, and no reserve change, is left alone, as init-global
  * leaves it.
  */
-export function updateNeedsListingGate({ economics, newPlatformReserveBps, currentPlatformReserveBps }) {
+export function updateNeedsListingGate({
+  economics,
+  newPlatformReserveBps,
+  currentPlatformReserveBps,
+  newInitialVirtualToken,
+}) {
   if (!economics) return false;
   if (newPlatformReserveBps !== undefined) return true;
+  if (newInitialVirtualToken !== undefined) return true;
   return (currentPlatformReserveBps ?? 0n) > 0n;
 }
 

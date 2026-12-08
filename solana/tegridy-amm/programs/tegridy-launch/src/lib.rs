@@ -65,6 +65,13 @@
 //!    while the curve is live, and nothing here stops it selling them into the
 //!    curve. That is a treasury policy, not a program property.
 //!
+//! 9. **Buys in a launch's first minute pay an opening fee.** Owner decision
+//!    2026-12-07, chosen over a one-price first minute: 50% at creation, falling in a
+//!    straight line to the launch's own trade fee at 60 seconds (`curve::opening_fee_bps`),
+//!    measured from `BondingCurve::created_at` on the chain's clock. It is one fee, split
+//!    creator/protocol by the curve's share like any other. Sells always pay the plain
+//!    trade fee: an exit is never taxed above it (design note 2).
+//!
 //! ## `migrate_to_amm` — the highest-risk instruction here
 //!
 //! CPIs `raydium_cp_swap::initialize` to open the pool, seeds it, burns the LP,
@@ -541,6 +548,7 @@ pub mod tegridy_launch {
         new_initial_virtual_sol: Option<u64>,
         new_creator_fee_share_bps: Option<u64>,
         new_platform_reserve_bps: Option<u64>,
+        new_initial_virtual_token: Option<u64>,
     ) -> Result<()> {
         let g = &mut ctx.accounts.global;
         if let Some(f) = trade_fee_bps {
@@ -575,17 +583,23 @@ pub mod tegridy_launch {
         // re-check could move a valid config out of the band with nothing noticing.
         // It is snapshotted per curve as an amount, so it too moves future launches
         // only.
+        //
+        // Virtual TOKENS set the curve's shape (how far the price rises from the first
+        // buy to graduation), so they join too (owner, 2026-12-07: the steeper curve).
+        // Snapshotted per curve at `create_launch`, so a live curve keeps its shape.
         if graduation_target_lamports.is_some()
             || migration_reserve_lamports.is_some()
             || new_initial_virtual_sol.is_some()
             || new_platform_reserve_bps.is_some()
+            || new_initial_virtual_token.is_some()
         {
             let new_target = graduation_target_lamports.unwrap_or(g.graduation_target_lamports);
             let new_reserve = migration_reserve_lamports.unwrap_or(g.migration_reserve_lamports);
             let new_vsol = new_initial_virtual_sol.unwrap_or(g.initial_virtual_sol);
             let new_reserve_bps = new_platform_reserve_bps.unwrap_or(g.platform_reserve_bps);
+            let new_vtok = new_initial_virtual_token.unwrap_or(g.initial_virtual_token);
             require!(
-                new_target > 0 && new_vsol > 0,
+                new_target > 0 && new_vsol > 0 && new_vtok > 0,
                 LaunchError::InvalidParameter
             );
             // Same reachability and continuity gates as initialize_global — actually
@@ -593,7 +607,7 @@ pub mod tegridy_launch {
             // checks match while one of them quietly omits a term.
             check_launch_economics(
                 new_vsol,
-                g.initial_virtual_token,
+                new_vtok,
                 g.token_total_supply,
                 new_reserve_bps,
                 new_target,
@@ -604,6 +618,7 @@ pub mod tegridy_launch {
             g.migration_reserve_lamports = new_reserve;
             g.initial_virtual_sol = new_vsol;
             g.platform_reserve_bps = new_reserve_bps;
+            g.initial_virtual_token = new_vtok;
         }
 
         // The AMM addresses MUST be settable after initialization.
@@ -748,6 +763,8 @@ pub mod tegridy_launch {
         c.platform_reserve_tokens = reserve_tokens;
         // Paid above, so true from the first byte this account ever holds.
         c.platform_reserve_released = true;
+        // The opening fee runs from here (design note 9).
+        c.created_at = Clock::get()?.unix_timestamp;
 
         emit!(LaunchCreated {
             mint: c.mint,
@@ -772,7 +789,14 @@ pub mod tegridy_launch {
         let curve = &ctx.accounts.curve;
         require!(!curve.complete, LaunchError::AlreadyComplete);
 
-        let fee_bps = curve.trade_fee_bps;
+        // The opening fee (design note 9): from the chain's clock and the curve's own
+        // creation time, never from the buyer. It is the trade fee from 60 s on.
+        let fee_bps = curve::opening_fee_bps(
+            curve.trade_fee_bps,
+            curve.created_at,
+            Clock::get()?.unix_timestamp,
+        )
+        .map_err(LaunchError::from)?;
 
         // Cap at target + RESERVE, not the target alone — see design note 4.
         //
@@ -920,7 +944,8 @@ pub mod tegridy_launch {
     /// Sell tokens back to the curve.
     ///
     /// Deliberately NOT gated on `global.paused` — see design note 2. A pause
-    /// stops new money entering; it must never strand holders.
+    /// stops new money entering; it must never strand holders. For the same reason a
+    /// sell pays the curve's own trade fee at every moment, never the opening fee.
     pub fn sell(ctx: Context<Trade>, tokens_in: u64, min_lamports_out: u64) -> Result<()> {
         let curve = &ctx.accounts.curve;
         require!(!curve.complete, LaunchError::AlreadyComplete);
@@ -2093,12 +2118,13 @@ mod layout_tests {
     /// 716 was the size WITH the segmented curve's 16-entry table (546 bytes of mode,
     /// two sqrt-prices, a count and the table). With that mode removed it is 170.
     /// The platform reserve appended 9 (a u64 amount and a bool) to make 179, and 8
-    /// (a u64 bps) to GlobalConfig to make 202.
+    /// (a u64 bps) to GlobalConfig to make 202. The opening fee's creation time appended
+    /// 8 (an i64) to make 187.
     #[test]
     fn account_sizes_are_pinned() {
         assert_eq!(
             8 + BondingCurve::INIT_SPACE,
-            179,
+            187,
             "BondingCurve size moved — every off-chain decoder and rent-floor read must \
              move with it, in the same change"
         );
@@ -2288,13 +2314,15 @@ mod layout_tests {
             bump: 0xAB,
             platform_reserve_tokens: 0x0102_0304_0506_0708,
             platform_reserve_released: true,
+            created_at: -2,
         };
         let mut buf = Vec::new();
         c.try_serialize(&mut buf).unwrap();
-        assert_eq!(buf.len(), 179);
+        assert_eq!(buf.len(), 187);
         assert_eq!(buf[169], 0xAB, "bump must stay at offset 169");
         assert_eq!(&buf[170..178], &0x0102_0304_0506_0708u64.to_le_bytes());
         assert_eq!(buf[178], 1);
+        assert_eq!(&buf[179..187], &(-2i64).to_le_bytes(), "created_at is appended at 179");
 
         let g = GlobalConfig {
             authority: Pubkey::default(),
@@ -2317,6 +2345,30 @@ mod layout_tests {
         assert_eq!(buf.len(), 202);
         assert_eq!(buf[193], 0xCD, "bump must stay at offset 193");
         assert_eq!(&buf[194..202], &369u64.to_le_bytes());
+    }
+
+    /// Design note 9 on the host, where CI's devnet validator builds cannot reach: `buy`
+    /// prices with the opening fee from the chain's clock and the curve's own creation
+    /// time, `create_launch` writes that time, and `sell` never sees the opening fee.
+    #[test]
+    fn buys_pay_the_opening_fee_and_sells_never_do() {
+        let src = include_str!("lib.rs");
+        let program = &src[..src.find("\nmod layout_tests {").expect("tests module")];
+        let body = |name: &str| {
+            let start = program.find(name).expect("handler");
+            let rest = &program[start..];
+            &rest[..rest[1..].find("\n    pub fn ").map_or(rest.len(), |i| i + 1)]
+        };
+        let buy = body("pub fn buy(");
+        let fee = buy.find("let fee_bps = curve::opening_fee_bps(").expect("opening fee");
+        assert!(buy[fee..].starts_with("let fee_bps = curve::opening_fee_bps(\n            curve.trade_fee_bps,\n            curve.created_at,\n            Clock::get()?.unix_timestamp,\n        )"));
+        assert!(buy.contains("lamports_until_target(curve.real_sol_reserves, raise_ceiling, fee_bps)"));
+        assert!(buy.contains("            capped_in,\n            fee_bps,\n        )"));
+        assert!(body("pub fn create_launch(").contains("c.created_at = Clock::get()?.unix_timestamp;"));
+        let sell = body("pub fn sell(");
+        assert!(!sell.contains("opening_fee_bps") && !sell.contains("created_at"));
+        assert!(sell.contains("            tokens_in,\n            curve.trade_fee_bps,\n        )"));
+        assert_eq!(program.matches("created_at = ").count(), 1, "only create_launch writes it");
     }
 
     /// The migration authority is derivable WITHOUT the launch mint. That is the

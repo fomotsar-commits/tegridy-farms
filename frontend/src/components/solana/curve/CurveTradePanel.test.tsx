@@ -65,6 +65,40 @@ describe('curve trade panel', () => {
     );
   });
 
+  // The opening fee (owner, 2026-12-07): a buy in a coin's first minute pays a fee
+  // falling from 50% to the trade fee. The panel says the rate the chain's clock gives,
+  // and who gets it, before anyone signs.
+  it("in a coin's first minute the buy side says the opening fee, and who gets it", () => {
+    const c = bondingCurve();
+    renderPanel({ curve: curveAccount(c, undefined, c.createdAt + 30n), launch: launchState(c) });
+    expect(screen.getByText('Opening fee: 25.5% right now')).toBeInTheDocument();
+    expect(screen.getByTestId('opening-fee-now')).toHaveTextContent("Half goes to the coin's creator, half to the venue.");
+    fireEvent.change(screen.getByLabelText('Spend at most (SOL)'), { target: { value: '0.5' } });
+    // ceil(0.5 SOL x 2550 / 10000) = 0.1275 SOL, as the program charges it.
+    expect(screen.getByText('Opening fee, 25.5% (inside that amount)')).toBeInTheDocument();
+    expect(screen.getByText('0.1275 SOL')).toBeInTheDocument();
+    expect(screen.getByTestId('opening-fee-now').textContent).not.toMatch(/\u2014/);
+    // Selling never pays it.
+    fireEvent.click(screen.getByRole('button', { name: 'sell' }));
+    expect(screen.queryByTestId('opening-fee-now')).not.toBeInTheDocument();
+  });
+
+  it('after the first minute there is no opening fee line, and the row is the trade fee', () => {
+    renderPanel();
+    expect(screen.queryByTestId('opening-fee-now')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Spend at most (SOL)'), { target: { value: '0.5' } });
+    expect(screen.getByText('Trade fee (inside that amount)')).toBeInTheDocument();
+  });
+
+  it("an unread chain clock gives no buy quote, and says why, never the trade fee's", () => {
+    const c = bondingCurve();
+    renderPanel({ curve: curveAccount(c, undefined, null), launch: launchState(c) });
+    fireEvent.change(screen.getByLabelText('Spend at most (SOL)'), { target: { value: '0.5' } });
+    expect(screen.getByText(/The chain's clock could not be read/)).toBeInTheDocument();
+    expect(screen.queryByText('You pay (at most)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Trade fee (inside that amount)')).not.toBeInTheDocument();
+  });
+
   it('paused: buying says why and is off, selling stays on', () => {
     const g = globalCfg({ paused: true });
     const curve = curveAccount(bondingCurve());
@@ -153,7 +187,7 @@ describe('curve trade panel', () => {
     const acct = curveAccount(c);
     const { api } = renderPanel({ curve: acct, launch: launchState(c) });
     fireEvent.change(screen.getByLabelText('Spend at most (SOL)'), { target: { value: '0.5' } });
-    const buy = quoteBuyOnCurve(c, SOL / 2n);
+    const buy = quoteBuyOnCurve(c, SOL / 2n, { now: acct.chainNow });
     if (!buy.ok) throw new Error('buy quote');
     expect(buy.value.lamportsToCurve).toBeLessThan(buy.value.lamportsIn);
     expect(api.priceImpactBps).toHaveBeenLastCalledWith(expect.anything(), 'buy', buy.value.lamportsToCurve, buy.value.tokensOut);

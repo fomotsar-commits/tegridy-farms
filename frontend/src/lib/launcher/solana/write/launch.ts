@@ -94,14 +94,20 @@ export function freshCurveTerms(global: GlobalConfig): CurveTerms | null {
     tradeFeeBps: global.tradeFeeBps,
     graduationTargetLamports: global.graduationTargetLamports,
     migrationReserveLamports: global.migrationReserveLamports,
+    // Not created yet: it has no creation time until `create_launch` runs.
+    createdAt: null,
   };
 }
 
-/** Quote the creator's opening buy against the curve `create_launch` is about to open. */
+/**
+ * Quote the creator's opening buy against the curve `create_launch` is about to open.
+ * It runs in create_launch's own transaction, so on the same clock reading: zero
+ * seconds after the creation, and so at the opening fee's start (50%).
+ */
 export function quoteOpeningBuy(global: GlobalConfig, lamportsIn: bigint): ReturnType<typeof quoteBuyOnCurve> {
   const terms = freshCurveTerms(global);
   if (!terms) return { ok: false, error: 'Overflow' };
-  return quoteBuyOnCurve(terms, lamportsIn);
+  return quoteBuyOnCurve({ ...terms, createdAt: 0n }, lamportsIn, { now: 0n });
 }
 
 export interface CreateLaunchInput {

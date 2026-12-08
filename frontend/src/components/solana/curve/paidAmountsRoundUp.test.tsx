@@ -99,13 +99,14 @@ describe('curve review: what you pay is rounded up', () => {
   it('a launch review: the opening buy and its fee, as the form showed them', () => {
     rows({
       kind: 'create', mint: MINT, creator: CREATOR, name: 'Farm Fresh', symbol: 'FRESH', uri: 'https://x.test/m.json', decimals: 6,
-      openingBuy: { quote: { lamportsIn: PAID, feeLamports: FEE, lamportsToCurve: PAID - FEE, tokensOut: 3_500_000_000_000n, capped: false }, minTokensOut: 3_500_000_000_000n },
+      openingBuy: { quote: { lamportsIn: PAID, feeLamports: FEE, lamportsToCurve: PAID - FEE, tokensOut: 3_500_000_000_000n, capped: false, feeBps: 5_000n }, minTokensOut: 3_500_000_000_000n },
       platformReserve: { amount: 36_900_000_000_000n, bps: 369n, recipient: KEY(4), treasuryToken: KEY(12) },
       treasuryAccountRent: 1_488_440n,
       plant: PLANT_SUMMARY,
     } as TxSummary);
     expect(rowValue('Your opening buy: you pay')).toBe('1.2346 SOL');
-    expect(rowValue('…of which trade fee')).toBe('0.0124 SOL');
+    // The opening buy lands in create_launch's own transaction, second 0: the opening fee's start.
+    expect(rowValue('…of which opening fee (50%)')).toBe('0.0124 SOL');
   });
 
   it('a sell: "You sell"', () => {
@@ -261,11 +262,11 @@ describe('pool swap panel: the pool fee is rounded up, in SOL and in tokens', ()
 });
 
 describe('launch form: the opening buy you pay is rounded up', () => {
-  it('"You pay X SOL (fee Y SOL)"', () => {
+  it('"You pay X SOL (opening fee Y SOL)"', () => {
     const api = fakeApi({
       quoteOpeningBuy: vi.fn(() => ({
         ok: true as const,
-        value: { lamportsIn: PAID, feeLamports: FEE, lamportsToCurve: PAID - FEE, tokensOut: 3_500_000_000_000n, capped: false },
+        value: { lamportsIn: PAID, feeLamports: FEE, lamportsToCurve: PAID - FEE, tokensOut: 3_500_000_000_000n, capped: false, feeBps: 5_000n },
       })),
     });
     render(
@@ -275,6 +276,6 @@ describe('launch form: the opening buy you pay is rounded up', () => {
     );
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.change(screen.getByLabelText('Opening buy (SOL)'), { target: { value: '1.23456789' } });
-    expect(rowValue('You pay')).toBe('1.2346 SOL (fee 0.0124 SOL)');
+    expect(rowValue('You pay')).toBe('1.2346 SOL (opening fee 0.0124 SOL)');
   });
 });

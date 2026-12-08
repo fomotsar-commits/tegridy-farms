@@ -23,7 +23,7 @@ import {
 } from '../../src/lib/launcher/solana/curve/program';
 import { BPF_LOADER_UPGRADEABLE_ID, readCurve, readGlobal, readDeployment, type CurveAccount } from '../../src/lib/launcher/solana/curve/read';
 import { MIGRATE_COMPUTE_UNITS, associatedTokenAddress, buyIx, createLaunchIx, migrateToAmmIx } from '../../src/lib/launcher/solana/curve/ix';
-import { quoteBuyOnCurve, type CurveTerms } from '../../src/lib/launcher/solana/curve/math';
+import { OPENING_FEE_WINDOW_SECS, quoteBuyOnCurve, type CurveTerms } from '../../src/lib/launcher/solana/curve/math';
 import { decodeAmmConfig, decodePoolState, deriveAmmConfig, type AmmConfigView, type PoolStateView } from '../../src/lib/solana/cpswap/program';
 import { swapBaseInputIx } from '../../src/lib/solana/cpswap/ix';
 import { quoteOwnPool, type PoolSnapshot } from '../../src/lib/solana/cpswap/read';
@@ -197,11 +197,13 @@ export function freshCurveTerms(g: GlobalConfig): CurveTerms {
     tradeFeeBps: g.tradeFeeBps,
     graduationTargetLamports: g.graduationTargetLamports,
     migrationReserveLamports: g.migrationReserveLamports,
+    createdAt: null,
   };
 }
 
+/** The opening buy runs in create_launch's own transaction: zero seconds in, the opening fee's start. */
 export function expectedOpeningBuy(g: GlobalConfig, lamportsIn: bigint) {
-  const q = quoteBuyOnCurve(freshCurveTerms(g), lamportsIn);
+  const q = quoteBuyOnCurve({ ...freshCurveTerms(g), createdAt: 0n }, lamportsIn, { now: 0n });
   if (!q.ok) throw new Error(`opening buy quote: ${q.error}`);
   return q.value;
 }
@@ -343,11 +345,28 @@ export async function createLaunchDirect(creator: Keypair): Promise<PublicKey> {
   return mint.publicKey;
 }
 
+/**
+ * Wait, by the chain's clock, until a coin's opening minute is over. Inside it the
+ * fee falls every second, so a buy landing a second after its quote gets more tokens
+ * than quoted: an exact-amount check would flake.
+ */
+export async function waitPastOpeningFee(mint: PublicKey, maxMs = 120_000): Promise<void> {
+  const deadline = Date.now() + maxMs;
+  for (;;) {
+    const c = await curve(mint);
+    if (!c) throw new Error('no curve');
+    if (c.chainNow !== null && c.chainNow >= c.curve.createdAt + OPENING_FEE_WINDOW_SECS) return;
+    if (Date.now() > deadline) throw new Error(`the opening minute had not passed after ${maxMs} ms`);
+    await new Promise((r) => setTimeout(r, 2_000));
+  }
+}
+
 export async function buyDirect(trader: Keypair, mint: PublicKey, lamportsIn: bigint): Promise<bigint> {
+  await waitPastOpeningFee(mint);
   const c = await curve(mint);
   if (!c) throw new Error('no curve');
   const g = await globalConfig();
-  const q = quoteBuyOnCurve(c.curve, lamportsIn);
+  const q = quoteBuyOnCurve(c.curve, lamportsIn, { now: c.chainNow });
   if (!q.ok) throw new Error(`buy quote: ${q.error}`);
   const account = ata(mint, trader.publicKey);
   await sendFromNode([

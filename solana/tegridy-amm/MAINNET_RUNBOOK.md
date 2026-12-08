@@ -1402,9 +1402,10 @@ config check against the curve supply (supply minus the reserve). Pass
 lamport. Leave it unscaled and the pool lists at **10,488 bps** of the final curve price —
 inside the ±5% band, so `initialize_global` does NOT reject it, and every pool opens ~4.9%
 above the curve. `check-config` prints the recipe and warns when the target is the no-reserve
-book's. `update_global` has no argument for `initial_virtual_token`, so this works on day one
-only; a later reserve change must be absorbed by virtual SOL, the target or the migration
-reserve (and `update_global` re-runs the economics check even for a reserve-only change).
+book's. Since the opening-fee build (design note 9), `update_global` can set
+`initial_virtual_token` too, so a later reserve change can also be absorbed by the curve's
+shape; `update_global` re-runs the economics check for any of these, a reserve-only change
+included.
 
 With the scaled book, a graduating launch splits **sold 56.11% / pool 40.20% / reserve
 3.69%** of supply. The reserve is about **9.2% of the pool's token side**: selling all of it
@@ -1422,6 +1423,42 @@ buyers put in (at the planned 25 SOL book, roughly 2.2 SOL at the opening price 
 estimate). Only policy stops that now: publish the rule (the EVM intent is LP incentives,
 bounties and bribes), or lock the reserves. The recipient is the Squads vault, a 2-of-2
 today (§0), so both keys are needed to move any of it.
+
+### Opening fee and curve shape (owner decision 2026-12-07, design note 9)
+
+Ships in the same upgrade as the 2026-11-15 audit fixes. The launcher stays paused until then.
+
+- **Opening fee.** A buy in a coin's first 60 seconds pays
+  `trade_fee + ceil((5000 - trade_fee) * (60 - seconds) / 60)` bps: 50% at second 0, 25.5% at
+  30 s, the plain trade fee from 60 s. The program times it from the curve's `created_at`
+  (written by `create_launch` from the cluster clock) and the clock at the buy; no client
+  value enters it. The fee splits by `creator_fee_share_bps` like any buy fee: half to the
+  creator, half to `fee_recipient` at 5,000. Sells always pay the plain trade fee. Not
+  configurable: the numbers are constants in `curve.rs`.
+- **The creator's own opening buy pays 50%**: it runs inside `create_launch`, second 0. At a
+  5,000 share half of that fee comes back to the creator, so the venue keeps 25% of an opening
+  buy. A 1 SOL opening buy puts 0.5 SOL on the curve.
+- **`BondingCurve` is 187 bytes** (`created_at: i64` at 179). No curve exists on mainnet, so
+  nothing migrates. The site's decoder reads only 187: deploy the site after the upgrade, and
+  before the unpause. The browser e2e (`frontend/scripts/solana-localnet/start-validator.sh`)
+  pins mainnet's `.so` by sha256: re-pin it in that site deploy's pull request.
+- **Curve shape.** `update_global` takes `new_initial_virtual_token` (the twelfth `Option`;
+  operator `update-global --virtual-token`). It joins the economics check, so a new shape
+  must come with its own continuity target or virtual SOL, in the same update. Live curves
+  keep their shape. Read 2026-12-07, mainnet lists at 1.93x its opening price (virtual SOL
+  64,149,589,128, virtual tokens 1,033,406,300,000,000, target 25 SOL, reserve 0.05 SOL,
+  369 bps). Two ~15x shapes (pump.fun's is 14.7x), both checked by `checkUpdateGlobal` and
+  inside the listing gate:
+
+  | | keep the 25 SOL raise | pump.fun scale |
+  | --- | --- | --- |
+  | `--virtual-sol` | 8,805,699,345 | 30,000,000,000 |
+  | `--virtual-token` | 70,306,300,000,000 | 70,306,300,000,000 |
+  | `--target` | unchanged (25,000,000,000) | 85,062,184,708 |
+  | opening value / at graduation | 8.52 / 125.96 SOL (14.78x) | 29.03 / 427.42 SOL (14.72x) |
+  | 1 SOL buy at 0 s / 30 s / 60 s | 5.55% / 8.06% / 10.44% of supply | 1.69% / 2.50% / 3.30% |
+
+  A vault proposal, so it waits 48 hours like every other.
 
 ### ⚠️ `migration_reserve_lamports` — minimum **180,769,560** (~0.1808 SOL) at today's rent
 

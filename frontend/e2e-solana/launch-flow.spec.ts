@@ -253,7 +253,7 @@ test('launch (reserve paid at create), trade, graduate and trade in the pool, al
     await p.goto(`/curve-launch/${mint.toBase58()}`);
     await connectWallet(p, ui.tradePanel(p));
     const c = (await curve(mint))!;
-    const q = quoteBuyOnCurve(c.curve, sol(0.3));
+    const q = quoteBuyOnCurve(c.curve, sol(0.3), { now: c.chainNow });
     if (!q.ok) throw new Error(q.error);
     await clickReal(ui.trade.side(p, 'buy'), 'buy');
     await ui.trade.amount(p, 'buy').fill('0.3');
@@ -300,7 +300,7 @@ test('launch (reserve paid at create), trade, graduate and trade in the pool, al
   await test.step('7. a buy larger than what is left fills the curve and is capped', async () => {
     const p = buyer.page;
     const c = (await curve(mint))!;
-    const q = quoteBuyOnCurve(c.curve, sol(2));
+    const q = quoteBuyOnCurve(c.curve, sol(2), { now: c.chainNow });
     if (!q.ok) throw new Error(q.error);
     expect(q.value.capped).toBe(true);
     await clickReal(ui.trade.side(p, 'buy'), 'buy');

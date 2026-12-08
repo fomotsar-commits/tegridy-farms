@@ -42,7 +42,7 @@ async function preparedBuy(): Promise<{ chain: FakeChain; p: PreparedTx; gate: O
   const gate = (await readWriteGate(chain, cfgLocal)) as OpenGate;
   const c = await readCurve(chain, MINT, LAUNCH);
   if (c.kind !== 'ok') throw new Error('curve');
-  const q = quoteBuyOnCurve(c.value.curve, 100_000_000n);
+  const q = quoteBuyOnCurve(c.value.curve, 100_000_000n, { now: c.value.chainNow });
   if (!q.ok) throw new Error('quote');
   chain.simulate = (_v, config) => ({
     err: null,
@@ -686,7 +686,7 @@ async function preparedBuyV1(): Promise<{ chain: FakeChain; p: PreparedTx }> {
   const gate = (await readWriteGate(chain, cfgLocal)) as OpenGate;
   const c = await readCurve(chain, MINT, LAUNCH);
   if (c.kind !== 'ok') throw new Error('curve');
-  const q = quoteBuyOnCurve(c.value.curve, 100_000_000n);
+  const q = quoteBuyOnCurve(c.value.curve, 100_000_000n, { now: c.value.chainNow });
   if (!q.ok) throw new Error('quote');
   chain.simulate = (_v, config) => ({
     err: null,

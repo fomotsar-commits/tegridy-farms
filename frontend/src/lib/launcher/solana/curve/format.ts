@@ -13,6 +13,7 @@
 
 import type { PublicKey } from '@solana/web3.js';
 import { PLATFORM_TREASURY_VAULT, type LaunchErrorName } from './program';
+import type { LaunchQuoteErrorCode } from './math';
 import type { LaunchPhase } from './read';
 
 /** How a page names the account the platform reserve is paid to. */
@@ -254,6 +255,15 @@ function formatRatio(v: number): string {
  *  - `Paused` (6004) says "buys" and not "trading", because sells are
  *    deliberately unpausable (lib.rs:563-564).
  */
+/** A buy on a coin in its first minute, with no reading of the chain's clock to price it. */
+export const CLOCK_UNKNOWN_COPY =
+  "The chain's clock could not be read, so this buy's fee is not known yet. Try again in a moment.";
+
+/** Why a quote failed, in words: the program's own reason, or the unread clock. */
+export function quoteErrorCopy(code: LaunchQuoteErrorCode): string {
+  return code === 'ClockUnknown' ? CLOCK_UNKNOWN_COPY : LAUNCH_ERROR_COPY[code];
+}
+
 export const LAUNCH_ERROR_COPY: Record<LaunchErrorName, string> = {
   Overflow: 'Arithmetic overflow — this is a bug, not something you did.',
   InsufficientLiquidity: 'The curve cannot fill a trade this size.',

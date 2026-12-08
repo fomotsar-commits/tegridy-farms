@@ -110,11 +110,11 @@ describe('readCreateLaunchCost', () => {
     expect(got).toEqual({
       kind: 'ok',
       value: {
-        curve: 1_559_560n,
+        curve: 1_600_200n,
         vault: 1_488_440n,
         treasuryToken: 1_488_440n,
         treasuryTokenExists: false,
-        total: 4_536_440n,
+        total: 4_577_080n,
       },
     });
   });
@@ -123,7 +123,7 @@ describe('readCreateLaunchCost', () => {
     const got = await readCreateLaunchCost(rpc({ ataExists: true }).r, MINT, RECIPIENT);
     expect(got.kind === 'ok' && got.value.treasuryToken).toBe(0n);
     expect(got.kind === 'ok' && got.value.treasuryTokenExists).toBe(true);
-    expect(got.kind === 'ok' && got.value.total).toBe(1_559_560n + 1_488_440n);
+    expect(got.kind === 'ok' && got.value.total).toBe(1_600_200n + 1_488_440n);
   });
 
   // Anyone can send SOL to ATA(mint, fee_recipient) before the launch. The address
@@ -136,7 +136,7 @@ describe('readCreateLaunchCost', () => {
     const some = await funded(1_000);
     expect(some.kind === 'ok' && some.value.treasuryTokenExists).toBe(false);
     expect(some.kind === 'ok' && some.value.treasuryToken).toBe(1_488_440n - 1_000n);
-    expect(some.kind === 'ok' && some.value.total).toBe(1_559_560n + 1_488_440n + 1_487_440n);
+    expect(some.kind === 'ok' && some.value.total).toBe(1_600_200n + 1_488_440n + 1_487_440n);
     // Already holding the full rent: nothing more is charged, but the account is still created.
     const all = await funded(2_000_000);
     expect(all.kind === 'ok' && all.value.treasuryTokenExists).toBe(false);

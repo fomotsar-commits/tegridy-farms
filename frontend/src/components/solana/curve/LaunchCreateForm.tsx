@@ -24,6 +24,7 @@ import {
   supplySentence,
 } from './uiFormat';
 import { TxFlowView } from './TxFlowView';
+import { OpeningFeeTerms } from './OpeningFee';
 import { BeforeYouTrade } from './BeforeYouTrade';
 import { WalletNeeded } from './WalletNeeded';
 import { clearPendingLaunch, readPendingLaunches, savePendingLaunch, type PendingLaunch } from './pendingLaunch';
@@ -837,7 +838,7 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
         {buyOn && (
           <Field
             label="Opening buy (SOL)"
-            hint="The trade fee comes out of this amount. No price tolerance applies: nothing can trade before it."
+            hint="The opening fee comes out of this amount. No price tolerance applies: nothing can trade before it."
             error={buyAmountBad ? 'Enter an amount of SOL, like 0.5.' : null}
           >
             {(a11y) => (
@@ -863,7 +864,7 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
                 buyShareBps !== null ? ` (${sharePercent(buyQuote.value.tokensOut, g.tokenTotalSupply)} of supply)` : ''
               }`}
             />
-            <Row label="You pay" value={`${formatSol(buyQuote.value.lamportsIn, 4, { up: true })} SOL (fee ${formatSol(buyQuote.value.feeLamports, 4, { up: true })} SOL)`} />
+            <Row label="You pay" value={`${formatSol(buyQuote.value.lamportsIn, 4, { up: true })} SOL (opening fee ${formatSol(buyQuote.value.feeLamports, 4, { up: true })} SOL)`} />
             {buyShareBps !== null && buyShareBps > LARGE_OPENING_BUY_BPS && (
               <Notice tone="warn">
                 That is more than 5% of the supply. Buyers will see it, and a large creator stake makes people trust a
@@ -878,6 +879,7 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
         <p className="text-white/50 pt-2">Every launch gets the same terms, read from the program just now:</p>
         <Row label="Trade fee" value={bpsPercent(g.tradeFeeBps)} />
         <Row label="Fee split" value={feeSplitLabel(g.creatorFeeShareBps) ?? 'could not read'} mono={false} />
+        <OpeningFeeTerms tradeFeeBps={g.tradeFeeBps} creatorFeeShareBps={g.creatorFeeShareBps} />
         <Row label="Graduates at" value={`${formatSol(g.graduationTargetLamports + g.migrationReserveLamports)} SOL raised`} />
         <Row
           label="…of which migration reserve"

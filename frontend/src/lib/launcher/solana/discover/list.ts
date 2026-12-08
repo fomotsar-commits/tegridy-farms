@@ -492,7 +492,11 @@ async function enrich(rpc: SolanaRpc, cfg: CurveWriteConfig, origins: LaunchOrig
         if (!d.ok) curve = { kind: 'undecodable', reason: d.reason };
         else if (!d.value.mint.equals(o.mint) || !d.value.creator.equals(o.creator)) {
           curve = { kind: 'undecodable', reason: 'malformed' };
-        } else curve = { kind: 'ok', value: { address: curveKeys[i]!, curve: d.value, lamports: a.lamports } };
+        } else {
+          // The list prices no buy, so it does not read the chain's clock; a buy quoted
+          // from this read says so (`ClockUnknown`) rather than guessing the fee.
+          curve = { kind: 'ok', value: { address: curveKeys[i]!, curve: d.value, lamports: a.lamports, chainNow: null } };
+        }
       }
     }
     let metadata: Read<TokenMetadata>;

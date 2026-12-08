@@ -27,6 +27,7 @@ import {
   inputStyle,
 } from '../components/solana/curve/uiFormat';
 import { CurveStateCard } from '../components/solana/curve/CurveStateCard';
+import { OpeningFeeNow, OpeningFeeTerms, feePercent } from '../components/solana/curve/OpeningFee';
 import { WriteGateBanner } from '../components/solana/curve/WriteGateBanner';
 import { LaunchCreateForm } from '../components/solana/curve/LaunchCreateForm';
 import { LaunchList } from '../components/solana/curve/LaunchList';
@@ -54,7 +55,9 @@ import {
   isAmmConfigured,
   looksLikePubkey,
   parseDecimalToBaseUnits,
+  buyFeeBps,
   quoteBuyOnCurve,
+  quoteErrorCopy,
   quoteSellOnCurve,
   readCreateLaunchCost,
   readDeployment,
@@ -231,6 +234,7 @@ const SLIPPAGE_OPTIONS = [50n, 100n, 300n];
 export function TradePanel({
   phase,
   curve,
+  chainNow = null,
   decimals,
   paused,
   writeClient,
@@ -239,6 +243,8 @@ export function TradePanel({
 }: {
   phase: LaunchPhase;
   curve: BondingCurve | null;
+  /** The chain's clock, read with the curve: a buy in the coin's first minute is priced from it. */
+  chainNow?: bigint | null;
   decimals: number | null;
   paused: boolean | null;
   writeClient: CurveWriteClient | null;
@@ -271,12 +277,13 @@ export function TradePanel({
     // runs, and they RETURN their failures rather than throwing. No try/catch: a
     // catch-all is how a real failure becomes a clean-looking zero.
     if (side === 'buy') {
-      const q = quoteBuyOnCurve(c, raw);
+      const q = quoteBuyOnCurve(c, raw, { now: chainNow });
       return q.ok ? ({ side: 'buy', ...q.value } as const) : ({ side: 'error', code: q.error } as const);
     }
     const q = quoteSellOnCurve(c, raw);
     return q.ok ? ({ side: 'sell', ...q.value } as const) : ({ side: 'error', code: q.error } as const);
-  }, [c, blocked, side, amount, decimals]);
+  }, [c, chainNow, blocked, side, amount, decimals]);
+  const buyFee = c ? buyFeeBps(c, chainNow) : null;
 
   const disabled = !c || !!blocked;
 
@@ -304,6 +311,11 @@ export function TradePanel({
         <p className="text-white/50 mb-3">Look up a launch above to see its curve here.</p>
       ) : (
         blocked && <p className="text-amber-300/90 mb-3">{LAUNCH_ERROR_COPY[blocked]}</p>
+      )}
+      {c && side === 'buy' && !blocked && buyFee?.ok && (
+        <div className="mb-3">
+          <OpeningFeeNow nowBps={buyFee.value} tradeFeeBps={c.tradeFeeBps} creatorFeeShareBps={c.creatorFeeShareBps} />
+        </div>
       )}
 
       <Field
@@ -357,7 +369,7 @@ export function TradePanel({
         </div>
       </fieldset>
 
-      {quote?.side === 'error' && <p className="text-amber-300/90">{LAUNCH_ERROR_COPY[quote.code]}</p>}
+      {quote?.side === 'error' && <p className="text-amber-300/90">{quoteErrorCopy(quote.code)}</p>}
       {quote?.side === 'buy' && <BuyQuoteRows quote={quote} decimals={decimals} slippageBps={slippageBps} />}
       {quote?.side === 'sell' && <SellQuoteRows quote={quote} slippageBps={slippageBps} />}
 
@@ -391,7 +403,7 @@ function BuyQuoteRows({
   decimals,
   slippageBps,
 }: {
-  quote: { lamportsIn: bigint; feeLamports: bigint; lamportsToCurve: bigint; tokensOut: bigint; capped: boolean };
+  quote: { lamportsIn: bigint; feeLamports: bigint; lamportsToCurve: bigint; tokensOut: bigint; capped: boolean; feeBps: bigint };
   decimals: number | null;
   slippageBps: bigint;
 }) {
@@ -409,7 +421,7 @@ function BuyQuoteRows({
         </p>
       )}
       <Row label="You pay" value={`${formatSol(quote.lamportsIn, 4, { up: true })} SOL`} />
-      <Row label="…of which fee" value={`${formatSol(quote.feeLamports, 4, { up: true })} SOL`} />
+      <Row label={`…of which fee (${feePercent(quote.feeBps)})`} value={`${formatSol(quote.feeLamports, 4, { up: true })} SOL`} />
       <Row label={`You receive${out.isBaseUnits ? ' (base units)' : ''}`} value={out.text} />
       <Row label="Minimum received" value={floor === null ? 'not computable at that tolerance' : floor.text} />
       <p className="text-white/35 text-[10px] leading-relaxed">
@@ -565,6 +577,7 @@ export function CreateChecklist({
           <>
             <Row label="Trade fee" value={`${(Number(g.tradeFeeBps) / 100).toFixed(2)}%`} />
             <Row label="Fee split" value={feeSplitLabel(g.creatorFeeShareBps) ?? '—'} mono={false} />
+            <OpeningFeeTerms tradeFeeBps={g.tradeFeeBps} creatorFeeShareBps={g.creatorFeeShareBps} />
             <Row label="Graduation target" value={`${formatSol(g.graduationTargetLamports)} SOL`} />
             <Row label="Migration reserve" value={`${formatSol(g.migrationReserveLamports)} SOL`} />
             <Row label="Total supply (base units)" value={g.tokenTotalSupply.toString()} />
@@ -765,6 +778,7 @@ export function CurveLaunchView({
         <TradePanel
           phase={phase}
           curve={snapshot?.curve?.curve ?? null}
+          chainNow={snapshot?.curve?.chainNow ?? null}
           decimals={decimals}
           paused={paused}
           writeClient={writeClient}

@@ -545,11 +545,16 @@ export const BONDING_CURVE_LAYOUT = {
   /** Appended after `bump`, so every offset above it is unchanged. */
   platformReserveTokens: 170,
   platformReserveReleased: 178,
-  size: 179,
+  /** Appended last for the opening fee (an i64), so every offset above it is unchanged. */
+  createdAt: 179,
+  size: 187,
 } as const;
 
 /**
- * `8 + InitSpace(171)`. 170 until the two platform-reserve fields were appended.
+ * `8 + InitSpace(179)`. 170 until the two platform-reserve fields were appended, 179
+ * until the opening fee's creation time was. A 179-byte curve reads `bad-length`, as
+ * a 723-byte global does: this client and the program with the new field ship
+ * together, and no curve has ever been created on mainnet.
  *
  * NOT pinned against a captured account: `getProgramAccounts` on the launch program
  * returns EMPTY — no curve has ever been created — so there are no real bytes to
@@ -644,6 +649,12 @@ export interface BondingCurve {
   /** True from creation: `create_launch` pays the reserve and sets it. Kept so the
    *  account layout does not move. */
   platformReserveReleased: boolean;
+  /**
+   * The chain clock's unix time at `create_launch`. A buy's opening fee runs from it:
+   * 50% at this second, falling to `tradeFeeBps` 60 s later (`openingFeeBps`). Sells
+   * never pay it.
+   */
+  createdAt: bigint;
 }
 
 /** Why a decode returned nothing. Each renders differently; none of them is "zero". */
@@ -746,6 +757,7 @@ export function decodeBondingCurve(data: Uint8Array | null | undefined): Decoded
       bump: data[C.bump]!,
       platformReserveTokens: readU64(v, C.platformReserveTokens),
       platformReserveReleased,
+      createdAt: v.getBigInt64(C.createdAt, true),
     },
   };
 }

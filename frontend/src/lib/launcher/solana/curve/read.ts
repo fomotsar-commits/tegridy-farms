@@ -28,7 +28,7 @@
 // stub's pointer to ProgramData; a `deployed` verdict from it now means the bytecode
 // account was READ, not that a flag was set.
 
-import { PublicKey } from '@solana/web3.js';
+import { PublicKey, SYSVAR_CLOCK_PUBKEY } from '@solana/web3.js';
 import {
   BONDING_CURVE_SIZE,
   GLOBAL_CONFIG_SIZE,
@@ -284,6 +284,12 @@ export interface CurveAccount {
   address: PublicKey;
   curve: BondingCurve;
   /**
+   * The chain clock's unix time (the Clock sysvar), read beside the curve. A buy's
+   * opening fee is priced from it and `curve.createdAt`, never from this device's
+   * clock. `null` when it could not be read: a buy then has no quote.
+   */
+  chainNow: bigint | null;
+  /**
    * The PDA's actual lamport balance: `rent_exempt(BONDING_CURVE_SIZE) +
    * real_sol_reserves + anything anyone donated` (anyone can send lamports to a
    * derivable address).
@@ -295,8 +301,23 @@ export interface CurveAccount {
   lamports: bigint;
 }
 
+/** Where the Clock sysvar keeps `unix_timestamp` (an i64), and its whole length. */
+const CLOCK_UNIX_TIMESTAMP_OFFSET = 32;
+const CLOCK_SIZE = 40;
+
 /**
- * Read a launch's `BondingCurve`.
+ * The chain clock's unix time: what the program reads from `Clock::get()`. `null`
+ * when the sysvar could not be read or is not the 40-byte account it should be.
+ */
+export async function readChainNow(rpc: CurveRpc): Promise<bigint | null> {
+  const r = await fetchAccount(rpc, SYSVAR_CLOCK_PUBKEY);
+  if (r.kind !== 'ok' || r.value.data.length !== CLOCK_SIZE) return null;
+  const d = r.value.data;
+  return new DataView(d.buffer, d.byteOffset, d.byteLength).getBigInt64(CLOCK_UNIX_TIMESTAMP_OFFSET, true);
+}
+
+/**
+ * Read a launch's `BondingCurve`, and the chain's clock beside it.
  *
  * `absent` means PRE-LAUNCH — this mint has no curve. It does NOT mean "0 SOL
  * raised", and rendering it as a zero invents a market that was never opened.
@@ -307,13 +328,13 @@ export async function readCurve(
   programId: PublicKey = PROGRAM_ID,
 ): Promise<Read<CurveAccount>> {
   const address = curvePda(mint, programId);
-  const r = await fetchAccount(rpc, address);
+  const [r, chainNow] = await Promise.all([fetchAccount(rpc, address), readChainNow(rpc)]);
   if (r.kind !== 'ok') return r;
   const d = decodeBondingCurve(r.value.data);
   if (!d.ok) return { kind: 'undecodable', reason: d.reason };
   return {
     kind: 'ok',
-    value: { address, curve: d.value, lamports: BigInt(r.value.lamports) },
+    value: { address, curve: d.value, lamports: BigInt(r.value.lamports), chainNow },
   };
 }
 
@@ -636,6 +657,8 @@ export function curveProgress(
 ): CurveProgress | null {
   const ceiling = raiseCeiling(c);
   if (!ceiling.ok) return null;
+  // At the coin's trade fee: in its first minute a buy pays the opening fee, so it
+  // takes more to fill the curve than this says.
   const remaining = lamportsUntilTarget(c.realSolReserves, ceiling.value, c.tradeFeeBps);
   const eff = effectiveReserves(c);
 

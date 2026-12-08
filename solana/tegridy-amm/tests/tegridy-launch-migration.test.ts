@@ -66,6 +66,7 @@ import {
 import { assert } from "chai";
 import * as fs from "fs";
 import * as path from "path";
+import { curveCreatedAt, feeUp, openingFeeBps, txTime } from "./launch-clock";
 
 // `create_launch` takes NO arguments. It once took a curve mode selecting between
 // the constant-product shape and a segmented (Meteora) one; that mode was removed
@@ -464,21 +465,23 @@ describe("tegridy-launch full migration rehearsal", () => {
       tokenProgram: TOKEN_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
     };
-    await launch.methods
+    const firstBuy = await launch.methods
       .buy(new BN(LAMPORTS_PER_SOL).div(new BN(2)), new BN(0))
       .accountsPartial(tradeAccounts)
       .rpc();
-    // The protocol must receive exactly the fee MINUS the creator's share — a
-    // 0.5 SOL buy at the 1% fee charges 5,000,000 lamports. Derived from the share
-    // constant, not typed in. Pre-split code sent the FULL fee here, so this
-    // assertion fails on it (the mutation check).
+    // The protocol must receive exactly the fee MINUS the creator's share. This buy lands in
+    // the opening minute, so the fee is the opening fee at its second (design note 9).
+    // Derived from the share constant, not typed in. Pre-split code sent the FULL fee here,
+    // so this assertion fails on it (the mutation check).
     {
-      const fee = (LAMPORTS_PER_SOL / 2) * (TRADE_FEE_BPS.toNumber() / 10_000);
-      const creatorLeg = Math.floor((fee * CREATOR_FEE_SHARE_BPS.toNumber()) / 10_000);
+      const createdAt = (await curveCreatedAt(provider.connection, curve))!;
+      const bps = openingFeeBps(BigInt(TRADE_FEE_BPS.toString()), createdAt, await txTime(provider.connection, firstBuy));
+      const fee = feeUp(BigInt(LAMPORTS_PER_SOL / 2), bps);
+      const creatorLeg = (fee * BigInt(CREATOR_FEE_SHARE_BPS.toString())) / 10_000n;
       assert.equal(
-        (await provider.connection.getAccountInfo(g.feeRecipient))?.lamports ?? 0,
+        BigInt((await provider.connection.getAccountInfo(g.feeRecipient))?.lamports ?? 0),
         fee - creatorLeg,
-        "protocol fee leg must be the fee minus the creator's share"
+        `protocol fee leg must be the fee (${bps} bps) minus the creator's share`
       );
     }
     const tokensBeforeSell = BigInt(
@@ -1180,7 +1183,7 @@ describe("tegridy-launch full migration rehearsal", () => {
     const treasury = await fundedKeypair(1);
     const setRecipient = (k: PublicKey) =>
       launch.methods
-        .updateGlobal(null, null, null, null, k, null, null, null, null, null, null)
+        .updateGlobal(null, null, null, null, k, null, null, null, null, null, null, null)
         .accountsPartial({ global: pda([GLOBAL_SEED], launch.programId), authority: wallet.publicKey })
         .remainingAccounts([{ pubkey: k, isSigner: false, isWritable: false }])
         .rpc();
@@ -1226,7 +1229,7 @@ describe("tegridy-launch full migration rehearsal", () => {
     const globalKey = pda([GLOBAL_SEED], launch.programId);
     const setTier = (tier: PublicKey) =>
       launch.methods
-        .updateGlobal(null, null, null, null, null, null, null, tier, null, null, null)
+        .updateGlobal(null, null, null, null, null, null, null, tier, null, null, null, null)
         .accountsPartial({ global: globalKey, authority: wallet.publicKey })
         .remainingAccounts([{ pubkey: tier, isSigner: false, isWritable: false }])
         .rpc();

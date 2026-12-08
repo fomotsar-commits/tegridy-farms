@@ -64,6 +64,23 @@ fn row(inputs: &[u64], out: Result<Vec<u64>, CurveError>) -> String {
 }
 
 const FEES: [u64; 10] = [0, 1, 25, 100, 300, 999, 1000, 1001, 9999, 10000];
+/// Either side of `MAX_FEE_BPS` since the opening fee raised it to 5000. Edge loops
+/// only: adding them to `FEES` would move the RNG stream and every random row with it.
+const OPENING_FEES: [u64; 3] = [4999, 5000, 5001];
+/// Trade fees an opening fee starts from: either side of the config ceiling (400) and
+/// of `MAX_FEE_BPS`, plus the fee at 30 s on a 1% coin.
+const OPEN_BASES: [u64; 9] = [0, 1, 100, 400, 2550, 4999, 5000, 5001, 10000];
+/// The clock's extremes, where `now - created_at` leaves i64.
+const I64_EDGES: [i64; 6] = [i64::MIN, i64::MIN + 1, -1, 0, 1_765_000_000, i64::MAX];
+
+/// A row whose inputs include i64s: `opening_fee_bps(base, created_at, now)`.
+fn row_open(base: u64, created_at: i64, now: i64) -> String {
+    let ins = format!("'{base}','{created_at}','{now}'");
+    match opening_fee_bps(base, created_at, now) {
+        Ok(v) => format!("[[{ins}],['{v}']]"),
+        Err(e) => format!("[[{ins}],'{}']", err_name(e)),
+    }
+}
 /// Either side of `MAX_PLATFORM_RESERVE_BPS` (1000) and `BPS_DENOMINATOR`, plus 369.
 const RESERVE_BPS: [u64; 8] = [0, 1, 369, 999, 1000, 1001, 9999, 10000];
 
@@ -79,7 +96,7 @@ fn main() {
     }
     // Edge amounts against every fee.
     for &amount in &[0u64, 1, 2, 9_999, 10_000, 10_001, 20_000, u64::MAX] {
-        for &fee in FEES.iter() {
+        for &fee in FEES.iter().chain(OPENING_FEES.iter()) {
             println!("  {},", row(&[amount, fee], fee_up(amount, fee).map(|v| vec![v])));
         }
     }
@@ -98,7 +115,7 @@ fn main() {
     // Degenerate / boundary reserves.
     for &(sol, tok) in &[(0u64, 1u64), (1, 0), (0, 0), (1, 1), (u64::MAX, u64::MAX), (30_000_000_000, 1_073_000_000_000_000)] {
         for &lam in &[0u64, 1, 1_000, 1_000_000_000, u64::MAX] {
-            for &fee in &[0u64, 100, 1_000, 1_001] {
+            for &fee in &[0u64, 100, 1_000, 1_001, 5_000, 5_001] {
                 let q = quote_buy(sol, tok, lam, fee)
                     .map(|q| vec![q.fee_lamports, q.lamports_to_curve, q.tokens_out]);
                 println!("  {},", row(&[sol, tok, lam, fee], q));
@@ -119,7 +136,7 @@ fn main() {
     }
     for &(sol, tok) in &[(0u64, 1u64), (1, 0), (0, 0), (1, 1), (u64::MAX, u64::MAX), (30_000_000_000, 1_073_000_000_000_000)] {
         for &tin in &[0u64, 1, 1_000, 1_000_000_000_000, u64::MAX] {
-            for &fee in &[0u64, 100, 1_000, 1_001] {
+            for &fee in &[0u64, 100, 1_000, 1_001, 5_000, 5_001] {
                 let q = quote_sell(sol, tok, tin, fee)
                     .map(|q| vec![q.gross_lamports, q.fee_lamports, q.lamports_out]);
                 println!("  {},", row(&[sol, tok, tin, fee], q));
@@ -139,7 +156,7 @@ fn main() {
         println!("  {},", row(&[real, target, fee], q));
     }
     for &(real, target) in &[(0u64, 0u64), (0, 1), (1, 1), (2, 1), (0, u64::MAX), (u64::MAX, u64::MAX), (u64::MAX - 1, u64::MAX)] {
-        for &fee in FEES.iter() {
+        for &fee in FEES.iter().chain(OPENING_FEES.iter()) {
             let q = lamports_until_target(real, target, fee)
                 .map(|o| o.map(|v| vec![v]).unwrap_or_default());
             println!("  {},", row(&[real, target, fee], q));
@@ -254,6 +271,38 @@ fn main() {
             let q = curve_supply(total, bps).map(|(c, res)| vec![c, res]);
             println!("  {},", row(&[total, bps], q));
         }
+    }
+    println!("];");
+
+    // `opening_fee_bps` — a buy's fee in a coin's first minute. Appended LAST, like
+    // curve_supply, so every row above keeps its place in the RNG stream.
+    println!("export const OPENING_FEE_VECTORS: readonly CurveVector[] = [");
+    // Every second of the window and either side of it, at every base.
+    for &base in OPEN_BASES.iter() {
+        for d in -2i64..=62 {
+            let created = 1_765_000_000i64;
+            println!("  {},", row_open(base, created, created + d));
+        }
+    }
+    // Clocks at the ends of i64: the difference needs i128.
+    for &created in I64_EDGES.iter() {
+        for &now in I64_EDGES.iter() {
+            for &base in &[0u64, 100, 5_000, 5_001] {
+                println!("  {},", row_open(base, created, now));
+            }
+        }
+    }
+    // Anywhere on the clock, a moment from the creation.
+    for _ in 0..200 {
+        let base = OPEN_BASES[(r.next() % OPEN_BASES.len() as u64) as usize];
+        let created = r.next() as i64;
+        let now = created.saturating_add((r.next() % 130) as i64 - 5);
+        println!("  {},", row_open(base, created, now));
+    }
+    // Two unrelated clock readings.
+    for _ in 0..100 {
+        let base = OPEN_BASES[(r.next() % OPEN_BASES.len() as u64) as usize];
+        println!("  {},", row_open(base, r.next() as i64, r.next() as i64));
     }
     println!("];");
 }

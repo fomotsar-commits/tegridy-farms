@@ -47,6 +47,7 @@ import {
 import { assert } from "chai";
 import * as fs from "fs";
 import * as path from "path";
+import { curveCreatedAt, waitForChainTime } from "./launch-clock";
 
 // `create_launch` takes NO arguments. It once took a curve mode selecting between
 // the constant-product shape and a segmented (Meteora) one; that mode was removed
@@ -350,7 +351,7 @@ describe("tegridy-launch security constraints", () => {
       const unreachable = new BN(1000).mul(new BN(LAMPORTS_PER_SOL));
       await expectAnchorError(
         program.methods
-          .updateGlobal(null, unreachable, null, null, null, null, null, null, null, null, null)
+          .updateGlobal(null, unreachable, null, null, null, null, null, null, null, null, null, null)
           .accountsPartial({
             global: globalPda(program.programId),
             authority: deployer.publicKey,
@@ -378,7 +379,7 @@ describe("tegridy-launch security constraints", () => {
       assert.isTrue(required.lt(onTotal), "precondition: under the whole-supply ceiling");
       await expectAnchorError(
         program.methods
-          .updateGlobal(null, null, null, null, null, reserve, null, null, null, null, null)
+          .updateGlobal(null, null, null, null, null, reserve, null, null, null, null, null, null)
           .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
           .rpc(),
         "GraduationTargetUnreachable"
@@ -389,7 +390,7 @@ describe("tegridy-launch security constraints", () => {
     it("accepts a target below the ceiling", async () => {
       const reachable = GRAD_TARGET; // under the ceiling AND price-continuous
       await program.methods
-        .updateGlobal(null, reachable, null, null, null, null, null, null, null, null, null)
+        .updateGlobal(null, reachable, null, null, null, null, null, null, null, null, null, null)
         .accountsPartial({
           global: globalPda(program.programId),
           authority: deployer.publicKey,
@@ -401,7 +402,7 @@ describe("tegridy-launch security constraints", () => {
 
       // Restore for any later test.
       await program.methods
-        .updateGlobal(null, GRAD_TARGET, null, null, null, null, null, null, null, null, null)
+        .updateGlobal(null, GRAD_TARGET, null, null, null, null, null, null, null, null, null, null)
         .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
         .rpc();
     });
@@ -427,7 +428,7 @@ describe("tegridy-launch security constraints", () => {
     it("sets cp_swap_program after the fact", async () => {
       const cpProgram = Keypair.generate().publicKey;
       await program.methods
-        .updateGlobal(null, null, null, null, null, null, cpProgram, null, null, null, null)
+        .updateGlobal(null, null, null, null, null, null, cpProgram, null, null, null, null, null)
         .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
         .rpc();
       const g: any = await (program.account as any).globalConfig.fetch(
@@ -439,7 +440,7 @@ describe("tegridy-launch security constraints", () => {
     it("refuses to ZERO them — that reads as misconfiguration; `paused` is the switch", async () => {
       await expectAnchorError(
         program.methods
-          .updateGlobal(null, null, null, null, null, null, ZERO_PK, null, null, null, null)
+          .updateGlobal(null, null, null, null, null, null, ZERO_PK, null, null, null, null, null)
           .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
           .rpc(),
         "InvalidParameter"
@@ -463,7 +464,7 @@ describe("tegridy-launch security constraints", () => {
       const reserve = new BN(10).mul(new BN(LAMPORTS_PER_SOL)); // sum 30: over
       await expectAnchorError(
         program.methods
-          .updateGlobal(null, target, null, null, null, reserve, null, null, null, null, null)
+          .updateGlobal(null, target, null, null, null, reserve, null, null, null, null, null, null)
           .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
           .rpc(),
         "GraduationTargetUnreachable"
@@ -474,7 +475,7 @@ describe("tegridy-launch security constraints", () => {
       const reserve = new BN(25).mul(new BN(LAMPORTS_PER_SOL));
       await expectAnchorError(
         program.methods
-          .updateGlobal(null, null, null, null, null, reserve, null, null, null, null, null)
+          .updateGlobal(null, null, null, null, null, reserve, null, null, null, null, null, null)
           .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
           .rpc(),
         "GraduationTargetUnreachable"
@@ -489,7 +490,7 @@ describe("tegridy-launch security constraints", () => {
     it("rejects a migration reserve below cp-swap's rent floor", async () => {
       await expectAnchorError(
         program.methods
-          .updateGlobal(null, GRAD_TARGET, null, null, null, new BN(1_000), null, null, null, null, null)
+          .updateGlobal(null, GRAD_TARGET, null, null, null, new BN(1_000), null, null, null, null, null, null)
           .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
           .rpc(),
         "MigrationReserveTooLow"
@@ -505,7 +506,7 @@ describe("tegridy-launch security constraints", () => {
     it("rejects a migration reserve above its ceiling", async () => {
       await expectAnchorError(
         program.methods
-          .updateGlobal(null, GRAD_TARGET, null, null, null, new BN(500_000_001), null, null, null, null, null)
+          .updateGlobal(null, GRAD_TARGET, null, null, null, new BN(500_000_001), null, null, null, null, null, null)
           .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
           .rpc(),
         "MigrationReserveTooHigh"
@@ -519,7 +520,7 @@ describe("tegridy-launch security constraints", () => {
       const target = new BN(11_621_942_308);
       const reserve = new BN(LAMPORTS_PER_SOL).div(new BN(4));
       await program.methods
-        .updateGlobal(null, target, null, null, null, reserve, null, null, null, null, null)
+        .updateGlobal(null, target, null, null, null, reserve, null, null, null, null, null, null)
         .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
         .rpc();
       const g: any = await (program.account as any).globalConfig.fetch(
@@ -530,7 +531,7 @@ describe("tegridy-launch security constraints", () => {
 
       // Restore for the tests that follow.
       await program.methods
-        .updateGlobal(null, GRAD_TARGET, null, null, null, MIGRATION_RESERVE, null, null, null, null, null)
+        .updateGlobal(null, GRAD_TARGET, null, null, null, MIGRATION_RESERVE, null, null, null, null, null, null)
         .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
         .rpc();
     });
@@ -555,7 +556,7 @@ describe("tegridy-launch security constraints", () => {
       const gapping = new BN(10).mul(new BN(LAMPORTS_PER_SOL));
       await expectAnchorError(
         program.methods
-          .updateGlobal(null, gapping, null, null, null, null, null, null, null, null, null)
+          .updateGlobal(null, gapping, null, null, null, null, null, null, null, null, null, null)
           .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
           .rpc(),
         "GraduationPriceGap"
@@ -565,7 +566,7 @@ describe("tegridy-launch security constraints", () => {
     /** POSITIVE CONTROL — the continuity target for these reserves is accepted. */
     it("accepts the continuity target", async () => {
       await program.methods
-        .updateGlobal(null, GRAD_TARGET, null, null, null, MIGRATION_RESERVE, null, null, null, null, null)
+        .updateGlobal(null, GRAD_TARGET, null, null, null, MIGRATION_RESERVE, null, null, null, null, null, null)
         .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
         .rpc();
       const g: any = await (program.account as any).globalConfig.fetch(
@@ -585,7 +586,7 @@ describe("tegridy-launch security constraints", () => {
       const target = new BN(6).mul(new BN(LAMPORTS_PER_SOL));
       const vsol = new BN(15_784_562_498); // continuity partner for 6 SOL + 0.5 reserve
       await program.methods
-        .updateGlobal(null, target, null, null, null, MIGRATION_RESERVE, null, null, vsol, null, null)
+        .updateGlobal(null, target, null, null, null, MIGRATION_RESERVE, null, null, vsol, null, null, null)
         .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
         .rpc();
       const g: any = await (program.account as any).globalConfig.fetch(
@@ -596,7 +597,7 @@ describe("tegridy-launch security constraints", () => {
 
       // Restore the suite's baseline for anything that follows.
       await program.methods
-        .updateGlobal(null, GRAD_TARGET, null, null, null, MIGRATION_RESERVE, null, null, V_SOL, null, null)
+        .updateGlobal(null, GRAD_TARGET, null, null, null, MIGRATION_RESERVE, null, null, V_SOL, null, null, null)
         .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
         .rpc();
     });
@@ -613,7 +614,7 @@ describe("tegridy-launch security constraints", () => {
     it("blocks create_launch while paused, and allows it again when unpaused", async () => {
       const globalKey = globalPda(program.programId);
       await program.methods
-        .updateGlobal(null, null, true, null, null, null, null, null, null, null, null)
+        .updateGlobal(null, null, true, null, null, null, null, null, null, null, null, null)
         .accountsPartial({ global: globalKey, authority: deployer.publicKey })
         .rpc();
 
@@ -639,7 +640,7 @@ describe("tegridy-launch security constraints", () => {
 
       // POSITIVE CONTROL: unpause and the identical call goes through.
       await program.methods
-        .updateGlobal(null, null, false, null, null, null, null, null, null, null, null)
+        .updateGlobal(null, null, false, null, null, null, null, null, null, null, null, null)
         .accountsPartial({ global: globalKey, authority: deployer.publicKey })
         .rpc();
 
@@ -696,6 +697,8 @@ describe("tegridy-launch security constraints", () => {
         mint,
         deployer.publicKey
       );
+      // Past the opening minute, so the fee is the plain 1% (tegridy-launch-opening.test.ts).
+      await waitForChainTime(provider.connection, (await curveCreatedAt(provider.connection, curvePda(program.programId, mint)))! + 60n);
 
       const creatorBefore = await lamports(creator.publicKey);
       const protocolBefore = await lamports(feeRecipient);
@@ -830,6 +833,8 @@ describe("tegridy-launch security constraints", () => {
       drain.feePayer = deployer.publicKey;
       await provider.sendAndConfirm!(drain, [creator]);
       assert.equal(await lamports(creator.publicKey), 0, "creator must be at exactly 0");
+      // Past the opening minute: at its 50% a 0.01 SOL buy's creator leg is out of the band.
+      await waitForChainTime(provider.connection, (await curveCreatedAt(provider.connection, curvePda(program.programId, mint)))! + 60n);
     });
 
     it("still fills a small BUY, folding the creator's share to the protocol", async () => {
@@ -952,7 +957,7 @@ describe("tegridy-launch security constraints", () => {
   describe("the trade fee ceiling is the pools' 4%", () => {
     const setFee = (bps: number) =>
       program.methods
-        .updateGlobal(new BN(bps), null, null, null, null, null, null, null, null, null, null)
+        .updateGlobal(new BN(bps), null, null, null, null, null, null, null, null, null, null, null)
         .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
         .rpc();
 
@@ -978,7 +983,7 @@ describe("tegridy-launch security constraints", () => {
     it("rejects a share above 100% of the fee", async () => {
       await expectAnchorError(
         program.methods
-          .updateGlobal(null, null, null, null, null, null, null, null, null, new BN(10_001), null)
+          .updateGlobal(null, null, null, null, null, null, null, null, null, new BN(10_001), null, null)
           .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
           .rpc(),
         "InvalidParameter"
@@ -987,7 +992,7 @@ describe("tegridy-launch security constraints", () => {
 
     it("stores a legal share, and it lands in the 10th slot not the 9th", async () => {
       await program.methods
-        .updateGlobal(null, null, null, null, null, null, null, null, null, new BN(3_000), null)
+        .updateGlobal(null, null, null, null, null, null, null, null, null, new BN(3_000), null, null)
         .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
         .rpc();
 
@@ -1001,7 +1006,7 @@ describe("tegridy-launch security constraints", () => {
 
       // Restore the suite default for anything ordered after this.
       await program.methods
-        .updateGlobal(null, null, null, null, null, null, null, null, null, CREATOR_FEE_SHARE_BPS, null)
+        .updateGlobal(null, null, null, null, null, null, null, null, null, CREATOR_FEE_SHARE_BPS, null, null)
         .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
         .rpc();
     });
@@ -1046,12 +1051,12 @@ describe("tegridy-launch security constraints", () => {
     };
     const setReserveBps = (bps: BN) =>
       program.methods
-        .updateGlobal(null, null, null, null, null, null, null, null, null, null, bps)
+        .updateGlobal(null, null, null, null, null, null, null, null, null, null, bps, null)
         .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
         .rpc();
     const setFeeRecipient = (k: PublicKey) =>
       program.methods
-        .updateGlobal(null, null, null, null, k, null, null, null, null, null, null)
+        .updateGlobal(null, null, null, null, k, null, null, null, null, null, null, null)
         .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
         .remainingAccounts([{ pubkey: k, isSigner: false, isWritable: false }])
         .rpc();
@@ -1095,9 +1100,9 @@ describe("tegridy-launch security constraints", () => {
       assert.isNull(m?.mintAuthority, "mint authority must be revoked");
 
       // The creator paid the rent of all three accounts create_launch opens — the
-      // curve (179 bytes), its vault and the treasury ATA (165 each) — and nothing
+      // curve (187 bytes), its vault and the treasury ATA (165 each) — and nothing
       // else: the provider wallet pays the transaction fee here.
-      const expected = (await rent(179)) + 2 * (await rent(165));
+      const expected = (await rent(187)) + 2 * (await rent(165));
       assert.equal(
         creatorBefore - (await lamports(creator.publicKey)),
         expected,
@@ -1203,7 +1208,7 @@ describe("tegridy-launch security constraints", () => {
       assert.equal(await tokenBalance(treasury), CARVE.toString());
       assert.equal(
         before - (await lamports(who.publicKey)),
-        (await rent(179)) + (await rent(165)),
+        (await rent(187)) + (await rent(165)),
         "with the ATA already there, the creator pays only the curve and the vault"
       );
     });
@@ -1286,7 +1291,7 @@ describe("tegridy-launch security constraints", () => {
     const update = (args: Record<string, unknown>, extra: PublicKey[] = []) => {
       const a = { authority: null, recipient: null, tier: null, ...args } as any;
       return program.methods
-        .updateGlobal(null, null, null, a.authority, a.recipient, null, null, a.tier, null, null, null)
+        .updateGlobal(null, null, null, a.authority, a.recipient, null, null, a.tier, null, null, null, null)
         .accountsPartial({ global: globalPda(program.programId), authority: deployer.publicKey })
         .remainingAccounts(extra.map((pubkey) => ({ pubkey, isSigner: false, isWritable: false })))
         .rpc();

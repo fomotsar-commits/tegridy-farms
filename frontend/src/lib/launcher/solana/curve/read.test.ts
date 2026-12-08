@@ -2,7 +2,7 @@
 // Same reason as program.test.ts: PDA derivation under jsdom fails on a realm
 // mismatch inside web3.js's sync sha256, not on anything in this code.
 import { describe, it, expect } from 'vitest';
-import { PublicKey } from '@solana/web3.js';
+import { PublicKey, SYSVAR_CLOCK_PUBKEY } from '@solana/web3.js';
 import {
   ACCOUNT_DISCRIMINATOR,
   BONDING_CURVE_SIZE,
@@ -42,11 +42,13 @@ const POOL = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
 const SOL = 1_000_000_000n;
 const TARGET = 85n * SOL;
 const RESERVE = SOL / 4n;
-// (128 + 179) × 6960, the cluster's rent formula over the account size once the
-// platform-reserve fields were appended. Getting this wrong in the PERMISSIVE
+// (128 + 187) × 6960, the cluster's rent formula over the account size once the
+// opening fee's creation time was appended. Getting this wrong in the PERMISSIVE
 // direction is the half that does not fail closed: a max-sell computed against too
 // small a floor is too generous and reverts on chain.
-const RENT_EXEMPT_CURVE = 2_136_720n;
+const RENT_EXEMPT_CURVE = 2_192_400n;
+/** The fixture curve's creation time, on the chain's clock. */
+const CREATED_AT = 1_765_000_000n;
 
 // ── encoders (fields concatenated in declaration order) ─────────────────────
 
@@ -65,6 +67,11 @@ const u64le = (v: bigint): Uint8Array => {
   return b;
 };
 const byte = (n: number): Uint8Array => Uint8Array.from([n]);
+const i64le = (v: bigint): Uint8Array => {
+  const b = new Uint8Array(8);
+  new DataView(b.buffer).setBigInt64(0, v, true);
+  return b;
+};
 
 function globalBytes(o: { paused?: boolean; ammConfigured?: boolean } = {}): Uint8Array {
   const venue = o.ammConfigured === false ? DEFAULT_PUBKEY : CP_SWAP_PROGRAM_ID;
@@ -105,6 +112,7 @@ function curveBytes(o: { realSol?: bigint; complete?: boolean; pool?: PublicKey 
     byte(253),
     u64le(36_900_000_000_000n), // platform_reserve_tokens, appended after bump
     byte(0), // platform_reserve_released
+    i64le(CREATED_AT), // created_at, the opening fee's start
   );
 }
 
@@ -433,7 +441,7 @@ function decodedCurve(
 ): Read<CurveAccount> {
   const d = decodeBondingCurve(curveBytes(o));
   if (!d.ok) throw new Error(d.reason);
-  return { kind: 'ok', value: { address: curvePda(MINT), curve: d.value, lamports } };
+  return { kind: 'ok', value: { address: curvePda(MINT), curve: d.value, lamports, chainNow: null } };
 }
 
 describe('classifyLaunch — the five phases, first match wins', () => {
@@ -593,7 +601,9 @@ describe('readLaunch — end to end', () => {
     expect(s.paused).toBe(false);
     expect(s.ammConfigured).toBe(true);
     expect(s.curve?.curve.realSolReserves).toBe(7n * SOL);
-    expect(rpc.reads).toHaveLength(3);
+    // The program, global, the curve, and the chain's clock (the opening fee runs on it).
+    expect(rpc.reads).toHaveLength(4);
+    expect(rpc.reads).toContain(SYSVAR_CLOCK_PUBKEY.toBase58());
   });
 
   it('the LIVE program id genuinely returns nothing — the placeholder is not deployed', async () => {
@@ -601,6 +611,43 @@ describe('readLaunch — end to end', () => {
     // every "not deployed" copy in the app needs revisiting.
     const s = await readLaunch(fakeRpc(), MINT, PROGRAM_ID);
     expect(s.phase.kind).toBe('not-deployed');
+  });
+});
+
+// The opening fee runs on the chain's clock, never the browser's: a buyer whose
+// computer is a minute fast would otherwise be quoted 1% and charged 50%.
+describe('readCurve reads the chain clock beside the curve', () => {
+  /** The Clock sysvar: slot, epoch start, epoch, leader epoch, then unix_timestamp at 32. */
+  const clockBytes = (unix: bigint, size = 40) => {
+    const b = new Uint8Array(size);
+    if (size >= 40) new DataView(b.buffer).setBigInt64(32, unix, true);
+    return b;
+  };
+  const withClock = (clock: AccountSnapshot | Error | undefined) =>
+    fakeRpc({
+      accounts: {
+        ...healthyAccounts(),
+        ...(clock ? { [SYSVAR_CLOCK_PUBKEY.toBase58()]: clock } : {}),
+      },
+    });
+  const chainNowOf = async (rpc: CurveRpc) => {
+    const r = await readCurve(rpc, MINT);
+    if (r.kind !== 'ok') throw new Error(r.kind);
+    return r.value.chainNow;
+  };
+
+  it('reads unix_timestamp from offset 32 as a signed i64', async () => {
+    const clock = snapshot(clockBytes(1_765_000_042n), 1_169_280, false, SYSVAR_CLOCK_PUBKEY);
+    expect(await chainNowOf(withClock(clock))).toBe(1_765_000_042n);
+    const before1970 = snapshot(clockBytes(-1n), 1_169_280, false, SYSVAR_CLOCK_PUBKEY);
+    expect(await chainNowOf(withClock(before1970))).toBe(-1n);
+  });
+
+  it('a clock it cannot read is unknown, never zero, and the curve still reads', async () => {
+    expect(await chainNowOf(withClock(undefined))).toBeNull();
+    expect(await chainNowOf(withClock(new Error('rpc down')))).toBeNull();
+    const short = snapshot(clockBytes(1_765_000_042n, 39), 1_169_280, false, SYSVAR_CLOCK_PUBKEY);
+    expect(await chainNowOf(withClock(short))).toBeNull();
   });
 });
 
@@ -614,6 +661,7 @@ const TERMS: CurveTerms = {
   tradeFeeBps: 100n,
   graduationTargetLamports: TARGET,
   migrationReserveLamports: RESERVE,
+  createdAt: null,
 };
 
 describe('curveProgress', () => {
@@ -770,7 +818,7 @@ describe('the account sizes the rent reads use', () => {
     // a stale value here does not fail loudly — it returns a rent floor for an
     // account of the wrong size and every budget check built on it is quietly off.
     expect(GLOBAL_CONFIG_SIZE).toBe(202);
-    expect(BONDING_CURVE_SIZE).toBe(179);
+    expect(BONDING_CURVE_SIZE).toBe(187);
     // The rent floor a sell and a migration budget are measured against. Wrong in
     // the permissive direction is the one that does not fail closed.
     expect(RENT_EXEMPT_CURVE).toBe(BigInt((128 + BONDING_CURVE_SIZE) * 6960));

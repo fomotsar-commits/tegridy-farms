@@ -125,6 +125,8 @@ pub struct GlobalConfig {
     /// launches to the rails that do. The protocol keeps the remainder.
     pub creator_fee_share_bps: u64,
     /// Virtual reserves every new curve opens with — these set the opening price.
+    /// Virtual tokens also set the shape: the price rises about (Vt + S) / Vt from the
+    /// first buy to graduation, where S is what the curve sells.
     pub initial_virtual_sol: u64,
     pub initial_virtual_token: u64,
     /// Token supply minted onto each curve.
@@ -170,9 +172,7 @@ pub struct GlobalConfig {
     /// Part of the launch economics, not a free parameter: the curve sells only
     /// `total - reserve`, so the price-continuity check runs on that. The clean
     /// retune is to scale `initial_virtual_token` by the same `(1 - bps)`, which
-    /// leaves the SOL raise unchanged. `update_global` cannot change virtual
-    /// tokens, so that retune is only available at `initialize_global`; a later
-    /// change here has to be absorbed by virtual SOL, the target or the reserve.
+    /// leaves the SOL raise unchanged; `update_global` can set both together.
     pub platform_reserve_bps: u64,
 }
 
@@ -236,9 +236,14 @@ pub struct BondingCurve {
     /// Readers: tokens sold = total supply - this - `real_token_reserves`.
     pub platform_reserve_tokens: u64,
     /// Always true: the reserve is paid at `create_launch`, which sets this.
-    /// Kept (rather than removed) so the account stays 179 bytes and no field
-    /// moves; it dates from a design that paid the reserve after graduation.
+    /// Kept (rather than removed) so no field moves; it dates from a design that
+    /// paid the reserve after graduation.
     pub platform_reserve_released: bool,
+
+    /// The chain clock's unix time at `create_launch`. A buy's opening fee is measured
+    /// from it (`curve::opening_fee_bps`), so no buyer can pick their own start. Appended
+    /// last: every older field keeps its offset, and the account is 187 bytes.
+    pub created_at: i64,
 }
 
 impl BondingCurve {

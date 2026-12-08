@@ -74,6 +74,19 @@ export const cfgLocal = { programId: LAUNCH, cpSwapProgram: CPSWAP, cluster: 'lo
 
 export const rent = (size: number): number => (128 + size) * 6_960;
 
+/**
+ * When the fixtures' curves were created, and the fake chain's clock: an hour apart, so
+ * a buy on a fixture curve pays the plain trade fee unless a test moves the clock.
+ */
+export const FIXTURE_CREATED_AT = 1_765_000_000n;
+export const FIXTURE_CHAIN_NOW = FIXTURE_CREATED_AT + 3_600n;
+
+export function i64le(v: bigint): Uint8Array {
+  const b = new Uint8Array(8);
+  new DataView(b.buffer).setBigInt64(0, v, true);
+  return b;
+}
+
 export function u64le(v: bigint): Uint8Array {
   const b = new Uint8Array(8);
   new DataView(b.buffer).setBigUint64(0, v, true);
@@ -143,6 +156,7 @@ export function freshCurve(mint: PublicKey, creator: PublicKey, g: GlobalConfig 
     platformReserveTokens: s.value.reserveTokens,
     // create_launch pays the reserve to the treasury and sets this in the same instruction.
     platformReserveReleased: true,
+    createdAt: FIXTURE_CREATED_AT,
   };
 }
 
@@ -165,6 +179,7 @@ export function encodeCurve(c: BondingCurve): Uint8Array {
   d[L.bump] = c.bump;
   d.set(u64le(c.platformReserveTokens), L.platformReserveTokens);
   d[L.platformReserveReleased] = c.platformReserveReleased ? 1 : 0;
+  d.set(i64le(c.createdAt), L.createdAt);
   return d;
 }
 
@@ -604,6 +619,7 @@ export class FakeChain {
     }
     c.set(globalPda(LAUNCH), { lamports: rent(202), owner: LAUNCH, data: encodeGlobal(g) });
     c.set(AMM_CONFIG, { lamports: rent(236), owner: CPSWAP, data: encodeAmmConfig() });
+    setClock(c, FIXTURE_CHAIN_NOW);
     return c;
   }
 
@@ -624,7 +640,7 @@ export class FakeChain {
   }
 
   addCurve(curve: BondingCurve, lamports?: bigint): this {
-    const floor = BigInt(rent(179));
+    const floor = BigInt(rent(187));
     return this.set(curvePda(curve.mint, LAUNCH), {
       lamports: Number(lamports ?? floor + curve.realSolReserves),
       owner: LAUNCH,
