@@ -77,6 +77,8 @@ function HeroDoors() {
           <Link
             key={door.label}
             to={door.to}
+            data-fx-magnet=""
+            data-fx-sheen=""
             state={opensSheet(door.to) ? SHEET_PRESS : undefined}
             className={`flex min-h-[44px] items-center justify-center rounded-lg px-2 py-2 text-center text-[13px] font-semibold leading-tight transition-all hover:brightness-110 sm:text-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${tone.ring}`}
             style={{ background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', ...tone.style }}

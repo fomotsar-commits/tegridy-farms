@@ -37,7 +37,7 @@ export function VenuePaths() {
 
   return (
     <section aria-label="Paths" className="pb-16">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="fx-stagger grid gap-3 sm:grid-cols-2">
         {paths.map((p) => (
           <Link
             key={p.to}

@@ -1,0 +1,196 @@
+// THE FX LAYER: one switch for every effect on the site, read once at boot.
+//
+// `html[data-fx]` says how much this device gets:
+//   off  : the visitor asked for reduced motion, or for less data. Nothing moves that did not before.
+//   lite : a phone, or a small machine. CSS only: light on touch, scroll sequences, a drifting glow
+//          over the art. No WebGL.
+//   full : a computer or a tablet with room to spare. Adds the live light over the art (WebGL),
+//          light that follows the pointer across every card, and the tilt on cards that ask for it.
+//
+// CSS reads the attribute (styles/fx.css), so a page gains every effect by its markup alone. Nothing
+// here changes a word, a number or a button's place: effects are light and motion laid OVER what is
+// there. Money forms stay still while they are used (fx.css: `:focus-within` and `[data-fx-still]`).
+import { flushSync } from 'react-dom';
+
+export type FxTier = 'off' | 'lite' | 'full';
+
+export interface FxEnv {
+  reducedMotion: boolean;
+  saveData: boolean;
+  coarsePointer: boolean;
+  /** The screen's short side, in CSS px. */
+  shortSide: number;
+  cores: number;
+  /** navigator.deviceMemory in GB, when the browser tells. */
+  memoryGb: number | null;
+}
+
+/** How much this device gets. Pure, so the rules are tested without a browser. */
+export function fxTierFor(env: FxEnv): FxTier {
+  if (env.reducedMotion || env.saveData) return 'off';
+  // A phone held either way (the same test RouteGlitch uses for "never on a phone").
+  if (env.coarsePointer && env.shortSide < 768) return 'lite';
+  if (env.cores > 0 && env.cores <= 4) return 'lite';
+  if (env.memoryGb !== null && env.memoryGb <= 4) return 'lite';
+  return 'full';
+}
+
+function readEnv(): FxEnv {
+  const mq = (q: string) => typeof window.matchMedia === 'function' && window.matchMedia(q).matches;
+  const nav = navigator as Navigator & { connection?: { saveData?: boolean }; deviceMemory?: number };
+  return {
+    reducedMotion: mq('(prefers-reduced-motion: reduce)'),
+    saveData: nav.connection?.saveData === true,
+    coarsePointer: mq('(pointer: coarse)'),
+    shortSide: Math.min(window.innerWidth, window.innerHeight),
+    cores: nav.hardwareConcurrency ?? 0,
+    memoryGb: typeof nav.deviceMemory === 'number' ? nav.deviceMemory : null,
+  };
+}
+
+let tier: FxTier = 'off';
+
+/** The tier in force now. 'off' before installFx runs and outside a browser. */
+export function fxTier(): FxTier {
+  return tier;
+}
+
+/** A WebGL failure, a lost context or a slow frame budget steps the site down for the rest of the visit. */
+export function fxStepDown(to: Exclude<FxTier, 'full'>): void {
+  if (tier === 'off' || tier === to) return;
+  tier = to;
+  document.documentElement.dataset.fx = tier;
+  window.dispatchEvent(new CustomEvent(FX_TIER_EVENT, { detail: tier }));
+}
+
+export const FX_TIER_EVENT = 'fx:tier';
+
+/**
+ * Every surface that takes light from the pointer. Glass cards and every card that carries
+ * CardArt (its art takes the light through CardArt's `background: inherit` screen layer), plus
+ * anything marked `data-fx-surface`. One selector, so CSS and the listener agree.
+ */
+const FX_SURFACE_NO_HAS =
+  '[data-fx-magnet], [data-fx-sheen], .glass-card, .glass-card-strong, .glass-card-subtle, .glass-card-animated, [data-fx-surface]';
+export const FX_SURFACE = `${FX_SURFACE_NO_HAS}, :has(> [data-card-art])`;
+
+let installed = false;
+
+/** Stamps html[data-fx] and starts the one pointer listener. Idempotent; call once from main.tsx. */
+export function installFx(): void {
+  if (installed || typeof window === 'undefined' || typeof document === 'undefined') return;
+  installed = true;
+  const root = document.documentElement;
+  const apply = () => {
+    tier = fxTierFor(readEnv());
+    root.dataset.fx = tier;
+    window.dispatchEvent(new CustomEvent(FX_TIER_EVENT, { detail: tier }));
+  };
+  apply();
+  // A visitor who turns reduced motion on mid-visit is heard at once.
+  if (typeof window.matchMedia === 'function') {
+    window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', apply);
+  }
+  installPointerLight();
+}
+
+/** Where the pointer was last, in viewport fractions: the art's light follows it (FxLight). */
+export const fxPointer = { x: 0.5, y: 0.35, at: 0 };
+
+function surfaceSelector(): string {
+  try {
+    document.querySelector(':has(> *)');
+    return FX_SURFACE;
+  } catch {
+    return FX_SURFACE_NO_HAS;
+  }
+}
+
+/**
+ * One listener for the whole document. The surface under the pointer gets --fx-x/--fx-y (px in
+ * its own box) and data-fx-hot; a touch gets data-fx-press for one beat, a ring of light where the
+ * finger landed. A rAF batches the writes, so a fast pointer costs one style write a frame.
+ */
+function installPointerLight(): void {
+  const selector = surfaceSelector();
+  let hot: HTMLElement | null = null;
+  let pending: PointerEvent | null = null;
+  let frame = 0;
+
+  const flush = () => {
+    frame = 0;
+    const e = pending;
+    pending = null;
+    if (!e || tier === 'off') return;
+    const target = e.target instanceof Element ? (e.target.closest(selector) as HTMLElement | null) : null;
+    if (target !== hot) {
+      hot?.removeAttribute('data-fx-hot');
+      hot = target;
+      hot?.setAttribute('data-fx-hot', '');
+    }
+    if (hot) {
+      const r = hot.getBoundingClientRect();
+      hot.style.setProperty('--fx-x', `${(e.clientX - r.left).toFixed(1)}px`);
+      hot.style.setProperty('--fx-y', `${(e.clientY - r.top).toFixed(1)}px`);
+      // -0.5 to 0.5 across the box: the tilt and the magnet read these (fx.css).
+      hot.style.setProperty('--fx-nx', ((e.clientX - r.left) / Math.max(1, r.width) - 0.5).toFixed(3));
+      hot.style.setProperty('--fx-ny', ((e.clientY - r.top) / Math.max(1, r.height) - 0.5).toFixed(3));
+    }
+  };
+
+  document.addEventListener(
+    'pointermove',
+    (e) => {
+      fxPointer.x = e.clientX / Math.max(1, window.innerWidth);
+      fxPointer.y = e.clientY / Math.max(1, window.innerHeight);
+      fxPointer.at = performance.now();
+      if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+      pending = e;
+      if (!frame) frame = requestAnimationFrame(flush);
+    },
+    { passive: true },
+  );
+  document.addEventListener(
+    'pointerleave',
+    () => {
+      hot?.removeAttribute('data-fx-hot');
+      hot = null;
+    },
+    { passive: true },
+  );
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      fxPointer.x = e.clientX / Math.max(1, window.innerWidth);
+      fxPointer.y = e.clientY / Math.max(1, window.innerHeight);
+      fxPointer.at = performance.now();
+      if (tier === 'off' || e.pointerType === 'mouse') return;
+      const target = e.target instanceof Element ? (e.target.closest(selector) as HTMLElement | null) : null;
+      if (!target) return;
+      const r = target.getBoundingClientRect();
+      target.style.setProperty('--fx-x', `${(e.clientX - r.left).toFixed(1)}px`);
+      target.style.setProperty('--fx-y', `${(e.clientY - r.top).toFixed(1)}px`);
+      // Restart the beat if the same card is pressed again before it ends.
+      target.removeAttribute('data-fx-press');
+      void target.offsetWidth;
+      target.setAttribute('data-fx-press', '');
+      window.setTimeout(() => target.removeAttribute('data-fx-press'), 650);
+    },
+    { passive: true },
+  );
+}
+
+/**
+ * Runs a state change inside a view transition when the browser has them and the tier allows:
+ * what was on screen morphs into what replaces it (a tab's panel, a sheet's step). Elsewhere it
+ * is the plain update, at once. Inside a transition the update runs a frame later, once the old
+ * frame is captured: never use it for anything a money form reads back in the same handler.
+ */
+export function fxMorph(update: () => void): void {
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+  if (tier === 'off' || typeof doc.startViewTransition !== 'function') {
+    update();
+    return;
+  }
+  doc.startViewTransition(() => flushSync(update));
+}

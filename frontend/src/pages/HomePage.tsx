@@ -57,6 +57,7 @@ import { BungalowHolders } from '../components/bungalow/BungalowHolders';
 import { BungalowBurn } from '../components/bungalow/BungalowBurn';
 import { BaylaLiberation, LIBERATION_ROOM } from '../components/bungalow/BaylaLiberation';
 import { RoomRail, type RoomStop } from '../components/bungalow/RoomRail';
+import { FxLight } from '../components/fx';
 
 /** A resident's page, section by section, as its rail names them (RoomRail.tsx). Each id is on its slot below. */
 const ROOM_STOPS = {
@@ -273,6 +274,8 @@ export default function HomePage() {
           fetchPriority="high"
           className="w-full h-full object-cover object-center"
         />
+        {/* Live light over the hero's art: it only adds light (components/fx/FxLight.tsx). */}
+        <FxLight variant="fill" strength={0.6} />
       </div>
 
       <div className="relative z-10 page-column mx-auto px-4 md:px-6">
@@ -822,12 +825,12 @@ export default function HomePage() {
             the open ones lit and the settled ones greyed while their people
             move in. Venue voice only: toweli keeps the classic home whole,
             an identity bungalow keeps its token-first home. */}
-        {!bungalowIdentity && !isToweliArrival && <VenueDoors />}
+        {!bungalowIdentity && !isToweliArrival && <div className="fx-rise"><VenueDoors /></div>}
 
         {/* THE ISLAND TODAY, under the doors (the island's venue review, item 9): BAYLA locked
             in the ladder, BAYLA fed to the fire, the flames, then the season and the last torch.
             Each part is read on load and drawn only if read; with nothing read, no strip. */}
-        {!bungalowIdentity && !isToweliArrival && <IslandStrip />}
+        {!bungalowIdentity && !isToweliArrival && <div className="fx-rise"><IslandStrip /></div>}
 
         {/* THE TIMELINE on the home (island answer twenty-four, build 7), under the island today. */}
         {!bungalowIdentity && !isToweliArrival && <TimelineStrip className="pb-16" />}
@@ -837,7 +840,7 @@ export default function HomePage() {
             care about it. It unmounts itself when the island's board is off or
             unreadable, so this gate is the only thing that decides whether it may
             appear, never whether it has anything to say. */}
-        {!bungalowIdentity && !isToweliArrival && <FlamesBoard limit={5} />}
+        {!bungalowIdentity && !isToweliArrival && <div className="fx-rise"><FlamesBoard limit={5} /></div>}
 
         {/* ARRIVAL FLOW 2026-08-31 (the noise cut): the farm's body speaks
             only in the farm's room. Core Loop, By the Numbers, the pulse and

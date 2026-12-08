@@ -37,16 +37,21 @@ import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { installGlobalHandlers } from './lib/errorReporting';
 import { captureStaticFirstFrameDraft } from './lib/firstFrameDraft';
 import { installStaleBuildReload } from './lib/staleBuild';
+import { installFx } from './lib/fx';
 
 installGlobalHandlers();
 // Before the first render: a tab open across a deploy fails its next lazy load.
 installStaleBuildReload();
+// Before the first render: html[data-fx] says how much light and motion this device gets (lib/fx.ts).
+installFx();
 
 // Import Nakamigos CSS eagerly to prevent Vite CSS preload errors.
 // When CSS is imported inside a lazy() chunk, Vite's __vitePreload tries to
 // <link rel="modulepreload"> the CSS which fails on some CDNs (Vercel edge).
 // Moving it here ensures it's in the main bundle and always available.
 import './nakamigos/App.css';
+// Last, so the FX layer's light lands over every card's own background.
+import './styles/fx.css';
 
 const el = document.getElementById('root');
 if (!el) throw new Error('Missing #root element');

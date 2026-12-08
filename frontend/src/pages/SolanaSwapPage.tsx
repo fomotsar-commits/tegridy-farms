@@ -13,6 +13,7 @@ import { askMoment, momentClip } from '../lib/momentShare';
 import { trackPageView } from '../lib/analytics';
 import { ArtImg } from '../components/ArtImg';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
+import { FxLight } from '../components/fx';
 import { FeatureNotDeployed } from '../components/ui/FeatureNotDeployed';
 import { FinePrint } from '../components/ui/FinePrint';
 import { CoinName } from '../components/ui/CoinName';
@@ -3020,10 +3021,13 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
         transition={{ duration: 0.4 }}
         className={home ? 'rounded-2xl p-4 relative overflow-hidden' : 'rounded-2xl p-5 relative overflow-hidden'}
         style={{ border: '1px solid rgba(255,255,255,0.12)' }}
+        data-fx-surface=""
       >
         <div className="absolute inset-0">
           <ArtImg pageId="swap" idx={2} alt="" loading="lazy" className="w-full h-full object-cover" />
           <div className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.87)' }} />
+          {/* Light over the card's veil, faint; it dims while the form is in use (styles/fx.css). */}
+          <FxLight variant="fill" strength={0.38} />
         </div>
 
         <div className="relative z-10">
