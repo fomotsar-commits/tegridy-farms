@@ -403,7 +403,7 @@ jobs:
       - name: Monitoring rule unit tests
         if: ${{ !cancelled() }}
         working-directory: .
-        run: node --test contracts/monitoring/lib/arbLinkage.test.mjs scripts/monitoring/lib/pausePlan.test.mjs
+        run: node --test contracts/monitoring/lib/arbLinkage.test.mjs scripts/monitoring/lib/pausePlan.test.mjs scripts/monitoring/lib/keeperHeartbeat.test.mjs
 
       # The price keeper (keeper/). Week 1 is WATCH-ONLY, and watchOnly.test.mjs is
       # what keeps it so: no signing construct, no send, no npm dependency. Plain
