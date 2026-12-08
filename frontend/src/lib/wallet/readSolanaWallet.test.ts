@@ -471,12 +471,49 @@ describe('readSolanaRangePositions', () => {
     expect(priceOf).not.toHaveBeenCalled();
   });
 
-  it('a pool of two coins neither of which is a pairing coin links to its first coin alone: there is no pair to name', async () => {
+  // PR #1454 review: the Range tab cannot pick a pair with no pairing coin, so a link to its first
+  // coin opened that coin with SOL, a pair that is not this position.
+  it('a pool of two coins neither of which is a pairing coin opens the Range tab at your positions: the tab cannot pick that pair', async () => {
     const [a, b] = [key(63).toBase58(), key(64).toBase58()];
     const w = position({ token: b });
     (w.pool as { tokenMint0: string }).tokenMint0 = a;
-    const leg = await readSolanaRangePositions(OWNER, { read: answer([w]), prices: async () => ({}) });
-    expect(leg.status === 'ok' && leg.rows.map((r) => r.to)).toEqual([`/range-pools?mint=${a}`]);
+    const leg = await readSolanaRangePositions(OWNER, { read: answer([w]), prices: async () => ({}), visible: true });
+    expect(leg.status === 'ok' && leg.rows.map((r) => r.to)).toEqual(['/range-pools#your-range-positions']);
+  });
+
+  // PR #1454 review: the range part scanned the wallet's coins a second time on every board load.
+  describe("from the board's one scan of the wallet", () => {
+    const counted = (o: Parameters<typeof fakeRpc>[0]) => {
+      const calls: string[] = [];
+      const base = fakeRpc(o);
+      const rpc: SolanaRpc = async (method, params) => {
+        calls.push(method === 'getTokenAccountsByOwner' ? `${method}:${((params as unknown[])[1] as { programId: string }).programId}` : method);
+        return base(method, params);
+      };
+      return { rpc, calls };
+    };
+    const scans = (calls: string[]) => calls.filter((c) => c.startsWith('getTokenAccountsByOwner')).sort();
+
+    it('shares the scan the coins made: each token program is read once between them', async () => {
+      const { rpc, calls } = counted({ lamports: 1, classic: [tokenAccount(COIN_A, 1_000_000n, TOKEN_PROGRAM)], mints: { [COIN_A.toBase58()]: mintAccount(6) } });
+      const [, range] = await Promise.all([readSolanaHoldings(OWNER, { coins, rpc, prices: async () => ({}) }), readSolanaRangePositions(OWNER, { rpc })]);
+      expect(range).toEqual({ status: 'ok', rows: [] });
+      expect(scans(calls)).toEqual([`getTokenAccountsByOwner:${TOKEN_2022_PROGRAM}`, `getTokenAccountsByOwner:${TOKEN_PROGRAM}`].sort());
+    });
+
+    it('a wallet holding exactly one of no coin costs no read past the scan', async () => {
+      const { rpc, calls } = counted({ classic: [tokenAccount(COIN_A, 1_000_000n, TOKEN_PROGRAM)] });
+      expect(await readSolanaRangePositions(OWNER, { rpc })).toEqual({ status: 'ok', rows: [] });
+      expect(calls.filter((c) => !c.startsWith('getTokenAccountsByOwner'))).toEqual([]);
+    });
+
+    // Which records it looks up: readSolanaWallet.rangeScan.test.ts (node: a record's address is a
+    // program address, and deriving one is realm-sensitive under jsdom).
+
+    it('a scan that fails is this part unread, never none', async () => {
+      const { rpc } = counted({ fail: [`getTokenAccountsByOwner:${TOKEN_2022_PROGRAM}`] });
+      expect(await readSolanaRangePositions(OWNER, { rpc })).toMatchObject({ status: 'unread' });
+    });
   });
 
   it('names a coin with no room by its own ticker, says its whole address, and carries it for the picture', async () => {

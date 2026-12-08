@@ -16,7 +16,7 @@ import { withReadCommitment } from '../../components/solana/curve/confirmedRpc';
 import { browserLpReaders } from '../../components/solana/lp/readers';
 import { lpFetch } from '../solana/lp/readFetch';
 import { noteResponse } from '../solana/lp/rpcBudget';
-import { getMultipleAccounts, getTokenAccountsByOwner } from '../solana/lp/accounts';
+import { getMultipleAccounts, getTokenAccountsByOwner, type TokenAccountEntry } from '../solana/lp/accounts';
 import { TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, WSOL_MINT, decodeMintAccount, readTokenSafety, type TokenSafety } from '../solana/lp/tokenSafety';
 import { siteNamed, tokenSymbol } from '../solana/lp/identity';
 import { getUsdPrices } from '../jupiter';
@@ -28,8 +28,8 @@ import { bungalowByAddress, type Bungalow } from '../bungalows';
 import { OTHER_COIN_MIN_USD, clipReason, fmtAmount, islandCoinsOn, unlockWords, usdOf, type HoldingRow, type Leg, type PositionRow, type StakeTarget } from './walletRows';
 import { offIslandCoinsOn, type OffIslandCoin } from './offIslandCoins';
 import { RANGE_PROGRAM_ID, rangeProgramNamed } from '../solana/clmm/program';
-import { rangePoolsVisible } from '../solana/clmm/programId';
-import { readWalletPositions, type Read, type WalletPositionsRead } from '../solana/clmm/read';
+import { RANGE_POSITIONS_SECTION, rangePoolsVisible } from '../solana/clmm/programId';
+import { readHeldPositions, type HeldOne, type Read, type WalletPositionsRead } from '../solana/clmm/read';
 import { readPair } from '../solana/lp/quotes';
 
 const SOL_DECIMALS = 9;
@@ -89,30 +89,47 @@ function lamportsOf(payload: unknown): bigint {
 let boardRpc: SolanaRpc | null = null;
 const rpcFor = (rpc: SolanaRpc | undefined) => rpc ?? (boardRpc ??= chainRpc());
 
-/** How long one read of a wallet's coins serves every leg that asks: the holdings and the other coins. */
+/** How long one read of a wallet's coins serves every leg that asks: the holdings, the other coins and the range positions. */
 const HELD_SHARE_MS = 3_000;
-const heldReads = new WeakMap<SolanaRpc, Map<string, { at: number; read: Promise<Map<string, bigint>> }>>();
+type HeldAccounts = { classic: TokenAccountEntry[]; t22: TokenAccountEntry[] };
+const heldReads = new WeakMap<SolanaRpc, Map<string, { at: number; read: Promise<HeldAccounts> }>>();
 
 /**
- * Every coin the wallet holds, by mint, under both token programs, amounts above zero summed.
- * One read serves the legs that ask within a few seconds (a failed read is not kept).
+ * Every token account the wallet holds, under both token programs. One read serves the legs that
+ * ask within a few seconds (a failed read is not kept).
  */
-function heldMints(rpc: SolanaRpc, owner: string): Promise<Map<string, bigint>> {
-  const byOwner = heldReads.get(rpc) ?? new Map<string, { at: number; read: Promise<Map<string, bigint>> }>();
+function heldAccounts(rpc: SolanaRpc, owner: string): Promise<HeldAccounts> {
+  const byOwner = heldReads.get(rpc) ?? new Map<string, { at: number; read: Promise<HeldAccounts> }>();
   heldReads.set(rpc, byOwner);
   const hit = byOwner.get(owner);
   if (hit && Date.now() - hit.at < HELD_SHARE_MS) return hit.read;
   const read = Promise.all([
     getTokenAccountsByOwner(rpc, owner, TOKEN_PROGRAM, toBase58),
     getTokenAccountsByOwner(rpc, owner, TOKEN_2022_PROGRAM, toBase58),
-  ]).then(([classic, t22]) => {
-    const byMint = new Map<string, bigint>();
-    for (const t of [...classic, ...t22]) if (t.amount > 0n) byMint.set(t.mint, (byMint.get(t.mint) ?? 0n) + t.amount);
-    return byMint;
-  });
+  ]).then(([classic, t22]) => ({ classic, t22 }));
   byOwner.set(owner, { at: Date.now(), read });
   read.catch(() => { if (byOwner.get(owner)?.read === read) byOwner.delete(owner); });
   return read;
+}
+
+/** Every coin the wallet holds, by mint, under both token programs, amounts above zero summed. */
+async function heldMints(rpc: SolanaRpc, owner: string): Promise<Map<string, bigint>> {
+  const { classic, t22 } = await heldAccounts(rpc, owner);
+  const byMint = new Map<string, bigint>();
+  for (const t of [...classic, ...t22]) if (t.amount > 0n) byMint.set(t.mint, (byMint.get(t.mint) ?? 0n) + t.amount);
+  return byMint;
+}
+
+/**
+ * The wallet's range positions, from the board's one scan of its coins (heldAccounts): only the
+ * accounts holding one of their coin can be a position's NFT, and a wallet with none costs no
+ * further read. The Range tab's own reader from there (readHeldPositions).
+ */
+async function heldRangePositions(rpc: SolanaRpc, owner: string): Promise<Read<WalletPositionsRead>> {
+  const { classic, t22 } = await heldAccounts(rpc, owner);
+  const one = (list: TokenAccountEntry[], nftProgram: HeldOne['nftProgram']) =>
+    list.filter((t) => t.amount === 1n).map((t): HeldOne => ({ address: t.address, mint: t.mint, nftProgram }));
+  return readHeldPositions(rpc, RANGE_PROGRAM_ID, [...one(t22, 'token-2022'), ...one(classic, 'token')]);
 }
 
 /** SOL, every island coin on Solana and every coin on offIslandCoins.ts the wallet holds, with USD where Jupiter priced it. */
@@ -346,7 +363,7 @@ export async function readSolanaPoolShares(owner: string, opts: { prices?: Price
 type RangePositionsReader = (owner: string) => Promise<Read<WalletPositionsRead>>;
 
 /**
- * The wallet's range positions, through the Range tab's own reader (readWalletPositions): the
+ * The wallet's range positions, through the Range tab's own reader (heldRangePositions): the
  * pair, in or out of range, what it holds now and the fees it could collect, and its worth. The
  * worth is what it holds now, the Range tab's "Holds now", at a read price for each side; fees
  * and rewards not yet collected are left out of it, as a lock's "earned" is (walletRows.ts).
@@ -355,15 +372,17 @@ type RangePositionsReader = (owner: string) => Promise<Read<WalletPositionsRead>
  * the board's total is then not printed, rather than printed without it.
  *
  * While the Range tab is closed (rangePoolsVisible), its positions are still read and counted (they
- * hold the wallet's coins all the same) but their rows open nothing: the route is not there.
+ * hold the wallet's coins all the same) but their rows open nothing: the route is not there. A pair
+ * the tab cannot pick (no pairing coin on either side, readPair) opens the tab's list of the
+ * wallet's positions, where it is, rather than a pair that is not it.
  */
 export async function readSolanaRangePositions(
   owner: string,
-  opts: { read?: RangePositionsReader; prices?: PriceRead; visible?: boolean } = {},
+  opts: { read?: RangePositionsReader; prices?: PriceRead; visible?: boolean; rpc?: SolanaRpc } = {},
 ): Promise<Leg<PositionRow>> {
   const open = opts.visible ?? rangePoolsVisible();
   const read: RangePositionsReader | null = opts.read
-    ?? (rangeProgramNamed() ? (o) => readWalletPositions(rpcFor(undefined), RANGE_PROGRAM_ID, new PublicKey(o)) : null);
+    ?? (rangeProgramNamed() ? (o) => heldRangePositions(rpcFor(opts.rpc), o) : null);
   if (!read) return { status: 'ok', rows: [] };
   try {
     const got = await read(owner);
@@ -413,7 +432,8 @@ export async function readSolanaRangePositions(
       return {
         key: `range:${w.position.address}`, roomId: home?.id ?? null, ...(room ? {} : { mint: token.mint }), chain: 'solana',
         // The Range tab on this position's own pair: its coin, and the pairing coin when it has one.
-        title: `${tokenSym} / ${quoteSym} range`, facts, usd, to: open ? `/range-pools?mint=${token.mint}${paired ? `&quote=${quote.mint}` : ''}` : null,
+        title: `${tokenSym} / ${quoteSym} range`, facts, usd,
+        to: !open ? null : paired ? `/range-pools?mint=${token.mint}&quote=${quote.mint}` : `/range-pools#${RANGE_POSITIONS_SECTION}`,
       };
     });
     return { status: 'ok', rows };

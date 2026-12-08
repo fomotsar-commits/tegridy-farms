@@ -676,6 +676,12 @@ describe('what you put in rounds up, for a token kept to nine decimals', () => {
 });
 
 describe('your positions', () => {
+  // The dashboard links a position whose pair this page cannot pick here (readSolanaRangePositions).
+  it('the card is where a link to your range positions lands (#your-range-positions)', async () => {
+    show(readers());
+    expect(await screen.findByTestId('range-positions')).toHaveAttribute('id', 'your-range-positions');
+  });
+
   it('asks for a wallet first', async () => {
     show(readers());
     const card = await screen.findByTestId('range-positions');
