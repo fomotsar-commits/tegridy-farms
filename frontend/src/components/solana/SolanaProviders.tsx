@@ -15,6 +15,7 @@ import {
 } from '../../lib/solanaWallets';
 import { TangemWalletAdapter, WalletConnectWalletAdapter } from '../../lib/solanaWalletConnect';
 import { PhantomSignInWalletAdapter } from '../../lib/solanaPhantomConnect';
+import { PrivySignInWalletAdapter } from '../../lib/solanaPrivyConnect';
 // THE WALLET LIST'S STYLESHEET IS NOT IMPORTED HERE (2026-11-11). src/main.tsx imports the vendored
 // styles/wallet-adapter-ui.css, so its rules ride the entry's stylesheet. Imported here it became a
 // stylesheet of this lazy chunk's own, fetched when the chunk was asked for, and WebKit (every
@@ -103,7 +104,8 @@ import {
  * "Continue with Google or Apple" (2026-12-07, roadmap item 7) is Phantom's
  * embedded wallet, for a visitor with no wallet at all: lib/solanaPhantomConnect.ts.
  * It reads VITE_PHANTOM_APP_ID; unset, it reports Unsupported and there is no row,
- * and the build carries none of Phantom's SDK.
+ * and the build carries none of Phantom's SDK. "Continue with X" (2026-12-08) is
+ * Privy's, lib/solanaPrivyConnect.ts, the same way behind VITE_PRIVY_APP_ID.
  */
 /**
  * Hands this page's Solana connection to the top bar (lib/solanaSurface.ts),
@@ -258,6 +260,8 @@ export function SolanaProviders({ children, own = false, mixed = false }: { chil
       // Unset VITE_PHANTOM_APP_ID (CI, previews, and production until the owner has one):
       // Unsupported, so no row and no Phantom SDK in the build.
       new PhantomSignInWalletAdapter(),
+      // Unset VITE_PRIVY_APP_ID: the same, for X sign-in and Privy's SDK.
+      new PrivySignInWalletAdapter(),
     ];
   }, []);
   return (

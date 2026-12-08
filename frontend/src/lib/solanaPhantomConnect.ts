@@ -10,24 +10,17 @@ import {
   WalletPublicKeyError,
   WalletReadyState,
   WalletSignTransactionError,
-  isVersionedTransaction,
   type SupportedTransactionVersions,
   type WalletName,
 } from '@solana/wallet-adapter-base';
 import { PublicKey, type Transaction, type VersionedTransaction } from '@solana/web3.js';
-import { ed25519 } from '@noble/curves/ed25519';
 // TYPE-ONLY. The SDK (about 1 MB unpacked with ethers and axios under it) is loaded with
 // import() in loadPhantom(), behind the literal VITE_PHANTOM_APP_ID, so a build without an
 // App ID carries none of it and a build with one fetches it only on a press or a return.
 import type { BrowserSDK } from '@phantom/browser-sdk';
 import { PHANTOM_ICON } from './walletIcons';
-import {
-  clearPhantomSignIn,
-  markPhantomSignIn,
-  phantomReturnUrl,
-  phantomSignInReturn,
-  strippedOfSignInParams,
-} from './phantomSignIn';
+import { finishSignInTrip, phantomTrip } from './signInTrip';
+import { messageBytes, putVerifiedSignature } from './solanaVerifiedSignature';
 
 /**
  * "Continue with Google or Apple": Phantom Connect's embedded wallet (@phantom/browser-sdk),
@@ -36,15 +29,14 @@ import {
  * VITE_PHANTOM_APP_ID this row does not exist.
  *
  *  - The press leaves the page for Phantom's sign-in (connect.phantom.app) and comes back to
- *    PHANTOM_RETURN_PATH with a one-time code (lib/phantomSignIn.ts). On that load the saved
+ *    SIGN_IN_RETURN_PATH with a one-time code (lib/signInTrip.ts). On that load the saved
  *    wallet is restored, which here finishes the sign-in, then the visitor is taken back to
  *    where they pressed.
  *  - Phantom holds the keys and signs on its own servers when this site asks. It shows no
  *    approval screen of its own: this site's review before Sign is the only one. The connect
  *    list says so before the visitor leaves (SolanaWalletModal.tsx).
- *  - A signature is VERIFIED over OUR message bytes before it is used, in RFC 8032 strict
- *    mode, and put on OUR transaction (as solanaWalletConnect.ts rule 6): what is sent is
- *    exactly what the review showed, whatever Phantom's service returns.
+ *  - A signature is VERIFIED over OUR message bytes before it is used, and put on OUR
+ *    transaction (lib/solanaVerifiedSignature.ts).
  *  - providers: ['google', 'apple'] only. Never 'injected': the SDK would then fall back to
  *    the Phantom extension, which has its own row.
  */
@@ -68,17 +60,6 @@ export function phantomAppId(): string {
 function solanaAddressOf(sdk: BrowserSDK): string | null {
   const found = sdk.getAddresses().find((a) => String(a.addressType).toLowerCase() === 'solana');
   return found?.address ?? null;
-}
-
-/** The signature bytes for `signer` in a transaction Phantom's service returned. */
-function signatureFor(returned: Transaction | VersionedTransaction, signer: PublicKey): Uint8Array | null {
-  if (isVersionedTransaction(returned)) {
-    const keys = returned.message.staticAccountKeys.slice(0, returned.message.header.numRequiredSignatures);
-    const index = keys.findIndex((key) => key.equals(signer));
-    return index >= 0 ? (returned.signatures[index] ?? null) : null;
-  }
-  const entry = returned.signatures.find((s) => s.publicKey.equals(signer));
-  return entry?.signature ? new Uint8Array(entry.signature) : null;
 }
 
 export class PhantomSignInWalletAdapter extends BaseSignerWalletAdapter {
@@ -133,7 +114,7 @@ export class PhantomSignInWalletAdapter extends BaseSignerWalletAdapter {
       providers: ['google', 'apple'],
       appId: this._appId,
       addressTypes: [AddressType.solana],
-      authOptions: { redirectUrl: phantomReturnUrl(window.location.origin) },
+      authOptions: { redirectUrl: phantomTrip.returnUrl(window.location.origin) },
       // No restore here: 2.0.5's constructor starts none (only wallet discovery), and this
       // adapter restores when WalletProvider asks, through autoConnect().
     });
@@ -174,7 +155,7 @@ export class PhantomSignInWalletAdapter extends BaseSignerWalletAdapter {
       throw walletError;
     } finally {
       this._connecting = false;
-      this._afterReturn(restored);
+      finishSignInTrip(phantomTrip, restored, (path) => PhantomSignInWalletAdapter.leaveTo(path));
     }
   }
 
@@ -188,40 +169,20 @@ export class PhantomSignInWalletAdapter extends BaseSignerWalletAdapter {
       if (this._readyState !== WalletReadyState.Loadable) throw new WalletNotReadyError();
       this._connecting = true;
       const sdk = await this._sdkInstance();
-      markPhantomSignIn(window.location.href);
+      phantomTrip.mark(window.location.href);
       await sdk.connect({ provider: this._provider });
       if (sdk.isConnected()) {
-        clearPhantomSignIn();
+        phantomTrip.clear();
         this._adopt(sdk);
       }
     } catch (error) {
-      clearPhantomSignIn();
+      phantomTrip.clear();
       const walletError = error instanceof WalletError ? error : new WalletConnectionError((error as Error)?.message, error);
       this.emit('error', walletError);
       throw walletError;
     } finally {
       this._connecting = false;
     }
-  }
-
-  /**
-   * Only while this tab has a sign-in pending (a page's own `?code=` is not ours). A visitor
-   * who pressed somewhere else (a coin link) goes back there by a full load, so that page
-   * reads its own address from the start. Otherwise Phantom's params leave the address bar.
-   * Nothing restored ends the trip, and only Phantom's own return (a refusal) moves anyone:
-   * a later page after an abandoned sign-in stays where it is.
-   */
-  private _afterReturn(restored: boolean): void {
-    const href = window.location.href;
-    const clean = strippedOfSignInParams(href);
-    const trip = phantomSignInReturn(href);
-    if (!trip) return;
-    if (!restored) {
-      clearPhantomSignIn();
-      if (!clean) return;
-    }
-    if (trip.back) PhantomSignInWalletAdapter.leaveTo(trip.back);
-    else if (clean) window.history.replaceState(window.history.state, '', clean);
   }
 
   async disconnect(): Promise<void> {
@@ -248,19 +209,9 @@ export class PhantomSignInWalletAdapter extends BaseSignerWalletAdapter {
       const publicKey = this._publicKey;
       if (!sdk || !publicKey || !sdk.isConnected()) throw new WalletNotConnectedError();
       try {
-        const message = isVersionedTransaction(transaction)
-          ? transaction.message.serialize()
-          : (transaction as Transaction).serializeMessage();
+        const message = messageBytes(transaction);
         const returned = (await sdk.solana.signTransaction(transaction)) as Transaction | VersionedTransaction;
-        const signature = signatureFor(returned, publicKey);
-        if (!signature || signature.length !== 64 || !ed25519.verify(signature, message, publicKey.toBytes(), { zip215: false })) {
-          throw new Error("Phantom's signature doesn't match this transaction. Nothing was sent");
-        }
-        (transaction as { addSignature(k: PublicKey, s: Uint8Array): void }).addSignature(
-          publicKey,
-          isVersionedTransaction(transaction) ? signature : Buffer.from(signature),
-        );
-        return transaction;
+        return putVerifiedSignature(transaction, message, returned, publicKey, 'Phantom');
       } catch (error) {
         throw new WalletSignTransactionError((error as Error)?.message, error);
       }

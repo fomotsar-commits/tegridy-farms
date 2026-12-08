@@ -7,7 +7,7 @@ import {
   useSolanaSurface,
   wantOwnSolana,
 } from '../../lib/solanaSurface';
-import { phantomSignInPending } from '../../lib/phantomSignIn';
+import { signInPending } from '../../lib/signInTrip';
 
 /**
  * The top bar's own Solana connection, on pages with no Solana section.
@@ -85,10 +85,10 @@ export function TopBarSolana({ solanaPage }: { solanaPage: boolean }) {
   // A wallet connected on an earlier visit: restore it here too, so the address
   // is in the top bar on every page and not only on the Solana ones.
   useEffect(() => {
-    // Opened by an "Open app" press in another browser, or back from Phantom's
-    // Google or Apple sign-in (lib/phantomSignIn.ts): that visitor is waiting on
-    // the connect, so it loads now, not after the page has settled.
-    if (solanaHandoffPending() || phantomSignInPending()) {
+    // Opened by an "Open app" press in another browser, or back from a Google,
+    // Apple or X sign-in (lib/signInTrip.ts): that visitor is waiting on the
+    // connect, so it loads now, not after the page has settled.
+    if (solanaHandoffPending() || signInPending()) {
       wantOwnSolana();
       return;
     }

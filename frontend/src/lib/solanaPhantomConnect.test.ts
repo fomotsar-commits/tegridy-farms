@@ -55,7 +55,8 @@ vi.mock('@phantom/browser-sdk', () => ({
 }));
 
 const mod = await import('./solanaPhantomConnect');
-const { phantomSignInPending } = await import('./phantomSignIn');
+const { phantomTrip } = await import('./signInTrip');
+const phantomSignInPending = () => phantomTrip.pending();
 const APP_ID = 'test-app-id-0001';
 const wallet = Keypair.generate();
 

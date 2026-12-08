@@ -28,7 +28,7 @@ import {
   setSolanaSurface,
   wantOwnSolana,
 } from '../../lib/solanaSurface';
-import { markPhantomSignIn } from '../../lib/phantomSignIn';
+import { phantomTrip, privyTrip } from '../../lib/signInTrip';
 
 /** Lets the lazy import and its Suspense settle. */
 const settle = () =>
@@ -118,11 +118,14 @@ describe("TopBarSolana: the top bar's own Solana connection", () => {
     expect(await screen.findByTestId('own-solana')).toBeTruthy();
   });
 
-  // Back from Phantom's Google or Apple sign-in (lib/phantomSignIn.ts), maybe on the page
-  // the visitor pressed from: the wallet is restored there, so the Solana code loads at
-  // once. MUTATION CHECK: drop phantomSignInPending() from TopBarSolana's effect.
-  it('mounts at once on a page a Google or Apple sign-in is finishing on', async () => {
-    markPhantomSignIn('https://memetics.test/launch');
+  // Back from a Google, Apple or X sign-in (lib/signInTrip.ts), maybe on the page the
+  // visitor pressed from: the wallet is restored there, so the Solana code loads at once.
+  // MUTATION CHECK: drop signInPending() from TopBarSolana's effect, or either trip from it.
+  it.each([
+    ['a Google or Apple', phantomTrip],
+    ['an X', privyTrip],
+  ])('mounts at once on a page %s sign-in is finishing on', async (_label, trip) => {
+    trip.mark('https://memetics.test/launch');
     render(<TopBarSolana solanaPage={false} />);
     expect(getSolanaSurfaceState().ownWanted).toBe(true);
     await settle();

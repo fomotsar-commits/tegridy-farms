@@ -12,6 +12,7 @@ import {
 } from '../../lib/solanaWallets';
 import { TangemWalletAdapter, WalletConnectWalletAdapter } from '../../lib/solanaWalletConnect';
 import { PhantomSignInWalletAdapter } from '../../lib/solanaPhantomConnect';
+import { PrivySignInWalletAdapter } from '../../lib/solanaPrivyConnect';
 import type { Adapter } from '@solana/wallet-adapter-base';
 
 /**
@@ -63,6 +64,7 @@ const LEGACY_ADAPTERS: ReadonlyArray<readonly [name: string, adapter: () => Adap
   ['Tangem', () => new TangemWalletAdapter({ projectId: 'test' }) as unknown as Adapter],
   ['WalletConnect', () => new WalletConnectWalletAdapter({ projectId: 'test' }) as unknown as Adapter],
   ['Phantom (Google or Apple)', () => new PhantomSignInWalletAdapter({ appId: 'test-app-id' }) as unknown as Adapter],
+  ['Privy (X)', () => new PrivySignInWalletAdapter({ appId: 'test-app-id' }) as unknown as Adapter],
 ];
 
 describe('Solana legacy adapters can send what this venue sends', () => {
@@ -107,6 +109,7 @@ describe('Solana legacy adapters can send what this venue sends', () => {
         'TangemWalletAdapter',
         'WalletConnectWalletAdapter',
         'PhantomSignInWalletAdapter',
+        'PrivySignInWalletAdapter',
       ]),
     );
     expect(mounted.length).toBe(LEGACY_ADAPTERS.length);

@@ -110,3 +110,39 @@ describe("vercel.json CSP connect-src: Phantom's Google or Apple sign-in", () =>
     for (const host of hosts) expect(cspAllows('connect-src', `https://${host}/`), `connect-src blocks ${host}`).toBe(true);
   });
 });
+
+// Privy's X sign-in (lib/solanaPrivyConnect.ts). The page LEAVES for X's sign-in (a
+// navigation), then talks to Privy's API and runs Privy's hidden key frame, both on the
+// SDK's base URL. Blocked, the visitor comes back from X to a page that cannot sign in, in
+// production only. The host is read from the installed SDK's own build.
+describe("vercel.json CSP: Privy's X sign-in", () => {
+  // The package exports no ./package.json: walk up from its entry to its own.
+  const coreBuild = (): string => {
+    let dir = dirname(require.resolve('@privy-io/js-sdk-core'));
+    while (!existsSync(join(dir, 'package.json'))) {
+      expect(dirname(dir), 'no package.json for @privy-io/js-sdk-core').not.toBe(dir);
+      dir = dirname(dir);
+    }
+    const { name, module } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf-8')) as { name: string; module: string };
+    expect(name).toBe('@privy-io/js-sdk-core');
+    return readFileSync(join(dir, module), 'utf-8');
+  };
+
+  it('permits the API and the key frame on the base URL the SDK defaults to', () => {
+    const base = coreBuild().match(/baseUrl\s*=\s*\w+\.baseUrl\s*\?\?\s*[`'"]([^`'"]+)[`'"]/)?.[1];
+    expect(base, 'no default baseUrl in @privy-io/js-sdk-core: find where it signs in now').toBeTruthy();
+    expect(cspAllows('connect-src', `${base}/api/v1/oauth/init`), `connect-src blocks ${base}: X sign-in cannot start`).toBe(true);
+    expect(cspAllows('frame-src', `${base}/apps/app/embedded-wallets`), `frame-src blocks ${base}: no wallet, no signature`).toBe(true);
+  });
+
+  it('permits every privy.io host its build names, but the docs', () => {
+    const hosts = new Set(
+      urlLiterals(coreBuild(), 'https')
+        .map((url) => new URL(url.replace(/\$\{[^}]*\}/g, 'x')).hostname)
+        // privy.io itself appears only inside sign-in message text; docs.privy.io only in error text.
+        .filter((host) => host.endsWith('.privy.io') && host !== 'docs.privy.io'),
+    );
+    expect(hosts.size, 'no privy.io host found in the SDK build').toBeGreaterThan(0);
+    for (const host of hosts) expect(cspAllows('connect-src', `https://${host}/`), `connect-src blocks ${host}`).toBe(true);
+  });
+});

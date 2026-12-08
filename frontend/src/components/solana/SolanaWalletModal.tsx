@@ -21,7 +21,9 @@ import { toast } from 'sonner';
 import {
   PHONE_WALLET_ROW,
   SIGN_IN_ROW,
+  X_SIGN_IN_ROW,
   hasExtension,
+  isSignInRow,
   opensInWalletApp,
   orderWallets,
   rowStatus,
@@ -128,6 +130,9 @@ import { usePhoneWalletFailure, type PhoneWalletFailure } from './usePhoneWallet
  *     Phantom holds the wallet's keys (owner's answer to roadmap question 12:
  *     yes, said on screen). Its Google and Apple buttons pick the sign-in and
  *     select the row; the page then leaves for Phantom.
+ * 14. "Continue with X" (lib/solanaPrivyConnect.ts, owner 2026-12-08) opens its
+ *     own panel the same way: who holds the key (Privy), that the coins cannot
+ *     yet leave this site, and why there is no Instagram.
  */
 
 const FADE_MS = 150;
@@ -204,8 +209,8 @@ function SolanaWalletModal({ phoneWallet }: { phoneWallet: PhoneWalletFailure })
   );
   // The QR row exists here: Trust's, Jupiter's and Tangem's rows can show its QR (change 7).
   const canScan = walletConnectWallet !== null;
-  // Change 13: the Google or Apple panel is showing in place of the list.
-  const [signIn, setSignIn] = useState(false);
+  // Changes 13 and 14: a sign-in panel is showing in place of the list.
+  const [signIn, setSignIn] = useState<'google-or-apple' | 'x' | null>(null);
   // The wallet whose row opened the QR (change 7), named on it; null for the
   // WalletConnect row itself.
   const [scanFor, setScanFor] = useState<ScanFor | null>(null);
@@ -289,8 +294,8 @@ function SolanaWalletModal({ phoneWallet }: { phoneWallet: PhoneWalletFailure })
     wasPairingActive.current = pairingActive;
     document.getElementById(titleId)?.focus();
   }, [pairingActive, titleId]);
-  // The same for the Google or Apple panel (change 13): its row, or its Back, is gone.
-  const wasSignIn = useRef(false);
+  // The same for a sign-in panel (changes 13, 14): its row, or its Back, is gone.
+  const wasSignIn = useRef<typeof signIn>(null);
   useEffect(() => {
     if (signIn === wasSignIn.current) return;
     wasSignIn.current = signIn;
@@ -315,9 +320,10 @@ function SolanaWalletModal({ phoneWallet }: { phoneWallet: PhoneWalletFailure })
   const handleWalletClick = useCallback(
     (event: MouseEvent, clicked: Wallet) => {
       event.preventDefault();
-      // Change 13: the panel that says who holds the keys, before anything leaves.
-      if (clicked.adapter.name === SIGN_IN_ROW && !(connectedAs !== null && selected?.adapter.name === SIGN_IN_ROW)) {
-        setSignIn(true);
+      // Changes 13, 14: the panel that says who holds the keys, before anything leaves.
+      const name = clicked.adapter.name;
+      if (isSignInRow(name) && !(connectedAs !== null && selected?.adapter.name === name)) {
+        setSignIn(name === SIGN_IN_ROW ? 'google-or-apple' : 'x');
         return;
       }
       let wallet = clicked;
@@ -384,14 +390,17 @@ function SolanaWalletModal({ phoneWallet }: { phoneWallet: PhoneWalletFailure })
     [selected, connected, connecting, connect, select, hideModal, walletConnectWallet, canScan, phoneWalletAsked, connectedAs],
   );
 
-  // Change 13: Google or Apple picked. The row is selected like any other and connects in
-  // WalletProvider's effect, which leaves the page for Phantom's sign-in.
-  const handleSignIn = useCallback(
-    (provider: PhantomSignInProvider) => {
-      const row = wallets.find((w) => w.adapter.name === SIGN_IN_ROW);
-      if (!(row?.adapter instanceof PhantomSignInWalletAdapter)) return;
-      row.adapter.chooseProvider(provider);
-      if (selected?.adapter.name === SIGN_IN_ROW) {
+  // Changes 13, 14: a sign-in picked. Its row is selected like any other and connects in
+  // WalletProvider's effect, which leaves the page for the sign-in.
+  const pickSignIn = useCallback(
+    (rowName: string, provider?: PhantomSignInProvider) => {
+      const row = wallets.find((w) => w.adapter.name === rowName);
+      if (!row) return;
+      if (provider) {
+        if (!(row.adapter instanceof PhantomSignInWalletAdapter)) return;
+        row.adapter.chooseProvider(provider);
+      }
+      if (selected?.adapter.name === rowName) {
         if (!connected && !connecting) {
           connect().catch(() => {
             /* surfaced by the provider's error handler */
@@ -494,8 +503,14 @@ function SolanaWalletModal({ phoneWallet }: { phoneWallet: PhoneWalletFailure })
               phoneLinks={onPhone && walletConnect.name === WalletConnectWalletName}
               onBack={() => walletConnect.cancelPairing()}
             />
-          ) : signIn ? (
-            <SignInPanel titleId={titleId} onPick={handleSignIn} onBack={() => setSignIn(false)} />
+          ) : signIn === 'google-or-apple' ? (
+            <SignInPanel
+              titleId={titleId}
+              onPick={(provider) => pickSignIn(SIGN_IN_ROW, provider)}
+              onBack={() => setSignIn(null)}
+            />
+          ) : signIn === 'x' ? (
+            <XSignInPanel titleId={titleId} onPick={() => pickSignIn(X_SIGN_IN_ROW)} onBack={() => setSignIn(null)} />
           ) : ordered.length > 0 ? (
             <>
               {/* The top bar's address opens this list while connected: it then
@@ -767,6 +782,53 @@ function SignInPanel({
             <li>Phantom’s own default caps spending at $1,000 a day on each site.</li>
             <li>Phantom says the same sign-in opens this wallet in its own app.</li>
             <li>Signing in is free, Phantom says. A trade costs what it costs from any wallet: the swap shows this site’s fee before you sign.</li>
+          </ul>
+        </FinePrint>
+      </div>
+      <button type="button" className="wallet-adapter-button" onClick={onBack}>
+        Back to wallets
+      </button>
+    </>
+  );
+}
+
+/**
+ * Change 14: what "Continue with X" means, said before the page leaves. Heading, one line
+ * (who holds the key), the warning that the coins cannot yet leave this site, the button,
+ * and why there is no Instagram; the rest one press away. Sources, read 2026-12-08:
+ * Privy's docs (the two shares joined only in its enclave; "Account access is wallet
+ * access"; "Personal Instagram accounts cannot be used") and its SDK (no approval screen,
+ * no key export outside its React SDK). This site has no Send on Solana.
+ */
+function XSignInPanel({ titleId, onPick, onBack }: { titleId: string; onPick: () => void; onBack: () => void }) {
+  return (
+    <>
+      <h1 id={titleId} tabIndex={-1} className="wallet-adapter-modal-title">
+        Continue with X
+      </h1>
+      <p className="wallet-adapter-modal-note" data-testid="x-sign-in-keys">
+        Privy makes you a Solana wallet in seconds. Its key is split in two and joined only inside Privy’s secure enclave,
+        never on this site.
+      </p>
+      <p className="wallet-adapter-modal-note" data-testid="x-sign-in-way-out">
+        For now this wallet’s coins can only be traded here, not sent to another wallet.
+      </p>
+      <div className="flex w-full flex-col gap-2 px-6 pb-2">
+        <button type="button" className="wallet-adapter-button wallet-adapter-button-trigger justify-center" onClick={onPick}>
+          Continue with X
+        </button>
+      </div>
+      <p className="w-full px-6 pb-2 text-left text-[12px] leading-relaxed text-white/60" data-testid="x-sign-in-instagram">
+        No Instagram: Instagram lets only business and creator accounts sign in to other sites.
+      </p>
+      <div className="w-full px-6 pb-2 text-left">
+        <FinePrint summary="How it works" testId="x-sign-in-fine-print">
+          <ul className="space-y-1.5 text-[12px] leading-relaxed text-white/70">
+            <li>You sign in on X’s page, then come back here with a wallet.</li>
+            <li>Your X sign-in unlocks it. Privy joins the two parts of the key only inside its enclave, to sign. This site never sees a key.</li>
+            <li>Privy shows no approval screen of its own. This site’s review, before you press Sign, is your check.</li>
+            <li>Lose your X account and you lose this wallet.</li>
+            <li>Signing in is free. A trade costs what it costs from any wallet: the swap shows this site’s fee before you sign.</li>
           </ul>
         </FinePrint>
       </div>
