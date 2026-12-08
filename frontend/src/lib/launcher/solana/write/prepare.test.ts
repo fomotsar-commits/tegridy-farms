@@ -37,6 +37,7 @@ import {
   plantMoved,
   rent,
   setClock,
+  FIXTURE_CHAIN_NOW,
 } from './testkit.fixture';
 import type { OpenGate, Prepared, WriteRpc } from './types';
 
@@ -88,7 +89,7 @@ describe('curve buy', () => {
   it('builds [limit, price, create-ATA, buy], limit from the simulation, priority capped, summary from the bytes', async () => {
     const { chain, gate, curve } = await setup();
     const lamportsIn = 300_000_000n;
-    const q = quoteBuyOnCurve(curve.curve, lamportsIn);
+    const q = quoteBuyOnCurve(curve.curve, lamportsIn, { now: curve.chainNow });
     if (!q.ok) throw new Error('quote');
     simulating(chain, {
       [ME.toBase58()]: { lamportsDelta: -(Number(lamportsIn) + TOKEN_RENT) },
@@ -117,7 +118,7 @@ describe('curve buy', () => {
 
   it('BLOCKS when the simulation shows more SOL leaving than the screen says', async () => {
     const { chain, gate, curve } = await setup();
-    const q = quoteBuyOnCurve(curve.curve, 300_000_000n);
+    const q = quoteBuyOnCurve(curve.curve, 300_000_000n, { now: curve.chainNow });
     if (!q.ok) throw new Error('quote');
     simulating(chain, {
       [ME.toBase58()]: { lamportsDelta: -(300_000_000 + TOKEN_RENT + 50_000_000) },
@@ -211,7 +212,7 @@ describe('curve buy', () => {
   it('a priority-fee read failure falls back to 0 and says so', async () => {
     const { chain, gate, curve } = await setup();
     chain.fees = new Error('down');
-    const q = quoteBuyOnCurve(curve.curve, 300_000_000n);
+    const q = quoteBuyOnCurve(curve.curve, 300_000_000n, { now: curve.chainNow });
     if (!q.ok) throw new Error('quote');
     simulating(chain, {
       [ME.toBase58()]: { lamportsDelta: -(300_000_000 + TOKEN_RENT) },
@@ -225,7 +226,7 @@ describe('curve buy', () => {
   it('recent fees far above the cap are capped at 0.001 SOL', async () => {
     const { chain, gate, curve } = await setup();
     chain.fees = [1e12, 1e12, 1e12, 1e12];
-    const q = quoteBuyOnCurve(curve.curve, 300_000_000n);
+    const q = quoteBuyOnCurve(curve.curve, 300_000_000n, { now: curve.chainNow });
     if (!q.ok) throw new Error('quote');
     simulating(chain, {
       [ME.toBase58()]: { lamportsDelta: -(300_000_000 + TOKEN_RENT) },
@@ -242,8 +243,8 @@ describe('curve buy', () => {
     const { chain, gate, curve } = await setup();
     const moved = { ...curve.curve, realSolReserves: 400_000_000n, realTokenReserves: curve.curve.realTokenReserves - 120_000_000_000_000n };
     chain.addCurve(moved);
-    const now = quoteBuyOnCurve(moved, 100_000_000n);
-    const stale = quoteBuyOnCurve(curve.curve, 100_000_000n);
+    const now = quoteBuyOnCurve(moved, 100_000_000n, { now: curve.chainNow });
+    const stale = quoteBuyOnCurve(curve.curve, 100_000_000n, { now: curve.chainNow });
     if (!now.ok || !stale.ok) throw new Error('quote');
     expect(now.value.tokensOut).toBeLessThan(stale.value.tokensOut);
     simulating(chain, {
@@ -273,7 +274,7 @@ describe('curve buy', () => {
     const base = freshCurve(MINT, CREATOR);
     const nearFull = { ...base, realSolReserves: 1_000_000_000n, realTokenReserves: base.realTokenReserves - 300_000_000_000_000n };
     const { chain, gate, curve } = await setup({ curve: nearFull });
-    const q = quoteBuyOnCurve(curve.curve, SOL_n());
+    const q = quoteBuyOnCurve(curve.curve, SOL_n(), { now: curve.chainNow });
     if (!q.ok) throw new Error('quote');
     expect(q.value.capped).toBe(true);
     simulating(chain, {
@@ -308,7 +309,7 @@ describe('curve sell', () => {
     const { chain, gate, curve } = await setup({ paused: true, curve: curveState });
     chain.tokenAccount(ATA, MINT, ME, 10_000_000_000_000n);
     const tokensIn = 5_000_000_000_000n;
-    const floor = BigInt(rent(179));
+    const floor = BigInt(rent(187));
     const q = quoteSellOnCurve(curve.curve, tokensIn, 0n, { curveAccountLamports: curve.lamports, rentExemptLamports: floor });
     if (!q.ok) throw new Error('quote');
     simulating(chain, {
@@ -327,7 +328,7 @@ describe('curve sell', () => {
     const { chain, gate, curve } = await setup({ curve: { ...bought, realSolReserves: 500_000_000n, realTokenReserves: bought.realTokenReserves - 100_000_000_000_000n } });
     chain.tokenAccount(ATA, MINT, ME, 10_000_000_000_000n);
     simulating(chain, { [ME.toBase58()]: { lamportsDelta: 50_000_000 }, [ATA.toBase58()]: { tokenAmount: 0n, mint: MINT, owner: ME } });
-    const r = await prepareCurveSell(W(chain), gate, { trader: ME, mint: MINT, curve, curveRentFloor: BigInt(rent(179)), tokensIn: 5_000_000_000_000n, slippageBps: 100n });
+    const r = await prepareCurveSell(W(chain), gate, { trader: ME, mint: MINT, curve, curveRentFloor: BigInt(rent(187)), tokensIn: 5_000_000_000_000n, slippageBps: 100n });
     expect(!r.ok && r.outcome.message).toMatch(/different token amount/);
   });
 
@@ -339,7 +340,7 @@ describe('curve sell', () => {
     const curveState = { ...bought, realSolReserves: 500_000_000n, realTokenReserves: bought.realTokenReserves - 100_000_000_000_000n };
     const held = 10_000_000_000_000n;
     const tokensIn = 5_000_000_000_000n;
-    const floor = BigInt(rent(179));
+    const floor = BigInt(rent(187));
     for (const [extra, prepares] of [[1n, true], [-1n, false]] as const) {
       const { chain, gate, curve } = await setup({ curve: curveState });
       chain.tokenAccount(ATA, MINT, ME, held);
@@ -363,7 +364,7 @@ describe('curve sell', () => {
     const later = { ...atLoad, realSolReserves: 250_000_000n, realTokenReserves: atLoad.realTokenReserves + 30_000_000_000_000n };
     chain.addCurve(later);
     chain.tokenAccount(ATA, MINT, ME, 10_000_000_000_000n);
-    const floor = BigInt(rent(179));
+    const floor = BigInt(rent(187));
     const now = quoteSellOnCurve(later, 5_000_000_000_000n, 0n, { curveAccountLamports: floor + later.realSolReserves, rentExemptLamports: floor });
     if (!now.ok) throw new Error('quote');
     simulating(chain, {
@@ -377,7 +378,7 @@ describe('curve sell', () => {
 
   it('a sell the curve cannot pay (rent floor) is refused before building', async () => {
     const { chain, gate, curve } = await setup();
-    const r = await prepareCurveSell(W(chain), gate, { trader: ME, mint: MINT, curve, curveRentFloor: BigInt(rent(179)), tokensIn: 1_000_000_000n, slippageBps: 100n });
+    const r = await prepareCurveSell(W(chain), gate, { trader: ME, mint: MINT, curve, curveRentFloor: BigInt(rent(187)), tokensIn: 1_000_000_000n, slippageBps: 100n });
     expect(r.ok).toBe(false);
     expect(chain.simulateCalls).toHaveLength(0);
   });
@@ -393,7 +394,7 @@ describe('create', () => {
     [associatedTokenAddress(mint, VAULT).toBase58()]: { tokenAmount: amount, mint, owner: VAULT },
   });
   /** Mint, curve, vault and treasury token account rent, and the token details. */
-  const createRent = () => rent(82) + rent(179) + TOKEN_RENT + TOKEN_RENT + rent(607);
+  const createRent = () => rent(82) + rent(187) + TOKEN_RENT + TOKEN_RENT + rent(607);
 
   it('one transaction, mint signs too, opening buy minimum = the quote EXACTLY, launch index trailing', async () => {
     const { chain, gate } = await setup();
@@ -422,6 +423,18 @@ describe('create', () => {
     expect(launchIx?.keys[11]?.pubkey.equals(launchIndexAddress(LAUNCH))).toBe(true);
   });
 
+  // The opening buy runs inside create_launch, second 0 of the coin's opening minute,
+  // so the program charges it the opening fee's start (owner, 2026-12-07): 50%.
+  it("the opening buy is quoted at the opening fee's start, 50%, as create_launch charges it", async () => {
+    const { gate } = await setup();
+    const q = quoteOpeningBuy(gate.global, 1_000_000_000n);
+    if (!q.ok) throw new Error(q.error);
+    expect(gate.global.tradeFeeBps).toBeLessThan(5_000n);
+    expect(q.value.feeBps).toBe(5_000n);
+    expect(q.value.feeLamports).toBe(500_000_000n);
+    expect(q.value.lamportsToCurve).toBe(500_000_000n);
+  });
+
   // Reserve at create (owner decision 2026-09-26).
   it('the review carries the reserve, its receiver READ FROM CHAIN, and the treasury account rent read from the cluster', async () => {
     const { chain, gate } = await setup();
@@ -433,7 +446,7 @@ describe('create', () => {
     expect(p.summary.platformReserve).toEqual({ amount: reserveOf(), bps: 369n, recipient: VAULT, treasuryToken });
     // rent(165) from getMinimumBalanceForRentExemption, never a constant in the code.
     expect(p.summary.treasuryAccountRent).toBe(BigInt(TOKEN_RENT));
-    expect(p.fees.newAccountRentLamports).toBe(BigInt(rent(82) + rent(179) + 2 * TOKEN_RENT));
+    expect(p.fees.newAccountRentLamports).toBe(BigInt(rent(82) + rent(187) + 2 * TOKEN_RENT));
     expect(p.steps).toContainEqual({ kind: 'create-launch', mint: mintKp.publicKey, feeRecipient: VAULT, treasuryToken });
     // The test run proves the reserve lands in the treasury, and says whose tokens they are.
     expect(p.simulated.tokenDeltas).toContainEqual({ mint: mintKp.publicKey, account: treasuryToken, delta: reserveOf(), role: 'treasury' });
@@ -461,7 +474,7 @@ describe('create', () => {
     const p = ok(await prepareCreateLaunch(W(chain), gate, { creator: ME, mint: mintKp, metadata: worst }));
     if (p.summary.kind !== 'create') throw new Error('kind');
     expect(p.summary.treasuryAccountRent).toBe(0n);
-    expect(p.fees.newAccountRentLamports).toBe(BigInt(rent(82) + rent(179) + TOKEN_RENT));
+    expect(p.fees.newAccountRentLamports).toBe(BigInt(rent(82) + rent(187) + TOKEN_RENT));
   });
 
   // The treasury's own wallet launching: its token account and the treasury's are one
@@ -554,7 +567,7 @@ describe('create', () => {
       // The mint is never watched as a token account: its bytes at offset 64 are not an amount.
       expect(p.check.watch.tokenAccounts.some((t) => t.account.equals(BAYLA_MINT))).toBe(false);
       // It moves no SOL and creates no account: rent and the SOL bound are what they were.
-      expect(p.fees.newAccountRentLamports).toBe(BigInt(rent(82) + rent(179) + 2 * TOKEN_RENT));
+      expect(p.fees.newAccountRentLamports).toBe(BigInt(rent(82) + rent(187) + 2 * TOKEN_RENT));
     });
 
     it('BLOCKS a test run in which less than 50,000 $BAYLA reaches the Workshop', async () => {
@@ -923,7 +936,7 @@ describe('priceImpactBps', () => {
   });
   it('is a real number for a real trade', () => {
     const c = freshCurve(k, k);
-    const q = quoteBuyOnCurve(c, 5_000_000_000n);
+    const q = quoteBuyOnCurve(c, 5_000_000_000n, { now: FIXTURE_CHAIN_NOW });
     if (!q.ok) throw new Error('quote');
     const bps = priceImpactBps(c, 'buy', q.value.lamportsToCurve, q.value.tokensOut);
     expect(bps).not.toBeNull();
@@ -1073,7 +1086,7 @@ describe('the balance read: SOL sent to a watched address before its account exi
     const sent = rent(0);
     chain.fund(ATA, sent);
     const lamportsIn = 300_000_000n;
-    const q = quoteBuyOnCurve(curve.curve, lamportsIn);
+    const q = quoteBuyOnCurve(curve.curve, lamportsIn, { now: curve.chainNow });
     if (!q.ok) throw new Error('quote');
     simulating(chain, {
       [ME.toBase58()]: { lamportsDelta: -(Number(lamportsIn) + TOKEN_RENT - sent) },
@@ -1115,7 +1128,7 @@ describe('version 1 (SIMD-0385)', () => {
   async function buyV1(o: { loaded?: number | undefined; fees?: number[] } = {}) {
     const { chain, gate, curve } = await setup();
     const lamportsIn = 300_000_000n;
-    const q = quoteBuyOnCurve(curve.curve, lamportsIn);
+    const q = quoteBuyOnCurve(curve.curve, lamportsIn, { now: curve.chainNow });
     if (!q.ok) throw new Error('quote');
     if (o.fees) chain.fees = o.fees;
     chain.simulate = (_vtx, config) => ({
@@ -1178,7 +1191,7 @@ describe('version 1 (SIMD-0385)', () => {
   it('without a version the legacy transaction is built as before', async () => {
     const { chain, gate, curve } = await setup();
     const lamportsIn = 300_000_000n;
-    const q = quoteBuyOnCurve(curve.curve, lamportsIn);
+    const q = quoteBuyOnCurve(curve.curve, lamportsIn, { now: curve.chainNow });
     if (!q.ok) throw new Error('quote');
     simulating(chain, {
       [ME.toBase58()]: { lamportsDelta: -(Number(lamportsIn) + TOKEN_RENT) },

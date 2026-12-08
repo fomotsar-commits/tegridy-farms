@@ -31,9 +31,16 @@
 /// Basis-points denominator.
 pub const BPS_DENOMINATOR: u64 = 10_000;
 
-/// Hard ceiling on the trade fee in the curve math: a backstop, not a target. The
-/// config's own ceiling is lower, the pools' 4% (`MAX_TRADE_FEE_BPS` in lib.rs).
-pub const MAX_FEE_BPS: u64 = 1_000;
+/// Hard ceiling on any fee the curve math charges: the opening fee's start, 50%.
+/// Only [`opening_fee_bps`] reaches it; the config's trade fee is capped at the
+/// pools' 4% (`MAX_TRADE_FEE_BPS` in lib.rs).
+pub const MAX_FEE_BPS: u64 = OPENING_FEE_START_BPS;
+
+/// The fee a buy pays at the moment its launch is created: 50% (owner, 2026-12-07).
+pub const OPENING_FEE_START_BPS: u64 = 5_000;
+
+/// Seconds the opening fee takes to fall to the launch's own trade fee.
+pub const OPENING_FEE_WINDOW_SECS: i64 = 60;
 
 /// How far a launch's listing price may sit from its final curve price, in bps.
 ///
@@ -150,6 +157,26 @@ pub fn split_fee(fee: u64, creator_share_bps: u64) -> Result<FeeSplit, CurveErro
         creator_lamports,
         protocol_lamports,
     })
+}
+
+/// The fee a BUY pays at chain time `now` on a launch created at `created_at` (both unix
+/// seconds) whose own trade fee is `base_fee_bps`: 50% at creation, falling in a straight
+/// line to `base_fee_bps` at 60 seconds, then `base_fee_bps`. Rounded UP, like every fee.
+/// A clock that reads before the creation counts as the creation. Sells never pay it.
+pub fn opening_fee_bps(base_fee_bps: u64, created_at: i64, now: i64) -> Result<u64, CurveError> {
+    if base_fee_bps > MAX_FEE_BPS {
+        return Err(CurveError::FeeTooHigh);
+    }
+    // i128: the difference of two i64 cannot overflow it.
+    let elapsed = (now as i128) - (created_at as i128);
+    if elapsed >= OPENING_FEE_WINDOW_SECS as i128 {
+        return Ok(base_fee_bps);
+    }
+    let window = OPENING_FEE_WINDOW_SECS as u64;
+    // 1..=60 seconds left; the premium is at most 5,000 * 60, far inside u64.
+    let left = window - (elapsed.max(0) as u64);
+    let premium = (OPENING_FEE_START_BPS - base_fee_bps) * left;
+    Ok(base_fee_bps + premium.div_ceil(window))
 }
 
 /// Would crediting `amount` to an account currently holding `balance` leave it below
@@ -1245,5 +1272,120 @@ mod tests {
         // Sold ~56.1%, pool ~40.2%, carve 3.69% of supply.
         let lp_bps = real_tok as u128 * 10_000 / SUPPLY as u128;
         assert!((4_000..=4_040).contains(&lp_bps), "pool share moved: {lp_bps} bps");
+    }
+
+    // ── the opening fee (owner, 2026-12-07) ──────────────────────────────────
+
+    const CREATED: i64 = 1_765_000_000;
+
+    /// 50% at creation, a straight line down to the trade fee at 60 s, the trade fee
+    /// after. Every second of the window, at the live 1% fee.
+    #[test]
+    fn the_opening_fee_falls_from_half_to_the_trade_fee_in_a_minute() {
+        let at = |s: i64| opening_fee_bps(100, CREATED, CREATED + s).unwrap();
+        assert_eq!(at(0), 5_000);
+        assert_eq!(at(30), 2_550);
+        assert_eq!(at(59), 182, "4,900 / 60 = 81.67 rounds up to 82");
+        assert_eq!(at(60), 100);
+        assert_eq!(at(61), 100);
+        assert_eq!(at(86_400), 100);
+        let mut last = u64::MAX;
+        for s in 0..=60 {
+            let f = at(s);
+            let left = (60 - s) as u64;
+            assert_eq!(f, 100 + (4_900 * left).div_ceil(60), "second {s}");
+            assert!(f <= last && (100..=5_000).contains(&f), "second {s}: {f}");
+            last = f;
+        }
+    }
+
+    /// The premium rounds UP, so the fee never reads below the straight line.
+    #[test]
+    fn the_opening_fee_rounds_up() {
+        assert_eq!(opening_fee_bps(0, CREATED, CREATED + 1).unwrap(), 4_917, "5,000*59/60 = 4,916.67");
+        assert_eq!(opening_fee_bps(400, CREATED, CREATED + 7).unwrap(), 4_464, "400 + 4,600*53/60 = 4,463.33");
+        assert_eq!(opening_fee_bps(0, CREATED, CREATED + 59).unwrap(), 84, "5,000/60 = 83.33");
+        assert_eq!(opening_fee_bps(MAX_FEE_BPS, CREATED, CREATED).unwrap(), MAX_FEE_BPS);
+        assert_eq!(opening_fee_bps(MAX_FEE_BPS + 1, CREATED, CREATED + 61), Err(CurveError::FeeTooHigh));
+    }
+
+    /// A clock behind the creation (a validator's timestamp is a vote, not a law) charges
+    /// the full opening fee, never less; the widest gaps neither overflow nor panic.
+    #[test]
+    fn a_clock_before_the_creation_counts_as_the_creation() {
+        assert_eq!(opening_fee_bps(100, CREATED, CREATED - 1).unwrap(), 5_000);
+        assert_eq!(opening_fee_bps(100, i64::MAX, i64::MIN).unwrap(), 5_000);
+        assert_eq!(opening_fee_bps(100, i64::MIN, i64::MAX).unwrap(), 100);
+        assert_eq!(opening_fee_bps(100, i64::MAX, i64::MAX).unwrap(), 5_000);
+        assert_eq!(opening_fee_bps(100, 0, 59).unwrap(), 182);
+    }
+
+    /// At the opening fee a 1 SOL buy puts half a SOL on the curve, and the buy cap still
+    /// lands exactly on target + reserve while the fee falls second by second.
+    #[test]
+    fn the_buy_cap_lands_exactly_on_the_ceiling_during_the_opening() {
+        let q = quote_buy(V_SOL, V_TOK, SOL, OPENING_FEE_START_BPS).unwrap();
+        assert_eq!((q.fee_lamports, q.lamports_to_curve), (SOL / 2, SOL / 2));
+
+        const CEILING: u64 = 11_621_942_308 + 250_000_000;
+        let (mut real_sol, mut eff_sol, mut eff_tok) = (0u64, V_SOL, V_TOK + SUPPLY);
+        for s in 0..10_000i64 {
+            let fee = opening_fee_bps(100, CREATED, CREATED + s / 4).unwrap();
+            let limit = match lamports_until_target(real_sol, CEILING, fee).unwrap() {
+                Some(l) => l,
+                None => break,
+            };
+            let q = quote_buy(eff_sol, eff_tok, core::cmp::min(SOL, limit), fee).unwrap();
+            real_sol += q.lamports_to_curve;
+            eff_sol += q.lamports_to_curve;
+            eff_tok -= q.tokens_out;
+            assert!(real_sol <= CEILING, "the cap overshot at {fee} bps");
+        }
+        assert_eq!(real_sol, CEILING);
+    }
+
+    // ── the steeper curve (owner, 2026-12-07) ────────────────────────────────
+
+    /// How many times the price rises from the opening to graduation, in bps: the curve
+    /// prices at effective SOL / effective tokens with their product fixed, so the rise is
+    /// ((Vs + T + R) / Vs)^2.
+    fn rise_bps(vs: u64, target: u64, reserve: u64) -> u128 {
+        let end = (vs + target + reserve) as u128;
+        end * end * 10_000 / (vs as u128 * vs as u128)
+    }
+
+    /// The live book: pump.fun's whole opening book (1.073e15, scaled by the 3.69% carve)
+    /// was ported as the VIRTUAL part alone, so the price rises under 2x. Read from the
+    /// chain 2026-12-07: 64.15 SOL virtual, a 25 SOL target, 0.05 SOL reserve.
+    #[test]
+    fn the_live_book_rises_under_two_fold() {
+        let (s, _) = curve_supply(SUPPLY, RESERVE_BPS).unwrap();
+        let (vs, vt, t, r) = (64_149_589_128, 1_033_406_300_000_000, 25_000_000_000, 50_000_000);
+        assert!(graduation_price_ratio_bps(vs, vt, s, t, r).unwrap().abs_diff(10_000) <= 500);
+        assert_eq!(rise_bps(vs, t, r), 19_334);
+    }
+
+    /// The steep book: the virtual part is pump.fun's book minus what the curve sells,
+    /// 1,033,406,300,000,000 - 963,100,000,000,000. At pump.fun's 30 SOL it opens at about
+    /// 29 SOL of market value, raises 85.06 SOL and rises 14.7x; at today's 25 SOL raise it
+    /// opens at about 8.5 SOL and rises 14.8x. Both list where the curve ends.
+    #[test]
+    fn the_steep_book_rises_about_fifteen_fold_and_lists_continuously() {
+        const VT_STEEP: u64 = 70_306_300_000_000;
+        let (s, _) = curve_supply(SUPPLY, RESERVE_BPS).unwrap();
+        assert_eq!(VT_STEEP + s, 1_033_406_300_000_000);
+        let r = 50_000_000;
+        let t = continuity_target(V_SOL, VT_STEEP, s, r).unwrap();
+        assert_eq!(t, 85_062_184_708);
+        assert!(graduation_price_ratio_bps(V_SOL, VT_STEEP, s, t, r).unwrap().abs_diff(10_000) <= 500);
+        assert!(t + r < max_reachable_real_sol(V_SOL, VT_STEEP, s).unwrap());
+        assert_eq!(rise_bps(V_SOL, t, r), 147_231);
+        // Opening market value of the whole supply: 30 SOL * 1e15 / (Vt + S).
+        assert_eq!(V_SOL as u128 * SUPPLY as u128 / (VT_STEEP + s) as u128, 29_030_208_157);
+
+        let vs_25 = 8_805_699_345;
+        let t_25 = 25_000_000_000;
+        assert!(graduation_price_ratio_bps(vs_25, VT_STEEP, s, t_25, r).unwrap().abs_diff(10_000) <= 500);
+        assert_eq!(rise_bps(vs_25, t_25, r), 147_820);
     }
 }

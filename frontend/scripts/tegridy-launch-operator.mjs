@@ -118,13 +118,13 @@
  *   SOLANA_RPC_URL=… OPERATOR_KEYPAIR=/abs/path/authority.json \
  *   node scripts/tegridy-launch-operator.mjs init-global \
  *     --fee-bps 100 --creator-fee-share-bps 5000 --platform-reserve-bps 369 \
- *     --virtual-sol 30000000000 --virtual-token 1033406300000000 \
- *     --supply 1000000000000000 --target 11685689681 --reserve 42156720 \
+ *     --virtual-sol 30000000000 --virtual-token 70306300000000 \
+ *     --supply 1000000000000000 --target 85062184708 --reserve 50000000 \
  *     --fee-recipient <base58>
  *
- * (`--virtual-token` there is 1,073,000,000,000,000 scaled by (1 - 3.69%), which keeps
- * the graduation target of the no-reserve book to the lamport. `check-config` prints
- * the recipe for any book.)
+ * (That is the pump.fun-scale book the owner chose 2026-12-08: the price rises about 15x
+ * from the first buy to graduation at 85.06 SOL, this book's continuity target on the
+ * curve supply. `check-config` prints the recipe for any book.)
  *
  * Commands: status | derive | check-config | init-global | update-global |
  *           create-amm-config | create-permission | migrate | help
@@ -1039,8 +1039,8 @@ function printReserveSplit(params, report) {
       console.log(`                           Or keep this Vt and move --target to ${report.continuityTarget ?? '?'} (above).`);
     }
   }
-  console.log('                           Only initialize_global sets Vt. update_global cannot, so a later');
-  console.log('                           reserve change must be absorbed by virtual SOL, target or reserve.');
+  console.log('                           update_global sets Vt too (--virtual-token), with a target or');
+  console.log('                           virtual SOL that keeps the listing price. Live curves keep theirs.');
 }
 
 /** Pure pre-flight of the economics, with no RPC and no key. */
@@ -1219,17 +1219,19 @@ async function cmdUpdateGlobal(flags) {
       }
       return v;
     })(),
-    // The eleventh and last Option. Optional here, unlike init-global: omitting it
-    // is `None`, "leave unchanged". A value moves only FUTURE launches; each live
+    // The eleventh Option. Optional here, unlike init-global: omitting it is
+    // `None`, "leave unchanged". A value moves only FUTURE launches; each live
     // launch keeps the reserve amount it was created with.
     newPlatformReserveBps: (() => {
       const r = parsePlatformReserveBps(flags['platform-reserve-bps'], { required: false, max: L.MAX_PLATFORM_RESERVE_BPS });
       if (!r.ok) fail(r.error);
       return r.value;
     })(),
+    // The twelfth and last Option: the curve's shape, for FUTURE launches only.
+    newInitialVirtualToken: optionalU64Flag(flags, 'virtual-token'),
   };
   if (Object.values(args).every((v) => v === undefined)) {
-    fail('nothing to update — pass at least one of --fee-bps --creator-fee-share-bps --target --reserve --virtual-sol\n  --platform-reserve-bps --pause/--unpause --new-authority --fee-recipient --cp-swap-program --amm-config');
+    fail('nothing to update: pass at least one of --fee-bps --creator-fee-share-bps --target --reserve --virtual-sol\n  --virtual-token --platform-reserve-bps --pause/--unpause --new-authority --fee-recipient --cp-swap-program --amm-config');
   }
   if (args.newAuthority) await refuseUnsignableAddress(connection, args.newAuthority, '--new-authority', AUTHORITY_LOCKED);
   if (args.newFeeRecipient) {
@@ -1249,8 +1251,8 @@ async function cmdUpdateGlobal(flags) {
     );
   }
 
-  // EVERY guard `update_global` applies, in the shape the program applies them —
-  // including the MAX_FEE_BPS ceiling, which is unconditional on `--fee-bps` being
+  // EVERY guard `update_global` applies, in the shape the program applies them,
+  // including the MAX_TRADE_FEE_BPS ceiling, which is unconditional on `--fee-bps` being
   // supplied and used to be reachable only when an unrelated flag was also present.
   // The resolution lives in `curve/config.ts` so it is unit-tested rather than
   // asserted by this script's shape (config.test.ts).
@@ -1279,12 +1281,13 @@ async function cmdUpdateGlobal(flags) {
   // ±5% band accepts most such moves (a tuned 369 book reads ~9550 at 0 and ~10170 at
   // 500). So does a target, reserve or virtual-SOL change on a book that carries a
   // reserve: `--target 11685689681` on a 369 book tuned by its target lists at 10488.
-  // Vt cannot be changed here, so the fix is the target or the virtual SOL.
+  // So does a --virtual-token change, reserve or not: the fix is its continuity target.
   if (
     updateNeedsListingGate({
       economics: check.economics,
       newPlatformReserveBps: args.newPlatformReserveBps,
       currentPlatformReserveBps: current.platformReserveBps,
+      newInitialVirtualToken: args.newInitialVirtualToken,
     })
   ) {
     refuseListingGap(
@@ -1301,10 +1304,14 @@ async function cmdUpdateGlobal(flags) {
     if (v !== undefined) console.log(`  ${k.padEnd(18)}: ${v}`);
   }
 
-  if (args.newPlatformReserveBps !== undefined) {
-    console.log('  note: initial_virtual_token cannot be changed by update_global, so this reserve');
-    console.log('        change is absorbed by the book as it stands. The listed ratio above is the');
-    console.log('        one every NEW launch gets; live launches keep their own snapshot.');
+  if (args.newPlatformReserveBps !== undefined && args.newInitialVirtualToken === undefined) {
+    console.log('  note: --virtual-token is not in this update, so this reserve change is absorbed');
+    console.log('        by the book as it stands. The listed ratio above is the one every NEW');
+    console.log('        launch gets; live launches keep their own snapshot.');
+  }
+  if (args.newInitialVirtualToken !== undefined) {
+    console.log('  note: the curve shape is read at create_launch. NEW launches get it; live');
+    console.log('        launches keep the shape they were created with.');
   }
   if (args.newFeeRecipient && args.newFeeRecipient !== current.feeRecipient.toBase58()) {
     console.log('  note: fee_recipient is read at create_launch. NEW launches pay their platform');
@@ -1324,11 +1331,23 @@ async function cmdUpdateGlobal(flags) {
     },
     { programId: pid },
   );
-  // The encoder writes `None` for any argument it does not recognise. For the last
-  // Option that is silent: the program leaves the reserve alone and the operator
-  // believes it changed. Check the value is what actually ended the data.
-  if (args.newPlatformReserveBps !== undefined && !endsWithSomeU64(ix.data, args.newPlatformReserveBps)) {
-    fail('the encoded update_global does not carry --platform-reserve-bps as its last Option — the curve core predates the field. Nothing was built.');
+  // The encoder writes `None` for any argument it does not recognise. For the
+  // trailing Options that is silent: the program leaves the field alone and the
+  // operator believes it changed. Check each value is where the program reads it:
+  // the virtual tokens last, the reserve just before them.
+  const shapeTail = args.newInitialVirtualToken === undefined ? 1 : 9;
+  if (
+    args.newInitialVirtualToken === undefined
+      ? ix.data[ix.data.length - 1] !== 0
+      : !endsWithSomeU64(ix.data, args.newInitialVirtualToken)
+  ) {
+    fail('the encoded update_global does not carry --virtual-token as its last Option: the curve core predates the field. Nothing was built.');
+  }
+  if (
+    args.newPlatformReserveBps !== undefined &&
+    !endsWithSomeU64(ix.data.subarray(0, ix.data.length - shapeTail), args.newPlatformReserveBps)
+  ) {
+    fail('the encoded update_global does not carry --platform-reserve-bps as its eleventh Option: the curve core predates the field. Nothing was built.');
   }
   const tx = new Transaction().add(ix);
   await prepareAndSign(connection, tx, payer.publicKey, flags.send ? payer : undefined);
@@ -1798,7 +1817,9 @@ GLOBAL FLAGS
                      Squads VAULT PDA, so the authority pre-check fails closed.
 
 CONFIG FLAGS (init-global / check-config; all values are RAW integers, not decimals)
-  --fee-bps <n>          trade fee, <= 1000 (MAX_FEE_BPS)
+  --fee-bps <n>          trade fee, <= 400 (MAX_TRADE_FEE_BPS, the pools' 4%). Buys in a
+                         coin's first 60 s pay the opening fee instead: 50% at second 0,
+                         falling each second to this fee at 60 s. Not configurable.
   --creator-fee-share-bps <n>  REQUIRED, no default. Share OF THE FEE paid to the
                          token's creator, <= 10000. 5000 = 50%, the settled value.
   --platform-reserve-bps <n>  REQUIRED, no default. Share of every launch's SUPPLY held
@@ -1820,13 +1841,15 @@ CONFIG FLAGS (init-global / check-config; all values are RAW integers, not decim
                          ${LISTING_GAP_TOLERANCE_BPS} bps from the final curve price (the program's own band is
                          ±5%, and an untuned 3.69% reserve lists at +4.88%). This flag
                          signs it anyway. Same gate on update-global, for a
-                         --platform-reserve-bps change and for a --target, --reserve
-                         or --virtual-sol change on a book that carries a reserve.
+                         --platform-reserve-bps or --virtual-token change, and for a
+                         --target, --reserve or --virtual-sol change on a book that
+                         carries a reserve.
 
 UPDATE FLAGS (update-global; pass only what changes)
   --fee-bps --target --reserve --virtual-sol --creator-fee-share-bps
-  --platform-reserve-bps       NEW launches only; re-runs the economics check. There is
-                               no --virtual-token here: update_global cannot change it.
+  --platform-reserve-bps       NEW launches only; re-runs the economics check.
+  --virtual-token <base units> the curve's shape, NEW launches only; re-runs the
+                               economics check. Pass its continuity --target with it.
   --pause | --unpause          pause blocks BUYS and migration; SELLS STAY OPEN
   --new-authority <base58>     --fee-recipient <base58>
   --cp-swap-program <base58>   --amm-config <base58>
@@ -1882,8 +1905,8 @@ EXAMPLES
   SOLANA_RPC_URL=… node scripts/tegridy-launch-operator.mjs status
   node scripts/tegridy-launch-operator.mjs check-config --fee-bps 100 \\
     --platform-reserve-bps 369 \\
-    --virtual-sol 30000000000 --virtual-token 1033406300000000 \\
-    --supply 1000000000000000 --target 11685689681 --reserve 42156720
+    --virtual-sol 30000000000 --virtual-token 70306300000000 \\
+    --supply 1000000000000000 --target 85062184708 --reserve 50000000
 `);
 }
 

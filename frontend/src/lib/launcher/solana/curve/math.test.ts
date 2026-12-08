@@ -17,6 +17,10 @@ import {
   quoteSellOnCurve,
   curveSupply,
   MAX_PLATFORM_RESERVE_BPS,
+  OPENING_FEE_START_BPS,
+  OPENING_FEE_WINDOW_SECS,
+  buyFeeBps,
+  openingFeeBps,
   type CurveResult,
   type CurveTerms,
 } from './math';
@@ -29,6 +33,7 @@ import {
   PRICE_RATIO_VECTORS,
   CONTINUITY_TARGET_VECTORS,
   CURVE_SUPPLY_VECTORS,
+  OPENING_FEE_VECTORS,
   type CurveVector,
 } from './curveVectors.fixture';
 
@@ -128,6 +133,14 @@ describe('curve math — differential against the real curve.rs', () => {
     CURVE_SUPPLY_VECTORS,
     ([t, b]) => curveSupply(t!, b!),
     (v) => [v.curveTokens.toString(), v.reserveTokens.toString()],
+  );
+
+  // A buy's fee in a coin's first minute: every second of it, and clocks at both ends of i64.
+  differential(
+    'openingFeeBps',
+    OPENING_FEE_VECTORS,
+    ([b, c, n]) => openingFeeBps(b!, c!, n!),
+    (v) => [v.toString()],
   );
 });
 
@@ -358,7 +371,10 @@ const TERMS: CurveTerms = {
   tradeFeeBps: 100n,
   graduationTargetLamports: 85n * SOL,
   migrationReserveLamports: SOL / 4n,
+  createdAt: null,
 };
+/** No creation time on TERMS, so no clock is needed to price a buy on them. */
+const NO_CLOCK = { now: null } as const;
 
 describe('effectiveReserves / raiseCeiling', () => {
   it('adds virtual and real on BOTH legs (state.rs:168-183)', () => {
@@ -384,7 +400,7 @@ describe('effectiveReserves / raiseCeiling', () => {
 
 describe('quoteBuyOnCurve — the cap is the thing a UI gets wrong', () => {
   it('agrees with the bare quoteBuy when the cap does not bite', () => {
-    const q = quoteBuyOnCurve(TERMS, SOL);
+    const q = quoteBuyOnCurve(TERMS, SOL, NO_CLOCK);
     expect(q.ok).toBe(true);
     if (!q.ok) return;
     const bare = quoteBuy(V_SOL, V_TOK + SUPPLY, SOL, 100n);
@@ -398,7 +414,7 @@ describe('quoteBuyOnCurve — the cap is the thing a UI gets wrong', () => {
   it('caps the debit at target+reserve and says so — the last buy of every launch', () => {
     // One lamport of headroom left below the ceiling.
     const nearlyFull: CurveTerms = { ...TERMS, realSolReserves: 85n * SOL + SOL / 4n - 1n };
-    const q = quoteBuyOnCurve(nearlyFull, 50n * SOL);
+    const q = quoteBuyOnCurve(nearlyFull, 50n * SOL, NO_CLOCK);
     expect(q.ok).toBe(true);
     if (!q.ok) return;
     expect(q.value.capped).toBe(true);
@@ -411,15 +427,15 @@ describe('quoteBuyOnCurve — the cap is the thing a UI gets wrong', () => {
 
   it('a fully funded curve is AwaitingMigration, never AlreadyComplete (lib.rs:476-479)', () => {
     const full: CurveTerms = { ...TERMS, realSolReserves: 85n * SOL + SOL / 4n };
-    expect(quoteBuyOnCurve(full, SOL)).toEqual({ ok: false, error: 'AwaitingMigration' });
+    expect(quoteBuyOnCurve(full, SOL, NO_CLOCK)).toEqual({ ok: false, error: 'AwaitingMigration' });
   });
 
   it('enforces the slippage floor (lib.rs:491)', () => {
-    const q = quoteBuyOnCurve(TERMS, SOL);
+    const q = quoteBuyOnCurve(TERMS, SOL, NO_CLOCK);
     expect(q.ok).toBe(true);
     if (!q.ok) return;
-    expect(quoteBuyOnCurve(TERMS, SOL, q.value.tokensOut)).toMatchObject({ ok: true });
-    expect(quoteBuyOnCurve(TERMS, SOL, q.value.tokensOut + 1n)).toEqual({
+    expect(quoteBuyOnCurve(TERMS, SOL, { now: null, minTokensOut: q.value.tokensOut })).toMatchObject({ ok: true });
+    expect(quoteBuyOnCurve(TERMS, SOL, { now: null, minTokensOut: q.value.tokensOut + 1n })).toEqual({
       ok: false,
       error: 'SlippageExceeded',
     });
@@ -428,7 +444,7 @@ describe('quoteBuyOnCurve — the cap is the thing a UI gets wrong', () => {
   it('refuses a quote larger than the REAL token reserve, not just the effective one (lib.rs:492-495)', () => {
     // Effective tokens stay large (virtual leg), but almost nothing is left to pay out.
     const drained: CurveTerms = { ...TERMS, realTokenReserves: 1n };
-    const q = quoteBuyOnCurve(drained, SOL);
+    const q = quoteBuyOnCurve(drained, SOL, NO_CLOCK);
     expect(q).toEqual({ ok: false, error: 'InsufficientLiquidity' });
     // …and the bare curve quote, which only sees effective reserves, succeeds —
     // which is exactly why lib.rs keeps a second check.
@@ -436,8 +452,113 @@ describe('quoteBuyOnCurve — the cap is the thing a UI gets wrong', () => {
   });
 
   it('a zero request is ZeroAmount, an unsendable one is Overflow', () => {
-    expect(quoteBuyOnCurve(TERMS, 0n)).toEqual({ ok: false, error: 'ZeroAmount' });
-    expect(quoteBuyOnCurve(TERMS, U64_MAX + 1n)).toEqual({ ok: false, error: 'Overflow' });
+    expect(quoteBuyOnCurve(TERMS, 0n, NO_CLOCK)).toEqual({ ok: false, error: 'ZeroAmount' });
+    expect(quoteBuyOnCurve(TERMS, U64_MAX + 1n, NO_CLOCK)).toEqual({ ok: false, error: 'Overflow' });
+  });
+});
+
+// ── the opening fee (owner, 2026-12-07) ─────────────────────────────────────
+// The literals below are curve.rs's own tests, and the validator suite's
+// (tests/tegridy-launch-opening.test.ts) numbers on the live book.
+
+describe('openingFeeBps: the numbers curve.rs pins', () => {
+  const at = (base: bigint, elapsed: bigint) => {
+    const r = openingFeeBps(base, 1_765_000_000n, 1_765_000_000n + elapsed);
+    if (!r.ok) throw new Error(r.error);
+    return r.value;
+  };
+
+  it('falls from half to the trade fee in a minute', () => {
+    expect(OPENING_FEE_START_BPS).toBe(5_000n);
+    expect(OPENING_FEE_WINDOW_SECS).toBe(60n);
+    expect(MAX_FEE_BPS).toBe(5_000n);
+    expect(at(100n, 0n)).toBe(5_000n);
+    expect(at(100n, 30n)).toBe(2_550n);
+    expect(at(100n, 59n)).toBe(182n);
+    for (const e of [60n, 61n, 86_400n]) expect(at(100n, e)).toBe(100n);
+    // Never rising from one second to the next, and never under the trade fee.
+    for (let e = 1n; e <= 61n; e++) {
+      expect(at(100n, e)).toBeLessThanOrEqual(at(100n, e - 1n));
+      expect(at(100n, e)).toBeGreaterThanOrEqual(100n);
+    }
+  });
+
+  it('rounds up, toward the house', () => {
+    expect(at(0n, 1n)).toBe(4_917n); // 4916.67
+    expect(at(400n, 7n)).toBe(4_464n); // 4463.33
+    expect(at(0n, 59n)).toBe(84n); // 83.33
+    expect(at(MAX_FEE_BPS, 0n)).toBe(MAX_FEE_BPS);
+    expect(openingFeeBps(MAX_FEE_BPS + 1n, 0n, 0n)).toEqual({ ok: false, error: 'FeeTooHigh' });
+  });
+
+  it('a clock before the creation counts as the creation', () => {
+    const I64_MIN = -(2n ** 63n);
+    const I64_MAX = 2n ** 63n - 1n;
+    expect(at(100n, -5n)).toBe(5_000n);
+    expect(openingFeeBps(100n, I64_MAX, I64_MIN)).toEqual({ ok: true, value: 5_000n });
+    expect(openingFeeBps(100n, I64_MIN, I64_MAX)).toEqual({ ok: true, value: 100n });
+    // A reading the program could never receive.
+    expect(openingFeeBps(100n, I64_MAX + 1n, 0n)).toEqual({ ok: false, error: 'Overflow' });
+    expect(openingFeeBps(100n, 0n, I64_MIN - 1n)).toEqual({ ok: false, error: 'Overflow' });
+  });
+});
+
+describe('a buy in the first minute, as the program charges it', () => {
+  // The live book (the validator suite's): 30 SOL virtual, 3.69% carved, 1% fee, half to the creator.
+  const T = 1_765_000_000n;
+  const LIVE: CurveTerms = {
+    virtualSolReserves: V_SOL,
+    virtualTokenReserves: 1_033_406_300_000_000n,
+    realSolReserves: 0n,
+    realTokenReserves: 963_100_000_000_000n,
+    tradeFeeBps: 100n,
+    graduationTargetLamports: 11_544_610_844n,
+    migrationReserveLamports: SOL / 2n,
+    createdAt: T,
+  };
+  const buyAt = (c: CurveTerms, lamports: bigint, now: bigint | null) => {
+    const q = quoteBuyOnCurve(c, lamports, { now });
+    if (!q.ok) throw new Error(q.error);
+    return q.value;
+  };
+
+  it('at 0 s it charges 50%: the validator saw 500,000,002 of 1,000,000,003 lamports', () => {
+    const q = buyAt(LIVE, 1_000_000_003n, T);
+    expect(q.feeBps).toBe(5_000n);
+    expect(q.feeLamports).toBe(500_000_002n);
+    expect(q.lamportsToCurve).toBe(500_000_001n);
+  });
+
+  it('at 30 s, 25.5%; from 60 s, the coin\'s own 1%', () => {
+    expect(buyAt(LIVE, SOL, T + 30n)).toMatchObject({ feeBps: 2_550n, feeLamports: 255_000_000n });
+    expect(buyAt(LIVE, SOL, T + 60n)).toMatchObject({ feeBps: 100n, feeLamports: 10_000_000n });
+    expect(buyAt(LIVE, SOL, T + 3_600n)).toMatchObject({ feeBps: 100n, feeLamports: 10_000_000n });
+  });
+
+  it('the cap is grossed up at the opening fee, as buy sizes it', () => {
+    const nearlyFull: CurveTerms = { ...LIVE, realSolReserves: LIVE.graduationTargetLamports + LIVE.migrationReserveLamports - 1n };
+    // One lamport to the curve at 50% needs two sent: ceil(1 * 10000 / 5000).
+    expect(buyAt(nearlyFull, SOL, T).lamportsIn).toBe(2n);
+    expect(buyAt(nearlyFull, SOL, T + 60n).lamportsIn).toBe(2n); // ceil(10000 / 9900)
+  });
+
+  it('with no clock reading, a coin with a creation time has no quote', () => {
+    expect(quoteBuyOnCurve(LIVE, SOL, { now: null })).toEqual({ ok: false, error: 'ClockUnknown' });
+    expect(buyFeeBps(LIVE, null)).toEqual({ ok: false, error: 'ClockUnknown' });
+    expect(buyFeeBps({ ...LIVE, createdAt: null }, null)).toEqual({ ok: true, value: 100n });
+  });
+
+  it('a sell has no clock and pays the trade fee, whatever the creation time', () => {
+    const held: CurveTerms = { ...LIVE, realSolReserves: 5n * SOL, realTokenReserves: 800_000_000_000_000n };
+    expect(quoteSellOnCurve(held, 1_000_000_000_000n)).toEqual(quoteSellOnCurve({ ...held, createdAt: null }, 1_000_000_000_000n));
+    const sold = quoteSellOnCurve(held, 1_000_000_000_000n);
+    if (!sold.ok) throw new Error(sold.error);
+    expect(sold.value.feeLamports).toBe((sold.value.grossLamports * 100n + 9_999n) / 10_000n);
+  });
+
+  it('the steep book: 1 SOL at 1% buys what the validator paid out', () => {
+    const steep: CurveTerms = { ...LIVE, virtualTokenReserves: 70_306_300_000_000n, graduationTargetLamports: 85_470_886_757n };
+    expect(buyAt(steep, SOL, T + 60n).tokensOut).toBe(33_012_979_574_056n);
   });
 });
 
@@ -555,9 +676,11 @@ describe('quoteSellOnCurve', () => {
 });
 
 describe('constants match curve.rs', () => {
+  // MAX_FEE_BPS is the opening fee's start, the highest fee a buy can pay; a launch's
+  // own trade fee is capped lower, at the pools' 4% (config.ts MAX_TRADE_FEE_BPS).
   it('BPS_DENOMINATOR and MAX_FEE_BPS (curve.rs:32, 37)', () => {
     expect(BPS_DENOMINATOR).toBe(10_000n);
-    expect(MAX_FEE_BPS).toBe(1_000n);
+    expect(MAX_FEE_BPS).toBe(5_000n);
   });
 
   it('MAX_PLATFORM_RESERVE_BPS is 10%, the EVM launcher cap', () => {

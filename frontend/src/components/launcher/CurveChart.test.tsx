@@ -19,6 +19,7 @@ const FRESH: CurveSnapshot = {
   graduationTargetLamports: GRAD_TARGET,
   migrationReserveLamports: MIGRATION_RESERVE,
   complete: false,
+  createdAt: null,
 };
 
 const ready = (curve: CurveSnapshot): CurveChartState => ({

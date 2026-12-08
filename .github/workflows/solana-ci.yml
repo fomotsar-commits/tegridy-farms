@@ -1093,7 +1093,8 @@ jobs:
           solana -u http://127.0.0.1:8899 program deploy \
             --program-id target/deploy/tegridy_launch-keypair.json \
             target/deploy/tegridy_launch.so
-          yarn run ts-mocha -p ./tsconfig.json -t 1000000 tests/tegridy-launch-constraints.test.ts
+          # The opening-fee suite waits out a coin's first minute on the chain's clock.
+          yarn run ts-mocha -p ./tsconfig.json -t 1000000 tests/tegridy-launch-constraints.test.ts tests/tegridy-launch-opening.test.ts
 
   # FULL LIFECYCLE REHEARSAL — the only job that actually EXECUTES migrate_to_amm.
   #

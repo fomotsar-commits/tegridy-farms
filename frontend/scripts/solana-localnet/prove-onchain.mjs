@@ -112,8 +112,10 @@ const fresh = {
   realSolReserves: 0n,
   realTokenReserves: global.tokenTotalSupply - (global.tokenTotalSupply * global.platformReserveBps) / 10_000n,
   tradeFeeBps: global.tradeFeeBps, graduationTargetLamports: global.graduationTargetLamports, migrationReserveLamports: global.migrationReserveLamports,
+  // The opening buy lands in create_launch's own transaction: second 0 of the opening fee.
+  createdAt: 0n,
 };
-const q = L.quoteBuyOnCurve(fresh, openingLamports);
+const q = L.quoteBuyOnCurve(fresh, openingLamports, { now: 0n });
 if (!q.ok) throw new Error(`quote ${q.error}`);
 
 // Worst case the site accepts: 32 UTF-8 bytes of name, 10 letters of symbol, 100-byte URI.

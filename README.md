@@ -73,8 +73,10 @@ The site reads the live rates from the chain on the **Venue AMM** tab
 
 - A bonding curve. Each trade on the curve pays **1%: half to the token's creator, half to the
   venue's vault.** When a token is created, **3.69% of its supply** goes to the venue's vault.
-- At **25 SOL** the curve graduates into one of our own pools, and that pool's LP tokens are
-  burned, so its starting liquidity can never be pulled.
+- A buy in a token's first minute pays an **opening fee**: 50%, falling every second to the
+  normal 1% at 60 seconds, split the same way. Selling never pays it.
+- After about **85 SOL** of buys the curve graduates into one of our own pools, and that pool's
+  LP tokens are burned, so its starting liquidity can never be pulled.
 - Today: zero launches, paused on chain, and the site's form is off.
 
 ### Staking

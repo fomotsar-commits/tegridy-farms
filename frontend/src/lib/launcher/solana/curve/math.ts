@@ -8,7 +8,7 @@
 // chain settles a different one. So this is not "close enough" arithmetic — it is
 // a transcription, and it is proven to be one:
 //
-//   • `curveVectors.fixture.ts` holds 4,071 input/output rows produced by
+//   • `curveVectors.fixture.ts` holds 5,265 input/output rows produced by
 //     COMPILING AND RUNNING the real `curve.rs` on the host (see that file's
 //     header for the exact recipe). `math.test.ts` replays every row through the
 //     functions below and asserts an exact match, error variants included.
@@ -42,8 +42,21 @@
 /** Basis-points denominator. curve.rs:32. */
 export const BPS_DENOMINATOR = 10_000n;
 
-/** Hard ceiling on the trade fee, enforced at config time as well as here. curve.rs:37. */
-export const MAX_FEE_BPS = 1_000n;
+/**
+ * What a buy pays the instant its coin is created: half of it. `OPENING_FEE_START_BPS`,
+ * curve.rs. The fee falls from this to the coin's trade fee over the first minute.
+ */
+export const OPENING_FEE_START_BPS = 5_000n;
+
+/** How long the opening fee lasts, in seconds of the chain's clock. curve.rs. */
+export const OPENING_FEE_WINDOW_SECS = 60n;
+
+/**
+ * Most any fee rate the curve math accepts: the opening fee's start. `MAX_FEE_BPS`,
+ * curve.rs. A launch's own trade fee has a lower ceiling, set at config time
+ * (`MAX_TRADE_FEE_BPS` in config.ts).
+ */
+export const MAX_FEE_BPS = OPENING_FEE_START_BPS;
 
 /** How far a launch may list from its final curve price, in bps (±5%). curve.rs:49. */
 export const PRICE_CONTINUITY_BAND_BPS = 500n;
@@ -57,6 +70,10 @@ export const MAX_PLATFORM_RESERVE_BPS = 1_000n;
 
 /** Largest value the program can hold in a `u64` field. */
 export const U64_MAX = 2n ** 64n - 1n;
+
+/** The range of a Rust `i64`: the chain clock and `BondingCurve::created_at`. */
+const I64_MIN = -(2n ** 63n);
+const I64_MAX = 2n ** 63n - 1n;
 
 /**
  * Largest value a Rust `u128` INTERMEDIATE can hold.
@@ -106,6 +123,10 @@ function ok<T>(value: T): CurveResult<T> {
 /** True when `v` is something the program could actually hold in a `u64`. */
 export function isU64(v: bigint): boolean {
   return v >= 0n && v <= U64_MAX;
+}
+
+function isI64(v: bigint): boolean {
+  return v >= I64_MIN && v <= I64_MAX;
 }
 
 /**
@@ -163,6 +184,26 @@ export function feeUp(amount: bigint, feeBps: bigint): CurveResult<bigint> {
   if (feeBps > MAX_FEE_BPS) return err('FeeTooHigh');
   if (feeBps === 0n) return ok(0n);
   return toU64(divCeil(amount * feeBps, BPS_DENOMINATOR));
+}
+
+/**
+ * A buy's fee rate at chain time `now` on a coin created at `createdAt`.
+ * `opening_fee_bps`, curve.rs.
+ *
+ * 50% at the coin's creation, falling in a straight line to `baseFeeBps` at 60 s, and
+ * `baseFeeBps` from then on. Each step rounds UP, toward the house, like `feeUp`. A
+ * clock that reads before the creation counts as the creation itself. Rust takes the
+ * difference in i128, so no pair of i64 readings overflows it. A reading outside i64
+ * is one the program could never receive and is classified `Overflow`, as
+ * {@link guardU64} does. Sells never use this: they pay the trade fee at every moment.
+ */
+export function openingFeeBps(baseFeeBps: bigint, createdAt: bigint, now: bigint): CurveResult<bigint> {
+  if (!isU64(baseFeeBps) || !isI64(createdAt) || !isI64(now)) return err('Overflow');
+  if (baseFeeBps > MAX_FEE_BPS) return err('FeeTooHigh');
+  const elapsed = now - createdAt;
+  if (elapsed >= OPENING_FEE_WINDOW_SECS) return ok(baseFeeBps);
+  const left = OPENING_FEE_WINDOW_SECS - (elapsed < 0n ? 0n : elapsed);
+  return ok(baseFeeBps + divCeil((OPENING_FEE_START_BPS - baseFeeBps) * left, OPENING_FEE_WINDOW_SECS));
 }
 
 /** `BuyQuote`, curve.rs:66-74. All lamport/token amounts are raw base units. */
@@ -274,7 +315,7 @@ export function quoteSell(
  * not what lands on the curve.
  *
  * ⚠ The fee ceiling here is `BPS_DENOMINATOR`, not `MAX_FEE_BPS` — curve.rs:230
- * only guards the division. A curve with `feeBps` in (1000, 10000) passes this
+ * only guards the division. A curve with `feeBps` in (5000, 10000) passes this
  * and then fails inside `quoteBuy`. Pinned by the fixture; do not "tidy" it.
  */
 export function lamportsUntilTarget(
@@ -469,6 +510,12 @@ export interface CurveTerms {
   tradeFeeBps: bigint;
   graduationTargetLamports: bigint;
   migrationReserveLamports: bigint;
+  /**
+   * The chain clock's unix time when the coin was created (`BondingCurve::created_at`):
+   * a buy's opening fee runs from it. `null` for terms with no opening fee to model,
+   * and then a buy pays `tradeFeeBps`.
+   */
+  createdAt: bigint | null;
 }
 
 /** Effective (virtual + real) reserves — what the pricing function sees. state.rs:168-183. */
@@ -502,7 +549,26 @@ export type LaunchQuoteErrorCode =
   | 'AlreadyComplete'
   | 'AwaitingMigration'
   | 'SlippageExceeded'
-  | 'InsufficientRentExemptBalance';
+  | 'InsufficientRentExemptBalance'
+  /**
+   * The one name the program never returns: a buy on a coin with a creation time,
+   * quoted without the chain's clock. Its fee is unknown, so there is no quote.
+   */
+  | 'ClockUnknown';
+
+/**
+ * The fee rate a buy pays on these terms at chain time `now`: the opening fee when
+ * the terms carry a creation time, the trade fee when they do not. What `buy`
+ * computes before anything else it prices.
+ */
+export function buyFeeBps(
+  c: CurveTerms,
+  now: bigint | null,
+): { ok: true; value: bigint } | { ok: false; error: LaunchQuoteErrorCode } {
+  if (c.createdAt === null) return ok(c.tradeFeeBps);
+  if (now === null) return { ok: false, error: 'ClockUnknown' };
+  return openingFeeBps(c.tradeFeeBps, c.createdAt, now);
+}
 
 /** A buy quote as the PROGRAM will execute it, cap included. */
 export interface CurveBuyQuote extends BuyQuote {
@@ -518,6 +584,8 @@ export interface CurveBuyQuote extends BuyQuote {
   lamportsIn: bigint;
   /** True when the cap bit, i.e. `lamportsIn < maxLamportsIn`. Worth saying out loud. */
   capped: boolean;
+  /** The fee rate this buy was priced at: the opening fee in a coin's first minute. */
+  feeBps: bigint;
 }
 
 /**
@@ -528,24 +596,34 @@ export interface CurveBuyQuote extends BuyQuote {
  * math; see `phase.ts`. Everything else is: the graduation cap, the zero check,
  * the curve math, the slippage floor, and the real-reserve check.
  *
- * @param minTokensOut the slippage floor sent as the instruction's second arg.
+ * @param at.now the chain clock's unix time (the Clock sysvar), read with the curve.
+ *   The fee only falls with time, so a buy landing after the read pays at most what
+ *   this quotes. `null` when it could not be read: a coin with a creation time then
+ *   has no quote (`ClockUnknown`).
+ * @param at.minTokensOut the slippage floor sent as the instruction's second arg.
  *   Defaults to 0 so a display-only quote needs no tolerance — but a user surface
  *   must pass a real one (lib.rs:491).
  */
 export function quoteBuyOnCurve(
   c: CurveTerms,
   maxLamportsIn: bigint,
-  minTokensOut = 0n,
+  at: { now: bigint | null; minTokensOut?: bigint },
 ): { ok: true; value: CurveBuyQuote } | { ok: false; error: LaunchQuoteErrorCode } {
+  const minTokensOut = at.minTokensOut ?? 0n;
   // `max_lamports_in` is a u64 arg. A value outside that range is not a small
   // trade, it is an unsendable one — classify it as Overflow rather than letting
   // `min()` pick it and report ZeroAmount.
   if (!isU64(maxLamportsIn) || !isU64(minTokensOut)) return { ok: false, error: 'Overflow' };
 
+  // The opening fee comes first in `buy`, before the cap it sizes.
+  const fee = buyFeeBps(c, at.now);
+  if (!fee.ok) return fee;
+  const feeBps = fee.value;
+
   const ceiling = raiseCeiling(c);
   if (!ceiling.ok) return ceiling;
 
-  const limit = lamportsUntilTarget(c.realSolReserves, ceiling.value, c.tradeFeeBps);
+  const limit = lamportsUntilTarget(c.realSolReserves, ceiling.value, feeBps);
   if (!limit.ok) return limit;
   // `None` — fully funded and waiting on migration. NOT graduated (lib.rs:476-479).
   if (limit.value === null) return { ok: false, error: 'AwaitingMigration' };
@@ -556,7 +634,7 @@ export function quoteBuyOnCurve(
   const eff = effectiveReserves(c);
   if (!eff.ok) return eff;
 
-  const q = quoteBuy(eff.value.sol, eff.value.tokens, lamportsIn, c.tradeFeeBps);
+  const q = quoteBuy(eff.value.sol, eff.value.tokens, lamportsIn, feeBps);
   if (!q.ok) return q;
 
   if (q.value.tokensOut < minTokensOut) return { ok: false, error: 'SlippageExceeded' };
@@ -566,7 +644,7 @@ export function quoteBuyOnCurve(
     return { ok: false, error: 'InsufficientLiquidity' };
   }
 
-  return { ok: true, value: { ...q.value, lamportsIn, capped: lamportsIn < maxLamportsIn } };
+  return { ok: true, value: { ...q.value, lamportsIn, capped: lamportsIn < maxLamportsIn, feeBps } };
 }
 
 /**
@@ -574,7 +652,8 @@ export function quoteBuyOnCurve(
  * (lib.rs:565-587).
  *
  * `sell` is deliberately NOT gated on `paused` (lib.rs:563-564) — a pause stops
- * new money entering and must never trap holders.
+ * new money entering and must never trap holders. Nor does it pay the opening fee:
+ * a sell pays the coin's trade fee at every moment.
  *
  * @param curveAccountLamports the curve PDA's ACTUAL lamport balance and
  *   `rentExemptLamports` its rent floor. Supply both to include the program's

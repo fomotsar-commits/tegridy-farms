@@ -581,9 +581,9 @@ describe('operator-only instructions', () => {
   // silently blocked setting the AMM addresses and handing over authority.
   //
   // The count is the invariant, so it is stated once here and reused.
-  const UPDATE_GLOBAL_OPTION_COUNT = 11;
+  const UPDATE_GLOBAL_OPTION_COUNT = 12;
 
-  it('update_global writes one None byte per Option — all eleven of them', () => {
+  it('update_global writes one None byte per Option, all twelve of them', () => {
     const ix = updateGlobalIx({ authority }, {});
     expect(disc(ix)).toEqual(IX_DISCRIMINATOR.updateGlobal);
     expect(ix.data.length).toBe(8 + UPDATE_GLOBAL_OPTION_COUNT);
@@ -597,7 +597,7 @@ describe('operator-only instructions', () => {
   });
 
   it('update_global encodes EVERY field it accepts — no arg may be silently dropped', () => {
-    // Set all eleven, so a field present in UpdateGlobalArgs but missing from the
+    // Set all twelve, so a field present in UpdateGlobalArgs but missing from the
     // Writer chain changes the length and fails here. A None-only test cannot catch
     // that: it would just count one byte fewer and look self-consistent.
     const ix = updateGlobalIx(
@@ -614,13 +614,14 @@ describe('operator-only instructions', () => {
         newInitialVirtualSol: 30_000_000_000n,
         newCreatorFeeShareBps: 4_800n,
         newPlatformReserveBps: 369n,
+        newInitialVirtualToken: 70_306_300_000_000n,
       },
     );
     // tag+payload per field: u64 -> 9, bool -> 2, Pubkey -> 33.
     const SOME_U64 = 9;
     const SOME_BOOL = 2;
     const SOME_PUBKEY = 33;
-    expect(ix.data.length).toBe(8 + 6 * SOME_U64 + SOME_BOOL + 4 * SOME_PUBKEY);
+    expect(ix.data.length).toBe(8 + 7 * SOME_U64 + SOME_BOOL + 4 * SOME_PUBKEY);
   });
 
   it('update_global puts creator_fee_share_bps TENTH, after initial_virtual_sol', () => {
@@ -628,22 +629,34 @@ describe('operator-only instructions', () => {
     // value in the wrong slot would reprice something else instead.
     const ix = updateGlobalIx({ authority }, { newCreatorFeeShareBps: 4_800n });
     // nine leading Nones, then Some(4800) as 1 tag byte + 8 LE bytes, then the
-    // platform reserve's None.
-    expect(ix.data.length).toBe(8 + 9 + 1 + 8 + 1);
+    // platform reserve's and the virtual tokens' Nones.
+    expect(ix.data.length).toBe(8 + 9 + 1 + 8 + 2);
     expect(Array.from(ix.data.subarray(8, 17))).toEqual(new Array(9).fill(0));
     expect(ix.data[17]).toBe(1);
     const v = new DataView(ix.data.buffer, ix.data.byteOffset, ix.data.byteLength);
     expect(v.getBigUint64(18, true)).toBe(4_800n);
     expect(ix.data[26]).toBe(0);
+    expect(ix.data[27]).toBe(0);
   });
 
-  it('update_global puts platform_reserve_bps LAST, after creator_fee_share_bps', () => {
+  it('update_global puts platform_reserve_bps ELEVENTH, after creator_fee_share_bps', () => {
     const ix = updateGlobalIx({ authority }, { newPlatformReserveBps: 369n });
-    // ten leading Nones, then Some(369).
-    expect(ix.data.length).toBe(8 + 10 + 1 + 8);
+    // ten leading Nones, then Some(369), then the virtual tokens' None.
+    expect(ix.data.length).toBe(8 + 10 + 1 + 8 + 1);
     expect(Array.from(ix.data.subarray(8, 18))).toEqual(new Array(10).fill(0));
     expect(ix.data[18]).toBe(1);
     expect(u64At(ix, 19)).toBe(369n);
+    expect(ix.data[27]).toBe(0);
+  });
+
+  // The steeper curve (owner, 2026-12-07): lib.rs's twelfth Option.
+  it('update_global puts initial_virtual_token LAST, after platform_reserve_bps', () => {
+    const ix = updateGlobalIx({ authority }, { newInitialVirtualToken: 70_306_300_000_000n });
+    // eleven leading Nones, then Some(Vt).
+    expect(ix.data.length).toBe(8 + 11 + 1 + 8);
+    expect(Array.from(ix.data.subarray(8, 19))).toEqual(new Array(11).fill(0));
+    expect(ix.data[19]).toBe(1);
+    expect(u64At(ix, 20)).toBe(70_306_300_000_000n);
   });
 
   it('update_global encodes Some in field order, and false is Some(false) not None', () => {
