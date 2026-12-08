@@ -188,9 +188,14 @@ export type NewNote = {
   sentAt?: number;
 };
 
-/** The note as it is kept. */
+/**
+ * The note as it is kept. A split swap is kept as 'venue-swap': swap notes live in
+ * localStorage, shared by every tab, and a tab still on an earlier build drops a kind it
+ * does not know, so it would not hold Buy for a split that may still land. On read, a
+ * swap note's kind only says whether it is a liquidity one, and both say no.
+ */
 export const noteOf = (t: NewNote, now: number): PendingTrade => ({
-  kind: t.kind,
+  kind: t.kind === 'split-swap' ? 'venue-swap' : t.kind,
   signature: t.signature,
   lastValidBlockHeight: t.lastValidBlockHeight,
   sentAt: t.sentAt ?? now,

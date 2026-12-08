@@ -351,6 +351,37 @@ describe("aggregator proxy — jupiter swap (POST path)", () => {
     expect(String(fetchMock.mock.calls[0][0])).toContain("swap/v1/swap-instructions");
   });
 
+  it("holds swap-instructions to a bucket of its own, per visitor and in all; swap does not touch it", async () => {
+    const { checkRateLimit, checkGlobalLimit } = await import("../_lib/ratelimit.js");
+    const body = { userPublicKey: "abc", quoteResponse: { x: 1 } };
+    const own = expect.objectContaining({ identifier: "jupiter-split", limit: 6, windowSec: 60 });
+    // Its own per-visitor bucket says no: nothing reaches Jupiter.
+    checkRateLimit.mockImplementation(async (_req, _res, o) => o.identifier !== "jupiter-split");
+    try {
+      await handler(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions"] }, body }), makeRes().res);
+      expect(checkRateLimit).toHaveBeenCalledWith(expect.anything(), expect.anything(), own);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      checkRateLimit.mockImplementation(async () => true);
+    }
+    // Its own total says no: nothing reaches Jupiter either.
+    checkGlobalLimit.mockImplementation(async (_res, o) => o.identifier !== "jupiter-split");
+    try {
+      await handler(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions"] }, body }), makeRes().res);
+      expect(checkGlobalLimit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ identifier: "jupiter-split", limit: 20 }));
+      expect(fetchMock).not.toHaveBeenCalled();
+      // A whole swap is held to Jupiter's buckets only, and goes through.
+      checkRateLimit.mockClear();
+      checkGlobalLimit.mockClear();
+      const whole = makeRes();
+      await handler(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap"] }, body }), whole.res);
+      expect(whole.statusSpy).toHaveBeenCalledWith(200);
+      expect([...checkRateLimit.mock.calls.map((c) => c[2].identifier), ...checkGlobalLimit.mock.calls.map((c) => c[1].identifier)]).toEqual(["jupiter", "jupiter"]);
+    } finally {
+      checkGlobalLimit.mockImplementation(async () => true);
+    }
+  });
+
   it("still refuses any other swap/v1 path", async () => {
     const req = makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions-x"] }, body: {} });
     const { res, statusSpy } = makeRes();

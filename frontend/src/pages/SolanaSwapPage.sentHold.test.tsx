@@ -112,6 +112,7 @@ import { JUPITER_WINDOW_BLOCKS } from '../lib/solana/swap/jupiterNote';
 import { notSignedCopy } from '../lib/solana/walletThrow';
 import { WRITE_COPY } from '../lib/solana/walletWrite';
 import { clearReceipt, lastReceipt } from '../lib/receipt';
+import { keepReceiptAsk } from '../components/swap/swapReceiptAsks';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -250,6 +251,36 @@ describe('the hold, wherever the note came from', () => {
     await waitFor(() => expect(screen.queryByTestId('venue-swap-pending')).toBeNull());
     expect(readPendingTrades(mine())).toEqual([]);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Buy USDC' })).toBeEnabled());
+  });
+
+  // A split (or a swap in our own pool) signed, then the page reloaded before the chain
+  // answered: its note brings the hold back, and what its receipt is read by was kept in
+  // this tab as it was sent, so the chain's "landed" ends on the receipt, not a fresh quote.
+  const SPLIT_ASK = {
+    wallet: OWNER.toBase58(), done: 'Bought' as const,
+    pay: { mint: SOL_MINT, symbol: 'SOL', decimals: 9 }, buy: { mint: USDC_MINT, symbol: 'USDC', decimals: 6 }, sent: 500_000_000n,
+    route: { kind: 'split' as const, pool: OTHER.toBase58(), rates: { protocolFeeRate: 160_000n, fundFeeRate: 0n }, feeOwner: null },
+  };
+
+  it('a split found again after a reload and landed since ends on its receipt, once', async () => {
+    recheckOutcome.mockImplementation(async (_c: unknown, signature: string) => ({ status: 'confirmed', signature, message: '' }));
+    savePendingTrade(mine(), { kind: 'split-swap', signature: SIG, lastValidBlockHeight: 5 });
+    keepReceiptAsk(SIG, SPLIT_ASK);
+    render(<SolanaSwapPage />);
+    await waitFor(() => expect(lastReceipt()).toMatchObject({ signature: SIG, action: 'bought', coin: { symbol: 'USDC', mint: USDC_MINT }, wallet: OWNER.toBase58() }));
+    expect(readPendingTrades(mine())).toEqual([]);
+    // Taken as it was raised: nothing is left to raise it again.
+    expect(sessionStorage.getItem('swap:receipt-asks')).toBeNull();
+  });
+
+  it('a split found again after a reload that the chain refused raises no receipt, and its kept reading goes', async () => {
+    recheckOutcome.mockImplementation(async (_c: unknown, signature: string) => ({ status: 'reverted', signature, message: '' }));
+    savePendingTrade(mine(), { kind: 'split-swap', signature: SIG, lastValidBlockHeight: 5 });
+    keepReceiptAsk(SIG, SPLIT_ASK);
+    render(<SolanaSwapPage />);
+    await waitFor(() => expect(readPendingTrades(mine())).toEqual([]));
+    await waitFor(() => expect(sessionStorage.getItem('swap:receipt-asks')).toBeNull());
+    expect(lastReceipt()).toBeNull();
   });
 
   it('an unread answer is not an answer: the hold stays, and it is asked again on its own', async () => {

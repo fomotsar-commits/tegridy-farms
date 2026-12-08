@@ -72,6 +72,12 @@ describe('a version 1 transaction’s receipt', () => {
     expect(createSolanaRpc).not.toHaveBeenCalled();
   });
 
+  it('a reader must say its endpoint: without it a split could not be read', async () => {
+    const getTransaction = vi.fn(async () => null);
+    // @ts-expect-error -- no rpcEndpoint: a type error, not a receipt that says it could not be read
+    expect(await readTx({ getTransaction }, SIGNATURE, [])).toBeNull();
+  });
+
   it('a node with no answer yet gives no transaction, never an empty one', async () => {
     kitAnswer.current = null;
     expect(await readTx(web3Refusing(), SIGNATURE, [])).toBeNull();

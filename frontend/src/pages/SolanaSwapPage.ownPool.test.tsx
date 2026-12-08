@@ -215,6 +215,7 @@ import { NOT_TEST_RUN_COPY, REFUSED_COPY } from '../lib/solana/swap/jupiterFeeRe
 import { readPendingTrades, savePendingTrade, swapPendingScope } from '../components/solana/curve/pendingTrade';
 import { CHECK_KEEPS_FAILING, DECLINED_IN_WALLET, HELD_NOT_SENT, HOLD_DISMISS_MEANS, OWN_POOL_REVIEW_OFFER } from '../lib/solana/swap/walletCopy';
 import { clearReceipt, lastReceipt } from '../lib/receipt';
+import { NOTE_RECHECK_MS } from '../components/swap/useVenueSwap';
 /** Where the connected wallet's notes of sent swaps live (every tab of the site reads them). */
 const MY_NOTES = swapPendingScope(USER.toBase58());
 
@@ -371,6 +372,46 @@ describe('our own pool pays more: the trade goes there', () => {
     expect(screen.getByRole('button', { name: 'Limit order' })).toBeDisabled();
     land({ status: 'confirmed', signature: SIG, slot: 7 });
     await waitFor(() => expect(lastReceipt()).toMatchObject({ signature: SIG }));
+  });
+
+  it('a recheck of its note that hears "landed" before the page does leaves the receipt to the page: one receipt, not two', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => { vi.useRealTimers(); });
+    let land: (o: unknown) => void = () => {};
+    h.submitPrepared.mockImplementation(async (_rpc: unknown, _signer: unknown, p: PreparedTx, deps?: SubmitDeps) => {
+      deps?.onSent?.(SIG, p.lastValidBlockHeight);
+      return new Promise((r) => { land = r; });
+    });
+    h.recheckOutcome.mockImplementation(async (_rpc: unknown, signature: string) => ({ status: 'confirmed', signature, slot: 7 }));
+    fireEvent.click(await readyToBuy());
+    await signOnReview();
+    await screen.findByRole('button', { name: 'Confirming…' });
+    // The note's own recheck runs, and the chain says it landed.
+    await act(async () => { await vi.advanceTimersByTimeAsync(NOTE_RECHECK_MS + 1_000); });
+    await waitFor(() => expect(h.recheckOutcome).toHaveBeenCalledWith(expect.anything(), SIG, expect.anything()));
+    expect(lastReceipt()).toBeNull();
+    // The page's own wait ends: its receipt, the one.
+    land({ status: 'confirmed', signature: SIG, slot: 7 });
+    await waitFor(() => expect(lastReceipt()).toMatchObject({ signature: SIG, action: 'bought' }));
+    // And what it was read by is not left behind.
+    expect(sessionStorage.getItem('swap:receipt-asks')).toBeNull();
+  });
+
+  it('a reload after the wallet signed and before the chain answered still ends on the receipt', async () => {
+    h.submitPrepared.mockImplementation(async (_rpc: unknown, _signer: unknown, p: PreparedTx, deps?: SubmitDeps) => {
+      deps?.onSent?.(SIG, p.lastValidBlockHeight);
+      return new Promise(() => {});
+    });
+    fireEvent.click(await readyToBuy());
+    await signOnReview();
+    await screen.findByRole('button', { name: 'Confirming…' });
+    expect(readPendingTrades(swapPendingScope(USER.toBase58()))).toHaveLength(1);
+    // The page goes away mid-wait, and comes back; the chain has since said it landed.
+    cleanup();
+    h.recheckOutcome.mockImplementation(async (_rpc: unknown, signature: string) => ({ status: 'confirmed', signature, slot: 7 }));
+    render(<MemoryRouter><SolanaSwapPage /></MemoryRouter>);
+    await waitFor(() => expect(lastReceipt()).toMatchObject({ signature: SIG, action: 'bought', coin: { symbol: 'BAYLA', mint: BAYLA_MINT }, wallet: USER.toBase58() }));
+    expect(readPendingTrades(swapPendingScope(USER.toBase58()))).toEqual([]);
   });
 
   it('a wallet that already has the account is told of no deposit', async () => {

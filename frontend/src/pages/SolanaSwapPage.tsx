@@ -43,7 +43,8 @@ import { ownPoolSwapsOn } from '../lib/solana/swap/ownPoolSwapFlag';
 import { v1SignerOf } from '../lib/solana/v1Signer';
 import type { TxSummary } from '../components/solana/curve/ports';
 import { useVenueSwap } from '../components/swap/useVenueSwap';
-import { useReturnFocus, type OnSettled } from '../components/solana/curve/useTxFlow';
+import { keepReceiptAsk, takeReceiptAsk, type ReceiptAsk } from '../components/swap/swapReceiptAsks';
+import { useReturnFocus, type OnSent, type OnSettled } from '../components/solana/curve/useTxFlow';
 import { holdReload } from '../lib/reloadHold';
 import { isSolanaFeeConfigured, isSolanaSwapLive, SOLANA_FEE_ACCOUNT, SOLANA_MAJOR_PAIR_FEE_BPS, SOLANA_PLATFORM_FEE_BPS, SOL_MINT, USDC_MINT } from '../lib/solana';
 import { clockFor, holdersFor, raiseReceipt } from '../lib/receipt';
@@ -331,6 +332,21 @@ function raiseSwapReceipt(
     lps: null,
   });
   void settleSwapReceipt(rpc, signature, { wallet: a.wallet, action, paid: a.pay, got: { ...a.buy, native: a.buy.mint === SOL_MINT }, sent: a.sent, route: a.route, coin: coin.symbol });
+}
+
+/** No note answered yet: one object, so the kept receipts are not looked at on every render. */
+const NO_ANSWERS: Readonly<Record<string, string>> = {};
+
+/** What a swap in our own pool, or a split, has its receipt read by: the trade as pressed and the pool it was built in. */
+function ownReceiptAsk(t: {
+  owner: string; done: 'Bought' | 'Sold'; payCoin: ReceiptAsk['pay']; buyCoin: ReceiptAsk['buy']; sent: bigint;
+  pool: string | null; rates: { protocolFeeRate: bigint; fundFeeRate: bigint } | null; split?: true;
+}): ReceiptAsk {
+  const rates = t.rates ?? { protocolFeeRate: 0n, fundFeeRate: 0n };
+  return {
+    wallet: t.owner, done: t.done, pay: t.payCoin, buy: t.buyCoin, sent: t.sent,
+    route: t.split ? { kind: 'split', pool: t.pool ?? '', rates, feeOwner: SOLANA_FEE_ACCOUNT || null } : { kind: 'pool', pool: t.pool ?? '', rates },
+  };
 }
 
 function sideWords(pay: SolToken, buy: SolToken): { verb: 'Buy' | 'Sell'; done: 'Bought' | 'Sold'; symbol: string } {
@@ -1764,8 +1780,23 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   } | null>(null);
   // The same, for the page to draw: the words of the trade pressed.
   const [pressed, setPressed] = useState<{ pay: string; buy: string; amount: string; outDecimals: number } | null>(null);
+  // The signature this page sent and still waits on: its own ending raises its receipt, so a
+  // recheck that hears of it first leaves it be (the kept receipts, below).
+  const liveSent = useRef<string | null>(null);
+  // Sent: what its receipt is read by is kept under its signature, so a reload before the
+  // chain answers still ends on the receipt (swapReceiptAsks.ts).
+  const onOwnSent = useCallback<OnSent>((signature) => {
+    liveSent.current = signature;
+    const t = ownTrade.current;
+    if (t) keepReceiptAsk(signature, ownReceiptAsk(t));
+  }, []);
   const onOwnSettled = useCallback<OnSettled>(
-    (outcome, prepared) => {
+    (outcome, prepared, sentSignature) => {
+      liveSent.current = null;
+      // Answered or not sent: this ending says so itself. Unknown: the note stands, and the
+      // receipt waits for the chain's answer to it.
+      const sig = ('signature' in outcome && outcome.signature) || sentSignature || '';
+      if (sig && outcome.status !== 'unknown') takeReceiptAsk(sig);
       const t = ownTrade.current;
       const sent = outcome.status === 'confirmed' || (outcome.status === 'unknown' && outcome.signature !== '');
       // Recorded for the wallet that signed it, whichever is connected when the chain answers.
@@ -1801,8 +1832,20 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
     wanted: route.own === 'quoted' || islandWantsOwn,
     programId: route.venue?.kind === 'live' ? route.venue.programId : null,
     onSettled: onOwnSettled,
+    onSent: onOwnSent,
     onResolved: requote,
   });
+  // A swap this tab sent, found again by its note (after a reload, or after its own wait ran
+  // out) and since answered by the chain: confirmed, it ends on its receipt, read by what was
+  // kept as it was sent. Taken, so it is raised once.
+  const answered = venueSwap.pending.answered ?? NO_ANSWERS;
+  useEffect(() => {
+    for (const [sig, status] of Object.entries(answered)) {
+      if (sig === liveSent.current) continue;
+      const ask = takeReceiptAsk(sig);
+      if (ask && status === 'confirmed') raiseSwapReceipt(connection, sig, ask);
+    }
+  }, [answered, connection]);
   const flowState = venueSwap.flow.state;
   // Every swap in our pool stops on its review before the wallet is asked (owner, 2026-10-13).
   // An ending one line can say returns to the form by itself (components/swap/quietSwap.ts).
@@ -1851,14 +1894,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
     const t = ownTrade.current;
     if (ending.kind === 'confirmed') {
       // The receipt card, not a toast (island answer twenty-five): the fee read from the pool's own event.
-      if (t) {
-        raiseSwapReceipt(connection, ending.signature, {
-          wallet: t.owner, done: t.done, pay: t.payCoin, buy: t.buyCoin, sent: t.sent,
-          route: t.split
-            ? { kind: 'split', pool: t.pool ?? '', rates: t.rates ?? { protocolFeeRate: 0n, fundFeeRate: 0n }, feeOwner: SOLANA_FEE_ACCOUNT || null }
-            : { kind: 'pool', pool: t.pool ?? '', rates: t.rates ?? { protocolFeeRate: 0n, fundFeeRate: 0n } },
-        });
-      }
+      if (t) raiseSwapReceipt(connection, ending.signature, ownReceiptAsk(t));
     } else if (ending.kind === 'not-signed') {
       toast.info('Not sent', { description: ending.message });
     } else {

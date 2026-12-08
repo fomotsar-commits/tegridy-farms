@@ -238,6 +238,9 @@ function extractCatchAllPath(query) {
  * @param {(segments: string[], query: object) => string | null} [cfg.edgeCache]
  *   — the Cache-Control for a read the edge may share, or null. Asked only for a
  *   200 answer to a GET; every other answer is private, no-store.
+ * @param {(segments: string[]) => { identifier: string, limit: number, globalLimit: number, windowSec: number } | null} [cfg.pathLimit]
+ *   — a bucket of a path's own, checked after the provider's: per IP (`limit`) and in
+ *   total (`globalLimit`), each a window of `windowSec`. Null: the provider's alone.
  */
 export async function runProxy(req, res, cfg) {
   setCors(req, res);
@@ -289,6 +292,14 @@ export async function runProxy(req, res, cfg) {
   const segments = rawPath.split("/").filter(Boolean);
   if (segments.length === 0 || !cfg.matchPath(segments)) {
     return res.status(404).json({ error: "Not found" });
+  }
+
+  // A path with a bucket of its own (cfg.pathLimit) is held to it as well, per IP and in
+  // total, so that one operation cannot spend the capacity the provider's other paths share.
+  const own = cfg.pathLimit ? cfg.pathLimit(segments) : null;
+  if (own) {
+    if (!(await checkRateLimit(req, res, { limit: own.limit, windowSec: own.windowSec, identifier: own.identifier }))) return;
+    if (!(await checkGlobalLimit(res, { limit: own.globalLimit, windowSec: own.windowSec, identifier: own.identifier }))) return;
   }
 
   // Body cap (POST only)

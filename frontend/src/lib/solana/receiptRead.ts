@@ -142,7 +142,13 @@ export function amountText(base: bigint, decimals: number, wholeOnlyFrom = 1_000
 
 const feeText = (base: bigint, decimals: number, symbol: string) => `${amountText(base, decimals, 10n ** 30n)} ${symbol}`;
 
-type Rpc = Pick<Connection, 'getTransaction'> & { rpcEndpoint?: string };
+/**
+ * What a receipt reads through: a Connection's own read, and its endpoint, which a version 1
+ * transaction (a split's) is read at through kit. Both required: a reader without the
+ * endpoint could not read a split's receipt, and would only say so at run time.
+ */
+export type ReceiptRpc = Pick<Connection, 'getTransaction' | 'rpcEndpoint'>;
+type Rpc = ReceiptRpc;
 
 /**
  * What a receipt reads of a confirmed transaction: its meta and the accounts its message names,

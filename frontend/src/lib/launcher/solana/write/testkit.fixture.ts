@@ -575,7 +575,7 @@ export type SimHandler = (
   vtx: VersionedTransaction,
   config: { accounts?: { addresses: string[] } } | undefined,
   chain: FakeChain,
-) => { err: unknown; logs?: string[]; unitsConsumed?: number; accounts?: Array<{ lamports: number; data: string[] } | null> };
+) => { err: unknown; logs?: string[]; unitsConsumed?: number; accounts?: Array<{ lamports: number; data: string[]; owner?: string } | null> };
 
 /** A fake chain answering the RPC calls the write layer makes. Every call is logged. */
 export class FakeChain {
@@ -664,7 +664,8 @@ export class FakeChain {
   /** Post-state for a simulation: this chain's accounts, with the given changes applied. */
   post(
     addresses: string[],
-    changes: Record<string, { lamportsDelta?: number; tokenAmount?: bigint; mint?: PublicKey; owner?: PublicKey; closed?: boolean }>,
+    // `owner`: a token account's holder. `program` and `data`: an account a step opened, as its program left it.
+    changes: Record<string, { lamportsDelta?: number; tokenAmount?: bigint; mint?: PublicKey; owner?: PublicKey; closed?: boolean; program?: PublicKey; data?: Uint8Array }>,
   ) {
     return addresses.map((addr) => {
       const cur = this.accounts.get(addr);
@@ -672,11 +673,13 @@ export class FakeChain {
       if (ch?.closed) return null;
       if (!cur && !ch) return null;
       const lamports = (cur?.lamports ?? 0) + (ch?.lamportsDelta ?? 0);
-      let data = cur?.data ?? new Uint8Array(0);
+      let data = ch?.data ?? cur?.data ?? new Uint8Array(0);
       if (ch?.tokenAmount !== undefined) {
         data = encodeTokenAccount(ch.mint ?? PublicKey.default, ch.owner ?? PublicKey.default, ch.tokenAmount);
       }
-      return { lamports: lamports || (ch?.tokenAmount !== undefined ? rent(165) : 0), data: [Buffer.from(data).toString('base64'), 'base64'] };
+      // The account's program, as a node reports it: a new token account's is the token program.
+      const program = ch?.program ?? cur?.owner ?? (ch?.tokenAmount !== undefined ? TOKEN_PROGRAM_ID : SYSTEM_PROGRAM);
+      return { lamports: lamports || (ch?.tokenAmount !== undefined ? rent(165) : 0), data: [Buffer.from(data).toString('base64'), 'base64'], owner: program.toBase58() };
     });
   }
 

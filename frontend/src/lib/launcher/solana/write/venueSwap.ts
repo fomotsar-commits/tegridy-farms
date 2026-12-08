@@ -25,7 +25,7 @@ import { QUOTE_COINS_OR, isWithdrawOnly, readPair, withdrawOnlyRefusal } from '.
 import { BUILDABLE_EXTENSIONS, EXACT_EXTENSIONS, decodeMintAccount, extensionPlain } from '../../../solana/lp/tokenSafety';
 import { MAX_OWN_PRIORITY_LAMPORTS } from './budget';
 import { LP_COPY, POOL_READ_FAILED, accountCheck, coinAccount, feeLine, poolPins, readPoolForWrite, tokenFeeAt, type AccountWant } from './liquidity';
-import { bodySteps, buildAndSimulate, notRead, notSent } from './prepare';
+import { bodySteps, buildAndSimulate, notRead, notSent, rentPerByteOf } from './prepare';
 import { clipDetail } from '../curve/read';
 import { slippageProblem } from './trade';
 import type { AggregatorLeg, AggregatorSeen, IntentStep, Prepared, PreState, SwapOpenGate, TxSummary, TxVersion, WatchList, WriteRpc } from './types';
@@ -490,8 +490,9 @@ export async function prepareSplitSwap(rpc: WriteRpc, gate: SwapOpenGate, a: Spl
 
   // 7b. What the aggregator's part may open. Its instruction names every account its route
   // writes; one that does not exist yet may be opened for this wallet from its SOL. Each is
-  // watched, the deposits are held under LEG_OPENS_MAX token accounts' worth, and the review
-  // shows them.
+  // watched, the deposits are held under LEG_OPENS_MAX token accounts' worth and each to its
+  // account's rent, SOL reaching any account not opened for this wallet is refused
+  // (prepare.ts notOpenedFor), and the review shows the deposits.
   const ours = new Set([a.owner, ...acc.tokenAccounts.map((t) => t.account)].map((k) => k.toBase58()));
   const named = [...new Map(a.aggregator.ix.keys.filter((k) => k.isWritable && !k.isSigner && !ours.has(k.pubkey.toBase58())).map((k) => [k.pubkey.toBase58(), k.pubkey] as const)).values()];
   let mayOpen: PublicKey[];
@@ -512,7 +513,7 @@ export async function prepareSplitSwap(rpc: WriteRpc, gate: SwapOpenGate, a: Spl
     watch: { signer: a.owner, tokenAccounts: acc.tokenAccounts, ...(mayOpen.length ? { mayOpen } : {}) },
     expect: (pre, rents) => ({
       ...expectAround(acc, a, a.amountIn, ownMin + otherMin)(pre, rents),
-      ...(mayOpen.length ? { maxOpened: LEG_OPENS_MAX * rents.tokenAccount } : {}),
+      ...(mayOpen.length ? { maxOpened: LEG_OPENS_MAX * rents.tokenAccount, rentPerByte: rentPerByteOf(rents) } : {}),
     }),
     newAccountRent: rentAround(acc),
     summarize: (steps): TxSummary | string => {

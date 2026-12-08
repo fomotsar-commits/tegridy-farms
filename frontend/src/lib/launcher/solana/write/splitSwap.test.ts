@@ -14,7 +14,7 @@ import { JUPITER_SWAP_PROGRAM } from '../../../solana/swap/jupiterTxGuard';
 import { bestSplit } from '../../../solana/swap/split';
 import { decodeIntent } from './intent';
 import { checkEffect } from './prepare';
-import { CPSWAP, EXT, FakeChain, addPool, cfgLocal, openAccount, rent, setClock, simInstructions, type PoolFixture, type SimHandler } from './testkit.fixture';
+import { CPSWAP, EXT, FakeChain, addPool, cfgLocal, encodeTokenAccount, openAccount, rent, setClock, simInstructions, type PoolFixture, type SimHandler } from './testkit.fixture';
 import type { AggregatorLeg, IntentContext, PreparedTx, SplitSwapSummary, SwapIntent, SwapOpenGate, WriteRpc } from './types';
 import { decodeV1 } from './v1';
 import { SPLIT_SWAP_COPY, VENUE_SWAP_COPY, prepareSplitSwap, type SplitSwapArgs } from './venueSwap';
@@ -25,6 +25,9 @@ const STRANGER = Keypair.generate().publicKey;
 const FEE_ACCOUNT = Keypair.generate().publicKey;
 const OPEN: SwapOpenGate = { kind: 'open', cfg: cfgLocal };
 const JUP = new PublicKey(JUPITER_SWAP_PROGRAM);
+/** Pump.fun's AMM, and the account it opens for a wallet on its first buy there: an address only that program signs for. */
+const PUMP_AMM = new PublicKey('pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA');
+const VOLUME_ACCUMULATOR = PublicKey.findProgramAddressSync([Buffer.from('user_volume_accumulator'), ME.toBuffer()], PUMP_AMM)[0];
 const NOW = 2_000_000_000n;
 const SOL = 10n ** 9n;
 const TOK = 10n ** 6n;
@@ -52,7 +55,7 @@ function amountAt(c: FakeChain, k: PublicKey): bigint | null {
 }
 
 /** Jupiter's route_v2 for the test wallet: 0 authority, 1 source, 2 destination, 7 the program (no redirect), 10 the venue's fee account. */
-function aggregatorIx(o: { source: PublicKey; destination: PublicKey; inputMint: PublicKey; outputMint: PublicKey; inAmount: bigint; quotedOut: bigint; slippageBps?: number; feeBps?: number; feeAccount?: PublicKey }): TransactionInstruction {
+function aggregatorIx(o: { source: PublicKey; destination: PublicKey; inputMint: PublicKey; outputMint: PublicKey; inAmount: bigint; quotedOut: bigint; slippageBps?: number; feeBps?: number; feeAccount?: PublicKey; route?: PublicKey }): TransactionInstruction {
   const data = new Uint8Array(8 + 8 + 8 + 2 + 2 + 2 + 4);
   data.set([0xbb, 0x64, 0xfa, 0xcc, 0x31, 0xc4, 0xaf, 0x14]);
   const dv = new DataView(data.buffer);
@@ -60,7 +63,7 @@ function aggregatorIx(o: { source: PublicKey; destination: PublicKey; inputMint:
   dv.setBigUint64(16, o.quotedOut, true);
   dv.setUint16(24, o.slippageBps ?? Number(SLIPPAGE), true);
   dv.setUint16(26, o.feeBps ?? FEE_BPS, true);
-  const route = Keypair.generate().publicKey;
+  const route = o.route ?? VOLUME_ACCUMULATOR;
   const keys = [
     { pubkey: ME, isSigner: true, isWritable: false },
     { pubkey: o.source, isSigner: false, isWritable: true },
@@ -83,7 +86,10 @@ function aggregatorIx(o: { source: PublicKey; destination: PublicKey; inputMint:
  * its minimum), then the aggregator venue's at `venue` (and its slippage floor), and reports
  * the watched post-state.
  */
-function splitSimulator(venue: (y: bigint) => bigint, opens = 0n): SimHandler {
+/** What a venue opening an account leaves there: its program and data (Pump.fun's 137-byte account by default). */
+type OpenedAs = { program?: PublicKey; data?: Uint8Array };
+
+function splitSimulator(venue: (y: bigint) => bigint, opens = 0n, openedAs: OpenedAs = {}): SimHandler {
   return (vtx, config, chain) => {
     // A venue on the route that opens an account for the wallet (Pump.fun's AMM on a first
     // buy): `opens` lamports from the wallet into the leg's route account (index 11).
@@ -132,7 +138,7 @@ function splitSimulator(venue: (y: bigint) => bigint, opens = 0n): SimHandler {
     const wsolAfter = get(wsolAta);
     const signerDelta = -Number(wrapped) - paidToOpen + (closes ? wsolLamports + Number(wsolAfter - wsolBefore) : 0) - Number(openedAt ? opens : 0n);
     const changes: Parameters<FakeChain['post']>[1] = { [ME.toBase58()]: { lamportsDelta: signerDelta } };
-    if (openedAt) changes[(openedAt as PublicKey).toBase58()] = { lamportsDelta: Number(opens) };
+    if (openedAt) changes[(openedAt as PublicKey).toBase58()] = { lamportsDelta: Number(opens), program: openedAs.program ?? PUMP_AMM, data: openedAs.data ?? new Uint8Array(137) };
     for (const [k, v] of after) {
       if (k === wsolAta.toBase58()) changes[k] = closes ? { closed: true } : { tokenAmount: v, mint: WSOL_MINT, owner: ME };
       else changes[k] = { tokenAmount: v, mint: chain.accounts.has(k) ? readMint(chain, k) : TOKEN_MINT_OF.get(k) ?? PublicKey.default, owner: ME };
@@ -145,7 +151,7 @@ const readMint = (c: FakeChain, k: string) => new PublicKey(c.accounts.get(k)!.d
 
 interface World { chain: FakeChain; mint: PublicKey; pool: PoolFixture; tokenAta: PublicKey; wsolAta: PublicKey }
 
-function world(o: { venue?: (y: bigint) => bigint; transferFee?: boolean; opens?: bigint } = {}): World {
+function world(o: { venue?: (y: bigint) => bigint; transferFee?: boolean; opens?: bigint; openedAs?: OpenedAs } = {}): World {
   const chain = FakeChain.healthy().addTier1();
   const mint = Keypair.generate().publicKey;
   if (o.transferFee) chain.mint2022(mint, [[EXT.TransferFeeConfig, 108]], { decimals: 6 });
@@ -156,7 +162,7 @@ function world(o: { venue?: (y: bigint) => bigint; transferFee?: boolean; opens?
   const tokenAta = associatedTokenAddress(mint, ME);
   chain.tokenAccount(tokenAta, mint, ME, 2_000_000n * TOK);
   TOKEN_MINT_OF.set(tokenAta.toBase58(), mint);
-  chain.simulate = splitSimulator(o.venue ?? OUTSIDE_BUY, o.opens);
+  chain.simulate = splitSimulator(o.venue ?? OUTSIDE_BUY, o.opens, o.openedAs);
   return { chain, mint, pool, tokenAta, wsolAta: associatedTokenAddress(WSOL_MINT, ME) };
 }
 
@@ -297,7 +303,8 @@ describe('a buy with SOL, cut between our pool and the aggregator', () => {
 // Live, 12-07: Jupiter's part went through Pump.fun's AMM, which opens a 137-byte account
 // for a wallet's first buy there, paid from the wallet's SOL. The check had no room for it.
 describe('an account a venue on the aggregator route opens for the wallet', () => {
-  const PUMP_DEPOSIT = 1_346_200n;
+  // Its rent: 137 bytes and the header (1,346,200 lamports on mainnet now; this chain's rent is the older one).
+  const PUMP_DEPOSIT = BigInt(rent(137));
   const routeOf = (a: SplitSwapArgs) => a.aggregator.ix.keys[11]!.pubkey;
 
   it('is watched, its deposit allowed and shown, and the check after signing holds to it exactly', async () => {
@@ -328,6 +335,40 @@ describe('an account a venue on the aggregator route opens for the wallet', () =
     w.chain.fund(routeOf(a), 1);
     const r = await refusal(w, a);
     expect(r).toMatchObject({ stage: 'simulate', message: 'Blocked: the simulation shows more SOL leaving your wallet than this screen says.' });
+  });
+
+  it('is a deposit only into an account a program opened for this wallet: SOL anywhere else is refused, and said', async () => {
+    const blocked = (why: string) => ({ stage: 'simulate', message: `Blocked: the simulation shows SOL going to a new account that was not opened for your wallet (${why}).` });
+    // A plain wallet: SOL sent away, not an account opened.
+    const plain = world({ opens: PUMP_DEPOSIT, openedAs: { program: SYSTEM_PROGRAM_ID, data: new Uint8Array(0) } });
+    expect(await refusal(plain, splitBuy(plain, 6n * SOL))).toMatchObject(blocked('it is a plain wallet'));
+    // A program's account at an address someone holds a key to.
+    const keyed = world({ opens: PUMP_DEPOSIT });
+    expect(await refusal(keyed, splitBuy(keyed, 6n * SOL, { ix: { route: Keypair.generate().publicKey } }))).toMatchObject(blocked('someone holds a key to it'));
+    // A token account opened for someone else, paid with this wallet's SOL.
+    const theirs = world({ opens: BigInt(rent(165)), openedAs: { program: TOKEN_PROGRAM_ID, data: encodeTokenAccount(WSOL_MINT, STRANGER, 0n) } });
+    expect(await refusal(theirs, splitBuy(theirs, 6n * SOL))).toMatchObject(blocked('it is a token account someone else holds'));
+    // Pump.fun's account, but another wallet's: the address it opens for this wallet is the only one.
+    const strangers = PublicKey.findProgramAddressSync([Buffer.from('user_volume_accumulator'), STRANGER.toBuffer()], PUMP_AMM)[0];
+    const other = world({ opens: PUMP_DEPOSIT });
+    expect(await refusal(other, splitBuy(other, 6n * SOL, { ix: { route: strangers } }))).toMatchObject(blocked('it is not your account at that program'));
+    // A program this site does not know: whose account it keeps cannot be told.
+    const UNKNOWN = Keypair.generate().publicKey;
+    const unknown = world({ opens: PUMP_DEPOSIT, openedAs: { program: UNKNOWN } });
+    const itsAccount = PublicKey.findProgramAddressSync([Buffer.from('user_volume_accumulator'), ME.toBuffer()], UNKNOWN)[0];
+    expect(await refusal(unknown, splitBuy(unknown, 6n * SOL, { ix: { route: itsAccount } }))).toMatchObject(blocked('this site does not know whose account that program keeps'));
+    // The same, held by this wallet: its own account, a deposit.
+    const own = world({ opens: BigInt(rent(165)), openedAs: { program: TOKEN_PROGRAM_ID, data: encodeTokenAccount(WSOL_MINT, ME, 0n) } });
+    expect(ok(await prepareSplitSwap(W(own.chain), OPEN, splitBuy(own, 6n * SOL))).simulated.opened?.find((o) => o.deposit > 0n)?.deposit).toBe(BigInt(rent(165)));
+  });
+
+  it('is held to its account’s rent: a lamport more is SOL paid away', async () => {
+    const w = world({ opens: PUMP_DEPOSIT + 1n });
+    expect(await refusal(w, splitBuy(w, 6n * SOL))).toMatchObject({ stage: 'simulate', message: 'Blocked: the simulation shows a new account taking more SOL than its rent.' });
+    // Exactly its rent passes, at the rent per byte read while preparing.
+    const exact = world({ opens: PUMP_DEPOSIT });
+    const p = ok(await prepareSplitSwap(W(exact.chain), OPEN, splitBuy(exact, 6n * SOL)));
+    expect(p.check.expect.rentPerByte).toBe(BigInt(rent(165)) / 293n);
   });
 
   it('a split whose route opens nothing takes no deposit and has no ceiling for one', async () => {

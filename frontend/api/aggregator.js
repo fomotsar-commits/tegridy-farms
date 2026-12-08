@@ -214,6 +214,8 @@ const CONFIGS = {
     // transaction of its own, so it is admitted only while swaps in our own pools are
     // on: ownPoolSwapMode.js, the page's own switch) + tokens/v2/search (any-pair token
     // search + paste-a-mint resolve). Exact segment matches only — keep the surface narrow.
+    // swap-instructions also has a bucket of its own (pathLimit): a caller needs no split and
+    // no signature to ask for them, so they are held to a third of the key's minute.
     matchPath: (segments) => {
       if (
         segments.length === 3 &&
@@ -277,6 +279,12 @@ const CONFIGS = {
       }
       return false;
     },
+    // A split asks for swap-instructions once a press: 6 a minute per visitor, 20 a
+    // minute in all (a third of the free key's 60), so the quotes and swaps keep the rest.
+    pathLimit: (segments) =>
+      segments.join("/") === "swap/v1/swap-instructions"
+        ? { identifier: "jupiter-split", limit: 6, globalLimit: 20, windowSec: 60 }
+        : null,
     allowedMethods: new Set(["GET", "POST", "OPTIONS"]),
     // GET query allowlist (quote params + `query` for token search). The /swap
     // call is POST with a small JSON body (quoteResponse / userPublicKey /

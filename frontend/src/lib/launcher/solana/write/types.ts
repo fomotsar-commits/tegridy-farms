@@ -807,8 +807,10 @@ export interface SimulatedEffect {
   /**
    * The SOL each `WatchList.mayOpen` account holds after the run, when it held none before:
    * the deposit a step opening it took. 0 for one still unopened, or one that already existed.
+   * `size`: its data, in bytes, for its rent. `notOpened`: SOL reached it, but it is not an
+   * account opened for the signer (prepare.ts notOpenedFor), and why: refused, never a deposit.
    */
-  opened?: Array<{ account: PublicKey; deposit: bigint }>;
+  opened?: Array<{ account: PublicKey; deposit: bigint; size?: number; notOpened?: string }>;
 }
 
 export interface PreparedTx {
@@ -1050,6 +1052,11 @@ export interface Expectation {
    * `minSolIn`), and nothing more. Unset: none may take any.
    */
   maxOpened?: bigint;
+  /**
+   * The network's rent per byte (an account's 128-byte header counted), read while preparing.
+   * Set, each opening deposit is held to its account's rent: a lamport more is SOL paid away.
+   */
+  rentPerByte?: bigint;
 }
 
 export interface WatchList {

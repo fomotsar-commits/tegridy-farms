@@ -49,6 +49,7 @@ import type {
 } from './types';
 import { MAX_LOADED_ACCOUNTS_DATA_SIZE, V1_TX_SIZE_LIMIT, assembleV1, loadedDataLimitFromSimulation } from './v1';
 import { opened } from './wsol';
+import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from '../curve/program';
 
 /** Account reads at 'confirmed', the level the write path confirms at. */
 export function confirmedReads(rpc: WriteRpc): CurveRpc {
@@ -158,7 +159,8 @@ interface SimOutcome {
   unitsConsumed: number | undefined;
   /** How many bytes of account data the run loaded; a version 1 message's limit is sized from it. */
   loadedAccountsDataSize: number | undefined;
-  accounts: Array<{ lamports: number; data: string[] } | null> | null;
+  /** Each asked-for account after the run; `owner` is its program, as the node reports it. */
+  accounts: Array<{ lamports: number; data: string[]; owner?: string } | null> | null;
 }
 
 /**
@@ -232,13 +234,58 @@ export function simulatedEffect(watch: WatchList, pre: PreState, post: SimOutcom
     account,
     delta: BigInt(post[1 + watch.tokenAccounts.length + i]?.lamports ?? 0) - (pre.sol?.get(account.toBase58()) ?? 0n),
   }));
-  // A deposit only where there was no account: SOL reaching one that already existed is a payment, not an opening.
-  const openings = mayOpen.map((account, i) => ({
-    account,
-    deposit: (pre.sol?.get(account.toBase58()) ?? 0n) === 0n ? BigInt(post[1 + watch.tokenAccounts.length + sols.length + i]?.lamports ?? 0) : 0n,
-  }));
+  // A deposit only where there was no account: SOL reaching one that already existed is a
+  // payment, not an opening. And only into an account opened for the signer (notOpenedFor):
+  // SOL reaching any other new account is said as such, and refused (checkEffect).
+  const openings = mayOpen.map((account, i): NonNullable<SimulatedEffect['opened']>[number] => {
+    const p = post[1 + watch.tokenAccounts.length + sols.length + i];
+    const lamports = BigInt(p?.lamports ?? 0);
+    if (!p || lamports === 0n || (pre.sol?.get(account.toBase58()) ?? 0n) !== 0n) return { account, deposit: 0n };
+    const raw = Array.isArray(p.data) ? p.data[0] : undefined;
+    const data = typeof raw === 'string' ? b64ToBytes(raw) : new Uint8Array(0);
+    const why = notOpenedFor(watch.signer, account, p.owner, data);
+    return why ? { account, deposit: 0n, notOpened: why } : { account, deposit: lamports, size: data.length };
+  });
   return { signerLamportsDelta, tokenDeltas, ...(sols.length ? { solDeltas } : {}), ...(mayOpen.length ? { opened: openings } : {}) };
 }
+
+const SYSTEM_PROGRAM = '11111111111111111111111111111111';
+const TOKEN_PROGRAMS: ReadonlySet<string> = new Set([TOKEN_PROGRAM_ID.toBase58(), TOKEN_2022_PROGRAM_ID.toBase58()]);
+
+/** Pump.fun's AMM (keeper/directLegs.ts PUMP_AMM): on a wallet's first buy there it opens the wallet's volume account. */
+const PUMP_AMM = new PublicKey('pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA');
+/**
+ * The programs known to open an account for the wallet inside an aggregator's swap, and the
+ * one address each opens it at for that wallet. Any other program's new account is refused:
+ * this site cannot tell whose it is.
+ */
+const OPENS_FOR_WALLET: ReadonlyMap<string, (signer: PublicKey) => PublicKey> = new Map([
+  [PUMP_AMM.toBase58(), (signer: PublicKey) => PublicKey.findProgramAddressSync([new TextEncoder().encode('user_volume_accumulator'), signer.toBytes()], PUMP_AMM)[0]],
+]);
+
+/**
+ * Why a new account that SOL reached was not opened for `signer`, or null when it was: an
+ * account a program opened (owned by a program, holding its data), at an address only that
+ * program signs for (off the curve: no one holds a key to it), and then either a token
+ * account the signer holds, or the account a known program (OPENS_FOR_WALLET) opens for the
+ * signer, at the very address it opens it at.
+ */
+function notOpenedFor(signer: PublicKey, account: PublicKey, owner: string | undefined, data: Uint8Array): string | null {
+  if (owner === undefined) return 'the network did not say what it is';
+  if (owner === SYSTEM_PROGRAM || data.length === 0) return 'it is a plain wallet';
+  if (PublicKey.isOnCurve(account.toBytes())) return 'someone holds a key to it';
+  if (TOKEN_PROGRAMS.has(owner)) {
+    return data.length >= 64 && new PublicKey(data.subarray(32, 64)).equals(signer) ? null : 'it is a token account someone else holds';
+  }
+  const opensAt = OPENS_FOR_WALLET.get(owner);
+  if (!opensAt) return 'this site does not know whose account that program keeps';
+  return opensAt(signer).equals(account) ? null : 'it is not your account at that program';
+}
+
+/** An account's header, which rent counts as bytes (the network's ACCOUNT_STORAGE_OVERHEAD). */
+export const ACCOUNT_HEADER_BYTES = 128n;
+/** The network's rent per byte, header counted, from a token account's rent as read. */
+export const rentPerByteOf = (rents: Rents): bigint => rents.tokenAccount / (ACCOUNT_HEADER_BYTES + BigInt(TOKEN_ACCOUNT_SIZE));
 
 /** What the `mayOpen` accounts took together as opening deposits. */
 export const openedLamports = (effect: SimulatedEffect): bigint => (effect.opened ?? []).reduce((n, o) => n + o.deposit, 0n);
@@ -247,8 +294,15 @@ export const openedLamports = (effect: SimulatedEffect): bigint => (effect.opene
 export function checkEffect(effect: SimulatedEffect, expect: Expectation, networkFees: bigint): string | null {
   // Deposits for accounts a step this site did not write opened: held under their own
   // ceiling, then allowed on top of what the screen says, and not a lamport more.
+  const notOpened = effect.opened?.find((o) => o.notOpened);
+  if (notOpened) return `the simulation shows SOL going to a new account that was not opened for your wallet (${notOpened.notOpened})`;
   const deposits = openedLamports(effect);
   if (deposits > (expect.maxOpened ?? 0n)) return 'the simulation shows new accounts taking more SOL than this screen says';
+  // Each deposit is its account's rent and no more: a lamport past it is SOL paid away.
+  const perByte = expect.rentPerByte;
+  if (perByte !== undefined && effect.opened?.some((o) => o.deposit > perByte * (ACCOUNT_HEADER_BYTES + BigInt(o.size ?? 0)))) {
+    return 'the simulation shows a new account taking more SOL than its rent';
+  }
   const loss = -effect.signerLamportsDelta;
   if (loss > expect.maxSolOut + deposits + networkFees) {
     return 'the simulation shows more SOL leaving your wallet than this screen says';
