@@ -1458,7 +1458,15 @@ Ships in the same upgrade as the 2026-11-15 audit fixes. The launcher stays paus
   | opening value / at graduation | 8.52 / 125.96 SOL (14.78x) | 29.03 / 427.42 SOL (14.72x) |
   | 1 SOL buy at 0 s / 30 s / 60 s | 5.55% / 8.06% / 10.44% of supply | 1.69% / 2.50% / 3.30% |
 
-  A vault proposal, so it waits 48 hours like every other.
+  **The owner chose pump.fun scale (2026-12-08):** all three flags in one update,
+  `update-global --virtual-sol 30000000000 --virtual-token 70306300000000 --target 85062184708`.
+  The target is the continuity target at the 0.05 SOL reserve and 369 bps read 2026-12-07:
+  re-read the global first, and if either moved, re-derive it (the operator's listing gate
+  refuses a target off the curve's price). The validator suite runs this shape at a 0.5 SOL
+  reserve (`tests/tegridy-launch-opening.test.ts`, target 85,470,886,757).
+
+  A vault proposal, so it waits 48 hours like every other. It goes after the upgrade and the
+  site deploy, before the unpause.
 
 ### ⚠️ `migration_reserve_lamports` — minimum **180,769,560** (~0.1808 SOL) at today's rent
 
