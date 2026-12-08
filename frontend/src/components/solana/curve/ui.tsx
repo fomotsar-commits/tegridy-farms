@@ -37,11 +37,8 @@ export function Card({
   /** The card's CardArt, written at the call site so the studio's scan finds a literal pageId and idx. */
   art?: ReactNode;
 }) {
-  // data-fx-reveal: lib/fx.ts stamps data-fx-in on the card as it comes into view, once, so an area
-  // sheet keys a card's entrance on the clock (fx-range's title, the LP sheet's plotter's pass),
-  // never on the scroll. It moves nothing by itself.
   return (
-    <section className={`${art ? `${CARD} isolate` : CARD}${className ? ` ${className}` : ''}`} style={CARD_STYLE} data-testid={testId} data-ui-card="" data-fx-reveal="">
+    <section className={`${art ? `${CARD} isolate` : CARD}${className ? ` ${className}` : ''}`} style={CARD_STYLE} data-testid={testId} data-ui-card="">
       {art}
       <h2
         ref={headingRef}

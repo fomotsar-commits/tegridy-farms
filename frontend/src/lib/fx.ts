@@ -98,10 +98,13 @@ export function installFx(): void {
 
 /**
  * What arrives (styles/fx.css section 3): a section, a grid's children, a section heading, and
- * anything an area marks `data-fx-reveal` to key its own entrance off `[data-fx-in]`.
+ * anything an area marks `data-fx-reveal` to key its own entrance off `[data-fx-in]`. The Solana
+ * cards (components/solana/curve/ui.tsx, `data-ui-card`) are watched by their own mark, so an area
+ * sheet keys a card's entrance on it (fx-range's title, the LP sheet's plotter) without the shared
+ * card changing. Being stamped moves nothing by itself.
  */
 export const FX_REVEAL =
-  '.fx-rise, [data-fx-rise], .fx-stagger > *, [data-fx-stagger] > *, h2.heading-luxury, h3.heading-luxury, [data-fx-reveal]';
+  '.fx-rise, [data-fx-rise], .fx-stagger > *, [data-fx-stagger] > *, h2.heading-luxury, h3.heading-luxury, [data-fx-reveal], [data-ui-card]';
 
 /**
  * Entrances play once, on the clock, as an element comes into view: the observer stamps
