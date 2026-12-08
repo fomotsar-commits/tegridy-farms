@@ -12,7 +12,7 @@ import { PublicKey as Pk } from '@solana/web3.js';
 import {
   CP_SWAP_PROGRAM, LAUNCH_PROGRAM, METAPLEX, VAULT, WSOL, ata, chain, curve, curveOwner, expectedOpeningBuy, expectedPoolOut, fundedKeypair,
   globalConfig, lamportDelta, lamports, landedTx, launchPool, metadataFacts, migrationAuthority, mintFacts, sol, tokenAmount, txAccountKeys,
-  waitForPoolOpenByWallClock,
+  waitForPoolOpenByWallClock, waitPastOpeningFee,
 } from './fixtures/chain';
 import { installTestWallet, type TestWallet } from './fixtures/testWallet';
 import { installRpcGuard, type RpcGuard } from './fixtures/rpcGuard';
@@ -252,6 +252,8 @@ test('launch (reserve paid at create), trade, graduate and trade in the pool, al
     buyer.rpc.view('trade');
     await p.goto(`/curve-launch/${mint.toBase58()}`);
     await connectWallet(p, ui.tradePanel(p));
+    // Quoted at one second, landed at a later one: the opening fee must have stopped falling.
+    await waitPastOpeningFee(mint);
     const c = (await curve(mint))!;
     const q = quoteBuyOnCurve(c.curve, sol(0.3), { now: c.chainNow });
     if (!q.ok) throw new Error(q.error);
