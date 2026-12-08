@@ -27,6 +27,7 @@ import { SettlementDisclosure } from './SettlementDisclosure';
 import { ProofOfPaymentPanel } from './ProofOfPaymentPanel';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { FxLight } from '../fx';
 
 // The buyer's side of a payment link.
 //
@@ -268,6 +269,11 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
     return (
       <section className={`relative isolate ${CARD}`}>
         <CardArt pageId="checkout" idx={2} />
+        {/* The Pay tab's live light while nothing is there to pay (PageArtBackdrop holds the
+            page's first): over the card's art, under its words, screen-blended (components/fx). */}
+        <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-[5] overflow-hidden rounded-[inherit] mix-blend-screen">
+          <FxLight variant="fill" strength={0.42} />
+        </span>
         <h2 className="text-sm font-semibold text-white">No invoice</h2>
         <p className="mt-2 text-[13px] leading-relaxed text-white/70">
           Open the payment link your merchant gave you.

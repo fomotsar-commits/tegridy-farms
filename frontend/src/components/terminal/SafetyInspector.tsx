@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import type { GeckoNetwork } from '../../lib/geckoTerminal/pools';
 import { DEPLOYER_NOT_ON_THIS_CHAIN } from '../../hooks/useTerminalSafety';
-import type { RowSafety } from '../../lib/terminal/rowSafety';
+import { safetyBadge, type RowSafety } from '../../lib/terminal/rowSafety';
 import { SafetyBadge } from './SafetyBadge';
 import { FinePrint } from '../ui/FinePrint';
 import { printedTier } from '../../lib/heat/heatOracle';
@@ -41,9 +41,26 @@ export function SafetyInspector({
 }: SafetyInspectorProps) {
   const helpId = useId();
   const offEthereum = network !== undefined && network !== 'eth';
+  // FX (styles/fx-terminal-copy.css): while the row is read a scanline runs down this card; when
+  // the read lands, one last pass in the verdict's colour (the badge's own tone, from the same
+  // safetyBadge, so the light can never say more than the mark does).
+  const fxRead = loading ? 'loading' : token ? 'ready' : 'idle';
+  const fxTone = token ? safetyBadge(safety).tone : 'unknown';
 
   return (
-    <section className="rounded-xl border border-white/15 bg-white/[0.03] p-4" aria-label="Safety read">
+    <section
+      className="rounded-xl border border-white/15 bg-white/[0.03] p-4 relative isolate"
+      aria-label="Safety read"
+      data-fx-terminal-copy-read={fxRead}
+      data-fx-terminal-copy-tone={fxTone}
+    >
+      {/* The scanline's layer: under every word and the field (z -10 in this isolated card),
+          keyed so each new read or verdict scans afresh. */}
+      <span
+        key={`${fxRead}:${fxTone}`}
+        aria-hidden="true"
+        className="fx-terminal-copy-inspect pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]"
+      />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-white">Safety read</h2>
         {loading ? <span className="text-[11px] text-white/60">reading…</span> : null}

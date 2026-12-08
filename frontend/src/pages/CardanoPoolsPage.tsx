@@ -4,6 +4,7 @@ import { usePageTitle } from '../hooks/usePageTitle';
 import { trackPageView } from '../lib/analytics';
 import { ArtImg } from '../components/ArtImg';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
+import { FxLight } from '../components/fx';
 import { FinePrint } from '../components/ui/FinePrint';
 import { CopyButton } from '../components/ui/CopyButton';
 import { CardanoWalletModal } from '../components/cardano/CardanoWalletModal';
@@ -164,7 +165,7 @@ function CoinField({ id, text, onText, disabled, coin }: { id: string; text: str
       />
       {text.trim() !== '' && !token && <p className="mt-1 text-[11px] text-danger">That is not a coin id: 56 hex characters of policy id, then the asset name in hex.</p>}
       {token && (
-        <div className="mt-2 rounded-xl p-3 space-y-1.5" style={FIELD} data-testid="cardano-pools-coin">
+        <div className="mt-2 rounded-xl p-3 space-y-1.5" style={FIELD} data-testid="cardano-pools-coin" data-fx-other-chains-reveal="">
           {info === 'loading' && <p className="text-[12px] text-white/65">Reading the coin…</p>}
           {info !== null && info !== 'loading' && info.status === 'unread' && <p className="text-[12px] text-danger">The coin could not be read just now ({info.reason}).</p>}
           {info !== null && info !== 'loading' && info.status === 'ok' && info.data === null && <p className="text-[12px] text-danger">The chain has no record of this coin yet. Check the id.</p>}
@@ -573,20 +574,32 @@ function CardanoPoolsInner({ csl, cslError }: { csl: Csl | null; cslError: strin
 
   return (
     <div className="relative">
-      <m.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="rounded-2xl p-5 relative overflow-hidden" style={CARD}>
+      <m.div
+        initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="rounded-2xl p-5 relative overflow-hidden" style={CARD}
+        data-fx-surface=""
+        data-fx-other-chains-card=""
+        data-fx-other-chains-hold={flow.kind === 'preparing' || flow.kind === 'review' || flow.kind === 'signing' ? '' : undefined}
+      >
         <div className="absolute inset-0">
           <ArtImg pageId="cardano-pools" idx={1} alt="" loading="lazy" className="w-full h-full object-cover" />
           <div className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.87)' }} />
+          {/* FX (styles/fx-other-chains.css), over the art and its veil, under the words: the live light,
+              Cardano's rings of light in the corner, one wave out from them as the card arrives, a comet on
+              the edge. All settle while the form is in use or a review is open. */}
+          <FxLight variant="fill" strength={0.38} />
+          <span aria-hidden="true" className="absolute pointer-events-none fx-other-chains-rings" />
+          <span aria-hidden="true" className="absolute inset-0 pointer-events-none fx-other-chains-wave" />
+          <span aria-hidden="true" className="absolute inset-0 pointer-events-none fx-other-chains-comet" />
         </div>
         <div className="relative z-10 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h1 className="heading-luxury text-[18px] text-white">Cardano Pools</h1>
+              <h1 className="heading-luxury text-[18px] text-white" data-fx-other-chains-title="">Cardano Pools</h1>
               <p className="text-white/60 text-[11px]">The venue’s own pools: put in ADA and a coin, earn from every trade.</p>
             </div>
             {wallet.status === 'connected' && (
               <button type="button" onClick={() => setWalletOpen(true)} className="text-white/70 text-[11px] font-mono px-2 min-h-[44px] rounded-md" style={{ background: 'var(--color-purple-15)' }} title={wallet.address.bech32}>
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-success mr-1.5 align-middle" />
+                <span className="inline-block w-1.5 h-1.5 rounded-full bg-success mr-1.5 align-middle" data-fx-other-chains-pulse="" />
                 {shortCardanoAddress(wallet.address.bech32)}
               </button>
             )}
@@ -605,7 +618,7 @@ function CardanoPoolsInner({ csl, cslError }: { csl: Csl | null; cslError: strin
 
           <MoneyLines dep={dep} />
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1" role="tablist" aria-label="Pool actions">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1" role="tablist" aria-label="Pool actions" data-fx-other-chains-tabs="">
             {TABS.map((t) => (
               <button
                 key={t.id}
@@ -635,7 +648,7 @@ function CardanoPoolsInner({ csl, cslError }: { csl: Csl | null; cslError: strin
                 <p className="text-[12px] text-danger">Your positions could not be read just now ({positionsRead.reason}). That does not mean you have none.</p>
               )}
               {positionsRead !== null && positionsRead !== 'loading' && (
-                <button type="button" onClick={readAgain} className="min-h-[44px] px-2 text-[11px] underline text-white/70">
+                <button type="button" onClick={readAgain} className="min-h-[44px] px-2 text-[11px] underline text-white/70" data-fx-sheen="">
                   Read again
                 </button>
               )}
@@ -750,7 +763,7 @@ function CardanoPoolsInner({ csl, cslError }: { csl: Csl | null; cslError: strin
       </m.div>
 
       {notes.length > 0 && (
-        <section className="mt-4 rounded-2xl p-5 relative overflow-hidden" style={CARD} aria-label="Your Cardano pool orders">
+        <section className="mt-4 rounded-2xl p-5 relative overflow-hidden" style={CARD} aria-label="Your Cardano pool orders" data-fx-surface="">
           <div className="absolute inset-0">
             <ArtImg pageId="cardano-pools" idx={2} alt="" loading="lazy" className="w-full h-full object-cover" />
             <div className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.87)' }} />

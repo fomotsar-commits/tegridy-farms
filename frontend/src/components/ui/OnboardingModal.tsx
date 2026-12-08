@@ -167,6 +167,8 @@ export function OnboardingModal({
           <span
             key={i}
             aria-hidden="true"
+            // The step you are on sends out a slow ring of light (styles/fx-ui-kit.css §2).
+            data-fx-ui-kit-dot={i === step ? 'now' : ''}
             className={`w-2 h-2 rounded-full transition-colors ${
               i === step ? 'bg-purple-500' : 'bg-gray-600'
             }`}
@@ -194,12 +196,12 @@ export function OnboardingModal({
                 tour lands the visitor in the hall of doors, on the page,
                 where the island itself is the next click. */}
             {isToweliVoice() ? (
-              <Link to="/earn/toweli" onClick={close}
+              <Link to="/earn/toweli" onClick={close} data-fx-magnet="" data-fx-sheen=""
                 className="px-4 py-2 text-sm font-semibold rounded-lg bg-green-600 hover:bg-green-500 text-white transition-colors text-center min-h-[44px] flex items-center">
                 Go to the Farm
               </Link>
             ) : (
-              <button type="button"
+              <button type="button" data-fx-magnet="" data-fx-sheen=""
                 onClick={() => {
                   close();
                   try {
@@ -220,7 +222,7 @@ export function OnboardingModal({
                 Buy TOWELI
               </Link>
             ) : (
-              <Link to="/scan" onClick={close}
+              <Link to="/scan" onClick={close} data-fx-magnet="" data-fx-sheen=""
                 className="px-4 py-2 text-sm font-semibold rounded-lg bg-purple-600 hover:bg-purple-500 text-white transition-colors text-center min-h-[44px] flex items-center">
                 Scan a token
               </Link>
@@ -229,6 +231,7 @@ export function OnboardingModal({
         ) : (
           <button
             onClick={() => { setDir(1); setStep((s) => s + 1); }}
+            data-fx-sheen=""
             className="px-5 py-2 text-sm font-semibold rounded-lg bg-purple-600 hover:bg-purple-500 text-white transition-colors min-h-[44px]"
           >
             Next

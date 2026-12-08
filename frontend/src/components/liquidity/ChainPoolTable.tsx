@@ -68,6 +68,8 @@ function Row({ chainId, weth, pair, onPick }: { chainId: number; weth: string; p
   const [a, b] = ethAt === -1 ? [base, quote] : [quote, base];
   const formA = a.form;
   const formB = b.form;
+  // Both reserves read: the figures light up as they land, row after row (styles/fx-pools.css). A dash never does.
+  const reservesRead = base.reserve !== '–' && quote.reserve !== '–';
 
   return (
     <tr style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>
@@ -84,7 +86,7 @@ function Row({ chainId, weth, pair, onPick }: { chainId: number; weth: string; p
               </span>
               <span className="block text-white/50 text-[11px] whitespace-nowrap">{splitOf(pair.kLast)}</span>
               {/* Below 640px the Reserves column is hidden; its two figures ride here. */}
-              <span className="sm:hidden block mt-1 text-white/80 text-[12px] tabular-nums">
+              <span className="sm:hidden block mt-1 text-white/80 text-[12px] tabular-nums" data-fx-pools-read={reservesRead ? '' : undefined}>
                 <span className="block whitespace-nowrap">{base.reserve} {base.label}</span>
                 <span className="block whitespace-nowrap">{quote.reserve} {quote.label}</span>
               </span>
@@ -98,7 +100,7 @@ function Row({ chainId, weth, pair, onPick }: { chainId: number; weth: string; p
           <span className="text-white/70 text-[13px]">Pool {pair.index + 1}: could not read</span>
         )}
       </th>
-      <td className="hidden sm:table-cell px-4 py-3.5 text-right text-white text-[13px] tabular-nums">
+      <td className="hidden sm:table-cell px-4 py-3.5 text-right text-white text-[13px] tabular-nums" data-fx-pools-read={reservesRead ? '' : undefined}>
         <span className="block whitespace-nowrap">{base.reserve} {base.label}</span>
         <span className="block whitespace-nowrap text-white/80">{quote.reserve} {quote.label}</span>
       </td>
@@ -137,13 +139,16 @@ export function ChainPoolTable({ chainId, onPick }: { chainId: number; onPick: (
     <section aria-labelledby="chain-pools-heading" className="mb-8" data-testid="chain-pools">
       <div className="flex items-baseline justify-between gap-3 mb-3">
         <h2 id="chain-pools-heading" className="text-white text-lg font-semibold">Pools</h2>
-        <a href="#provide" className="text-[12.5px] underline underline-offset-2 text-white/70 hover:text-white">
+        <a href="#provide" className="text-[12.5px] underline underline-offset-2 text-white/70 hover:text-white" data-fx-magnet="" data-fx-sheen="">
           Seed a new pair ↓
         </a>
       </div>
 
+      {/* The pointer's light under the table's words (its background is inline, which the kit's own
+          light cannot reach), and, while it lists pools, a comet of light round its edge (styles/fx-pools.css). */}
       <div className="relative isolate rounded-2xl overflow-hidden"
-        style={{ background: 'rgba(4,9,18,0.72)', border: '1px solid var(--color-purple-25)' }}>
+        style={{ background: 'rgba(4,9,18,0.72)', border: '1px solid var(--color-purple-25)' }}
+        data-fx-surface="" data-fx-pools-under="">
         <CardArt pageId="liquidity" idx={1} />
         {read.status === 'listed' && venue && read.pairs.length > 0 ? (
           <div className="relative overflow-x-auto">
@@ -170,6 +175,7 @@ export function ChainPoolTable({ chainId, onPick }: { chainId: number; onPick: (
             {read.status === 'listed' && "No pools listed: none has the venue's cut on yet."}
           </p>
         )}
+        <span className="fx-pools-halo absolute inset-0 rounded-[inherit] pointer-events-none" aria-hidden="true" />
       </div>
 
       {read.status === 'listed' && (

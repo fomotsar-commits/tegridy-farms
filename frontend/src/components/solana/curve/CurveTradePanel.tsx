@@ -142,7 +142,15 @@ export function CurveTradePanel({
   };
 
   return (
-    <Card title="Trade on the curve" testId="curve-trade-panel" headingRef={headingRef} art={<CardArt pageId="curve-launch" idx={19} />}>
+    <Card
+      title="Trade on the curve"
+      testId="curve-trade-panel"
+      headingRef={headingRef}
+      art={<CardArt pageId="curve-launch" idx={19} />}
+      // While the form is idle only: a comet of light on the card's edge, never on the form. It
+      // holds still while the form is in use, and is gone on the review and the signature.
+      className={flow.state.step === 'idle' ? 'fx-curve-solana-orbit' : undefined}
+    >
       {flow.state.step !== 'idle' ? (
         <TxFlowView flow={flow} api={api} cluster={gate.cfg.cluster} decimals={decimals} signer={signer} />
       ) : (

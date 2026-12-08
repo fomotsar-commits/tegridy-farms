@@ -8,7 +8,7 @@ export default function NotFound({ onGoHome }) {
         textAlign: "center",
       }}
     >
-      <div style={{
+      <div className="fx-marketplace-b-rule fx-marketplace-b-rule-center" style={{
         fontFamily: "var(--heading)", fontSize: "clamp(72px, 14vw, 160px)", fontWeight: 900,
         letterSpacing: "-0.05em", color: "var(--text)", lineHeight: 0.9, marginBottom: 20,
       }}>

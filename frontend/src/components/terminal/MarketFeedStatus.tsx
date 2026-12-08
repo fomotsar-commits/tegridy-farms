@@ -7,6 +7,7 @@ import {
 } from '../../lib/terminal/feedBanner';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { FxLight } from '../fx';
 
 // The market feed's banner. It renders `feedBanner()` and adds nothing.
 //
@@ -33,8 +34,25 @@ export function MarketFeedStatus({ state, context, onReload }: MarketFeedStatusP
   const banner = feedBanner(state, context);
 
   return (
-    <div className={`relative isolate rounded-xl border px-4 py-3 ${TONES[banner.tone]}`} role="status">
+    <div
+      className={`relative isolate rounded-xl border px-4 py-3 ${TONES[banner.tone]}`}
+      role="status"
+      data-fx-terminal-copy-read={state.status}
+    >
       <CardArt pageId="terminal" idx={2} />
+      {/* The feed's live light over the banner's art, then a beam that crosses it while the feed
+          reads and once when it answers (styles/fx-terminal-copy.css). Both over the art, under
+          the words (z -10 after CardArt). The page's second light: PageArtBackdrop has the first,
+          and this banner and FeedStatus never show together. The beam is keyed by the read's
+          state, so each change sweeps afresh. */}
+      <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]">
+        <FxLight variant="fill" strength={0.45} />
+      </span>
+      <span
+        key={state.status}
+        aria-hidden="true"
+        className="fx-terminal-copy-scan pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]"
+      />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-white">{banner.title}</h2>
         {banner.showRetry ? (
@@ -42,6 +60,7 @@ export function MarketFeedStatus({ state, context, onReload }: MarketFeedStatusP
             type="button"
             onClick={onReload}
             className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-white/25 px-3 text-xs font-medium text-white hover:bg-white/10"
+            data-fx-sheen=""
           >
             Re-read
           </button>

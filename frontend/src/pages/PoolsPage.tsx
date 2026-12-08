@@ -7,6 +7,7 @@ import { usePageTitle } from '../hooks/usePageTitle';
 import { useVenueStatus } from '../hooks/useVenueStatus';
 import { trackPageView } from '../lib/analytics';
 import { ArtImg } from '../components/ArtImg';
+import { FxLight } from '../components/fx';
 import { CardArt } from '../components/ui/CardArt';
 import { FinePrint } from '../components/ui/FinePrint';
 import { VenueStatusCard } from '../components/solana/VenueStatusCard';
@@ -85,6 +86,10 @@ export default function PoolsPage() {
         <ArtImg pageId="swap" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
         {/* Each band of the sheet lays its own film over the picture, so this one is lighter. */}
         <div className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.72)' }} />
+        {/* Live light over the page's own art and its film: it only adds light, and each band's own film
+            keeps its words as legible as before. It shows most through the lens cut in the hero's film
+            (FIG. 01) and down the bands' open right side (components/fx/FxLight.tsx). */}
+        <FxLight variant="fill" strength={0.55} />
       </div>
 
       <div className="relative z-10 max-w-[1120px] mx-auto px-4 md:px-6 pt-8 pb-16">
@@ -98,7 +103,9 @@ export default function PoolsPage() {
           <m.div className="mb-6" data-dwg="hero" initial={headingOnScreen ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
             {/* The film over the page's picture, with one opening cut in it (FIG. 01). */}
             <span className="p01-film" aria-hidden="true" />
-            <span className="p01-ring" data-t="FIG. 01" aria-hidden="true" />
+            <span className="p01-ring" data-t="FIG. 01" aria-hidden="true" data-fx-pools-aperture="" />
+            {/* The lens turns and sends out ripples, from 48rem where it is drawn (styles/fx-pools.css). */}
+            <span className="fx-pools-ripple pointer-events-none absolute" aria-hidden="true" />
             {/* No eyebrow and no Details here: the tab strip says Add / Remove and the network, the Rates card
                 says the split, and the status card says whether a pool can be opened (owner, 2026-10-13: as
                 few words as possible). */}
@@ -125,7 +132,10 @@ export default function PoolsPage() {
           )}
 
           {/* ── Holding a share ────────────────────────────────────────────── */}
-          <section className="relative isolate rounded-2xl p-6 mt-6" style={CARD} data-dwg="band">
+          {/* Light under its words (the sheet's film replaces its background, so the kit's own light
+              cannot reach it), a pen of light drafting its top rule, and a rise by its top edge only,
+              so opening its small print never sends it back into its entrance (styles/fx-pools.css). */}
+          <section className="relative isolate rounded-2xl p-6 mt-6 fx-rise" style={CARD} data-dwg="band" data-fx-surface="" data-fx-pools-under="" data-fx-pools-band="">
             <CardArt pageId="venue-amm" idx={3} />
             {/* One heading, in a person's words: the share is an LP token, which the small print says. */}
             <h2 className="heading-luxury text-lg text-white mb-3">
@@ -175,7 +185,7 @@ export default function PoolsPage() {
           <VenueProgramCard />
 
           {/* The sheet's foot, as a drawing's title block: every cell drawn from data-*, no words. */}
-          <div className="dwg-title" aria-hidden="true">
+          <div className="dwg-title fx-stagger" aria-hidden="true">
             <div>
               <div className="dwg-tcap" data-cap="Sheet" />
               <div className="dwg-sheetno" data-no="P-01" />

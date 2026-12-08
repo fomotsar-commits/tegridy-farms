@@ -274,7 +274,7 @@ export default function DepthChart({ listings = [], offers = [], floorPrice }) {
         <svg
           ref={svgRef}
           viewBox={`0 0 ${CHART_W} ${CHART_H}`}
-          className="depth-chart-svg"
+          className="depth-chart-svg fx-marketplace-a-open"
           preserveAspectRatio="xMidYMid meet"
           // F660: expose the chart to AT — role=img + the visible auto-summary
           // as its accessible description (it's mouse-only otherwise).

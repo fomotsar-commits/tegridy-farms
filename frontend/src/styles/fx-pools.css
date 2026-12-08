@@ -1,0 +1,161 @@
+/* ═══ FX: THE POOLS SECTION (/pools, /liquidity) ═════════════════════════════════════════════════
+   The pools' own light and motion, in the shared kit's language (styles/fx.css, lib/fx.ts). The pages
+   keep every word, picture and colour; this only lays light and motion over them.
+   - The pool card circulates: a comet of light runs around the pool table's edge, as water turns
+     through a tank (computers: a turning conic ring; phones: the same ring, breathing, by opacity).
+   - A pool's figures light up as they are read, one row after another, then settle to their own ink.
+   - On sheet P-01 the lens in the film (FIG. 01) turns and sends out ripples, and a band's top rule is
+     drafted by a pen of light as it scrolls in.
+   - A card whose background is inline, or replaced by the sheet's film, takes the pointer's light as
+     an overlay under its words ([data-fx-surface] laid at z -1, above its art at z -10).
+   - Sections that open (the primer, the IL calculator, a band with small print) rise by their top
+     edge only, so opening one never sends it back into its entrance; the primer's answers unfold.
+   Imported by components/PoolsFrame.tsx, which App.tsx imports statically: the sheet rides the entry's
+   stylesheet (scripts/check-dist-graph.mjs, invariant G). Every rule is under html[data-fx]: off
+   (reduced motion, Save-Data) gets none of it. Phones (lite) get transform and opacity only.
+   ═════════════════════════════════════════════════════════════════════════════════════════════ */
+
+@property --fx-pools-turn { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+/* ─── 1. Light under the words, on a card the kit's background light cannot reach ───
+   The pool tables' and the share band's background is inline (and on sheet P-01 the film replaces it
+   with !important), which the kit's background-image light loses to. [data-fx-surface] draws it as
+   a screen-blended overlay; here it lies under the words (z -1) and over the card's art (CardArt -10). */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-surface][data-fx-pools-under]::after {
+  z-index: -1;
+}
+
+/* ─── 2. The pool card circulates (VenuePoolTable, ChainPoolTable) ───
+   A ring as wide as a hairline, just inside the card's border, only while the card shows its table. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-pools-under]:has(> div > table) > .fx-pools-halo {
+  z-index: 1;
+  padding: 1.5px;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  transition: opacity 0.45s ease;
+}
+html[data-fx='full'] [data-fx-pools-under]:has(> div > table) > .fx-pools-halo {
+  background: conic-gradient(
+    from var(--fx-pools-turn),
+    rgba(49, 208, 170, 0) 0turn,
+    rgba(49, 208, 170, 0) 0.52turn,
+    rgba(49, 208, 170, 0.55) 0.74turn,
+    rgba(196, 181, 253, 0.95) 0.88turn,
+    rgba(212, 168, 67, 0.8) 0.96turn,
+    rgba(49, 208, 170, 0) 1turn
+  );
+  opacity: 0.7;
+  animation: fx-pools-turn 15s linear infinite;
+}
+html[data-fx='full'] [data-fx-pools-under][data-fx-hot]:has(> div > table) > .fx-pools-halo { opacity: 1; }
+@keyframes fx-pools-turn { to { --fx-pools-turn: 360deg; } }
+/* Phones: no repaint each frame. The same colours as a still ring that breathes. */
+html[data-fx='lite'] [data-fx-pools-under]:has(> div > table) > .fx-pools-halo {
+  background: linear-gradient(115deg, rgba(49, 208, 170, 0.7), rgba(167, 139, 250, 0.8) 52%, rgba(212, 168, 67, 0.6));
+  opacity: 0.3;
+  animation: fx-pools-breathe 6.5s ease-in-out infinite alternate;
+}
+@keyframes fx-pools-breathe { to { opacity: 0.75; } }
+
+/* ─── 3. A pool's figures light up as they are read, row after row ───
+   [data-fx-pools-read] appears on a figure once its read landed (never on the dash that says it did
+   not), so the glow plays when the number arrives and ends on the figure's own colour. */
+html[data-fx='full'] [data-fx-pools-read] {
+  animation: fx-pools-read 1.7s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes fx-pools-read {
+  from {
+    color: #eafff8;
+    text-shadow: 0 0 2px rgba(234, 255, 248, 0.9), 0 0 16px rgba(49, 208, 170, 0.95);
+  }
+}
+html[data-fx='lite'] [data-fx-pools-read] {
+  animation: fx-pools-read-lite 1s ease-out backwards;
+}
+@keyframes fx-pools-read-lite { from { opacity: 0.35; } }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-pools-under] tbody > tr:nth-child(2) [data-fx-pools-read] { animation-delay: 0.09s; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-pools-under] tbody > tr:nth-child(3) [data-fx-pools-read] { animation-delay: 0.18s; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-pools-under] tbody > tr:nth-child(4) [data-fx-pools-read] { animation-delay: 0.27s; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-pools-under] tbody > tr:nth-child(5) [data-fx-pools-read] { animation-delay: 0.36s; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-pools-under] tbody > tr:nth-child(n + 6) [data-fx-pools-read] { animation-delay: 0.45s; }
+
+/* ─── 4. Sheet P-01: the lens in the film (FIG. 01) turns and ripples. From 48rem, where it is drawn. ───
+   The ripple's box is the lens itself (the hero's --win-x/--win-y/--win-r, styles/dwg-pools.css). */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-pools-aperture]::before {
+  animation: fx-pools-aperture 44s linear infinite;
+}
+@keyframes fx-pools-aperture { to { transform: rotate(360deg); } }
+@media (min-width: 48rem) {
+  html:is([data-fx='full'], [data-fx='lite']) .fx-pools-ripple {
+    left: var(--win-x);
+    top: var(--win-y);
+    width: calc(var(--win-r) * 2);
+    height: calc(var(--win-r) * 2);
+    margin: calc(var(--win-r) * -1) 0 0 calc(var(--win-r) * -1);
+  }
+  html:is([data-fx='full'], [data-fx='lite']) .fx-pools-ripple::before,
+  html:is([data-fx='full'], [data-fx='lite']) .fx-pools-ripple::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 1px solid rgba(90, 209, 230, 0.75);
+    opacity: 0;
+    animation: fx-pools-ripple 6s cubic-bezier(0.22, 1, 0.36, 1) 1.2s infinite backwards;
+  }
+  html:is([data-fx='full'], [data-fx='lite']) .fx-pools-ripple::after {
+    border-color: rgba(245, 228, 184, 0.55);
+    animation-delay: 4.2s;
+  }
+}
+@keyframes fx-pools-ripple {
+  0% { transform: scale(1); opacity: 0; }
+  14% { opacity: 0.8; }
+  100% { transform: scale(1.65); opacity: 0; }
+}
+
+/* ─── 5. A band arrives ───
+   The kit's own entrance (fx.css section 3) plays once, on the clock, as a band comes into view, so
+   a section that opens later (a <details>, the IL calculator) never falls back into it. */
+/* A band's top rule, drafted by a pen of light as the band arrives, then left as it was. On the
+   clock, once: the band is a kit entrance (fx-rise), so lib/fx.ts stamps data-fx-in on it as it
+   comes into view; scrubbed by the scroll, a band resting low on the screen kept its rule half
+   drawn. The pen exists only once the band has arrived, and rests invisible. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-pools-band][data-fx-in]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 1px;
+  pointer-events: none;
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, var(--dwg-spot, #5ad1e6), var(--dwg-ink, #f5e4b8) 58%, rgba(245, 228, 184, 0));
+  box-shadow: 0 0 10px rgba(90, 209, 230, 0.55);
+  opacity: 0;
+  animation: fx-pools-draft 1.1s cubic-bezier(0.45, 0, 0.2, 1) 0.2s backwards;
+}
+@keyframes fx-pools-draft {
+  0% { transform: scaleX(0); opacity: 1; }
+  72% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0; }
+}
+
+/* ─── 6. The primer's four answers unfold one after another when it opens ─── */
+html:is([data-fx='full'], [data-fx='lite']) details[open] > .fx-pools-unfold > * {
+  animation: fx-pools-unfold 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+html[data-fx='full'] details[open] > .fx-pools-unfold > * { animation-name: fx-pools-unfold-lens; }
+html:is([data-fx='full'], [data-fx='lite']) details[open] > .fx-pools-unfold > :nth-child(2) { animation-delay: 0.07s; }
+html:is([data-fx='full'], [data-fx='lite']) details[open] > .fx-pools-unfold > :nth-child(3) { animation-delay: 0.14s; }
+html:is([data-fx='full'], [data-fx='lite']) details[open] > .fx-pools-unfold > :nth-child(4) { animation-delay: 0.21s; }
+@keyframes fx-pools-unfold { from { opacity: 0; transform: translate3d(0, 12px, 0); } }
+@keyframes fx-pools-unfold-lens { from { opacity: 0; transform: translate3d(0, 12px, 0); filter: blur(5px); } }
+
+/* ─── 7. Off means off ───
+   Every rule above is under html[data-fx='full'] or html[data-fx='lite']. Reduced motion or Save-Data
+   stamps html[data-fx='off'] (lib/fx.ts, heard at once if it is turned on mid-visit), so none of this
+   applies: the halo and the ripple spans are then empty boxes that draw nothing, and the figures, the
+   bands and the primer are exactly as they were. */

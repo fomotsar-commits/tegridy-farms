@@ -114,6 +114,15 @@ export function CreateWizard({ onCreated }: { onCreated?: () => void }) {
 
           <WizardStepper current={state.step} />
 
+          {/* A step arrives in one front of light down the card, over its art and under its words
+              (styles/fx-launchpad.css). Keyed by the step, so it runs on each change; out of flow,
+              clipped to the panel, inert. Nothing moves the step's form or its buttons. */}
+          <span
+            key={state.step}
+            aria-hidden="true"
+            className="fx-launchpad-scan pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]"
+          />
+
           {state.step === 1 && <Step1_Connect onNext={next} />}
           {state.step === 2 && (
             <Step2_Upload state={state} dispatch={dispatch} onNext={next} onBack={back} />

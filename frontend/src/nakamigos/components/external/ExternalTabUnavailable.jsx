@@ -9,7 +9,7 @@ export default function ExternalTabUnavailable({ collection, tab, onGoTo }) {
   return (
     <section className="ext-section ext-unavailable" aria-labelledby="ext-unavailable-title">
       <div className="ext-unavailable-card">
-        <h2 id="ext-unavailable-title" className="ext-unavailable-title">{TAB_LABELS[tab] || tab}</h2>
+        <h2 id="ext-unavailable-title" className="ext-unavailable-title fx-marketplace-b-rule">{TAB_LABELS[tab] || tab}</h2>
         <p>{lead}</p>
         {reason && <p>{reason}</p>}
         <div className="ext-unavailable-actions">

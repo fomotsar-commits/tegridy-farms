@@ -35,9 +35,14 @@ export function LpDoorFrame({ mint, waiting, slotRef }: { mint: string; waiting:
       aria-labelledby={room ? id : undefined}
       aria-label={room ? undefined : 'Add liquidity'}
       className={`${CARD} isolate mb-6`}
+      data-fx-solana-lp-a-door=""
       style={CARD_STYLE}
     >
       <CardArt pageId="solana-lp" idx={7} />
+      {/* Water light drifting over the door's picture, and a pulse round its frame while the pool is
+          read (styles/fx-solana-lp-a.css). After the art at its z, so over it and under the words;
+          it settles while the form is in use. The door itself just opens: no entrance here. */}
+      <span aria-hidden="true" className="fx-solana-lp-a-caustic pointer-events-none absolute inset-0 -z-10 m-0 border-0 overflow-hidden rounded-[inherit] mix-blend-screen" />
       {room && (
         <h2 id={id} className="text-white font-semibold text-[15px] mb-1" style={SHADOW}>
           {room.name}

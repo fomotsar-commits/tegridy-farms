@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Modal } from '../ui/Modal';
 import type { Bungalow, BungalowIdentity } from '../../lib/bungalows';
 import { stakePoolMembersOnly } from '../../lib/bungalows';
 import { pageArt } from '../../lib/artConfig';
+import { fxMorph } from '../../lib/fx';
 
 /**
  * First-visit welcome for a token-first bungalow (Bayla). Replaces the
@@ -39,6 +40,9 @@ export function BungalowOnboarding({
 }) {
   const storageKey = `tegridy-onboarding-${bungalow.id}-seen`;
   const [step, setStep] = useState(0);
+  // Next morphs into the following step a frame later (fxMorph). Each close starts a new visit, so a
+  // step change still pending from the last one cannot land after it.
+  const visit = useRef(0);
 
   const open = invitedOpen;
 
@@ -47,6 +51,7 @@ export function BungalowOnboarding({
     // for anyone who reads that key; it simply no longer decides whether the
     // modal appears.
     try { localStorage.setItem(storageKey, '1'); } catch { /* private mode */ }
+    visit.current += 1;
     setStep(0);
     onInvitedClose?.();
   };
@@ -82,8 +87,9 @@ export function BungalowOnboarding({
       <p className="text-white/90 text-[13px] leading-relaxed whitespace-pre-line mb-5">{current.body}</p>
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5" aria-label={`Step ${step + 1} of ${steps.length}`}>
+          {/* The step you are on breathes (styles/fx-rooms.css). */}
           {steps.map((_, i) => (
-            <span key={i} className="inline-block w-1.5 h-1.5 rounded-full"
+            <span key={i} className="fx-rooms-step inline-block w-1.5 h-1.5 rounded-full" data-on={i === step ? '' : undefined}
               style={{ background: i === step ? 'var(--color-kyle, #2D8B4E)' : 'rgba(255,255,255,0.25)' }} />
           ))}
         </div>
@@ -96,7 +102,18 @@ export function BungalowOnboarding({
               {membersOnly ? 'See the ladder' : 'See the lighthouse'}
             </Link>
           ) : (
-            <button type="button" onClick={() => setStep((s) => s + 1)} className="btn-primary px-5 py-2 text-[13px]">
+            // One step melts into the next (lib/fx fxMorph; at once where the browser or the tier has none).
+            // Two quick presses land on the last step, never past it.
+            <button
+              type="button"
+              onClick={() => {
+                const at = visit.current;
+                fxMorph(() => {
+                  if (visit.current === at) setStep((s) => Math.min(s + 1, steps.length - 1));
+                });
+              }}
+              className="btn-primary px-5 py-2 text-[13px]"
+            >
               Next
             </button>
           )}

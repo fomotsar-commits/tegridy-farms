@@ -21,8 +21,9 @@ const VERDICT_TITLE: Record<'blocked' | 'warn' | 'ok', string> = {
 export function TokenSafetyCard({ mint, safety }: { mint: string; safety: TokenSafety }) {
   const verdict = safety.kind === 'read' ? safety.verdict : safety.kind;
   return (
-    <div data-testid="token-safety" data-verdict={verdict}>
-      <Card title="The token" art={<CardArt pageId="solana-lp" idx={5} />}>
+    <div data-testid="token-safety" data-verdict={verdict} className="fx-solana-lp-b-token">
+      {/* The check lands with a scan down the card, in the verdict's colour (styles/fx-solana-lp-b.css). */}
+      <Card title="The token" art={<CardArt pageId="solana-lp" idx={5} />} className="fx-solana-lp-b-band fx-solana-lp-b-scan">
         <Row label="Mint address" value={mint} />
         <div>
           <CopyButton text={mint} display="Copy the mint address" className="min-h-[44px] underline text-white/70 text-[12px]" />

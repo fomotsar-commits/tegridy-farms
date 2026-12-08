@@ -14,14 +14,14 @@ const DISTRIBUTION_BUCKETS = [
 
 function DistributionBar({ data, maxValue }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+    <div className="fx-marketplace-a-bars" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       {data.map((item) => (
         <div key={item.label} style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <div style={{ width: 56, fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)", textAlign: "right", flexShrink: 0 }}>
             {item.label}
           </div>
           <div style={{ flex: 1, height: 18, borderRadius: 3, background: "rgba(255,255,255,0.04)", overflow: "hidden", position: "relative" }}>
-            <div style={{
+            <div className="fx-marketplace-a-fill" style={{
               height: "100%",
               width: `${Math.max((item.value / maxValue) * 100, 1)}%`,
               borderRadius: 3,
@@ -133,7 +133,7 @@ export default function HolderAnalytics({ supply: suppliedSupply } = {}) {
         <>
           {stats && (
             <>
-              <div className="holder-stats-grid" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10, marginBottom: 12 }}>
+              <div className="holder-stats-grid fx-marketplace-a-ticks" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10, marginBottom: 12 }}>
                 {[
                   { label: "TOTAL HOLDERS", value: stats.totalOwners ? stats.totalOwners.toLocaleString() : "\u2014", color: "var(--purple)" },
                   { label: "AVG HELD (TOP\u00A0100)", value: stats.avgHeld, color: "var(--green)" },
@@ -144,7 +144,7 @@ export default function HolderAnalytics({ supply: suppliedSupply } = {}) {
                     <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--text-muted)", letterSpacing: "0.08em", marginBottom: 4 }}>
                       {label}
                     </div>
-                    <div style={{ fontFamily: "var(--display)", fontSize: 16, fontWeight: 700, color }}>
+                    <div className="fx-marketplace-a-fig" style={{ fontFamily: "var(--display)", fontSize: 16, fontWeight: 700, color }}>
                       {value}
                     </div>
                   </div>

@@ -55,14 +55,14 @@ export function RangeStrip(p: {
     .join(' ')
     .trim();
   return (
-    <figure data-testid="range-strip" data-where={s.where ?? 'none'} className="m-0">
+    <figure data-testid="range-strip" data-where={s.where ?? 'none'} className="m-0 fx-range-strip">
       <div role="img" aria-label={label} className="relative h-[72px] rounded-lg border border-white/[0.14] bg-black/30 overflow-hidden">
         {/* A hairline every tenth of the axis: the strip's own ruler. */}
         <div aria-hidden="true" className="absolute inset-0" style={{ backgroundImage: 'linear-gradient(to right, rgba(245,228,184,0.07) 1px, transparent 1px)', backgroundSize: '10% 100%' }} />
         {s.band && (
           <div
             data-testid="range-strip-band"
-            className="absolute inset-y-3 transition-[left,width] duration-500 ease-out motion-reduce:transition-none"
+            className="absolute inset-y-3 transition-[left,width] duration-500 ease-out motion-reduce:transition-none fx-range-flow"
             style={{ left: `${s.band.from}%`, width: `${s.band.to - s.band.from}%`, background: 'rgba(34,197,94,0.16)', borderLeft: `1px solid ${GREEN}`, borderRight: `1px solid ${GREEN}` }}
           />
         )}
@@ -83,7 +83,7 @@ export function RangeStrip(p: {
 function Mark({ at, left, color, label, low = false }: { at: number; left: number; color: string; label: string; low?: boolean }) {
   return (
     <>
-      <span className="absolute inset-y-0 w-px" style={{ left: `${at}%`, background: color }} />
+      <span className={`absolute inset-y-0 w-px ${low ? 'fx-range-mark-market' : 'fx-range-mark-now'}`} style={{ left: `${at}%`, background: color }} />
       <span
         data-testid={low ? 'range-strip-label-market' : 'range-strip-label-now'}
         className={`absolute ${low ? 'bottom-1' : 'top-1'} whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.14em]`}

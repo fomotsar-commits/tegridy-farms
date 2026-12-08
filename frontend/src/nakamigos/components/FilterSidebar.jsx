@@ -559,7 +559,7 @@ export default memo(function FilterSidebar({
                     onChange={(e) => setTraitSearch((prev) => ({ ...prev, [attr.key]: e.target.value }))}
                   />
                 )}
-                <div style={S.valueList}>
+                <div className="fx-marketplace-a-bars" style={S.valueList}>
                   {filteredValues.map((v) => {
                     const pct = sampleSize > 0 ? parseFloat((v.count / sampleSize * 100).toFixed(1)) : 0;
                     const color = rarityColor(pct);
@@ -590,7 +590,7 @@ export default memo(function FilterSidebar({
                           <span style={S.valueCount}>{v.count}</span>
                         </div>
                         <div style={S.barOuter}>
-                          <div style={S.barInner(pct, color)} />
+                          <div className="fx-marketplace-a-fill" style={S.barInner(pct, color)} />
                         </div>
                       </div>
                     );

@@ -128,8 +128,10 @@ export function LPFarmingSection({ lpFarm, isConnected }: LPFarmingSectionProps)
           </div>
           <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">SOON</span>
         </div>
-        <div className="relative overflow-hidden rounded-xl" style={{ border: '1px solid var(--color-purple-40)' }}>
-          <div className="absolute inset-0">
+        {/* The pointer's light over the card's art, under its words (data-fx-surface); the art drifts with
+            the scroll inside the card (styles/fx-earn-farm.css §4). No form here, only the notice. */}
+        <div className="relative overflow-hidden rounded-xl" style={{ border: '1px solid var(--color-purple-40)' }} data-fx-surface="">
+          <div className="absolute inset-0" data-fx-earn-farm-parallax="">
             <ArtImg pageId="lp-farming" idx={0} fallbackPosition="center 30%" alt="" loading="lazy" className="w-full h-full object-cover" />
           </div>
           <div className="relative z-10 p-8 text-center" style={{ background: 'rgba(6,12,26,0.65)' }}>
@@ -155,7 +157,9 @@ export function LPFarmingSection({ lpFarm, isConnected }: LPFarmingSectionProps)
         {lpFarm.isActive && <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-green-500/20 text-green-400 border border-green-500/30">LIVE</span>}
       </div>
 
-      <div className={positionHost('relative overflow-hidden rounded-xl glass-card-animated', isConnected && lpFarm.stakedBalance > 0n)} style={{ border: '1px solid var(--color-purple-75)' }}>
+      {/* The pointer's light over the card's art, under the form (data-fx-surface: its content is z-10).
+          The art stays still here: the stake and withdraw forms sit on it. */}
+      <div className={positionHost('relative overflow-hidden rounded-xl glass-card-animated', isConnected && lpFarm.stakedBalance > 0n)} style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="">
         <PositionMark inPosition={isConnected && lpFarm.stakedBalance > 0n} />
         <div className="absolute inset-0">
           <ArtImg pageId="lp-farming" idx={1} fallbackPosition="center 30%" alt="" loading="lazy" className="w-full h-full object-cover" />

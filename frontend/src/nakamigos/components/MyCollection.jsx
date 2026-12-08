@@ -255,7 +255,7 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast, stat
     <section className="my-collection-section">
       <div className="my-collection-header">
         <div>
-          <h2 style={{ fontFamily: "var(--serif)", fontSize: 28, fontWeight: 600, color: "var(--text)" }}>
+          <h2 className="fx-marketplace-a-pen" style={{ fontFamily: "var(--serif)", fontSize: 28, fontWeight: 600, color: "var(--text)" }}>
             My NFTs
           </h2>
           <div style={{ fontFamily: "var(--mono)", fontSize: 12, color: "var(--text-dim)", marginTop: 4 }}>
@@ -327,7 +327,7 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast, stat
 
       {/* Stats Bar */}
       {!loading && tokens.length > 0 && (
-        <div style={{
+        <div className="fx-marketplace-a-ticks" style={{
           display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 10,
           margin: "0 32px 20px",
         }}>
@@ -532,7 +532,7 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast, stat
                   border: "1px solid var(--border)", borderTop: "none",
                   borderRadius: "0 0 10px 10px", background: "var(--surface-glass)",
                 }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12 }}>
+                  <div className="fx-marketplace-a-ticks" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12 }}>
                     {portfolioStats.rarest?.rank && (
                       <div className="analytics-stat-card">
                         <div className="analytics-stat-label">RAREST HELD</div>

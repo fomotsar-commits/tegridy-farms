@@ -140,9 +140,12 @@ export function CurveGridCardView({ card, chainId }: { card: CurveGridCardData; 
     // paints over the static text and every click on the card still opens the
     // curve; only a positioned child with a z-index sits above it, which is
     // exactly what the planter's door does and nothing else does.
+    // data-fx-magnet: the card is a door to the coin's curve, so it leans a few pixels toward the
+    // pointer and springs back (styles/fx.css). Its art already takes the pointer's light (CardArt).
     <div
       className="relative isolate rounded-2xl p-3 flex gap-3 items-center hover:bg-white/5 transition-colors focus-within:ring-2 focus-within:ring-[#8b5cf6]"
       style={cardStyle}
+      data-fx-magnet=""
     >
       <CardArt pageId="eth-curve" idx={6} />
       <Link
@@ -269,7 +272,8 @@ export function CurveLaunchesGridView({ chainName, launchCount, tokens, tokensUn
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        // fx-stagger: the cards arrive one after another as the grid scrolls in (styles/fx.css).
+        <div className="fx-stagger grid grid-cols-1 sm:grid-cols-2 gap-2">
           {tokens.map((t) => (
             <React.Fragment key={t}>{renderCard(t)}</React.Fragment>
           ))}

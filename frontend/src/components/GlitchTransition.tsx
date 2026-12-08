@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { pageArt } from '../lib/artConfig';
 import { loaderIdentity, isToweliVoice } from '../lib/arrival';
+import { fxPointer, fxTier } from '../lib/fx';
 
 /* ─────────────────────────────────────────────────────────────────────────────
    GLITCH TRANSITION v4
@@ -405,6 +406,23 @@ function NoiseCanvas({ config, phase }: { config: GlitchConfig; phase: 'active' 
   );
 }
 
+/**
+ * FX (styles/fx-transitions-loading.css): as the glitch clears, a ring of light opens from where the visitor
+ * last pressed or pointed (the link they chose), and the new page opens out of it. Light only, laid over the
+ * clearing afterimage, aria-hidden, no pointer events; it goes when the glitch does. Nothing under reduced
+ * motion (the glitch itself is already skipped there).
+ */
+function GlitchIris() {
+  const [origin] = useState(() =>
+    fxPointer.at > 0 ? { x: fxPointer.x, y: fxPointer.y } : { x: 0.5, y: 0.5 },
+  );
+  return (
+    <div aria-hidden="true" className="fx-transitions-loading-iris">
+      <span style={{ left: `${(origin.x * 100).toFixed(2)}%`, top: `${(origin.y * 100).toFixed(2)}%` }} />
+    </div>
+  );
+}
+
 function DesktopGlitchTransition({ config }: { config: GlitchConfig }) {
   const prefersReducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const seed = useState(() => Math.floor(Math.random() * 2147483646))[0];
@@ -503,6 +521,9 @@ function DesktopGlitchTransition({ config }: { config: GlitchConfig }) {
           zIndex: 6, backdropFilter: 'blur(4px) brightness(1.1)', WebkitBackdropFilter: 'blur(4px) brightness(1.1)',
           animation: 'afterimage-fade 300ms ease-out forwards',
         }} />}
+
+        {/* FX: the page opens out of a ring of light as the afterimage clears (GlitchIris above). */}
+        {phase === 'afterimage' && fxTier() !== 'off' && <GlitchIris />}
       </div>
     </>
   );

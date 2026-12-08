@@ -7,6 +7,7 @@ import { CHAIN_LABEL, hasLadder, rowTerms, venuePoolRows, type VenuePoolRow } fr
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
 import { LadderWedge } from '../ui/LadderWedge';
+import { FxLight } from '../fx';
 
 /**
  * Every pool on the island: /earn, whatever room the visitor is in. Each row
@@ -130,6 +131,7 @@ function Row({ n, row, current, onActive }: { n: number; row: VenuePoolRow; curr
             the pool; the words stay the link's own on a phone, where only the arrow is drawn. */}
         <Link
           to={`/earn/${row.id}`}
+          data-fx-sheen=""
           onFocus={() => onActive?.(row.id)}
           className="inline-flex items-center justify-center md:justify-between gap-2.5 w-11 h-11 md:w-full md:h-auto md:min-h-[44px] md:pl-3.5 md:pr-3 border border-white/20 no-underline font-mono text-[11px] uppercase tracking-[0.14em] text-[#f5e4b8] transition-colors duration-300 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-[#22c55e] group-hover/row:bg-[#22c55e] group-hover/row:border-[#22c55e] group-hover/row:text-[#05080f] group-focus-within/row:bg-[#22c55e] group-focus-within/row:border-[#22c55e] group-focus-within/row:text-[#05080f]"
         >
@@ -156,9 +158,14 @@ export function VenuePoolIndex({ activeId = null, onActive }: {
       aria-labelledby="venue-pools-index"
       className="relative isolate border-t border-white/25 px-4 pt-4 pb-3 md:px-7 lg:px-10"
       style={{ background: EDITORIAL_BG, color: EDITORIAL_INK, textShadow: 'none' }}
+      data-fx-surface=""
+      data-fx-earn-farm-under=""
     >
       <CardArt pageId="earn" idx={1} scrim="rgba(5,8,15,0.88)" />
       <div aria-hidden="true" className="absolute inset-0 -z-10 pointer-events-none opacity-[0.08] mix-blend-screen" style={{ backgroundImage: EDITORIAL_GRAIN }} />
+      {/* Live light over the schedule's art and its scrim, under every row (styles/fx-earn-farm.css §1):
+          the page's second and last (PageArtBackdrop holds the first). It only adds light. */}
+      <FxLight variant="fill" strength={0.4} />
 
       {/* The section's one heading. venueVoice.test.tsx reads it by text: the
           venue names the whole island, not one resident. */}
@@ -186,7 +193,8 @@ export function VenuePoolIndex({ activeId = null, onActive }: {
             </th>
           </tr>
         </thead>
-        <tbody className="block max-md:border-t max-md:border-white/25">
+        {/* The rows arrive one after another as the schedule scrolls in (styles/fx.css fx-stagger). */}
+        <tbody className="fx-stagger block max-md:border-t max-md:border-white/25">
           {rows.map((b, i) => (
             <Row key={b.id} n={i + 1} row={b} current={activeId === b.id} onActive={onActive} />
           ))}
@@ -200,6 +208,8 @@ export function VenuePoolIndex({ activeId = null, onActive }: {
             thing that earns a line of its own under a table of thirteen peers. */}
         <Link
           to="/liquidity"
+          data-fx-magnet=""
+          data-fx-sheen=""
           // The colour is a class: an inline colour would beat hover:text-*.
           className="group/lp inline-flex items-center gap-2 min-h-[44px] font-mono text-[11px] uppercase tracking-[0.14em] no-underline text-[#f5e4b8] transition-colors hover:text-[#22c55e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]"
         >

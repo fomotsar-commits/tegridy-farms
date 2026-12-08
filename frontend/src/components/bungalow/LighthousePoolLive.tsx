@@ -593,7 +593,9 @@ function Inner({ bungalow, harvest }: { bungalow: Bungalow & { stakePool: string
     // SECONDARY, WHOLE (2026-09-20): a quieter border, no glow loop, a heavier scrim,
     // and every control it has. Drawn for an open pool, or a closed one with no ladder;
     // a closed pool beside a ladder is members-only and gets LighthouseClaimStrip.
-    <div className={positionHost('relative isolate overflow-hidden rounded-2xl', Boolean(publicKey) && openEntries.length > 0)} style={{ border: '1px solid var(--color-purple-25)' }}>
+    // data-fx-surface: the card paints its own veil over its art, so the pointer's light is drawn above
+    // the veil and under the words (styles/fx.css), as on the swap card. Nothing on the card moves.
+    <div className={positionHost('relative isolate overflow-hidden rounded-2xl', Boolean(publicKey) && openEntries.length > 0)} data-fx-surface="" style={{ border: '1px solid var(--color-purple-25)' }}>
       <PositionMark inPosition={Boolean(publicKey) && openEntries.length > 0} />
       <CardArt pageId="lighthouse-pool-live" idx={0} scrim="transparent" />
       {/* ART VISIBILITY 2026-08-31 (owner): this scrim was 0.85 and the
@@ -1448,7 +1450,8 @@ export function LighthouseClaimStrip({ bungalow }: { bungalow: Bungalow & { stak
   );
   // The closed full card's quiet shell: no glow loop, the quiet border, the 0.62 scrim.
   const shell = (body: ReactNode) => (
-    <section aria-labelledby={titleId} className="relative isolate overflow-hidden rounded-2xl" style={{ border: '1px solid var(--color-purple-25)' }}>
+    // data-fx-surface: the pointer's light above the strip's own veil, under its words (styles/fx.css).
+    <section aria-labelledby={titleId} className="relative isolate overflow-hidden rounded-2xl" data-fx-surface="" style={{ border: '1px solid var(--color-purple-25)' }}>
       <CardArt pageId="lighthouse-claim-strip" idx={0} scrim="transparent" />
       <div className="absolute inset-0" style={{ background: 'rgba(4,9,18,0.62)' }} />
       <div className="relative z-10 p-5">

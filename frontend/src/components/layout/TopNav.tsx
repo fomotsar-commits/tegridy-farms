@@ -82,6 +82,8 @@ function SolanaWalletSlot({ surface, pending }: { surface: SolanaSurface | null;
         title={connecting ? 'Waiting for your Solana wallet. Tap for the wallet list.' : pending ? 'Opening the Solana wallet list…' : undefined}
         className={`${CONNECT_BUTTON_CLASS}${busy ? ' opacity-60' : ''}`}
         style={CONNECT_BUTTON_STYLE}
+        // A blade of light on hover (styles/fx.css); never while it waits.
+        data-fx-sheen={busy ? undefined : ''}
       >
         Connect
       </button>
@@ -109,7 +111,7 @@ function CardanoWalletSlot() {
   const busy = wallet.status === 'connecting';
   return (
     <div className="min-w-0">
-      <button type="button" onClick={requestCardanoWalletList} aria-label="Connect a Cardano wallet" aria-busy={busy || undefined} className={`${CONNECT_BUTTON_CLASS}${busy ? ' opacity-60' : ''}`} style={CONNECT_BUTTON_STYLE}>
+      <button type="button" onClick={requestCardanoWalletList} aria-label="Connect a Cardano wallet" aria-busy={busy || undefined} className={`${CONNECT_BUTTON_CLASS}${busy ? ' opacity-60' : ''}`} style={CONNECT_BUTTON_STYLE} data-fx-sheen={busy ? undefined : ''}>
         Connect
       </button>
     </div>
@@ -271,8 +273,11 @@ export const TopNav = React.memo(function TopNav() {
       {/* iOS standalone with viewport-fit=cover puts the status bar over this fixed header, so
           env(safe-area-inset-top) is reserved above the 3.5rem row. AppLayout's offset follows
           the measured height (`--app-header-h`), Bayla's line included. */}
+      {/* data-fx-surface: the bar takes the pointer's light and a touch's ring of light (styles/fx.css).
+          Nothing on it moves: a transform here would trap every fixed thing under it. */}
       <header
         ref={headerRef}
+        data-fx-surface=""
         className="fixed top-0 left-0 right-0 z-50"
         style={{
           minHeight: 'calc(3.5rem + env(safe-area-inset-top, 0px))',
@@ -295,6 +300,13 @@ export const TopNav = React.memo(function TopNav() {
         <div className="absolute top-0 left-0 right-0 h-[1px]" style={{
           background: 'linear-gradient(90deg, transparent 0%, var(--color-purple-75) 30%, var(--color-purple-50) 50%, var(--color-purple-75) 70%, transparent 100%)',
         }} />
+        {/* The bar's own light (styles/fx-shell-nav.css), clipped to the bar and inert: a current runs
+            along that accent line now and then, a point of light rides the lower edge under the
+            pointer, and the lower edge gathers light as the page scrolls under the bar. */}
+        <span aria-hidden="true" className="fx-shell-nav-edge fx-shell-nav-lift pointer-events-none absolute inset-0 overflow-hidden">
+          <span className="fx-shell-nav-current" />
+          <span className="fx-shell-nav-spot" />
+        </span>
         {/* px-2 below 400px, px-3 to 480, then px-4: the narrowest phones need every pixel. */}
         <div className="page-column mx-auto h-14 px-2 min-[400px]:px-3 min-[480px]:px-4 md:px-6 flex items-center justify-between">
           {/* THE 320px ROW. The wordmark stays whole at every width (owner, 2026-08-31), so the
@@ -306,14 +318,15 @@ export const TopNav = React.memo(function TopNav() {
                 the skin in place. The mark is the venue's identity and never leaves the bar. */}
             <Link
               to="/"
-              className="flex items-center gap-1.5 min-[480px]:gap-2"
+              className="flex items-center gap-1.5 min-[480px]:gap-2 fx-shell-nav-door"
               title="Back to memetics.finance"
+              data-fx-magnet=""
             >
               {/* A 512px PNG drawn at 28px or 44px, eager because it is above the fold on every
                   route, so `sizes` is spelled out: without it the browser takes the full-size
                   original. TopNav.navLogo.test.tsx pins it. */}
               <span
-                className="block w-11 h-11 md:w-7 md:h-7 rounded-md overflow-hidden flex-shrink-0"
+                className="block w-11 h-11 md:w-7 md:h-7 rounded-md overflow-hidden flex-shrink-0 relative"
                 style={{ border: '1px solid var(--color-purple-25)' }}
               >
                 <img
@@ -322,6 +335,8 @@ export const TopNav = React.memo(function TopNav() {
                   alt=""
                   className="w-full h-full object-cover"
                 />
+                {/* The mark catches the light: a blade crosses it now and then, and under the pointer. */}
+                <span aria-hidden="true" className="fx-shell-nav-logo-glint pointer-events-none absolute" />
               </span>
               {/* The venue's name is the only one the app speaks, in every room, and it is never
                   abbreviated: below 480px it is sized down, and below 360px its two parts stack,
@@ -364,7 +379,11 @@ export const TopNav = React.memo(function TopNav() {
               return (
                 <Link key={word.label} to={to} state={opensSheet(to) ? SHEET_PRESS : undefined} aria-current={lit ? 'page' : undefined}
                   onClick={(e) => ownLink(to, e)}
-                  className={`nav-link ${lit ? 'active' : ''}`}>
+                  // Doors: each leans toward the pointer and takes a blade of light (styles/fx.css);
+                  // the lit word's rule glints now and then (styles/fx-shell-nav.css).
+                  data-fx-magnet=""
+                  data-fx-sheen=""
+                  className={`nav-link ${lit ? 'active' : ''} fx-shell-nav-word`}>
                   {word.label}
                 </Link>
               );
@@ -412,6 +431,7 @@ export const TopNav = React.memo(function TopNav() {
                         aria-label="Connect wallet"
                         className={CONNECT_BUTTON_CLASS}
                         style={CONNECT_BUTTON_STYLE}
+                        data-fx-sheen=""
                       >
                         Connect
                       </button>
@@ -485,7 +505,8 @@ export const TopNav = React.memo(function TopNav() {
                 icon after the wallet read, on a desktop, as a phone's leftover (owner, 2026-10-19).
                 The row needs about 790px at 800px, so the word waits for room. */}
             <button ref={menuButtonRef} onClick={() => openMenu()} aria-label="Open navigation menu" aria-expanded={open}
-              className="p-2 -mr-1 flex-shrink-0 text-text-muted min-w-[44px] min-h-[44px] flex items-center justify-center gap-2 transition-colors hover:text-white">
+              data-fx-magnet="" data-fx-sheen=""
+              className="p-2 -mr-1 flex-shrink-0 text-text-muted min-w-[44px] min-h-[44px] flex items-center justify-center gap-2 transition-colors hover:text-white fx-shell-nav-door">
               <span aria-hidden="true" className="hidden min-[1100px]:inline font-mono text-[11px] tracking-[0.14em] uppercase">Menu</span>
               <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
                 <path d="M3 5h14M3 10h14M3 15h14" />

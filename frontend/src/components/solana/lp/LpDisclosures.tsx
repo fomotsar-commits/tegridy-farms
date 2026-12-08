@@ -149,7 +149,8 @@ export function LpRisksDetails({ children, anyonePool }: { children?: ReactNode;
   return (
     <details className="rounded-lg" style={{ border: '1px solid rgba(255,255,255,0.08)' }}>
       <LpSummary>Risks</LpSummary>
-      <ul className="list-disc pl-7 pr-3 pb-3 space-y-1 text-white/65">
+      {/* fx-solana-lp-a-unfold: opened, the lines unfold one after another (styles/fx-solana-lp-a.css). */}
+      <ul className="list-disc pl-7 pr-3 pb-3 space-y-1 text-white/65 fx-solana-lp-a-unfold">
         {children}
         <li>{anyonePool ?? 'Anyone can open a pool for any token, at any price, so being listed here does not make it "the" pool.'}</li>
         <li>Whether a token&apos;s creator can still freeze accounts is checked only when you look; it is not watched for you.</li>
@@ -268,7 +269,7 @@ export function LeaveWithoutThisSite({
   return (
     <details className="rounded-lg" style={{ border: '1px solid rgba(255,255,255,0.08)' }} data-testid="lp-leave-without-site">
       <LpSummary>Leaving without this site</LpSummary>
-      <div className="px-3 pb-3 space-y-1.5">
+      <div className="px-3 pb-3 space-y-1.5 fx-solana-lp-a-unfold">
         <p className="text-white/65">
           The pool program lets you take your share out with its <code className="font-mono">withdraw</code> instruction. Any tool that
           can build a cp-swap withdraw can use these:

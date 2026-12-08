@@ -24,8 +24,10 @@ export function BoostScheduleTable({ selectedLockLabel, aprNum }: BoostScheduleT
   const baseApr = aprNum ?? 0;
   return (
     <m.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-      <div className="relative overflow-hidden rounded-xl glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }}>
-        <div className="absolute inset-0">
+      {/* The pointer's light over the card's art and under its words (data-fx-surface); the art drifts
+          with the scroll inside the card (styles/fx-earn-farm.css §4). The two small cards take the light too. */}
+      <div className="relative overflow-hidden rounded-xl glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="">
+        <div className="absolute inset-0" data-fx-earn-farm-parallax="">
           <ArtImg pageId="boost-schedule" idx={0} fallbackPosition="center 30%" alt="" loading="lazy" className="w-full h-full object-cover" />
         </div>
         <div className="relative z-10 p-4 sm:p-6">
@@ -104,7 +106,7 @@ export function BoostScheduleTable({ selectedLockLabel, aprNum }: BoostScheduleT
 
         {/* The one line that stays out of the drop-down: it is where money
             leaves, and what the treasury takes. */}
-        <div className="mt-6 relative overflow-hidden rounded-lg" style={{ border: '1px solid rgba(255,178,55,0.12)' }}>
+        <div className="mt-6 relative overflow-hidden rounded-lg" style={{ border: '1px solid rgba(255,178,55,0.12)' }} data-fx-surface="">
           <div className="absolute inset-0">
             <ArtImg pageId="boost-schedule" idx={1} alt="" loading="lazy" className="w-full h-full object-cover" />
           </div>
@@ -116,7 +118,7 @@ export function BoostScheduleTable({ selectedLockLabel, aprNum }: BoostScheduleT
           </div>
         </div>
 
-        <div className="mt-4 relative overflow-hidden rounded-lg" style={{ border: '1px solid var(--color-purple-75)' }}>
+        <div className="mt-4 relative overflow-hidden rounded-lg" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="">
           <div className="absolute inset-0">
             <ArtImg pageId="boost-schedule" idx={2} alt="" loading="lazy" className="w-full h-full object-cover" />
           </div>

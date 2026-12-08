@@ -14,6 +14,7 @@ import {
   TEGRIDY_STAKING_ABI, SWAP_FEE_ROUTER_ABI, PREMIUM_ACCESS_ABI, LP_FARMING_ABI,
 } from '../lib/contracts';
 import { ArtImg } from '../components/ArtImg';
+import { FxLight } from '../components/fx';
 import { WrongChainScreen } from '../components/ui/WrongChainGuard';
 // R069: shared TypedConfirmation primitive replaces the inlined typed-input
 // flow on destructive writes (pause / unpause). Keeps the gate uniform across
@@ -381,6 +382,7 @@ export default function AdminPage() {
       <div className="-mt-14 relative min-h-screen">
         <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
           <ArtImg pageId="admin" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
+          <FxLight strength={0.4} />
         </div>
         <div className="relative z-10 min-h-screen flex items-center justify-center px-6">
           <div className="glass-card p-8 rounded-2xl text-center max-w-md">
@@ -417,6 +419,7 @@ export default function AdminPage() {
       <div className="-mt-14 relative min-h-screen">
         <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
           <ArtImg pageId="admin" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
+          <FxLight strength={0.4} />
         </div>
         <div className="relative z-10 min-h-screen flex items-center justify-center px-6">
           <div className="glass-card p-8 rounded-2xl text-center max-w-md">
@@ -434,6 +437,7 @@ export default function AdminPage() {
       <div className="-mt-14 relative min-h-screen">
         <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
           <ArtImg pageId="admin" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
+          <FxLight strength={0.4} />
         </div>
         <div className="relative z-10 min-h-screen flex items-center justify-center px-6">
           <div className="glass-card p-8 rounded-2xl text-center max-w-md">
@@ -451,6 +455,9 @@ export default function AdminPage() {
     <div className="-mt-14 relative min-h-screen">
       <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
         <ArtImg pageId="admin-dashboard" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
+        {/* Live light over the page's art (the only one on this page; each gate above has its
+            own, one at a time): screen-blended, it only adds light (components/fx). */}
+        <FxLight strength={0.4} />
       </div>
 
       <div className="relative z-10 max-w-5xl mx-auto px-4 md:px-6 pt-20 pb-28 md:pb-12 space-y-8">
@@ -488,6 +495,7 @@ export default function AdminPage() {
             </span>
             <button
               onClick={() => refetchOwner()}
+              data-fx-sheen=""
               className="px-2 py-1 rounded-md bg-white/5 text-white/70 border border-white/10 hover:text-white hover:bg-white/10 transition-colors"
               title="Re-read owner() to detect mid-session ownership transfers"
             >
@@ -516,7 +524,7 @@ export default function AdminPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="fx-stagger grid grid-cols-1 md:grid-cols-2 gap-6">
           <ContractCard
             name="Swap Fee Router"
             address={SWAP_FEE_ROUTER_ADDRESS}

@@ -16,6 +16,7 @@ import {
   type OhlcvPoint,
 } from '../../lib/solanaChart';
 import { CardArt } from '../ui/CardArt';
+import { fxMorph } from '../../lib/fx';
 
 const TIMEFRAMES: ChartTimeframe[] = ['1H', '1D', '1W'];
 
@@ -69,6 +70,9 @@ function PairChartInner({ mint, symbol }: PairChartProps) {
   return (
     <div className="relative isolate rounded-xl overflow-hidden" style={{ background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(255,255,255,0.10)' }}>
       <CardArt pageId="solana-swap" idx={1} />
+      {/* FX (styles/fx-swap-solana.css): the panel this bar opens unfolds, its range in hand kindles, a range
+          change melts (fxMorph: a reference chart, no money form reads it), and the line draws itself. The bar
+          takes no sheen: a sheen makes it its own lit surface and the card (CardArt) would lose the pointer's light. */}
       <button
         type="button"
         onClick={() => setExpanded((e) => !e)}
@@ -80,16 +84,16 @@ function PairChartInner({ mint, symbol }: PairChartProps) {
       </button>
 
       {expanded && (
-        <div className="px-3 pb-3">
+        <div className="px-3 pb-3" data-fx-swap-solana-unfold="">
           <div className="flex items-center justify-between gap-2 mb-2">
-            <div className="flex gap-1.5" role="group" aria-label="Chart range">
+            <div className="flex gap-1.5" role="group" aria-label="Chart range" data-fx-swap-solana-tabs="">
               {TIMEFRAMES.map((t) => {
                 const active = tf === t;
                 return (
                   <button
                     key={t}
                     type="button"
-                    onClick={() => setTf(t)}
+                    onClick={() => fxMorph(() => setTf(t))}
                     aria-pressed={active}
                     className="px-3 py-1.5 min-h-[40px] rounded-full text-white text-[10px] font-medium transition-colors"
                     style={{
@@ -124,6 +128,7 @@ function PairChartInner({ mint, symbol }: PairChartProps) {
               style={{ height: '120px' }}
               role="img"
               aria-label={`${symbol} price chart, ${tf}`}
+              data-fx-swap-solana-draw=""
             >
               <path d={areaPath(points, VIEW_W, VIEW_H)} fill="rgba(255,255,255,0.06)" stroke="none" />
               <path

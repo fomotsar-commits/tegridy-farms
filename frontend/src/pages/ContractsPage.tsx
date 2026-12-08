@@ -7,6 +7,7 @@ import { CopyButton } from '../components/ui/CopyButton';
 import { shortenAddress } from '../lib/formatting';
 import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
+import { FxLight } from '../components/fx';
 import {
   TOWELI_ADDRESS,
   TEGRIDY_STAKING_ADDRESS,
@@ -391,6 +392,8 @@ export default function ContractsPage() {
       <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
         <ArtImg pageId="contracts" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
         <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(6,12,26,0.55) 0%, rgba(6,12,26,0.82) 45%, rgba(6,12,26,0.92) 100%)' }} />
+        {/* Live light over the page's art and its scrim, under every word (components/fx/FxLight.tsx): this page's one. */}
+        <FxLight variant="fill" strength={0.5} />
       </div>
 
       <m.div
@@ -400,7 +403,7 @@ export default function ContractsPage() {
         className="relative z-10 page-column mx-auto px-4 md:px-6 pt-28 pb-20"
       >
         <header className="mb-8 md:mb-12">
-          <h1 className="heading-luxury text-3xl md:text-5xl text-white mb-3" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9)' }}>Contract Index</h1>
+          <h1 data-fx-trust-title="" className="heading-luxury text-3xl md:text-5xl text-white mb-3" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9)' }}>Contract Index</h1>
           <p className="text-white/75 text-[13px] md:text-[14px] max-w-[720px] leading-relaxed mb-5" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.85)' }}>
             Canonical, on-chain addresses for every memetics.finance contract, grouped by role. Source
             is linked below wherever this repo holds it. Links open the file as it is today, which
@@ -455,6 +458,8 @@ export default function ContractsPage() {
                 docs/TODO_OPERATOR.md
               </a>
             </p>
+            {/* This notice's seal: a ring of light at its edge (styles/fx-trust.css). Out of flow, no words. */}
+            <span aria-hidden="true" data-fx-trust-seal="amber" className="fx-trust-seal pointer-events-none absolute inset-0 rounded-[inherit]" />
           </div>
 
           {/* Frontend-independence / self-custody fallback (2026-07-25). The app
@@ -494,7 +499,7 @@ export default function ContractsPage() {
         </p>
         <div className="space-y-8 md:space-y-10" data-record="contracts">
           {GROUPS.map((group, groupIdx) => (
-            <section key={group.title} aria-labelledby={`group-${group.title}`}>
+            <section key={group.title} aria-labelledby={`group-${group.title}`} data-fx-rise="">
               <div className="mb-4 flex items-baseline justify-between gap-4 flex-wrap">
                 <h2
                   id={`group-${group.title}`}
@@ -513,10 +518,14 @@ export default function ContractsPage() {
                 style={{
                   border: '1px solid var(--color-purple-12)',
                 }}
+                data-fx-surface=""
+                data-fx-trust-read=""
+                data-fx-reveal=""
               >
                 <div className="absolute inset-0">
                   <ArtImg pageId="contracts" idx={groupIdx + 1} alt="" loading="lazy" className="w-full h-full object-cover" />
                   <div className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.80)' }} />
+                  <span aria-hidden="true" data-fx-trust-scan="long" className="fx-trust-scan pointer-events-none absolute inset-0" />
                 </div>
                 <div className="relative z-10">
                   {group.entries.map((entry) => (

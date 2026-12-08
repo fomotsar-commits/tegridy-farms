@@ -639,7 +639,15 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
   // Who the reserve goes to, from the settings read from chain. A multisig only when it is the known vault.
   const treasury = describeTreasury(g.feeRecipient);
   return (
-    <Card title="Launch a token" testId="launch-create-form" headingRef={headingRef} art={<CardArt pageId="curve-launch" idx={11} />}>
+    <Card
+      title="Launch a token"
+      testId="launch-create-form"
+      headingRef={headingRef}
+      art={<CardArt pageId="curve-launch" idx={11} />}
+      // The idle form only: a comet of light on the card's edge, never on a field or a button. It
+      // holds still while the form is in use, and is gone on the review (styles/fx-curve-solana.css).
+      className="fx-curve-solana-orbit"
+    >
       {!actions.create && (
         <Notice tone="warn">{gate.paused ? 'New launches are paused right now.' : 'Launching is not available right now.'}</Notice>
       )}

@@ -34,7 +34,7 @@ export function VenuePoolTable({ poolData }: { poolData: ReturnType<typeof usePo
         <h2 id="venue-pools-heading" className="text-white text-lg font-semibold">
           Pools
         </h2>
-        <a href="#provide" className="text-[12.5px] underline underline-offset-2 text-white/70 hover:text-white">
+        <a href="#provide" className="text-[12.5px] underline underline-offset-2 text-white/70 hover:text-white" data-fx-magnet="" data-fx-sheen="">
           Seed a new pair ↓
         </a>
       </div>
@@ -42,9 +42,13 @@ export function VenuePoolTable({ poolData }: { poolData: ReturnType<typeof usePo
       {/* overflow-x-auto on the WRAPPER, not the page: should the table ever
           outgrow its box, it scrolls inside it and the document never scrolls
           sideways. On a phone it fits (see the 640px fold below). */}
+      {/* The pointer's light under the table's words (its background is inline, which the kit's own
+          light cannot reach), and a comet of light that circulates round its edge (styles/fx-pools.css). */}
       <div
         className="relative isolate rounded-2xl overflow-hidden"
         style={{ background: 'rgba(4,9,18,0.72)', border: '1px solid var(--color-purple-25)' }}
+        data-fx-surface=""
+        data-fx-pools-under=""
       >
         <CardArt pageId="liquidity" idx={1} />
         {/* `relative` IS LOAD-BEARING — it is what CONTAINS the sr-only span in the
@@ -89,14 +93,16 @@ export function VenuePoolTable({ poolData }: { poolData: ReturnType<typeof usePo
                             one up. Both are contract constants, not reads. */}
                         <span className="block text-white/50 text-[11px] whitespace-nowrap">{r.kind}</span>
                         {/* Below 640px the TVL and Routed 24h cells are hidden; their figures ride here. */}
-                        <span className="sm:hidden block mt-1 text-white/80 text-[12px] tabular-nums whitespace-nowrap">
+                        <span className="sm:hidden block mt-1 text-white/80 text-[12px] tabular-nums whitespace-nowrap"
+                          data-fx-pools-read={r.tvl !== '–' ? '' : undefined}>
                           TVL {r.tvl} · Routed 24h {r.vol}
                         </span>
                       </span>
                     </div>
                   </th>
-                  <td className="hidden sm:table-cell px-4 py-3.5 text-right text-white text-[14px] tabular-nums">{r.tvl}</td>
-                  <td className="hidden sm:table-cell px-4 py-3.5 text-right text-white/80 text-[14px] tabular-nums">{r.vol}</td>
+                  {/* A figure lights up as its read lands, never the dash that says it did not (styles/fx-pools.css). */}
+                  <td className="hidden sm:table-cell px-4 py-3.5 text-right text-white text-[14px] tabular-nums" data-fx-pools-read={r.tvl !== '–' ? '' : undefined}>{r.tvl}</td>
+                  <td className="hidden sm:table-cell px-4 py-3.5 text-right text-white/80 text-[14px] tabular-nums" data-fx-pools-read={r.vol !== '–' ? '' : undefined}>{r.vol}</td>
                   <td className="pl-2 pr-4 sm:pl-4 py-3.5 text-right">
                     <a
                       href="#provide"
@@ -111,6 +117,7 @@ export function VenuePoolTable({ poolData }: { poolData: ReturnType<typeof usePo
             </tbody>
           </table>
         </div>
+        <span className="fx-pools-halo absolute inset-0 rounded-[inherit] pointer-events-none" aria-hidden="true" />
       </div>
 
       {/* The one line that stays out: a dash is "not read", never a zero. What

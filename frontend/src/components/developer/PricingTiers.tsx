@@ -19,8 +19,8 @@ function money(n: number): string {
 
 export function PricingTiers() {
   return (
-    <section aria-labelledby="pricing-heading">
-      <h2 id="pricing-heading" className="text-2xl font-bold mb-2">
+    <section aria-labelledby="pricing-heading" className="fx-rise">
+      <h2 id="pricing-heading" className="fx-dev-commerce-heading text-2xl font-bold mb-2" data-fx-reveal="">
         Tiers
       </h2>
 

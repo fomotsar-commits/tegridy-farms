@@ -6,7 +6,9 @@ import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { ArtCard } from '../components/ui/ArtCard';
 import { FinePrint } from '../components/ui/FinePrint';
 import { YieldRouterPanel } from '../components/yield/YieldRouterPanel';
+import { FxLight } from '../components/fx';
 import { useYieldMarkets } from '../hooks/useYieldMarkets';
+import { fxMorph } from '../lib/fx';
 import { hasRoutableYieldVenue } from '../lib/yield/venues';
 
 // YIELD ROUTING — a comparison of other people's protocols, and a way into them.
@@ -75,6 +77,10 @@ export default function YieldPage() {
           </p>
         </m.div>
 
+        {/* Live light over this card's art frame, under its words (components/fx/FxLight.tsx), and the
+            pointer's light with it (data-fx-surface). With the page's backdrop that is this page's two
+            lights. The wrapper adds no box of its own: the card's margin passes through it. */}
+        <div className="relative rounded-2xl" data-fx-surface="">
         <ArtCard pageId="yield" idx={1} className="mb-5" padding="p-4">
           <h2 className="text-text-primary font-semibold text-[14px] mb-1">How this page works</h2>
           <p className="text-[13px] text-text-secondary leading-relaxed">
@@ -110,19 +116,26 @@ export default function YieldPage() {
           </ul>
           </FinePrint>
         </ArtCard>
+        <FxLight variant="fill" strength={0.42} />
+        </div>
 
         <div className="flex gap-2 mb-5" role="group" aria-label="Yield category">
           {SECTIONS.map((s) => (
             <button
               key={s.id}
               type="button"
-              onClick={() => setSection(s.id)}
+              // The panels melt into each other and the pressed button's light travels to the new one
+              // (lib/fx fxMorph, styles/fx-yield.css). No money form reads `section` back here.
+              onClick={() => fxMorph(() => setSection(s.id))}
               aria-pressed={section === s.id}
-              className={`flex-1 py-2.5 min-h-[44px] rounded-lg text-[13px] font-medium cursor-pointer transition-all ${
+              className={`relative flex-1 py-2.5 min-h-[44px] rounded-lg text-[13px] font-medium cursor-pointer transition-all ${
                 section === s.id ? 'btn-primary' : 'btn-secondary'
               }`}
             >
               {s.label}
+              {section === s.id && (
+                <span aria-hidden="true" className="fx-yield-tab-glint pointer-events-none absolute inset-0 rounded-[inherit]" />
+              )}
             </button>
           ))}
         </div>
@@ -147,6 +160,8 @@ export default function YieldPage() {
           />
         )}
 
+        {/* Rises into place on scroll, and takes the pointer's light over its art frame. */}
+        <div className="fx-rise relative rounded-2xl" data-fx-surface="">
         <ArtCard pageId="yield" idx={2} className="mt-4" padding="p-4">
           <h2 className="text-text-primary font-semibold text-[14px] mb-1">Buying over time instead of at once</h2>
           <p className="text-[13px] text-text-secondary leading-relaxed">
@@ -165,6 +180,7 @@ export default function YieldPage() {
           </p>
           </FinePrint>
         </ArtCard>
+        </div>
 
         <FinePrint summary="Not advice" className="mt-3">
         <p>

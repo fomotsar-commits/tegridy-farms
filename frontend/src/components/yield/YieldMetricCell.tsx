@@ -45,6 +45,10 @@ export function YieldMetricCell({ label, display, notable = false, note }: Yield
     <div className="min-w-0">
       <p className="text-[10px] uppercase tracking-wider text-text-muted mb-0.5">{label}</p>
       <p
+        // Keyed to the figure, so a reading that arrives or changes is a new line and develops in
+        // once (styles/fx-yield.css). An absence is never lit: it stays styled down.
+        key={display.text}
+        data-fx-yield-figure={display.unavailable ? 'absent' : emphasise ? 'notable' : 'read'}
         className={`font-mono text-[15px] leading-tight break-words ${
           display.unavailable
             ? 'text-text-muted'

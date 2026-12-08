@@ -137,7 +137,14 @@ export function GraduationPanel({
 
   const reserve = formatTokenAmount(c.platformReserveTokens, decimals);
   return (
-    <Card title="Graduated" testId="graduation-panel" headingRef={headingRef} art={<CardArt pageId="curve-launch" idx={21} />}>
+    <Card
+      title="Graduated"
+      testId="graduation-panel"
+      headingRef={headingRef}
+      art={<CardArt pageId="curve-launch" idx={21} />}
+      // A graduated coin's card: its edge ignites in gold once (styles/fx-curve-solana.css).
+      className="fx-curve-solana-graduated"
+    >
       <Row label="Pool" value={c.pool.toBase58()} />
       {c.platformReserveTokens === 0n ? (
         <Notice>This launch has no platform reserve.</Notice>

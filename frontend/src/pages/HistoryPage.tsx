@@ -15,6 +15,8 @@ import { Skeleton } from '../components/ui/Skeleton';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { ArtImg } from '../components/ArtImg';
 import { IslandHum } from '../components/IslandSound';
+import { FxLight } from '../components/fx';
+import { fxMorph, fxTier } from '../lib/fx';
 
 // Group by local calendar day. Returns stable sections in input order with
 // the first tx's date used for the label; "Today" / "Yesterday" are promoted
@@ -238,11 +240,39 @@ export default function HistoryPage() {
     URL.revokeObjectURL(url);
   }, [categorized]);
 
+  // THE PAGE TURNS (styles/fx-records.css): Prev and Next melt the ledger from one page of rows
+  // into the next (lib/fx fxMorph), and the new page prints down the card's art. The page number is
+  // display state, never a money form's. The mark on the ledger scopes its transition name to this
+  // page's own turn, so another surface's morph (a sheet, the menu) never lifts the ledger above it.
+  // Reduced motion: no mark, and fxMorph is the plain update.
+  // The turn lands a frame later (fxMorph). A new set of transactions resets the ledger to its first
+  // page; a turn pressed before that reset is dropped, never laid over it.
+  const ledgerRef = useRef<HTMLDivElement>(null);
+  const turnTimer = useRef(0);
+  const txGen = useRef(0);
+  useEffect(() => {
+    txGen.current += 1;
+  }, [txs.length]);
+  const turnPage = useCallback((update: () => void) => {
+    const gen = txGen.current;
+    const ledger = ledgerRef.current;
+    if (ledger && fxTier() !== 'off') {
+      ledger.setAttribute('data-fx-records-turn', '');
+      window.clearTimeout(turnTimer.current);
+      turnTimer.current = window.setTimeout(() => ledger.removeAttribute('data-fx-records-turn'), 900);
+    }
+    fxMorph(() => {
+      if (txGen.current === gen) update();
+    });
+  }, []);
+
   if (!isConnected) {
     return (
       <div className="-mt-14 relative min-h-screen">
         <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
           <ArtImg pageId="history" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
+          {/* Live light over the page's art: it only adds light (components/fx/FxLight.tsx). */}
+          <FxLight variant="fill" strength={0.4} />
         </div>
         <div className="relative z-10 min-h-screen flex items-center justify-center px-6">
           <m.div className="text-center max-w-sm" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }}>
@@ -265,10 +295,13 @@ export default function HistoryPage() {
     <div className="-mt-14 relative min-h-screen">
       <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
         <ArtImg pageId="history" idx={1} fallbackPosition="center 40%" alt="" loading="lazy" className="w-full h-full object-cover" />
+        {/* Live light over the page's art, the page's only one: the ledger's art below carries the
+            words straight on it (no scrim), so it takes the pointer's light and the print instead. */}
+        <FxLight variant="fill" strength={0.38} />
       </div>
 
       <div className="relative z-10 max-w-[900px] mx-auto px-4 md:px-6 pt-32 pb-28 md:pb-12">
-        <m.div className="mb-6" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+        <m.div className="mb-6 fx-records-head" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
           <div className="flex items-center justify-between gap-4">
             <div>
               <h1 className="heading-luxury text-2xl md:text-3xl lg:text-4xl text-white tracking-tight mb-1">History</h1>
@@ -297,9 +330,18 @@ export default function HistoryPage() {
           </div>
         </m.div>
 
-        <m.div className="rounded-xl overflow-hidden relative" style={{ border: '1px solid var(--color-purple-12)' }} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
+        <m.div className="rounded-xl overflow-hidden relative" style={{ border: '1px solid var(--color-purple-12)' }} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}
+          ref={ledgerRef}
+          data-fx-surface=""
+          data-fx-records-reading={loading ? '' : undefined}>
           <div className="absolute inset-0">
             <ArtImg pageId="history" idx={2} alt="" loading="lazy" className="w-full h-full object-cover" />
+            {/* THE PRINT (styles/fx-records.css): while the history is read a scanner's light runs
+                down the card's art, and once more as each page of rows lands. Over the art, under
+                the rows; at rest it is invisible. Not on an error. */}
+            <span aria-hidden="true" className="fx-records-print pointer-events-none absolute inset-0 overflow-hidden">
+              {!error && <span key={loading ? 'reading' : `rows-${page}-${categorized.length}`} className="fx-records-band" />}
+            </span>
           </div>
           <div className="relative z-10">
           {loading ? (
@@ -355,7 +397,7 @@ export default function HistoryPage() {
                     {/* Day-header row spans the full table; sticky-ish via
                         class styling so it pins while scrolling a long day. */}
                     <tr className="bg-black/50">
-                      <td colSpan={6} className="px-4 md:px-5 py-2 text-[11px] uppercase tracking-wider text-white/60 font-semibold"
+                      <td colSpan={6} className="px-4 md:px-5 py-2 text-[11px] uppercase tracking-wider text-white/60 font-semibold fx-records-day"
                         style={{ textShadow: '0 1px 4px rgba(0,0,0,0.8)' }}>
                         {group.label}
                         <span className="ml-2 text-white/35 lowercase font-normal">
@@ -431,7 +473,7 @@ export default function HistoryPage() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setPage(p => Math.max(0, p - 1))}
+                onClick={() => turnPage(() => setPage(p => Math.max(0, p - 1)))}
                 disabled={page === 0}
                 className="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-white/80 border border-white/15 hover:border-white/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 aria-label="Previous page"
@@ -443,7 +485,7 @@ export default function HistoryPage() {
               </span>
               <button
                 type="button"
-                onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}
+                onClick={() => turnPage(() => setPage(p => Math.min(totalPages - 1, p + 1)))}
                 disabled={page >= totalPages - 1}
                 className="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-white/80 border border-white/15 hover:border-white/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 aria-label="Next page"

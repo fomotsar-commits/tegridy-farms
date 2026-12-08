@@ -183,7 +183,7 @@ export function GateAuditPanel({ address, onReRead, limit = DEFAULT_LIMIT }: Gat
 
           {onReRead && (
             <div className="mt-3">
-              <button onClick={onReRead} className="btn-secondary px-4 py-1.5 text-[12.5px]">
+              <button onClick={onReRead} data-fx-sheen="" className="btn-secondary px-4 py-1.5 text-[12.5px]">
                 Read the island again
               </button>
               <p className="text-[11px] text-white/40 mt-1.5 leading-relaxed">

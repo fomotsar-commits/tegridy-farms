@@ -79,9 +79,10 @@ export function ShieldPanel() {
       )}
 
       {alerts.rules.length > 0 && (
+        // fx-rise: the plate rises into place as it scrolls in (styles/fx.css); it holds no control.
         <section
           data-dwg="plate"
-          className="relative isolate rounded-xl p-4"
+          className="relative isolate rounded-xl p-4 fx-rise"
           style={{ background: '#000', border: '1px solid var(--color-purple-75)' }}
           aria-label="Deadline alerts"
         >

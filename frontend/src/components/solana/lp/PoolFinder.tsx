@@ -513,6 +513,8 @@ export function PoolFinder({
       {!only && <Card
         title={tasks.length > 0 ? 'Start here' : 'Find a pool'}
         art={<CardArt pageId="solana-lp" idx={2} />}
+        // The spotlighted card: a survey beam runs along its top edge, still while its form is in use (fx-solana-lp-b.css).
+        className="fx-solana-lp-b-band fx-solana-lp-b-lead"
       >
         {tasks.length > 0 && (
           <div data-testid="lp-tasks" className="space-y-2">
@@ -596,7 +598,7 @@ export function PoolFinder({
               Find pools
             </button>
             {state.status === 'done' && (
-              <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={() => again(true)}>
+              <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={() => again(true)} data-fx-sheen="">
                 Read again
               </button>
             )}
@@ -805,7 +807,7 @@ function SearchResults({
           <OnlyWayOn mint={mint} pool={only} onRetry={onRetry} />
         </div>
       ) : pools.kind === 'unread' ? (
-        <Card title="Pools" art={<CardArt pageId="solana-lp" idx={6} />}>
+        <Card title="Pools" art={<CardArt pageId="solana-lp" idx={6} />} className="fx-solana-lp-b-band">
           <Notice tone="warn">
             We could not read the pools ({pools.detail}). That is a problem on our side; it does not mean there are none.
           </Notice>
@@ -819,7 +821,7 @@ function SearchResults({
               <OnlyWayOn mint={mint} pool={only} onRetry={onRetry} />
             </div>
           ) : pools.search.pools.length === 0 ? (
-            <Card title="Pools" art={<CardArt pageId="solana-lp" idx={6} />}>
+            <Card title="Pools" art={<CardArt pageId="solana-lp" idx={6} />} className="fx-solana-lp-b-band">
               <p data-testid="lp-no-pools">
                 {pools.search.index.kind !== 'ok'
                   ? `No pools pairing this token with ${searched} found at the addresses we could check.`
@@ -933,7 +935,7 @@ function OnlyWayOn({ mint, pool, onRetry }: { mint: string; pool: string; onRetr
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="lp-only-way-on">
       {onRetry && (
-        <button type="button" onClick={onRetry} className="btn-secondary min-h-[44px] px-4 text-[13px]">
+        <button type="button" onClick={onRetry} className="btn-secondary min-h-[44px] px-4 text-[13px]" data-fx-sheen="">
           Read again
         </button>
       )}
@@ -941,6 +943,8 @@ function OnlyWayOn({ mint, pool, onRetry }: { mint: string; pool: string; onRetr
         to={`/pools?mint=${mint}&task=add&pool=${pool}`}
         className="inline-flex items-center min-h-[44px] px-1 text-[13px] underline underline-offset-4"
         style={{ color: 'var(--color-kyle)' }}
+        data-fx-magnet=""
+        data-fx-sheen=""
       >
         Add on the Pools page
       </Link>

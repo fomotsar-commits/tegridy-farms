@@ -9,6 +9,7 @@ import { getTxUrl } from '../lib/explorer';
 import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
 import { FeatureNotDeployed } from '../components/ui/FeatureNotDeployed';
+import { FxLight } from '../components/fx';
 import { GOLD_CARD_SUBHEAD, REVENUE_SHARING_SUBHEAD } from '../lib/premiumBenefits';
 
 // Card art on this page: premium:0 the background, 3-5 notices, 12 the unread notice, 18-20 the
@@ -83,6 +84,9 @@ export default function PremiumPage() {
       {/* Art background */}
       <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
         <ArtImg pageId="premium" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
+        {/* Live light over the page's art: it only adds light (components/fx/FxLight.tsx). The layer
+            is fixed, so `fill` covers the screen. This art has no scrim, so the light stays faint. */}
+        <FxLight variant="fill" strength={0.4} />
       </div>
 
       <div className="relative z-10 max-w-[1000px] mx-auto px-4 md:px-6 pt-32 pb-28 md:pb-16">
@@ -91,7 +95,9 @@ export default function PremiumPage() {
           <div className="inline-block mb-4">
             {/* Gold Card brand glyph. Replaces a stray art-studio photo override
                 (premium:1 → IMG_0177) that rendered as a random photo here. */}
-            <div className="w-20 h-20 mx-auto rounded-2xl overflow-hidden flex items-center justify-center" style={{
+            {/* FX: a card you can turn in the light. It tilts toward the pointer and takes the
+                pointer's light (a tap's ring on a phone); it holds nothing but the drawing. */}
+            <div data-fx-surface="" data-fx-tilt="" className="relative w-20 h-20 mx-auto rounded-2xl overflow-hidden flex items-center justify-center" style={{
               border: '2px solid #d4a017',
               boxShadow: '0 0 30px rgba(212,160,23,0.3), 0 0 60px rgba(212,160,23,0.1)',
               background: 'linear-gradient(135deg, #1a1206 0%, #2a1d08 100%)',
@@ -304,6 +310,7 @@ export default function PremiumPage() {
         {/* Contract Link */}
         <div className="text-center">
           <a href={`https://etherscan.io/address/${PREMIUM_ACCESS_ADDRESS}`} target="_blank" rel="noopener noreferrer"
+            data-fx-sheen=""
             className="text-white/70 text-[11px] hover:text-white transition-colors font-mono">
             Contract: {PREMIUM_ACCESS_ADDRESS.slice(0, 6)}...{PREMIUM_ACCESS_ADDRESS.slice(-4)} &#8599;
           </a>

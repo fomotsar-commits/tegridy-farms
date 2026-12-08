@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useChartCandles } from '../../hooks/useChartCandles';
 import { useTerminalFeed } from '../../hooks/useTerminalFeed';
 import { resolvePairTokens, type PairTokenResolution } from '../../lib/chart/pairTokens';
 import type { PairPricing } from '../../lib/chart/pairSwaps';
 import { TIMEFRAME_IDS, TIMEFRAMES, DEFAULT_TIMEFRAME, type TimeframeId } from '../../lib/chart/timeframes';
 import { shortenAddress } from '../../lib/formatting';
+import { fxMorph, fxTier } from '../../lib/fx';
 import { CandleChart } from './CandleChart';
 import { ChartStatus } from './ChartStatus';
 import { CardArt } from '../ui/CardArt';
@@ -61,6 +62,23 @@ export function IndexedVenueChart() {
 
   const feedAnswered = feed.status === 'ready' || feed.status === 'backfilling';
 
+  // FX: a pair or timeframe change melts (lib/fx fxMorph) and the lit timeframe chip glides to the
+  // one pressed (styles/fx-charts-numbers.css), as on the GeckoTerminal half above. A pair chip
+  // does not glide: its labels are long and wrap over rows. The mark on this
+  // section scopes the glide's names to this section's own morph. Chart state only; pressing the
+  // lit chip again, or reduced motion, is the plain update.
+  const sectionRef = useRef<HTMLElement>(null);
+  const morphTimer = useRef(0);
+  const morph = (update: () => void) => {
+    const section = sectionRef.current;
+    if (section && fxTier() !== 'off') {
+      section.setAttribute('data-fx-charts-numbers-imorph', '');
+      window.clearTimeout(morphTimer.current);
+      morphTimer.current = window.setTimeout(() => section.removeAttribute('data-fx-charts-numbers-imorph'), 900);
+    }
+    fxMorph(update);
+  };
+
   // Why nothing was asked, in the caller's words. The chart hook parks in `idle`
   // whenever there is no resolved pool, and `idle` on its own is indistinguishable
   // from "the reader has not picked one yet". The reason is one level up, so it is
@@ -74,7 +92,7 @@ export function IndexedVenueChart() {
         : null;
 
   return (
-    <section className="mt-8" aria-label="Venue pairs (indexed)">
+    <section ref={sectionRef} className="mt-8 fx-rise" aria-label="Venue pairs (indexed)">
       <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-white/50">
         Venue pairs (indexed)
       </h2>
@@ -93,7 +111,7 @@ export function IndexedVenueChart() {
               <button
                 key={row.pair}
                 type="button"
-                onClick={() => setSelectedPair(row.pair)}
+                onClick={() => (active ? setSelectedPair(row.pair) : morph(() => setSelectedPair(row.pair)))}
                 aria-pressed={active}
                 className={`min-h-[44px] rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
                   active
@@ -108,15 +126,15 @@ export function IndexedVenueChart() {
         </div>
       ) : null}
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h3 className="mr-auto text-xs font-semibold uppercase tracking-wider text-white/50">
+      <div className="mb-3 flex flex-wrap items-center gap-2" data-fx-charts-numbers-itf="">
+        <h3 className="mr-auto text-xs font-semibold uppercase tracking-wider text-white/50" data-fx-charts-numbers-ititle="">
           {resolution?.ok ? `${resolution.base.symbol} / ${resolution.quote.symbol}` : 'Candles'}
         </h3>
         {TIMEFRAME_IDS.map((id) => (
           <button
             key={id}
             type="button"
-            onClick={() => setTimeframe(id)}
+            onClick={() => (timeframe === id ? setTimeframe(id) : morph(() => setTimeframe(id)))}
             aria-pressed={timeframe === id}
             className={`min-h-[44px] rounded-md border px-3 py-1 text-[11px] font-medium transition-colors ${
               timeframe === id

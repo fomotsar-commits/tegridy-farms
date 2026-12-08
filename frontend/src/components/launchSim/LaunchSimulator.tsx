@@ -12,7 +12,7 @@
 // replace with their real plan; they are never presented as measured on-chain
 // data. With no non-zero rows, no band and no score are shown at all.
 
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import {
   simulate,
   CATEGORY_CHOICES,
@@ -26,6 +26,7 @@ import { DistributionReport } from './DistributionReport';
 import { BandDeltaPanel } from './BandDeltaPanel';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { fxMorph, fxTier } from '../../lib/fx';
 
 const inputCls =
   'w-full px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/12 text-white text-sm outline-none focus:border-emerald-500/60 transition';
@@ -78,6 +79,7 @@ function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange
         type="button"
         role="switch"
         aria-checked={checked}
+        data-fx-launch-sim-switch=""
         onClick={() => onChange(!checked)}
         className={`mt-0.5 h-5 w-9 rounded-full transition shrink-0 relative ${checked ? 'bg-emerald-500/80' : 'bg-white/15'}`}
       >
@@ -212,18 +214,26 @@ const TIER_STYLE: Record<LaunchTier, string> = {
  *  from the reused launcher gate via `simulate`). */
 function ProjectedFactSheet({ sheet }: { sheet: LaunchFactSheet }) {
   return (
-    <div className="relative isolate rounded-2xl border border-white/12 bg-[rgba(6,12,26,0.6)] p-5 sm:p-6">
+    <div className="relative isolate rounded-2xl border border-white/12 bg-[rgba(6,12,26,0.6)] p-5 sm:p-6 fx-rise">
       <CardArt pageId="launch-simulator" idx={4} />
+      {/* Flagship lights its edge once and a comet rides it (styles/fx-launch-sim.css): on the
+          card's border, under its words; aria-hidden, takes no pointer. */}
+      {sheet.tier === 'flagship' && (
+        <>
+          <span aria-hidden="true" className="fx-launch-sim-ignite absolute -inset-px -z-1 rounded-[inherit] pointer-events-none text-emerald-300" />
+          <span aria-hidden="true" className="fx-launch-sim-orbit absolute -inset-px -z-1 rounded-[inherit] pointer-events-none" />
+        </>
+      )}
       <div className="flex items-center justify-between mb-3">
         <span className="text-white/80 text-sm font-semibold">Projected Fact Sheet</span>
-        <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${TIER_STYLE[sheet.tier]}`}>
+        <span key={sheet.tier} data-fx-launch-sim-lock="" className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${TIER_STYLE[sheet.tier]}`}>
           {sheet.tier === 'none' ? 'Below listable bar' : sheet.tier === 'listable' ? 'COMMUNITY' : 'FLAGSHIP'}
         </span>
       </div>
-      <ul className="space-y-1.5">
+      <ul className="space-y-1.5" data-fx-launch-sim-cascade="1">
         {sheet.gateChecks.map((c) => (
           <li key={c.id} className="flex items-start gap-2 text-xs">
-            <span className={c.passed ? 'text-emerald-400' : 'text-white/30'}>{c.passed ? '✓' : '○'}</span>
+            <span key={c.passed ? 'passed' : 'open'} data-fx-launch-sim-tick="" className={c.passed ? 'text-emerald-400' : 'text-white/30'}>{c.passed ? '✓' : '○'}</span>
             <span className="text-white/60">{c.detail}</span>
           </li>
         ))}
@@ -254,6 +264,30 @@ export function LaunchSimulator() {
     [rows, structural, bundlesModeled, snipersModeled, now],
   );
 
+  // An example (or Clear all) melts the reading into its new state (lib/fx fxMorph): the old one
+  // blurs away and the new one unrolls (styles/fx-launch-sim.css). The rows are built before the
+  // morph and set by the same setRows; nothing reads them back in the handler, and this is a
+  // what-if tool (no wallet, no money). The mark on the results column scopes the transition's
+  // name to this morph alone. Reduced motion: no mark, and fxMorph is the plain update.
+  // Computers only (tier 'full'). On a phone the results sit under the rows, out of sight, and a
+  // reading can widen the page as it lands, which aborts the transition with an uncaught
+  // InvalidStateError (checked 12-08): a phone gets the plain update.
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const morphTimer = useRef(0);
+  const morphRows = (next: AllocRow[]) => {
+    if (fxTier() !== 'full') {
+      setRows(next);
+      return;
+    }
+    const col = resultsRef.current;
+    if (col) {
+      col.setAttribute('data-fx-launch-sim-morph', '');
+      window.clearTimeout(morphTimer.current);
+      morphTimer.current = window.setTimeout(() => col.removeAttribute('data-fx-launch-sim-morph'), 900);
+    }
+    fxMorph(() => setRows(next));
+  };
+
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
       {/* ── LEFT: inputs ── */}
@@ -262,7 +296,7 @@ export function LaunchSimulator() {
           <CardArt pageId="launch-simulator" idx={1} />
           <div className="flex items-center justify-between mb-2">
             <h2 className="text-white font-semibold text-sm">Proposed allocation</h2>
-            <span className="text-white/40 text-[11px] tabular-nums">
+            <span key={result.hasData ? String(result.totalSupply) : 'none'} data-fx-launch-sim-figure="" className="text-white/40 text-[11px] tabular-nums">
               {result.hasData ? `${Number(result.totalSupply).toLocaleString()} total` : 'no supply yet'}
             </span>
           </div>
@@ -270,7 +304,7 @@ export function LaunchSimulator() {
             Enter who will hold what at launch. Only the shares matter.
           </p>
 
-          <div className="space-y-2">
+          <div className="space-y-2" data-fx-launch-sim-rows="">
             {rows.map((row) => (
               <AllocationRow
                 key={row.id}
@@ -286,12 +320,13 @@ export function LaunchSimulator() {
           <div className="flex flex-wrap items-center gap-2 mt-3">
             <button
               onClick={() => setRows((rs) => [...rs, newRow()])}
+              data-fx-sheen=""
               className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/90 text-black hover:bg-emerald-400 transition"
             >
               + Add allocation
             </button>
             {rows.length > 0 && (
-              <button onClick={() => setRows([])} className="px-3 py-1.5 rounded-lg text-xs text-white/50 hover:text-white/80 transition">
+              <button onClick={() => morphRows([])} className="px-3 py-1.5 rounded-lg text-xs text-white/50 hover:text-white/80 transition">
                 Clear all
               </button>
             )}
@@ -303,7 +338,8 @@ export function LaunchSimulator() {
               {EXAMPLES.map((ex) => (
                 <button
                   key={ex.id}
-                  onClick={() => setRows(ex.build())}
+                  onClick={() => morphRows(ex.build())}
+                  data-fx-sheen=""
                   className="px-2.5 py-1 rounded-lg text-[11px] border border-white/15 text-white/70 hover:border-white/35 hover:text-white transition"
                   title={ex.note}
                 >
@@ -320,7 +356,7 @@ export function LaunchSimulator() {
           </FinePrint>
         </section>
 
-        <section className="relative isolate rounded-2xl border border-white/12 bg-[rgba(6,12,26,0.6)] p-5">
+        <section className="relative isolate rounded-2xl border border-white/12 bg-[rgba(6,12,26,0.6)] p-5 fx-rise">
           <CardArt pageId="launch-simulator" idx={2} />
           <h2 className="text-white font-semibold text-sm mb-2">Structural configuration</h2>
           <p className="text-white/45 text-xs mb-3 leading-relaxed">
@@ -411,10 +447,15 @@ export function LaunchSimulator() {
       </div>
 
       {/* ── RIGHT: results (self-gated) ── */}
-      <div className="space-y-5">
+      <div ref={resultsRef} className="space-y-5" data-fx-launch-sim-results="">
         {!result.hasData ? (
-          <div className="relative isolate rounded-2xl border border-dashed border-white/15 bg-black/20 p-8 text-center">
+          <div className="relative isolate rounded-2xl border border-dashed border-white/15 bg-black/20 p-8 text-center" data-fx-tilt="">
             <CardArt pageId="launch-simulator" idx={3} />
+            {/* The idle instrument (styles/fx-launch-sim.css): a slow sweep of light turns over the
+                art while it waits for numbers. Over the art, under the words; aria-hidden. */}
+            <span aria-hidden="true" className="absolute inset-0 -z-1 overflow-hidden rounded-[inherit] pointer-events-none mix-blend-screen">
+              <span className="fx-launch-sim-radar" />
+            </span>
             <div className="text-white/70 text-sm font-semibold">Nothing to measure yet</div>
             <p className="text-white/45 text-xs mt-2 max-w-sm mx-auto leading-relaxed">
               Add an allocation with a non-zero amount, or load an example. No numbers until there is real input.

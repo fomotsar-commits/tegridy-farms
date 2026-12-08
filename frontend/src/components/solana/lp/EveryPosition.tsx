@@ -32,7 +32,7 @@ export function EveryPosition({ readers, owner, reloadKey = 0 }: { readers: LpRe
   const me = owner?.toBase58() ?? null;
   return (
     <section data-testid="lp-every-position" aria-label="Every position">
-      <Card title="Every position" art={<CardArt pageId="solana-lp" idx={14} />}>
+      <Card title="Every position" art={<CardArt pageId="solana-lp" idx={14} />} className="fx-solana-lp-a-band">
         {list === null ? (
           <p className="text-white/70 text-[13px]">Reading the pools from the chain…</p>
         ) : list.kind === 'unread' ? (
@@ -40,7 +40,7 @@ export function EveryPosition({ readers, owner, reloadKey = 0 }: { readers: LpRe
         ) : !pools || pools.length === 0 ? (
           <p className="text-white/70 text-[13px]">No pools yet.</p>
         ) : (
-          <ul className="space-y-2.5" aria-label="Every pool's holders">
+          <ul className="space-y-2.5 fx-stagger" aria-label="Every pool's holders">
             {pools.map((view) => (
               <PoolHolders key={view.address} view={view} safety={list.list.safety.get(view.tokenMint) ?? null} read={holders.get(view.address) ?? null} me={me} />
             ))}
@@ -74,7 +74,7 @@ function PoolHolders({ view, safety, read, me }: { view: PoolView; safety: Token
   return (
     <li
       data-testid="lp-every-position-pool"
-      className="rounded-lg px-3 py-2.5"
+      className="rounded-lg px-3 py-2.5 relative isolate fx-solana-lp-a-row"
       style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.12)' }}
     >
       <p className="text-white font-semibold text-[14px]">{label}</p>
@@ -94,13 +94,16 @@ function PoolHolders({ view, safety, read, me }: { view: PoolView; safety: Token
         </ul>
       )}
       {holders.length > HOLDERS_SHOWN && (
-        <button type="button" className="btn-secondary min-h-[44px] px-4 mt-2 text-[13px]" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+        <button type="button" data-fx-sheen="" className="btn-secondary min-h-[44px] px-4 mt-2 text-[13px]" aria-expanded={all} onClick={() => setAll((v) => !v)}>
           {all ? 'Show fewer' : `Show all ${holders.length} holders`}
         </button>
       )}
       {read?.kind === 'ok' && read.capped && (all || holders.length <= HOLDERS_SHOWN) && (
         <p className="text-white/60 text-[12px] mt-1.5">The {LARGEST_ACCOUNTS} largest holders. Smaller ones are not listed.</p>
       )}
+      {/* This pool's holders land: a line of light runs down its row, once (keyed to the read;
+          styles/fx-solana-lp-a.css). Last, so the sheet's first-child rules still find the pair. */}
+      {read !== null && <span key={read.kind} aria-hidden="true" className="fx-solana-lp-a-sweep pointer-events-none absolute inset-0 m-0 overflow-hidden" />}
     </li>
   );
 }
@@ -121,7 +124,7 @@ function HolderRow({ holder, view, safety, mine }: { holder: Holder; view: PoolV
   return (
     <li data-testid="lp-every-position-holder" data-mine={mine ? '' : undefined} className="space-y-0.5">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        {mine && <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">You</span>}
+        {mine && <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 fx-solana-lp-a-you">You</span>}
         <span className="font-mono text-white/80 text-[11.5px] break-all">{holder.owner}</span>
       </p>
       <p className="text-white/75 text-[12.5px] [overflow-wrap:anywhere]">{payout}</p>

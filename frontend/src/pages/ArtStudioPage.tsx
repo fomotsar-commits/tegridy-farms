@@ -341,8 +341,9 @@ export default function ArtStudioPage() {
             )}
           </section>
 
-          {/* Art picker grid */}
-          <section className="bg-white/5 rounded-lg border border-white/10">
+          {/* Art picker grid. It rises into place as it scrolls in (fx-rise: once, nothing left on
+              the box after); no light or motion ever touches the art being placed. */}
+          <section className="fx-rise bg-white/5 rounded-lg border border-white/10">
             <div className="px-4 py-2 border-b border-white/10 text-xs font-semibold">
               Pick art ({ART_LIST.length} pieces)
             </div>

@@ -200,6 +200,8 @@ export function AskForLoan({ filterCollection, liveOffers }: { filterCollection?
       className="relative isolate rounded-xl p-3 md:p-5 space-y-4"
       style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }}
       data-testid="ask-for-loan"
+      data-fx-surface=""
+      data-fx-nft-finance-lit=""
     >
       <CardArt pageId="nft-finance" idx={28} />
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -213,7 +215,7 @@ export function AskForLoan({ filterCollection, liveOffers }: { filterCollection?
       </div>
 
       {myRequests.length > 0 && (
-        <ul className="space-y-2" aria-label="Your requests">
+        <ul className="fx-stagger space-y-2" aria-label="Your requests">
           {myRequests.map(({ request: r }) => {
             const answers = liveOffers.filter((o) => offerAnswersRequest(o, r)).length;
             return (
@@ -447,13 +449,16 @@ export function BorrowerRequests({ collection, onOffer }: { collection: Address;
       className="relative isolate rounded-xl p-3 md:p-5 space-y-3"
       style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }}
       data-testid="borrower-requests"
+      data-fx-surface=""
+      data-fx-nft-finance-lit=""
     >
       <CardArt pageId="nft-finance" idx={29} />
       <div>
         <p className="text-white text-[15px] font-semibold" style={LABEL_STYLE}>Borrowers asking</p>
         <p className="text-white/80 text-[12px]" style={LABEL_STYLE}>Each holds the NFT now. Press one to fill in an offer for it.</p>
       </div>
-      <ul className="space-y-2">
+      {/* FX: the requests arrive one after another as they scroll in (styles/fx.css). */}
+      <ul className="fx-stagger space-y-2">
         {shown.map(({ row }) => {
           const r = row.request;
           return (

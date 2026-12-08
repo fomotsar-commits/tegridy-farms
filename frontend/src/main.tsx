@@ -37,16 +37,57 @@ import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { installGlobalHandlers } from './lib/errorReporting';
 import { captureStaticFirstFrameDraft } from './lib/firstFrameDraft';
 import { installStaleBuildReload } from './lib/staleBuild';
+import { installFx } from './lib/fx';
 
 installGlobalHandlers();
 // Before the first render: a tab open across a deploy fails its next lazy load.
 installStaleBuildReload();
+// Before the first render: html[data-fx] says how much light and motion this device gets (lib/fx.ts).
+installFx();
 
 // Import Nakamigos CSS eagerly to prevent Vite CSS preload errors.
 // When CSS is imported inside a lazy() chunk, Vite's __vitePreload tries to
 // <link rel="modulepreload"> the CSS which fails on some CDNs (Vercel edge).
 // Moving it here ensures it's in the main bundle and always available.
 import './nakamigos/App.css';
+// Last, so the FX layer's light lands over every card's own background.
+import './styles/fx.css';
+// Each area's own light and motion (styles/fx-<area>.css), after the kit so an area's rule wins a
+// tie. Here, never in a page: a stylesheet a lazy chunk imports fails check-dist-graph gate G and
+// would reach only that chunk's routes.
+import './styles/fx-charts-numbers.css';
+import './styles/fx-community.css';
+import './styles/fx-curve-solana.css';
+import './styles/fx-dashboard.css';
+import './styles/fx-dev-commerce.css';
+import './styles/fx-earn-farm.css';
+import './styles/fx-home-hero.css';
+import './styles/fx-home-sections.css';
+import './styles/fx-island.css';
+import './styles/fx-launch-hub.css';
+import './styles/fx-launch-sim.css';
+import './styles/fx-launchpad.css';
+import './styles/fx-marketplace-a.css';
+import './styles/fx-marketplace-b.css';
+import './styles/fx-nft-finance.css';
+import './styles/fx-other-chains.css';
+import './styles/fx-pools.css';
+import './styles/fx-range.css';
+import './styles/fx-read-pages.css';
+import './styles/fx-records.css';
+import './styles/fx-rooms.css';
+import './styles/fx-scan.css';
+import './styles/fx-shell-footer-tabs.css';
+import './styles/fx-shell-nav.css';
+import './styles/fx-solana-lp-a.css';
+import './styles/fx-solana-lp-b.css';
+import './styles/fx-swap-evm.css';
+import './styles/fx-swap-solana.css';
+import './styles/fx-terminal-copy.css';
+import './styles/fx-transitions-loading.css';
+import './styles/fx-trust.css';
+import './styles/fx-ui-kit.css';
+import './styles/fx-yield.css';
 
 const el = document.getElementById('root');
 if (!el) throw new Error('Missing #root element');

@@ -14,9 +14,10 @@ function ModulesUnloaded() {
   }, []);
   return (
     <p className="mt-2 mb-2 flex flex-wrap gap-x-4 text-[13px]">
-      <Link to="/solana" className="underline underline-offset-4" style={{ color: 'var(--color-kyle)' }}>Swap</Link>
-      <Link to="/earn/bayla" className="underline underline-offset-4" style={{ color: 'var(--color-kyle)' }}>Stake BAYLA</Link>
-      <Link to="/pools" className="underline underline-offset-4" style={{ color: 'var(--color-kyle)' }}>Add liquidity</Link>
+      {/* Doors to the pages, not money actions: they lean toward the pointer and take a blade of light (styles/fx.css). */}
+      <Link to="/solana" data-fx-magnet="" data-fx-sheen="" className="underline underline-offset-4" style={{ color: 'var(--color-kyle)' }}>Swap</Link>
+      <Link to="/earn/bayla" data-fx-magnet="" data-fx-sheen="" className="underline underline-offset-4" style={{ color: 'var(--color-kyle)' }}>Stake BAYLA</Link>
+      <Link to="/pools" data-fx-magnet="" data-fx-sheen="" className="underline underline-offset-4" style={{ color: 'var(--color-kyle)' }}>Add liquidity</Link>
     </p>
   );
 }

@@ -89,7 +89,8 @@ export function BirthQueuePanel() {
           elsewhere is not missing, it is simply not visible from here.
         </p>
       ) : (
-        <ul className="space-y-2">
+        // The queued births arrive one after another as the list scrolls in (styles/fx.css fx-stagger).
+        <ul className="space-y-2 fx-stagger">
           {items.map((i) => (
             <li
               key={i.id}

@@ -9,6 +9,7 @@ import {
 } from '../../lib/hyperevm/positions';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { FxLight } from '../fx';
 import { asReader, useBalance, useHyperEvmClient, useHyperEvmSend, usePools } from './useHyperEvm';
 import { CoinLine, Line, SendStatus } from './parts';
 import { OpenPoolCard } from './OpenPoolCard';
@@ -59,10 +60,16 @@ function Pools({ venue, pageHeading }: { venue: HyperEvmVenue; pageHeading: bool
 
   return (
     <div className="space-y-4" data-testid="hyperevm-pools">
-      <section className="relative isolate overflow-hidden rounded-2xl p-5" style={{ border: '1px solid rgba(255,255,255,0.12)' }} data-ui-card="">
+      <section className="relative isolate overflow-hidden rounded-2xl p-5" style={{ border: '1px solid rgba(255,255,255,0.12)' }} data-ui-card="" data-fx-other-chains-card="hyperevm">
         <CardArt pageId="liquidity" idx={1} />
+        {/* FX, over the pool list's art and under its words: the live light on /hyperevm-pools only (the sheet leaves
+            it out: one GL context fewer), a comet on the edge and one tide of mint light as the list arrives
+            (styles/fx-other-chains.css). The forms below stay still; their CardArt already takes the pointer's light. */}
+        {pageHeading && <FxLight variant="fill" strength={0.42} />}
+        <span aria-hidden="true" className="absolute inset-0 pointer-events-none fx-other-chains-comet" />
+        <span aria-hidden="true" className="absolute inset-0 pointer-events-none fx-other-chains-tide" />
         <div className="relative z-10 space-y-3">
-          <Title className="text-white font-semibold text-[15px]">Our pools on HyperEVM</Title>
+          <Title className="text-white font-semibold text-[15px]" data-fx-other-chains-title="hyperevm">Our pools on HyperEVM</Title>
           <p className="text-white/75 text-[12px]">LPs earn each pool's fee on every trade while the price is in their range. The venue keeps a fixed share of it, read from each pool below.</p>
           {state.status === 'loading' && <p role="status" className="text-white/70 text-[12px]">Reading our pools…</p>}
           {state.status === 'unread' && <p role="status" className="text-amber-300/90 text-[12px]">Our pools could not be read just now.</p>}
@@ -118,7 +125,7 @@ function PositionsCard(p: {
     <section className="relative isolate overflow-hidden rounded-2xl p-5" style={{ border: '1px solid rgba(255,255,255,0.12)' }} data-testid="hyperevm-positions" data-ui-card="">
       <CardArt pageId="liquidity" idx={0} />
       <div className="relative z-10 space-y-3">
-        <h2 className="text-white font-semibold text-[15px]">Your positions</h2>
+        <h2 className="text-white font-semibold text-[15px]" data-fx-other-chains-title="hyperevm">Your positions</h2>
         {!p.connected && <p className="text-white/75 text-[12px]">Connect a wallet to see your positions.</p>}
         {p.connected && p.read === null && <p role="status" className="text-white/70 text-[12px]">Reading your positions…</p>}
         {p.read && !p.read.ok && <p role="status" className="text-amber-300/90 text-[12px]">Your positions could not be read just now.</p>}
@@ -280,8 +287,8 @@ function AddCard({ venue, pool, position, send, onClose, onDone }: { venue: Hype
       <CardArt pageId="liquidity" idx={1} />
       <div className="relative z-10 space-y-3 text-[12px]">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-white font-semibold text-[15px]">{position ? `Add to #${position.tokenId.toString()}` : 'Add'}: {pairName(pool)} {feeTierText(pool.fee)}</h2>
-          <button type="button" className={QUIET_BTN} onClick={onClose}>Close</button>
+          <h2 className="text-white font-semibold text-[15px]" data-fx-other-chains-title="hyperevm">{position ? `Add to #${position.tokenId.toString()}` : 'Add'}: {pairName(pool)} {feeTierText(pool.fee)}</h2>
+          <button type="button" className={QUIET_BTN} onClick={onClose} data-fx-sheen="">Close</button>
         </div>
         <Line label="Price now" value={`1 ${t0.symbol} = ${poolPriceText(pool)} ${t1.symbol}`} />
         {!position && (

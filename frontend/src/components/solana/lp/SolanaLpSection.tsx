@@ -304,7 +304,7 @@ function LpBody({ readers, mode, reloadKey, home, door, module }: { readers: LpR
  */
 function LpEarnLine() {
   return (
-    <p data-testid="lp-earn-line" className="px-1 text-white/85 text-[13px] leading-snug">
+    <p data-testid="lp-earn-line" className="px-1 text-white/85 text-[13px] leading-snug fx-solana-lp-b-earn">
       Fees grow your pool shares.
     </p>
   );
@@ -431,8 +431,8 @@ export function LpDisclosure({ programId, mode = 'off', programBelow = true, bar
   // The program's address is in the drop-down's second paragraph, so the bare form loses nothing.
   if (bare) return <section data-testid="lp-disclosure" aria-label="Before you provide liquidity">{risks}</section>;
   return (
-    <section data-testid="lp-disclosure" aria-label="Before you provide liquidity">
-      <Card title="Before you provide liquidity" art={<CardArt pageId="solana-lp" idx={0} />}>
+    <section data-testid="lp-disclosure" aria-label="Before you provide liquidity" className="fx-rise">
+      <Card title="Before you provide liquidity" art={<CardArt pageId="solana-lp" idx={0} />} className="fx-solana-lp-b-band">
         <Row label="Pool program" value={programId} />
         {risks}
       </Card>

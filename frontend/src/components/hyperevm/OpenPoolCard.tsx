@@ -180,7 +180,7 @@ export function OpenPoolCard({ venue, opener, pools, send, onAdd, onDone }: {
     <section className="relative isolate overflow-hidden rounded-2xl p-5" style={{ border: '1px solid rgba(255,255,255,0.12)' }} data-testid="hyperevm-open" data-ui-card="">
       <CardArt pageId="liquidity" idx={0} />
       <div className="relative z-10 space-y-3 text-[12px]">
-        <h2 className="text-white font-semibold text-[15px]">Open a pool</h2>
+        <h2 className="text-white font-semibold text-[15px]" data-fx-other-chains-title="hyperevm">Open a pool</h2>
         <p className="text-white/75">Any coin, paired with HYPE, USDC or USD₮0. Opening pays the venue {t === null ? '0.23' : amountText(t.fee, 18)} HYPE.</p>
         <input
           placeholder="Paste the coin’s contract address" aria-label="Coin’s contract address" value={pasted} spellCheck={false}
@@ -220,7 +220,7 @@ export function OpenPoolCard({ venue, opener, pools, send, onAdd, onDone }: {
         )}
 
         {block && <p className={warn ? 'text-amber-300/90' : 'text-white/75'} data-testid="hyperevm-open-block">{block}</p>}
-        {recheckBigBlocks && <button type="button" className={QUIET_BTN} onClick={() => setBigBlocksAsk((n) => n + 1)} data-testid="hyperevm-open-bigblocks-recheck">Check again</button>}
+        {recheckBigBlocks && <button type="button" className={QUIET_BTN} onClick={() => setBigBlocksAsk((n) => n + 1)} data-testid="hyperevm-open-bigblocks-recheck" data-fx-sheen="">Check again</button>}
 
         {!send.isConnected ? (
           <p className="text-white/75">Connect a wallet to open a pool.</p>

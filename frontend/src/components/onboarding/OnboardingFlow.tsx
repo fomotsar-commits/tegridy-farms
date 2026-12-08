@@ -12,11 +12,13 @@
 // from the same gates those pages read. Neither is a stylistic choice: this is the surface
 // a first-time visitor takes literally.
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { VENUE } from '../../lib/arrival';
+import { fxMorph, fxTier } from '../../lib/fx';
+import { FxLight } from '../fx';
 import { PageArtBackdrop } from '../PageArtBackdrop';
 import { CardArt } from '../ui/CardArt';
 import { FiatOnrampPanel } from './FiatOnrampPanel';
@@ -32,6 +34,24 @@ export default function OnboardingFlow() {
   const [index, setIndex] = useState(0);
   const { address } = useAccount();
 
+  // A step change turns the card like a page (lib/fx fxMorph): the title and the count roll, the
+  // card is drawn across from the side it comes from (styles/fx-ui-kit.css §7). The change itself is
+  // the same setIndex as before; this page moves no funds and signs nothing, so no money form reads
+  // it back. The mark on the root scopes the transition names to this page's own morph, so another
+  // surface's transition (a sheet, the menu) never lifts the card above it. Reduced motion: no
+  // mark, and fxMorph is the plain update.
+  const morphRef = useRef<HTMLDivElement>(null);
+  const morphTimer = useRef(0);
+  const morphStep = (dir: 'next' | 'back', update: (i: number) => number) => {
+    const root = morphRef.current;
+    if (root && fxTier() !== 'off') {
+      root.setAttribute('data-fx-ui-kit-morph', dir);
+      window.clearTimeout(morphTimer.current);
+      morphTimer.current = window.setTimeout(() => root.removeAttribute('data-fx-ui-kit-morph'), 900);
+    }
+    fxMorph(() => setIndex(update));
+  };
+
   // Clamped on read, never corrected in an effect: the step list is built from live gates,
   // so it can be shorter on a deployment where surfaces are re-gated, and a held index past
   // the end must render the last step rather than nothing.
@@ -44,9 +64,10 @@ export default function OnboardingFlow() {
   return (
     <>
       <PageArtBackdrop pageId="onboarding" />
-      <div className="relative z-10 max-w-3xl mx-auto px-4 py-10">
+      <div ref={morphRef} className="relative z-10 max-w-3xl mx-auto px-4 py-10">
         <div className="mb-6">
-          <h1 className="text-2xl font-bold text-white">Start here</h1>
+          {/* A hairline in the reading line's colours draws in under the title (styles/fx-ui-kit.css §7). */}
+          <h1 className="text-2xl font-bold text-white" data-fx-ui-kit-title="">Start here</h1>
           {/* WAVE SEVEN, element B: the venue's four-sentence self-description used
               to be the third paragraph of the arrival hero, where it sat between
               the hook and the instrument and pushed the number below the fold. The
@@ -57,14 +78,19 @@ export default function OnboardingFlow() {
           <p className="text-white/75 text-[13.5px] leading-relaxed mt-3 max-w-2xl">
             {VENUE.heroCopy}
           </p>
-          <p className="text-white/50 text-xs mt-3">
+          <p className="text-white/50 text-xs mt-3" data-fx-ui-kit-count="">
             Step {current + 1} of {steps.length}
           </p>
         </div>
 
-        <div className="relative isolate rounded-2xl border border-white/10 bg-black/25 p-6">
+        <div className="relative isolate rounded-2xl border border-white/10 bg-black/25 p-6" data-fx-ui-kit-step="">
           <CardArt pageId="onboarding" idx={5} />
-          <h2 className="text-white font-semibold text-lg mb-3">{step.title}</h2>
+          {/* Live light over the card's art and its scrim, under its words, screen-blended
+              (components/fx/FxLight.tsx): the page's second and last (PageArtBackdrop holds the first). */}
+          <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-[5] overflow-hidden rounded-[inherit] mix-blend-screen">
+            <FxLight variant="fill" strength={0.42} />
+          </span>
+          <h2 className="text-white font-semibold text-lg mb-3" data-fx-ui-kit-step-title="">{step.title}</h2>
           <div className="space-y-3">
             {step.body.map((paragraph) => (
               <p key={paragraph.slice(0, 40)} className="text-white/70 text-[13px] leading-relaxed">
@@ -80,11 +106,13 @@ export default function OnboardingFlow() {
           )}
 
           {step.actions.length > 0 && (
-            <div className="mt-5 grid gap-2 sm:grid-cols-2">
+            <div className="fx-stagger mt-5 grid gap-2 sm:grid-cols-2">
               {step.actions.map((surface) => (
                 <Link
                   key={surface.id}
                   to={surface.route}
+                  data-fx-magnet=""
+                  data-fx-sheen=""
                   className="rounded-xl border border-white/12 bg-black/20 px-4 py-3 hover:border-emerald-400/40 transition-colors"
                 >
                   <span className="block text-white/90 text-[13px] font-semibold">{surface.label}</span>
@@ -98,20 +126,20 @@ export default function OnboardingFlow() {
         <div className="flex justify-between items-center mt-5">
           <button
             type="button"
-            onClick={() => setIndex((i) => Math.max(0, i - 1))}
+            onClick={() => morphStep('back', (i) => Math.max(0, i - 1))}
             disabled={current === 0}
             className="btn-secondary px-4 py-2 text-[13px] disabled:opacity-30 disabled:cursor-not-allowed"
           >
             Back
           </button>
           {isLast ? (
-            <Link to="/" className="btn-secondary px-4 py-2 text-[13px]">
+            <Link to="/" data-fx-magnet="" data-fx-sheen="" className="btn-secondary px-4 py-2 text-[13px]">
               Done
             </Link>
           ) : (
             <button
               type="button"
-              onClick={() => setIndex((i) => Math.min(steps.length - 1, i + 1))}
+              onClick={() => morphStep('next', (i) => Math.min(steps.length - 1, i + 1))}
               className="btn-primary px-5 py-2 text-[13px]"
             >
               Next

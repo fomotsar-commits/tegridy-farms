@@ -13,6 +13,8 @@ import { askMoment, momentClip } from '../lib/momentShare';
 import { trackPageView } from '../lib/analytics';
 import { ArtImg } from '../components/ArtImg';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
+import { FxLight } from '../components/fx';
+import { fxMorph } from '../lib/fx';
 import { FeatureNotDeployed } from '../components/ui/FeatureNotDeployed';
 import { FinePrint } from '../components/ui/FinePrint';
 import { CoinName } from '../components/ui/CoinName';
@@ -764,12 +766,14 @@ function TrendingRail({ onPick }: { onPick: (t: SolToken) => void }) {
       {/* Wraps: below about 335px the three choices go under the heading, not off the screen. */}
       <div className="flex flex-wrap items-center justify-between mb-2 gap-2">
         <h2 className="text-white text-[13px] font-semibold flex-shrink-0">Trending on Solana</h2>
-        <div className="flex gap-1">
+        {/* FX (styles/fx-swap-solana.css): the list in hand kindles, and a change of list melts (fxMorph: which list
+            is shown is no money form's state); the coins arrive one after another, their day's change aglow. */}
+        <div className="flex gap-1" data-fx-swap-solana-tabs="">
           {CATS.map((c) => (
             <button
               key={c.key}
               type="button"
-              onClick={() => setCategory(c.key)}
+              onClick={() => fxMorph(() => setCategory(c.key))}
               aria-pressed={category === c.key}
               className="px-2.5 py-2 rounded-md text-[10px] font-medium text-white transition-colors"
               style={{
@@ -782,7 +786,7 @@ function TrendingRail({ onPick }: { onPick: (t: SolToken) => void }) {
           ))}
         </div>
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 fx-stagger" data-fx-swap-solana-rail="">
         {loading
           ? Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className="h-[56px] rounded-xl animate-pulse" style={{ background: 'rgba(255,255,255,0.06)' }} />
@@ -829,7 +833,8 @@ function EarnRail({ onPick }: { onPick: (t: SolToken) => void }) {
         <h2 className="text-white text-[13px] font-semibold">Earn SOL staking yield</h2>
         <span className="text-white/60 text-[10px]">liquid staking · no lockup</span>
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      {/* FX: the staking coins arrive one after another on scroll (fx.css fx-stagger). */}
+      <div className="grid grid-cols-2 gap-2 fx-stagger">
         {LST_TOKENS.map((t) => (
           <button
             key={t.mint}
@@ -873,20 +878,23 @@ function ActivityRail() {
   const [open, setOpen] = useState(false);
   if (!publicKey) return null;
   const rows = open ? getActivity(publicKey.toBase58()) : [];
+  // FX (styles/fx-swap-solana.css): the rail rises on scroll, a blade of light crosses its bar on hover, and the
+  // trades it opens arrive one after another.
   return (
-    <div className="mt-6">
+    <div className="mt-6 fx-rise">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left min-h-[40px]"
         style={{ background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(255,255,255,0.10)' }}
+        data-fx-sheen=""
       >
         <span className="text-white text-[13px] font-semibold">Your recent activity</span>
         <span className="text-white/60 text-[11px]" aria-hidden="true">{open ? '▴' : '▾'}</span>
       </button>
       {open && (
-        <div className="mt-2 space-y-1.5">
+        <div className="mt-2 space-y-1.5" data-fx-swap-solana-cascade="">
           {rows.length === 0 ? (
             <p className="text-white/60 text-[11px] px-1">Nothing yet — trades you make here will be listed.</p>
           ) : (
@@ -2990,7 +2998,9 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
     if (!home) return form;
     // The home's card: its art under a dark veil (every card keeps its art), its name, the form, the commitment line.
     return (
-      <section className="relative isolate rounded-2xl p-4" style={{ border: '1px solid var(--color-purple-25)' }} data-testid="home-swap-card">
+      // FX: the pointer's light and the tap's ring (fx.css [data-fx-surface]), laid between the card's art and its words
+      // (styles/fx-swap-solana.css), and settling while the form is in use.
+      <section className="relative isolate rounded-2xl p-4" style={{ border: '1px solid var(--color-purple-25)' }} data-testid="home-swap-card" data-fx-surface="" data-fx-swap-solana-under="">
         <div aria-hidden="true" className="absolute inset-0 -z-10 rounded-2xl overflow-hidden">
           <ArtImg pageId="swap" idx={2} alt="" loading="lazy" className="w-full h-full object-cover" />
           <div className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.88)' }} />
@@ -3020,10 +3030,17 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
         transition={{ duration: 0.4 }}
         className={home ? 'rounded-2xl p-4 relative overflow-hidden' : 'rounded-2xl p-5 relative overflow-hidden'}
         style={{ border: '1px solid rgba(255,255,255,0.12)' }}
+        data-fx-surface=""
+        // FX (styles/fx-swap-solana.css): the card's halo, a ring of the venue's light that turns just inside its
+        // border. It settles while the form is in use, and holds still while a trade is on its way.
+        data-fx-swap-solana-halo=""
+        data-fx-swap-solana-busy={held ? '' : undefined}
       >
         <div className="absolute inset-0">
           <ArtImg pageId="swap" idx={2} alt="" loading="lazy" className="w-full h-full object-cover" />
           <div className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.87)' }} />
+          {/* Light over the card's veil, faint; it dims while the form is in use (styles/fx.css). */}
+          <FxLight variant="fill" strength={0.38} />
         </div>
 
         <div className="relative z-10">
@@ -3053,15 +3070,17 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
             </div>
             {publicKey ? (
               <span className="text-white/70 text-[11px] font-mono px-2 py-1 rounded-md" style={{ background: 'var(--color-purple-15)' }}>
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-success mr-1.5 align-middle" />
+                <span className="inline-block w-1.5 h-1.5 rounded-full bg-success mr-1.5 align-middle" data-fx-swap-solana-pulse="" />
                 {publicKey.toBase58().slice(0, 4)}…{publicKey.toBase58().slice(-4)}
               </span>
             ) : null}
           </div>
 
           {/* Mode tabs: not on the home's card, which is an instant swap only. */}
+          {/* FX: the mode in hand kindles once (styles/fx-swap-solana.css). A plain switch, no morph: the mode is the
+              money form's own state. */}
           {!home && (
-          <div className="flex gap-1 mb-4">
+          <div className="flex gap-1 mb-4" data-fx-swap-solana-tabs="">
             {(['swap', 'limit', 'dca', 'vwap'] as const).map((mTab) => (
               <button
                 key={mTab}
@@ -3422,7 +3441,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
         <>
           {/* Skip the chart for stablecoin buys — a $1.00 flatline is noise. */}
           {buyToken.mint !== USDC.mint && buyToken.mint !== USDT.mint && (
-            <div className="mt-6">
+            <div className="mt-6 fx-rise">
               <PairChart key={buyToken.mint} mint={buyToken.mint} symbol={buyToken.symbol} />
             </div>
           )}

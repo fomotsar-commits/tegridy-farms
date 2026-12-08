@@ -226,7 +226,7 @@ export default function EmptyState({
 
   return (
     <div
-      className={["empty-state", className].filter(Boolean).join(" ")}
+      className={["empty-state", "fx-marketplace-a-empty", className].filter(Boolean).join(" ")}
       style={{ ...compactStyle, ...style }}
     >
       <div className="empty-state-icon" style={compactIconStyle}>

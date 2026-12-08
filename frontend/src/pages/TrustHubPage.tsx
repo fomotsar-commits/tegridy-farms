@@ -66,7 +66,7 @@ export default function TrustHubPage() {
       <div className="relative z-10 max-w-[860px] mx-auto px-4 md:px-6 pt-8 pb-28 md:pb-16">
         {/* ── Intro ──────────────────────────────────────────────────── */}
         <m.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
-          <h1 className="heading-luxury text-2xl md:text-4xl text-text-primary tracking-tight mb-2">Trust Tools</h1>
+          <h1 data-fx-trust-title="" className="heading-luxury text-2xl md:text-4xl text-text-primary tracking-tight mb-2">Trust Tools</h1>
           <p className="text-[14px] text-text-secondary max-w-[640px]">
             Three free checks for <span className="text-text-primary font-medium">any</span> token, deployer or wallet.
           </p>
@@ -84,6 +84,7 @@ export default function TrustHubPage() {
             >
               <Link
                 to={t.to}
+                data-fx-magnet=""
                 className="glass-card relative isolate rounded-xl p-4 h-full flex flex-col hover:border-emerald-500/40 transition-colors"
               >
                 <CardArt pageId="trust" idx={0 + (i % TOOL_ART_SLOTS)} />
@@ -92,7 +93,7 @@ export default function TrustHubPage() {
                   <span className="text-[10px] uppercase tracking-wider text-text-muted shrink-0">{t.reads}</span>
                 </div>
                 <p className="text-[13px] text-emerald-300/90 mb-1.5">{t.question}</p>
-                <span className="mt-auto pt-2 text-[12px] text-emerald-400/80 group-hover:text-emerald-300">Open {t.name} →</span>
+                <span data-fx-trust-go="" className="mt-auto pt-2 text-[12px] text-emerald-400/80 group-hover:text-emerald-300">Open {t.name} →</span>
               </Link>
             </m.div>
           ))}
@@ -108,7 +109,7 @@ export default function TrustHubPage() {
         </FinePrint>
 
         {/* ── How to read a result ───────────────────────────────────── */}
-        <div className="glass-card relative isolate rounded-xl p-4 mt-4">
+        <div data-fx-rise="" className="glass-card relative isolate rounded-xl p-4 mt-4">
           <CardArt pageId="trust" idx={3} />
           <h2 className="text-text-primary font-semibold text-[14px] mb-1">How to read a result</h2>
           <p className="text-[13px] text-text-secondary">Measurements, not verdicts. A gap shows as a gap, never zero.</p>
@@ -156,7 +157,9 @@ export default function TrustHubPage() {
         <Link
           to="/security"
           aria-label="View security details: internal audit waves, Slither CI, and the test suite"
-          className="inline-flex items-center gap-2 mt-6 px-3 py-1.5 rounded-full text-[12px] font-medium transition-all hover:opacity-90"
+          data-fx-magnet=""
+          data-fx-sheen=""
+          className="relative inline-flex items-center gap-2 mt-6 px-3 py-1.5 rounded-full text-[12px] font-medium transition-all hover:opacity-90"
           style={{
             background: 'rgba(139, 92, 246, 0.12)',
             border: '1px solid rgba(245, 228, 184, 0.25)',
@@ -168,6 +171,8 @@ export default function TrustHubPage() {
             <path d="M9 12l2 2 4-4" />
           </svg>
           Internal audit waves · Slither CI · 1,500+ tests
+          {/* The badge's seal: a ring of light at its edge (styles/fx-trust.css). Out of flow, no words. */}
+          <span aria-hidden="true" data-fx-trust-seal="gold" className="fx-trust-seal pointer-events-none absolute inset-0 rounded-[inherit]" />
         </Link>
         {/* WAVE SEVEN, answer eight, ruling 7: THE TRUST STRIP LIVES HERE NOW.
             These four claims used to render ungated inside HomePage, which is
@@ -178,7 +183,7 @@ export default function TrustHubPage() {
             make them, so they sit beside the record above. Labels and
             destinations are unchanged byte for byte, so the e2e reads the same
             four strings here that it refuses on the arrival and in the doors. */}
-        <div className="flex flex-wrap items-center gap-2 mt-4">
+        <div className="flex flex-wrap items-center gap-2 mt-4 fx-stagger">
           {[
             { label: 'Contracts Verified', to: '/contracts' },
             { label: 'Timelocked Admin', to: '/security' },
@@ -186,16 +191,16 @@ export default function TrustHubPage() {
             { label: 'Open Source', href: SOURCE_URL },
           ].map((b) => (
             'href' in b ? (
-              <a key={b.label} href={b.href} target="_blank" rel="noopener noreferrer"
+              <a key={b.label} href={b.href} target="_blank" rel="noopener noreferrer" data-fx-sheen=""
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] transition-all hover:opacity-90"
                 style={{ background: 'rgba(139, 92, 246, 0.12)', border: '1px solid rgba(245, 228, 184, 0.25)', color: '#f5e4b8' }}>
-                <span className="text-emerald-400">&#10003;</span> {b.label}
+                <span data-fx-trust-check="" data-fx-reveal="" className="text-emerald-400">&#10003;</span> {b.label}
               </a>
             ) : (
-              <Link key={b.label} to={b.to}
+              <Link key={b.label} to={b.to} data-fx-sheen=""
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] transition-all hover:opacity-90"
                 style={{ background: 'rgba(139, 92, 246, 0.12)', border: '1px solid rgba(245, 228, 184, 0.25)', color: '#f5e4b8' }}>
-                <span className="text-emerald-400">&#10003;</span> {b.label}
+                <span data-fx-trust-check="" data-fx-reveal="" className="text-emerald-400">&#10003;</span> {b.label}
               </Link>
             )
           ))}

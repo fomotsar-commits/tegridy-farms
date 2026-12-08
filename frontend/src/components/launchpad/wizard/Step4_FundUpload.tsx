@@ -186,9 +186,12 @@ export function Step4_FundUpload({
             Uploading {irys.progress.uploaded} / {irys.progress.total}
           </label>
           <div className="w-full h-1.5 rounded-full bg-black/60 mt-2 overflow-hidden">
+            {/* The charge (styles/fx-launchpad.css): while the files go up, the fill's leading edge
+                glows and a current runs along it. Inside the fill's own box; width untouched. */}
             <div
               className="h-full bg-emerald-500 transition-all"
               style={{ width: `${(irys.progress.uploaded / irys.progress.total) * 100}%` }}
+              data-fx-launchpad-charge=""
             />
           </div>
           {irys.progress.currentFile && (
@@ -253,7 +256,12 @@ function RowStatus({ label, value }: { label: string; value: string | null }) {
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="text-white/60">{label}</span>
-      <span className={`font-mono truncate max-w-[60%] ${value ? 'text-emerald-400' : 'text-white/40'}`}>
+      {/* Keyed by its id: a stage that lands glows once as it arrives (styles/fx-launchpad.css). A dash never does. */}
+      <span
+        key={value ?? 'none'}
+        data-fx-launchpad-figure={value ? '' : undefined}
+        className={`font-mono truncate max-w-[60%] ${value ? 'text-emerald-400' : 'text-white/40'}`}
+      >
         {value ? `${value.slice(0, 8)}…${value.slice(-6)}` : '—'}
       </span>
     </div>

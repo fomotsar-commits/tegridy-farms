@@ -49,11 +49,14 @@ export function PoolField() {
   // The key's dollar scale stands for something only once a tank is on it.
   const priced = farm.tanks.some((t) => t.state === 'wet');
   const hatch = `${id}h`;
+  // FX: the farm takes the pointer's light (styles/fx.css [data-fx-surface]), screen-blended over the
+  // tanks and under nothing that is pressed: its layer lets every pointer through to the tanks.
   return (
     <div
       ref={ref}
       className="p01-field"
       aria-hidden="true"
+      data-fx-surface=""
       data-read={listed ? '' : undefined}
       data-priced={priced ? '' : undefined}
       data-dwg-paused={paused ? '' : undefined}

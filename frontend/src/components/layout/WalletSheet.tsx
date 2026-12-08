@@ -91,7 +91,10 @@ function Row({
 }) {
   return (
     <li>
-      <button type="button" onClick={onClick} aria-busy={busy || undefined} className={ROW_CLASS} style={ROW_STYLE}>
+      {/* The row takes the pointer's light, a tap's ring and a blade of light on hover (styles/fx.css),
+          never while it waits. It opens a wallet list; it moves nothing and signs nothing. */}
+      <button type="button" onClick={onClick} aria-busy={busy || undefined} className={`${ROW_CLASS} relative`} style={ROW_STYLE}
+        data-fx-surface={busy ? undefined : ''} data-fx-sheen={busy ? undefined : ''}>
         <span className="min-w-0">
           <span className="block text-white text-[15px] font-semibold">{name}</span>
           <span className="block text-white/70 text-[12.5px] leading-snug">{detail}</span>
@@ -209,7 +212,8 @@ export function WalletSheet({ open, onClose, evm }: WalletSheetProps) {
       {!anyConnected && (
         <p className="text-white/80 text-[13px] leading-relaxed mb-3">Pick a network. Each one connects on its own.</p>
       )}
-      <ul className="flex flex-col gap-2.5 list-none p-0 m-0">
+      {/* fx-shell-nav-wallets: the two networks arrive one after the other (styles/fx-shell-nav.css). */}
+      <ul className="flex flex-col gap-2.5 list-none p-0 m-0 fx-shell-nav-wallets">
         <Row
           name="Solana"
           detail={solanaDetail}

@@ -196,9 +196,9 @@ export default function TransactionHistory({ wallet, onConnect }) {
         {collectionName} &middot; {walletHistory.length} transaction{walletHistory.length !== 1 ? "s" : ""} recorded here
       </p>
       <DeviceLocalNote wallet={wallet} />
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div className="fx-marketplace-b-rows" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {walletHistory.map(tx => (
-          <div key={tx.id} style={{
+          <div key={tx.id} data-fx-reveal="" style={{
             display: "flex", alignItems: "center", gap: 12,
             padding: "12px 16px", borderRadius: 6,
             background: "var(--surface-glass)", border: "1px solid var(--border)",

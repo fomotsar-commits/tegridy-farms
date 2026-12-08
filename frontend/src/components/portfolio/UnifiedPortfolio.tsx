@@ -20,6 +20,7 @@ import { formatCurrency, formatTimeAgo } from '../../lib/formatting';
 import type { PortfolioSourceReport, PortfolioSourceState, PortfolioTotal } from '../../lib/portfolio/types';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { FxLight } from '../fx';
 
 export interface UnifiedPortfolioProps {
   sources: PortfolioSourceReport[];
@@ -56,8 +57,18 @@ export function UnifiedPortfolio({ sources, total, summary, onRefresh, isRefresh
       style={{ border: '1px solid var(--color-purple-75)', background: 'rgba(6,12,26,0.72)' }}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
+      data-fx-dashboard-land="" data-fx-reveal=""
     >
       <CardArt pageId="portfolio" idx={0} />
+      {/* FX, all decoration over the art and under the words (aria-hidden, pointer-events none, out of
+          flow), gone when motion is off:
+          - live light over the card's art and its veil, faint, as on the swap card (components/fx);
+          - the orbit: a thread of light circling the card's edge (styles/fx-dashboard.css);
+          - the pulse: keyed on the total, so each new figure makes the card's edge glow once. The
+            figure itself is never touched. */}
+      <FxLight variant="fill" strength={0.38} />
+      <span aria-hidden="true" className="fx-dashboard-orbit pointer-events-none absolute inset-0 rounded-[inherit]" />
+      <span key={String(total.usd)} aria-hidden="true" className="fx-dashboard-pulse pointer-events-none absolute inset-0 rounded-[inherit]" />
       <div className="relative z-10 p-4 md:p-5">
         <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
           <h2 className="heading-luxury text-[16px] text-white">Portfolio</h2>
@@ -119,7 +130,7 @@ export function UnifiedPortfolio({ sources, total, summary, onRefresh, isRefresh
             : `As of ${formatTimeAgo(total.asOfOldest)}, the oldest of the ${total.counted.length} source${total.counted.length === 1 ? '' : 's'} in this total.`}
         </p>
 
-        <ul className="mt-4 space-y-1.5">
+        <ul className="fx-stagger mt-4 space-y-1.5">
           {sources.map((s) => (
             <li
               key={s.id}

@@ -110,6 +110,8 @@ export function LeaderBoard({
                           type="button"
                           onClick={() => onFollow(row.leader)}
                           className="rounded-md border border-white/25 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-white/10"
+                          // Fills the follow form's address, no more: a blade of light on hover (styles/fx.css).
+                          data-fx-sheen=""
                         >
                           Use address
                         </button>

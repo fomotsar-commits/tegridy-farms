@@ -24,8 +24,10 @@ import { CardArt } from '../ui/CardArt';
  */
 export function LiquidityPrimer() {
   return (
+    // fx-rise: it rises into place once as it comes into view (styles/fx.css), so opening it moves nothing;
+    // fx-pools-unfold: its four answers arrive one after another as it opens (styles/fx-pools.css).
     <details
-      className="group relative isolate rounded-2xl overflow-hidden"
+      className="group relative isolate rounded-2xl overflow-hidden fx-rise"
       style={{ background: 'rgba(4,9,18,0.6)', border: '1px solid var(--color-purple-25)' }}
     >
       <summary
@@ -44,7 +46,7 @@ export function LiquidityPrimer() {
         </svg>
       </summary>
 
-      <div className="px-4 pb-5 pt-1 space-y-4 text-[13px] leading-relaxed text-white/75">
+      <div className="px-4 pb-5 pt-1 space-y-4 text-[13px] leading-relaxed text-white/75 fx-pools-unfold">
         <div>
           <h3 className="text-white text-[13px] font-semibold mb-1">What is a liquidity pool?</h3>
           <p>

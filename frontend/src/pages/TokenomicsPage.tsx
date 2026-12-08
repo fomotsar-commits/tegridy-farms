@@ -17,6 +17,7 @@ import { usePriceHistory } from '../hooks/usePriceHistory';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { ArtImg } from '../components/ArtImg';
 import { artImgProps } from '../lib/artSrcSet';
+import { FxLight } from '../components/fx';
 
 // AUDIT R035: Split mirrors TOKENOMICS.md (source of truth) — 45 / LP Seed 30 /
 // Treasury 10 / Community Emissions 10 / Team 5.
@@ -90,26 +91,36 @@ export default function TokenomicsPage() {
     <div className="-mt-14 relative min-h-screen">
       <div className="fixed inset-0 z-0">
         <ArtImg pageId="tokenomics" idx={0} fallbackPosition="center 25%" alt="" loading="lazy" className="w-full h-full object-cover" />
+        {/* Live light over the page's art: it only adds light (components/fx/FxLight.tsx). The
+            layer is already fixed to the viewport, so the light fills it. The page's one. */}
+        <FxLight variant="fill" strength={0.5} />
       </div>
 
       <div className="relative z-10 max-w-[1000px] mx-auto px-4 md:px-6 pt-32 pb-28 md:pb-12">
         <m.div className="mb-8" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-          <h1 className="heading-luxury text-2xl md:text-3xl lg:text-4xl text-white tracking-tight mb-1" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>Tokenomics</h1>
+          <h1 className="heading-luxury text-2xl md:text-3xl lg:text-4xl text-white tracking-tight mb-1" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }} data-fx-read-pages-title="">Tokenomics</h1>
           <p className="text-white text-[14px]" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>TOWELI token economics and protocol transparency</p>
         </m.div>
 
         {/* Token info */}
-        <m.div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-3 mb-10" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
+        {/* FX: the tiles arrive one after another on scroll (fx-stagger), each takes the pointer's
+            light over its art (data-fx-surface), its art opens as it arrives, and a live figure
+            glows each time it changes (styles/fx-read-pages.css). */}
+        <m.div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-3 mb-10 fx-stagger" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
           {[
             { l: 'Token', v: 'TOWELI', art: pageArt('tokenomics', 1), pos: 'center 40%' },
             { l: 'Total Supply', v: `${TOWELI_TOTAL_SUPPLY / 1e9}B`, art: pageArt('tokenomics', 2), pos: 'center 30%' },
             { l: 'Price', v: price.priceInUsd > 0 ? undefined : '–', numVal: price.priceInUsd, decimals: price.priceInUsd < 0.01 ? 8 : 6, prefix: '$', showSparkline: true, art: pageArt('tokenomics', 3), pos: 'center 30%' },
             { l: 'FDV', v: price.priceInUsd > 0 ? undefined : '–', numVal: TOWELI_TOTAL_SUPPLY * price.priceInUsd, decimals: 2, prefix: '$', art: pageArt('tokenomics', 4), pos: 'center 20%' },
           ].map((i) => (
-            <div key={i.l} className="relative overflow-hidden rounded-xl glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }}>
+            <div key={i.l} className="relative overflow-hidden rounded-xl glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="" data-fx-read-pages-iris="" data-fx-reveal="">
               <div className="absolute inset-0">
                 <img src={i.art.src} {...artImgProps(i.art.src)} alt="" loading="lazy" className="w-full h-full object-cover" style={artStyle(i.art, i.pos)} />
               </div>
+              {/* Keyed on the figure: a new price mounts a new layer, and the tile's edge glows once. */}
+              {i.numVal !== undefined && (
+                <span key={`fx-${i.numVal}`} aria-hidden="true" className="fx-read-pages-pulse absolute inset-0 pointer-events-none" />
+              )}
               <div className="relative z-10 p-3 md:p-5 pt-8 pb-6">
               <p className="text-white text-[11px] uppercase tracking-wider label-pill mb-2">{i.l}</p>
               <div className="flex items-center gap-2">
@@ -133,7 +144,7 @@ export default function TokenomicsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-8">
           {/* Chart */}
           <m.div className="relative overflow-hidden rounded-xl glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }}
-            initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }}>
+            initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} data-fx-surface="" data-fx-read-pages-iris="" data-fx-reveal="">
             <div className="absolute inset-0">
               <ArtImg pageId="tokenomics" idx={5} fallbackPosition="center 15%" alt="" loading="lazy" className="w-full h-full object-cover" />
             </div>
@@ -147,6 +158,9 @@ export default function TokenomicsPage() {
                 initial={{ opacity: 0, rotate: -90, scale: 0.9 }}
                 animate={{ opacity: 1, rotate: 0, scale: 1 }}
                 transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+                // FX: a beam of light turns round the ring as it lands; the ring's own mask cuts it
+                // to the ring (styles/fx-read-pages.css).
+                data-fx-read-pages-donut=""
                 style={{
                   width: 172,
                   height: 172,
@@ -157,7 +171,7 @@ export default function TokenomicsPage() {
                 }}
               />
             </div>
-            <div className="grid grid-cols-2 gap-1.5 mt-2">
+            <div className="grid grid-cols-2 gap-1.5 mt-2" data-fx-read-pages-legend="">
               {SUPPLY_DATA.map((d) => (
                 <div key={d.name} className="flex items-center gap-2">
                   <div className="w-2 h-2 rounded-full" style={{ backgroundColor: d.color }} />
@@ -171,7 +185,7 @@ export default function TokenomicsPage() {
 
           {/* Emissions */}
           <m.div className="relative overflow-hidden rounded-xl glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }}
-            initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }}>
+            initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} data-fx-surface="" data-fx-read-pages-iris="" data-fx-reveal="">
             <div className="absolute inset-0">
               <ArtImg pageId="tokenomics" idx={6} alt="" loading="lazy" className="w-full h-full object-cover" />
             </div>
@@ -207,7 +221,7 @@ export default function TokenomicsPage() {
 
         {/* Community Treasury */}
         <m.div className="relative overflow-hidden rounded-xl glass-card-animated mb-8" style={{ border: '1px solid var(--color-purple-75)' }}
-          initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
+          initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} data-fx-surface="" data-fx-read-pages-iris="" data-fx-reveal="">
           <div className="absolute inset-0">
             <ArtImg pageId="tokenomics" idx={7} alt="" loading="lazy" className="w-full h-full object-cover" />
           </div>
@@ -217,6 +231,7 @@ export default function TokenomicsPage() {
               {/* HONESTY PASS 2026-06-11: link points at the actual treasury Safe,
                   not the staking contract. */}
               <a href={`https://etherscan.io/address/${TREASURY_ADDRESS}`} target="_blank" rel="noopener noreferrer"
+                data-fx-magnet="" data-fx-sheen=""
                 className="text-[11px] text-white/70 hover:text-white transition-colors">
                 View on Etherscan &#8599;
               </a>
@@ -250,7 +265,7 @@ export default function TokenomicsPage() {
 
         {/* Contracts */}
         <m.div className="relative overflow-hidden rounded-xl glass-card-animated mb-8" style={{ border: '1px solid var(--color-purple-75)' }}
-          initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
+          initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} data-fx-surface="" data-fx-read-pages-iris="" data-fx-reveal="">
           <div className="absolute inset-0">
             <ArtImg pageId="tokenomics" idx={8} alt="" loading="lazy" className="w-full h-full object-cover" />
           </div>
@@ -284,13 +299,16 @@ export default function TokenomicsPage() {
         </m.div>
 
         {/* Links */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+        {/* FX: the doors arrive one after another (fx-stagger), lean toward the pointer and take a
+            blade of light on hover. Each leaves the site; none is a money action here. */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 fx-stagger">
           {[
             { href: UNISWAP_BUY_URL, label: 'Trade on Uniswap' },
             { href: ETHERSCAN_TOKEN, label: 'Etherscan' },
             { href: GECKOTERMINAL_URL, label: 'GeckoTerminal' },
           ].map((l) => (
             <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer"
+              data-fx-magnet="" data-fx-sheen=""
               className="rounded-xl p-3.5 flex items-center justify-between group"
               style={{ background: 'rgba(6,12,26,0.82)', border: '1px solid var(--color-purple-75)', backdropFilter: 'blur(8px)' }}>
               <span className="text-white/80 text-[13px] group-hover:text-white transition-colors">{l.label}</span>

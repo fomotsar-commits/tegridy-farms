@@ -543,7 +543,7 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
   if (!wallet) {
     return (
       <div style={styles.container}>
-        <div style={styles.title}>Collection Bids</div>
+        <div className="fx-marketplace-a-pen" style={styles.title}>Collection Bids</div>
         <CollectionOffersPanel wallet={wallet} onConnect={onConnect} addToast={addToast} />
         <div className="wallet-connect-prompt">
           <div className="wallet-connect-icon">
@@ -566,7 +566,7 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
   // ═══ RENDER ═══
   return (
     <div style={styles.container}>
-      <div style={styles.title}>Bid Manager</div>
+      <div className="fx-marketplace-a-pen" style={styles.title}>Bid Manager</div>
 
       <CollectionOffersPanel wallet={wallet} onConnect={onConnect} addToast={addToast} />
 

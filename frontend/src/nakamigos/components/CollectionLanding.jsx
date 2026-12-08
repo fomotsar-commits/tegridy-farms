@@ -233,7 +233,7 @@ function ViewOnlyStats({ collection, stats, loading, error }) {
     : `Stats unavailable: ${collection.market?.name} could not be read`;
   return (
     <>
-      <div className="mk-stats">
+      <div className="mk-stats fx-marketplace-a-ticks">
         <Stat label="Floor" loading={loading} shimmerWidth="55%" wrap value={floorRead ?? dash}
           note={!unread && floorRead == null ? "not read" : null} />
         <Stat label="Volume" loading={loading} shimmerWidth="70%" wrap
@@ -287,7 +287,7 @@ function CollectionCard({ collection, stats, statsLoading, statsError, previewIm
   const hasSmallPrint = !!(collection.description || lore?.creator?.name);
 
   return (
-    <div className="mk-coll">
+    <div className="mk-coll fx-marketplace-a-trace">
       <button className="mk-coll-main" onClick={onClick}>
         {/* The plate's strip: its number in the index, and how many pieces. */}
         <div className="mk-coll-strip">
@@ -334,7 +334,7 @@ function CollectionCard({ collection, stats, statsLoading, statsError, previewIm
           {viewOnly ? (
             <ViewOnlyStats collection={collection} stats={stats} loading={isLoading} error={isError} />
           ) : (
-            <div className="mk-stats">
+            <div className="mk-stats fx-marketplace-a-ticks">
               <Stat
                 label="Floor"
                 loading={isLoading}
@@ -445,7 +445,7 @@ export default function CollectionLanding() {
   return (
     <div className="mk-landing">
       {/* ── The opening: the name, the one line, and what to press ── */}
-      <div className="mk-masthead mk-plane">
+      <div className="mk-masthead mk-plane fx-marketplace-a-cross" data-fx-surface="">
         <div>
           <div className="mk-eyebrow">NFT marketplace</div>
           <h1 className="mk-display">TRADERMIGOS</h1>
@@ -508,7 +508,7 @@ export default function CollectionLanding() {
       <CrossCollectionSearch />
 
       {/* ── The index of collections ── */}
-      <div className="collection-landing-grid">
+      <div className="collection-landing-grid fx-marketplace-a-resolve">
         {COLLECTION_LIST.map((col, i) => (
           <CollectionCard
             key={col.slug}

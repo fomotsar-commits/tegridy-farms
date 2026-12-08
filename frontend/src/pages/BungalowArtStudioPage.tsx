@@ -393,7 +393,7 @@ export default function BungalowArtStudioPage({ bungalowId = 'bayla' }: { bungal
           </label>
         )}
         {HAS_SAVE_MIDDLEWARE && (
-          <a href="/art-studio" className="text-[11px] text-white/50 hover:text-white underline">classic studio →</a>
+          <a href="/art-studio" data-fx-sheen="" className="text-[11px] text-white/50 hover:text-white underline">classic studio →</a>
         )}
         <div className="flex-1" />
         {saveMsg && <span className="text-xs text-emerald-300">{saveMsg}</span>}
@@ -567,8 +567,9 @@ export default function BungalowArtStudioPage({ bungalowId = 'bayla' }: { bungal
             )}
           </section>
 
-          {/* Art picker */}
-          <section className="bg-white/5 rounded-lg border border-white/10">
+          {/* Art picker. It rises into place as it scrolls in (fx-rise: once, nothing left on the
+              box after); no light or motion ever touches the art being placed. */}
+          <section className="fx-rise bg-white/5 rounded-lg border border-white/10">
             <div className="px-4 py-2 border-b border-white/10 text-xs font-semibold flex items-center gap-3 flex-wrap">
               <span>{bungalow.name} art ({pool.length} pieces)</span>
               <label className="text-[11px] font-normal text-white/60 flex items-center gap-1 cursor-pointer select-none" title="The resolver falls back to the classic ART map, so a bungalow surface can deliberately borrow a classic piece.">

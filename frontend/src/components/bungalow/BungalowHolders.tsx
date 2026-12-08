@@ -51,7 +51,7 @@ export function BungalowHolders({ bungalow, wideGrid = false }: { bungalow: Bung
 
   return (
     <section
-      className="relative isolate rounded-2xl p-6"
+      className="fx-rise relative isolate rounded-2xl p-6"
       style={{ background: 'rgba(4,9,18,0.72)', border: '1px solid var(--color-purple-25)' }}
       aria-label={`${bungalow.symbol} holder distribution`}
     >
@@ -62,6 +62,8 @@ export function BungalowHolders({ bungalow, wideGrid = false }: { bungalow: Bung
         <div className="flex-1" />
         <Link
           to={bungalowScanRoute(bungalow) ?? `/scan?token=${address}`}
+          data-fx-magnet=""
+          data-fx-sheen=""
           className="text-[11px] px-3 py-1 rounded border border-white/10 bg-white/5 text-white/70 hover:text-white"
         >
           Full scan →
@@ -139,7 +141,8 @@ function Stat({ label, value, title }: { label: string; value: string; title?: s
       title={title}
     >
       <p className="text-[10px] uppercase tracking-wider text-white/50 mb-1">{label}</p>
-      <p className="text-white text-[15px] tabular-nums">{value}</p>
+      {/* Drawn only once the scan has answered, so it arrives lit (styles/fx-rooms.css). */}
+      <p className="fx-rooms-live text-white text-[15px] tabular-nums">{value}</p>
     </div>
   );
 }

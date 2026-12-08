@@ -150,6 +150,8 @@ export function MarketTable({
                 <tr
                   key={row.key}
                   className={`border-b border-white/10 align-top ${selected === row.key ? 'bg-white/[0.06]' : ''}`}
+                  // Rows land one after another when the feed answers (styles/fx-terminal-copy.css).
+                  data-fx-terminal-copy-row=""
                 >
                   <td className="px-2 py-2">
                     <button
@@ -194,7 +196,15 @@ export function MarketTable({
                     <SafetyBadge safety={safetyOf(row)} />
                   </td>
                   <td className="px-2 py-2">
-                    <button type="button" onClick={() => onSelect(row.key)} className={BTN}>
+                    {/* The row being read keeps a ring of light on this button; a read, not a
+                        trade, so a blade of light on hover too (styles/fx-terminal-copy.css). */}
+                    <button
+                      type="button"
+                      onClick={() => onSelect(row.key)}
+                      className={BTN}
+                      data-fx-terminal-copy-reading={selected === row.key ? '' : undefined}
+                      data-fx-sheen=""
+                    >
                       {selected === row.key ? 'Reading' : 'Read'}
                     </button>
                   </td>
@@ -206,7 +216,9 @@ export function MarketTable({
       </div>
 
       {/* <md: one card per row. Same fields, same badge, no sideways scroll. */}
-      <ul className="space-y-3 md:hidden" aria-label={caption}>
+      {/* fx-stagger: the cards rise one after another as they scroll in (styles/fx.css); the one
+          being read breathes a teal edge (styles/fx-terminal-copy.css). */}
+      <ul className="space-y-3 md:hidden fx-stagger" aria-label={caption}>
         {rows.map((row) => {
           const age = ageAtRead(row.createdAt, readAt);
           const watched = isWatched(row.key);
@@ -214,6 +226,7 @@ export function MarketTable({
             <li key={row.key}>
               <article
                 className={`rounded-lg border p-3 ${selected === row.key ? 'border-emerald-400/40 bg-white/[0.06]' : 'border-white/15 bg-white/[0.02]'}`}
+                data-fx-terminal-copy-on={selected === row.key ? '' : undefined}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -269,7 +282,13 @@ export function MarketTable({
 
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                   <SafetyBadge safety={safetyOf(row)} />
-                  <button type="button" onClick={() => onSelect(row.key)} className={BTN}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect(row.key)}
+                    className={BTN}
+                    data-fx-terminal-copy-reading={selected === row.key ? '' : undefined}
+                    data-fx-sheen=""
+                  >
                     {selected === row.key ? 'Reading' : 'Read'}
                   </button>
                 </div>

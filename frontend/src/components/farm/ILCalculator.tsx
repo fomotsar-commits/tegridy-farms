@@ -46,7 +46,9 @@ export function ILCalculator({ pairLabel }: { pairLabel?: string } = {}) {
 
   return (
     <div className="mt-4">
+      {/* A blade of light across the opener on hover (styles/fx.css): it opens a calculator, never money. */}
       <button onClick={() => setOpen(!open)}
+        data-fx-sheen=""
         className="flex items-center gap-2 text-[12px] text-white hover:text-white transition-colors cursor-pointer">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
           <circle cx="12" cy="12" r="10" />

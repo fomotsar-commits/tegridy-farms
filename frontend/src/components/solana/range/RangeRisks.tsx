@@ -32,7 +32,7 @@ const LINES = [
 /** Beside the deposit, one press away. `reviewing`: the review on screen says REVIEW_LINES. */
 export function RangeRisks({ reviewing = false }: { reviewing?: boolean }) {
   return (
-    <details className="rounded-lg" style={{ border: '1px solid rgba(255,255,255,0.08)' }} data-testid="range-risks">
+    <details className="rounded-lg fx-range-risks" style={{ border: '1px solid rgba(255,255,255,0.08)' }} data-testid="range-risks">
       <LpSummary>Risks</LpSummary>
       <ul className="list-disc pl-7 pr-3 pb-3 space-y-1 text-white/65">
         {[...(reviewing ? [] : REVIEW_LINES), ...LINES].map((l) => (

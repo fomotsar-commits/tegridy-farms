@@ -78,7 +78,7 @@ export function CurveStateCard({
   const notYet = !lookedUp && phase.kind === 'unreadable';
   const p = notYet ? NOT_LOOKED_UP : PHASE_COPY[phase.kind];
   return (
-    <Card title="Curve state" art={<CardArt pageId="curve-launch" idx={3} />}>
+    <Card title="Curve state" art={<CardArt pageId="curve-launch" idx={3} />} className="fx-rise">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-white/90 text-[12px] font-medium">{p.label}</span>
         {paused === true && (
@@ -178,7 +178,7 @@ function CurveNumbers({
       <div>
         <div className="flex items-baseline justify-between gap-2 mb-1">
           <span className="text-white/60">Raised toward graduation</span>
-          <span className="font-mono text-white/80">
+          <span className="font-mono text-white/80 fx-curve-solana-figure">
             {progress === null ? '—' : `${(progress * 100).toFixed(2)}%`}
           </span>
         </div>
@@ -196,7 +196,7 @@ function CurveNumbers({
               aria-valuemin={0}
               aria-valuemax={100}
             >
-              <div className="h-full bg-[var(--color-stan)]" style={{ width: `${Math.min(100, progress * 100)}%` }} />
+              <div className="h-full bg-[var(--color-stan)] fx-curve-solana-fill" style={{ width: `${Math.min(100, progress * 100)}%` }} />
             </div>
             <p className="text-white/40 text-[10px] mt-1">
               {formatSol(curve.realSolReserves)} of {ceiling.ok ? formatSol(ceiling.value) : '—'} SOL. Buying stops there:

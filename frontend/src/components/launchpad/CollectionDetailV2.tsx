@@ -13,6 +13,7 @@ import { OwnerAdminPanelV2 } from './OwnerAdminPanelV2';
 // `javascript:` / `file:` / `data:text/html` URI never lands as a clickable href.
 import { resolveSafeUrl } from '../../lib/imageSafety';
 import { IpfsImg } from '../IpfsImg';
+import { FxLight } from '../fx';
 
 /// Detail view for TegridyDropV2 clones — mirrors the legacy v1
 /// `CollectionDetail` layout but consumes `useNFTDropV2`, renders the
@@ -152,6 +153,7 @@ export function CollectionDetailV2({
             height: '180px',
             border: '1px solid var(--color-purple-75)',
           }}
+          data-fx-surface=""
         >
           <IpfsImg
             src={drop.resolvedBanner}
@@ -166,6 +168,9 @@ export function CollectionDetailV2({
                 'linear-gradient(180deg, rgba(0,0,0,0.1) 0%, rgba(0,0,0,0.75) 100%)',
             }}
           />
+          {/* Live light over the drop's banner and its scrim, under its words: it only adds light
+              (components/fx/FxLight.tsx). The one FxLight of the launchpad, shown only on a drop's page. */}
+          <FxLight variant="fill" strength={0.45} />
           <div className="relative z-10 h-full flex items-end px-5 pb-4">
             <div className="flex items-center gap-4">
               {drop.resolvedImage && (
@@ -356,8 +361,8 @@ export function CollectionDetailV2({
             </div>
           )}
 
-          {/* Stats Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+          {/* Stats Row. fx-stagger: the three tiles arrive one after another on scroll (styles/fx.css). */}
+          <div className="fx-stagger grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
             <div className="rounded-xl p-3 sm:p-4 text-center bg-black/60 border border-white/[0.05]">
               <p className={LABEL}>Minted</p>
               {/* An unread supply renders a dash, never "0/0". */}
@@ -399,8 +404,11 @@ export function CollectionDetailV2({
                 aria-valuemin={0}
                 aria-valuemax={100}
               >
+                {/* The charge (styles/fx-launchpad.css): the fill's leading edge glows and a current
+                    runs along it, inside the fill's own box. Width and value untouched. */}
                 <m.div
                   className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-400"
+                  data-fx-launchpad-charge=""
                   initial={{ width: 0 }}
                   animate={{ width: `${progressPct}%` }}
                   transition={{ duration: 0.8, ease: 'easeOut' }}

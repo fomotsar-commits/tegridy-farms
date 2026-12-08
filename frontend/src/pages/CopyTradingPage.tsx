@@ -210,7 +210,10 @@ export default function CopyTradingPage() {
             three unread panels collapse to the sentence that keeps their point:
             router fills are missing from the tape above. With one, the panels
             render exactly as before, each behind its own read state. */}
-        <section className="mt-10">
+        {/* fx-rise: the router half rises into place as it scrolls in (styles/fx.css). It is last on
+            the page, under the follow form, so on a phone, an iPad and a laptop it starts below the
+            fold; a section already wholly on screen shows as it is. */}
+        <section className="mt-10 fx-rise">
           <h2 className="text-sm font-semibold text-white">Venue router</h2>
           {!isIndexerConfigured() ? (
             <p className="mt-1.5 max-w-3xl text-xs leading-relaxed text-white/70">

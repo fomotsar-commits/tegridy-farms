@@ -114,6 +114,7 @@ function ValueChart({ snapshots }) {
   return (
     <canvas
       ref={canvasRef}
+      className="fx-marketplace-b-sweep"
       style={{ width: "100%", height: 120, borderRadius: 4 }}
     />
   );
@@ -316,7 +317,7 @@ export default function PortfolioTracker({ wallet, onConnect, onPick }) {
   return (
     <section className="my-collection-section portfolio-section">
       {/* Title */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 24 }}>
+      <div className="fx-marketplace-b-rule" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 24 }}>
         <h2 style={{ fontFamily: "var(--serif)", fontSize: 28, fontWeight: 600, color: "var(--text)" }}>
           Portfolio P&L
         </h2>
@@ -345,13 +346,13 @@ export default function PortfolioTracker({ wallet, onConnect, onPick }) {
       )}
 
       {/* ═══ HERO STATS BAR ═══ */}
-      <div style={{
+      <div className="fx-marketplace-b-grid" style={{
         display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 10,
         marginBottom: 24,
       }}>
         <div className="analytics-stat-card">
           <div className="analytics-stat-label">PORTFOLIO VALUE</div>
-          <div className="analytics-stat-value" style={{ color: "var(--gold)" }}>
+          <div className="analytics-stat-value fx-marketplace-b-tick" style={{ color: "var(--gold)" }}>
             <Eth size={14} /> {formatPrice(pnlData.currentValue)}
           </div>
           {currentValueUsd && (
@@ -362,7 +363,7 @@ export default function PortfolioTracker({ wallet, onConnect, onPick }) {
         </div>
         <div className="analytics-stat-card">
           <div className="analytics-stat-label">TOTAL P&L</div>
-          <div className="analytics-stat-value" style={{ color: pnlColor(totalPnL) }}>
+          <div className="analytics-stat-value fx-marketplace-b-tick" style={{ color: pnlColor(totalPnL) }}>
             {pnlSign(totalPnL)}<Eth size={14} /> {formatPrice(Math.abs(totalPnL))}
           </div>
           {totalPnLUsdMag && (
@@ -373,13 +374,13 @@ export default function PortfolioTracker({ wallet, onConnect, onPick }) {
         </div>
         <div className="analytics-stat-card" title="Estimated gas: ~0.003 ETH per purchased token (excludes mints/airdrops)">
           <div className="analytics-stat-label">GAS (EST.)</div>
-          <div className="analytics-stat-value" style={{ color: "var(--red, #ff5c5c)" }}>
+          <div className="analytics-stat-value fx-marketplace-b-tick" style={{ color: "var(--red, #ff5c5c)" }}>
             <Eth size={14} /> {formatPrice(pnlData.totalGasSpent)}
           </div>
         </div>
         <div className="analytics-stat-card">
           <div className="analytics-stat-label">NFTs HELD</div>
-          <div className="analytics-stat-value" style={{ color: "var(--naka-blue, #ffffff)" }}>
+          <div className="analytics-stat-value fx-marketplace-b-tick" style={{ color: "var(--naka-blue, #ffffff)" }}>
             {pnlData.nftCount}
           </div>
         </div>
@@ -453,7 +454,7 @@ export default function PortfolioTracker({ wallet, onConnect, onPick }) {
 
         {/* ═══ PER-NFT DETAIL (expandable) ═══ */}
         {expandedCollection && (
-          <div style={{ borderTop: "1px solid var(--border)", overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
+          <div className="fx-marketplace-b-rows" style={{ borderTop: "1px solid var(--border)", overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
             <div style={{
               display: "grid", gridTemplateColumns: "40px 2fr 1fr 1fr 1fr 1fr",
               padding: "10px 18px", gap: 8, minWidth: 560,
@@ -470,6 +471,7 @@ export default function PortfolioTracker({ wallet, onConnect, onPick }) {
             {pnlData.tokenDetails.map(token => (
               <div
                 key={token.tokenId}
+                data-fx-reveal=""
                 onClick={() => onPick?.({ id: token.tokenId, name: token.name, image: token.image })}
                 style={{
                   display: "grid", gridTemplateColumns: "40px 2fr 1fr 1fr 1fr 1fr",
@@ -542,7 +544,7 @@ export default function PortfolioTracker({ wallet, onConnect, onPick }) {
 
       {/* ═══ BEST / WORST PERFORMERS ═══ */}
       {(topGainers.length > 0 || topLosers.length > 0) && (
-        <div className="portfolio-performers-grid" style={{
+        <div className="portfolio-performers-grid fx-marketplace-b-grid" style={{
           display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16,
           marginBottom: 24,
         }}>

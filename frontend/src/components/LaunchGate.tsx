@@ -238,6 +238,8 @@ function Door({ rail, address, signProof, onOpen, connect, below, launchingOff, 
         <Frame>
           <Title>Who may plant</Title>
           <p className="text-[13px] text-white/55 animate-pulse">Reading {shortenAddress(address ?? '', 6)} against the island&apos;s instrument…</p>
+          {/* While the door reads, a band of light crosses its art, under the words (styles/fx-launch-hub.css). */}
+          <span aria-hidden="true" className="fx-launch-hub-scan pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]" />
         </Frame>
         {below}
       </>
@@ -258,7 +260,7 @@ function Door({ rail, address, signProof, onOpen, connect, below, launchingOff, 
     <Frame state={decision.state}>
       <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
         <Title>Who may plant</Title>
-        <StateChip state={decision.state} />
+        <StateChip key={decision.state} state={decision.state} />
       </div>
 
       <AnimatePresence mode="wait">
@@ -280,7 +282,7 @@ function Door({ rail, address, signProof, onOpen, connect, below, launchingOff, 
                 {proveError && <p className="text-[11.5px] mt-2" style={{ color: '#fca5a5' }}>{proveError}</p>}
               </>
             ) : (
-              <p className="text-[12.5px]" style={{ color: 'var(--color-kyle)' }}>
+              <p className="text-[12.5px] fx-launch-hub-lane" style={{ color: 'var(--color-kyle)' }}>
                 ✓ The launch lane is open.
               </p>
             )}
@@ -366,11 +368,16 @@ function Frame({ children, state }: { children: React.ReactNode; state?: GateDec
     // thing that decides whether the wizard leads anywhere.
     <section
       aria-label="Who may plant"
-      className="relative isolate rounded-2xl p-5 md:p-6"
+      className="relative isolate rounded-2xl p-5 md:p-6 fx-launch-hub-gate"
+      data-fx-launch-hub-state={state}
       style={{ background: 'rgba(6,12,26,0.78)', border: `1px solid ${border}`, backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)' }}
     >
       {/* One surface for the door on every rail and route that mounts it (/launch, /eth-curve, /curve-launch). */}
       <CardArt pageId="launch-gate" idx={0} />
+      {/* The verdict's light (styles/fx-launch-hub.css): its edge ignites once in the verdict's
+          colour, keyed so a new verdict ignites it again; a warm door's edge carries a slow comet
+          of green light on computers, still while the door is in use. Over the art, under the words. */}
+      {state && <span key={state} aria-hidden="true" className="fx-launch-hub-edge pointer-events-none absolute inset-0 rounded-[inherit]" />}
       {children}
     </section>
   );
@@ -383,7 +390,7 @@ function Title({ children }: { children: React.ReactNode }) {
 function StateChip({ state }: { state: GateDecision['state'] }) {
   const color = state === 'WARM' ? 'var(--color-kyle)' : state === 'STALE' ? '#fbbf24' : 'rgba(255,255,255,0.55)';
   return (
-    <span className="text-[10px] uppercase tracking-[0.16em]" style={{ color }}>
+    <span className="text-[10px] uppercase tracking-[0.16em] fx-launch-hub-verdict" style={{ color }}>
       {state}
     </span>
   );

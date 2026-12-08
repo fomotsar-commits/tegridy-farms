@@ -79,9 +79,13 @@ export function HarvestView({ className, headingLevel, claims, held, unread, ear
 
   return (
     <section aria-labelledby="harvest-heading" className={className}>
+      {/* The pointer's light and a touch's ring, over the art and under every word and the button
+          (styles/fx-earn-farm.css §1): the inline background keeps the kit's own light out of CardArt. */}
       <div
         className="relative isolate @container/harvest border border-[#22c55e]/45 px-4 py-5 md:px-6 md:py-6"
         style={{ background: EDITORIAL_BG, color: EDITORIAL_INK, textShadow: 'none' }}
+        data-fx-surface=""
+        data-fx-earn-farm-under=""
       >
         <CardArt pageId="earn" idx={2} scrim="rgba(5,8,15,0.86)" />
         <div aria-hidden="true" className="absolute inset-0 -z-10 pointer-events-none opacity-[0.08] mix-blend-screen" style={{ backgroundImage: EDITORIAL_GRAIN }} />

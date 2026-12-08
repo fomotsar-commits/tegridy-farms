@@ -13,11 +13,13 @@ export function LpGateBanner({ writes }: { writes: LpWrites }) {
   if (!text) return null;
   const unreadable = writes.gate?.kind === 'blocked' && writes.gate.reason === 'unreadable';
   return (
-    <Card title="Adding and removing liquidity" testId="lp-gate-banner" art={<CardArt pageId="solana-lp" idx={4} />}>
+    // fx-rise: it rises into place on scroll; fx-solana-lp-a-band: the pointer's light and the plotter's
+    // pass on the sheet (styles/fx-solana-lp-a.css). Read again is no money action: a blade of light on hover.
+    <Card title="Adding and removing liquidity" testId="lp-gate-banner" art={<CardArt pageId="solana-lp" idx={4} />} className="fx-rise fx-solana-lp-a-band">
       <Notice tone="warn">{text}</Notice>
       {writes.gate?.kind === 'blocked' && writes.gate.detail && <p className="text-white/40 text-[10px] break-all">{writes.gate.detail}</p>}
       {unreadable && (
-        <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={writes.refreshGate}>
+        <button type="button" data-fx-sheen="" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={writes.refreshGate}>
           Read again
         </button>
       )}

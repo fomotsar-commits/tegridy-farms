@@ -4,6 +4,7 @@ import { INCOMPLETE_REASON_TEXT } from '../../lib/tax/lots';
 import { NOT_TAX_ADVICE } from '../../lib/tax/methods';
 import { reportStandingText, type TaxReport } from '../../lib/tax/report';
 import { CardArt } from '../ui/CardArt';
+import { FxLight } from '../fx';
 
 // The report, on screen, with the same qualifiers the file carries.
 //
@@ -63,13 +64,28 @@ export function TaxReportPanel({ report }: { report: TaxReport }) {
   const cg = report.capitalGains;
 
   return (
-    <div className="space-y-4">
+    // data-fx-records-stack: tall report cards, so each entrance is capped in pixels, as a rise's is
+    // (styles/fx-records.css §8): a card on screen is never left half faded at rest.
+    <div className="space-y-4 fx-stagger">
       <section
         className={`relative isolate rounded-xl border p-4 ${
           report.usableAsFiled ? 'border-emerald-400/25 bg-emerald-400/[0.06]' : 'border-amber-400/30 bg-amber-400/[0.06]'
         }`}
       >
         <CardArt pageId="tax" idx={5} />
+        {/* Live light over the verdict card's art, under its words (the page's second and last
+            one; PageArtBackdrop holds the first). Screen-blended, so it only adds light. */}
+        <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-1 m-0 overflow-hidden rounded-[inherit] mix-blend-screen">
+          <FxLight variant="fill" strength={0.35} />
+        </span>
+        {/* THE STAMP (styles/fx-records.css): each time the standing settles or the method changes,
+            the verdict's own colour lands on the card's edge once, like ink, and fades. */}
+        <span
+          key={`${report.method}|${report.usableAsFiled ? 'filed' : 'open'}|${report.coverage.gaps.length}`}
+          aria-hidden="true"
+          data-fx-records-stamp={report.usableAsFiled ? 'filed' : 'open'}
+          className="fx-records-stamp pointer-events-none absolute inset-0 -z-1 m-0 rounded-[inherit]"
+        />
         <h2 className="text-sm font-semibold text-white">Standing of this report</h2>
         <p className="mt-2 text-[13px] leading-relaxed text-white/85">{reportStandingText(report)}</p>
       </section>
@@ -84,7 +100,7 @@ export function TaxReportPanel({ report }: { report: TaxReport }) {
           <p className="mt-1 text-[12px] leading-relaxed text-white/60">
             Each of these is written onto the export itself, above the data, so it travels with the file.
           </p>
-          <ul className="mt-3 space-y-2">
+          <ul className="mt-3 space-y-2 fx-stagger">
             {report.coverage.gaps.map((g) => (
               <li key={`${g.reason}-${g.from}`} className="rounded-lg border border-white/10 bg-black/25 p-3">
                 <p className="text-[12px] font-medium text-white/85">
@@ -119,19 +135,20 @@ export function TaxReportPanel({ report }: { report: TaxReport }) {
         <dl className="mt-2 grid gap-2 text-[12px] sm:grid-cols-3">
           <div>
             <dt className="text-white/50">Proceeds (counted rows)</dt>
-            <dd className="text-white/90">
+            {/* Keyed by the figure: a total glows as it arrives and each time it changes. */}
+            <dd key={String(cg.totals.proceeds)} className="text-white/90 fx-records-ink">
               {formatScaled(cg.totals.proceeds, report.quoteScale)} {report.quoteCurrency}
             </dd>
           </div>
           <div>
             <dt className="text-white/50">Cost basis (counted rows)</dt>
-            <dd className="text-white/90">
+            <dd key={String(cg.totals.costBasis)} className="text-white/90 fx-records-ink">
               {formatScaled(cg.totals.costBasis, report.quoteScale)} {report.quoteCurrency}
             </dd>
           </div>
           <div>
             <dt className="text-white/50">Realised gain (counted rows)</dt>
-            <dd className="text-white/90">
+            <dd key={String(cg.totals.realisedGain)} className="text-white/90 fx-records-ink">
               {formatScaled(cg.totals.realisedGain, report.quoteScale)} {report.quoteCurrency}
             </dd>
           </div>
@@ -275,6 +292,7 @@ export function TaxReportPanel({ report }: { report: TaxReport }) {
             type="button"
             onClick={() => downloadCsv(`capital-gains_${report.method}_${periodSlug(report)}.csv`, capitalGainsCsv(report))}
             className="btn-secondary min-h-[44px] px-4 py-1.5 text-[12px]"
+            data-fx-sheen=""
           >
             Capital gains (CSV)
           </button>
@@ -282,6 +300,7 @@ export function TaxReportPanel({ report }: { report: TaxReport }) {
             type="button"
             onClick={() => downloadCsv(`income_${periodSlug(report)}.csv`, incomeCsv(report))}
             className="btn-secondary min-h-[44px] px-4 py-1.5 text-[12px]"
+            data-fx-sheen=""
           >
             Income (CSV)
           </button>
@@ -294,6 +313,7 @@ export function TaxReportPanel({ report }: { report: TaxReport }) {
               )
             }
             className="btn-secondary min-h-[44px] px-4 py-1.5 text-[12px]"
+            data-fx-sheen=""
           >
             Capital gains (form layout)
           </button>

@@ -35,6 +35,9 @@ export function ArtCard({
 }) {
   return (
     <div
+      // The card paints its own art layer, so the kit's pointer light and tap ring come as an overlay
+      // (styles/fx.css [data-fx-surface]): over the art, under the content panel (z 10).
+      data-fx-surface=""
       className={`rounded-2xl relative overflow-hidden ${className}`}
       style={{ border: '1px solid var(--color-purple-12)' }}
     >

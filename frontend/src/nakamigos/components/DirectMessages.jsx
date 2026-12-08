@@ -472,7 +472,7 @@ export default function DirectMessages({ wallet, addToast, initialPeer = null, i
               Couldn't resolve {resolveStatus.name} — check the name or paste a 0x address.
             </div>
           )}
-          <div style={{ border: "1px solid var(--border)", borderRadius: 6, overflow: "hidden" }} role="list" aria-label="Conversations">
+          <div className="fx-marketplace-a-resolve" style={{ border: "1px solid var(--border)", borderRadius: 6, overflow: "hidden" }} role="list" aria-label="Conversations">
             {state === "loading" ? (
               <div style={{ padding: 8 }}>
                 {Array.from({ length: 3 }, (_, i) => <div key={i} className="skeleton" style={{ height: 44, borderRadius: 4, marginBottom: 6 }} />)}

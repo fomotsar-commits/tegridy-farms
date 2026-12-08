@@ -27,6 +27,7 @@ import { localeCut, shortenAddress } from '../../lib/formatting';
 import { ArtImg } from '../ArtImg';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { FxLight } from '../fx';
 import { HeatCard } from './HeatCard';
 import { BungalowMarket } from './BungalowMarket';
 import { BungalowHolders } from './BungalowHolders';
@@ -329,6 +330,8 @@ function Inner({ bungalow }: { bungalow: Bungalow & { identity: BungalowIdentity
       <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
         <ArtImg pageId="bungalow-dashboard" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
         <div className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.6)' }} />
+        {/* Live light over the page's art and its scrim: it only adds light (components/fx/FxLight.tsx). */}
+        <FxLight variant="fill" strength={0.5} />
       </div>
       <div className="relative z-10 page-column mx-auto px-4 md:px-6 pt-8 pb-16">
         <div className="mb-6">
@@ -345,9 +348,10 @@ function Inner({ bungalow }: { bungalow: Bungalow & { identity: BungalowIdentity
         <HarvestCard quiet />
 
         {/* ── Your standing: three cards, one row ───────────────────────── */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* Wallet / balance */}
-          <div className="relative overflow-hidden rounded-2xl glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }}>
+        {/* fx-stagger: on a phone the cards below the first rise in one after another (styles/fx.css). */}
+        <div className="fx-stagger grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* Wallet / balance. data-fx-surface: it paints its own art and veil, so the pointer's light lands over them. */}
+          <div className="relative overflow-hidden rounded-2xl glass-card-animated" data-fx-surface="" style={{ border: '1px solid var(--color-purple-75)' }}>
             <div className="absolute inset-0">
               <ArtImg pageId="bungalow-dashboard" idx={1} alt="" loading="lazy" className="w-full h-full object-cover" />
             </div>
@@ -513,14 +517,16 @@ function Inner({ bungalow }: { bungalow: Bungalow & { identity: BungalowIdentity
                   className="btn-primary px-4 py-2 text-[12px] inline-block text-center">{trade.kind === 'chart' ? `${bungalow.symbol} chart` : `Trade ${bungalow.symbol}`} ↗</a>
               ))}
               <Link to={`/earn/${bungalow.id}`} className="btn-secondary px-4 py-2 text-[12px]">{membersOnly ? 'The lock ladder' : 'The lighthouse pool'}</Link>
+              {/* The doors that lead away from money lean and catch the light (styles/fx.css); Trade and the pool stay still. */}
               {bungalow.address && (
-                <Link to={bungalowScanRoute(bungalow)!} className="btn-secondary px-4 py-2 text-[12px]">Scan {bungalow.symbol}</Link>
+                <Link to={bungalowScanRoute(bungalow)!} data-fx-magnet="" data-fx-sheen="" className="btn-secondary px-4 py-2 text-[12px]">Scan {bungalow.symbol}</Link>
               )}
-              <Link to="/nakamigos" className="btn-secondary px-4 py-2 text-[12px]">Marketplace</Link>
-              <Link to="/nft-finance" className="btn-secondary px-4 py-2 text-[12px]">NFT loans</Link>
+              <Link to="/nakamigos" data-fx-magnet="" data-fx-sheen="" className="btn-secondary px-4 py-2 text-[12px]">Marketplace</Link>
+              <Link to="/nft-finance" data-fx-magnet="" data-fx-sheen="" className="btn-secondary px-4 py-2 text-[12px]">NFT loans</Link>
               {(bungalow.pools ?? []).map((p) => (
                 <a key={p.url} href={p.url} target="_blank" rel="noopener noreferrer"
                   aria-label={`${p.label} (opens in new tab)`}
+                  data-fx-magnet="" data-fx-sheen=""
                   className="btn-secondary px-4 py-2 text-[12px]">
                   {p.label} ↗
                 </a>
@@ -651,7 +657,7 @@ function RoomPositions({ bungalow, wallet, readGen }: { bungalow: Bungalow; wall
   const total = holdingsTotal(legs);
 
   return (
-    <div className="relative isolate rounded-2xl p-5 mt-4" style={CARD}>
+    <div className="fx-rise relative isolate rounded-2xl p-5 mt-4" style={CARD}>
       <CardArt pageId="bungalow-dashboard" idx={8} />
       <p className="text-[10px] uppercase tracking-wider mb-2" style={{ color: 'var(--color-kyle)' }}>Your positions</p>
       {rows.length > 0 && (

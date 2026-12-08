@@ -1,4 +1,5 @@
 import { useRef, useEffect } from 'react';
+import { fxPointer, fxTier } from '../lib/fx';
 
 interface Particle {
   x: number;
@@ -35,6 +36,13 @@ const COLORS: readonly { color: string; opacity: number }[] = [
   { color: '212, 160, 23', opacity: 0.30 },   // gold
 ] as const;
 
+// FX (lib/fx.ts): on a computer (html[data-fx='full']) the field is alive to the visitor. Motes near the
+// pointer drift aside, a clearing opens round it and threads of light join the motes at its rim; scrolling
+// slides the motes past at their own depth, the larger ones nearer. Phones and reduced motion: as before.
+const FX_REACH = 150;
+const FX_THREAD = 115;
+const FX_MAX_NEAR = 28;
+
 function createParticle(canvasW: number, canvasH: number, startAtBottom?: boolean, isStar = false): Particle {
   const colorDef = COLORS[Math.random() < 0.6 ? 0 : 1]!;
   const baseSize = isStar ? (6 + Math.random() * 2) : (2 + Math.random() * 3);
@@ -64,6 +72,8 @@ export function ParticleBackground() {
   // Cached viewport dimensions — updated only in resize handler
   const sizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const animateFnRef = useRef<((ts: number) => void) | null>(null);
+  // FX: the page's scroll at the last frame, for the depth slide (null when the field is not 'full').
+  const fxScrollRef = useRef<number | null>(null);
 
   useEffect(() => {
     // Evaluate reduced-motion inside the component so it can react to changes
@@ -149,9 +159,43 @@ export function ParticleBackground() {
 
       ctx.clearRect(0, 0, w, h);
 
+      // FX: read once a frame. Off the 'full' tier none of it runs.
+      const fxLive = fxTier() === 'full';
+      let fxShift = 0;
+      if (fxLive) {
+        const sy = window.scrollY;
+        if (fxScrollRef.current !== null) fxShift = Math.max(-60, Math.min(60, sy - fxScrollRef.current));
+        fxScrollRef.current = sy;
+      } else {
+        fxScrollRef.current = null;
+      }
+      const fxEnergy = fxLive && fxPointer.at > 0 ? Math.max(0, 1 - (timestamp - fxPointer.at) / 2500) : 0;
+      const fxPx = fxPointer.x * w;
+      const fxPy = fxPointer.y * h;
+      const fxNear: Particle[] = [];
+
       for (const p of particlesRef.current) {
         p.x += p.speedX;
         p.y += p.speedY;
+
+        if (fxLive) {
+          // Depth: the page slides up, the motes slide with it, the larger ones further.
+          if (fxShift) p.y -= fxShift * p.baseSize * 0.06;
+          if (p.y > h + 12) p.y = -8;
+          // The clearing round the pointer, and the motes at its rim for the threads.
+          if (fxEnergy > 0) {
+            const dx = p.x - fxPx;
+            const dy = p.y - fxPy;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < FX_REACH * FX_REACH && d2 > 0.01) {
+              const d = Math.sqrt(d2);
+              const push = (1 - d / FX_REACH) * 1.3 * fxEnergy;
+              p.x += (dx / d) * push;
+              p.y += (dy / d) * push;
+              if (fxNear.length < FX_MAX_NEAR) fxNear.push(p);
+            }
+          }
+        }
 
         // Twinkle: sinusoidal opacity pulse
         const twinkle = Math.sin(t * 2.5 + p.phase) * 0.5 + 0.5; // 0-1
@@ -181,6 +225,27 @@ export function ParticleBackground() {
           ctx.arc(p.x, p.y, p.size * 2.5, 0, Math.PI * 2);
           ctx.fillStyle = `rgba(${p.color}, ${p.opacity * 0.15})`;
           ctx.fill();
+        }
+      }
+
+      // FX: threads of light between the motes round the pointer, fading as the pointer rests.
+      if (fxNear.length > 1) {
+        ctx.lineWidth = 0.7;
+        for (let i = 0; i < fxNear.length; i++) {
+          const a = fxNear[i]!;
+          for (let j = i + 1; j < fxNear.length; j++) {
+            const b = fxNear[j]!;
+            const dx = a.x - b.x;
+            const dy = a.y - b.y;
+            const d2 = dx * dx + dy * dy;
+            if (d2 > FX_THREAD * FX_THREAD) continue;
+            const alpha = (1 - Math.sqrt(d2) / FX_THREAD) * 0.42 * fxEnergy;
+            ctx.strokeStyle = `rgba(196, 181, 253, ${alpha.toFixed(3)})`;
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+          }
         }
       }
 

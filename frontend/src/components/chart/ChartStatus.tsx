@@ -104,8 +104,13 @@ function IndexedStatusBanner({
   const showRetry = status === 'unavailable' || status === 'backfilling';
 
   return (
-    <div className={`relative isolate rounded-xl border px-4 py-3 ${TONES[status]}`} role="status">
+    <div className={`relative isolate rounded-xl border px-4 py-3 ${TONES[status]}`} role="status" data-fx-charts-numbers-status={status}>
       <CardArt pageId="chart" idx={7} />
+      {/* FX: while the swaps are read, a blade of light crosses the art under the words; a read that
+          lands ready lights the card's edge once (styles/fx-charts-numbers.css). */}
+      {status === 'loading' ? (
+        <span aria-hidden="true" className="fx-charts-numbers-reading pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]" />
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-white">{TITLES[status]}</h2>
         {showRetry ? (
@@ -317,8 +322,13 @@ function GeckoStatus({ state, market, timeframeLabel }: GeckoChartStatusProps) {
   }
 
   return (
-    <div className={`relative isolate rounded-xl border px-4 py-3 ${GECKO_TONES[status]}`} role="status">
+    <div className={`relative isolate rounded-xl border px-4 py-3 ${GECKO_TONES[status]}`} role="status" data-fx-charts-numbers-status={status}>
       <CardArt pageId="chart" idx={6} />
+      {/* FX: while GeckoTerminal is read, a blade of light crosses the art under the words; a read
+          that lands ready lights the card's edge once (styles/fx-charts-numbers.css). */}
+      {status === 'loading' ? (
+        <span aria-hidden="true" className="fx-charts-numbers-reading pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]" />
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-white">{GECKO_TITLES[status]}</h2>
         {status === 'unavailable' ? (
