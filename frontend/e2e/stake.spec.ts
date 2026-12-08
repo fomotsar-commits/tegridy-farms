@@ -185,7 +185,7 @@ const PHONE = { width: 390, height: 844 };
 /** The repo's touch floor (see tab-target-size.spec.ts). */
 const TOUCH_FLOOR = 44;
 /** Every word the receipt card's status chip can print. */
-const STATUS_WORDS = ['Pending', 'Confirmed', 'Unconfirmed', 'Reverted', 'Replaced'];
+const STATUS_WORDS = ['Confirming', 'Confirmed', 'Unconfirmed', 'Reverted', 'Replaced'];
 
 /** A v1 position on its own wallet, open on /earn/toweli at 390, ready to exit. */
 async function openPositionOnAPhone(
@@ -232,8 +232,8 @@ test.describe('Receipt screens on a phone', () => {
     };
 
     // The two states this leg reaches for real. The card waits for two confirmations.
-    await expect(chip).toHaveText('Pending');
-    await expect.poll(spill, { message: 'the "Pending" chip runs off the receipt card' }).toBe(0);
+    await expect(chip).toHaveText('Confirming');
+    await expect.poll(spill, { message: 'the "Confirming" chip runs off the receipt card' }).toBe(0);
     await anvilRpc('evm_mine');
     await anvilRpc('evm_mine');
     await expect(chip).toHaveText('Confirmed', { timeout: 30_000 });
