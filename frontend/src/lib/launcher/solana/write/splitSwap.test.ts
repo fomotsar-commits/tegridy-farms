@@ -17,7 +17,7 @@ import { checkEffect } from './prepare';
 import { CPSWAP, EXT, FakeChain, addPool, cfgLocal, openAccount, rent, setClock, simInstructions, type PoolFixture, type SimHandler } from './testkit.fixture';
 import type { AggregatorLeg, IntentContext, PreparedTx, SplitSwapSummary, SwapIntent, SwapOpenGate, WriteRpc } from './types';
 import { decodeV1 } from './v1';
-import { SPLIT_SWAP_COPY, prepareSplitSwap, type SplitSwapArgs } from './venueSwap';
+import { SPLIT_SWAP_COPY, VENUE_SWAP_COPY, prepareSplitSwap, type SplitSwapArgs } from './venueSwap';
 
 const W = (c: FakeChain) => c as unknown as WriteRpc;
 const ME = Keypair.generate().publicKey;
@@ -235,7 +235,21 @@ describe('a buy with SOL, cut between our pool and the aggregator', () => {
 
   it('is version 1 only: a wallet that signs only the older format gets no split', async () => {
     const w = world();
-    expect((await refusal(w, { ...splitBuy(w, 6n * SOL), txVersion: 'legacy' })).message).toBe(SPLIT_SWAP_COPY.needsV1);
+    const o = await refusal(w, { ...splitBuy(w, 6n * SOL), txVersion: 'legacy' });
+    expect(o.message).toBe(SPLIT_SWAP_COPY.needsV1);
+    // A verdict: the page keeps this trade off the split.
+    expect(o.retry).toBeUndefined();
+  });
+
+  it('a pool read that fails is no verdict: the outcome says to ask again', async () => {
+    // The page keeps a refused split off for that trade (NotSent without retry); a read
+    // that could not run must not count as one.
+    const w = world();
+    const a = splitBuy(w, 6n * SOL);
+    w.chain.getMultipleAccountsInfo = async () => {
+      throw new Error('HTTP 502');
+    };
+    expect(await refusal(w, a)).toMatchObject({ stage: 'build', message: VENUE_SWAP_COPY.poolUnread, retry: true });
   });
 
   it('is not built when the two parts do not add up to the order', async () => {

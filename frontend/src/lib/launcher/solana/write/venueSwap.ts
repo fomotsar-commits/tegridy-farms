@@ -175,7 +175,7 @@ async function readOwnPool(rpc: WriteRpc, gate: SwapOpenGate, a: OwnSwapArgs): P
 
   // 2. One fresh read; the pool is the pool, and pairs exactly these two.
   const snap = await readPoolForWrite(rpc, cfg, { pool: a.pool, tokenMint, quote: coin, owner: a.owner });
-  if (snap === POOL_READ_FAILED) return notSent('build', VENUE_SWAP_COPY.poolUnread);
+  if (snap === POOL_READ_FAILED) return notRead('build', VENUE_SWAP_COPY.poolUnread);
   if (typeof snap === 'string') return notSent('build', snap);
   const { view } = snap;
   if (view.launchTierWithoutLaunch) return notSent('build', VENUE_SWAP_COPY.launchTier);
@@ -207,10 +207,10 @@ async function readOwnPool(rpc: WriteRpc, gate: SwapOpenGate, a: OwnSwapArgs): P
   }
   if (view.vaultsFrozen) return notSent('build', LP_COPY.vaultFrozen(coin.risk === null ? undefined : `The token's issuer, or ${coin.symbol}'s,`));
   const config = view.config;
-  if (!config) return notSent('build', VENUE_SWAP_COPY.feesUnread);
+  if (!config) return notRead('build', VENUE_SWAP_COPY.feesUnread);
 
   // 4. The quote, by the CHAIN's clock.
-  if (snap.chainNow === null && p.openTime > 0n) return notSent('build', VENUE_SWAP_COPY.noClock);
+  if (snap.chainNow === null && p.openTime > 0n) return notRead('build', VENUE_SWAP_COPY.noClock);
   const now = snap.chainNow === null ? 0 : Number(snap.chainNow);
   const fees = poolFeesOf(coinIs0, tokenFee);
   const inputMint = a.inputMint.toBase58();

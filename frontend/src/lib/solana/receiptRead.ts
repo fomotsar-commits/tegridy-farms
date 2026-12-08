@@ -1,5 +1,7 @@
+import { createSolanaRpc, getCompiledTransactionMessageDecoder, getTransactionDecoder, signature as kitSignature } from '@solana/kit';
 import { PublicKey } from '@solana/web3.js';
 import type { Connection } from '@solana/web3.js';
+import { base64ToBytes } from './lp/accounts';
 import { fundFee, protocolFee } from './cpswap/math';
 import { RECEIPT_WORDS } from '../arrival';
 import { settleReceipt, type ReceiptFee } from '../receipt';
@@ -96,7 +98,8 @@ export function poolFeeSplit(e: SwapEvent, rates: { protocolFeeRate: bigint; fun
 
 type Meta = {
   err: unknown;
-  fee: number;
+  /** A number from web3.js, a bigint from kit. */
+  fee: number | bigint;
   logMessages?: readonly string[] | null;
   preTokenBalances?: readonly TokenBalance[] | null;
   postTokenBalances?: readonly TokenBalance[] | null;
@@ -139,18 +142,45 @@ export function amountText(base: bigint, decimals: number, wholeOnlyFrom = 1_000
 
 const feeText = (base: bigint, decimals: number, symbol: string) => `${amountText(base, decimals, 10n ** 30n)} ${symbol}`;
 
-type Rpc = Pick<Connection, 'getTransaction'>;
-type Tx = NonNullable<Awaited<ReturnType<Connection['getTransaction']>>>;
+type Rpc = Pick<Connection, 'getTransaction'> & { rpcEndpoint?: string };
+
+/**
+ * What a receipt reads of a confirmed transaction: its meta and the accounts its message names,
+ * the fee payer first. web3.js's answer is one; a version 1 transaction is read into the same shape.
+ */
+export type ReceiptTx = {
+  meta: (Meta & { preBalances: readonly (number | bigint)[]; postBalances: readonly (number | bigint)[] }) | null;
+  transaction: { message: { staticAccountKeys: readonly PublicKey[] } };
+};
+
+/**
+ * A transaction web3.js cannot read (version 1: the split swap's), read through kit as the send
+ * path's log read does (write/submit.ts), into the shape the receipt reads.
+ */
+async function readThroughKit(endpoint: string, signature: string): Promise<ReceiptTx | null> {
+  const t = await createSolanaRpc(endpoint)
+    .getTransaction(kitSignature(signature), { encoding: 'base64', commitment: 'confirmed', maxSupportedTransactionVersion: 1 })
+    .send();
+  if (!t) return null;
+  const message = getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(base64ToBytes(t.transaction[0])).messageBytes);
+  return { meta: t.meta, transaction: { message: { staticAccountKeys: message.staticAccounts.map((a) => new PublicKey(a)) } } };
+}
 
 /** The confirmed transaction, asked again while the node has not indexed it yet (a few seconds at most). */
-export async function readTx(rpc: Rpc, signature: string, waitsMs: readonly number[] = [1_000, 2_000, 4_000]): Promise<Tx | null> {
+export async function readTx(rpc: Rpc, signature: string, waitsMs: readonly number[] = [1_000, 2_000, 4_000]): Promise<ReceiptTx | null> {
   if (typeof rpc.getTransaction !== 'function') return null;
   for (let i = 0; ; i++) {
     try {
       const tx = await rpc.getTransaction(signature, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 });
       if (tx) return tx;
     } catch {
-      /* asked again below */
+      // A version 1 transaction is refused by this read (web3.js reads up to version 0): read it through kit.
+      try {
+        const tx = typeof rpc.rpcEndpoint === 'string' ? await readThroughKit(rpc.rpcEndpoint, signature) : null;
+        if (tx) return tx;
+      } catch {
+        /* asked again below */
+      }
     }
     const wait = waitsMs[i];
     if (wait === undefined) return null;
@@ -163,7 +193,7 @@ export async function readTx(rpc: Rpc, signature: string, waitsMs: readonly numb
  * accounts' gain, or for native SOL the payer's lamports with the network fee given back
  * (receivedBy's reading). Null when the transaction cannot say.
  */
-export function receivedIn(tx: Tx, wallet: string, got: { mint: string; native: boolean }): bigint | null {
+export function receivedIn(tx: ReceiptTx, wallet: string, got: { mint: string; native: boolean }): bigint | null {
   const meta = tx.meta as Meta | null | undefined;
   if (!meta || meta.err) return null;
   if (!got.native) return ownerDelta(meta, wallet, got.mint);
