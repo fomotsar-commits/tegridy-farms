@@ -188,9 +188,18 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
             ? 'This copy of the site does not send transactions.'
             : null;
 
+  // A pick, of a token or of its pairing coin, is no longer the pair a link named: its `&quote=`
+  // goes, or a reload would open the linked pair over the one picked here.
   const pickCoin = (mint: string) => {
     setCoinMint(mint);
     setChosen(null);
+    if (params.has('quote')) {
+      setParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('quote');
+        return next;
+      }, { replace: true });
+    }
   };
   // The token: one press for a coin with a room here (a phone has no address to paste), or any
   // coin by its mint address. Both write `?mint=` (BAYLA, the default, leaves the address bare),
@@ -201,11 +210,13 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
   const [typedError, setTypedError] = useState<string | null>(null);
   const pickToken = (mint: string) => {
     setTypedError(null);
-    pickCoin(quotesFor(mint)[0]!.mint);
+    setCoinMint(quotesFor(mint)[0]!.mint);
+    setChosen(null);
     setParams((prev) => {
       const next = new URLSearchParams(prev);
       if (mint === BAYLA_MINT) next.delete('mint');
       else next.set('mint', mint);
+      next.delete('quote');
       return next;
     });
   };

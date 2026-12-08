@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { cleanup, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { PublicKey } from '@solana/web3.js';
 import * as validate from '../../../lib/launchMetadata/validate.js';
 import { BAYLA_MINT, WSOL_MINT, type TokenSafety } from '../../../lib/solana/lp/tokenSafety';
@@ -121,11 +121,18 @@ function readers(o: { tiers?: Read<AmmConfigView[]>; pools?: Read<RangePool[]>; 
   };
 }
 
+/** The page's address as it stands, for the tests that check what a reload would open. */
+function Where() {
+  return <output data-testid="where" hidden>{useLocation().search}</output>;
+}
+const where = () => new URLSearchParams(screen.getByTestId('where').textContent ?? '');
+
 function show(r: RangeReaders, api: RangeWriteApi | null = fakeApi(), mode: 'on' | 'withdraw-only' | 'off' = 'on', path = '/range-pools') {
   const load = vi.fn(async () => api!);
   render(
     <MemoryRouter initialEntries={[path]}>
       <RangeInner readers={r} load={load} mode={mode} />
+      <Where />
     </MemoryRouter>,
   );
   return load;
@@ -1070,6 +1077,24 @@ describe('picking the token (owner, 2026-11-11: the page was BAYLA only, with no
     // BAYLA pairs with SOL and USDC only: BRAINLET ranks below it.
     show(readers({ pools: { kind: 'ok', value: [] } }), fakeApi(), 'on', `/range-pools?mint=${BAYLA_MINT}&quote=${BRAINLET_QUOTE.mint}`);
     expect(await pairedWith()).toEqual(['With SOL', 'With USDC']);
+    expect(within(await screen.findByRole('group', { name: 'Paired with' })).getByRole('button', { name: 'With SOL' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  // PR #1454 review: from a linked BRAINLET / USDC, a press for BAYLA showed BAYLA / SOL but kept
+  // `&quote=USDC`, so a reload opened BAYLA / USDC.
+  it('a press for another token drops the linked pairing coin from the address', async () => {
+    show(readers({ pools: { kind: 'ok', value: [] } }), fakeApi(), 'on', `/range-pools?mint=${BRAINLET_QUOTE.mint}&quote=${USDC_QUOTE.mint}`);
+    fireEvent.click(within(await tokenGroup()).getByRole('button', { name: 'BAYLA' }));
+    await waitFor(() => expect(where().has('mint')).toBe(false));
+    expect(where().has('quote')).toBe(false);
+    expect(within(await screen.findByRole('group', { name: 'Paired with' })).getByRole('button', { name: 'With SOL' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('a press for another pairing coin drops the linked one too, and keeps the token', async () => {
+    show(readers({ pools: { kind: 'ok', value: [] } }), fakeApi(), 'on', `/range-pools?mint=${BRAINLET_QUOTE.mint}&quote=${USDC_QUOTE.mint}`);
+    fireEvent.click(within(await screen.findByRole('group', { name: 'Paired with' })).getByRole('button', { name: 'With SOL' }));
+    await waitFor(() => expect(where().has('quote')).toBe(false));
+    expect(where().get('mint')).toBe(BRAINLET_QUOTE.mint);
     expect(within(await screen.findByRole('group', { name: 'Paired with' })).getByRole('button', { name: 'With SOL' })).toHaveAttribute('aria-pressed', 'true');
   });
 
