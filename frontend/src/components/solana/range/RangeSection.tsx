@@ -123,7 +123,10 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
   // called both coins by this page's ticker. Only SOL has none above it, and parseMintInput
   // already turns a SOL link away.
   const coins = quotesFor(tokenMint);
-  const [coinMint, setCoinMint] = useState(coins[0]!.mint);
+  // A link may name the pairing coin too (`&quote=`: the dashboard's range rows open their own
+  // pair). One the token does not pair with, or none, starts on the first, SOL.
+  const linkedQuote = params.get('quote');
+  const [coinMint, setCoinMint] = useState(() => coins.find((q) => q.mint === linkedQuote)?.mint ?? coins[0]!.mint);
   const coin = coins.find((q) => q.mint === coinMint) ?? coins[0]!;
 
   const [nonce, setNonce] = useState(0);

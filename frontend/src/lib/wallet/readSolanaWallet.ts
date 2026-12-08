@@ -376,7 +376,7 @@ export async function readSolanaRangePositions(
       });
       const holds = w.amounts && { a0: w.amounts.amount0, a1: w.amounts.amount1 };
       const fees = w.fees && { a0: w.fees.fee0, a1: w.fees.fee1 };
-      return { w, token: side(tokenIs0, holds), quote: side(!tokenIs0, holds), tokenFee: side(tokenIs0, fees).held, quoteFee: side(!tokenIs0, fees).held };
+      return { w, paired: pair !== null, token: side(tokenIs0, holds), quote: side(!tokenIs0, holds), tokenFee: side(tokenIs0, fees).held, quoteFee: side(!tokenIs0, fees).held };
     });
     // A side holding none of its coin needs no price: it is worth nothing at any price.
     const priced = [...new Set(placed.flatMap((p) => [p.token, p.quote].flatMap((s) => (s.held ? [s.mint] : []))))];
@@ -385,7 +385,7 @@ export async function readSolanaRangePositions(
     // read in one call. A check that does not come back leaves its short address, never fails the leg.
     const unnamed = [...new Set(placed.flatMap((p) => [p.token.mint, p.quote.mint]).filter((m) => !siteNamed(m)))];
     const checks = unnamed.length ? await readTokenSafety(rpcFor(undefined), unnamed).catch(() => new Map<string, TokenSafety>()) : new Map<string, TokenSafety>();
-    const rows = placed.map(({ w, token, quote, tokenFee, quoteFee }): PositionRow => {
+    const rows = placed.map(({ w, paired, token, quote, tokenFee, quoteFee }): PositionRow => {
       const tokenSym = tokenSymbol(token.mint, checks.get(token.mint));
       const quoteSym = tokenSymbol(quote.mint, checks.get(quote.mint));
       const both = (t: bigint, q: bigint) => `${fmtAmount(t, token.decimals)} ${tokenSym} + ${fmtAmount(q, quote.decimals)} ${quoteSym}`;
@@ -407,7 +407,8 @@ export async function readSolanaRangePositions(
       const home = room ?? bungalowByAddress('solana', quote.mint);
       return {
         key: `range:${w.position.address}`, roomId: home?.id ?? null, ...(room ? {} : { mint: token.mint }), chain: 'solana',
-        title: `${tokenSym} / ${quoteSym} range`, facts, usd, to: `/range-pools?mint=${token.mint}`,
+        // The Range tab on this position's own pair: its coin, and the pairing coin when it has one.
+        title: `${tokenSym} / ${quoteSym} range`, facts, usd, to: `/range-pools?mint=${token.mint}${paired ? `&quote=${quote.mint}` : ''}`,
       };
     });
     return { status: 'ok', rows };

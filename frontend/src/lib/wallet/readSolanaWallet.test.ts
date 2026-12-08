@@ -417,7 +417,7 @@ describe('readSolanaRangePositions', () => {
     for (const tokenFirst of [false, true]) {
       const leg = await readSolanaRangePositions(OWNER, { read: answer([position({ tokenFirst })]), prices });
       expect(leg.status === 'ok' && leg.rows.map((r) => [r.key, r.title, r.roomId, r.to, ...r.facts])).toEqual([[
-        'range:Pos1', `${bayla.symbol} / SOL range`, 'bayla', `/range-pools?mint=${bayla.address}`,
+        'range:Pos1', `${bayla.symbol} / SOL range`, 'bayla', `/range-pools?mint=${bayla.address}&quote=${WSOL_MINT}`,
         'in range', `1,000 ${bayla.symbol} + 1.5 SOL`, `fees earned 12 ${bayla.symbol} + 0.01 SOL`,
       ]]);
       // 1,000 BAYLA at $0.05 plus 1.5 SOL at $200. Fees not yet collected are not in it, as a lock's earned is not.
@@ -462,6 +462,14 @@ describe('readSolanaRangePositions', () => {
     const priceOf = vi.fn(prices);
     expect(await readSolanaRangePositions(OWNER, { read: answer([]), prices: priceOf })).toEqual({ status: 'ok', rows: [] });
     expect(priceOf).not.toHaveBeenCalled();
+  });
+
+  it('a pool of two coins neither of which is a pairing coin links to its first coin alone: there is no pair to name', async () => {
+    const [a, b] = [key(63).toBase58(), key(64).toBase58()];
+    const w = position({ token: b });
+    (w.pool as { tokenMint0: string }).tokenMint0 = a;
+    const leg = await readSolanaRangePositions(OWNER, { read: answer([w]), prices: async () => ({}) });
+    expect(leg.status === 'ok' && leg.rows.map((r) => r.to)).toEqual([`/range-pools?mint=${a}`]);
   });
 
   it('names a coin with no room by its own ticker, says its whole address, and carries it for the picture', async () => {

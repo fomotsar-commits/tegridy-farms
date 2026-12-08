@@ -1057,6 +1057,22 @@ describe('picking the token (owner, 2026-11-11: the page was BAYLA only, with no
     expect(await pairedWith()).toEqual(['With SOL', 'With USDC']);
   });
 
+  // The dashboard's range rows link to their own pair (roadmap item 18, PR #1454 review): a
+  // BRAINLET / USDC position opens BRAINLET / USDC, not BRAINLET / SOL.
+  it('a link that names the pairing coin opens that pair', async () => {
+    const r = readers({ pools: { kind: 'ok', value: [] } });
+    show(r, fakeApi(), 'on', `/range-pools?mint=${BRAINLET_QUOTE.mint}&quote=${USDC_QUOTE.mint}`);
+    expect(within(await screen.findByRole('group', { name: 'Paired with' })).getByRole('button', { name: 'With USDC' })).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect((r.pairPools as ReturnType<typeof vi.fn>).mock.calls.some((c) => c[0] === BRAINLET_QUOTE.mint && c[1] === USDC_QUOTE.mint)).toBe(true));
+  });
+
+  it('a link naming a coin the token does not pair with starts on SOL, as one naming none does', async () => {
+    // BAYLA pairs with SOL and USDC only: BRAINLET ranks below it.
+    show(readers({ pools: { kind: 'ok', value: [] } }), fakeApi(), 'on', `/range-pools?mint=${BAYLA_MINT}&quote=${BRAINLET_QUOTE.mint}`);
+    expect(await pairedWith()).toEqual(['With SOL', 'With USDC']);
+    expect(within(await screen.findByRole('group', { name: 'Paired with' })).getByRole('button', { name: 'With SOL' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('the old "Back to BAYLA" link is gone: the BAYLA button does it', async () => {
     show(readers({ pools: { kind: 'ok', value: [] } }), fakeApi(), 'on', `/range-pools?mint=${BRAINLET_QUOTE.mint}`);
     await tokenGroup();
