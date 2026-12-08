@@ -27,6 +27,9 @@ import { sharedEntries, sharedLadderPool, sharedLadderWallet, sharedPool } from 
 import { bungalowByAddress, type Bungalow } from '../bungalows';
 import { OTHER_COIN_MIN_USD, clipReason, fmtAmount, islandCoinsOn, unlockWords, usdOf, type HoldingRow, type Leg, type PositionRow, type StakeTarget } from './walletRows';
 import { offIslandCoinsOn, type OffIslandCoin } from './offIslandCoins';
+import { RANGE_PROGRAM_ID, rangeProgramNamed } from '../solana/clmm/program';
+import { readWalletPositions, type Read, type WalletPositionsRead } from '../solana/clmm/read';
+import { readPair } from '../solana/lp/quotes';
 
 const SOL_DECIMALS = 9;
 const toBase58 = (b: Uint8Array) => new PublicKey(b).toBase58();
@@ -331,6 +334,80 @@ export async function readSolanaPoolShares(owner: string, opts: { prices?: Price
       return {
         key: `lp:${p.lpAccount}`, roomId: home?.id ?? null, ...(room ? {} : { mint: view.tokenMint }), chain: 'solana',
         title: `${symbol} / ${view.quote.symbol} pool`, facts, usd, to: '/pools',
+      };
+    });
+    return { status: 'ok', rows };
+  } catch (e) {
+    return { status: 'unread', detail: clipReason(e) };
+  }
+}
+
+type RangePositionsReader = (owner: string) => Promise<Read<WalletPositionsRead>>;
+
+/**
+ * The wallet's range positions, through the Range tab's own reader (readWalletPositions): the
+ * pair, in or out of range, what it holds now and the fees it could collect, and its worth. The
+ * worth is what it holds now, the Range tab's "Holds now", at a read price for each side; fees
+ * and rewards not yet collected are left out of it, as a lock's "earned" is (walletRows.ts).
+ *
+ * A position the reader found but could not read is this leg unread, never left off the list:
+ * the board's total is then not printed, rather than printed without it.
+ */
+export async function readSolanaRangePositions(
+  owner: string,
+  opts: { read?: RangePositionsReader; prices?: PriceRead } = {},
+): Promise<Leg<PositionRow>> {
+  const read: RangePositionsReader | null = opts.read
+    ?? (rangeProgramNamed() ? (o) => readWalletPositions(rpcFor(undefined), RANGE_PROGRAM_ID, new PublicKey(o)) : null);
+  if (!read) return { status: 'ok', rows: [] };
+  try {
+    const got = await read(owner);
+    if (got.kind === 'unread') return { status: 'unread', detail: got.detail };
+    if (got.value.unread.length) return { status: 'unread', detail: 'some of your range positions could not be read' };
+    if (!got.value.positions.length) return { status: 'ok', rows: [] };
+    // Each position as its pair reads: the coin, then the pairing coin it is priced in.
+    const placed = got.value.positions.map((w) => {
+      const pair = readPair(w.pool.tokenMint0, w.pool.tokenMint1);
+      const tokenIs0 = pair ? !pair.quoteIsToken0 : true;
+      const side = (is0: boolean, two: { a0: bigint; a1: bigint } | null) => ({
+        mint: is0 ? w.pool.tokenMint0 : w.pool.tokenMint1,
+        decimals: is0 ? w.pool.mintDecimals0 : w.pool.mintDecimals1,
+        held: two ? (is0 ? two.a0 : two.a1) : null,
+      });
+      const holds = w.amounts && { a0: w.amounts.amount0, a1: w.amounts.amount1 };
+      const fees = w.fees && { a0: w.fees.fee0, a1: w.fees.fee1 };
+      return { w, token: side(tokenIs0, holds), quote: side(!tokenIs0, holds), tokenFee: side(tokenIs0, fees).held, quoteFee: side(!tokenIs0, fees).held };
+    });
+    // A side holding none of its coin needs no price: it is worth nothing at any price.
+    const priced = [...new Set(placed.flatMap((p) => [p.token, p.quote].flatMap((s) => (s.held ? [s.mint] : []))))];
+    const prices = priced.length ? await pricesOrNone(opts.prices ?? boardPrices, priced) : {};
+    // Every coin shows its ticker (identity.ts): one the site does not name is named by its own,
+    // read in one call. A check that does not come back leaves its short address, never fails the leg.
+    const unnamed = [...new Set(placed.flatMap((p) => [p.token.mint, p.quote.mint]).filter((m) => !siteNamed(m)))];
+    const checks = unnamed.length ? await readTokenSafety(rpcFor(undefined), unnamed).catch(() => new Map<string, TokenSafety>()) : new Map<string, TokenSafety>();
+    const rows = placed.map(({ w, token, quote, tokenFee, quoteFee }): PositionRow => {
+      const tokenSym = tokenSymbol(token.mint, checks.get(token.mint));
+      const quoteSym = tokenSymbol(quote.mint, checks.get(quote.mint));
+      const both = (t: bigint, q: bigint) => `${fmtAmount(t, token.decimals)} ${tokenSym} + ${fmtAmount(q, quote.decimals)} ${quoteSym}`;
+      const facts = [w.status === 'in-range' ? 'in range' : 'out of range'];
+      let usd: number | null = null;
+      if (token.held !== null && quote.held !== null) {
+        facts.push(both(token.held, quote.held));
+        // Both sides priced, or no figure: part of a position's worth would read as all of it.
+        const worth = (raw: bigint, s: { mint: string; decimals: number }) => (raw === 0n ? 0 : usdOf(raw, s.decimals, prices[s.mint]));
+        const tokenUsd = worth(token.held, token);
+        const quoteUsd = worth(quote.held, quote);
+        usd = tokenUsd !== null && quoteUsd !== null ? tokenUsd + quoteUsd : null;
+      } else facts.push('its value could not be worked out just now');
+      if (tokenFee !== null && quoteFee !== null && (tokenFee > 0n || quoteFee > 0n)) facts.push(`fees earned ${both(tokenFee, quoteFee)}`);
+      // A ticker the site does not vouch for is the coin's own claim: its whole address goes with it.
+      for (const m of [token.mint, quote.mint]) if (!siteNamed(m)) facts.push(m);
+      const room = bungalowByAddress('solana', token.mint);
+      // A coin the island does not list, paired with one it does: the position is that room's too.
+      const home = room ?? bungalowByAddress('solana', quote.mint);
+      return {
+        key: `range:${w.position.address}`, roomId: home?.id ?? null, ...(room ? {} : { mint: token.mint }), chain: 'solana',
+        title: `${tokenSym} / ${quoteSym} range`, facts, usd, to: `/range-pools?mint=${token.mint}`,
       };
     });
     return { status: 'ok', rows };

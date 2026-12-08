@@ -9,6 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-07
 
+- Dashboard: your range positions on Solana are listed under Positions and counted in the total, each with its pair, whether it is in range, what it holds now and the fees it has earned. Before, the total left them out, so a range LP saw less than they hold. When they cannot be read, the board says so and prints no total without them.
 - Transactions: a screen now waits up to 30 minutes for a pending transaction to confirm. If the venue has read no receipt by then, it says it could not confirm the transaction, not that it failed. Check it on the explorer before you send it again. A screen that could not confirm a transaction now also says what to do if it is still pending: don't send it again, speed it up or cancel it in your wallet. After that warning, the loan screens read your WETH again and say what sending that step twice would do, and a deposit on the Yield Routing page that is read as confirmed later now says so. On My Loans, the loan shield and a Yield Routing approval, a step you have sent now reads as waiting on the chain, not on your wallet. The "couldn't confirm" warning now comes down once the venue has the answer: when the transaction is read later and the screen says what happened, or when the screen's own read of the chain shows that step done. The button waits while that read is made. A loan repayment or claim your browser could not read is read by the venue's loan book instead: when the book confirms it, the screen says so and no warning shows.
 
 ### 2026-12-05

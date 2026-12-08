@@ -923,7 +923,7 @@ export function IslandDashboard({ headingLevel = 2 }: { headingLevel?: 1 | 2 }) 
                   return <HoldingItem key={r.key} n={i + 1} row={r} share={shareOf.get(r.key)} onShow={show(f)} figKey={f.key} current={isCurrent(f)} />;
                 }} />
               <LegBlock n={2} title="Positions" legs={board.positions}
-                empty="No locks, stakes or pool shares here yet. Every pool is listed below."
+                empty="No locks, stakes, pool shares or range positions here yet. Every pool is listed below."
                 render={(r, i) => {
                   const f = positionFig(r, i);
                   return <PositionItem key={r.key} n={i + 1} row={r} onShow={show(f)} figKey={f.key} current={isCurrent(f)} />;

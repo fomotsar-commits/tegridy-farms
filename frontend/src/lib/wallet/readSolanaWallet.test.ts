@@ -50,7 +50,8 @@ vi.mock('../bungalows', async (orig) => {
   return { ...m, BUNGALOWS: m.BUNGALOWS.map((b) => (b.id === 'bayla' ? { ...b, ladderPool: LADDER_POOL } : b)) };
 });
 
-import { __resetBoardPricesForTests, boardPrices, readSolanaHoldings, readSolanaLadder, readSolanaOtherCoins, readSolanaPoolShares, readSolanaStakes } from './readSolanaWallet';
+import { __resetBoardPricesForTests, boardPrices, readSolanaHoldings, readSolanaLadder, readSolanaOtherCoins, readSolanaPoolShares, readSolanaRangePositions, readSolanaStakes } from './readSolanaWallet';
+import type { WalletPosition } from '../solana/clmm/read';
 import { BUNGALOWS } from '../bungalows';
 import { getUsdPrices } from '../jupiter';
 import { TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, WSOL_MINT } from '../solana/lp/tokenSafety';
@@ -385,6 +386,89 @@ describe('readSolanaPoolShares', () => {
     const leg = await readSolanaPoolShares(OWNER, { prices });
     expect(leg.status === 'ok' && leg.rows.map((r) => r.usd)).toEqual([null, null]);
     expect(prices).not.toHaveBeenCalled();
+  });
+});
+
+// Roadmap item 18 (2026-12-07): the board's whole total left range positions out.
+describe('readSolanaRangePositions', () => {
+  beforeEach(() => {
+    tickers.of = {};
+    tickers.fail = false;
+  });
+
+  const bayla = BUNGALOWS.find((b) => b.id === 'bayla')!;
+  // SOL sorts as token 0 here, so the coin is token 1: each side must be read from its own slot.
+  const position = (o: Partial<Pick<WalletPosition, 'status' | 'amounts' | 'fees'>> & { address?: string; token?: string; tokenFirst?: boolean } = {}) => {
+    const token = o.token ?? bayla.address!;
+    const [m0, m1, d0, d1] = o.tokenFirst ? [token, WSOL_MINT, 6, 9] : [WSOL_MINT, token, 9, 6];
+    return {
+      position: { address: o.address ?? 'Pos1' },
+      pool: { tokenMint0: m0, tokenMint1: m1, mintDecimals0: d0, mintDecimals1: d1 },
+      status: o.status ?? 'in-range',
+      // 1.5 SOL and 1,000 of the coin; fees 0.01 SOL and 12 of the coin.
+      amounts: 'amounts' in o ? o.amounts : o.tokenFirst ? { amount0: 1_000_000_000n, amount1: 1_500_000_000n } : { amount0: 1_500_000_000n, amount1: 1_000_000_000n },
+      fees: 'fees' in o ? o.fees : o.tokenFirst ? { fee0: 12_000_000n, fee1: 10_000_000n } : { fee0: 10_000_000n, fee1: 12_000_000n },
+    } as unknown as WalletPosition;
+  };
+  const answer = (positions: WalletPosition[], unread: { position: string; detail: string }[] = []) => async () => ({ kind: 'ok' as const, value: { positions, unread } });
+  const prices = async () => ({ [bayla.address!]: 0.05, [WSOL_MINT]: 200 });
+
+  it('lists a position: its pair, in or out of range, what it holds now, its fees, and its worth at both sides’ prices', async () => {
+    for (const tokenFirst of [false, true]) {
+      const leg = await readSolanaRangePositions(OWNER, { read: answer([position({ tokenFirst })]), prices });
+      expect(leg.status === 'ok' && leg.rows.map((r) => [r.key, r.title, r.roomId, r.to, ...r.facts])).toEqual([[
+        'range:Pos1', `${bayla.symbol} / SOL range`, 'bayla', `/range-pools?mint=${bayla.address}`,
+        'in range', `1,000 ${bayla.symbol} + 1.5 SOL`, `fees earned 12 ${bayla.symbol} + 0.01 SOL`,
+      ]]);
+      // 1,000 BAYLA at $0.05 plus 1.5 SOL at $200. Fees not yet collected are not in it, as a lock's earned is not.
+      expect(leg.status === 'ok' && leg.rows[0]!.usd).toBeCloseTo(50 + 300, 9);
+    }
+  });
+
+  it('an out-of-range position holding one coin is worth that coin alone: the side it holds none of needs no price', async () => {
+    const leg = await readSolanaRangePositions(OWNER, {
+      read: answer([position({ status: 'below', amounts: { amount0: 0n, amount1: 1_000_000_000n }, fees: { fee0: 0n, fee1: 0n } })]),
+      prices: async () => ({ [bayla.address!]: 0.05 }),
+    });
+    expect(leg.status === 'ok' && leg.rows.map((r) => [r.usd, ...r.facts])).toEqual([[50, 'out of range', `1,000 ${bayla.symbol} + 0 SOL`]]);
+  });
+
+  it('prints no worth when a side it holds has no price read: part of it would read as all of it', async () => {
+    const leg = await readSolanaRangePositions(OWNER, { read: answer([position()]), prices: async () => ({ [WSOL_MINT]: 200 }) });
+    expect(leg.status === 'ok' && leg.rows[0]!.usd).toBeNull();
+  });
+
+  it('a position whose holdings could not be worked out has no worth, and says so', async () => {
+    const leg = await readSolanaRangePositions(OWNER, { read: answer([position({ amounts: null, fees: null })]), prices });
+    expect(leg.status === 'ok' && leg.rows.map((r) => [r.usd, ...r.facts])).toEqual([[null, 'in range', 'its value could not be worked out just now']]);
+  });
+
+  it('is not read when the read failed: never "no range positions"', async () => {
+    const read = async () => ({ kind: 'unread' as const, detail: 'getTokenAccountsByOwner failed' });
+    expect(await readSolanaRangePositions(OWNER, { read, prices })).toEqual({ status: 'unread', detail: 'getTokenAccountsByOwner failed' });
+  });
+
+  it('is not read when a position was found but not read: a short list is never the list', async () => {
+    const leg = await readSolanaRangePositions(OWNER, { read: answer([position()], [{ position: 'Pos2', detail: 'its pool or the pool’s fee tier did not read' }]), prices });
+    expect(leg).toEqual({ status: 'unread', detail: 'some of your range positions could not be read' });
+  });
+
+  it('is not read when the reader throws', async () => {
+    const leg = await readSolanaRangePositions(OWNER, { read: async () => { throw new Error('the RPC proxy did not answer'); }, prices });
+    expect(leg).toEqual({ status: 'unread', detail: 'the RPC proxy did not answer' });
+  });
+
+  it('a wallet with no range position has none, and that is a read', async () => {
+    const priceOf = vi.fn(prices);
+    expect(await readSolanaRangePositions(OWNER, { read: answer([]), prices: priceOf })).toEqual({ status: 'ok', rows: [] });
+    expect(priceOf).not.toHaveBeenCalled();
+  });
+
+  it('names a coin with no room by its own ticker, says its whole address, and carries it for the picture', async () => {
+    const stranger = key(62).toBase58();
+    tickers.of = { [stranger]: 'WIF' };
+    const leg = await readSolanaRangePositions(OWNER, { read: answer([position({ token: stranger })]), prices: async () => ({ [stranger]: 1, [WSOL_MINT]: 200 }) });
+    expect(leg.status === 'ok' && leg.rows.map((r) => [r.title, r.roomId, r.mint, r.facts.at(-1)])).toEqual([['WIF / SOL range', null, stranger, stranger]]);
   });
 });
 
