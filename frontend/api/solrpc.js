@@ -5,8 +5,9 @@
 // production RPC (Helius/QuickNode/Triton) embeds an API key in the URL, and a
 // VITE_* client var would inline that key into the public bundle (the repo's
 // own [H-35] lesson). Instead the browser talks to THIS same-origin proxy and
-// the keyed URL stays server-side in `SOLANA_RPC_URL`. With no key set it falls
-// back to the public (rate-limited) endpoint.
+// the keyed URL stays server-side in `SOLANA_RPC_URL`. When that upstream cannot
+// answer, the call moves to `SOLANA_RPC_URL_FALLBACK`, then to the public
+// (rate-limited) endpoint (_lib/solanaUpstreams.js: the 2026-11-30 outage).
 //
 // Hardening mirrors the aggregator proxies: POST-only, origin allowlist
 // (fail-closed on prod AND Vercel preview), per-IP rate limit, request + bounded
@@ -17,9 +18,7 @@ import { checkRateLimit } from "./_lib/ratelimit.js";
 import { readBoundedText, MAX_RESPONSE_BYTES } from "./_lib/bodycap.js";
 import { logSafe } from "./_lib/logSafe.js";
 import { isRequestOriginAllowed } from "./_lib/aggregator-proxy.js";
-
-const SOLANA_RPC_UPSTREAM =
-  process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
+import { solanaRpcFetch } from "./_lib/solanaUpstreams.js";
 
 // JSON-RPC requests are small (a signed tx is a few KB; batches a bit more).
 const MAX_REQUEST_BODY_SIZE = 64 * 1024;
@@ -30,6 +29,9 @@ const MAX_REQUEST_BODY_SIZE = 64 * 1024;
 // and the browser's senders read a send error by its words (submit.ts, ladder/write.ts,
 // islandBasketSol.ts, walletThrow.ts); "Upstream RPC error" already falls through to the
 // watch. Pinned in __tests__/solrpc.stall.test.js.
+// Each upstream gets this long; all of them together twice this (solanaUpstreams.js), so a
+// hung first upstream still leaves the next one a full try. A send that timed out on one
+// and is sent again on the next is the same signed transaction: it can land only once.
 const UPSTREAM_TIMEOUT_MS = 8000;
 
 // AUDIT 2026-07-12 (backend audit, L-1): JSON-RPC method allowlist. Without it,
@@ -214,13 +216,19 @@ export default async function handler(req, res) {
 
   let upstreamRes;
   try {
-    upstreamRes = await fetch(SOLANA_RPC_UPSTREAM, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: raw,
-      // Stays armed through the bounded read below.
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    });
+    upstreamRes = await solanaRpcFetch(
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: raw,
+      },
+      {
+        // Each try's deadline stays armed through the bounded read below.
+        timeoutMs: UPSTREAM_TIMEOUT_MS,
+        // The upstream's place in the list, never its URL: a keyed URL carries its key.
+        onSkip: (n, why) => console.error(`[solrpc] upstream ${n} could not answer (${logSafe(why)}); trying the next`),
+      },
+    );
   } catch (err) {
     console.error("[solrpc] fetch error:", logSafe(err));
     return res.status(502).json({ error: "Upstream RPC error" });
@@ -244,6 +252,9 @@ export default async function handler(req, res) {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cache-Control", "private, no-store");
+  // Which upstream answered (1 = the keyed one), by its place in the list: the synthetic
+  // monitor reads it to say "the venue is running on its spare" before the spare runs out too.
+  if (upstreamRes.upstream) res.setHeader("X-Solana-Upstream", String(upstreamRes.upstream));
 
   if (!upstreamRes.ok) {
     console.error(`[solrpc] upstream HTTP ${upstreamRes.status}`);

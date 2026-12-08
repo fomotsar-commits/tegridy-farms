@@ -309,7 +309,10 @@ export async function buildSwapTransaction(params: {
     kind: 'swap',
     user: params.userPublicKey,
     quote: params.quote,
-    feeBps: feeAccount ? SOLANA_PLATFORM_FEE_BPS : 0,
+    // The rate the quote asked for (getQuote's platformFeeBpsFor), never the base rate: a
+    // pair of majors is quoted at 5 bp, and holding its swap to 50 refused every SOL ↔
+    // USDC, USDT or staked-SOL swap as "a different fee than the venue set".
+    feeBps: feeAccount ? platformFeeBpsFor(params.quote.inputMint, params.quote.outputMint) : 0,
     feeAccount,
     maxPriorityLamports: MAX_PRIORITY_LAMPORTS,
     ...(call ? { call: { caller: call.caller, reference: call.reference, cutBps: call.cutBps, lamports: call.lamports.toString() } } : {}),

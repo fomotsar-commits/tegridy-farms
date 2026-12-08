@@ -49,7 +49,7 @@ import { FinePrint } from '../ui/FinePrint';
 import { useTabListKeys } from '../../hooks/useTabListKeys';
 import { useSafeConnectModal } from '../../hooks/useSafeConnectModal';
 import { useReceiptOutcome } from '../../hooks/useReceiptOutcome';
-import { surfaceTxError, noteReplacement } from '../../lib/txErrors';
+import { surfaceTxError, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 import { artImgProps } from '../../lib/artSrcSet';
 import { useWalletCollectionNfts } from '../../lib/gondi/walletNfts';
 import { FLOOR_SHARES, floorShareAmount, lendLinkCollection, lenderLink, rateRank, requestAsLendForm } from '../../lib/gondi/lendDesk';
@@ -363,19 +363,31 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
   // step on a read that did not come back.
   const step = wethShort === null || needsApproval === null ? 0 : wethShort > 0n ? 0 : needsApproval ? 1 : 2;
 
+  // What the WETH and the allowance had to reach when each step was pressed. A step is done
+  // when the read reaches that, never the amount typed since: lowering the box under what is
+  // held made a wrap still pending read as landed, and its warning came down.
+  const [wrapTarget, setWrapTarget] = useState<bigint | null>(null);
+  const [approveTarget, setApproveTarget] = useState<bigint | null>(null);
+
   const { writeContract: wrap, data: wrapTx, isPending: wrapping, reset: resetWrap } = useWriteContract();
-  const wrapQuery = useWaitForTransactionReceipt({ hash: wrapTx, onReplaced: noteReplacement });
-  const { isSuccess: wrapOk, isReverted: wrapReverted } = useReceiptOutcome(wrapQuery, {
+  const wrapQuery = useWaitForTransactionReceipt({ hash: wrapTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
+  // An unread wrap or approval may have landed: its read is made again, or the form still offers
+  // it. The form waits for that read, and a step it shows done draws no warning.
+  const { isSuccess: wrapOk, isReverted: wrapReverted, isRereading: wrapRereading } = useReceiptOutcome(wrapQuery, {
     hash: wrapTx,
     chainId: CHAIN_ID,
     repeatCost: 'wrapping again turns more of your ETH into WETH, which you can unwrap.',
+    reread: refetchWeth,
+    landed: wrapTarget !== null && typeof wethBalance === 'bigint' && wethBalance >= wrapTarget,
   });
   const { writeContract: approve, data: approveTx, isPending: approving, reset: resetApprove } = useWriteContract();
-  const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement });
-  const { isSuccess: approveOk, isReverted: approveReverted } = useReceiptOutcome(approveQuery, {
+  const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
+  const { isSuccess: approveOk, isReverted: approveReverted, isRereading: approveRereading } = useReceiptOutcome(approveQuery, {
     hash: approveTx,
     chainId: CHAIN_ID,
     repeatCost: 'a second approval only costs gas.',
+    reread: refetchAllowance,
+    landed: approveTarget !== null && typeof allowance === 'bigint' && allowance >= approveTarget,
   });
   const { signTypedDataAsync } = useSignTypedData();
 
@@ -400,7 +412,9 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
     if (approveReverted) toast.error('Approval reverted on-chain. Nothing was approved.');
   }, [approveReverted]);
 
-  const busy = wrapping || wrapQuery.isLoading || approving || approveQuery.isLoading || signing;
+  const wrapWaits = wrapQuery.isLoading || wrapRereading;
+  const approveWaits = approveQuery.isLoading || approveRereading;
+  const busy = wrapping || wrapWaits || approving || approveWaits || signing;
 
   const preflight = (): boolean => {
     // Wrong chain: the loan contract only exists on Ethereum mainnet.
@@ -413,11 +427,12 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
   };
 
   const handleWrap = () => {
-    if (!preflight() || wethShort === null || wethShort === 0n) return;
+    if (!preflight() || needed === null || wethShort === null || wethShort === 0n) return;
     if (ethBalance && ethBalance.value < wethShort) {
       toast.error(`You need ${fmtWethUp(wethShort)} more ETH to wrap.`);
       return;
     }
+    setWrapTarget(needed);
     wrap(
       { chainId: CHAIN_ID, address: WETH_ADDRESS, abi: WETH_DEPOSIT_ABI, functionName: 'deposit', value: wethShort },
       { onError: (err) => surfaceTxError(err, toast, { component: 'NFTLendingSection.wrap' }) },
@@ -426,6 +441,7 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
 
   const handleApprove = () => {
     if (!preflight() || needed === null) return;
+    setApproveTarget(needed);
     approve(
       { chainId: CHAIN_ID, address: WETH_ADDRESS, abi: ERC20_ABI, functionName: 'approve', args: [GONDI_LOAN_ADDRESS, needed] },
       { onError: (err) => surfaceTxError(err, toast, { component: 'NFTLendingSection.approveWeth' }) },
@@ -514,9 +530,9 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
   const primary = !isConnected
     ? { label: 'Connect Wallet', onClick: openConnectModal ?? (() => {}) }
     : step === 0 && wethShort !== null && wethShort > 0n
-    ? { label: wrapping ? 'Confirm in Wallet...' : wrapQuery.isLoading ? 'Wrapping...' : `Wrap ${fmtWethUp(wethShort)} ETH to WETH`, onClick: handleWrap }
+    ? { label: wrapping ? 'Confirm in Wallet...' : wrapWaits ? 'Wrapping...' : `Wrap ${fmtWethUp(wethShort)} ETH to WETH`, onClick: handleWrap }
     : step === 1
-    ? { label: approving ? 'Confirm in Wallet...' : approveQuery.isLoading ? 'Approving...' : `Approve ${needed !== null ? fmtWethUp(needed) : ''} WETH`, onClick: handleApprove }
+    ? { label: approving ? 'Confirm in Wallet...' : approveWaits ? 'Approving...' : `Approve ${needed !== null ? fmtWethUp(needed) : ''} WETH`, onClick: handleApprove }
     : { label: signing ? 'Sign in Wallet...' : 'Sign Offer (no gas)', onClick: () => void handleSign() };
   // Every box the offer needs holds a valid value: the button is faded until then, so a
   // full-colour button always means a click goes to the wallet, not to an error toast.
@@ -1008,7 +1024,7 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   const knownNotOwned = !!address && !!owner && !ownsPledged;
 
   const { writeContract: approveNft, data: approveTx, isPending: approving } = useWriteContract();
-  const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement });
+  const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isSuccess: approveOk, isReverted: approveReverted } = useReceiptOutcome(approveQuery, {
     hash: approveTx,
     chainId: CHAIN_ID,
@@ -1030,7 +1046,7 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   const owned = useWalletCollectionNfts(address, offer.nftCollateralAddress, isExpanded && anyToken && LENDING_LIVE);
 
   const { writeContract: emitLoan, data: borrowTx, isPending: borrowing } = useWriteContract();
-  const borrowQuery = useWaitForTransactionReceipt({ hash: borrowTx, onReplaced: noteReplacement });
+  const borrowQuery = useWaitForTransactionReceipt({ hash: borrowTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isSuccess: borrowOk, isReverted: borrowReverted } = useReceiptOutcome(borrowQuery, {
     hash: borrowTx,
     chainId: CHAIN_ID,

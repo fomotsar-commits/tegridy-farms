@@ -37,12 +37,14 @@ let writeHash: string | undefined;
 const toastError = vi.fn();
 const toastSuccess = vi.fn();
 const toastWarning = vi.fn();
+const toastDismiss = vi.fn();
 
 vi.mock('sonner', () => ({
   toast: {
     error: (...a: unknown[]) => toastError(...a),
     success: (...a: unknown[]) => toastSuccess(...a),
     warning: (...a: unknown[]) => toastWarning(...a),
+    dismiss: (...a: unknown[]) => toastDismiss(...a),
     info: vi.fn(),
   },
 }));
@@ -82,6 +84,7 @@ beforeEach(() => {
   toastError.mockReset();
   toastSuccess.mockReset();
   toastWarning.mockReset();
+  toastDismiss.mockReset();
   account = '0x00000000000000000000000000000000000000A1';
   writeHash = undefined;
   receiptState = { isSuccess: false, isError: false };
@@ -223,6 +226,79 @@ describe('a receipt is not a success', () => {
     expect(opts.description).toMatch(/a second deposit moves the funds again/);
     expect(toastError).not.toHaveBeenCalled();
     expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  // The wait ends at its limit, and a return to the tab starts it again. What that second
+  // read finds must still count: an unread warning is not the transaction's end.
+  it('a success read AFTER the unread warning still confirms the deposit', async () => {
+    writeHash = '0xabc';
+    readContract.mockResolvedValue(0n);
+    const { result, rerender } = renderHook(() => useYieldDeposit({ venue: LIDO, amountText: '1', rocket: null }));
+    act(() => result.current.submit());
+    receiptState = { isSuccess: false, isError: true, error: new TransactionReceiptNotFoundError({ hash: '0xabc' }) };
+    rerender();
+    await waitFor(() => expect(toastWarning).toHaveBeenCalledTimes(1));
+    receiptState = { data: { status: 'success', blockNumber: 100n }, isSuccess: true, isError: false };
+    rerender();
+    await waitFor(() => expect(result.current.phase).toBe('done'));
+    expect(toastSuccess.mock.calls[0]![0]).toBe('Deposit confirmed on-chain');
+  });
+
+  // "We can't tell whether it went through" beside "Deposit confirmed on-chain" is false.
+  it('and that later read takes the unread warning down', async () => {
+    writeHash = '0xabd';
+    readContract.mockResolvedValue(0n);
+    const { result, rerender } = renderHook(() => useYieldDeposit({ venue: LIDO, amountText: '1', rocket: null }));
+    act(() => result.current.submit());
+    receiptState = { isSuccess: false, isError: true, error: new TransactionReceiptNotFoundError({ hash: '0xabd' }) };
+    rerender();
+    await waitFor(() => expect(toastWarning).toHaveBeenCalledTimes(1));
+    expect(toastDismiss).not.toHaveBeenCalled();
+    receiptState = { data: { status: 'success', blockNumber: 100n }, isSuccess: true, isError: false };
+    rerender();
+    await waitFor(() => expect(toastDismiss).toHaveBeenCalledWith('unconfirmed-0xabd'));
+  });
+
+  it('a revert read later takes it down too', async () => {
+    writeHash = '0xabe';
+    const { result, rerender } = renderHook(() => useYieldDeposit({ venue: LIDO, amountText: '1', rocket: null }));
+    act(() => result.current.submit());
+    receiptState = { isSuccess: false, isError: true, error: new TransactionReceiptNotFoundError({ hash: '0xabe' }) };
+    rerender();
+    await waitFor(() => expect(toastWarning).toHaveBeenCalledTimes(1));
+    receiptState = {
+      isSuccess: false,
+      isError: true,
+      error: new CallExecutionError(new ExecutionRevertedError({ message: 'execution reverted' }), {}),
+    };
+    rerender();
+    await waitFor(() => expect(toastDismiss).toHaveBeenCalledWith('unconfirmed-0xabe'));
+  });
+
+  it('a revert read AFTER the unread warning is said, and a second unread is not', async () => {
+    writeHash = '0xabc';
+    const unread = { isSuccess: false, isError: true, error: new TransactionReceiptNotFoundError({ hash: '0xabc' }) };
+    const { result, rerender } = renderHook(() => useYieldDeposit({ venue: LIDO, amountText: '1', rocket: null }));
+    act(() => result.current.submit());
+    receiptState = unread;
+    rerender();
+    await waitFor(() => expect(toastWarning).toHaveBeenCalledTimes(1));
+    receiptState = { isSuccess: false, isError: false };
+    rerender();
+    receiptState = unread;
+    rerender();
+    receiptState = { isSuccess: false, isError: false };
+    rerender();
+    receiptState = {
+      isSuccess: false,
+      isError: true,
+      error: new CallExecutionError(new ExecutionRevertedError({ message: 'execution reverted' }), {}),
+    };
+    rerender();
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    expect(toastError.mock.calls[0]![0]).toMatch(/reverted on-chain/i);
+    expect(result.current.phase).toBe('failed');
+    expect(toastWarning).toHaveBeenCalledTimes(1);
   });
 
   it('reads the receipt token at TWO named blocks on a real success', async () => {

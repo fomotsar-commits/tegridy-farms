@@ -1,43 +1,100 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { getTxUrl } from '../lib/explorer';
 import {
   receiptOutcome,
   surfaceReplacedTx,
   surfaceUnconfirmedTx,
+  withdrawUnconfirmedTx,
   type ReceiptQueryLike,
   type ReceiptReplacement,
 } from '../lib/txErrors';
 
 /**
- * `receiptOutcome()` plus the warnings every receipt wait owes an unreadable
- * receipt and a replaced transaction.
- *
- * wagmi THROWS on a reverted receipt, so a real revert arrives on `isError` next
- * to "we could not read the receipt" (see the measurement table in
- * lib/txErrors.ts). The surfaces that call this used to derive a revert as
- * `isSuccess && data.status !== 'success'`, a shape wagmi 3 never produces, and
- * never read `isError` at all: a revert and an unread receipt were both silent,
- * or left a step latched on "confirming".
- *
- * The revert is left to the caller. Its words, and what it resets or refetches,
- * belong to the surface. The unreadable and replaced warnings do not: each is the
- * same sentence everywhere, keyed on the hash, with only the cost of a resend
- * written per call site.
+ * `receiptOutcome()` plus the two warnings every receipt wait owes: unread, and replaced. wagmi
+ * throws on a reverted receipt, so a revert and an unread receipt both arrive on `isError`
+ * (lib/txErrors.ts); the revert's words stay with the caller.
+ * A surface that can check the step on the chain passes `reread` (run when the wait ends
+ * unread; the warning waits for it) and `landed` (that read shows the step done: no warning).
  */
 export function useReceiptOutcome(
   query: ReceiptQueryLike,
-  opts: { hash: `0x${string}` | undefined; chainId: number; repeatCost: string },
-): ReturnType<typeof receiptOutcome> {
-  const { hash, chainId, repeatCost } = opts;
+  opts: { hash: `0x${string}` | undefined; chainId: number; repeatCost: string; reread?: () => unknown; landed?: boolean },
+): ReturnType<typeof receiptOutcome> & { isRereading: boolean } {
+  const { hash, chainId, repeatCost, reread, landed } = opts;
   const outcome = receiptOutcome(query, hash);
-  const { isReceiptUnreadable } = outcome;
+  const step = useUnreadStep(outcome.isReceiptUnreadable, hash, reread, landed);
   useEffect(() => {
-    if (!isReceiptUnreadable || !hash) return;
-    surfaceUnconfirmedTx(toast, { hash, explorerUrl: getTxUrl(chainId, hash), repeatCost });
-  }, [isReceiptUnreadable, hash, chainId, repeatCost]);
+    if (!hash || !step || step === 'reading') return;
+    if (step === 'landed') withdrawUnconfirmedTx(hash);
+    else surfaceUnconfirmedTx(toast, { hash, explorerUrl: getTxUrl(chainId, hash), repeatCost });
+  }, [step, hash, chainId, repeatCost]);
+  useWithdrawOnAnswer(outcome.isSuccess || outcome.isReverted || outcome.isReplaced, hash);
   useReplacedTxNotice(outcome, hash, chainId);
-  return outcome;
+  return { ...outcome, isRereading: step === 'reading' };
+}
+
+/**
+ * How long the warning waits for the surface's own read: a node that cannot read a receipt
+ * may not answer that either. A read back later still counts.
+ */
+const REREAD_HOLD_MS = 6_000;
+
+/**
+ * Where an unread step stands by the surface's own read of the chain. 'reading' while `reread`
+ * runs, for REREAD_HOLD_MS at most; then 'landed' once `landed` has been true for this hash,
+ * and it stays so: the same step asked for again later is a new one. Null unless the wait for
+ * `hash` ended unread.
+ */
+export function useUnreadStep(
+  unread: boolean,
+  hash: string | undefined,
+  reread?: () => unknown,
+  landed?: boolean,
+): 'reading' | 'landed' | 'unseen' | null {
+  const latest = useRef(reread);
+  useEffect(() => {
+    latest.current = reread;
+  });
+  const [readFor, setReadFor] = useState<string>();
+  const [landedFor, setLandedFor] = useState<string>();
+  useEffect(() => {
+    if (!unread || !hash || !latest.current) return;
+    // Only the read this wait started may end it: an earlier step's can be back after this one's.
+    let current = true;
+    const settle = () => {
+      if (current) setReadFor(hash);
+    };
+    const cap = setTimeout(settle, REREAD_HOLD_MS);
+    void (async () => {
+      try {
+        await latest.current?.();
+      } catch {
+        // A read that failed proves nothing: the step stays unseen.
+      }
+      clearTimeout(cap);
+      settle();
+    })();
+    return () => {
+      current = false;
+      clearTimeout(cap);
+    };
+  }, [unread, hash]);
+  if (!unread || !hash) return null;
+  if (reread && readFor !== hash) return 'reading';
+  if (landed && landedFor !== hash) setLandedFor(hash);
+  return landed || landedFor === hash ? 'landed' : 'unseen';
+}
+
+/**
+ * Once the wait for `hash` has its answer, "we can't tell whether it went through" is false:
+ * the unread warning comes down. For a surface that says what that answer was;
+ * `useReceiptOutcome()` already includes it.
+ */
+export function useWithdrawOnAnswer(answered: boolean, hash: string | undefined): void {
+  useEffect(() => {
+    if (answered && hash) withdrawUnconfirmedTx(hash);
+  }, [answered, hash]);
 }
 
 /**
