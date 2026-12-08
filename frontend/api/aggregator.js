@@ -208,14 +208,16 @@ const CONFIGS = {
       const shareable = (path === "swap/v1/quote" && query.platformFeeBps == null) || path === "price/v3";
       return shareable ? "s-maxage=30, stale-while-revalidate=15" : null;
     },
-    // swap/v1/{quote,swap} (trade) + tokens/v2/search (any-pair token search +
+    // swap/v1/{quote,swap,swap-instructions} (trade; swap-instructions is the
+    // aggregator's one swap instruction for a split order, which the site puts into a
+    // transaction of its own) + tokens/v2/search (any-pair token search +
     // paste-a-mint resolve). Exact segment matches only — keep the surface narrow.
     matchPath: (segments) => {
       if (
         segments.length === 3 &&
         segments[0] === "swap" &&
         segments[1] === "v1" &&
-        (segments[2] === "quote" || segments[2] === "swap")
+        (segments[2] === "quote" || segments[2] === "swap" || segments[2] === "swap-instructions")
       ) {
         return true;
       }

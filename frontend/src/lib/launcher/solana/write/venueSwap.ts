@@ -4,6 +4,10 @@
 // pay (`aggregator`); the bytes go through `buildAndSimulate`. What is paid out goes to
 // the signer's own associated account: the pool program does not check whose it is.
 // Nothing here signs or sends.
+//
+// A split (kind `split-swap`, `prepareSplitSwap`) is the same swap for PART of the order,
+// read and checked the same way, with the aggregator's one swap instruction for the rest
+// after it, in one transaction: both fill or neither does.
 
 import { createAssociatedTokenAccountIdempotentInstruction } from '@solana/spl-token';
 import { PublicKey, type TransactionInstruction } from '@solana/web3.js';
@@ -21,10 +25,13 @@ import { QUOTE_COINS_OR, isWithdrawOnly, readPair, withdrawOnlyRefusal } from '.
 import { BUILDABLE_EXTENSIONS, EXACT_EXTENSIONS, decodeMintAccount, extensionPlain } from '../../../solana/lp/tokenSafety';
 import { MAX_OWN_PRIORITY_LAMPORTS } from './budget';
 import { LP_COPY, POOL_READ_FAILED, accountCheck, coinAccount, feeLine, poolPins, readPoolForWrite, tokenFeeAt, type AccountWant } from './liquidity';
-import { bodySteps, buildAndSimulate, notSent } from './prepare';
+import { bodySteps, buildAndSimulate, notRead, notSent } from './prepare';
+import { clipDetail } from '../curve/read';
 import { slippageProblem } from './trade';
-import type { AggregatorSeen, IntentStep, Prepared, SwapOpenGate, TxSummary, TxVersion, WatchList, WriteRpc } from './types';
+import type { AggregatorLeg, AggregatorSeen, IntentStep, Prepared, PreState, SwapOpenGate, TxSummary, TxVersion, WatchList, WriteRpc } from './types';
+import type { Expectation } from './types';
 import { closeWsolIxs, openWsolIx, syncCredit, wrapIxs, wsolPlanFrom, type WsolPlan } from './wsol';
+import { SPLIT_ROUTE_COPY } from '../../../solana/swap/splitCopy';
 
 export const VENUE_SWAP_COPY = {
   notOurPair: `This site swaps in pools that pair a token with ${QUOTE_COINS_OR} only.`,
@@ -44,6 +51,20 @@ export const VENUE_SWAP_COPY = {
   cannotSize: 'This site cannot open your account for what this swap pays out, so nothing was built.',
 } as const;
 
+export const SPLIT_SWAP_COPY = {
+  needsV1: 'Splitting a swap needs a wallet that signs the newer transaction format. Nothing was built.',
+  legsDisagree: 'The two parts of this split do not add up to the order. Nothing was built.',
+  noLongerBetter: SPLIT_ROUTE_COPY.noLongerBetter,
+  transferFee: 'This token keeps a fee on every transfer, so this site does not split its swaps. Nothing was built.',
+} as const;
+
+/**
+ * How many token accounts' deposits a split's aggregator part may take together, for
+ * accounts a venue on its route opens for the wallet. Pump.fun's AMM opens one (137 bytes,
+ * less than one token account's deposit) on a wallet's first buy there.
+ */
+const LEG_OPENS_MAX = 2n;
+
 export interface VenueSwapArgs {
   owner: PublicKey;
   /** The format the connected wallet signs (txVersion.ts); legacy when unset. */
@@ -61,6 +82,8 @@ export interface VenueSwapArgs {
   aggregator: AggregatorSeen;
 }
 
+type NotBuilt = Extract<Prepared, { ok: false }>;
+
 function amountOf(acc: RawAccount | null): bigint {
   return acc && acc.data.length >= 72 ? new DataView(acc.data.buffer, acc.data.byteOffset, acc.data.byteLength).getBigUint64(64, true) : 0n;
 }
@@ -72,7 +95,18 @@ function amountOf(acc: RawAccount | null): bigint {
  */
 export function swapStepsProblem(
   steps: IntentStep[],
-  want: { pool: PublicKey; inputMint: PublicKey; outputMint: PublicKey; amountIn: bigint; minimumAmountOut: bigint; wraps: bigint | null; opens: PublicKey[]; closes: boolean },
+  want: {
+    pool: PublicKey;
+    inputMint: PublicKey;
+    outputMint: PublicKey;
+    amountIn: bigint;
+    minimumAmountOut: bigint;
+    wraps: bigint | null;
+    opens: PublicKey[];
+    closes: boolean;
+    /** A split's other part: the aggregator's swap, exactly as quoted. Absent: there is none. */
+    aggregator?: { amountIn: bigint; quotedOut: bigint; minimumAmountOut: bigint };
+  },
 ): string | null {
   const body = bodySteps(steps);
   const swaps = body.filter((s) => s.kind === 'pool-swap');
@@ -81,6 +115,17 @@ export function swapStepsProblem(
   if (s.amountIn !== want.amountIn || s.minimumAmountOut !== want.minimumAmountOut) return 'The swap in the transaction does not match the quote.';
   if (!s.pool.equals(want.pool)) return 'The swap names a different pool.';
   if (!s.inputMint.equals(want.inputMint) || !s.outputMint.equals(want.outputMint)) return 'The swap trades different tokens than the quote.';
+  const legs = body.filter((x) => x.kind === 'aggregator-swap');
+  const leg = legs[0];
+  if (!want.aggregator) {
+    if (legs.length !== 0) return 'The transaction swaps through the aggregator, and this swap does not.';
+  } else if (
+    legs.length !== 1 || !leg || leg.kind !== 'aggregator-swap' ||
+    leg.amountIn !== want.aggregator.amountIn || leg.quotedOut !== want.aggregator.quotedOut || leg.minimumAmountOut !== want.aggregator.minimumAmountOut ||
+    !leg.inputMint.equals(want.inputMint) || !leg.outputMint.equals(want.outputMint)
+  ) {
+    return 'The aggregator’s part of the transaction does not match its quote.';
+  }
   const wraps = body.filter((x) => x.kind === 'wrap-sol');
   const syncs = body.filter((x) => x.kind === 'sync-wsol').length;
   if (want.wraps === null) {
@@ -97,7 +142,24 @@ export function swapStepsProblem(
   return null;
 }
 
-export async function prepareVenueSwap(rpc: WriteRpc, gate: SwapOpenGate, a: VenueSwapArgs): Promise<Prepared> {
+/** Steps 1 to 4 of either builder: the inputs, one fresh read of the pool and its token, and its quote at any amount. */
+interface OwnPoolRead {
+  cfg: SwapOpenGate['cfg'];
+  coin: NonNullable<ReturnType<typeof readPair>>['quote'];
+  tokenMint: PublicKey;
+  paysCoin: boolean;
+  snap: Exclude<Awaited<ReturnType<typeof readPoolForWrite>>, string | typeof POOL_READ_FAILED>;
+  config: NonNullable<OwnPoolRead['snap']['view']['config']>;
+  tokenFee: Exclude<ReturnType<typeof tokenFeeAt>, string>;
+  tokenProgram: PublicKey;
+  tokenDecimals: number;
+  /** The pool's own quote for `amountIn` of `inputMint`, by the chain's clock; null when it gives none. */
+  quote: (amountIn: bigint) => ReturnType<typeof quoteOwnPool>;
+}
+
+type OwnSwapArgs = Pick<VenueSwapArgs, 'owner' | 'pool' | 'inputMint' | 'outputMint' | 'amountIn' | 'slippageBps'>;
+
+async function readOwnPool(rpc: WriteRpc, gate: SwapOpenGate, a: OwnSwapArgs): Promise<OwnPoolRead | NotBuilt> {
   // 1. Inputs.
   const bad = slippageProblem(a.slippageBps);
   if (bad) return notSent('build', bad);
@@ -147,23 +209,34 @@ export async function prepareVenueSwap(rpc: WriteRpc, gate: SwapOpenGate, a: Ven
   const config = view.config;
   if (!config) return notSent('build', VENUE_SWAP_COPY.feesUnread);
 
-  // 4. The quote, by the CHAIN's clock, and the routing rule held on it.
+  // 4. The quote, by the CHAIN's clock.
   if (snap.chainNow === null && p.openTime > 0n) return notSent('build', VENUE_SWAP_COPY.noClock);
-  const quoted = quoteOwnPool(
-    view.snapshot,
-    config,
-    a.inputMint.toBase58(),
-    a.amountIn,
-    snap.chainNow === null ? 0 : Number(snap.chainNow),
-    poolFeesOf(coinIs0, tokenFee),
-  );
-  if (!quoted) return notSent('build', VENUE_SWAP_COPY.cannotPrice);
-  if (a.aggregator.kind === 'quoted' && quoted.outAmount < a.aggregator.out) {
-    return notSent('build', a.aggregator.when === 'now' ? VENUE_SWAP_COPY.routeMoved : VENUE_SWAP_COPY.underLastQuote);
-  }
-  const minimumAmountOut = applySlippage(quoted.outAmount, a.slippageBps);
-  if (minimumAmountOut === null || minimumAmountOut <= 0n) return notSent('build', VENUE_SWAP_COPY.tooSmall);
+  const now = snap.chainNow === null ? 0 : Number(snap.chainNow);
+  const fees = poolFeesOf(coinIs0, tokenFee);
+  const inputMint = a.inputMint.toBase58();
+  return {
+    cfg, coin, tokenMint, paysCoin, snap, config, tokenFee, tokenProgram, tokenDecimals,
+    quote: (amountIn) => quoteOwnPool(view.snapshot, config, inputMint, amountIn, now, fees),
+  };
+}
 
+/** Steps 5 to 7: the wallet's two accounts, the wrapped-SOL plan, and the pool's pins. `spend` is what leaves the wallet in all. */
+interface OwnAccounts {
+  input: { program: PublicKey; decimals: number; name: string };
+  output: { program: PublicKey; decimals: number; name: string };
+  inIsSol: boolean;
+  outIsSol: boolean;
+  notices: string[];
+  outRent: bigint | null;
+  plan: WsolPlan | null;
+  pins: Exclude<ReturnType<typeof poolPins>, string>;
+  inAccount: PublicKey;
+  outAccount: PublicKey;
+  tokenAccounts: WatchList['tokenAccounts'];
+}
+
+function ownAccounts(r: OwnPoolRead, a: OwnSwapArgs, spend: bigint): OwnAccounts | NotBuilt {
+  const { snap, coin, tokenMint, tokenProgram, tokenDecimals, paysCoin } = r;
   // 5. The wallet's two accounts. SOL is wrapped from the wallet itself; anything else
   // paid in must already sit in the signer's own account for it.
   const tokenWant = (use: AccountWant['use']): AccountWant => ({ owner: a.owner, mint: tokenMint, program: tokenProgram, use, what: 'token', decimals: tokenDecimals });
@@ -187,9 +260,9 @@ export async function prepareVenueSwap(rpc: WriteRpc, gate: SwapOpenGate, a: Ven
   if (!inIsSol) {
     if (!input.held.account) return notSent('build', VENUE_SWAP_COPY.noSource(input.name, input.held.address.toBase58()));
     const have = amountOf(input.held.account);
-    if (have < a.amountIn) {
+    if (have < spend) {
       const fmt = (v: bigint) => `${formatTokenAmount(v, input.decimals, input.decimals).text} ${input.name}`;
-      return notSent('build', VENUE_SWAP_COPY.short(fmt(a.amountIn), fmt(have)));
+      return notSent('build', VENUE_SWAP_COPY.short(fmt(spend), fmt(have)));
     }
   }
   const outCheck = accountCheck(output.held.account, output.want('destination'));
@@ -207,41 +280,111 @@ export async function prepareVenueSwap(rpc: WriteRpc, gate: SwapOpenGate, a: Ven
     plan = made;
   }
 
-  // 7. Pins, and the one swap built from them.
-  const pins = poolPins(cfg, view, { tokenMint, lpAccount: snap.lp.address });
+  // 7. Pins.
+  const pins = poolPins(r.cfg, snap.view, { tokenMint, lpAccount: snap.lp.address });
   if (typeof pins === 'string') return notSent('build', pins);
-  const in0 = a.inputMint.equals(pins.token0Mint);
   const inAccount = associatedTokenAddress(a.inputMint, a.owner, input.program);
   const outAccount = associatedTokenAddress(a.outputMint, a.owner, output.program);
-  const swap = swapBaseInputIx({
-    programId: cfg.cpSwapProgram,
-    payer: a.owner,
-    ammConfig: pins.ammConfig,
-    poolState: pins.address,
-    inputTokenAccount: inAccount,
-    outputTokenAccount: outAccount,
-    inputVault: in0 ? pins.vault0 : pins.vault1,
-    outputVault: in0 ? pins.vault1 : pins.vault0,
-    inputTokenProgram: input.program,
-    outputTokenProgram: output.program,
-    inputTokenMint: a.inputMint,
-    outputTokenMint: a.outputMint,
-    observationState: pins.observation,
-    amountIn: a.amountIn,
-    minimumAmountOut,
-  });
-  const openOut = createAssociatedTokenAccountIdempotentInstruction(a.owner, outAccount, a.owner, a.outputMint, output.program);
-  const body: TransactionInstruction[] = !plan
-    ? [openOut, swap]
-    : inIsSol
-      ? [openWsolIx(a.owner), ...wrapIxs(a.owner, a.amountIn), openOut, swap, ...closeWsolIxs(plan, a.owner)]
-      : [openWsolIx(a.owner), swap, ...closeWsolIxs(plan, a.owner)];
 
   const tokenAccounts: WatchList['tokenAccounts'] = [];
   if (!inIsSol) tokenAccounts.push({ account: inAccount, mint: a.inputMint, role: paysCoin ? 'quote' : 'token', decimals: input.decimals });
   if (!outIsSol) tokenAccounts.push({ account: outAccount, mint: a.outputMint, role: paysCoin ? 'token' : 'quote', decimals: output.decimals });
   // The wrapped-SOL account is always watched, so a balance check can name it.
   if (plan) tokenAccounts.push({ account: plan.ata, mint: WSOL_MINT, role: 'wsol', decimals: 9 });
+  return { input, output, inIsSol, outIsSol, notices, outRent, plan, pins, inAccount, outAccount, tokenAccounts };
+}
+
+/** The one swap in our pool, built from the pins. */
+function ownSwapIx(r: OwnPoolRead, acc: OwnAccounts, a: OwnSwapArgs, amountIn: bigint, minimumAmountOut: bigint): TransactionInstruction {
+  const { pins } = acc;
+  const in0 = a.inputMint.equals(pins.token0Mint);
+  return swapBaseInputIx({
+    programId: r.cfg.cpSwapProgram,
+    payer: a.owner,
+    ammConfig: pins.ammConfig,
+    poolState: pins.address,
+    inputTokenAccount: acc.inAccount,
+    outputTokenAccount: acc.outAccount,
+    inputVault: in0 ? pins.vault0 : pins.vault1,
+    outputVault: in0 ? pins.vault1 : pins.vault0,
+    inputTokenProgram: acc.input.program,
+    outputTokenProgram: acc.output.program,
+    inputTokenMint: a.inputMint,
+    outputTokenMint: a.outputMint,
+    observationState: pins.observation,
+    amountIn,
+    minimumAmountOut,
+  });
+}
+
+/** The body around the swaps: open what is paid out into, wrap `spend` when SOL is paid in, close the wrapped-SOL account when the plan says so. */
+function bodyAround(acc: OwnAccounts, a: OwnSwapArgs, spend: bigint, swaps: TransactionInstruction[]): TransactionInstruction[] {
+  const { plan } = acc;
+  const openOut = createAssociatedTokenAccountIdempotentInstruction(a.owner, acc.outAccount, a.owner, a.outputMint, acc.output.program);
+  return !plan
+    ? [openOut, ...swaps]
+    : acc.inIsSol
+      ? [openWsolIx(a.owner), ...wrapIxs(a.owner, spend), openOut, ...swaps, ...closeWsolIxs(plan, a.owner)]
+      : [openWsolIx(a.owner), ...swaps, ...closeWsolIxs(plan, a.owner)];
+}
+
+/**
+ * The balance the simulation must show: at most `spend` goes out, at least `minOut` comes in.
+ * No upper bound on either: a token a stranger sends in after the balance read must not block it.
+ */
+function expectAround(acc: OwnAccounts, a: OwnSwapArgs, spend: bigint, minOut: bigint): (pre: PreState, rents: { tokenAccount: bigint }) => Expectation {
+  const { plan, outAccount, inAccount, outRent, inIsSol } = acc;
+  return (pre, rents) => {
+    const exists = (k: PublicKey) => pre.tokens.get(k.toBase58())?.exists ?? false;
+    const openCost = exists(outAccount) ? 0n : outRent ?? 0n;
+    const outRow = { account: outAccount, mint: a.outputMint, minDelta: minOut, maxDelta: 2n ** 64n };
+    const inRow = { account: inAccount, mint: a.inputMint, minDelta: -spend, maxDelta: 2n ** 64n };
+    if (!plan) return { maxSolOut: openCost, tokens: [inRow, outRow] };
+    // A wrapped-SOL account we create and do not close keeps its rent.
+    const wsolRent = !exists(plan.ata) && !plan.closeAfter ? rents.tokenAccount : 0n;
+    if (inIsSol) {
+      // Whatever was wrapped in is swapped out. Closed: the wrapped-SOL balance ends
+      // where it began. Kept: at least what the wrap's sync credits from lamports it
+      // already held, so the person's own wrapped SOL is never spent.
+      const kept = plan.closeAfter ? 0n : syncCredit(pre.tokens.get(plan.ata.toBase58()), rents.tokenAccount);
+      return {
+        maxSolOut: spend + openCost + wsolRent,
+        tokens: [outRow, { account: plan.ata, mint: WSOL_MINT, minDelta: kept, maxDelta: plan.closeAfter ? 0n : 2n ** 64n }],
+      };
+    }
+    // SOL comes out. Closed: it arrives as plain SOL, and the account held nothing when
+    // read, so wrapped SOL that arrived since is blocked rather than unwrapped.
+    return plan.closeAfter
+      ? { maxSolOut: 0n, minSolIn: minOut, tokens: [inRow, { account: plan.ata, mint: WSOL_MINT, minDelta: 0n, maxDelta: 0n }] }
+      : { maxSolOut: wsolRent, tokens: [inRow, { account: plan.ata, mint: WSOL_MINT, minDelta: minOut, maxDelta: 2n ** 64n }] };
+  };
+}
+
+/** What opening the account for what is paid out costs, when it is opened. */
+const rentAround = (acc: OwnAccounts) => (pre: PreState): bigint =>
+  !acc.outIsSol && !(pre.tokens.get(acc.outAccount.toBase58())?.exists ?? false) ? acc.outRent ?? 0n : 0n;
+
+/** Every account the swap opens: the wrapped-SOL one in a SOL pool, and the one for what is paid out unless that is SOL. */
+const opensAround = (acc: OwnAccounts): PublicKey[] => [...(acc.plan ? [acc.plan.ata] : []), ...(acc.outIsSol ? [] : [acc.outAccount])];
+
+export async function prepareVenueSwap(rpc: WriteRpc, gate: SwapOpenGate, a: VenueSwapArgs): Promise<Prepared> {
+  const r = await readOwnPool(rpc, gate, a);
+  if ('ok' in r) return r;
+  const { cfg, coin, tokenMint, tokenDecimals, paysCoin, config, tokenFee } = r;
+
+  // 4. The routing rule held on the quote.
+  const quoted = r.quote(a.amountIn);
+  if (!quoted) return notSent('build', VENUE_SWAP_COPY.cannotPrice);
+  if (a.aggregator.kind === 'quoted' && quoted.outAmount < a.aggregator.out) {
+    return notSent('build', a.aggregator.when === 'now' ? VENUE_SWAP_COPY.routeMoved : VENUE_SWAP_COPY.underLastQuote);
+  }
+  const minimumAmountOut = applySlippage(quoted.outAmount, a.slippageBps);
+  if (minimumAmountOut === null || minimumAmountOut <= 0n) return notSent('build', VENUE_SWAP_COPY.tooSmall);
+
+  const acc = ownAccounts(r, a, a.amountIn);
+  if ('ok' in acc) return acc;
+  const { pins, plan, inIsSol, notices } = acc;
+  const body = bodyAround(acc, a, a.amountIn, [ownSwapIx(r, acc, a, a.amountIn, minimumAmountOut)]);
 
   // 8. Simulate twice and compare.
   return buildAndSimulate(rpc, {
@@ -250,34 +393,9 @@ export async function prepareVenueSwap(rpc: WriteRpc, gate: SwapOpenGate, a: Ven
     body,
     extraSigners: [],
     intent: { kind: 'venue-swap', signer: a.owner, cfg, maxPriorityLamports: MAX_OWN_PRIORITY_LAMPORTS, pins, inputMint: a.inputMint },
-    watch: { signer: a.owner, tokenAccounts },
-    expect: (pre, rents) => {
-      const exists = (k: PublicKey) => pre.tokens.get(k.toBase58())?.exists ?? false;
-      const openCost = exists(outAccount) ? 0n : outRent ?? 0n;
-      // At least what the swap names comes in; at most what it names goes out. No upper
-      // bound on either: a token a stranger sends in after the balance read must not block it.
-      const outRow = { account: outAccount, mint: a.outputMint, minDelta: minimumAmountOut, maxDelta: 2n ** 64n };
-      const inRow = { account: inAccount, mint: a.inputMint, minDelta: -a.amountIn, maxDelta: 2n ** 64n };
-      if (!plan) return { maxSolOut: openCost, tokens: [inRow, outRow] };
-      // A wrapped-SOL account we create and do not close keeps its rent.
-      const wsolRent = !exists(plan.ata) && !plan.closeAfter ? rents.tokenAccount : 0n;
-      if (inIsSol) {
-        // Whatever was wrapped in is swapped out. Closed: the wrapped-SOL balance ends
-        // where it began. Kept: at least what the wrap's sync credits from lamports it
-        // already held, so the person's own wrapped SOL is never spent.
-        const kept = plan.closeAfter ? 0n : syncCredit(pre.tokens.get(plan.ata.toBase58()), rents.tokenAccount);
-        return {
-          maxSolOut: a.amountIn + openCost + wsolRent,
-          tokens: [outRow, { account: plan.ata, mint: WSOL_MINT, minDelta: kept, maxDelta: plan.closeAfter ? 0n : 2n ** 64n }],
-        };
-      }
-      // SOL comes out. Closed: it arrives as plain SOL, and the account held nothing when
-      // read, so wrapped SOL that arrived since is blocked rather than unwrapped.
-      return plan.closeAfter
-        ? { maxSolOut: 0n, minSolIn: minimumAmountOut, tokens: [inRow, { account: plan.ata, mint: WSOL_MINT, minDelta: 0n, maxDelta: 0n }] }
-        : { maxSolOut: wsolRent, tokens: [inRow, { account: plan.ata, mint: WSOL_MINT, minDelta: minimumAmountOut, maxDelta: 2n ** 64n }] };
-    },
-    newAccountRent: (pre) => (!outIsSol && !(pre.tokens.get(outAccount.toBase58())?.exists ?? false) ? outRent ?? 0n : 0n),
+    watch: { signer: a.owner, tokenAccounts: acc.tokenAccounts },
+    expect: expectAround(acc, a, a.amountIn, minimumAmountOut),
+    newAccountRent: rentAround(acc),
     summarize: (steps): TxSummary | string => {
       const problem = swapStepsProblem(steps, {
         pool: pins.address,
@@ -286,7 +404,7 @@ export async function prepareVenueSwap(rpc: WriteRpc, gate: SwapOpenGate, a: Ven
         amountIn: a.amountIn,
         minimumAmountOut,
         wraps: inIsSol ? a.amountIn : null,
-        opens: [...(plan ? [plan.ata] : []), ...(outIsSol ? [] : [outAccount])],
+        opens: opensAround(acc),
         closes: plan?.closeAfter ?? false,
       });
       if (problem) return problem;
@@ -307,6 +425,129 @@ export async function prepareVenueSwap(rpc: WriteRpc, gate: SwapOpenGate, a: Ven
         aggregator: a.aggregator,
         // Only the token has a fee: it is kept of what is paid in (selling it) or of what comes out (buying it).
         transferFee: feeLine(tokenFee, (paysCoin ? quoted.transferFees?.output : quoted.transferFees?.input) ?? 0n),
+        unwrapsWsol: bodySteps(steps).some((x) => x.kind === 'close-wsol'),
+        wsolHeldBefore: plan ? plan.heldBefore : 0n,
+        notices,
+      };
+    },
+  });
+}
+
+export interface SplitSwapArgs extends Omit<VenueSwapArgs, 'aggregator'> {
+  /** The part of `amountIn` (the whole order) for our pool. The rest is the aggregator leg's. */
+  ownIn: bigint;
+  aggregator: {
+    /** The leg as quoted: what its instruction is held to (intent.ts). */
+    leg: AggregatorLeg;
+    /** Its one swap instruction, as the aggregator built it for `leg.quote`. Checked byte by byte before anyone signs. */
+    ix: TransactionInstruction;
+    /** How the review names it, and the venues it says it routes through. */
+    label: string;
+    via: string[];
+    /** What the aggregator quoted for the WHOLE order just before: the split must pay more. */
+    whole: bigint;
+  };
+}
+
+/**
+ * One order cut between one of our pools and the aggregator, in one transaction. Built only
+ * when, on the numbers read just now, the two parts together pay MORE than our pool alone
+ * (read here, from the same pool read) and more than the aggregator alone (`aggregator.whole`).
+ * A tie is our pool alone. Version 1 only: the aggregator's instruction names many accounts
+ * and this builder loads none from a lookup table.
+ */
+export async function prepareSplitSwap(rpc: WriteRpc, gate: SwapOpenGate, a: SplitSwapArgs): Promise<Prepared> {
+  if (a.txVersion !== 1) return notSent('build', SPLIT_SWAP_COPY.needsV1);
+  const q = a.aggregator.leg.quote;
+  const otherIn = a.amountIn - a.ownIn;
+  if (
+    a.ownIn <= 0n || otherIn <= 0n || !/^\d+$/.test(q.inAmount) || !/^\d+$/.test(q.outAmount) || BigInt(q.inAmount) !== otherIn ||
+    q.inputMint !== a.inputMint.toBase58() || q.outputMint !== a.outputMint.toBase58() || BigInt(q.slippageBps) !== a.slippageBps
+  ) {
+    return notSent('build', SPLIT_SWAP_COPY.legsDisagree);
+  }
+  const r = await readOwnPool(rpc, gate, a);
+  if ('ok' in r) return r;
+  const { cfg, coin, tokenMint, tokenDecimals, paysCoin, config } = r;
+  // The aggregator's quote and ours would each have to carry the token's fee the same way.
+  if (r.tokenFee) return notSent('build', SPLIT_SWAP_COPY.transferFee);
+
+  // 4. Both single routes and the split, on the numbers read just now.
+  const part = r.quote(a.ownIn);
+  const whole = r.quote(a.amountIn);
+  if (!part || !whole) return notSent('build', VENUE_SWAP_COPY.cannotPrice);
+  const otherOut = BigInt(q.outAmount);
+  const total = part.outAmount + otherOut;
+  if (total <= whole.outAmount || total <= a.aggregator.whole) return notSent('build', SPLIT_SWAP_COPY.noLongerBetter);
+  const ownMin = applySlippage(part.outAmount, a.slippageBps);
+  const otherMin = applySlippage(otherOut, a.slippageBps);
+  if (ownMin === null || ownMin <= 0n || otherMin === null || otherMin <= 0n) return notSent('build', VENUE_SWAP_COPY.tooSmall);
+
+  const acc = ownAccounts(r, a, a.amountIn);
+  if ('ok' in acc) return acc;
+  const { pins, plan, inIsSol, notices } = acc;
+  const body = bodyAround(acc, a, a.amountIn, [ownSwapIx(r, acc, a, a.ownIn, ownMin), a.aggregator.ix]);
+
+  // 7b. What the aggregator's part may open. Its instruction names every account its route
+  // writes; one that does not exist yet may be opened for this wallet from its SOL. Each is
+  // watched, the deposits are held under LEG_OPENS_MAX token accounts' worth, and the review
+  // shows them.
+  const ours = new Set([a.owner, ...acc.tokenAccounts.map((t) => t.account)].map((k) => k.toBase58()));
+  const named = [...new Map(a.aggregator.ix.keys.filter((k) => k.isWritable && !k.isSigner && !ours.has(k.pubkey.toBase58())).map((k) => [k.pubkey.toBase58(), k.pubkey] as const)).values()];
+  let mayOpen: PublicKey[];
+  try {
+    const infos = named.length ? await rpc.getMultipleAccountsInfo(named, { commitment: 'confirmed', dataSlice: { offset: 0, length: 0 } }) : [];
+    if (!Array.isArray(infos) || infos.length !== named.length) throw new Error('the read returned the wrong number of accounts');
+    mayOpen = named.filter((_, i) => !infos[i]);
+  } catch (e) {
+    return notRead('build', `Could not read the network to prepare this: ${clipDetail(e)}`);
+  }
+
+  return buildAndSimulate(rpc, {
+    kind: 'split-swap',
+    version: 1,
+    body,
+    extraSigners: [],
+    intent: { kind: 'split-swap', signer: a.owner, cfg, maxPriorityLamports: MAX_OWN_PRIORITY_LAMPORTS, pins, inputMint: a.inputMint, aggregator: a.aggregator.leg },
+    watch: { signer: a.owner, tokenAccounts: acc.tokenAccounts, ...(mayOpen.length ? { mayOpen } : {}) },
+    expect: (pre, rents) => ({
+      ...expectAround(acc, a, a.amountIn, ownMin + otherMin)(pre, rents),
+      ...(mayOpen.length ? { maxOpened: LEG_OPENS_MAX * rents.tokenAccount } : {}),
+    }),
+    newAccountRent: rentAround(acc),
+    summarize: (steps): TxSummary | string => {
+      const problem = swapStepsProblem(steps, {
+        pool: pins.address,
+        inputMint: a.inputMint,
+        outputMint: a.outputMint,
+        amountIn: a.ownIn,
+        minimumAmountOut: ownMin,
+        wraps: inIsSol ? a.amountIn : null,
+        opens: opensAround(acc),
+        closes: plan?.closeAfter ?? false,
+        aggregator: { amountIn: otherIn, quotedOut: otherOut, minimumAmountOut: otherMin },
+      });
+      if (problem) return problem;
+      const s = bodySteps(steps).find((x) => x.kind === 'pool-swap');
+      if (!s || s.kind !== 'pool-swap') return 'The swap is missing from the transaction.';
+      return {
+        kind: 'split-swap',
+        own: {
+          pool: pins.address,
+          origin: pins.origin,
+          config,
+          tokenMint,
+          tokenDecimals,
+          coin,
+          paysCoin,
+          amountIn: s.amountIn,
+          minimumAmountOut: s.minimumAmountOut,
+          quoted: part,
+          transferFee: null,
+        },
+        aggregator: { label: a.aggregator.label, amountIn: otherIn, quotedOut: otherOut, minimumAmountOut: otherMin, feeBps: a.aggregator.leg.feeBps, via: a.aggregator.via },
+        ownOnly: whole.outAmount,
+        aggregatorOnly: a.aggregator.whole,
         unwrapsWsol: bodySteps(steps).some((x) => x.kind === 'close-wsol'),
         wsolHeldBefore: plan ? plan.heldBefore : 0n,
         notices,

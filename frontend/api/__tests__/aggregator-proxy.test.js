@@ -338,6 +338,26 @@ describe("aggregator proxy — jupiter swap (POST path)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0][0])).toContain("swap/v1/swap");
   });
+
+  it("accepts POST /swap/v1/swap-instructions (a split order's one aggregator instruction)", async () => {
+    const req = makeReq({
+      method: "POST",
+      query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions"] },
+      body: { userPublicKey: "abc", feeAccount: "def", quoteResponse: { x: 1 }, wrapAndUnwrapSol: false },
+    });
+    const { res, statusSpy } = makeRes();
+    await handler(req, res);
+    expect(statusSpy).toHaveBeenCalledWith(200);
+    expect(String(fetchMock.mock.calls[0][0])).toContain("swap/v1/swap-instructions");
+  });
+
+  it("still refuses any other swap/v1 path", async () => {
+    const req = makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions-x"] }, body: {} });
+    const { res, statusSpy } = makeRes();
+    await handler(req, res);
+    expect(statusSpy).not.toHaveBeenCalledWith(200);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("aggregator proxy — jupiter trending + price paths", () => {

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor, configure } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import type { SplitOffer } from '../../lib/solana/swap/splitRoute';
 
 /**
  * The routing disclosure is a best-execution claim, so the cases that matter are the
@@ -61,6 +62,7 @@ interface Props {
   ownUnavailable?: string | null;
   aggregatorFail?: 'no-route' | 'unavailable' | null;
   refusedWhy?: string | null;
+  split?: SplitOffer<unknown> | null;
 }
 
 async function harness() {
@@ -78,7 +80,7 @@ async function harness() {
       aggregatorRefused: props.aggregatorRefused,
       retry: props.retry,
     });
-    return <SolanaRouteLine route={route} ownUnavailable={props.ownUnavailable} aggregatorFail={props.aggregatorFail} refusedWhy={props.refusedWhy} />;
+    return <SolanaRouteLine route={route} ownUnavailable={props.ownUnavailable} aggregatorFail={props.aggregatorFail} refusedWhy={props.refusedWhy} split={props.split} />;
   };
 }
 
@@ -134,6 +136,28 @@ describe('when the venue AMM is live', () => {
     await mount({ aggregatorQuote: { outAmount: '1000000' } });
     await waitFor(() => expect(screen.getByText(/Jupiter pays under 0\.001% more than our pool\./)).toBeInTheDocument());
     expect(screen.queryByText(/Our pool pays/)).not.toBeInTheDocument();
+  });
+
+  describe('a split the page will send', () => {
+    /** 60% of the order in our pool, 40% through Jupiter, 1,010,000 out in all. */
+    const cut = (ownOnly: bigint, aggregatorOnly: bigint) =>
+      ({ pool: {}, ownIn: 600_000_000n, otherIn: 400_000_000n, ownOut: 600_000n, otherOut: 410_000n, total: 1_010_000n, ownOnly, aggregatorOnly, ownImpact: null, otherImpact: null, remainder: {} }) as unknown as SplitOffer<unknown>;
+
+    it('is said as the route: how the order is cut, and how much more it pays than the better single route', async () => {
+      quoteVenuePools.mockReturnValue(quoted(ours(990_000n)));
+      await mount({ aggregatorQuote: { outAmount: '1000000' }, split: cut(990_000n, 1_000_000n) });
+      await waitFor(() =>
+        expect(screen.getByTestId('solana-route-line').textContent).toBe('RouteSplit: 60% in our pool, 40% through Jupiter, in one transaction. Pays 1% more than all through Jupiter.'),
+      );
+    });
+
+    it('is measured against our pool when our pool is the better single route, and when the two tie', async () => {
+      quoteVenuePools.mockReturnValue(quoted(ours(1_000_000n)));
+      const { update } = await mount({ aggregatorQuote: { outAmount: '990000' }, split: cut(1_000_000n, 990_000n) });
+      await waitFor(() => expect(screen.getByText(/Pays 1% more than all in our pool\./)).toBeInTheDocument());
+      update({ aggregatorQuote: { outAmount: '1000000' }, split: cut(1_000_000n, 1_000_000n) });
+      await waitFor(() => expect(screen.getByText(/Pays 1% more than all in our pool\./)).toBeInTheDocument());
+    });
   });
 
   it('keeps a tie: the trade stays in our pool', async () => {

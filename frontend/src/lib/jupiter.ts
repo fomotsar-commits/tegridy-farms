@@ -8,8 +8,8 @@
 // both directions of any pair touching SOL, USDC or USDT. For any other pair the
 // swap runs fee-free, so an arbitrary pair can never break. No own program.
 import { listedUsdPrices } from './solana/lp/sharedPrices';
-import { PublicKey, VersionedTransaction } from '@solana/web3.js';
-import { getAssociatedTokenAddressSync } from '@solana/spl-token';
+import { PublicKey, TransactionInstruction, VersionedTransaction } from '@solana/web3.js';
+import { ASSOCIATED_TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from '@solana/spl-token';
 import {
   JUPITER_PROXY_BASE,
   JUPITER_TOKENS_BASE,
@@ -23,7 +23,7 @@ import {
 } from './solana';
 import { LST_TOKENS, SOL, USDC, USDT } from './solanaTokenList';
 import { JupiterBusyError, jupiterBusy } from './solana/swap/jupiterBusy';
-import { JupiterTxRefused, jupiterTxRefusal, type JupiterTxExpectation } from './solana/swap/jupiterTxGuard';
+import { JUPITER_SWAP_PROGRAM, JupiterTxRefused, jupiterSwapIxRefusal, jupiterTxRefusal, type JupiterTxExpectation } from './solana/swap/jupiterTxGuard';
 import { withWalletGuardRoom } from './solana/swap/walletGuardRoom';
 
 /** Every transaction Jupiter returns is read against the trade on screen before any caller can sign it. */
@@ -166,6 +166,11 @@ export async function getQuote(params: {
    * it names (lib/solana/swap/islandBasketSol.ts checks the pool Jupiter answers with).
    */
   pin?: { dex: string };
+  /**
+   * The most accounts the route may name. Set for a split's quotes (SPLIT_MAX_ACCOUNTS): the
+   * aggregator's instruction then fits beside our pool's in one transaction with no lookup table.
+   */
+  maxAccounts?: number;
 }): Promise<JupiterQuote> {
   const qs = new URLSearchParams({
     inputMint: params.inputMint,
@@ -179,6 +184,7 @@ export async function getQuote(params: {
     // from this quote follows the quote's version.
     instructionVersion: 'V2',
   });
+  if (params.maxAccounts !== undefined) qs.set('maxAccounts', String(params.maxAccounts));
   if (params.pin) {
     qs.set('onlyDirectRoutes', 'true');
     qs.set('dexes', params.pin.dex);
@@ -210,6 +216,16 @@ export type PriorityLevel = 'medium' | 'high' | 'veryHigh';
 export const MAX_PRIORITY_LAMPORTS = 5_000_000; // 0.005 SOL — disclosed in the UI
 
 /**
+ * The venue's fee account for a build of this quote. Derived from the SAME pair-aware
+ * decision as the quote, so platformFeeBps + feeAccount stay coupled (both present, or
+ * neither). Null for a no-fee build, or a pair the fee cannot be taken on.
+ */
+function buildFeeAccount(quote: JupiterQuote, noPlatformFee: boolean | undefined): string | null {
+  const feeMint = !noPlatformFee && feeEnabled() ? pickFeeMint(quote.inputMint, quote.outputMint, quote.swapMode) : null;
+  return feeMint ? feeAccountFor(feeMint) : null;
+}
+
+/**
  * Build the (unsigned) swap transaction from a quote. Returns the base64
  * `swapTransaction` (a serialized VersionedTransaction) for the wallet to sign.
  */
@@ -227,12 +243,7 @@ export async function buildSwapTransaction(params: {
   if (params.noPlatformFee && quoteHasPlatformFee(params.quote)) {
     throw new Error('Could not build swap (the no-fee build was given a fee-bearing quote)');
   }
-  // Derive the fee account from the SAME pair-aware decision as the quote, so
-  // platformFeeBps + feeAccount stay coupled (both present, or neither).
-  const feeMint = !params.noPlatformFee && feeEnabled()
-    ? pickFeeMint(params.quote.inputMint, params.quote.outputMint, params.quote.swapMode)
-    : null;
-  const feeAccount = feeMint ? feeAccountFor(feeMint) : null;
+  const feeAccount = buildFeeAccount(params.quote, params.noPlatformFee);
   const body: Record<string, unknown> = {
     quoteResponse: params.quote,
     userPublicKey: params.userPublicKey,
@@ -271,6 +282,109 @@ export async function buildSwapTransaction(params: {
     feeAccount,
     maxPriorityLamports: MAX_PRIORITY_LAMPORTS,
   });
+}
+
+/**
+ * Accounts a split's aggregator route may name, at most (getQuote `maxAccounts`). With our
+ * pool's swap and the SOL wrap beside it, a version 1 transaction then stays under its 4,096
+ * bytes with every account written out, as the site's builder writes them.
+ */
+export const SPLIT_MAX_ACCOUNTS = 40;
+
+interface WireIx {
+  programId: string;
+  accounts: { pubkey: string; isSigner: boolean; isWritable: boolean }[];
+  data: string;
+}
+
+/** The aggregator's part of a split: its one swap instruction, and the venue fee it was built with. */
+export interface AggregatorSwapLeg {
+  ix: TransactionInstruction;
+  feeBps: number;
+  feeAccount: string | null;
+}
+
+const wireBytes = (b64: string): Uint8Array => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+
+/**
+ * A setup step the split's own transaction already takes: the signer opening their own
+ * account for one of the trade's two coins (create-if-missing, or create). Anything else
+ * Jupiter asks to run first is a step the split does not take.
+ */
+function opensOwnAccount(w: WireIx, user: string, quote: JupiterQuote): boolean {
+  if (w.programId !== ASSOCIATED_TOKEN_PROGRAM_ID.toBase58()) return false;
+  const d = wireBytes(w.data);
+  if (!(d.length === 0 || (d.length === 1 && (d[0] === 0 || d[0] === 1)))) return false;
+  const [payer, , owner, mint] = w.accounts.map((a) => a.pubkey);
+  return payer === user && owner === user && (mint === quote.inputMint || mint === quote.outputMint);
+}
+
+/**
+ * Jupiter's swap instruction ALONE for a quote, for a split: it goes into a transaction the
+ * site builds itself, after our pool's swap (launcher/solana/write/venueSwap.ts
+ * prepareSplitSwap). The site wraps and unwraps SOL itself (`wrapAndUnwrapSol: false`), sets
+ * the budget itself and opens the signer's accounts itself, so a setup step is accepted only
+ * when it opens one of those (and is then dropped), and any cleanup, token-ledger or other
+ * step means no split. The swap instruction is read against the quote before it is returned,
+ * and again, byte by byte, inside the built transaction (intent.ts).
+ */
+export async function buildSwapInstructions(params: {
+  quote: JupiterQuote;
+  userPublicKey: string;
+  /** Build with NO fee account. Must be paired with a quote taken with noPlatformFee. */
+  noPlatformFee?: boolean;
+  signal?: AbortSignal;
+}): Promise<AggregatorSwapLeg> {
+  if (params.noPlatformFee && quoteHasPlatformFee(params.quote)) {
+    throw new Error('Could not build swap (the no-fee build was given a fee-bearing quote)');
+  }
+  const user = params.userPublicKey;
+  const feeAccount = buildFeeAccount(params.quote, params.noPlatformFee);
+  const body: Record<string, unknown> = {
+    quoteResponse: params.quote,
+    userPublicKey: user,
+    wrapAndUnwrapSol: false,
+    dynamicComputeUnitLimit: false,
+  };
+  if (feeAccount) body.feeAccount = feeAccount;
+  const res = await fetch(`${JUPITER_PROXY_BASE}/swap-instructions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body),
+    signal: params.signal,
+  });
+  if (!res.ok) {
+    const said = `Could not build swap (${res.status})`;
+    throw jupiterBusy(res.status) ? new JupiterBusyError(said, res.status) : new Error(said);
+  }
+  const json = (await res.json()) as {
+    swapInstruction?: WireIx;
+    setupInstructions?: WireIx[];
+    cleanupInstruction?: WireIx | null;
+    otherInstructions?: WireIx[];
+    tokenLedgerInstruction?: WireIx | null;
+  };
+  const w = json.swapInstruction;
+  if (!w) throw new Error('No swap instruction returned');
+  if (json.cleanupInstruction || json.tokenLedgerInstruction || (json.otherInstructions?.length ?? 0) > 0) {
+    throw new JupiterTxRefused('it needs steps around the swap that a split does not take');
+  }
+  if ((json.setupInstructions ?? []).some((s) => !opensOwnAccount(s, user, params.quote))) {
+    throw new JupiterTxRefused('it needs a setup step that a split does not take');
+  }
+  if (w.programId !== JUPITER_SWAP_PROGRAM) throw new JupiterTxRefused('it calls a program this trade does not use');
+  if (w.accounts.some((a) => a.isSigner && a.pubkey !== user)) throw new JupiterTxRefused('it needs another signer than your wallet');
+  // The rate the quote asked for (getQuote's platformFeeBpsFor), as buildSwapTransaction holds it.
+  const feeBps = feeAccount ? platformFeeBpsFor(params.quote.inputMint, params.quote.outputMint) : 0;
+  const data = wireBytes(w.data);
+  const why = jupiterSwapIxRefusal(w.accounts.map((a) => a.pubkey), data, { kind: 'swap', user, quote: params.quote, feeBps, feeAccount });
+  if (why) throw new JupiterTxRefused(why);
+  const ix = new TransactionInstruction({
+    programId: new PublicKey(w.programId),
+    keys: w.accounts.map((a) => ({ pubkey: new PublicKey(a.pubkey), isSigner: a.isSigner, isWritable: a.isWritable })),
+    data: Buffer.from(data),
+  });
+  return { ix, feeBps, feeAccount };
 }
 
 /** Convert a human decimal string to an integer base-unit string (no floats). */

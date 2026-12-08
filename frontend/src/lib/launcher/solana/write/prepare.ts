@@ -124,8 +124,11 @@ function b64ToBytes(s: string): Uint8Array {
   return out;
 }
 
+/** Every account watched for its SOL alone, in the order the reads return them: the wallets, then those a step may open. */
+const solWatched = (watch: WatchList): PublicKey[] => [...(watch.solAccounts ?? []), ...(watch.mayOpen ?? [])];
+
 async function readPreState(rpc: WriteRpc, watch: WatchList): Promise<PreState> {
-  const sols = watch.solAccounts ?? [];
+  const sols = solWatched(watch);
   const keys = [watch.signer, ...watch.tokenAccounts.map((t) => t.account), ...sols];
   const infos = await rpc.getMultipleAccountsInfo(keys, 'confirmed');
   if (!Array.isArray(infos) || infos.length !== keys.length) {
@@ -173,7 +176,7 @@ function asWire(bytes: Uint8Array): VersionedTransaction {
  */
 export async function simulate(rpc: WriteRpc, tx: Transaction | Uint8Array, watch: WatchList | null): Promise<SimOutcome> {
   const vtx = tx instanceof Uint8Array ? asWire(tx) : new VersionedTransaction(tx.compileMessage());
-  const addresses = watch ? [watch.signer, ...watch.tokenAccounts.map((t) => t.account), ...(watch.solAccounts ?? [])].map((k) => k.toBase58()) : [];
+  const addresses = watch ? [watch.signer, ...watch.tokenAccounts.map((t) => t.account), ...solWatched(watch)].map((k) => k.toBase58()) : [];
   const r = await rpc.simulateTransaction(vtx, {
     sigVerify: false,
     replaceRecentBlockhash: false,
@@ -197,7 +200,8 @@ export async function simulate(rpc: WriteRpc, tx: Transaction | Uint8Array, watc
 /** The signer's balance changes, from pre-state and simulated post-state. */
 export function simulatedEffect(watch: WatchList, pre: PreState, post: SimOutcome['accounts']): SimulatedEffect | string {
   const sols = watch.solAccounts ?? [];
-  if (!post || post.length !== 1 + watch.tokenAccounts.length + sols.length) {
+  const mayOpen = watch.mayOpen ?? [];
+  if (!post || post.length !== 1 + watch.tokenAccounts.length + sols.length + mayOpen.length) {
     return 'the simulation did not report the balances it was asked for';
   }
   const signerPost = post[0];
@@ -228,16 +232,28 @@ export function simulatedEffect(watch: WatchList, pre: PreState, post: SimOutcom
     account,
     delta: BigInt(post[1 + watch.tokenAccounts.length + i]?.lamports ?? 0) - (pre.sol?.get(account.toBase58()) ?? 0n),
   }));
-  return { signerLamportsDelta, tokenDeltas, ...(sols.length ? { solDeltas } : {}) };
+  // A deposit only where there was no account: SOL reaching one that already existed is a payment, not an opening.
+  const openings = mayOpen.map((account, i) => ({
+    account,
+    deposit: (pre.sol?.get(account.toBase58()) ?? 0n) === 0n ? BigInt(post[1 + watch.tokenAccounts.length + sols.length + i]?.lamports ?? 0) : 0n,
+  }));
+  return { signerLamportsDelta, tokenDeltas, ...(sols.length ? { solDeltas } : {}), ...(mayOpen.length ? { opened: openings } : {}) };
 }
+
+/** What the `mayOpen` accounts took together as opening deposits. */
+export const openedLamports = (effect: SimulatedEffect): bigint => (effect.opened ?? []).reduce((n, o) => n + o.deposit, 0n);
 
 /** Does the simulated effect fall inside the expectation? `null` = yes, else the reason. */
 export function checkEffect(effect: SimulatedEffect, expect: Expectation, networkFees: bigint): string | null {
+  // Deposits for accounts a step this site did not write opened: held under their own
+  // ceiling, then allowed on top of what the screen says, and not a lamport more.
+  const deposits = openedLamports(effect);
+  if (deposits > (expect.maxOpened ?? 0n)) return 'the simulation shows new accounts taking more SOL than this screen says';
   const loss = -effect.signerLamportsDelta;
-  if (loss > expect.maxSolOut + networkFees) {
+  if (loss > expect.maxSolOut + deposits + networkFees) {
     return 'the simulation shows more SOL leaving your wallet than this screen says';
   }
-  if (expect.minSolIn !== undefined && effect.signerLamportsDelta + networkFees < expect.minSolIn) {
+  if (expect.minSolIn !== undefined && effect.signerLamportsDelta + deposits + networkFees < expect.minSolIn) {
     return 'the simulation shows less SOL arriving than this screen says';
   }
   for (const t of expect.tokens) {
@@ -389,6 +405,10 @@ export async function buildAndSimulate(rpc: WriteRpc, spec: BuildSpec): Promise<
   const summary = spec.summarize(decoded.steps);
   if (typeof summary === 'string') return notSent('build', summary);
 
+  // The deposits this run showed are the ones on the screen: the check after signing holds to them exactly.
+  const deposits = openedLamports(effect);
+  const shown = effect.opened ? { ...expect, maxOpened: deposits } : expect;
+
   const prepared: PreparedTx = {
     kind: spec.kind,
     payer: signer,
@@ -402,12 +422,12 @@ export async function buildAndSimulate(rpc: WriteRpc, spec: BuildSpec): Promise<
       baseLamports,
       priorityLamports: priorityFee,
       priorityFeeRead: priority.read,
-      newAccountRentLamports: spec.newAccountRent(pre, rents),
+      newAccountRentLamports: spec.newAccountRent(pre, rents) + deposits,
     },
     steps: decoded.steps,
     simulated: effect,
     summary,
-    check: { intent: spec.intent, expect, body: serializeBody(spec.body), watch: spec.watch, pre },
+    check: { intent: spec.intent, expect: shown, body: serializeBody(spec.body), watch: spec.watch, pre },
   };
   return { ok: true, prepared };
 }

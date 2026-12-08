@@ -8,6 +8,7 @@ import { quoteVenuePools, readVenuePools, rememberingFetch, type OwnPoolsState, 
 import { mergeOwnStates, quoteRangePools, readRangeRoutePools, type RangePoolCandidate, type RangeRouteRead } from '../../lib/solana/swap/rangePools';
 import { rangePoolsVisible } from '../../lib/solana/clmm/programId';
 import { withReadCommitment } from '../solana/curve/confirmedRpc';
+import { confirmSplit, splitToAsk, type SplitOffer } from '../../lib/solana/swap/splitRoute';
 
 /**
  * Where a Solana swap goes. One hook, so the line that says it (`SolanaRouteLine`) and
@@ -94,6 +95,24 @@ export interface SolanaRouteInput {
   /** Bumped by the page's "Try again": a pools read that failed is made again with it. */
   retry?: number;
   aggregatorLabel?: string;
+  /**
+   * A split may be offered: the connected wallet signs version 1 transactions (the only
+   * format a split is built in) and a swap in our pools can be prepared here.
+   */
+  splitOk?: boolean;
+  /**
+   * Ask the aggregator for its part of a split: its quote for `amountIn`, fitted to go beside
+   * our pool's swap. Asked at most once for each cut the model finds worth a look.
+   */
+  quoteRemainder?: (amountIn: bigint) => Promise<RemainderQuote | null>;
+}
+
+/** The aggregator's quote for its part of a split: passed back to it to build that part. */
+export interface RemainderQuote {
+  inAmount: string;
+  outAmount: string;
+  /** Its price impact for that part, as a fraction, as the aggregator says it. */
+  priceImpactPct?: string;
 }
 
 export interface SolanaRoute {
@@ -118,9 +137,14 @@ export interface SolanaRoute {
   isRangePool(address: string): boolean;
   /** Drop the read in hand and read again (a trade, or a press, found the pool changed). */
   forget(): void;
+  /**
+   * The order cut between our best constant-product pool and the aggregator, when that pays
+   * strictly more than either alone, on the aggregator's real quote for its part. Null otherwise.
+   */
+  split: SplitOffer<RemainderQuote> | null;
 }
 
-export function useSolanaRoute({ inputMint, outputMint, amountInRaw, aggregatorQuote, aggregatorPending = false, aggregatorRefused = false, retry = 0, aggregatorLabel = 'Jupiter' }: SolanaRouteInput): SolanaRoute {
+export function useSolanaRoute({ inputMint, outputMint, amountInRaw, aggregatorQuote, aggregatorPending = false, aggregatorRefused = false, retry = 0, aggregatorLabel = 'Jupiter', splitOk = false, quoteRemainder }: SolanaRouteInput): SolanaRoute {
   const [venue, setVenue] = useState<VenueStatus | null>(null);
   // The pools read is the only asynchronous input, and it is KEYED by the pair, so an
   // answer for a previous pair is discarded by derivation. A pair's pools are the same
@@ -273,5 +297,36 @@ export function useSolanaRoute({ inputMint, outputMint, amountInRaw, aggregatorQ
 
   const refusedEdge = refusedAway ? (quotedRoute?.edge ?? null) : null;
 
-  return { venue, own, candidates, decision, aggregatorRefused: refusedAway, refusedEdge, aggregatorLabel, asking: hasAmount && (aggregatorPending || venue === null), refresh, forget, isRangePool };
+  // THE SPLIT (lib/solana/swap/splitRoute.ts). Modelled from what is on screen; only a cut
+  // worth a look asks the aggregator about its part, once for that cut. Not with a quote on
+  // its way, nor beside a refused one: the aggregator's own route is then not in the running.
+  const ask = useMemo(
+    () =>
+      splitOk && hasAmount && !aggregatorPending && !aggregatorRefused && venue?.kind === 'live'
+        ? splitToAsk({ read, inputMint, amountIn: amountInRaw, pools: candidates.filter((c): c is VenuePoolCandidate => !isRangeCandidate(c)), aggregator: aggregatorQuote })
+        : null,
+    [splitOk, hasAmount, aggregatorPending, aggregatorRefused, venue, read, inputMint, amountInRaw, candidates, aggregatorQuote],
+  );
+  const askKey = ask ? [pairKey, inputMint, String(amountInRaw), aggregatorQuote?.outAmount ?? '', ask.pool.poolAddress, String(ask.plan.otherIn)].join('|') : null;
+  const [remainder, setRemainder] = useState<{ key: string; quote: RemainderQuote | null } | null>(null);
+  useEffect(() => {
+    if (!ask || !askKey || !quoteRemainder) return;
+    let live = true;
+    void quoteRemainder(ask.plan.otherIn)
+      .catch(() => null)
+      .then((quote) => {
+        if (live) setRemainder({ key: askKey, quote });
+      });
+    return () => {
+      live = false;
+    };
+    // One look per cut: `ask` is read through its key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askKey]);
+  const split = useMemo(
+    () => (ask && remainder?.key === askKey && remainder.quote ? confirmSplit(ask, remainder.quote) : null),
+    [ask, askKey, remainder],
+  );
+
+  return { venue, own, candidates, decision, aggregatorRefused: refusedAway, refusedEdge, aggregatorLabel, asking: hasAmount && (aggregatorPending || venue === null), refresh, forget, isRangePool, split };
 }

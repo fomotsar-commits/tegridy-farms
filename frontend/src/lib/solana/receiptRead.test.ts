@@ -78,6 +78,21 @@ describe('the receipt’s fee rows', () => {
     expect(swapFee(meta, { kind: 'site', feeOwner: null }, SOL)).toEqual({ kind: 'site', venue: null });
     expect(ownerDelta(meta, FEE, WSOL)).toBe(1_000_000n);
   });
+  it('a split: the pool’s rows from its own event, and the site fee its Jupiter part paid the venue’s fee wallet', () => {
+    const FEE = 'GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd';
+    const rates = { protocolFeeRate: 104_000n, fundFeeRate: 56_000n };
+    const meta = {
+      ...third.tx.meta,
+      preTokenBalances: [{ accountIndex: 3, mint: WSOL, owner: FEE, uiTokenAmount: { amount: '7000', decimals: 9 } }],
+      postTokenBalances: [{ accountIndex: 3, mint: WSOL, owner: FEE, uiTokenAmount: { amount: '1007000', decimals: 9 } }],
+    };
+    const poolRows = { kind: 'pool', unit: 'SOL', fee: '0.00122 SOL', lps: '0.0010248 SOL', venue: '0.0001952 SOL', creator: null };
+    expect(swapFee(meta, { kind: 'split', pool: POOL, rates, feeOwner: FEE }, SOL)).toEqual({ ...poolRows, site: '0.001 SOL' });
+    // Jupiter's part took no site fee: said as none, never left off.
+    expect(swapFee(third.tx.meta, { kind: 'split', pool: POOL, rates, feeOwner: FEE }, SOL)).toEqual({ ...poolRows, site: null });
+    // Our pool's part not in the transaction: unread, never Jupiter's fee alone.
+    expect(swapFee(meta, { kind: 'split', pool: 'Bq6jovnQhayMjr5RqsezGMxgmF5851mqFAhX6LrsXTXV', rates, feeOwner: FEE }, SOL)).toEqual({ kind: 'unread' });
+  });
 });
 
 describe('amounts as the card writes them', () => {

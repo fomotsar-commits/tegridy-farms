@@ -180,8 +180,9 @@ export type RangeKind = 'range-open' | 'range-remove' | 'range-close' | 'range-c
 /**
  * `pool-buy` / `pool-sell`: a graduated launch's own pool, from its launch page.
  * `venue-swap`: any pool of ours for the pair, found by address, from the swap page.
+ * `split-swap`: one order cut between a pool of ours and the aggregator, in one transaction.
  */
-export type TxKind = 'create' | 'buy' | 'sell' | 'migrate' | 'pool-buy' | 'pool-sell' | 'venue-swap' | LpKind | RangeKind;
+export type TxKind = 'create' | 'buy' | 'sell' | 'migrate' | 'pool-buy' | 'pool-sell' | 'venue-swap' | 'split-swap' | LpKind | RangeKind;
 
 /**
  * What a watched token account is, so the review can name it and print it in its
@@ -278,7 +279,12 @@ export type IntentStep =
   /** Range program `close_position`: the NFT burned, the record closed, their deposits back to the owner. */
   | { kind: 'range-close'; position: PublicKey; nftMint: PublicKey }
   /** A swap in a range pool: exact in, no price limit, the floor on what comes out. */
-  | { kind: 'range-swap'; pool: PublicKey; inputMint: PublicKey; outputMint: PublicKey; amountIn: bigint; minimumAmountOut: bigint };
+  | { kind: 'range-swap'; pool: PublicKey; inputMint: PublicKey; outputMint: PublicKey; amountIn: bigint; minimumAmountOut: bigint }
+  /**
+   * The aggregator's leg of a split: its one swap, read from its own bytes. `minimumAmountOut`
+   * is the floor its program enforces: quotedOut less its slippage.
+   */
+  | { kind: 'aggregator-swap'; inputMint: PublicKey; outputMint: PublicKey; amountIn: bigint; quotedOut: bigint; slippageBps: number; feeBps: number; minimumAmountOut: bigint };
 
 export type TxSummary =
   | {
@@ -365,6 +371,7 @@ export type TxSummary =
       unwrapsWsol: boolean;
     }
   | VenueSwapSummary
+  | SplitSwapSummary
   | LpDepositSummary
   | LpWithdrawSummary
   | LpCreateSummary
@@ -536,6 +543,33 @@ export interface VenueSwapSummary {
   /** The token's own transfer fee on this swap (`quoted.transferFees`, on the token's side); null or absent when it takes none. */
   transferFee?: TokenTransferFee | null;
   /** True when the wrapped-SOL account is closed at the end. Always false when the coin is not SOL. */
+  unwrapsWsol: boolean;
+  wsolHeldBefore: bigint;
+  notices: string[];
+}
+
+/**
+ * One order cut between a pool of ours and the aggregator, as the review shows it. Each
+ * leg's amounts are decoded from the prepared bytes; `ownOnly` and `aggregatorOnly` are
+ * what each venue quoted for the WHOLE order just before it was built: the split was held
+ * to pay more than both.
+ */
+export interface SplitSwapSummary {
+  kind: 'split-swap';
+  own: Omit<VenueSwapSummary, 'kind' | 'aggregator' | 'unwrapsWsol' | 'wsolHeldBefore' | 'notices'>;
+  aggregator: {
+    label: string;
+    amountIn: bigint;
+    quotedOut: bigint;
+    minimumAmountOut: bigint;
+    /** The venue's fee on this leg, in basis points (0 when none is taken). */
+    feeBps: number;
+    /** The venues the aggregator routes this leg through, as it names them. */
+    via: string[];
+  };
+  /** What each venue quoted for the whole order, just before this was built. */
+  ownOnly: bigint;
+  aggregatorOnly: bigint;
   unwrapsWsol: boolean;
   wsolHeldBefore: bigint;
   notices: string[];
@@ -770,6 +804,11 @@ export interface SimulatedEffect {
   tokenDeltas: Array<{ mint: PublicKey; account: PublicKey; delta: bigint; role?: TokenRole; decimals?: number }>;
   /** Change in each watched wallet's SOL (`WatchList.solAccounts`), in lamports. */
   solDeltas?: Array<{ account: PublicKey; delta: bigint }>;
+  /**
+   * The SOL each `WatchList.mayOpen` account holds after the run, when it held none before:
+   * the deposit a step opening it took. 0 for one still unopened, or one that already existed.
+   */
+  opened?: Array<{ account: PublicKey; deposit: bigint }>;
 }
 
 export interface PreparedTx {
@@ -820,7 +859,7 @@ export interface PreparedCheck {
 export interface PreState {
   signerLamports: bigint;
   tokens: Map<string, PreToken>;
-  /** Each watched wallet's SOL before (`WatchList.solAccounts`). */
+  /** Each watched wallet's SOL before (`WatchList.solAccounts`, then `WatchList.mayOpen`). */
   sol?: Map<string, bigint>;
 }
 
@@ -904,7 +943,7 @@ export interface CurveIntent {
    * What this transaction is for. Each kind may call only its own programs: a create
    * never reaches the pool program, a curve trade never reaches Token Metadata.
    */
-  kind: Exclude<TxKind, LpKind | 'venue-swap'>;
+  kind: Exclude<TxKind, LpKind | 'venue-swap' | 'split-swap'>;
   signer: PublicKey;
   cfg: CurveWriteConfig;
   /** Read off the decoded global, never guessed. */
@@ -966,7 +1005,7 @@ export interface PoolIntent {
  * for liquidity. What is paid out goes to the signer's own account for the other mint.
  */
 export interface SwapIntent {
-  kind: 'venue-swap';
+  kind: 'venue-swap' | 'split-swap';
   signer: PublicKey;
   cfg: CurveWriteConfig;
   /** The most priority fee this transaction may carry, in lamports. */
@@ -975,6 +1014,21 @@ export interface SwapIntent {
   pins: PoolPins;
   /** The mint paid in: one of the pool's two. */
   inputMint: PublicKey;
+  /**
+   * `split-swap` only: the aggregator's leg as it was quoted. Its one instruction (of the
+   * aggregator's own program, intent.ts) must sell exactly `quote.inAmount` at
+   * `quote.outAmount` and `quote.slippageBps`, spend from and pay into the signer's own
+   * accounts and take exactly the venue's fee.
+   */
+  aggregator?: AggregatorLeg;
+}
+
+/** The aggregator's part of a split, as quoted: what its one instruction is held to. */
+export interface AggregatorLeg {
+  quote: { inputMint: string; outputMint: string; inAmount: string; outAmount: string; slippageBps: number };
+  /** The venue's fee on this leg and the venue's own account for it, or 0 and null. */
+  feeBps: number;
+  feeAccount: string | null;
 }
 
 /**
@@ -990,6 +1044,12 @@ export interface Expectation {
   tokens: Array<{ account: PublicKey; mint: PublicKey; minDelta: bigint; maxDelta: bigint }>;
   /** What a watched wallet (`WatchList.solAccounts`) must gain, in lamports, and the refusal's words when it does not. */
   solIn?: Array<{ account: PublicKey; min: bigint; max: bigint; refuse: string }>;
+  /**
+   * The most the `WatchList.mayOpen` accounts may take together as opening deposits, paid
+   * from the signer's SOL. What they take is allowed on top of `maxSolOut` (and off
+   * `minSolIn`), and nothing more. Unset: none may take any.
+   */
+  maxOpened?: bigint;
 }
 
 export interface WatchList {
@@ -1002,6 +1062,13 @@ export interface WatchList {
   tokenAccounts: Array<{ account: PublicKey; mint: PublicKey; role?: TokenRole; decimals?: number }>;
   /** Plain wallets whose SOL alone is watched (a fee a program pays straight to the vault), never read as token accounts. */
   solAccounts?: PublicKey[];
+  /**
+   * Accounts a step this site did not write (the aggregator's, in a split) names as writable
+   * and that did not exist when read. A venue on its route may open one for the signer
+   * (Pump.fun's AMM opens one on a wallet's first buy there), paid from the signer's SOL.
+   * Watched for their SOL alone (`SimulatedEffect.opened`, `Expectation.maxOpened`).
+   */
+  mayOpen?: PublicKey[];
 }
 
 export type NotSent = {

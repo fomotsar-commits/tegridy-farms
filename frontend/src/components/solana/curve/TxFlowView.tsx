@@ -3,6 +3,7 @@ import { describeTreasury, formatSol, formatTokenAmount } from '../../../lib/lau
 import { ExplorerLink, ImpactRows, Notice, Row } from './ui';
 import { HoldButton } from '../../HoldButton';
 import { DIVIDER, bpsPercent, fractionToBps, sharePercent } from './uiFormat';
+import { splitShares } from '../../../lib/solana/swap/split';
 import { CREATOR_FEE_SWITCH, feeSplit } from '../../../lib/solana/cpswap/venue';
 import { feeRateText, formatSolPrice, priceText as pricePerToken, tradeCostText, worthText } from '../../../lib/solana/lp/format';
 import { edgePercent } from '../../../lib/solana/route';
@@ -53,6 +54,8 @@ function tradeLamports(s: TxSummary): bigint | null {
       return s.quote.outAmount;
     case 'venue-swap':
       return !s.coin.native ? null : s.paysCoin ? s.amountIn : s.quoted.outAmount;
+    case 'split-swap':
+      return !s.own.coin.native ? null : s.own.paysCoin ? s.own.amountIn + s.aggregator.amountIn : s.own.quoted.outAmount + s.aggregator.quotedOut;
     case 'range-swap':
       return !s.poolLine.quote.native ? null : s.paysCoin ? s.amountIn : s.quotedOut;
     case 'create':
@@ -203,6 +206,8 @@ export function SummaryRows({
     }
     case 'venue-swap':
       return <VenueSwapRows summary={summary} />;
+    case 'split-swap':
+      return <SplitSwapRows summary={summary} />;
     case 'lp-deposit':
       return <LpDepositRows summary={summary} />;
     case 'lp-withdraw':
@@ -814,6 +819,74 @@ function VenueSwapRows({ summary: s }: { summary: Extract<TxSummary, { kind: 've
 }
 
 /**
+ * One order cut between one of our pools and Jupiter, in one transaction. Each part's
+ * amounts are decoded from the transaction; the comparison is with what each venue quoted
+ * for the whole order just before it was built. Both parts fill, or neither does.
+ */
+function SplitSwapRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'split-swap' }> }) {
+  const o = s.own;
+  const a = s.aggregator;
+  const q = o.coin;
+  const tokenName = quoteCoin(o.tokenMint.toBase58())?.symbol ?? 'tokens';
+  const tok = (v: bigint, exact = false) => `${exact ? unitsExact(v, o.tokenDecimals) : tokenText(v, o.tokenDecimals)} ${tokenName}`;
+  const coin = (v: bigint, exact = false) => (exact ? coinExact(v, q) : coinAbout(v, q));
+  const [pay, get] = o.paysCoin ? [coin, tok] : [tok, coin];
+  const tokUp = (v: bigint) => `${tokenText(v, o.tokenDecimals, undefined, true)} ${tokenName}`;
+  const coinUp = (v: bigint) => coinAbout(v, q, true);
+  const amountIn = o.amountIn + a.amountIn;
+  const quoted = o.quoted.outAmount + a.quotedOut;
+  const more = (than: bigint) => (than > 0n && quoted > than ? edgePercent(Number(quoted - than) / Number(than)) : null);
+  const thanOwn = more(s.ownOnly);
+  const thanJupiter = more(s.aggregatorOnly);
+  return (
+    <>
+      <Row label="Route" value={`Split: ${splitShares(o.amountIn, a.amountIn)[0]} in our pool, ${splitShares(o.amountIn, a.amountIn)[1]} through ${a.label}`} mono={false} />
+      <Row label="Token (mint)" value={o.tokenMint.toBase58()} />
+      <Row label="Paired with" value={q.symbol} mono={false} />
+      <Row label="You pay" value={pay(amountIn, true)} />
+      <Row label="You receive (quoted)" value={get(quoted)} />
+      <Row label="You receive at least" value={get(o.minimumAmountOut + a.minimumAmountOut, true)} />
+      <Row
+        label="Compared with one route"
+        value={`${thanOwn ? `${thanOwn} more than all in our pool` : 'more than all in our pool'}, and ${thanJupiter ? `${thanJupiter} more than all through ${a.label}` : `more than all through ${a.label}`}, as each quoted just before this was built`}
+        mono={false}
+        line="market"
+      />
+      <Row label="Our pool" value={o.pool.toBase58()} />
+      <Row label="Our pool: you pay" value={pay(o.amountIn, true)} />
+      <Row label="Our pool: you receive at least" value={get(o.minimumAmountOut, true)} />
+      <Row label="Our pool: pool fee (inside what you pay)" value={`${(o.paysCoin ? coinUp : tokUp)(o.quoted.result.tradeFee)} (${feeRateText(o.config.tradeFeeRate)})`} />
+      <PoolCreatorFeeRow quote={o.quoted} buying={o.paysCoin} sol={coinUp} tok={tokUp} />
+      <Row label={`${a.label}: you pay`} value={pay(a.amountIn, true)} />
+      <Row label={`${a.label}: you receive at least`} value={get(a.minimumAmountOut, true)} />
+      {a.via.length > 0 && <Row label={`${a.label}: through`} value={a.via.join(', ')} mono={false} />}
+      <Row
+        label={`${a.label}: site fee`}
+        value={a.feeBps > 0 ? `${bpsPercent(BigInt(a.feeBps))} of this part, to the venue's own fee account; what you receive is after it` : 'None on this pair'}
+        mono={false}
+      />
+      {s.notices.map((n) => (
+        <Notice key={n} tone="warn">
+          {n}
+        </Notice>
+      ))}
+      <Notice>Both parts are in one transaction: if either would pay less than its floor, neither fills, and only the network fee is spent.</Notice>
+      <Notice>
+        {!q.native
+          ? o.paysCoin
+            ? `Your ${q.symbol} is spent straight from your own ${q.symbol} account. Nothing is wrapped.`
+            : `The ${q.symbol} is paid straight into your own ${q.symbol} account. Nothing is wrapped.`
+          : `${o.paysCoin ? 'Your SOL is wrapped into a token account for both parts' : 'Both parts pay out wrapped SOL'}${
+              s.unwrapsWsol
+                ? ', and that account is closed at the end, so you get plain SOL back.'
+                : '. You already had a wrapped SOL account, so it is left open with its balance.'
+            }`}
+      </Notice>
+    </>
+  );
+}
+
+/**
  * A swap in one of our range pools from the swap page. The amounts are decoded from the
  * transaction; the pool and its fee tier are from the read it was built on. The fee and
  * the venue's share of it are the tier's, said with their basis.
@@ -899,7 +972,7 @@ function deltaRow(t: PreparedTx['simulated']['tokenDeltas'][number], prepared: P
   // both its name and its decimals come from the summary's coin. So a wrong or missing tag
   // cannot call it wrapped SOL, and a token with 9 decimals cannot make 250 USDC read as 0.25.
   // A swap from the swap page names its pool's coin the same way.
-  const poolCoin = isLpSummary(summary) ? summary.quote : summary.kind === 'venue-swap' ? summary.coin : 'poolLine' in summary ? summary.poolLine.quote : null;
+  const poolCoin = isLpSummary(summary) ? summary.quote : summary.kind === 'venue-swap' ? summary.coin : summary.kind === 'split-swap' ? summary.own.coin : 'poolLine' in summary ? summary.poolLine.quote : null;
   const coin = poolCoin && !poolCoin.native && t.mint.toBase58() === poolCoin.mint ? poolCoin : null;
   if (coin) return { label: `Test run: your ${coin.symbol} changes by`, value: `${sign}${tokenText(amount, coin.decimals)}` };
   // A range take-out watches a reward's own account untagged: named by the reward's coin. A coin
@@ -974,6 +1047,7 @@ const RENT_ROW_LABEL: Record<TxKind, string> = {
   'pool-buy': 'One-time account rent',
   'pool-sell': 'One-time account rent',
   'venue-swap': 'One-time deposit for your new token account (it stays in that account)',
+  'split-swap': 'One-time deposit for your new token account (it stays in that account)',
   'lp-deposit': 'One-time deposit for your new token account (it stays in that account)',
   'lp-withdraw': 'One-time deposit for your new token account (it stays in that account)',
   'lp-restart': 'One-time deposit for your new token account (it stays in that account)',
@@ -998,6 +1072,14 @@ function rentRowLabel(prepared: PreparedTx): string {
     return s.tokenAccountRent > 0n
       ? `One-time deposits for your new token account and your new ${s.quote.symbol} account (each stays in its own account)`
       : `One-time deposit for your new ${s.quote.symbol} account (it stays in that account)`;
+  }
+  // A split: a venue on the aggregator's route may open an account for the wallet too. Its
+  // deposit is in the line's amount, as the test run measured it.
+  const theirs = (prepared.simulated.opened ?? []).reduce((n, o) => n + o.deposit, 0n);
+  if (s.kind === 'split-swap' && theirs > 0n) {
+    return prepared.fees.newAccountRentLamports > theirs
+      ? `One-time deposits for your new token account and for a new account ${s.aggregator.label}'s part opens (each stays in its own account)`
+      : `One-time deposit for a new account ${s.aggregator.label}'s part opens (it stays in that account)`;
   }
   return RENT_ROW_LABEL[prepared.kind];
 }
@@ -1058,6 +1140,7 @@ const TITLES: Record<PreparedTx['kind'], string> = {
   'pool-buy': 'Review your pool buy',
   'pool-sell': 'Review your pool sell',
   'venue-swap': 'Review your swap',
+  'split-swap': 'Review your split swap',
   'lp-deposit': 'Review: add liquidity',
   'lp-withdraw': 'Review: remove liquidity',
   'lp-create': 'Review: open a pool',

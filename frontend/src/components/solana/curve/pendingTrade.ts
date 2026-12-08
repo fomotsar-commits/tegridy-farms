@@ -64,6 +64,7 @@ const KNOWN: Record<TradeKind, true> = {
   'pool-buy': true,
   'pool-sell': true,
   'venue-swap': true,
+  'split-swap': true,
   'jupiter-swap': true,
   'lp-deposit': true,
   'lp-withdraw': true,

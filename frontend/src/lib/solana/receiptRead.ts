@@ -179,11 +179,19 @@ export interface Coin {
 export type FeeRoute =
   | { kind: 'pool'; pool: string; rates: { protocolFeeRate: bigint; fundFeeRate: bigint } }
   | { kind: 'site'; feeOwner: string | null }
+  /** One order cut between this pool and Jupiter, in one transaction: the pool's fee rows and the site fee on Jupiter's part. */
+  | { kind: 'split'; pool: string; rates: { protocolFeeRate: bigint; fundFeeRate: bigint }; feeOwner: string | null }
   /** Whichever the transaction shows: a swap in this pool, else Jupiter's route (step 1 of an add made with one coin). */
   | { kind: 'auto'; pool: string; rates: { protocolFeeRate: bigint; fundFeeRate: bigint }; feeOwner: string | null };
 
 /** The fee rows of one swap's transaction, by its route. */
 export function swapFee(meta: Meta, route: FeeRoute, paid: Coin): ReceiptFee {
+  if (route.kind === 'split') {
+    const pool = swapFee(meta, { kind: 'pool', pool: route.pool, rates: route.rates }, paid);
+    if (pool.kind !== 'pool') return pool;
+    const site = swapFee(meta, { kind: 'site', feeOwner: route.feeOwner }, paid);
+    return { ...pool, site: site.kind === 'site' ? site.venue : null };
+  }
   if (route.kind === 'auto') {
     const inPool = eventsOf(meta.logMessages).swaps.some((s) => s.pool === route.pool);
     return swapFee(meta, inPool ? { kind: 'pool', pool: route.pool, rates: route.rates } : { kind: 'site', feeOwner: route.feeOwner }, paid);
@@ -220,6 +228,8 @@ export async function settleSwapReceipt(
     settleReceipt(signature, { fee: { kind: 'unread' } });
     return;
   }
+  // The pool's event is the whole trade only on a swap in our pool alone: a split's pool event is
+  // one part, so what it got is what the wallet received in all, as on Jupiter's route.
   const e = ask.route.kind === 'pool' ? eventsOf(meta.logMessages).swaps.find((s) => ask.route.kind === 'pool' && s.pool === ask.route.pool) : undefined;
   const got: bigint | null = e ? e.outputAmount : receivedIn(tx, ask.wallet, ask.got);
   const paidAmount = e ? e.inputAmount : ask.sent;

@@ -13,8 +13,12 @@ import type { HeatReading } from './heat/heatOracle';
  */
 export type ReceiptFee =
   | { kind: 'reading' }
-  /** A swap in the venue's own pool: its trade fee and that fee's split, from the swap's own event. */
-  | { kind: 'pool'; unit: string; fee: string; lps: string; venue: string; creator: string | null }
+  /**
+   * A swap in the venue's own pool: its trade fee and that fee's split, from the swap's own event.
+   * `site` only on a split (our pool and Jupiter in one transaction): what the venue's fee account
+   * received from Jupiter's part, null when nothing.
+   */
+  | { kind: 'pool'; unit: string; fee: string; lps: string; venue: string; creator: string | null; site?: string | null }
   /** A swap through Jupiter: what the venue's fee account received in this transaction; null when nothing. */
   | { kind: 'site'; venue: string | null }
   /** An add of both coins pays the pool no fee: the network's cost instead. */
