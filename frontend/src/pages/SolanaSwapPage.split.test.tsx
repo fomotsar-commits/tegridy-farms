@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor, cleanup, configure } from '@testing
 import { MemoryRouter } from 'react-router-dom';
 import { PublicKey, TransactionInstruction } from '@solana/web3.js';
 import type { ReactNode } from 'react';
-import type { JupiterQuote } from '../lib/jupiter';
+import { NoRouteError, type JupiterQuote } from '../lib/jupiter';
 import type { PreparedTx, SplitSwapArgs, SubmitDeps, VenueSwapArgs } from '../components/solana/curve/ports';
 import { SOL_QUOTE } from '../lib/solana/lp/quotes';
 import { SPLIT_ROUTE_COPY } from '../lib/solana/swap/splitCopy';
@@ -372,6 +372,70 @@ describe('a split on the swap page', () => {
     expect(await screen.findByText('Review your swap', {}, { timeout: 20_000 })).toBeInTheDocument();
     expect(h.prepareVenueSwap).toHaveBeenCalledTimes(1);
     expect(h.prepareSplitSwap).not.toHaveBeenCalled();
+  });
+
+  it('a part Jupiter keeps failing to prepare is asked for twice; then that trade goes to the best single route', async () => {
+    // The proxy answers every Jupiter error alike: one that keeps failing reads as no answer.
+    h.buildSwapInstructions.mockRejectedValue(new Error('Could not build swap (502)'));
+    const buy = await readyToBuy();
+    await waitFor(() => expect(receive()).toBe('1.016'));
+    fireEvent.click(buy);
+    expect(await screen.findByText(SPLIT_ROUTE_COPY.jupiterUnasked, {}, { timeout: 20_000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    await waitFor(() => expect(screen.getByTestId('split-route')).toBeInTheDocument());
+    fireEvent.click(await screen.findByRole('button', { name: 'Buy BAYLA' }, { timeout: 20_000 }));
+    expect(await screen.findByText(`${SPLIT_ROUTE_COPY.jupiterUnasked} ${SPLIT_ROUTE_COPY.notSplitAgain}`, {}, { timeout: 20_000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    await waitFor(() => expect(screen.queryByTestId('split-route')).toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: 'Buy BAYLA' }, { timeout: 20_000 }));
+    expect(await screen.findByText('Review your swap', {}, { timeout: 20_000 })).toBeInTheDocument();
+    expect(h.buildSwapInstructions).toHaveBeenCalledTimes(2);
+    expect(h.prepareVenueSwap).toHaveBeenCalledTimes(1);
+  });
+
+  it('a read its builder could not make twice in a row does the same; a split built between them starts the count again', async () => {
+    const UNREAD = 'We could not read the pool just now, so nothing was built. Try again in a moment.';
+    const unread = { ok: false, outcome: { status: 'not-sent', stage: 'build', message: UNREAD, retry: true } };
+    h.prepareSplitSwap.mockResolvedValueOnce(unread);
+    h.prepareSplitSwap.mockImplementationOnce(async (_rpc: unknown, _gate: unknown, a: SplitSwapArgs) => ({ ok: true, prepared: preparedSplit(a) }));
+    h.prepareSplitSwap.mockResolvedValue(unread);
+    const buy = await readyToBuy();
+    await waitFor(() => expect(receive()).toBe('1.016'));
+    const press = async () => fireEvent.click(await screen.findByRole('button', { name: 'Buy BAYLA' }, { timeout: 20_000 }));
+    fireEvent.click(buy);
+    expect(await screen.findByText(UNREAD, {}, { timeout: 20_000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    // Built: the count starts again, so the next failure is the first.
+    await press();
+    expect(await screen.findByText('Review your split swap', {}, { timeout: 20_000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await press();
+    expect(await screen.findByText(UNREAD, {}, { timeout: 20_000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    await waitFor(() => expect(screen.getByTestId('split-route')).toBeInTheDocument());
+    // The second failure in a row: that trade is not split again.
+    await press();
+    expect(await screen.findByText(`${UNREAD} ${SPLIT_ROUTE_COPY.notSplitAgain}`, {}, { timeout: 20_000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    await waitFor(() => expect(screen.queryByTestId('split-route')).toBeNull());
+    await press();
+    expect(await screen.findByText('Review your swap', {}, { timeout: 20_000 })).toBeInTheDocument();
+    expect(h.prepareSplitSwap).toHaveBeenCalledTimes(4);
+  });
+
+  it('Jupiter having no route for its part at the press: that trade is not split again', async () => {
+    const buy = await readyToBuy();
+    await waitFor(() => expect(receive()).toBe('1.016'));
+    // The press asks for the whole order, then the part: the part has no route.
+    h.getQuote.mockImplementationOnce(async () => jupiterQuote('1000000'));
+    h.getQuote.mockImplementationOnce(async () => {
+      throw new NoRouteError();
+    });
+    fireEvent.click(buy);
+    expect(await screen.findByText(SPLIT_ROUTE_COPY.jupiterNoRoute, {}, { timeout: 20_000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    await waitFor(() => expect(screen.queryByTestId('split-route')).toBeNull());
+    expect(h.buildSwapInstructions).not.toHaveBeenCalled();
   });
 
   it('says its price impact as the higher of the two parts’', async () => {

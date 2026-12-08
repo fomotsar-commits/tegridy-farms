@@ -358,6 +358,24 @@ describe("aggregator proxy — jupiter swap (POST path)", () => {
     expect(statusSpy).not.toHaveBeenCalledWith(200);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("refuses swap-instructions while swaps in our own pools are off (no split asks for it), and still admits swap", async () => {
+    vi.resetModules();
+    vi.doMock("../../src/lib/solana/swap/ownPoolSwapMode.js", () => ({ OWN_POOL_SWAPS: "off" }));
+    try {
+      const off = (await import(AGG_HANDLER)).default;
+      const body = { userPublicKey: "abc", quoteResponse: { x: 1 } };
+      const split = makeRes();
+      await off(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions"] }, body }), split.res);
+      expect(split.statusSpy).toHaveBeenCalledWith(404);
+      expect(fetchMock).not.toHaveBeenCalled();
+      const whole = makeRes();
+      await off(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap"] }, body }), whole.res);
+      expect(whole.statusSpy).toHaveBeenCalledWith(200);
+    } finally {
+      vi.doUnmock("../../src/lib/solana/swap/ownPoolSwapMode.js");
+    }
+  });
 });
 
 describe("aggregator proxy — jupiter trending + price paths", () => {

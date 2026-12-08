@@ -19,6 +19,7 @@
 // etc.) so no frontend changes required.
 
 import { runProxy } from "./_lib/aggregator-proxy.js";
+import { OWN_POOL_SWAPS } from "../src/lib/solana/swap/ownPoolSwapMode.js";
 
 // ─── Per-provider configs (verbatim from the prior individual files) ─────────
 
@@ -210,14 +211,15 @@ const CONFIGS = {
     },
     // swap/v1/{quote,swap,swap-instructions} (trade; swap-instructions is the
     // aggregator's one swap instruction for a split order, which the site puts into a
-    // transaction of its own) + tokens/v2/search (any-pair token search +
-    // paste-a-mint resolve). Exact segment matches only — keep the surface narrow.
+    // transaction of its own, so it is admitted only while swaps in our own pools are
+    // on: ownPoolSwapMode.js, the page's own switch) + tokens/v2/search (any-pair token
+    // search + paste-a-mint resolve). Exact segment matches only — keep the surface narrow.
     matchPath: (segments) => {
       if (
         segments.length === 3 &&
         segments[0] === "swap" &&
         segments[1] === "v1" &&
-        (segments[2] === "quote" || segments[2] === "swap" || segments[2] === "swap-instructions")
+        (segments[2] === "quote" || segments[2] === "swap" || (segments[2] === "swap-instructions" && OWN_POOL_SWAPS === "on"))
       ) {
         return true;
       }

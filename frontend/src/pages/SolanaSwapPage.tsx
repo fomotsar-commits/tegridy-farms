@@ -1542,8 +1542,12 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   // The trade (as refusedTrade's key) whose split was refused at the press: by its builder, or
   // because Jupiter's part failed this site's checks. That trade is not split again; its next
   // press goes to the best single route. A changed amount, slippage or wallet is another trade.
-  // A check that could not run (NotSent.retry, or Jupiter not answering) refuses nothing.
+  // A check that could not run (NotSent.retry, or Jupiter not answering) refuses nothing, once.
   const [refusedSplit, setRefusedSplit] = useState<string | null>(null);
+  // Presses in a row, on one trade (key), whose split could not be prepared for a reason that
+  // may pass. The proxy answers every Jupiter error alike, so a part Jupiter keeps turning down
+  // reads as one it could not answer: from the second in a row, that trade is not split again.
+  const splitMisses = useRef<{ key: string; n: number }>({ key: '', n: 0 });
   // Presses in a row whose Jupiter test run could not run (a run that answers resets it). From
   // the second, the trade pressed (key) and Jupiter's quote for it (out) are kept: when one of
   // our pools quotes that trade, its review is offered (owner, 2026-10-14, D2).
@@ -2226,6 +2230,15 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
     const label = route.aggregatorLabel;
     // The trade pressed, whatever the form shows by the time its build answers.
     const pressedKey = refusalKey;
+    // A failure that may pass, counted for this trade: true when it is the second in a row,
+    // and the trade is then not split again.
+    const missedAgain = (): boolean => {
+      const n = splitMisses.current.key === pressedKey ? splitMisses.current.n + 1 : 1;
+      splitMisses.current = { key: pressedKey, n };
+      if (n < 2) return false;
+      setRefusedSplit(pressedKey);
+      return true;
+    };
     void venueSwap.flow.prepare(
       async () => {
         let whole: JupiterQuote;
@@ -2237,11 +2250,15 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
           part = await pressQuote({ inputMint, outputMint, amount: offer.otherIn.toString(), slippageBps: bps, maxAccounts: SPLIT_MAX_ACCOUNTS });
           leg = await pressSwapInstructions({ quote: part, userPublicKey: user });
         } catch (e) {
-          // Jupiter's part failed this site's checks: asking again builds the same part. Any
-          // other failure (no answer, a busy allowance) learned nothing about the split.
-          const refused = e instanceof JupiterTxRefused;
-          if (refused) setRefusedSplit(pressedKey);
-          return { ok: false, outcome: { status: 'not-sent', stage: 'build', ...(refused ? { message: SPLIT_ROUTE_COPY.jupiterRefused } : { message: SPLIT_ROUTE_COPY.jupiterUnasked, retry: true as const }) } };
+          // Jupiter's part failed this site's checks, or Jupiter has no route: asking again gets
+          // the same answer. Any other failure (no answer, a busy allowance) learned nothing
+          // about the split, unless it is the second in a row on this trade.
+          if (e instanceof JupiterTxRefused || e instanceof NoRouteError) {
+            setRefusedSplit(pressedKey);
+            return { ok: false, outcome: { status: 'not-sent', stage: 'build', message: e instanceof JupiterTxRefused ? SPLIT_ROUTE_COPY.jupiterRefused : SPLIT_ROUTE_COPY.jupiterNoRoute } };
+          }
+          const message = missedAgain() ? `${SPLIT_ROUTE_COPY.jupiterUnasked} ${SPLIT_ROUTE_COPY.notSplitAgain}` : SPLIT_ROUTE_COPY.jupiterUnasked;
+          return { ok: false, outcome: { status: 'not-sent', stage: 'build', message, retry: true as const } };
         }
         const built = await ready.api.prepareSplitSwap(venueSwap.rpc, ready.gate, {
           owner,
@@ -2260,8 +2277,13 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
             whole: BigInt(whole.outAmount),
           },
         });
-        // Refused on what it read and built: this trade is not split again.
-        if (!built.ok && built.outcome.status === 'not-sent' && !built.outcome.retry) setRefusedSplit(pressedKey);
+        if (built.ok) splitMisses.current = { key: '', n: 0 };
+        else if (built.outcome.status === 'not-sent') {
+          // Refused on what it read and built: this trade is not split again. A read that
+          // failed refuses nothing, unless it is the second failure in a row on this trade.
+          if (!built.outcome.retry) setRefusedSplit(pressedKey);
+          else if (missedAgain()) return { ok: false, outcome: { ...built.outcome, message: `${built.outcome.message} ${SPLIT_ROUTE_COPY.notSplitAgain}` } };
+        }
         return built;
       },
       { repeatable: true },

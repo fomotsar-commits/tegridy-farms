@@ -9,4 +9,8 @@ export const SPLIT_ROUTE_COPY = {
   jupiterUnasked: "Jupiter's part of the split could not be prepared just now. Nothing was built.",
   /** Jupiter's part failed this site's checks: the same trade would build the same part, so it is not split again. */
   jupiterRefused: "Jupiter's part of the split failed this site's checks. Nothing was built, and this trade will not be split again.",
+  /** Jupiter has no route for its part, or for the whole order: the same trade gets the same answer, so it is not split again. */
+  jupiterNoRoute: "Jupiter has no route for its part of the split. Nothing was built, and this trade will not be split again.",
+  /** Added to a failure that may pass when it is the second in a row on one trade: that trade is not split again. */
+  notSplitAgain: 'This trade will not be split again.',
 } as const;
