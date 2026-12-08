@@ -1,0 +1,132 @@
+import { CardArt } from '../../ui/CardArt';
+import { FinePrint } from '../../ui/FinePrint';
+import { timeLeft, useVaultQueue, type ProgramRow, type VaultQueue } from '../../../lib/solana/vaultQueue';
+import { QueuedVaultChanges } from './QueuedVaultChanges';
+
+// The live Solana venue on the trust pages (roadmap item 20, G2-2): the four programs the venue
+// runs and the vault that holds them, read from chain (api/vault-queue.js) and checked against
+// the address record CI keeps (scripts/addresses.json). A row is green ONLY when the live read
+// agrees with the record; when it does not, it is amber and says both values; when nothing was
+// read, it says "not read" and is neither. Every address is said whole.
+
+type Tone = 'ok' | 'differs' | 'unread';
+const TONE: Record<Tone, { mark: string; words: string; cls: string }> = {
+  ok: { mark: '✓', words: 'Matches our record', cls: 'text-[#22c55e]' },
+  differs: { mark: '!', words: 'Differs from our record', cls: 'text-amber-300' },
+  unread: { mark: '–', words: 'Not read', cls: 'text-white/60' },
+};
+
+function Mark({ tone }: { tone: Tone }) {
+  const t = TONE[tone];
+  return (
+    <span className={`text-[11px] font-semibold whitespace-nowrap ${t.cls}`} data-tone={tone}>
+      <span aria-hidden="true">{t.mark}</span> {t.words}
+    </span>
+  );
+}
+
+const Mono = ({ children }: { children: string }) => (
+  <span className="block font-mono text-[11px] tracking-tight text-white/80 [overflow-wrap:anywhere]">{children}</span>
+);
+
+function ProgramLine({ p, vault }: { p: ProgramRow; vault: string }) {
+  const tone: Tone = p.matchesRegistry ? 'ok' : 'differs';
+  const key =
+    p.upgradeAuthority === null
+      ? 'none: no one can change its code'
+      : p.upgradeAuthority === vault
+        ? "the team's vault"
+        : p.upgradeAuthority;
+  return (
+    <li className="py-2.5 space-y-1" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }} data-testid="venue-program" data-id={p.id} data-tone={tone}>
+      <div className="flex items-baseline justify-between gap-3 flex-wrap">
+        <span className="text-white font-semibold text-[13px]">{p.name}</span>
+        <Mark tone={tone} />
+      </div>
+      <Mono>{p.program}</Mono>
+      <p className="text-white/75 text-[12px]">
+        Can change its code: <span className={p.matchesRegistry ? '' : 'text-amber-300'}>{key}</span>
+        {p.lastDeploySlot !== null ? `. Code last replaced at slot ${p.lastDeploySlot.toLocaleString('en-US')}.` : '.'}
+      </p>
+      {!p.matchesRegistry && (
+        <ul className="text-amber-300 text-[12px] list-disc pl-5">
+          {p.problems.map((x) => (
+            <li key={x} className="[overflow-wrap:anywhere]">{x}</li>
+          ))}
+          {p.problems.length === 0 && <li>The read did not agree with our record.</li>}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function VaultLine({ q }: { q: VaultQueue | null }) {
+  if (q === null || q.state === 'unread') {
+    return (
+      <li className="py-2.5 flex items-baseline justify-between gap-3 flex-wrap" data-testid="venue-vault" data-tone="unread">
+        <span className="text-white font-semibold text-[13px]">The team&apos;s vault</span>
+        <Mark tone="unread" />
+      </li>
+    );
+  }
+  const m = q.multisig;
+  const tone: Tone = m.matchesRegistry ? 'ok' : 'differs';
+  return (
+    <li className="py-2.5 space-y-1" data-testid="venue-vault" data-tone={tone}>
+      <div className="flex items-baseline justify-between gap-3 flex-wrap">
+        <span className="text-white font-semibold text-[13px]">The team&apos;s vault</span>
+        <Mark tone={tone} />
+      </div>
+      <Mono>{m.vault}</Mono>
+      <p className="text-white/75 text-[12px]">
+        {m.threshold} of its {m.members} keys must approve an action, then it waits {timeLeft(m.timeLockSecs)} before it can run.
+      </p>
+      {!m.matchesRegistry && (
+        <ul className="text-amber-300 text-[12px] list-disc pl-5">
+          {m.problems.map((x) => (
+            <li key={x}>{x}</li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/** The card. `artPageId`/`artIdx` name its registered art surface (lib/artSurfaces.ts). */
+export function SolanaVenueLive({ artPageId, artIdx }: { artPageId: string; artIdx: number }) {
+  const q = useVaultQueue();
+  return (
+    <section
+      className="relative isolate rounded-2xl p-4 md:p-5"
+      style={{ border: '1px solid rgba(255,255,255,0.12)', background: 'rgba(0,0,0,0.55)' }}
+      aria-labelledby={`solana-venue-${artPageId}`}
+      data-testid="solana-venue-live"
+    >
+      <CardArt pageId={artPageId} idx={artIdx} />
+      <h2 id={`solana-venue-${artPageId}`} className="text-white font-bold text-lg md:text-xl mb-1" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>
+        The Solana venue, read live
+      </h2>
+      <p className="text-white/80 text-[13px] mb-2" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.85)' }}>
+        Our four Solana programs and the vault that holds them, read from chain and checked against our address record.
+      </p>
+      <ul className="mb-3">
+        <VaultLine q={q} />
+        {q?.state === 'ok'
+          ? q.programs.map((p) => <ProgramLine key={p.id} p={p} vault={q.multisig.vault} />)
+          : null}
+      </ul>
+      <div className="pt-3" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+        <QueuedVaultChanges where="trust" />
+      </div>
+      <FinePrint summary="How this is checked" className="mt-2">
+        <p className="text-white/70 text-[12px] leading-relaxed">
+          Each program row reads two accounts from chain: the program, which must point at its code account, and the code account, which
+          names who can change the code and the slot it last changed. A row is green only when both agree with the record our checks keep
+          (scripts/addresses.json in the source). When they differ, the row says what the chain shows and what the record says. The vault
+          row reads its multisig: how many keys must approve and how long an approved action waits. Read every few minutes, for everyone at
+          once.
+        </p>
+      </FinePrint>
+    </section>
+  );
+}

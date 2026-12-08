@@ -1,0 +1,360 @@
+// What the team's Solana vault has queued, and who holds the four Solana programs, as
+// /api/vault-queue reads them from chain (api/_lib/vault-queue.js; roadmap item 20).
+//
+// Fail closed: an answer that is not exactly the shape the server sends is "unread", and an
+// unread answer never draws a green row or an empty list ("nothing queued" is a claim, and it
+// is made only from a read that returned). Read only: nothing here signs or links to anything
+// that could carry a proposal out.
+
+import { useSyncExternalStore } from 'react';
+
+export const VAULT_QUEUE_URL = '/api/vault-queue';
+/** The server keeps its answer a few minutes; asking more often only reads its cache. */
+export const VAULT_QUEUE_REFRESH_MS = 3 * 60_000;
+
+export type ActionKind = 'upgrade' | 'switches' | 'fees' | 'money' | 'keys' | 'other' | 'unknown';
+const KINDS: readonly ActionKind[] = ['upgrade', 'switches', 'fees', 'money', 'keys', 'other', 'unknown'];
+
+export interface QueuedAction {
+  program: string | null;
+  programId: string;
+  name: string | null;
+  kind: ActionKind;
+  say: string;
+  accounts: { address: string; label?: string }[];
+  dataHex: string | null;
+  decoded: boolean;
+  /** Accounts it would close or upgrade from that did not exist at the read. */
+  missing: string[];
+}
+
+export type ProposalStatus = 'draft' | 'active' | 'approved' | 'running' | 'unreadable';
+
+export interface QueuedProposal {
+  index: number;
+  proposal: string;
+  status: ProposalStatus;
+  /** Unix seconds of the status (the approval time, for an approved one). */
+  statusAt: number | null;
+  approvals: number | null;
+  /** Unix seconds from which an approved one may be carried out: approval + the time lock. */
+  runnableAt: number | null;
+  canStillRun: boolean;
+  whyNot: string | null;
+  type: 'vault' | 'config' | 'batch' | 'unreadable';
+  whyUnreadable: string | null;
+  actions: QueuedAction[];
+}
+
+export interface ProgramRow {
+  id: string;
+  name: string;
+  program: string;
+  programData: string;
+  upgradeAuthority: string | null;
+  registryUpgradeAuthority: string;
+  lastDeploySlot: number | null;
+  matchesRegistry: boolean;
+  problems: string[];
+}
+
+export interface VaultMultisig {
+  address: string;
+  vault: string;
+  threshold: number;
+  members: number;
+  timeLockSecs: number;
+  matchesRegistry: boolean;
+  problems: string[];
+}
+
+export type VaultQueue =
+  | { state: 'unread' }
+  | {
+      state: 'ok';
+      readAt: Date;
+      slot: number;
+      multisig: VaultMultisig;
+      queued: QueuedProposal[];
+      scanned: { from: number | null; to: number | null };
+      programs: ProgramRow[];
+    };
+
+const UNREAD: VaultQueue = { state: 'unread' };
+const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const isAddress = (v: unknown): v is string => typeof v === 'string' && ADDRESS.test(v);
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length < 2_000;
+const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every(isText);
+const orNull = <T>(v: unknown, ok: (x: unknown) => x is T): T | null | undefined => (v === null ? null : ok(v) ? v : undefined);
+
+class Bad extends Error {}
+function need<T>(v: T | undefined): T {
+  if (v === undefined) throw new Bad();
+  return v;
+}
+
+function action(raw: unknown): QueuedAction {
+  const a = raw as Record<string, unknown>;
+  if (!a || typeof a !== 'object') throw new Bad();
+  const kind = a.kind as ActionKind;
+  if (!KINDS.includes(kind) || typeof a.decoded !== 'boolean' || !isText(a.say) || !isAddress(a.programId)) {
+    // A raw action from a lookup table names its program "lookup #n"; keep it as raw text.
+    if (!(typeof a.programId === 'string' && /^lookup #\d+$/.test(a.programId) && kind === 'unknown')) throw new Bad();
+  }
+  if (!a.decoded && kind !== 'unknown') throw new Bad(); // never draw an undecoded action as anything but unknown
+  if (!Array.isArray(a.accounts)) throw new Bad();
+  const accounts = a.accounts.map((x) => {
+    const r = x as Record<string, unknown>;
+    if (!r || typeof r.address !== 'string') throw new Bad();
+    return r.label === undefined ? { address: r.address } : { address: r.address, label: need(isText(r.label) ? r.label : undefined) };
+  });
+  const missing = a.missing === undefined ? [] : need(Array.isArray(a.missing) && a.missing.every(isAddress) ? (a.missing as string[]) : undefined);
+  return {
+    program: need(orNull(a.program, isText)),
+    programId: a.programId as string,
+    name: need(orNull(a.name, isText)),
+    kind,
+    say: a.say as string,
+    accounts,
+    dataHex: need(orNull(a.dataHex, (v): v is string => typeof v === 'string' && /^[0-9a-f]*$/.test(v))),
+    decoded: a.decoded as boolean,
+    missing,
+  };
+}
+
+const STATUSES: readonly ProposalStatus[] = ['draft', 'active', 'approved', 'running', 'unreadable'];
+const TYPES = ['vault', 'config', 'batch', 'unreadable'] as const;
+
+function proposal(raw: unknown): QueuedProposal {
+  const p = raw as Record<string, unknown>;
+  if (!p || !isCount(p.index) || p.index === 0 || !isAddress(p.proposal)) throw new Bad();
+  const status = p.status as ProposalStatus;
+  const type = p.type as QueuedProposal['type'];
+  if (!STATUSES.includes(status) || !TYPES.includes(type) || typeof p.can_still_run !== 'boolean' || !Array.isArray(p.actions)) throw new Bad();
+  const runnableAt = need(orNull(p.runnable_at, isCount));
+  if (status === 'approved' && runnableAt === null) throw new Bad(); // an approved one always has its time
+  const actions = p.actions.map(action);
+  // A transaction with nothing in it to show is unreadable, never "does nothing".
+  if (actions.length === 0 && type !== 'unreadable') throw new Bad();
+  return {
+    index: p.index,
+    proposal: p.proposal,
+    status,
+    statusAt: need(orNull(p.status_at, isCount)),
+    approvals: need(orNull(p.approvals, isCount)),
+    runnableAt,
+    canStillRun: p.can_still_run,
+    whyNot: need(orNull(p.why_not, isText)),
+    type,
+    whyUnreadable: need(orNull(p.why_unreadable, isText)),
+    actions,
+  };
+}
+
+function program(raw: unknown): ProgramRow {
+  const r = raw as Record<string, unknown>;
+  if (!r || !isText(r.id) || !isText(r.name) || !isAddress(r.program) || !isAddress(r.program_data) || !isAddress(r.registry_upgrade_authority)) throw new Bad();
+  if (r.read !== true || typeof r.matches_registry !== 'boolean' || !isTexts(r.problems)) throw new Bad();
+  const upgradeAuthority = need(orNull(r.upgrade_authority, isAddress));
+  // Green only when the live key IS the registry's and nothing else disagreed.
+  const matchesRegistry = r.matches_registry && r.problems.length === 0 && upgradeAuthority === r.registry_upgrade_authority;
+  return {
+    id: r.id,
+    name: r.name,
+    program: r.program,
+    programData: r.program_data,
+    upgradeAuthority,
+    registryUpgradeAuthority: r.registry_upgrade_authority,
+    lastDeploySlot: need(orNull(r.last_deploy_slot, isCount)),
+    matchesRegistry,
+    problems: r.problems,
+  };
+}
+
+/** The server's answer, or unread when any part of it is not what the server sends. */
+export function parseVaultQueue(body: unknown): VaultQueue {
+  try {
+    const b = body as Record<string, unknown>;
+    if (!b || b.state !== 'ok' || !isCount(b.read_at) || !isCount(b.slot)) return UNREAD;
+    const m = b.multisig as Record<string, unknown>;
+    if (!m || m.read !== true || !isAddress(m.address) || !isAddress(m.vault) || !isCount(m.threshold) || !isCount(m.members) || !isCount(m.time_lock_secs)) return UNREAD;
+    if (typeof m.matches_registry !== 'boolean' || !isTexts(m.problems)) return UNREAD;
+    if (!Array.isArray(b.queued) || !Array.isArray(b.programs) || b.programs.length === 0) return UNREAD;
+    const s = b.scanned as Record<string, unknown>;
+    const scanned = { from: need(orNull(s?.from, isCount)), to: need(orNull(s?.to, isCount)) };
+    return {
+      state: 'ok',
+      readAt: new Date(b.read_at),
+      slot: b.slot,
+      multisig: {
+        address: m.address,
+        vault: m.vault,
+        threshold: m.threshold,
+        members: m.members,
+        timeLockSecs: m.time_lock_secs,
+        matchesRegistry: m.matches_registry && m.problems.length === 0,
+        problems: m.problems,
+      },
+      queued: b.queued.map(proposal),
+      scanned,
+      programs: b.programs.map(program),
+    };
+  } catch {
+    return UNREAD;
+  }
+}
+
+export async function fetchVaultQueue(fetchImpl: typeof fetch = fetch): Promise<VaultQueue> {
+  try {
+    const r = await fetchImpl(VAULT_QUEUE_URL, { signal: AbortSignal.timeout(15_000) });
+    if (!r.ok) return UNREAD;
+    return parseVaultQueue(await r.json());
+  } catch {
+    return UNREAD;
+  }
+}
+
+// One read shared by every panel on the page, refreshed every few minutes while one is on
+// screen. A plain store rather than react-query, so a section that draws the panel needs no
+// provider around it (and its tests none either).
+let current: VaultQueue | null = null;
+let readAtMs = 0;
+let loading: Promise<void> | null = null;
+let timer: ReturnType<typeof setTimeout> | null = null;
+const listeners = new Set<() => void>();
+
+function load(): void {
+  if (loading) return;
+  loading = fetchVaultQueue()
+    .then((q) => {
+      current = q;
+      readAtMs = Date.now();
+      for (const l of listeners) l();
+    })
+    .finally(() => {
+      loading = null;
+      schedule();
+    });
+}
+function schedule(): void {
+  if (timer || listeners.size === 0) return;
+  timer = setTimeout(() => {
+    timer = null;
+    if (listeners.size) load();
+  }, VAULT_QUEUE_REFRESH_MS);
+}
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  if (!current || Date.now() - readAtMs >= VAULT_QUEUE_REFRESH_MS) load();
+  else schedule();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0 && timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+}
+
+/** The shared read: null until the first answer, then the answer (unread included). */
+export function useVaultQueue(): VaultQueue | null {
+  return useSyncExternalStore(subscribe, () => current, () => null);
+}
+
+/** Tests only: forget the shared read. */
+export function __resetVaultQueueStore(): void {
+  current = null;
+  readAtMs = 0;
+  loading = null;
+  if (timer) clearTimeout(timer);
+  timer = null;
+  listeners.clear();
+}
+
+/** "1 day 4 hours", "3 hours 20 minutes", "12 minutes": the time left, in two parts at most. */
+export function timeLeft(secs: number): string {
+  const s = Math.max(0, Math.floor(secs));
+  const d = Math.floor(s / 86_400);
+  const h = Math.floor((s % 86_400) / 3_600);
+  const m = Math.floor((s % 3_600) / 60);
+  const part = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  if (d > 0) return h > 0 ? `${part(d, 'day')} ${part(h, 'hour')}` : part(d, 'day');
+  if (h > 0) return m > 0 ? `${part(h, 'hour')} ${part(m, 'minute')}` : part(h, 'hour');
+  return m > 0 ? part(m, 'minute') : 'under a minute';
+}
+
+/** A UTC time as "Dec 5, 03:53 UTC". */
+export function utc(secs: number): string {
+  const d = new Date(secs * 1000);
+  const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${mon} ${d.getUTCDate()}, ${d.getUTCFullYear()}, ${hh}:${mm} UTC`;
+}
+
+/** Where a queued proposal stands, in one line. Says "queued" and "can be carried out", never that it is going to happen. */
+export function standing(p: QueuedProposal, threshold: number, nowSecs: number): string {
+  if (!p.canStillRun) return p.whyNot ?? 'It can no longer run.';
+  switch (p.status) {
+    case 'approved': {
+      const at = p.runnableAt as number;
+      return at > nowSecs
+        ? `Approved. Queued until ${utc(at)}: ${timeLeft(at - nowSecs)} left.`
+        : `Approved. Its wait ended ${utc(at)}: the vault can carry it out at any time.`;
+    }
+    case 'active':
+      return `Being voted on: ${p.approvals ?? 0} of ${threshold} approvals. Once approved, it waits before it can run.`;
+    case 'draft':
+      return 'A draft, not yet open for votes.';
+    case 'running':
+      return 'Marked as running by the vault.';
+    default:
+      return 'Its proposal could not be read.';
+  }
+}
+
+/** The kinds an LP should see before opening the list. */
+export const LOUD: readonly ActionKind[] = ['upgrade', 'switches', 'unknown'];
+
+const LOUD_WORDS: Partial<Record<ActionKind, string>> = {
+  upgrade: 'a program code change',
+  switches: 'a switch on a pool or fee tier',
+  unknown: 'an instruction this page cannot name',
+};
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The one line on screen: how many are queued, and anything loud among them. */
+export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: string; loud: string | null; tone: 'calm' | 'amber' | 'red' } {
+  if (q === null) return { line: 'Reading what the vault has queued…', loud: null, tone: 'calm' };
+  if (q.state === 'unread') {
+    return { line: 'Not read: the vault did not answer just now. That does not mean nothing is queued.', loud: null, tone: 'amber' };
+  }
+  const live = q.queued.filter((p) => p.canStillRun);
+  const ago = timeLeft(Math.max(0, nowSecs - Math.floor(q.readAt.getTime() / 1000)));
+  if (live.length === 0) return { line: `Nothing is queued in the vault. Read from chain ${ago} ago.`, loud: null, tone: 'calm' };
+  const approved = live.filter((p) => p.status === 'approved');
+  const ready = approved.filter((p) => (p.runnableAt ?? Infinity) <= nowSecs).length;
+  const voting = live.filter((p) => p.status === 'active' || p.status === 'draft').length;
+  const its = (n: number) => (n === 1 ? 'its' : 'their');
+  const parts = [
+    approved.length === 0
+      ? ''
+      : ready === approved.length
+        ? `${approved.length} approved and past ${its(ready)} wait`
+        : ready
+          ? `${approved.length} approved, ${ready} past ${its(ready)} wait`
+          : `${approved.length} approved`,
+    voting ? `${voting} being voted on` : '',
+    live.length - approved.length - voting > 0 ? `${live.length - approved.length - voting} other` : '',
+  ].filter(Boolean);
+  const kinds = new Set<ActionKind>(live.flatMap((p) => (p.type === 'unreadable' || p.type === 'batch' ? ['unknown' as const] : p.actions.map((a) => a.kind))));
+  const loudKinds = LOUD.filter((k) => kinds.has(k));
+  const loud = loudKinds.length ? `Includes ${loudKinds.map((k) => LOUD_WORDS[k]).join(', ')}.` : null;
+  return {
+    line: `${plural(live.length, 'change', 'changes')} queued in the vault: ${parts.join(', ')}. Read from chain ${ago} ago.`,
+    loud,
+    tone: loudKinds.includes('unknown') ? 'red' : loudKinds.length ? 'amber' : 'calm',
+  };
+}

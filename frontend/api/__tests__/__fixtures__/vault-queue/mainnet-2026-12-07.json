@@ -1,0 +1,216 @@
+{
+ "$comment": "Mainnet bytes, read-only, captured 2026-12-07 from api.mainnet-beta.solana.com at the finalized slot below. accounts: the multisig and the proposal and transaction accounts that still exist. creates: the create instruction of each proposal from #32 (their accounts are closed once run; the create transaction is still on chain).",
+ "slot": 478847787,
+ "multisig": {
+  "address": "EVGSnRZFWqjCaWR7z2xKbSXnuddY8upevEQK5HFmj6NK",
+  "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+  "executable": false,
+  "lamports": 4336080,
+  "space": 495,
+  "data": "4HR5ukShT+zsAvTTVzWvlW6regIYLvUgKuuuuU6fovlA/jtvG4dOhAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAowIAJwAAAAAAAAAOAAAAAAAAAAHlHNw/6eW4EcmokvPIdZLieSu4EBsSqEDvnU52HLfxSP8CAAAAQWZP5PIlix+prlHlrg6PRDvHX+pXqOlSV4+aAZDYg/8HUYm0IOuUJYv1n+zap3Cq0GE2ATgzkldv7JVPnk+EcwEHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+ },
+ "proposals": {
+  "18": {
+   "address": "2YtVGpN62Ds4uFBaEcW44GsEg2pdYGiyf3BzJuhf1FhQ",
+   "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+   "executable": false,
+   "lamports": 1981200,
+   "space": 262,
+   "data": "Gl69u3SINSHIZafocxMVhijGmzEgD0gn5FzSbSxw3/CbzGMYifUgmBIAAAAAAAAAA4ph2GoAAAAA/gIAAABBZk/k8iWLH6muUeWuDo9EO8df6leo6VJXj5oBkNiD/1GJtCDrlCWL9Z/s2qdwqtBhNgE4M5JXb+yVT55PhHMBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+  },
+  "37": {
+   "address": "6vdrrmHRXosL7fuAMBxdGCS7qDTcaf5Bn8fk33NZJ7VD",
+   "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+   "executable": false,
+   "lamports": 1981200,
+   "space": 262,
+   "data": "Gl69u3SINSHIZafocxMVhijGmzEgD0gn5FzSbSxw3/CbzGMYifUgmCUAAAAAAAAAAyCtC2sAAAAA/wIAAABBZk/k8iWLH6muUeWuDo9EO8df6leo6VJXj5oBkNiD/1GJtCDrlCWL9Z/s2qdwqtBhNgE4M5JXb+yVT55PhHMBAAAAAAEAAABBZk/k8iWLH6muUeWuDo9EO8df6leo6VJXj5oBkNiD/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+  },
+  "38": {
+   "address": "oqcQMqG54n2gsMojCHjLAXch7sPqPvAL7u9Sau2mKWR",
+   "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+   "executable": false,
+   "lamports": 1981200,
+   "space": 262,
+   "data": "Gl69u3SINSHIZafocxMVhijGmzEgD0gn5FzSbSxw3/CbzGMYifUgmCYAAAAAAAAABUHmEGsAAAAA/wIAAABBZk/k8iWLH6muUeWuDo9EO8df6leo6VJXj5oBkNiD/1GJtCDrlCWL9Z/s2qdwqtBhNgE4M5JXb+yVT55PhHMBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+  },
+  "39": {
+   "address": "3DjZekLqqNd1pNpWXdL18XNWiD3dUFReAehQ1BumSeLs",
+   "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+   "executable": false,
+   "lamports": 1981200,
+   "space": 262,
+   "data": "Gl69u3SINSHIZafocxMVhijGmzEgD0gn5FzSbSxw3/CbzGMYifUgmCcAAAAAAAAAA6LnEGsAAAAA/wIAAABBZk/k8iWLH6muUeWuDo9EO8df6leo6VJXj5oBkNiD/1GJtCDrlCWL9Z/s2qdwqtBhNgE4M5JXb+yVT55PhHMBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+  }
+ },
+ "transactions": {
+  "18": {
+   "address": "CEMG9pEA5qnjx218BfYvhrpxLKHnRm3arLb5AcFZUpej",
+   "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+   "executable": false,
+   "lamports": 1899920,
+   "space": 246,
+   "data": "qPqiZFEOos/IZafocxMVhijGmzEgD0gn5FzSbSxw3/CbzGMYifUgmEFmT+TyJYsfqa5R5a4Oj0Q7x1/qV6jpUlePmgGQ2IP/EgAAAAAAAAD/AP8AAAAAAQECBAAAAOUc3D/p5bgRyaiS88h1kuJ5K7gQGxKoQO+dTnYct/FIYXViGBJRcL7ZCt/I7ZSZdCLddbZwSqMNzaKVxn+vN2yv5JLR9OLTOaUyBI0v9N98b99NaIQC9tYBaDvFryWzbQKo9pFOiKGw4hAVPvdjrisAwrk9FsEk0sBTehAEgAAAAQAAAAMDAAAAAQIABAAAAAUAAAAAAAAA"
+  },
+  "37": {
+   "address": "EkVqhFSHSipj5pkfAgozU3bFtjBfP4JBdt5KduciMxLy",
+   "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+   "executable": false,
+   "lamports": 1254760,
+   "space": 119,
+   "data": "XggEI3GLi3DIZafocxMVhijGmzEgD0gn5FzSbSxw3/CbzGMYifUgmFGJtCDrlCWL9Z/s2qdwqtBhNgE4M5JXb+yVT55PhHMBJQAAAAAAAAD3AQAAAAYB5RzcP+nluBHJqJLzyHWS4nkruBAbEqhA751Odhy38Ug="
+  },
+  "38": {
+   "address": "3NKfSFrRRmd81UmYF3SQHvpZrE5XXGCVTdoaVgeNNhrC",
+   "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+   "executable": false,
+   "lamports": 1722120,
+   "space": 211,
+   "data": "qPqiZFEOos/IZafocxMVhijGmzEgD0gn5FzSbSxw3/CbzGMYifUgmFGJtCDrlCWL9Z/s2qdwqtBhNgE4M5JXb+yVT55PhHMBJgAAAAAAAAD+AP8AAAAAAQEBAwAAAOUc3D/p5bgRyaiS88h1kuJ5K7gQGxKoQO+dTnYct/FIG9AUddDT/j8vwo1pH4Df/cgdcIQNP8XAMx6QmnTfReEG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqQEAAAACAwAAAAEAAAEAAAAJAAAAAA=="
+  },
+  "39": {
+   "address": "FQjpHFULWmjYsofTyqhtgSSayN64km3JtY7UFmhsXZrG",
+   "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+   "executable": false,
+   "lamports": 2397760,
+   "space": 344,
+   "data": "qPqiZFEOos/IZafocxMVhijGmzEgD0gn5FzSbSxw3/CbzGMYifUgmFGJtCDrlCWL9Z/s2qdwqtBhNgE4M5JXb+yVT55PhHMBJwAAAAAAAAD+AP8AAAAAAQEBBgAAAOUc3D/p5bgRyaiS88h1kuJ5K7gQGxKoQO+dTnYct/FIG9AUddDT/j8vwo1pH4Df/cgdcIQNP8XAMx6QmnTfReGMlyWPTiSJ8bs9ECkUjg2DC1oTmdr/EIQEjnvY2+n4WQabiFf+q4GE+2h/Y0YYwDXaxDncGus7VZig8AAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqQMAAAACBgAAAAABAAMEBQEAAAABBAIAAAAAAQwAAAACAAAAAOH1BQAAAAAFAQAAAAEBAAAAEQAAAAA="
+  }
+ },
+ "creates": {
+  "32": {
+   "transaction": "DsrZaUAmaJwNBBcjnfriXKvngugVwvCdBWcV4kSgCueo",
+   "signature": "4bfV4AGXzFSFmz5Z1DN7a1nJk8PeBuREYSum3BihYgroTqncUxQa4V2ngpJzZKWh6YZCgKDULnoEffoWtXC3WpDe",
+   "slot": 468199280,
+   "blockTime": 1794416407,
+   "instruction": "vault_transaction_create",
+   "data": "MPpOqNDi2tMAABUBAAABAQQI5RzcP+nluBHJqJLzyHWS4nkruBAbEqhA751Odhy38UjQzzzA2rSd8gZry9muMfde37VHS2Hx+qmlvhsAViBIAMXgtuO+UydTuxCoiImLESQRQcBDqBLq/YWrqjD7mj+IbcipgfmIIAeIqbqTB0vyPTBbJTpdLJDmg7yBdsmJbAyv5JLR9OLTOaUyBI0v9N98b99NaIQC9tYBaDvFryWzbQKo9pFOiKGw4hAVPvdjrisAwrk9FsEk0sBTehAEgAAABqfVFxksXFEhjMlMPUrxf1ja7gibof1E49vZigAAAAAGp9UXGMd0yShWY5hpHV62i164o5tLbVxzVVshAAAAAAEFBwECAwQGBwAEAAMAAAAAAA=="
+  },
+  "33": {
+   "transaction": "7r2rohobbLgPdn7Qi1EJ2dZSLSFp15mgSRPB77PSEvkE",
+   "signature": "67WYDMfEpfFa4K3miwXi3Y67oBRJpUSJDWzYFCkaiKuBqofh2gK7nMKhAnLme3fs7zXHpCx4cck1xXaQY147uN1x",
+   "slot": 468199582,
+   "blockTime": 1794416471,
+   "instruction": "vault_transaction_create",
+   "data": "MPpOqNDi2tMAALQAAAABAQIE5RzcP+nluBHJqJLzyHWS4nkruBAbEqhA751Odhy38UisGtHQDOxsgcjYWW7m//zSgy3c05VxpQCUJP7/A/Yu3JjFyHTVB9DPjlDwAWX692Kq5CNpGqzs8VzaEQQOBcaVxeC2475TJ1O7EKiIiYsRJBFBwEOoEur9hauqMPuaP4gCAwIAAREAMTyuiJocdMgIAQAAAAAAAAADAgACEQAxPK6Imhx0yAgBAAAAAAAAAAAA"
+  },
+  "34": {
+   "transaction": "9DvNSamLD4Bp8efjhz1NKVjHt2zctLnqDesJhF6eu23m",
+   "signature": "34znZCjBmSMb5Ym4BV8hWFHW1ghd28pNEHKX6XbtyuHVPVSsCQjh3czkLrtKYp6qGWSU4JyU1RYNCFuAgNEWXoF4",
+   "slot": 469205906,
+   "blockTime": 1794633078,
+   "instruction": "vault_transaction_create",
+   "data": "MPpOqNDi2tMAANYAAAABAQIF5RzcP+nluBHJqJLzyHWS4nkruBAbEqhA751Odhy38UisGtHQDOxsgcjYWW7m//zSgy3c05VxpQCUJP7/A/Yu3JjFyHTVB9DPjlDwAWX692Kq5CNpGqzs8VzaEQQOBcaVxeC2475TJ1O7EKiIiYsRJBFBwEOoEur9hauqMPuaP4h+VorOBGfNA3wqBtZETtddi2tTWtZVBgYw5Crvblk3BwIDAwABBBEAMTyuiJocdMgJAAAAAAAAAAADAwACBBEAMTyuiJocdMgJAAAAAAAAAAAAAA=="
+  },
+  "35": {
+   "transaction": "437mxChpQn1mWUNeu3LtqKCLp8Huq5nVSebaF4pGHGBo",
+   "signature": "3HiLWGmhbsKZycyPkTXLoAym5mqE4AmR3Av6CJip1o1BFVyGz2dWEtqtZvW48E7Gk3YuKUfwKjdBQTM1SWTxhthS",
+   "slot": 469206067,
+   "blockTime": 1794633113,
+   "instruction": "vault_transaction_create",
+   "data": "MPpOqNDi2tMAABUBAAABAQQI5RzcP+nluBHJqJLzyHWS4nkruBAbEqhA751Odhy38UjQzzzA2rSd8gZry9muMfde37VHS2Hx+qmlvhsAViBIAMXgtuO+UydTuxCoiImLESQRQcBDqBLq/YWrqjD7mj+ItvKFRVXYnXeVuB2K3kIZPqKZJDLrq1twn6/Z0lsPKPav5JLR9OLTOaUyBI0v9N98b99NaIQC9tYBaDvFryWzbQKo9pFOiKGw4hAVPvdjrisAwrk9FsEk0sBTehAEgAAABqfVFxksXFEhjMlMPUrxf1ja7gibof1E49vZigAAAAAGp9UXGMd0yShWY5hpHV62i164o5tLbVxzVVshAAAAAAEFBwECAwQGBwAEAAMAAAAAAA=="
+  },
+  "36": {
+   "transaction": "ai3FD4rma42RR1wjd1pgyDAxmM2tjLuuLVBB9ogLfsW",
+   "signature": "4ZxEXEbYCTLYTNSEnafHpdoxy9691DNgvMCaxNBET8FiCSngkiWy8wfwsTbg7MhQQdhQDeUSu7q4Zaj1gemEbJAv",
+   "slot": 475226557,
+   "blockTime": 1795927256,
+   "instruction": "config_transaction_create",
+   "data": "m+xX5IlLUScBAAAABgHlHNw/6eW4EcmokvPIdZLieSu4EBsSqEDvnU52HLfxSAA="
+  },
+  "37": {
+   "transaction": "EkVqhFSHSipj5pkfAgozU3bFtjBfP4JBdt5KduciMxLy",
+   "signature": "5qmVyf7BjzfWhrz1V9Raznw5WmCKauN5hJFRmAxJaHjpCNuszKV5XdgZZ8rqWN8um6Cp4M1G17vFpMLBG2av3SeY",
+   "slot": 475226820,
+   "blockTime": 1795927311,
+   "instruction": "config_transaction_create",
+   "data": "m+xX5IlLUScBAAAABgHlHNw/6eW4EcmokvPIdZLieSu4EBsSqEDvnU52HLfxSAA="
+  },
+  "38": {
+   "transaction": "3NKfSFrRRmd81UmYF3SQHvpZrE5XXGCVTdoaVgeNNhrC",
+   "signature": "5zWoGnNi7AvcqxaKe9wBaTeDB6zogFihgx8RxK1TwsrHcrgqPgTuuwwM5XEgNEzP5bqXWLWvs4jftB2tJB4rspCi",
+   "slot": 475227448,
+   "blockTime": 1795927446,
+   "instruction": "vault_transaction_create",
+   "data": "MPpOqNDi2tMAAG4AAAABAQED5RzcP+nluBHJqJLzyHWS4nkruBAbEqhA751Odhy38Ugb0BR10NP+Py/CjWkfgN/9yB1whA0/xcAzHpCadN9F4Qbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpAQIDAQAAAQAJAAA="
+  },
+  "39": {
+   "transaction": "FQjpHFULWmjYsofTyqhtgSSayN64km3JtY7UFmhsXZrG",
+   "signature": "3oVwe6eiJrGpEzb7icPiwKgLg55Wi3EwVD6W6v6vSwpnRsSjhkb6G8UXDyqJxrDrSbNExptVCbfiRENrWtmxNt2b",
+   "slot": 476826918,
+   "blockTime": 1796269969,
+   "instruction": "vault_transaction_create",
+   "data": "MPpOqNDi2tMAAOkAAAABAQEG5RzcP+nluBHJqJLzyHWS4nkruBAbEqhA751Odhy38Ugb0BR10NP+Py/CjWkfgN/9yB1whA0/xcAzHpCadN9F4YyXJY9OJInxuz0QKRSODYMLWhOZ2v8QhASOe9jb6fhZBpuIV/6rgYT7aH9jRhjANdrEOdwa6ztVmKDwAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpAwIGAAEAAwQFAQABBAIAAQwAAgAAAADh9QUAAAAABQEBAQARAAA="
+  }
+ },
+ "programs": {
+  "EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT": {
+   "program": {
+    "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "executable": true,
+    "lamports": 833120,
+    "space": 36,
+    "data": "AgAAANDPPMDatJ3yBmvL2a4x917ftUdLYfH6qaW+GwBWIEgA"
+   },
+   "programData": {
+    "address": "F475omgJMd5mnDXJFyjHTkg9zs7WSb6ek9dFoUmUvi5V",
+    "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "executable": false,
+    "lamports": 3684772920,
+    "space": 725221,
+    "data": "AwAAAEKCDBwAAAAAAeUc3D/p5bgRyaiS88h1kuJ5K7gQGxKoQO+dTnYct/FI"
+   }
+  },
+  "7ghzbbmq59QEbdweSzM1ggpeBH1Q2CyxZg4Tr2x8Aso": {
+   "program": {
+    "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "executable": true,
+    "lamports": 833120,
+    "space": 36,
+    "data": "AgAAAEDHnQJ2qCyGzBT4YCA1S4g/CKMMj4VqCCDR4yzzoogB"
+   },
+   "programData": {
+    "address": "5MsddzsfUWfEWixTynrss4MMjnD3dneFFkdm4XpCqMWG",
+    "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "executable": false,
+    "lamports": 7788396920,
+    "space": 1533021,
+    "data": "AwAAAAF8uRsAAAAAAeUc3D/p5bgRyaiS88h1kuJ5K7gQGxKoQO+dTnYct/FI"
+   }
+  },
+  "EJLP5GEJXEyPTdoKbGtp2xJiREJpE4DkHSWbVEs9FfUQ": {
+   "program": {
+    "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "executable": true,
+    "lamports": 833120,
+    "space": 36,
+    "data": "AgAAANwEmrzZhdhvpnfXKj6XQa87SG6FrQg0X3LmLfHsYM8O"
+   },
+   "programData": {
+    "address": "FormQpVVwmM3Rpyh6qrpCLmMRuPamTvV6vx7VD8yt3Dw",
+    "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "executable": false,
+    "lamports": 2705186360,
+    "space": 532389,
+    "data": "AwAAAMyxthsAAAAAAeUc3D/p5bgRyaiS88h1kuJ5K7gQGxKoQO+dTnYct/FI"
+   }
+  },
+  "64WBTeNcrSHfmBpiqymyifW6FUNNLvJcuiqF9rXmz4q2": {
+   "program": {
+    "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "executable": true,
+    "lamports": 833120,
+    "space": 36,
+    "data": "AgAAAMcUgHqKPVwGj+g8BpyWYqfa+n1j4frpwpjGnxqCoaz3"
+   },
+   "programData": {
+    "address": "EQ8GJTuNRuwcpMuAPSkWU2osMfLaMjJqyspFXjwe1LD4",
+    "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "executable": false,
+    "lamports": 2392177080,
+    "space": 470773,
+    "data": "AwAAAOo07BoAAAAAAeUc3D/p5bgRyaiS88h1kuJ5K7gQGxKoQO+dTnYct/FI"
+   }
+  }
+ }
+}

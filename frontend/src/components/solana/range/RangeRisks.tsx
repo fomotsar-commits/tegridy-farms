@@ -1,6 +1,7 @@
 import { FinePrint } from '../../ui/FinePrint';
 import { LpSummary } from '../lp/LpDisclosures';
 import { Notice } from '../curve/ui';
+import { QueuedVaultChanges } from '../vaultQueue/QueuedVaultChanges';
 
 /**
  * The risk in one sentence, first in every range Risks list, as the pools say theirs (RISK_SHORT).
@@ -39,6 +40,12 @@ export function RangeRisks({ reviewing = false }: { reviewing?: boolean }) {
           <li key={l}>{l}</li>
         ))}
       </ul>
+      {/* What the vault's wait is holding right now, read from chain (roadmap item 20). Beside the deposit only. */}
+      {!reviewing && (
+        <div className="px-3 pb-3">
+          <QueuedVaultChanges />
+        </div>
+      )}
     </details>
   );
 }

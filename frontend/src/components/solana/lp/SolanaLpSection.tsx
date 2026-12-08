@@ -29,6 +29,7 @@ import type { LpDoorAnchor } from './lpDoor';
 import { useSheet } from '../../sheet/sheetContext';
 import { SHEET_PRESS, sheetHref, sheetRoom } from '../../../lib/sheet';
 import { bringIntoView } from '../../../lib/bringIntoView';
+import { QueuedVaultChanges } from '../vaultQueue/QueuedVaultChanges';
 
 /**
  * The Solana LP section on /pools (owner, 2026-10-14:
@@ -404,6 +405,8 @@ export function LpDisclosure({ programId, mode = 'off', programBelow = true, bar
             lock of 172,800 seconds) before it can run. Only those 2 keys, together, can change its rules, and such a change waits 48
             hours too.
           </p>
+          {/* What that wait is holding right now, read from chain (roadmap item 20, api/vault-queue.js). */}
+          <QueuedVaultChanges />
           <p>
             The vault can switch off deposits, withdrawals or swaps on any pool. It can change any fee tier’s fees and who collects the
             venue’s share, and that applies to pools already open. The program holds those fees inside limits: a fee tier charges a

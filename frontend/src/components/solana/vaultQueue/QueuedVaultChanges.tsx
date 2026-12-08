@@ -1,0 +1,169 @@
+import { useEffect, useState } from 'react';
+import { FinePrint } from '../../ui/FinePrint';
+import {
+  queueSummary,
+  standing,
+  timeLeft,
+  useVaultQueue,
+  type ActionKind,
+  type QueuedAction,
+  type QueuedProposal,
+} from '../../../lib/solana/vaultQueue';
+
+// What the team's vault has queued, read from chain (api/vault-queue.js, roadmap item 20).
+//
+// The pool pages call the vault's wait the LP's time to leave; this is what is waiting. One
+// heading and one line are always on screen, with any code change, switch-off or instruction
+// this page cannot name said there too; the list is one press away (owner, 2026-10-13: minimal
+// words, small print in drop-downs). The words say "queued" and "can be carried out", never that
+// a change is going to happen, because the keys can still cancel it, and nothing here offers to
+// carry anything out. An unread queue says so: it is never drawn as an empty one.
+
+const KIND_WORDS: Record<ActionKind, string> = {
+  upgrade: 'Code change',
+  switches: 'Switch',
+  fees: 'Fees',
+  money: 'Money',
+  keys: 'Keys',
+  other: 'Other',
+  unknown: 'Not decoded',
+};
+const KIND_STYLE: Record<ActionKind, string> = {
+  upgrade: 'border-amber-500/50 bg-amber-500/10 text-amber-300',
+  switches: 'border-amber-500/50 bg-amber-500/10 text-amber-300',
+  fees: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
+  money: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
+  keys: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
+  other: 'border-white/20 bg-white/5 text-white/70',
+  unknown: 'border-red-500/50 bg-red-500/10 text-red-300',
+};
+const STANDARD_WAIT_SECS = 172_800;
+
+/** Seconds since the epoch, ticking once a minute while a countdown is on screen. */
+function useNowSecs(ticking: boolean): number {
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    if (!ticking) return;
+    const id = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 60_000);
+    return () => clearInterval(id);
+  }, [ticking]);
+  return now;
+}
+
+const Mono = ({ children }: { children: string }) => (
+  <span className="font-mono text-[11px] tracking-tight [overflow-wrap:anywhere]">{children}</span>
+);
+
+function ActionRow({ a }: { a: QueuedAction }) {
+  return (
+    <li className="space-y-1" data-testid="vault-action" data-kind={a.kind}>
+      <div className="flex items-start gap-2">
+        <span className={`text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-md border shrink-0 mt-0.5 ${KIND_STYLE[a.kind]}`}>
+          {KIND_WORDS[a.kind]}
+        </span>
+        <span className="[overflow-wrap:anywhere]">{a.say}</span>
+      </div>
+      {a.missing.length > 0 && (
+        <p className="text-white/60 pl-1">
+          At the read, {a.missing.length === 1 ? 'this account did' : 'these accounts did'} not exist: <Mono>{a.missing.join(', ')}</Mono>
+        </p>
+      )}
+      {!a.decoded && (
+        <div className="pl-1 text-white/70 space-y-0.5" data-testid="vault-action-raw">
+          <p>
+            Program: <Mono>{a.programId}</Mono>
+          </p>
+          {a.accounts.length > 0 && (
+            <p>
+              Accounts: <Mono>{a.accounts.map((x) => x.address).join(', ')}</Mono>
+            </p>
+          )}
+          <p>
+            Bytes: <Mono>{a.dataHex || '(none)'}</Mono>
+          </p>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function ProposalRow({ p, threshold, now }: { p: QueuedProposal; threshold: number; now: number }) {
+  return (
+    <li className="py-2 space-y-1.5" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }} data-testid="vault-proposal" data-index={p.index}>
+      <p className="text-white/90">
+        <span className="font-semibold">Proposal #{p.index}</span>
+        {p.type === 'config' ? ' (a change to the vault’s own rules)' : ''}. {standing(p, threshold, now)}
+      </p>
+      {p.type === 'unreadable' || p.type === 'batch' ? (
+        <p className="text-red-300">
+          What it does could not be read{p.whyUnreadable ? ` (${p.whyUnreadable})` : ''}. Treat it as able to change anything the vault controls.
+        </p>
+      ) : null}
+      {p.actions.length > 0 && <ul className="space-y-1.5">{p.actions.map((a, i) => <ActionRow key={i} a={a} />)}</ul>}
+      <p className="text-white/50">
+        Proposal account: <Mono>{p.proposal}</Mono>
+      </p>
+    </li>
+  );
+}
+
+/**
+ * The panel. `where` sets the heading level only: inside a Risks drop-down it is a small
+ * heading, on a trust page a card's subheading.
+ */
+export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'trust' }) {
+  const q = useVaultQueue();
+  const ticking = q?.state === 'ok' && q.queued.some((p) => p.runnableAt !== null);
+  const now = useNowSecs(ticking);
+  const s = queueSummary(q, now);
+  const live = q?.state === 'ok' ? q.queued.filter((p) => p.canStillRun) : [];
+  const dead = q?.state === 'ok' ? q.queued.filter((p) => !p.canStillRun) : [];
+  const waitDiffers = q?.state === 'ok' && q.multisig.timeLockSecs !== STANDARD_WAIT_SECS;
+  const Heading = where === 'trust' ? 'h3' : 'p';
+  return (
+    <div className="space-y-1.5 text-[12px] leading-relaxed" data-testid="vault-queue" id={where === 'trust' ? 'vault-queue' : undefined}>
+      <Heading className="text-white font-semibold text-[13px]">Queued vault changes</Heading>
+      <p className={s.tone === 'calm' ? 'text-white/80' : 'text-amber-300'} data-testid="vault-queue-line" role="status">
+        {s.line}
+      </p>
+      {s.loud && (
+        <p className={s.tone === 'red' ? 'text-red-300' : 'text-amber-300'} data-testid="vault-queue-loud">
+          {s.loud}
+        </p>
+      )}
+      {waitDiffers && q?.state === 'ok' && (
+        <p className="text-amber-300" data-testid="vault-queue-wait">
+          The vault&apos;s wait, read now, is {timeLeft(q.multisig.timeLockSecs)} after approval, not the {timeLeft(STANDARD_WAIT_SECS)} this site states.
+        </p>
+      )}
+      {q?.state === 'ok' && (
+        <FinePrint summary={live.length ? 'The list' : 'How this is read'} testId="vault-queue-list">
+          {live.length > 0 && (
+            <ul>
+              {live.map((p) => (
+                <ProposalRow key={p.index} p={p} threshold={q.multisig.threshold} now={now} />
+              ))}
+            </ul>
+          )}
+          {dead.length > 0 && (
+            <>
+              <p className="pt-2 text-white/70">Still open on chain, but can no longer run:</p>
+              <ul>
+                {dead.map((p) => (
+                  <ProposalRow key={p.index} p={p} threshold={q.multisig.threshold} now={now} />
+                ))}
+              </ul>
+            </>
+          )}
+          <p className="pt-2 text-white/60">
+            Read from chain every few minutes: every proposal of the vault&apos;s multisig <Mono>{q.multisig.address}</Mono> that can still be
+            approved or carried out, decoded from the instructions it holds. Each one waits {timeLeft(q.multisig.timeLockSecs)} after its approval
+            before it can run, and the keys can still cancel it, so a queued change may never happen. An instruction this page cannot name is
+            shown as its raw bytes. Read at slot {q.slot.toLocaleString('en-US')}
+            {q.scanned.from && q.scanned.from > 1 ? `; proposals before #${q.scanned.from} were not read` : ''}.
+          </p>
+        </FinePrint>
+      )}
+    </div>
+  );
+}

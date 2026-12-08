@@ -22,6 +22,9 @@
     },
     "api/outside-prices.js": {
       "maxDuration": 60
+    },
+    "api/vault-queue.js": {
+      "maxDuration": 30
     }
   },
   "crons": [

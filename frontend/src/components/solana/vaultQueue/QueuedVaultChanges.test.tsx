@@ -1,0 +1,153 @@
+// The queued-changes panel and the live Solana card, drawn from the server's real answer (the
+// mainnet bytes of 2026-12-07). The rules an LP relies on: what is queued is on screen in one
+// line and listed one press away, every address whole, an instruction it cannot name shown as
+// raw bytes, a row green only when the chain agrees with the record, an unread read never drawn
+// as "nothing queued" or as green, and nothing on the panel that could carry a proposal out.
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, within, cleanup } from '@testing-library/react';
+import { QueuedVaultChanges } from './QueuedVaultChanges';
+import { SolanaVenueLive } from './SolanaVenueLive';
+import { __resetVaultQueueStore } from '../../../lib/solana/vaultQueue';
+
+vi.mock('../../../../api/_lib/ratelimit.js', () => ({ checkRateLimit: vi.fn(async () => true), checkGlobalLimit: vi.fn(async () => true) }));
+vi.mock('../../ArtImg', () => ({ ArtImg: () => null }));
+
+const NOW = Date.parse('2026-12-07T21:00:00Z');
+let ANSWER: Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+beforeAll(async () => {
+  const { readVaultQueue, __resetVaultQueue } = await import('../../../../api/_lib/vault-queue.js');
+  const { chain } = await import('../../../../api/__tests__/__fixtures__/vault-queue/chain.js');
+  __resetVaultQueue();
+  ANSWER = JSON.parse(JSON.stringify(await readVaultQueue({ fetchImpl: chain().fetchImpl, env: { SOLANA_RPC_URL: 'https://rpc.test' }, nowMs: () => NOW })));
+});
+
+function serve(body: unknown, status = 200) {
+  const calls: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify(body), { status });
+  }));
+  return calls;
+}
+
+beforeEach(() => {
+  __resetVaultQueueStore();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('QueuedVaultChanges', () => {
+  it('says what is queued in one line, and lists each proposal with its whole addresses one press away', async () => {
+    const calls = serve(ANSWER);
+    const { container } = render(<QueuedVaultChanges />);
+    expect(await screen.findByText(/^3 changes queued in the vault: 3 approved and past their wait\. Read from chain/)).toBeInTheDocument();
+    expect(calls).toEqual(['/api/vault-queue']);
+    const rows = container.querySelectorAll('[data-testid="vault-proposal"]');
+    expect([...rows].map((r) => r.getAttribute('data-index'))).toEqual(['18', '37', '39']);
+    const r18 = within(rows[0] as HTMLElement);
+    expect(r18.getByText(/Close 7ZSMwH3NXcJE2Am2Xui2TnziDUz56orwqBKcHeVevHuD and send its SOL to CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg/)).toBeInTheDocument();
+    expect(r18.getByText(/At the read, this account did not exist/)).toBeInTheDocument();
+    expect(r18.getByText(/the vault can carry it out at any time/)).toBeInTheDocument();
+    // The list sits in a closed drop-down: on screen is the heading and the line.
+    expect(container.querySelector('details[data-testid="vault-queue-list"]')?.hasAttribute('open')).toBe(false);
+  });
+
+  it('offers nothing to press but the drop-down, and never names the step that carries one out', async () => {
+    serve(ANSWER);
+    const { container } = render(<QueuedVaultChanges />);
+    await screen.findByText(/changes queued in the vault/);
+    expect(container.querySelectorAll('a, button, form, input')).toHaveLength(0);
+    const text = container.textContent ?? '';
+    expect(text).not.toMatch(/execut/i);
+    expect(text).not.toMatch(/\bwill\b/i);
+    expect(text).not.toContain('—');
+  });
+
+  it('an instruction it cannot name is shown raw, and said on screen before the list is opened', async () => {
+    const b = JSON.parse(JSON.stringify(ANSWER));
+    b.queued[2].actions.push({
+      program: null,
+      programId: 'Stake11111111111111111111111111111111111111',
+      name: null,
+      kind: 'unknown',
+      say: 'Not decoded: an instruction to program Stake11111111111111111111111111111111111111 that this page cannot name. Its program, accounts and bytes are shown as they are.',
+      accounts: [{ address: 'GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd', label: "the team's vault" }],
+      dataHex: '0900000007',
+      decoded: false,
+    });
+    serve(b);
+    const { container } = render(<QueuedVaultChanges />);
+    expect(await screen.findByTestId('vault-queue-loud')).toHaveTextContent('Includes an instruction this page cannot name.');
+    const raw = container.querySelector('[data-testid="vault-action-raw"]') as HTMLElement;
+    expect(raw).toHaveTextContent('Bytes: 0900000007');
+    expect(raw).toHaveTextContent('Program: Stake11111111111111111111111111111111111111');
+  });
+
+  it('an unread queue says so, and is never drawn as empty', async () => {
+    serve({ state: 'unread', detail: 'the chain answered HTTP 503' }, 502);
+    const { container } = render(<QueuedVaultChanges />);
+    expect(await screen.findByText(/^Not read: the vault did not answer just now\. That does not mean nothing is queued\.$/)).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/Nothing is queued/);
+    expect(container.querySelector('[data-testid="vault-queue-list"]')).toBeNull();
+  });
+
+  it('a wait read live that is not the one the site states is said on screen', async () => {
+    const b = JSON.parse(JSON.stringify(ANSWER));
+    b.multisig.time_lock_secs = 3_600;
+    serve(b);
+    render(<QueuedVaultChanges />);
+    expect(await screen.findByTestId('vault-queue-wait')).toHaveTextContent("The vault's wait, read now, is 1 hour after approval, not the 2 days this site states.");
+  });
+});
+
+describe('SolanaVenueLive', () => {
+  it('draws the vault and the four programs green when the chain agrees with the record, every address whole', async () => {
+    serve(ANSWER);
+    const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
+    await screen.findByText(/changes queued in the vault/);
+    const rows = [...container.querySelectorAll('[data-testid="venue-program"]')];
+    expect(rows.map((r) => [r.getAttribute('data-id'), r.getAttribute('data-tone')])).toEqual([
+      ['cp-swap-program-restart', 'ok'],
+      ['range-clmm-program', 'ok'],
+      ['bayla-ladder-program', 'ok'],
+      ['tegridy-launch-program-restart', 'ok'],
+    ]);
+    expect(rows[0]).toHaveTextContent('EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT');
+    expect(rows[0]).toHaveTextContent("Can change its code: the team's vault");
+    expect(container.querySelector('[data-testid="venue-vault"]')).toHaveAttribute('data-tone', 'ok');
+    expect(container.querySelector('[data-testid="venue-vault"]')).toHaveTextContent('2 of its 2 keys must approve an action, then it waits 2 days before it can run.');
+    // The venue's voice: the program ids' internal names never reach the page.
+    expect(container.textContent).not.toMatch(/tegridy/i);
+  });
+
+  it('a program whose key moved is amber and says both values; it is never green', async () => {
+    const b = JSON.parse(JSON.stringify(ANSWER));
+    b.programs[0].upgrade_authority = 'CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg';
+    b.programs[0].matches_registry = false;
+    b.programs[0].problems = ['its upgrade key is CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg, the registry says GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd'];
+    serve(b);
+    const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
+    await screen.findByText(/changes queued in the vault/);
+    const row = container.querySelector('[data-id="cp-swap-program-restart"]') as HTMLElement;
+    expect(row).toHaveAttribute('data-tone', 'differs');
+    expect(row).toHaveTextContent('Differs from our record');
+    expect(row).not.toHaveTextContent('Matches our record');
+    expect(row).toHaveTextContent('Can change its code: CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg');
+    expect(row).toHaveTextContent('the registry says GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd');
+  });
+
+  it('an unread read draws nothing green', async () => {
+    serve({ state: 'unread' }, 502);
+    const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
+    await screen.findByText(/^Not read: the vault did not answer just now/);
+    expect(container.querySelectorAll('[data-tone="ok"]')).toHaveLength(0);
+    expect(container.textContent).not.toMatch(/Matches our record/);
+    expect(container.querySelector('[data-testid="venue-vault"]')).toHaveAttribute('data-tone', 'unread');
+  });
+});

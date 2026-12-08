@@ -1,0 +1,919 @@
+// GET /api/vault-queue: what the team's vault has queued, and who holds the four Solana programs,
+// read from chain for everyone and kept at the edge (roadmap item 20: S9-2, G2-1, G2-2).
+//
+// The pool pages tell LPs that every vault action waits 48 hours after both keys approve, and
+// that the wait is their time to leave. Until this read, nothing on the site showed what was
+// waiting. This lists every Squads proposal that can still be approved or carried out, decodes
+// what it does from the bytes the vault would sign, and gives its countdown: the approval time
+// plus the multisig's time lock, which is the rule Squads itself enforces.
+//
+// Fail closed. An instruction this file cannot name is shown raw (program, accounts, bytes),
+// never hidden and never summarised as harmless. A transaction account it cannot parse is
+// "unreadable", never an empty list. A read that did not return answers 502 and the edge keeps
+// the last good answer; a program row is green only when the live read equals the registry
+// (scripts/addresses.json, pinned by the test), and says both values when it does not.
+//
+// Read only. Nothing here signs, builds or links to anything that could carry a proposal out:
+// the words say "queued", never that a change is going to happen.
+//
+// Cost: one multisig read, one sliced read of the four programs, one read of every proposal
+// (100 per call), one of the pending transactions, and one zero-byte read of the accounts they
+// would close or upgrade from. All getMultipleAccounts, no program scan; cached CACHE_MS in the
+// instance and s-maxage at the edge.
+
+import { createHash } from "node:crypto";
+import { base58 } from "@scure/base";
+import { checkRateLimit, checkGlobalLimit } from "./ratelimit.js";
+import { isOriginAllowed, isRequestOriginAllowed } from "./aggregator-proxy.js";
+import { readBoundedText } from "./bodycap.js";
+import { logSafe } from "./logSafe.js";
+import { solanaRpcFetch, solanaRpcUpstreams } from "./solanaUpstreams.js";
+import { findProgramAddress } from "./launch-pins.js";
+
+// ── Addresses (whole, never truncated; the test pins each to its registry row) ──────────────
+
+export const SQUADS_PROGRAM = "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf";
+/** addresses.json `squads-multisig`. */
+export const MULTISIG = "EVGSnRZFWqjCaWR7z2xKbSXnuddY8upevEQK5HFmj6NK";
+/** addresses.json `squads-vault`: vault 0 of the multisig. */
+export const VAULT = "GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd";
+/** addresses.json `squads-multisig`.expect. */
+export const REGISTRY_MULTISIG = Object.freeze({ threshold: 2, members: 2, timeLock: 172_800, configAuthority: "none" });
+
+/** The four live venue programs, their program data accounts and the upgrade key the registry names (solanaFields). */
+export const VENUE_PROGRAMS = Object.freeze([
+  Object.freeze({ id: "cp-swap-program-restart", name: "Swap pool program", program: "EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT", programData: "F475omgJMd5mnDXJFyjHTkg9zs7WSb6ek9dFoUmUvi5V", upgradeAuthority: VAULT }),
+  Object.freeze({ id: "range-clmm-program", name: "Range pool program", program: "7ghzbbmq59QEbdweSzM1ggpeBH1Q2CyxZg4Tr2x8Aso", programData: "5MsddzsfUWfEWixTynrss4MMjnD3dneFFkdm4XpCqMWG", upgradeAuthority: VAULT }),
+  Object.freeze({ id: "bayla-ladder-program", name: "Lock ladder program", program: "EJLP5GEJXEyPTdoKbGtp2xJiREJpE4DkHSWbVEs9FfUQ", programData: "FormQpVVwmM3Rpyh6qrpCLmMRuPamTvV6vx7VD8yt3Dw", upgradeAuthority: VAULT }),
+  Object.freeze({ id: "tegridy-launch-program-restart", name: "Launch program", program: "64WBTeNcrSHfmBpiqymyifW6FUNNLvJcuiqF9rXmz4q2", programData: "EQ8GJTuNRuwcpMuAPSkWU2osMfLaMjJqyspFXjwe1LD4", upgradeAuthority: VAULT }),
+]);
+const [CP_SWAP, CLMM, LADDER, LAUNCH] = VENUE_PROGRAMS.map((p) => p.program);
+
+/** Accounts a decoded action names in words, by registry row. */
+export const KNOWN_ACCOUNTS = Object.freeze({
+  [VAULT]: { id: "squads-vault", label: "the team's vault" },
+  [MULTISIG]: { id: "squads-multisig", label: "the vault's multisig" },
+  CapqvAA9HvERTwzmE26xrtFhMaNcaXXoQUADpBWqWjKy: { id: "cp-swap-amm-config-public-restart", label: "the swap pools' public fee tier" },
+  BHMteE8u6LAppswQmFmd2h7hp1fCfWtGahvVJnhRk8jW: { id: "cp-swap-amm-config-restart", label: "the swap pools' launch fee tier" },
+  "9makve2QUjz3FpwqHzqioY2DLmiQ73VVtcuYYHnm9kvR": { id: "range-clmm-amm-config-0", label: "range fee tier 0" },
+  CYfA3WyMS9Ygx2Z988d5Uk4KsuBRsDZqkqXy9hhroW6Q: { id: "range-clmm-amm-config-1", label: "range fee tier 1" },
+  "2sa31zceMSTAAbSu5wfSnNA6sBYzS7r97nvZYaQouEXa": { id: "cpswap-fee-receiver-wsol-ata", label: "the vault's wrapped-SOL fee account" },
+  "3gGzyz6cushQWNTAYRj4qJoQJyGcqdctXh98vNwBRvZ6": { id: "squads-vault-usdc-ata", label: "the vault's USDC fee account" },
+  GT8LWC8xwwXGE9FatRyMDZccSYBqYNRMZkz2SCdgV6dj: { id: "squads-vault-usdt-ata", label: "the vault's USDT fee account" },
+  G2EHPseTXetHbBvvRDs27XQyXfQikXXyxP9uMbsKrbu: { id: "island-workshop-wallet", label: "the island's Workshop" },
+  CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg: { id: "tegridy-launch-deployer", label: "the team's deploy key" },
+  "7ZvLJKpE5u9Y86RCjnPVXLQhx3LfxFMMZvtkZK9hQfs2": { id: "tegridy-launch-global-restart", label: "the launch program's settings" },
+  Bq6jovnQhayMjr5RqsezGMxgmF5851mqFAhX6LrsXTXV: { id: "bayla-ladder-pool", label: "the BAYLA lock ladder" },
+  ...Object.fromEntries(VENUE_PROGRAMS.flatMap((p) => [
+    [p.program, { id: p.id, label: `the ${p.name.toLowerCase()}` }],
+    [p.programData, { id: p.id.replace(/-program(-restart)?$/, "-programdata$1"), label: `the ${p.name.toLowerCase()}'s code account` }],
+  ])),
+});
+
+/** Coins a decoded action names, by ticker: every coin is said with its ticker beside its whole address. */
+const TICKERS = Object.freeze({
+  So11111111111111111111111111111111111111112: "wrapped SOL",
+  EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: "USDC",
+});
+const coin = (mint) => (TICKERS[mint] ? `${mint} (${TICKERS[mint]})` : mint);
+
+const LOADER = "BPFLoaderUpgradeab1e11111111111111111111111";
+const SYSTEM = "11111111111111111111111111111111";
+const TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+const TOKEN_2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+const ATA = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
+const COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111";
+const MEMO = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
+const MEMO_V1 = "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo";
+
+const PROGRAM_NAMES = Object.freeze({
+  [LOADER]: "Solana's program loader",
+  [SYSTEM]: "Solana's system program",
+  [TOKEN]: "the token program",
+  [TOKEN_2022]: "the Token-2022 program",
+  [ATA]: "the token account program",
+  [COMPUTE_BUDGET]: "Solana's compute budget",
+  [MEMO]: "the memo program",
+  [MEMO_V1]: "the memo program",
+  [SQUADS_PROGRAM]: "the Squads program",
+  ...Object.fromEntries(VENUE_PROGRAMS.map((p) => [p.program, `the ${p.name.toLowerCase()}`])),
+});
+
+// ── Cache and limits ────────────────────────────────────────────────────────────────────────
+
+/** How long one instance keeps a good answer. The edge keeps it EDGE_MAX_AGE_SEC on top. */
+export const CACHE_MS = 2 * 60_000;
+export const EDGE_MAX_AGE_SEC = 180;
+export const SWR_SECS = 600;
+/** The most proposals read. A vault past this many reads its newest MAX_SCAN and says where it started. */
+export const MAX_SCAN = 1000;
+const RPC_TIMEOUT_MS = 8_000;
+const CAP_BYTES = 2_000_000;
+
+let cache = null; // { at, answer }
+let inflight = null;
+export function __resetVaultQueue() {
+  cache = null;
+  inflight = null;
+}
+
+// ── Bytes ───────────────────────────────────────────────────────────────────────────────────
+
+const accountDisc = (name) => Uint8Array.from(createHash("sha256").update(`account:${name}`).digest().subarray(0, 8));
+const ixDisc = (name) => createHash("sha256").update(`global:${name}`).digest().subarray(0, 8).toString("hex");
+const DISC = Object.freeze({
+  multisig: accountDisc("Multisig"),
+  proposal: accountDisc("Proposal"),
+  vaultTransaction: accountDisc("VaultTransaction"),
+  configTransaction: accountDisc("ConfigTransaction"),
+  batch: accountDisc("Batch"),
+});
+const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+const hex = (b) => Buffer.from(b).toString("hex");
+
+/** A bounds-checked little-endian reader: reading past the end throws, so a short body is never half-decoded. */
+class Reader {
+  constructor(bytes, at = 0) {
+    this.b = bytes;
+    this.dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    this.o = at;
+  }
+  need(n) {
+    if (this.o + n > this.b.length) throw new RangeError(`the account ends at byte ${this.b.length}, a field needs ${this.o + n}`);
+  }
+  u8() { this.need(1); return this.b[this.o++]; }
+  u16() { this.need(2); const v = this.dv.getUint16(this.o, true); this.o += 2; return v; }
+  u32() { this.need(4); const v = this.dv.getUint32(this.o, true); this.o += 4; return v; }
+  u64() { this.need(8); const v = this.dv.getBigUint64(this.o, true); this.o += 8; return v; }
+  i64() { this.need(8); const v = this.dv.getBigInt64(this.o, true); this.o += 8; return v; }
+  u128() { const lo = this.u64(); const hi = this.u64(); return (hi << 64n) | lo; }
+  bool() { const v = this.u8(); if (v > 1) throw new RangeError("a bool that is not 0 or 1"); return v === 1; }
+  bytes(n) { this.need(n); const v = this.b.subarray(this.o, this.o + n); this.o += n; return v; }
+  key() { return base58.encode(this.bytes(32)); }
+  option(read) { const tag = this.u8(); if (tag > 1) throw new RangeError("an option tag that is not 0 or 1"); return tag ? read() : null; }
+  /** A Borsh Vec: a u32 count, then the items. The count is checked against what is left. */
+  vec(read, minItemBytes = 1) {
+    const n = this.u32();
+    if (n * minItemBytes > this.b.length - this.o) throw new RangeError(`a list of ${n} cannot fit`);
+    return Array.from({ length: n }, read);
+  }
+  get left() { return this.b.length - this.o; }
+}
+
+const isZeroKey = (k) => k === SYSTEM;
+
+// ── Squads v4 accounts ──────────────────────────────────────────────────────────────────────
+
+/** A Squads v4 Multisig's settings, or null when the bytes are not one. */
+export function decodeMultisig(bytes) {
+  try {
+    if (!same(bytes.subarray(0, 8), DISC.multisig)) return null;
+    const r = new Reader(bytes, 8);
+    r.key(); // create_key
+    const authority = r.key();
+    const threshold = r.u16();
+    const timeLock = r.u32();
+    const transactionIndex = Number(r.u64());
+    const staleTransactionIndex = Number(r.u64());
+    const rentCollector = r.option(() => r.key());
+    r.u8(); // bump
+    const members = r.vec(() => ({ key: r.key(), permissions: r.u8() }), 33);
+    return { threshold, timeLock, transactionIndex, staleTransactionIndex, configAuthority: isZeroKey(authority) ? "none" : authority, rentCollector, members };
+  } catch {
+    return null;
+  }
+}
+
+const STATUS = ["draft", "active", "rejected", "approved", "executing", "executed", "cancelled"];
+
+/** A Squads v4 Proposal, or null when the bytes are not one. `timestamp` is unix seconds (null for the old "executing"). */
+export function decodeProposal(bytes) {
+  try {
+    if (!same(bytes.subarray(0, 8), DISC.proposal)) return null;
+    const r = new Reader(bytes, 8);
+    const multisig = r.key();
+    const transactionIndex = Number(r.u64());
+    const tag = r.u8();
+    if (tag >= STATUS.length) return null;
+    const timestamp = tag === 4 ? null : Number(r.i64());
+    r.u8(); // bump
+    const approved = r.vec(() => r.key(), 32);
+    const rejected = r.vec(() => r.key(), 32);
+    const cancelled = r.vec(() => r.key(), 32);
+    return { multisig, transactionIndex, status: STATUS[tag], timestamp, approved, rejected, cancelled };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The transaction account at a proposal's index, decoded into plain-words actions.
+ * { type: 'vault' | 'config' | 'batch' | 'unreadable', actions, why? }
+ */
+export function decodeTransactionAccount(bytes) {
+  const head = bytes.subarray(0, 8);
+  try {
+    if (same(head, DISC.vaultTransaction)) {
+      const r = new Reader(bytes, 8);
+      r.key(); // multisig
+      r.key(); // creator
+      r.u64(); // index
+      r.u8(); // bump
+      const vaultIndex = r.u8();
+      r.u8(); // vault bump
+      r.vec(() => r.u8()); // ephemeral signer bumps
+      r.u8(); // num_signers
+      r.u8(); // num_writable_signers
+      r.u8(); // num_writable_non_signers
+      const keys = r.vec(() => r.key(), 32);
+      const ixs = r.vec(() => ({ programIndex: r.u8(), accountIndexes: Array.from(r.vec(() => r.u8())), data: Uint8Array.from(r.vec(() => r.u8())) }), 9);
+      const lookups = r.vec(() => ({ table: r.key(), writable: r.vec(() => r.u8()), readonly: r.vec(() => r.u8()) }), 40);
+      if (r.left !== 0) throw new RangeError(`${r.left} bytes after the message`);
+      const looked = lookups.reduce((n, l) => n + l.writable.length + l.readonly.length, 0);
+      const actions = ixs.map((ix) => {
+        const at = (k) => (k < keys.length ? keys[k] : null);
+        const programId = at(ix.programIndex);
+        const accounts = ix.accountIndexes.map(at);
+        if (programId === null || accounts.includes(null)) {
+          // An account from an address lookup table: the table is not read here, so the
+          // instruction is not decoded. Raw, with the indexes it uses.
+          return raw({ programId: programId ?? `lookup #${ix.programIndex - keys.length}`, accounts: accounts.map((a, i) => a ?? `lookup #${ix.accountIndexes[i] - keys.length}`), data: ix.data }, `uses ${looked} accounts from an address lookup table, which this page does not read`);
+        }
+        return describeInstruction({ programId, accounts, data: ix.data });
+      });
+      return { type: "vault", vaultIndex, actions };
+    }
+    if (same(head, DISC.configTransaction)) {
+      const r = new Reader(bytes, 8);
+      r.key(); // multisig
+      r.key(); // creator
+      r.u64(); // index
+      r.u8(); // bump
+      const { actions, unreadable } = decodeConfigActions(bytes, r.o);
+      return unreadable ? { type: "config", actions, why: "an action this page does not know stopped the decode" } : { type: "config", actions };
+    }
+    if (same(head, DISC.batch)) {
+      return { type: "batch", actions: [raw({ programId: SQUADS_PROGRAM, accounts: [], data: bytes.subarray(0, 8) }, "a batch of vault transactions, whose parts this page does not read")] };
+    }
+    return { type: "unreadable", actions: [], why: `not a Squads transaction account (it starts ${hex(head)})` };
+  } catch (e) {
+    return { type: "unreadable", actions: [], why: String(e?.message ?? e) };
+  }
+}
+
+// ── Config actions (the multisig's own rules) ───────────────────────────────────────────────
+
+const PERMISSIONS = [
+  [1, "propose"],
+  [2, "vote"],
+  [4, "carry out"],
+];
+const permissionWords = (mask) => PERMISSIONS.filter(([bit]) => mask & bit).map(([, w]) => w).join(", ") || "nothing";
+
+/**
+ * The config actions of a ConfigTransaction (or of config_transaction_create's arguments),
+ * starting at `at` on their Vec's u32 count. Stops at the first action it does not know and
+ * says so, because Borsh has no way to skip one.
+ */
+export function decodeConfigActions(bytes, at) {
+  const r = new Reader(bytes, at);
+  const n = r.u32();
+  const actions = [];
+  for (let i = 0; i < n; i++) {
+    const start = r.o;
+    const tag = r.u8();
+    let a;
+    if (tag === 0) a = { tag, newMember: r.key(), permissions: r.u8() };
+    else if (tag === 1) a = { tag, oldMember: r.key() };
+    else if (tag === 2) a = { tag, newThreshold: r.u16() };
+    else if (tag === 3) a = { tag, newTimeLock: r.u32() };
+    else if (tag === 4) {
+      a = { tag, createKey: r.key(), vaultIndex: r.u8(), mint: r.key(), amount: r.u64(), period: r.u8(), members: r.vec(() => r.key(), 32), destinations: r.vec(() => r.key(), 32) };
+    } else if (tag === 5) a = { tag, spendingLimit: r.key() };
+    else if (tag === 6) a = { tag, newRentCollector: r.option(() => r.key()) };
+    else {
+      actions.push(raw({ programId: SQUADS_PROGRAM, accounts: [], data: bytes.subarray(start) }, `a vault rule change this page does not know (kind ${tag})`));
+      return { actions, unreadable: true };
+    }
+    actions.push(describeConfigAction(a));
+  }
+  return { actions, unreadable: false };
+}
+
+const PERIOD = ["once", "a day", "a week", "a month"];
+
+/** One config action in words. */
+export function describeConfigAction(a) {
+  const acts = (name, kind, say, accounts = []) => ({ program: PROGRAM_NAMES[SQUADS_PROGRAM], programId: SQUADS_PROGRAM, name, kind, say, accounts: accounts.map(named), dataHex: null, decoded: true, targets: [] });
+  switch (a.tag) {
+    case 0: return acts("add_member", "keys", `Add ${a.newMember} as a member of the vault's multisig, who can ${permissionWords(a.permissions)}.`, [a.newMember]);
+    case 1: return acts("remove_member", "keys", `Remove ${a.oldMember} from the vault's multisig.`, [a.oldMember]);
+    case 2: return acts("change_threshold", "keys", `Change how many keys must approve a vault action to ${a.newThreshold} of the members.`);
+    case 3: return acts("set_time_lock", "keys", `Change the wait after approval to ${a.newTimeLock} seconds${a.newTimeLock === 0 ? " (no wait at all)" : ` (${hours(a.newTimeLock)})`}.`);
+    case 4: return acts("add_spending_limit", "money", `Let ${a.members.join(", ")} spend up to ${a.amount} base units of ${a.mint === SYSTEM ? "SOL" : `token ${coin(a.mint)}`} from vault ${a.vaultIndex} ${PERIOD[a.period] ?? `per period ${a.period}`} without a vote${a.destinations.length ? `, only to ${a.destinations.join(", ")}` : ", to any account"}.`, [...a.members, a.mint, ...a.destinations]);
+    case 5: return acts("remove_spending_limit", "money", `Remove the spending limit ${a.spendingLimit}.`, [a.spendingLimit]);
+    case 6: return acts("set_rent_collector", "other", a.newRentCollector ? `Send the rent of finished proposals to ${a.newRentCollector}${label(a.newRentCollector)}.` : "Stop collecting the rent of finished proposals.", a.newRentCollector ? [a.newRentCollector] : []);
+    default: return raw({ programId: SQUADS_PROGRAM, accounts: [], data: new Uint8Array() }, `a vault rule change this page does not know (kind ${a.tag})`);
+  }
+}
+
+// ── Instructions in plain words ─────────────────────────────────────────────────────────────
+
+function named(address) {
+  const k = KNOWN_ACCOUNTS[address];
+  return k ? { address, label: k.label } : { address };
+}
+const label = (address) => (KNOWN_ACCOUNTS[address] ? ` (${KNOWN_ACCOUNTS[address].label})` : "");
+const say = (address) => `${address}${label(address)}`;
+const hours = (secs) => (secs % 3600 === 0 ? `${secs / 3600} hours` : `${(secs / 3600).toFixed(2)} hours`);
+
+/** Lamports as SOL, every digit kept, trailing zeros dropped. */
+export function sol(lamports) {
+  const v = BigInt(lamports);
+  const whole = v / 1_000_000_000n;
+  const frac = (v % 1_000_000_000n).toString().padStart(9, "0").replace(/0+$/, "");
+  return `${whole.toLocaleString("en-US")}${frac ? `.${frac}` : ""}`;
+}
+/** A rate in parts per million, as a percent with every digit kept. */
+function ppm(v) {
+  const n = BigInt(v);
+  const whole = n / 10_000n;
+  const frac = (n % 10_000n).toString().padStart(4, "0").replace(/0+$/, "");
+  return `${whole}${frac ? `.${frac}` : ""}%`;
+}
+
+function raw({ programId, accounts, data }, why) {
+  const program = PROGRAM_NAMES[programId] ?? null;
+  return {
+    program,
+    programId,
+    name: null,
+    kind: "unknown",
+    say: `Not decoded: ${why ?? `an instruction to ${program ?? `program ${programId}`} that this page cannot name`}. Its program, accounts and bytes are shown as they are.`,
+    accounts: accounts.map((a) => (typeof a === "string" && a.startsWith("lookup") ? { address: a } : named(a))),
+    dataHex: hex(data),
+    decoded: false,
+    targets: [],
+  };
+}
+
+function done(ix, name, kind, words, targets = []) {
+  return { program: PROGRAM_NAMES[ix.programId] ?? null, programId: ix.programId, name, kind, say: words, accounts: ix.accounts.map(named), dataHex: hex(ix.data), decoded: true, targets };
+}
+
+const programName = (address) => VENUE_PROGRAMS.find((p) => p.program === address)?.name.toLowerCase() ?? null;
+
+function loader(ix) {
+  const r = new Reader(ix.data);
+  const tag = r.u32();
+  const a = ix.accounts;
+  if (tag === 3 && a.length >= 7 && r.left === 0) {
+    // Upgrade: programdata, program, buffer, spill, rent, clock, authority.
+    const name = programName(a[1]);
+    return done(ix, "upgrade", "upgrade", `Replace the code of ${name ? `the ${name}, ` : "program "}${a[1]}, with the code in buffer ${a[2]}. The buffer's SOL goes to ${say(a[3])}.`, [a[2]]);
+  }
+  if ((tag === 4 || tag === 7) && a.length >= 2 && r.left === 0) {
+    // SetAuthority (new authority optional as the third account) / SetAuthorityChecked (new authority signs).
+    const next = a[2] ?? null;
+    const venue = VENUE_PROGRAMS.find((p) => p.programData === a[0]);
+    const what = venue ? `the ${venue.name.toLowerCase()}'s code account ` : "";
+    return done(ix, "set_authority", "keys", next ? `Hand the upgrade key of ${what}${a[0]} to ${say(next)}.` : `Make ${what}${a[0]} permanent: no one could change its code again.`);
+  }
+  if (tag === 5 && a.length >= 2 && r.left === 0) {
+    // Close: the account, the recipient of its SOL, the authority, and the program when closing one.
+    if (a.length >= 4) return done(ix, "close_program", "upgrade", `Close program ${say(a[3])}, deleting its code, and send its SOL to ${say(a[1])}.`, [a[0]]);
+    return done(ix, "close", "money", `Close ${a[0]} and send its SOL to ${say(a[1])}.`, [a[0]]);
+  }
+  if (tag === 6 && r.left === 4) {
+    const more = r.u32();
+    return done(ix, "extend_program", "upgrade", `Make room for ${more.toLocaleString("en-US")} more bytes of code in ${say(a[0])}.`);
+  }
+  return null;
+}
+
+function system(ix) {
+  const r = new Reader(ix.data);
+  const tag = r.u32();
+  if (tag === 2 && r.left === 8 && ix.accounts.length >= 2) {
+    const lamports = r.u64();
+    return done(ix, "transfer", "money", `Send ${sol(lamports)} SOL from ${say(ix.accounts[0])} to ${say(ix.accounts[1])}.`);
+  }
+  return null;
+}
+
+function token(ix) {
+  const r = new Reader(ix.data);
+  const tag = r.u8();
+  const a = ix.accounts;
+  if (tag === 3 && r.left === 8 && a.length >= 3) return done(ix, "transfer", "money", `Send ${r.u64().toLocaleString("en-US")} base units from token account ${say(a[0])} to ${say(a[1])}.`);
+  if (tag === 12 && r.left === 9 && a.length >= 4) {
+    const amount = r.u64();
+    const decimals = r.u8();
+    return done(ix, "transfer_checked", "money", `Send ${units(amount, decimals)} of token ${coin(a[1])} from ${say(a[0])} to ${say(a[2])}.`);
+  }
+  if (tag === 9 && r.left === 0 && a.length >= 3) return done(ix, "close_account", "money", `Close token account ${say(a[0])} and send what it holds in SOL to ${say(a[1])}.`, [a[0]]);
+  if (tag === 17 && r.left === 0 && a.length >= 1) return done(ix, "sync_native", "other", `Count the SOL sent to wrapped-SOL account ${say(a[0])}.`);
+  if (tag === 6 && a.length >= 2) {
+    const kind = r.u8();
+    const next = r.option(() => r.key());
+    if (r.left !== 0) return null;
+    const what = ["minting", "freezing", "ownership", "closing"][kind] ?? `authority ${kind}`;
+    return done(ix, "set_authority", "keys", next ? `Hand the ${what} key of token account or mint ${say(a[0])} to ${say(next)}.` : `Remove the ${what} key of ${say(a[0])}.`);
+  }
+  return null;
+}
+function units(amount, decimals) {
+  const s = amount.toString().padStart(decimals + 1, "0");
+  const whole = s.slice(0, s.length - decimals) || "0";
+  const frac = decimals ? s.slice(-decimals).replace(/0+$/, "") : "";
+  return `${BigInt(whole).toLocaleString("en-US")}${frac ? `.${frac}` : ""}`;
+}
+
+function ata(ix) {
+  const tag = ix.data.length === 0 ? 0 : ix.data[0];
+  if ((tag === 0 || tag === 1) && ix.data.length <= 1 && ix.accounts.length >= 4) {
+    return done(ix, tag ? "create_token_account_if_missing" : "create_token_account", "other", `Open token account ${ix.accounts[1]} for ${say(ix.accounts[2])}, for token ${coin(ix.accounts[3])}.`);
+  }
+  return null;
+}
+
+function computeBudget(ix) {
+  const r = new Reader(ix.data);
+  const tag = r.u8();
+  if (tag === 2 && r.left === 4) return done(ix, "set_compute_limit", "other", `Allow up to ${r.u32().toLocaleString("en-US")} compute units.`);
+  if (tag === 3 && r.left === 8) return done(ix, "set_compute_price", "other", `Pay ${r.u64().toLocaleString("en-US")} micro-lamports per compute unit as a priority fee.`);
+  return null;
+}
+
+function memo(ix) {
+  const text = Buffer.from(ix.data).toString("utf8");
+  if (Buffer.from(text, "utf8").length !== ix.data.length) return null;
+  // Control characters and the em dash become spaces: the note is someone else's words, said in ours.
+  const clean = [...text].map((c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 0x2014 ? " " : c)).join("");
+  return done(ix, "memo", "other", `Write the note "${clean.slice(0, 200)}".`);
+}
+
+// The swap pool program's admin calls (solana/tegridy-amm/programs/cp-swap/src/lib.rs). Each pool's
+// status bits: deposits (0), withdrawals (1), swaps (2); a set bit switches that one off.
+const CP = Object.freeze({
+  update_amm_config: ixDisc("update_amm_config"),
+  update_pool_status: ixDisc("update_pool_status"),
+  create_amm_config: ixDisc("create_amm_config"),
+  collect_protocol_fee: ixDisc("collect_protocol_fee"),
+  collect_fund_fee: ixDisc("collect_fund_fee"),
+  create_permission_pda: ixDisc("create_permission_pda"),
+  close_permission_pda: ixDisc("close_permission_pda"),
+  create_support_mint_associated: ixDisc("create_support_mint_associated"),
+  close_support_mint_associated: ixDisc("close_support_mint_associated"),
+  sweep_fees: ixDisc("sweep_fees"),
+});
+const tierName = (address) => KNOWN_ACCOUNTS[address]?.label ?? `fee tier ${address}`;
+const switches = (status, bits) =>
+  bits.map(([bit, what]) => `${what} ${status & (1 << bit) ? "off" : "on"}`).join(", ");
+
+function cpSwap(ix) {
+  const d = hex(ix.data.subarray(0, 8));
+  const r = new Reader(ix.data, 8);
+  const a = ix.accounts;
+  if (d === CP.update_amm_config && ix.data.length === 17 && a.length >= 2) {
+    const param = r.u8();
+    const value = r.u64();
+    const tier = tierName(a[1]);
+    switch (param) {
+      case 0: return done(ix, "update_amm_config", "fees", `Set the trade fee on ${tier} to ${ppm(value)} of each swap.`);
+      case 1: return done(ix, "update_amm_config", "fees", `Set the venue's share of the trade fee on ${tier} to ${ppm(value)} of that fee.`);
+      case 2: return done(ix, "update_amm_config", "fees", `Set the island's share of the trade fee on ${tier} to ${ppm(value)} of that fee.`);
+      case 3: return a[2] ? done(ix, "update_amm_config", "keys", `Make ${say(a[2])} the collector of the venue's share on ${tier}.`) : null;
+      case 4: return a[2] ? done(ix, "update_amm_config", "keys", `Make ${say(a[2])} the collector of the island's share on ${tier}.`) : null;
+      case 5: return done(ix, "update_amm_config", "fees", `Set the fee to open a pool on ${tier} to ${sol(value)} SOL.`);
+      case 6: return done(ix, "update_amm_config", "switches", value === 0n ? `Allow opening new pools on ${tier}.` : `Stop new pools being opened on ${tier}.`);
+      case 7: return done(ix, "update_amm_config", "fees", `Set the creator fee on ${tier} to ${ppm(value)} of each swap.`);
+      case 8: return value <= 1n ? done(ix, "update_amm_config", "switches", `Turn the swap guard ${value === 1n ? "on" : "off"} for ${tier}${value === 1n ? ": swaps sent through another program are refused, unless the keeper signs" : ": another program may send swaps"}.`) : null;
+      case 9: return a[2] ? done(ix, "update_amm_config", "keys", isZeroKey(a[2]) ? `Clear the keeper of ${tier}.` : `Name ${say(a[2])} the keeper of ${tier}: the keeper swaps there free of the fees.`) : null;
+      default: return null;
+    }
+  }
+  if (d === CP.update_pool_status && ix.data.length === 9 && a.length >= 2) {
+    const status = r.u8();
+    return done(ix, "update_pool_status", "switches", `Set pool ${a[1]} to: ${switches(status, [[0, "deposits"], [1, "withdrawals"], [2, "swaps"]])}.`);
+  }
+  if (d === CP.create_amm_config && ix.data.length === 8 + 2 + 40 && a.length >= 2) {
+    const index = r.u16();
+    const [trade, protocol, fund, openFee, creator] = [r.u64(), r.u64(), r.u64(), r.u64(), r.u64()];
+    return done(ix, "create_amm_config", "fees", `Add swap pool fee tier ${index} (${a[1]}): trade fee ${ppm(trade)} of each swap, venue ${ppm(protocol)} and island ${ppm(fund)} of that fee, creator fee ${ppm(creator)}, ${sol(openFee)} SOL to open a pool.`);
+  }
+  if ((d === CP.collect_protocol_fee || d === CP.collect_fund_fee) && ix.data.length === 24 && a.length >= 10) {
+    const who = d === CP.collect_protocol_fee ? "venue's" : "island's";
+    return done(ix, d === CP.collect_protocol_fee ? "collect_protocol_fee" : "collect_fund_fee", "money", `Collect the ${who} share of fees from pool ${a[2]} into ${say(a[8])} and ${say(a[9])}.`);
+  }
+  if (d === CP.sweep_fees && ix.data.length === 9) {
+    return done(ix, "sweep_fees", "money", `Sweep the ${r.bool() ? "island's" : "venue's"} share of fees from pool ${a[1] ?? "(none named)"} to its collector.`);
+  }
+  if (d === CP.create_permission_pda || d === CP.close_permission_pda) {
+    return done(ix, d === CP.create_permission_pda ? "create_permission_pda" : "close_permission_pda", "keys", `${d === CP.create_permission_pda ? "Let" : "Stop letting"} ${say(a[2] ?? a[1])} open launch pools on the swap pool program.`);
+  }
+  if (d === CP.create_support_mint_associated || d === CP.close_support_mint_associated) {
+    return done(ix, d === CP.create_support_mint_associated ? "create_support_mint_associated" : "close_support_mint_associated", "other", `${d === CP.create_support_mint_associated ? "Allow" : "Stop allowing"} Token-2022 coin ${a[2] ?? a[1]} in swap pools.`);
+  }
+  return null;
+}
+
+// The range pool program's admin calls (solana/tegridy-clmm/programs/amm/src/lib.rs). A pool's status
+// bits: opening or adding (0), taking out (1), collecting fees (2), collecting rewards (3), swaps (4),
+// limit orders (5); a set bit switches that one off.
+const CL = Object.freeze({
+  update_amm_config: ixDisc("update_amm_config"),
+  update_pool_status: ixDisc("update_pool_status"),
+  create_amm_config: ixDisc("create_amm_config"),
+  create_operation_account: ixDisc("create_operation_account"),
+  update_operation_account: ixDisc("update_operation_account"),
+  transfer_reward_owner: ixDisc("transfer_reward_owner"),
+  set_reward_params: ixDisc("set_reward_params"),
+  collect_remaining_rewards: ixDisc("collect_remaining_rewards"),
+  collect_protocol_fee: ixDisc("collect_protocol_fee"),
+  collect_fund_fee: ixDisc("collect_fund_fee"),
+  create_support_mint_associated: ixDisc("create_support_mint_associated"),
+  close_support_mint_associated: ixDisc("close_support_mint_associated"),
+});
+
+function clmm(ix) {
+  const d = hex(ix.data.subarray(0, 8));
+  const r = new Reader(ix.data, 8);
+  const a = ix.accounts;
+  if (d === CL.update_amm_config && ix.data.length === 13 && a.length >= 2) {
+    const param = r.u8();
+    const value = r.u32();
+    const tier = tierName(a[1]);
+    switch (param) {
+      case 0: return done(ix, "update_amm_config", "fees", `Set the trade fee on ${tier} to ${ppm(value)} of each swap.`);
+      case 1: return done(ix, "update_amm_config", "fees", `Set the venue's share of the trade fee on ${tier} to ${ppm(value)} of that fee.`);
+      case 2: return done(ix, "update_amm_config", "fees", `Set the island's share of the trade fee on ${tier} to ${ppm(value)} of that fee.`);
+      case 3: return a[2] ? done(ix, "update_amm_config", "keys", `Make ${say(a[2])} the owner of ${tier}.`) : null;
+      case 4: return a[2] ? done(ix, "update_amm_config", "keys", `Make ${say(a[2])} the collector of the island's share on ${tier}.`) : null;
+      default: return null;
+    }
+  }
+  if (d === CL.update_pool_status && ix.data.length === 9 && a.length >= 2) {
+    const status = r.u8();
+    return done(ix, "update_pool_status", "switches", `Set range pool ${a[1]} to: ${switches(status, [[0, "adding"], [1, "taking out"], [2, "collecting fees"], [3, "collecting rewards"], [4, "swaps"], [5, "limit orders"]])}.`);
+  }
+  if (d === CL.create_amm_config && ix.data.length === 8 + 2 + 2 + 12 && a.length >= 2) {
+    const [index, spacing, trade, protocol, fund] = [r.u16(), r.u16(), r.u32(), r.u32(), r.u32()];
+    return done(ix, "create_amm_config", "fees", `Add range fee tier ${index} (${a[1]}): tick spacing ${spacing}, trade fee ${ppm(trade)} of each swap, venue ${ppm(protocol)} and island ${ppm(fund)} of that fee.`);
+  }
+  if (d === CL.update_operation_account && a.length >= 2) {
+    const param = r.u8();
+    const keys = r.vec(() => r.key(), 32);
+    if (r.left !== 0) return null;
+    const what = ["Add", "Remove", "Add", "Remove"][param];
+    const role = param < 2 ? "an operator who can start pool rewards" : "a coin allowed as a reward";
+    return what ? done(ix, "update_operation_account", "keys", `${what} ${keys.join(", ")} as ${role}.`) : null;
+  }
+  if (d === CL.create_operation_account) return done(ix, "create_operation_account", "other", "Open the range pool program's operator list.");
+  if (d === CL.transfer_reward_owner && ix.data.length === 40) return done(ix, "transfer_reward_owner", "keys", `Hand the rewards of range pool ${a[1] ?? ""} to ${say(r.key())}.`);
+  if (d === CL.set_reward_params && ix.data.length === 8 + 1 + 16 + 16) {
+    const [index, rate, open, end] = [r.u8(), r.u128(), r.u64(), r.u64()];
+    return done(ix, "set_reward_params", "money", `Change reward ${index} of range pool ${a[2] ?? a[1] ?? ""}: ${rate} per second (x64), from ${new Date(Number(open) * 1000).toISOString()} to ${new Date(Number(end) * 1000).toISOString()}.`);
+  }
+  if (d === CL.collect_remaining_rewards) return done(ix, "collect_remaining_rewards", "money", `Take back the unearned rewards of range pool ${a[1] ?? ""}.`);
+  if ((d === CL.collect_protocol_fee || d === CL.collect_fund_fee) && ix.data.length === 24) {
+    return done(ix, d === CL.collect_protocol_fee ? "collect_protocol_fee" : "collect_fund_fee", "money", `Collect the ${d === CL.collect_protocol_fee ? "venue's" : "island's"} share of fees from range pool ${a[1] ?? ""}.`);
+  }
+  if (d === CL.create_support_mint_associated || d === CL.close_support_mint_associated) {
+    return done(ix, d === CL.create_support_mint_associated ? "create_support_mint_associated" : "close_support_mint_associated", "other", `${d === CL.create_support_mint_associated ? "Allow" : "Stop allowing"} a Token-2022 coin in range pools.`);
+  }
+  return null;
+}
+
+// The lock ladder's admin calls (solana/tegridy-amm/idl/bayla_ladder.json).
+const LD = Object.freeze({
+  propose_authority: ixDisc("propose_authority"),
+  accept_authority: ixDisc("accept_authority"),
+  propose_cap_raise: ixDisc("propose_cap_raise"),
+  execute_cap_raise: ixDisc("execute_cap_raise"),
+  cancel_cap_raise: ixDisc("cancel_cap_raise"),
+  raise_wallet_cap: ixDisc("raise_wallet_cap"),
+  declare_degraded: ixDisc("declare_degraded"),
+  notify_reward: ixDisc("notify_reward"),
+  initialize_pool: ixDisc("initialize_pool"),
+  sweep_orphaned_penalty: ixDisc("sweep_orphaned_penalty"),
+});
+
+function ladder(ix) {
+  const d = hex(ix.data.subarray(0, 8));
+  const r = new Reader(ix.data, 8);
+  const pool = ix.accounts[0] ?? "";
+  if (d === LD.propose_authority && ix.data.length === 40) return done(ix, "propose_authority", "keys", `Offer the keys of lock ladder ${pool} to ${say(r.key())}.`);
+  if (d === LD.accept_authority) return done(ix, "accept_authority", "keys", `Take the keys of lock ladder ${pool}.`);
+  if (d === LD.propose_cap_raise && ix.data.length === 16) return done(ix, "propose_cap_raise", "other", `Propose raising lock ladder ${pool}'s deposit cap to ${r.u64().toLocaleString("en-US")} base units.`);
+  if (d === LD.execute_cap_raise) return done(ix, "apply_cap_raise", "other", `Apply the proposed deposit cap raise on lock ladder ${pool}.`);
+  if (d === LD.cancel_cap_raise) return done(ix, "cancel_cap_raise", "other", `Drop the proposed deposit cap raise on lock ladder ${pool}.`);
+  if (d === LD.raise_wallet_cap && ix.data.length === 16) return done(ix, "raise_wallet_cap", "other", `Raise how much one wallet may lock in ladder ${pool} to ${r.u64().toLocaleString("en-US")} base units.`);
+  if (d === LD.declare_degraded) return done(ix, "declare_degraded", "switches", `Declare lock ladder ${pool} degraded: locks may leave early without the usual cost.`);
+  if (d === LD.notify_reward && ix.data.length === 24) {
+    const [amount, fromBudget] = [r.u64(), r.u64()];
+    return done(ix, "notify_reward", "money", `Pay ${amount.toLocaleString("en-US")} base units of rewards into lock ladder ${pool} (${fromBudget.toLocaleString("en-US")} from its budget).`);
+  }
+  if (d === LD.initialize_pool) return done(ix, "initialize_pool", "other", `Open a new lock ladder ${pool}.`);
+  if (d === LD.sweep_orphaned_penalty) return done(ix, "sweep_orphaned_penalty", "money", `Move lock ladder ${pool}'s unclaimed early-exit penalties to its rewards.`);
+  return null;
+}
+
+// The launch program's settings call (solana/tegridy-amm/idl/tegridy_launch.json).
+const LAUNCH_UPDATE = ixDisc("update_global");
+function launch(ix) {
+  if (hex(ix.data.subarray(0, 8)) !== LAUNCH_UPDATE) return null;
+  const r = new Reader(ix.data, 8);
+  const parts = [];
+  let kind = "other";
+  const opt = (read, words, k) => {
+    const v = r.option(read);
+    if (v !== null) {
+      parts.push(words(v));
+      if (k === "switches" || (k === "keys" && kind !== "switches") || (k === "fees" && kind === "other")) kind = k;
+    }
+  };
+  opt(() => r.u64(), (v) => `trade fee ${v} bps`, "fees");
+  opt(() => r.u64(), (v) => `graduation target ${sol(v)} SOL`);
+  opt(() => r.bool(), (v) => (v ? "launches paused" : "launches resumed"), "switches");
+  opt(() => r.key(), (v) => `new settings key ${say(v)}`, "keys");
+  opt(() => r.key(), (v) => `fees paid to ${say(v)}`, "keys");
+  opt(() => r.u64(), (v) => `migration reserve ${sol(v)} SOL`);
+  opt(() => r.key(), (v) => `graduations go to program ${say(v)}`, "keys");
+  opt(() => r.key(), (v) => `graduations use fee tier ${say(v)}`);
+  opt(() => r.u64(), (v) => `starting virtual SOL ${sol(v)}`);
+  opt(() => r.u64(), (v) => `creator's share of the fee ${v} bps`, "fees");
+  opt(() => r.u64(), (v) => `platform reserve ${v} bps`, "fees");
+  if (r.left !== 0) return null;
+  return done(ix, "update_global", kind, `Change the launch program's settings: ${parts.join("; ") || "nothing"}.`);
+}
+
+const DECODERS = Object.freeze({
+  [LOADER]: loader,
+  [SYSTEM]: system,
+  [TOKEN]: token,
+  [TOKEN_2022]: token,
+  [ATA]: ata,
+  [COMPUTE_BUDGET]: computeBudget,
+  [MEMO]: memo,
+  [MEMO_V1]: memo,
+  [CP_SWAP]: cpSwap,
+  [CLMM]: clmm,
+  [LADDER]: ladder,
+  [LAUNCH]: launch,
+});
+
+/** One instruction the vault would sign, in plain words; raw when it cannot be named. */
+export function describeInstruction(ix) {
+  const decode = DECODERS[ix.programId];
+  if (decode) {
+    try {
+      const a = decode(ix);
+      if (a) return a;
+    } catch {
+      // Bytes that do not fit the shape: raw, below.
+    }
+  }
+  return raw(ix);
+}
+
+// ── The live read ───────────────────────────────────────────────────────────────────────────
+
+async function rpc(method, params, { fetchImpl, env }) {
+  const res = await solanaRpcFetch(
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    },
+    { fetchImpl, urls: solanaRpcUpstreams(env), timeoutMs: RPC_TIMEOUT_MS },
+  );
+  if (!res.ok) throw new Error(`the chain answered HTTP ${res.status}`);
+  const { text, truncated } = await readBoundedText(res, CAP_BYTES);
+  if (truncated) throw new Error("the chain's answer was over the cap");
+  const parsed = JSON.parse(text);
+  if (parsed?.error) throw new Error(`the chain answered an error (${String(parsed.error.code ?? "")})`);
+  if (!parsed?.result || !Array.isArray(parsed.result.value)) throw new Error("the chain's answer carried no accounts");
+  return parsed.result;
+}
+
+const FINAL = Object.freeze({ encoding: "base64", commitment: "finalized" });
+const bodyOf = (v) => (v && Array.isArray(v.data) && v.data[1] === "base64" ? Uint8Array.from(Buffer.from(v.data[0], "base64")) : null);
+
+async function accounts(keys, deps, extra = {}) {
+  const out = [];
+  let slot = 0;
+  for (let i = 0; i < keys.length; i += 100) {
+    const part = keys.slice(i, i + 100);
+    const r = await rpc("getMultipleAccounts", [part, { ...FINAL, ...extra }], deps);
+    if (r.value.length !== part.length) throw new Error("the chain answered for a different list of accounts");
+    out.push(...r.value);
+    slot = Math.max(slot, Number(r.context?.slot) || 0);
+  }
+  return { value: out, slot };
+}
+
+const u64le = (n) => {
+  const b = new Uint8Array(8);
+  new DataView(b.buffer).setBigUint64(0, BigInt(n), true);
+  return b;
+};
+const enc = (s) => new TextEncoder().encode(s);
+export const transactionAddress = (i) => findProgramAddress([enc("multisig"), base58.decode(MULTISIG), enc("transaction"), u64le(i)], SQUADS_PROGRAM);
+export const proposalAddress = (i) => findProgramAddress([enc("multisig"), base58.decode(MULTISIG), enc("transaction"), u64le(i), enc("proposal")], SQUADS_PROGRAM);
+
+const OPEN = new Set(["draft", "active", "approved", "executing"]);
+
+/** One venue program's row: the live read beside the registry's, green only when they agree. */
+function programRow(p, program, data) {
+  const problems = [];
+  let upgradeAuthority = null;
+  let lastDeploySlot = null;
+  let executable = false;
+  if (program === null) problems.push(`program ${p.program} does not exist`);
+  else {
+    executable = program.executable === true;
+    const b = bodyOf(program);
+    if (!executable) problems.push("the program account is not executable");
+    if (program.owner !== LOADER) problems.push(`the program is owned by ${program.owner}, not the upgradeable loader`);
+    if (!b || b.length < 36 || new DataView(b.buffer, b.byteOffset).getUint32(0, true) !== 2) problems.push("the program account does not point at a code account");
+    else if (base58.encode(b.subarray(4, 36)) !== p.programData) problems.push(`its code account is ${base58.encode(b.subarray(4, 36))}, the registry says ${p.programData}`);
+  }
+  if (data === null) problems.push(`code account ${p.programData} does not exist`);
+  else {
+    const b = bodyOf(data);
+    if (!b || b.length < 13 || new DataView(b.buffer, b.byteOffset).getUint32(0, true) !== 3) problems.push("the code account is not a program data account");
+    else {
+      lastDeploySlot = Number(new DataView(b.buffer, b.byteOffset).getBigUint64(4, true));
+      if (b[12] === 1 && b.length >= 45) upgradeAuthority = base58.encode(b.subarray(13, 45));
+      else if (b[12] !== 0) problems.push("the upgrade key could not be read");
+      if (upgradeAuthority !== p.upgradeAuthority) {
+        problems.push(upgradeAuthority ? `its upgrade key is ${upgradeAuthority}, the registry says ${p.upgradeAuthority}` : `it has no upgrade key, the registry says ${p.upgradeAuthority}`);
+      }
+    }
+  }
+  return {
+    id: p.id,
+    name: p.name,
+    program: p.program,
+    program_data: p.programData,
+    read: true,
+    is_program: executable,
+    upgrade_authority: upgradeAuthority,
+    registry_upgrade_authority: p.upgradeAuthority,
+    last_deploy_slot: lastDeploySlot,
+    matches_registry: problems.length === 0,
+    problems,
+  };
+}
+
+async function readOnce({ fetchImpl, env, nowMs }) {
+  const deps = { fetchImpl, env };
+  const [msRead, progRead] = await Promise.all([
+    accounts([MULTISIG], deps),
+    accounts(VENUE_PROGRAMS.flatMap((p) => [p.program, p.programData]), deps, { dataSlice: { offset: 0, length: 45 } }),
+  ]);
+  const msBody = bodyOf(msRead.value[0]);
+  if (!msBody || msRead.value[0].owner !== SQUADS_PROGRAM) throw new Error("the multisig did not read as a Squads account");
+  const ms = decodeMultisig(msBody);
+  if (!ms) throw new Error("the multisig did not decode");
+
+  const programs = VENUE_PROGRAMS.map((p, i) => programRow(p, progRead.value[2 * i], progRead.value[2 * i + 1]));
+  const msProblems = [];
+  for (const k of ["threshold", "timeLock", "configAuthority"]) if (ms[k] !== REGISTRY_MULTISIG[k]) msProblems.push(`${k} is ${ms[k]}, the registry says ${REGISTRY_MULTISIG[k]}`);
+  if (ms.members.length !== REGISTRY_MULTISIG.members) msProblems.push(`it has ${ms.members.length} members, the registry says ${REGISTRY_MULTISIG.members}`);
+
+  const to = ms.transactionIndex;
+  const from = Math.max(1, to - MAX_SCAN + 1);
+  const indexes = Array.from({ length: Math.max(0, to - from + 1) }, (_, k) => from + k);
+  const propRead = await accounts(indexes.map(proposalAddress), deps);
+  const open = [];
+  propRead.value.forEach((v, k) => {
+    const b = bodyOf(v);
+    if (!b) return; // no proposal: closed, or never proposed, so nothing can carry it out
+    const p = decodeProposal(b);
+    if (!p || v.owner !== SQUADS_PROGRAM || p.multisig !== MULTISIG || p.transactionIndex !== indexes[k]) {
+      open.push({ index: indexes[k], proposal: null, unreadable: true });
+      return;
+    }
+    if (OPEN.has(p.status)) open.push({ index: indexes[k], proposal: p });
+  });
+
+  const txRead = open.length ? await accounts(open.map((o) => transactionAddress(o.index)), deps) : { value: [] };
+  const decoded = open.map((o, k) => {
+    const v = txRead.value[k];
+    const b = bodyOf(v);
+    if (!b || v.owner !== SQUADS_PROGRAM) return { type: "unreadable", actions: [], why: b ? "the transaction account is not the Squads program's" : "the transaction account does not exist" };
+    return decodeTransactionAccount(b);
+  });
+
+  // The accounts an upgrade would take code from, or a close would close: does each exist now?
+  const targets = [...new Set(decoded.flatMap((t) => t.actions.flatMap((a) => a.targets ?? [])))];
+  const exists = new Map();
+  if (targets.length) {
+    const t = await accounts(targets, deps, { dataSlice: { offset: 0, length: 0 } });
+    targets.forEach((a, k) => exists.set(a, t.value[k] !== null));
+  }
+
+  const queued = open.map((o, k) => {
+    const t = decoded[k];
+    const p = o.proposal;
+    // Squads' old "Executing" state is said as "running"; the page never names the step that carries one out.
+    const status = p?.status === "executing" ? "running" : (p?.status ?? "unreadable");
+    const stale = o.index <= ms.staleTransactionIndex;
+    let canStillRun = true;
+    let whyNot = null;
+    if (!p) {
+      canStillRun = true; // unknown: never counted as harmless
+    } else if ((status === "draft" || status === "active") && stale) {
+      canStillRun = false;
+      whyNot = "A later change to the vault's own rules made it stale: it can no longer be approved.";
+    } else if (status === "approved" && stale && t.type === "config") {
+      canStillRun = false;
+      whyNot = "A later change to the vault's own rules made it stale: a stale rule change can no longer run.";
+    }
+    return {
+      index: o.index,
+      proposal: proposalAddress(o.index),
+      transaction: transactionAddress(o.index),
+      status,
+      status_at: p?.timestamp ?? null,
+      approvals: p?.approved.length ?? null,
+      rejections: p?.rejected.length ?? null,
+      cancel_votes: p?.cancelled.length ?? null,
+      runnable_at: status === "approved" && p.timestamp !== null ? p.timestamp + ms.timeLock : null,
+      can_still_run: canStillRun,
+      why_not: whyNot,
+      type: t.type,
+      why_unreadable: t.why ?? null,
+      actions: t.actions.map((a) => {
+        const missing = (a.targets ?? []).filter((x) => exists.get(x) === false);
+        const { targets: _t, ...rest } = a;
+        return missing.length ? { ...rest, missing } : rest;
+      }),
+    };
+  });
+
+  return {
+    state: "ok",
+    read_at: nowMs(),
+    slot: Math.max(msRead.slot, progRead.slot, propRead.slot),
+    multisig: {
+      address: MULTISIG,
+      vault: VAULT,
+      read: true,
+      threshold: ms.threshold,
+      members: ms.members.length,
+      time_lock_secs: ms.timeLock,
+      config_authority: ms.configAuthority,
+      transaction_index: ms.transactionIndex,
+      stale_transaction_index: ms.staleTransactionIndex,
+      matches_registry: msProblems.length === 0,
+      problems: msProblems,
+    },
+    queued,
+    scanned: { from: indexes[0] ?? null, to: indexes.at(-1) ?? null },
+    programs,
+  };
+}
+
+/** The answer, from this instance's cache when it is fresh. One read at a time per instance. */
+export async function readVaultQueue({ fetchImpl = globalThis.fetch, env = process.env, nowMs = () => Date.now() } = {}) {
+  if (cache && nowMs() - cache.at < CACHE_MS) return cache.answer;
+  if (!inflight) {
+    inflight = readOnce({ fetchImpl, env, nowMs })
+      .then((answer) => {
+        cache = { at: nowMs(), answer };
+        return answer;
+      })
+      .finally(() => {
+        inflight = null;
+      });
+  }
+  return inflight;
+}
+
+function setCors(req, res) {
+  const origin = req.headers?.origin || "";
+  if (origin && isOriginAllowed(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
+  res.setHeader("Vary", "Origin");
+  res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+}
+
+export async function handleVaultQueue(req, res, { fetchImpl = globalThis.fetch, env = process.env, nowMs = () => Date.now() } = {}) {
+  setCors(req, res);
+  if (req.method === "OPTIONS") return res.status(200).end();
+  if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
+  if (!isRequestOriginAllowed(req)) return res.status(403).json({ error: "Origin not allowed" });
+  if (!(await checkRateLimit(req, res, { limit: 60, windowSec: 60, identifier: "vault-queue" }))) return;
+  if (!(await checkGlobalLimit(res, { limit: 600, windowSec: 60, identifier: "vault-queue" }))) return;
+  try {
+    const answer = await readVaultQueue({ fetchImpl, env, nowMs });
+    res.setHeader("Cache-Control", `s-maxage=${EDGE_MAX_AGE_SEC}, stale-while-revalidate=${SWR_SECS}`);
+    return res.status(200).json(answer);
+  } catch (e) {
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.status(502).json({ state: "unread", detail: logSafe(e?.message ?? String(e)) });
+  }
+}
