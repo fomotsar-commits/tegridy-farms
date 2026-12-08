@@ -15,6 +15,45 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-07: a Jupiter swap instruction can open an account with the wallet's SOL, so a strict "SOL out" check refuses a good trade
+
+**Believed:** once the site opens the wallet's own token accounts itself, the only SOL a Jupiter
+swap instruction (`swap-instructions`) takes from the wallet is the amount in. A simulation
+check that refuses any other SOL leaving the wallet is then strict and still lets every good
+trade through.
+
+**Measured** (mainnet `simulateTransaction`, read-only, nothing signed: one version 1
+transaction holding our pool's swap and Jupiter's swap instruction, BAYLA bought with SOL,
+Jupiter's part routed through Pump.fun's AMM, from a wallet that had never traded there): inside
+Jupiter's instruction, the Pump.fun AMM program (`pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA`)
+ran a System `createAccount` paid by the wallet: 137 bytes, owned by that program, 1,346,200
+lamports. The check refused the trade as more SOL leaving the wallet than the screen said.
+(Not measured: a wallet that already holds that account should not pay this again, so a walk
+with a wallet that has traded there before would miss it. Walk with a fresh wallet.)
+
+**Do:** don't raise the SOL-out ceiling to make room. Hold the extra narrowly instead:
+
+- Watch the accounts the third party's instruction names, and count SOL as a deposit only
+  where it lands in an account that held none before the run.
+- Cap those deposits on their own (we allow two token accounts' rent, read live). Before the
+  wallet signs, pin the cap to the exact figure the simulation showed, so the check after
+  signing allows not a lamport more.
+- Show it on the review as a one-time deposit of the wallet's own SOL, held in the new account.
+  It is not a fee, and nobody else receives it.
+
+### Mainnet rent is no longer 6,960 lamports a byte
+
+**Believed:** a token account's rent deposit is 2,039,280 lamports (0.00203928 SOL).
+
+**Measured** (2026-12-07, `getMinimumBalanceForRentExemption` on api.mainnet-beta): 137 bytes
+cost 1,346,200; 165 bytes (an SPL token account) 1,488,440; 170 bytes 1,513,840. That is 5,080
+lamports a byte, counting the 128-byte account header. 2,039,280 is the old 6,960 a byte. The
+simulation above opened the wallet's 170-byte Token-2022 account at exactly 1,513,840.
+
+**Do:** read rent from the chain, never from a constant. A fixture that still holds 2,039,280
+keeps passing, because it tests the arithmetic, not the network, so a green test run won't
+catch a stale figure.
+
 ## 2026-12-04: a test row typed from memory kept a dead field green, because the code was written from the same memory
 
 **Believed:** OpenSea marks a trait bid with `criteria.trait = { type, value }`. The reading code's comment said so, and
