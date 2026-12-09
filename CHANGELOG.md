@@ -9,6 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-09
 
+- Curve buy, sell and create, limit orders, DCA, CoW limit orders, TWAP, stop-loss, Zap, one-click stake and launch buy now keep their button off while a trade you sent has not confirmed, also after you leave the page, reload or open another tab, the way Swap does, so a second press cannot send a second one. The notice names the trade and offers a way out, "I checked my wallet, let me ... again", which cancels nothing.
 - The transaction receipt card shows its chain and status (Confirming, Confirmed, Unconfirmed and the rest) whole, on their own line under the venue's name. Before, the status ran off the card's right edge, nearly all of it on a phone.
 - The receipt card now reads Confirming, not Pending, for the few seconds after a transaction goes through, and pressing Share then asks you to wait a few seconds.
 - Pop-up notices now sit below the header and the wrong-network banner on every screen, so they no longer cover the wallet button or the banner's Switch now. On phones and iPads a notice's button, such as Check on Explorer, is tall enough for a thumb.

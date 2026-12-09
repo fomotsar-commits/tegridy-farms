@@ -131,7 +131,18 @@ describe('a curve buy the chain has not answered', () => {
     expect(w.sent).toEqual([]);
   });
 
-  it('holds Sell as well, and the notice does not hold an approval', () => {
+  it('holds Sell as well: the button is off and a press sends nothing', () => {
+    localStorage.setItem(KEY, JSON.stringify([{ hash: HASH, nonce: 5, what: 'Buy TWL with 0.1 ETH', sentAt: Date.now(), other: true }]));
+    panel();
+    fireEvent.click(screen.getByRole('button', { name: /^sell$/i }));
+    fireEvent.change(screen.getByLabelText(/amount of twl to sell/i), { target: { value: '10' } });
+    const button = screen.getByRole('button', { name: /waiting for your earlier transaction/i });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(w.sent).toEqual([]);
+  });
+
+  it('does not hold an approval: an approval is not a trade', () => {
     localStorage.setItem(KEY, JSON.stringify([{ hash: HASH, nonce: 5, what: 'Buy TWL with 0.1 ETH', sentAt: Date.now(), other: true }]));
     w.reads = { ...w.reads, allowance: 0n };
     panel();
