@@ -11,6 +11,7 @@ import { dcaIdleTotal } from '../../lib/yield/dcaYield';
 import { formatTokenAmount, toFixedUp } from '../../lib/formatting';
 import { getTxUrl } from '../../lib/explorer';
 import { CHAIN_ID } from '../../lib/constants';
+import { PendingSwapNotice } from './PendingSwapNotice';
 
 
 const INTERVALS = [
@@ -32,7 +33,7 @@ const blockNegativeKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
 
 export function DCATab() {
   const { isConnected } = useAccount();
-  const { activeSchedules, dueSchedules, createSchedule, cancelSchedule, pauseSchedule, resumeSchedule } = useDCA();
+  const { activeSchedules, dueSchedules, createSchedule, cancelSchedule, pauseSchedule, resumeSchedule, hold } = useDCA();
   const [amount, setAmount] = useState('');
   const [intervalIdx, setIntervalIdx] = useState(0); // daily
   const [totalSwaps, setTotalSwaps] = useState('30');
@@ -110,6 +111,7 @@ export function DCATab() {
 
   return (
     <div className="p-5">
+      <PendingSwapNotice hold={hold} chainId={CHAIN_ID} act="order" className="mb-4" />
       <p className="text-amber-300 text-[10px] mb-4 rounded px-2 py-1.5 border border-amber-500/50" style={{ background: 'rgba(0,0,0,0.70)', textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>&#9888; Runs only while this tab is open. Your wallet signs each swap.</p>
 
       {/* Amount per swap */}

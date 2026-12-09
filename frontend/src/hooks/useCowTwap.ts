@@ -27,6 +27,8 @@ import { ERC20_ABI } from '../lib/contracts';
 import { CHAIN_ID } from '../lib/constants';
 import { surfaceReceiptNotice, waitForReceiptOutcome } from '../lib/txErrors';
 import { COW_APPROVE_REPEAT_COST, COW_VAULT_RELAYER_ADDRESS } from '../lib/cowProtocol';
+import { settlePendingSwap, waitOnSwap } from '../lib/evm/pendingSwap';
+import { useSwapHold } from './useSwapHold';
 import {
   COMPOSABLE_COW_ADDRESS,
   COMPOSABLE_COW_CREATE_ABI,
@@ -54,6 +56,10 @@ export function useCowTwap() {
   const chainId = useChainId();
   const publicClient = usePublicClient({ chainId: CHAIN_ID });
   const { writeContractAsync } = useWriteContract();
+  // A registration sent and not answered holds every trade this wallet could send next, and a
+  // trade it sent holds this one: a second TWAP sells the same total again.
+  const hold = useSwapHold({ chainId: CHAIN_ID, wallet: address });
+  const { holdsNow, notSent, sender } = hold;
 
   const [walletKind, setWalletKind] = useState<TwapWalletKind>('unknown');
   const [isChecking, setIsChecking] = useState(false);
@@ -125,6 +131,10 @@ export function useCowTwap() {
         toast.error('Invalid TWAP amount');
         return null;
       }
+      if (holdsNow()) {
+        toast.error(notSent());
+        return null;
+      }
 
       setIsSubmitting(true);
       try {
@@ -159,10 +169,16 @@ export function useCowTwap() {
           }
         }
 
+        // The approval takes its time: asked again right before the registration goes to the wallet.
+        if (holdsNow()) {
+          toast.error(notSent());
+          return null;
+        }
         // 2. Register the conditional order with dispatch=true so the watchtower
         //    picks it up and starts posting each part on schedule.
         const salt = randomSalt();
         const staticInput = encodeTwapStaticInput(data);
+        const noteSent = sender(`TWAP registration, ${data.n} parts`, { other: true });
         const txHash = await writeContractAsync({
           chainId: CHAIN_ID,
           address: COMPOSABLE_COW_ADDRESS,
@@ -170,7 +186,17 @@ export function useCowTwap() {
           functionName: 'create',
           args: [{ handler: TWAP_HANDLER_ADDRESS, salt, staticInput }, true],
         });
-        const created = await waitForReceiptOutcome(publicClient, txHash);
+        // Noted at once, so a reload, a second tab or "Start over" finds it. This wait answers for
+        // it when it reads a receipt; an unread one is left to the hold, which keeps looking.
+        noteSent(txHash);
+        const stopWaiting = waitOnSwap(txHash);
+        let created;
+        try {
+          created = await waitForReceiptOutcome(publicClient, txHash);
+        } finally {
+          stopWaiting();
+        }
+        if (created.kind !== 'unreadable') settlePendingSwap(txHash);
         if (created.kind === 'reverted') {
           throw new Error('Registration reverted on-chain — the TWAP is NOT active.');
         }
@@ -204,8 +230,8 @@ export function useCowTwap() {
         setIsSubmitting(false);
       }
     },
-    [address, chainId, publicClient, walletKind, writeContractAsync],
+    [address, chainId, publicClient, walletKind, writeContractAsync, holdsNow, notSent, sender],
   );
 
-  return { walletKind, isSupported, isChecking, reason, previewCalldata, submitTwap, isSubmitting };
+  return { walletKind, isSupported, isChecking, reason, previewCalldata, submitTwap, isSubmitting, hold };
 }

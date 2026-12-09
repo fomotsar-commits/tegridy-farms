@@ -15,7 +15,8 @@ import {
 } from '../../lib/triggers/triggerPlan';
 import { KEEPER_REQUIREMENTS } from '../../lib/triggers/armState';
 import { DEFAULT_TOKENS } from '../../lib/tokenList';
-import { WETH_ADDRESS } from '../../lib/constants';
+import { WETH_ADDRESS, CHAIN_ID } from '../../lib/constants';
+import { PendingSwapNotice } from './PendingSwapNotice';
 import { formatTokenAmountGrouped } from '../../lib/formatting';
 
 const SLIPPAGE_PRESETS_BPS = [50, 100, 200, 500];
@@ -129,7 +130,7 @@ export function TriggerOrderTab() {
   }, [showTrail, referencePrice, trailPct]);
 
   const canSubmit =
-    trigger.arm.armed && plan.valid && !amountExceedsCap && !trigger.isSubmitting && !!address;
+    trigger.arm.armed && plan.valid && !amountExceedsCap && !trigger.isSubmitting && !trigger.hold.held && !!address;
 
   const handleSubmit = async () => {
     if (!canSubmit || !address) return;
@@ -451,6 +452,8 @@ export function TriggerOrderTab() {
         ) : trigger.isChecking ? (
           <p className="text-white/60 text-[11px] text-center py-2">Checking wallet type…</p>
         ) : (
+          <>
+          <PendingSwapNotice hold={trigger.hold} chainId={CHAIN_ID} act="trade" className="mb-2" />
           <button
             type="button"
             onClick={handleSubmit}
@@ -460,10 +463,13 @@ export function TriggerOrderTab() {
           >
             {trigger.isSubmitting
               ? 'Registering…'
-              : trigger.arm.armed
-                ? `Arm ${TRIGGER_KIND_LABELS[kind].toLowerCase()}`
-                : 'Not armed yet: see what it needs above'}
+              : trigger.hold.held
+                ? `Waiting for your earlier ${trigger.hold.noun}`
+                : trigger.arm.armed
+                  ? `Arm ${TRIGGER_KIND_LABELS[kind].toLowerCase()}`
+                  : 'Not armed yet: see what it needs above'}
           </button>
+          </>
         )}
       </div>
     </div>

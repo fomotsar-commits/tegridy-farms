@@ -13,7 +13,7 @@ vi.mock('wagmi', () => ({ useAccount: () => ({ isConnected: true }) }));
 vi.mock('@rainbow-me/rainbowkit', () => ({ ConnectButton: () => null }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() } }));
 vi.mock('../../hooks/useLimitOrders', () => ({
-  useLimitOrders: () => ({ orders: limit.orders, activeOrders: limit.orders, pastOrders: [], createOrder: vi.fn(), cancelOrder: vi.fn() }),
+  useLimitOrders: () => ({ orders: limit.orders, activeOrders: limit.orders, pastOrders: [], createOrder: vi.fn(), cancelOrder: vi.fn(), hold: { held: false, shown: [], noun: 'swap' } }),
 }));
 vi.mock('../../hooks/useCowLimitOrder', () => ({ useCowLimitOrder: () => ({ records: [] }) }));
 
