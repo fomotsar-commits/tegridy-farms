@@ -251,7 +251,7 @@ export function useSwap(opts?: { chainId?: number }) {
   const execVenue = quote.ownPools === 'opening' ? (openingSwapVenue(venue) ?? venue) : venue;
 
   // ---- Transaction writing ----
-  const { writeContract, data: hash, isPending, reset, error: writeError } = useWriteContract();
+  const { writeContract, data: hash, isPending, reset, error: writeError, variables: lastWrite } = useWriteContract();
   const { signTypedDataAsync } = useSignTypedData();
 
   // ---- Allowance (delegated to useSwapAllowance) ----
@@ -318,6 +318,9 @@ export function useSwap(opts?: { chainId?: number }) {
   useReplacedTxNotice(outcome, hash, chainId);
   /** Not a confirmed success: it reverted, we never found out, or it was replaced. */
   const isTxError = isReceiptUnreadable || isReverted || isReplaced;
+  // `isSuccess` is any confirmed send, an approval too, and the hash stays on the approval until
+  // the next send. `lastWrite` is what that send was: the swap's own line reads this instead.
+  const isSwapConfirmed = isSuccess && !!hash && !!lastWrite && lastWrite.functionName !== 'approve';
 
   const [fotRetryAttempted, setFotRetryAttempted] = useState(false);
 
@@ -792,6 +795,7 @@ export function useSwap(opts?: { chainId?: number }) {
     isPending,
     isConfirming,
     isSuccess,
+    isSwapConfirmed,
     isTxError,
     writeError,
     reset,

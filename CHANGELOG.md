@@ -9,6 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-09
 
+- Swap on Ethereum, Base and Robinhood Chain: after you approve a token, the line under the button no longer says "Swap confirmed!" with a link to the approval. It shows once the swap itself confirms.
 - The transaction receipt card shows its chain and status (Confirming, Confirmed, Unconfirmed and the rest) whole, on their own line under the venue's name. Before, the status ran off the card's right edge, nearly all of it on a phone.
 - The receipt card now reads Confirming, not Pending, for the few seconds after a transaction goes through, and pressing Share then asks you to wait a few seconds.
 - Pop-up notices now sit below the header and the wrong-network banner on every screen, so they no longer cover the wallet button or the banner's Switch now. On phones and iPads a notice's button, such as Check on Explorer, is tall enough for a thumb.
