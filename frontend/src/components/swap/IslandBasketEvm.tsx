@@ -214,8 +214,10 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
         const noteSent = hold.sender(`Island order: ${names}`);
         let hash: `0x${string}`;
         try {
+          noteSent.asking();
           hash = await sendTransactionAsync({ chainId, to: tx.to, data: tx.data, value: tx.value });
         } catch (e) {
+          noteSent.refused();
           const declined = isUserRejection(e);
           mark(tx.legs, { tone: declined ? 'muted' : 'err', text: declined ? 'You declined' : 'Not sent' });
           mark(order.slice(k + 1).flatMap((t) => t.legs), { tone: 'muted', text: 'Not sent' });

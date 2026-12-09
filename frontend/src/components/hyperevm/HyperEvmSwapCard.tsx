@@ -120,9 +120,12 @@ function SwapForm({ venue, lead, pageHeading }: { venue: HyperEvmVenue; lead?: R
     const stopIfHeld = () => {
       if (hold.holdsNow()) throw new Error(HELD_SWAP_NOT_SENT);
     };
+    const noteSent = hold.sender(`${text} ${best.from.symbol} for ${best.to.symbol}`);
     steps.push({
       label: 'The swap',
-      sent: hold.sender(`${text} ${best.from.symbol} for ${best.to.symbol}`),
+      asking: noteSent.asking,
+      refused: noteSent.refused,
+      sent: noteSent,
       answered: hold.answered,
       tx: async () => {
         stopIfHeld();
@@ -278,7 +281,7 @@ function SwapAction(p: {
   const btn = PRIMARY_BTN;
   const style = PRIMARY_STYLE;
   const working = p.send.state.kind === 'wallet' || p.send.state.kind === 'mining';
-  const waiting = p.hold.shown.length > 0;
+  const waiting = p.hold.waiting;
   if (!p.send.isConnected) return <p className="text-white/75 text-[12px]">Connect a wallet to swap.</p>;
   if (!p.send.onChain) return <button type="button" className={btn} style={style} onClick={() => void p.send.switchToHyperEvm()}>Switch wallet to HyperEVM</button>;
   if (!p.review) return <button type="button" className={btn} style={style} disabled={!p.best || p.blocked || working || p.hold.held} onClick={p.onReview} data-testid="hyperevm-swap-review-button">{waiting ? 'Waiting for your earlier swap' : 'Review swap'}</button>;

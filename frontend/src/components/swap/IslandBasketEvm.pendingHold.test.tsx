@@ -108,3 +108,38 @@ describe('the island order and a pending transaction', () => {
     expect(buy()).not.toBeDisabled();
   });
 });
+
+describe('the island order while the wallet is still asking', () => {
+  // F1 of the read of #1429: nothing was noted until the wallet gave back a hash, so a page
+  // reloaded under an open prompt offered the order again, and both orders landed.
+  it('a reloaded page holds the order, says why, and lets it go on the button', async () => {
+    h.send.mockImplementationOnce(() => new Promise(() => {}));
+    await open();
+    fireEvent.click(buy());
+    await waitFor(() => expect(h.send).toHaveBeenCalledTimes(1));
+
+    cleanup();
+    await open();
+    fireEvent.click(buy());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(h.send, 'a second order was sent while the wallet was still asking about the first').toHaveBeenCalledTimes(1);
+    expect(buy()).toBeDisabled();
+    expect(screen.getByText('Your wallet may have an earlier swap waiting')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'I checked my wallet, let me buy again' }));
+    await waitFor(() => expect(buy()).not.toBeDisabled());
+    fireEvent.click(buy());
+    await waitFor(() => expect(h.send).toHaveBeenCalledTimes(2));
+  });
+
+  it('a wallet that says no leaves nothing held on the next page', async () => {
+    h.send.mockRejectedValueOnce(Object.assign(new Error('User rejected the request.'), { code: 4001 }));
+    await open();
+    fireEvent.click(buy());
+    await waitFor(() => expect(screen.getAllByText('You declined').length).toBeGreaterThan(0));
+    cleanup();
+    await open();
+    expect(buy()).toHaveTextContent('Buy all 6');
+    expect(buy()).not.toBeDisabled();
+  });
+});

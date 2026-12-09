@@ -15,6 +15,29 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-09: a swap held only from the moment the wallet gives back its hash is blind to a reload under the open prompt
+
+**Believed:** noting a swap when its hash arrives is enough to keep Swap off across a reload
+(#1429): from then on the note survives leaving the page, a reload and another tab.
+
+**Measured** (the Fable read of #1429, mainnet fork on Anvil, 390 px, Chromium and iPhone
+WebKit, step 10): press Swap, reload while the wallet still asks, say yes in the wallet, press
+Swap again on the new page. Both swaps landed, 0.020019 ETH left the wallet for one intended
+0.01 ETH trade. Before the hash there is nothing in storage, and the answer goes to a page
+that no longer exists.
+
+**Measured, the fix** (2026-12-09, the same kind of walk on a production build, wagmi 3.7.11,
+@tanstack/query-core 5.103.1): the mark is already in localStorage while the prompt is open,
+because TanStack awaits a mutation's `onMutate` before it calls the wallet
+(`mutation.js`, `onMutate` then `retryer.start()`). A reloaded page holds Swap and draws its
+own notice; a forced press sent nothing. A "no" from the wallet leaves nothing behind.
+
+**Do:** mark in `onMutate`, convert in `onSuccess`, clear in `onError`: all three run even when
+the page that pressed is gone, as long as the JS context lives. When it does not, nothing can
+clear the mark but the person ("I checked my wallet"), and that is the design: the page cannot
+know whether the wallet sent anything. A hold that waits for the hash is a hold for the
+visits that did not reload.
+
 ## 2026-12-07: a Jupiter swap instruction can open an account with the wallet's SOL, so a strict "SOL out" check refuses a good trade
 
 **Believed:** once the site opens the wallet's own token accounts itself, the only SOL a Jupiter

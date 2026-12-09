@@ -16,7 +16,7 @@ import { buyWithEth, sellForEth, permit2Domain, PERMIT2, PERMIT2_ALLOWANCE_ABI, 
 import { useReplacedTxNotice } from './useReceiptOutcome';
 import { useSwapQuote, QUOTE_MAX_AGE_MS as _QUOTE_MAX_AGE_MS } from './useSwapQuote';
 import { useSwapAllowance } from './useSwapAllowance';
-import { HELD_SWAP_NOT_SENT, useSwapHold } from './useSwapHold';
+import { HELD_SWAP_NOT_SENT, useSwapHold, type SwapSend } from './useSwapHold';
 
 // re-export so external consumers can read the constant.
 export const QUOTE_MAX_AGE_MS = _QUOTE_MAX_AGE_MS;
@@ -252,17 +252,24 @@ export function useSwap(opts?: { chainId?: number }) {
   const execVenue = quote.ownPools === 'opening' ? (openingSwapVenue(venue) ?? venue) : venue;
 
   // ---- Transaction writing ----
-  /** Set at a swap's press (useSwapHold's `sender`): notes the hash that press produces. */
-  const noteSentRef = useRef<((sent: `0x${string}`) => void) | null>(null);
+  /** Set at a swap's press (useSwapHold's `sender`): marks the ask, then notes the hash it produces. */
+  const noteSentRef = useRef<SwapSend | null>(null);
   /** A swap went out for the press that set the latch below. */
   const sentSwapRef = useRef(false);
   const { writeContract, data: hash, isPending, reset, error: writeError, variables: lastWrite } = useWriteContract({
     mutation: {
-      // The options' callback runs even when the page was left while the wallet was asking.
+      // The options' callbacks run even when the page was left while the wallet was asking.
+      // onMutate is awaited before the wallet is asked: the mark is in storage by then.
+      onMutate: (vars) => {
+        if (vars.functionName !== 'approve') noteSentRef.current?.asking();
+      },
       onSuccess: (sent, vars) => {
         if (vars.functionName === 'approve') return;
         sentSwapRef.current = true;
         noteSentRef.current?.(sent);
+      },
+      onError: (_e, vars) => {
+        if (vars.functionName !== 'approve') noteSentRef.current?.refused();
       },
     },
   });
