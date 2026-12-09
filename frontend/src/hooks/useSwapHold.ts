@@ -80,12 +80,12 @@ function announce(look: 'confirmed' | 'reverted' | 'moved' | 'rejected', note: P
  * Hold Swap while a swap this wallet sent on this chain is unanswered, across leaving the
  * page, reloading and other tabs (lib/evm/pendingSwap.ts). It ends when the chain answers,
  * when the wallet has moved past it, or when the person says they checked their wallet.
- * `waitingOn`: the hash this surface's own wait is on; null once that wait has ended.
+ * `waitingOn`: the hash (or batch id) this surface's own wait is on; null once that wait has ended.
  */
 export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
   chainId: number;
   wallet: `0x${string}` | undefined;
-  waitingOn?: `0x${string}` | null;
+  waitingOn?: string | null;
   /** A swap this surface was showing is gone, however it ended: read balances again. */
   onCleared?: () => void;
 }): SwapHold {
@@ -133,7 +133,7 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
       let found: SwapHold['look'] = null;
       for (const note of readPendingSwaps(key)) {
         const reader = clientRef.current;
-        if (!note.batch && (!reader || isSwapWaitedOn(note.hash))) continue;
+        if (isSwapWaitedOn(note.hash) || (!note.batch && !reader)) continue;
         // A batch is asked of the wallet; a transaction of the chain.
         const r = note.batch ? { ...(await lookAtBatch(batchReader(), chainId, note)), nonce: null } : await lookAtSwap(reader!, wallet, note);
         if (!live) return;
@@ -177,8 +177,7 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
       const reader = clientRef.current ?? client;
       return (hash) => {
         if (!wallet) return;
-        // A batch has no wait of this surface's own to hand over to: its note shows at once.
-        if (mounted.current && !how?.batch) {
+        if (mounted.current) {
           const stop = waitOnSwap(hash);
           const end = () => {
             clearTimeout(t);

@@ -102,14 +102,30 @@ describe('a batch note', () => {
     expect(vi.mocked(toast.error)).toHaveBeenCalledWith('Your earlier transaction ended with an error', expect.objectContaining({ description: expect.stringContaining('Check') }));
   });
 
-  it('is written by the sender at once, and shown at once: no hash is waiting to be handed over', async () => {
-    setBatchReader(vi.fn().mockResolvedValue({ status: 100 }));
+  it('is written by the sender at once; the page that sent it speaks for it, then the notice shows it', async () => {
+    const read = vi.fn().mockResolvedValue({ status: 100 });
+    setBatchReader(read);
     const { result } = renderHook(() => useSwapHold({ chainId: 1, wallet }));
     act(() => result.current.sender('Stake 1000 TOWELI', { batch: true, other: true })('batch-11'));
     expect(result.current.held).toBe(true);
     expect(result.current.holdsNow()).toBe(true);
-    expect(result.current.shown.map((x) => x.hash)).toEqual(['batch-11']);
     expect(readPendingSwaps(key())[0]).toMatchObject({ batch: true, other: true });
+    expect(result.current.shown, 'the sending page has its own words for it').toEqual([]);
+    await settle(4_000);
+    expect(result.current.shown.map((x) => x.hash)).toEqual(['batch-11']);
+  });
+
+  it('is not asked of the wallet while the page that sent it is waiting on it itself', async () => {
+    put([batchNote]);
+    const read = vi.fn().mockResolvedValue({ status: 200, receipts: [{ status: '0x1' }] });
+    setBatchReader(read);
+    const { result, rerender } = renderHook(({ on }: { on: string | null }) => useSwapHold({ chainId: 1, wallet, waitingOn: on }), { initialProps: { on: 'batch-9' as string | null } });
+    await settle(9_000);
+    expect(read).not.toHaveBeenCalled();
+    expect(result.current.shown).toEqual([]);
+    rerender({ on: null });
+    await settle(8_000);
+    expect(read).toHaveBeenCalled();
   });
 });
 
