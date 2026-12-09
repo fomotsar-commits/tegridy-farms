@@ -411,6 +411,32 @@ describe("aggregator proxy — jupiter swap (POST path)", () => {
     }
   });
 
+  it("with the shared counter down (Upstash missing or failing), split asks are refused before Jupiter; a quote or swap still goes", async () => {
+    // What ratelimit.js does then: a sharedOnly bucket is refused (503); any other is counted on this instance.
+    const { checkRateLimit, checkGlobalLimit } = await import("../_lib/ratelimit.js");
+    const down = (res, o) => {
+      if (!o.sharedOnly) return true;
+      res.status(503).json({ error: "Service temporarily unavailable" });
+      return false;
+    };
+    checkRateLimit.mockImplementation(async (_req, res, o) => down(res, o));
+    checkGlobalLimit.mockImplementation(async (res, o) => down(res, o));
+    try {
+      const body = { userPublicKey: "abc", quoteResponse: { x: 1 } };
+      const split = makeRes();
+      await handler(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions"] }, body }), split.res);
+      expect(split.statusSpy).toHaveBeenCalledWith(503);
+      expect(fetchMock).not.toHaveBeenCalled();
+      const whole = makeRes();
+      await handler(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap"] }, body }), whole.res);
+      expect(whole.statusSpy).toHaveBeenCalledWith(200);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      checkRateLimit.mockImplementation(async () => true);
+      checkGlobalLimit.mockImplementation(async () => true);
+    }
+  });
+
   it("still refuses any other swap/v1 path", async () => {
     const req = makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions-x"] }, body: {} });
     const { res, statusSpy } = makeRes();

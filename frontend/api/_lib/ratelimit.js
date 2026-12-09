@@ -245,6 +245,17 @@ function applyLimitResult(res, { success, limit, remaining, reset }) {
   return true;
 }
 
+// A bucket only the shared store can hold (`sharedOnly`): its limit is a share of an
+// upstream plan that every instance spends together (the split's swap-instructions asks,
+// aggregator.js), and a per-instance count would let N instances spend N times that
+// share. With Upstash missing or erroring it is refused, not counted here: 503, as the
+// breaker sheds, because the service is protecting its upstream, not blaming the caller.
+function refuseUnshared(res, identifier) {
+  console.error(`[ratelimit] "${identifier}" is held by the shared store only, which is unavailable — refusing (503).`);
+  res.status(503).json({ error: 'Service temporarily unavailable' });
+  return false;
+}
+
 /**
  * Consume rate-limit tokens — one by default, `opts.cost` when a single
  * request represents more than one unit of upstream work (a JSON-RPC batch
@@ -255,11 +266,12 @@ function applyLimitResult(res, { success, limit, remaining, reset }) {
  * Failure modes (see header comment, PROD OUTAGE FIX 2026-06-09):
  *   - Upstash env vars missing → in-memory fixed-window, same limits
  *   - Upstash request error    → in-memory fixed-window, same limits
- * Both paths console.error once per instance; neither 503s.
+ * Both paths console.error once per instance; neither 503s — unless
+ * `opts.sharedOnly`: then both refuse with 503 (refuseUnshared).
  *
  * @param {import('http').IncomingMessage} req
  * @param {import('http').ServerResponse} res
- * @param {{ limit: number, windowSec: number, identifier: string, walletAddress?: string, cost?: number }} opts
+ * @param {{ limit: number, windowSec: number, identifier: string, walletAddress?: string, cost?: number, sharedOnly?: boolean }} opts
  * @returns {Promise<boolean>} true = allowed, false = blocked (response already sent)
  */
 export async function checkRateLimit(req, res, opts) {
@@ -268,6 +280,7 @@ export async function checkRateLimit(req, res, opts) {
   const cost = Math.max(1, Math.floor(Number(opts.cost) || 1));
 
   if (!limiter) {
+    if (opts.sharedOnly) return refuseUnshared(res, opts.identifier);
     // No Upstash configured — degraded mode, never a hard outage.
     warnDegraded('not configured');
     return applyLimitResult(
@@ -281,6 +294,7 @@ export async function checkRateLimit(req, res, opts) {
     return applyLimitResult(res, { success, limit, remaining, reset });
   } catch (err) {
     console.error('[ratelimit] upstash error:', err?.message ?? err);
+    if (opts.sharedOnly) return refuseUnshared(res, opts.identifier);
     warnDegraded('erroring');
     return applyLimitResult(
       res,
@@ -312,14 +326,15 @@ const globalTripWarned = new Set();
  * already wrote stay authoritative.
  *
  * Same Upstash-with-in-memory-fallback machinery as checkRateLimit, so it
- * inherits degraded mode and never turns a Redis blip into a hard outage.
+ * inherits degraded mode and never turns a Redis blip into a hard outage —
+ * except for a `sharedOnly` bucket, refused as checkRateLimit refuses one.
  *
  * @param {import('http').ServerResponse} res
- * @param {{ limit: number, windowSec: number, identifier: string }} opts
+ * @param {{ limit: number, windowSec: number, identifier: string, sharedOnly?: boolean }} opts
  * @returns {Promise<boolean>} true = allowed, false = shed (503 already sent)
  */
 export async function checkGlobalLimit(res, opts) {
-  const { limit, windowSec, identifier } = opts;
+  const { limit, windowSec, identifier, sharedOnly } = opts;
   // Distinct `-global` suffix so this bucket never collides with the per-IP
   // bucket of the same endpoint; constant key so every caller shares it.
   const globalOpts = { limit, windowSec, identifier: `${identifier}-global` };
@@ -328,6 +343,7 @@ export async function checkGlobalLimit(res, opts) {
 
   let result;
   if (!limiter) {
+    if (sharedOnly) return refuseUnshared(res, globalOpts.identifier);
     warnDegraded('not configured');
     result = memoryRateLimit(`${globalOpts.identifier}:${KEY}`, limit, windowSec);
   } else {
@@ -335,6 +351,7 @@ export async function checkGlobalLimit(res, opts) {
       result = await limiter.limit(KEY);
     } catch (err) {
       console.error('[ratelimit] upstash error (global):', err?.message ?? err);
+      if (sharedOnly) return refuseUnshared(res, globalOpts.identifier);
       warnDegraded('erroring');
       result = memoryRateLimit(`${globalOpts.identifier}:${KEY}`, limit, windowSec);
     }

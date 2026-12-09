@@ -11,7 +11,7 @@
 // between tests (the buckets are keyed by `${identifier}-global:global`).
 
 import { describe, it, expect } from "vitest";
-import { checkGlobalLimit } from "../_lib/ratelimit.js";
+import { checkGlobalLimit, checkRateLimit } from "../_lib/ratelimit.js";
 
 function makeRes() {
   const state = { headers: {}, statusCode: null, jsonBody: null };
@@ -66,5 +66,28 @@ describe("checkGlobalLimit (global circuit-breaker)", () => {
     })).toBe(true);
     expect(state.statusCode).toBeNull();
     expect(state.headers["Retry-After"]).toBeUndefined();
+  });
+});
+
+// A bucket that holds a share of an upstream plan across every instance (the split's
+// swap-instructions asks, aggregator.js) is only held by the shared store: counted per
+// instance it would let N instances spend N times the share. With no shared store it
+// is refused; every other bucket still falls back to this instance's count.
+describe("sharedOnly: a bucket only the shared store can hold", () => {
+  const req = { headers: { "x-real-ip": "203.0.113.7" } };
+
+  it("with no shared store configured, is refused (503), per caller and in total", async () => {
+    const one = makeRes();
+    expect(await checkRateLimit(req, one.res, { limit: 5, windowSec: 60, identifier: "test-shared-only-ip", sharedOnly: true })).toBe(false);
+    expect(one.state.statusCode).toBe(503);
+    expect(one.state.jsonBody).toEqual({ error: "Service temporarily unavailable" });
+    const all = makeRes();
+    expect(await checkGlobalLimit(all.res, { limit: 5, windowSec: 60, identifier: "test-shared-only-all", sharedOnly: true })).toBe(false);
+    expect(all.state.statusCode).toBe(503);
+  });
+
+  it("without sharedOnly, the same call is counted on this instance, as before", async () => {
+    expect(await checkRateLimit(req, makeRes().res, { limit: 5, windowSec: 60, identifier: "test-shared-only-ip-2" })).toBe(true);
+    expect(await checkGlobalLimit(makeRes().res, { limit: 5, windowSec: 60, identifier: "test-shared-only-all-2" })).toBe(true);
   });
 });

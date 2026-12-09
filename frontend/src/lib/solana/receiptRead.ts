@@ -257,18 +257,19 @@ export function swapFee(meta: Meta, route: FeeRoute, paid: Coin): ReceiptFee {
 
 /**
  * A swap's card, settled from its transaction: what it paid and got (the pool's event, or for
- * Jupiter's route what was sent and what the wallet received) and the fee rows.
+ * Jupiter's route what was sent and what the wallet received) and the fee rows. True when the
+ * transaction was read; false when the network gave nothing to read within readTx's tries.
  */
 export async function settleSwapReceipt(
   rpc: Rpc,
   signature: string,
   ask: { wallet: string; action: 'bought' | 'sold'; paid: Coin; got: Coin & { native: boolean }; sent: bigint; route: FeeRoute; coin: string },
-): Promise<void> {
+): Promise<boolean> {
   const tx = await readTx(rpc, signature);
   const meta = tx?.meta as Meta | null | undefined;
   if (!tx || !meta || meta.err) {
     settleReceipt(signature, { fee: { kind: 'unread' } });
-    return;
+    return Boolean(tx && meta);
   }
   // The pool's event is the whole trade only on a swap in our pool alone: a split's pool event is
   // one part, so what it got is what the wallet received in all, as on Jupiter's route.
@@ -290,6 +291,7 @@ export async function settleSwapReceipt(
     under: otherAmount !== null && otherAmount > 0n ? RECEIPT_WORDS.boughtFor(amountText(otherAmount, otherSide.decimals), otherSide.symbol) : null,
     fee: swapFee(meta, ask.route, ask.paid),
   });
+  return true;
 }
 
 /**

@@ -8,7 +8,8 @@
 // sessionStorage: this tab only. A reload keeps it; another tab, which follows the same
 // wallet's notes, never raises a receipt for a trade this tab sent. The page asks the chain
 // about each kept one by its own signature (keptReceipts), not through its note: the note's
-// recheck, or another tab, may clear the note before this tab heard the answer.
+// recheck, or another tab, may clear the note before this tab heard the answer. Kept until its
+// transaction is read (a reload during the read reads it again), MAX_READS reads at most.
 import { PENDING_TRADE_TTL_MS } from '../solana/curve/pendingTrade';
 import type { FeeRoute } from '../../lib/solana/receiptRead';
 
@@ -20,8 +21,27 @@ export type ReceiptAsk = { wallet: string; done: 'Bought' | 'Sold'; pay: Coin; b
 const KEY = 'swap:receipt-asks';
 /** As many as a wallet's notes may stand (MAX_NOTES): more is never needed. */
 const MAX_ASKS = 64;
+/** Reads of a landed swap's transaction that found nothing, after which its reading goes. */
+const MAX_READS = 3;
 
-type Kept = { at: number; ask: ReceiptAsk; lastValidBlockHeight?: number | null };
+type Kept = { at: number; ask: ReceiptAsk; lastValidBlockHeight?: number | null; reads?: number };
+
+// Tab scope (this page load): the swaps a form in this tab sent and still waits on. That form
+// ends each on its own; every other form in the tab (the page, the home card, the quick card
+// each mount one) leaves it be. The form ends its own when its wait ends or it goes.
+const waitedOn = new Set<string>();
+
+export function markSwapWaitedOn(signature: string): void {
+  waitedOn.add(signature);
+}
+
+export function endSwapWaitedOn(signature: string): void {
+  waitedOn.delete(signature);
+}
+
+export function swapWaitedOnHere(signature: string): boolean {
+  return waitedOn.has(signature);
+}
 
 // bigint is written as { $n: "123" }, and read back as one.
 const toJson = (_k: string, v: unknown): unknown => (typeof v === 'bigint' ? { $n: v.toString() } : v);
@@ -72,7 +92,26 @@ export function keptReceipts(now: number = Date.now()): Array<{ signature: strin
   }));
 }
 
-/** What this signature's receipt is read by, taken: whoever takes it raises the receipt, once. */
+/** What this signature's receipt is read by, left kept. */
+export function keptReceiptAsk(signature: string, now: number = Date.now()): ReceiptAsk | null {
+  return readAll(now)[signature]?.ask ?? null;
+}
+
+/**
+ * A read of this signature's transaction ended. Read: its reading goes. Not read: it stays, to
+ * be read again, unless that was its MAX_READS-th read.
+ */
+export function receiptReadEnded(signature: string, read: boolean, now: number = Date.now()): void {
+  const all = readAll(now);
+  const kept = all[signature];
+  if (!kept) return;
+  const reads = (typeof kept.reads === 'number' ? kept.reads : 0) + 1;
+  if (read || reads >= MAX_READS) delete all[signature];
+  else all[signature] = { ...kept, reads };
+  writeAll(all);
+}
+
+/** What this signature's receipt is read by, taken: it is not read again. */
 export function takeReceiptAsk(signature: string, now: number = Date.now()): ReceiptAsk | null {
   const all = readAll(now);
   const kept = all[signature];

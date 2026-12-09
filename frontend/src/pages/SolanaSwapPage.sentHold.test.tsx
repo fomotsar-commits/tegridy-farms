@@ -24,6 +24,7 @@ const { toast, connection, wallet, jup, recheckOutcome, built } = vi.hoisted(() 
     getSignatureStatuses: vi.fn(),
     getMultipleAccountsInfo: vi.fn(),
     getBlockHeight: vi.fn(),
+    getTransaction: vi.fn(),
     isBlockhashValid: vi.fn(),
     // The final test run before the wallet (Phantom, ticket #467471: lib/solana/walletWrite.ts testBeforeWallet).
     simulateTransaction: vi.fn(),
@@ -43,6 +44,14 @@ const { toast, connection, wallet, jup, recheckOutcome, built } = vi.hoisted(() 
 const OWNER = new PublicKey('11111111111111111111111111111111');
 const OTHER = new PublicKey(new Uint8Array(32).fill(9));
 const SIG = '5'.repeat(40) + 'Sig' + '7'.repeat(40);
+/** A split's transaction as the receipt reader reads it: landed, nothing in it to count. */
+function landedTx() {
+  return {
+    slot: 7,
+    meta: { err: null, fee: 5_000, logMessages: [], preBalances: [10_000_000_000], postBalances: [9_499_995_000], preTokenBalances: [], postTokenBalances: [] },
+    transaction: { message: { staticAccountKeys: [OWNER] } },
+  };
+}
 
 vi.mock('sonner', () => ({ toast }));
 vi.mock('framer-motion', () => ({
@@ -149,6 +158,7 @@ beforeEach(() => {
   connection.getSignatureStatuses.mockReset().mockResolvedValue(notYet);
   connection.getMultipleAccountsInfo.mockReset().mockResolvedValue([]);
   connection.getBlockHeight.mockReset().mockResolvedValue(HEIGHT);
+  connection.getTransaction.mockReset().mockResolvedValue(landedTx());
   connection.isBlockhashValid.mockReset().mockRejectedValue(new Error('not asked here'));
   built.tx = fakeTx();
   // The final test run passes, and the wallet keeps plenty of SOL after it.
@@ -292,6 +302,77 @@ describe('the hold, wherever the note came from', () => {
     recheckOutcome.mockImplementation(async (_c: unknown, signature: string) => ({ status: 'confirmed', signature, message: '' }));
     await act(async () => { await vi.advanceTimersByTimeAsync(NOTE_RECHECK_MS + 1_000); });
     await waitFor(() => expect(lastReceipt()).toMatchObject({ signature: SIG }));
+  });
+
+  it('a landed split whose transaction cannot be read yet keeps what its receipt is read by, and the next pass reads it into the same card', async () => {
+    recheckOutcome.mockImplementation(async (_c: unknown, signature: string) => ({ status: 'confirmed', signature, message: '' }));
+    connection.getTransaction.mockResolvedValue(null);
+    keepReceiptAsk(SIG, SPLIT_ASK);
+    render(<SolanaSwapPage />);
+    await waitFor(() => expect(lastReceipt()).toMatchObject({ signature: SIG }));
+    // The reader's own tries run out (1 s, 2 s, 4 s): the card says so, and the reading stays.
+    await act(async () => { await vi.advanceTimersByTimeAsync(8_000); });
+    await waitFor(() => expect(lastReceipt()?.fee).toEqual({ kind: 'unread' }));
+    expect(sessionStorage.getItem('swap:receipt-asks')).toContain(SIG);
+    // The network has it now: the next pass reads it into the card that is up.
+    connection.getTransaction.mockResolvedValue(landedTx());
+    await act(async () => { await vi.advanceTimersByTimeAsync(NOTE_RECHECK_MS + 1_000); });
+    await waitFor(() => expect(lastReceipt()?.under).not.toBeNull());
+    expect(sessionStorage.getItem('swap:receipt-asks')).toBeNull();
+  });
+
+  it('a landed split whose transaction is never read gives up after three reads: its reading goes', async () => {
+    recheckOutcome.mockImplementation(async (_c: unknown, signature: string) => ({ status: 'confirmed', signature, message: '' }));
+    connection.getTransaction.mockResolvedValue(null);
+    keepReceiptAsk(SIG, SPLIT_ASK);
+    render(<SolanaSwapPage />);
+    await waitFor(() => expect(lastReceipt()).toMatchObject({ signature: SIG }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(8_000 + NOTE_RECHECK_MS); });
+    expect(sessionStorage.getItem('swap:receipt-asks')).toContain(SIG);
+    await act(async () => { await vi.advanceTimersByTimeAsync(8_000 + NOTE_RECHECK_MS); });
+    await waitFor(() => expect(sessionStorage.getItem('swap:receipt-asks')).toBeNull());
+    // Three reads, each with the reader's own four tries: no more.
+    const reads = connection.getTransaction.mock.calls.length;
+    expect(reads).toBe(12);
+    await act(async () => { await vi.advanceTimersByTimeAsync(8_000 + NOTE_RECHECK_MS * 2); });
+    expect(connection.getTransaction.mock.calls.length).toBe(reads);
+  });
+
+  it('a read that fails on what it found counts as unread: the next pass reads it again', async () => {
+    recheckOutcome.mockImplementation(async (_c: unknown, signature: string) => ({ status: 'confirmed', signature, message: '' }));
+    // An amount the reader cannot count: reading it throws.
+    const odd = landedTx();
+    connection.getTransaction.mockResolvedValue({
+      ...odd,
+      meta: { ...odd.meta, postTokenBalances: [{ accountIndex: 1, owner: OWNER.toBase58(), mint: USDC_MINT, uiTokenAmount: { amount: 'not an amount', decimals: 6 } }] },
+    });
+    keepReceiptAsk(SIG, SPLIT_ASK);
+    render(<SolanaSwapPage />);
+    await waitFor(() => expect(lastReceipt()).toMatchObject({ signature: SIG }));
+    await waitFor(() => expect(connection.getTransaction).toHaveBeenCalledTimes(1));
+    expect(sessionStorage.getItem('swap:receipt-asks')).toContain(SIG);
+    connection.getTransaction.mockResolvedValue(landedTx());
+    await act(async () => { await vi.advanceTimersByTimeAsync(NOTE_RECHECK_MS + 1_000); });
+    await waitFor(() => expect(lastReceipt()?.under).not.toBeNull());
+    expect(sessionStorage.getItem('swap:receipt-asks')).toBeNull();
+  });
+
+  it('a reload while a landed split is being read: the receipt rises again after it, and is read', async () => {
+    recheckOutcome.mockImplementation(async (_c: unknown, signature: string) => ({ status: 'confirmed', signature, message: '' }));
+    // The read has not answered when the page reloads.
+    connection.getTransaction.mockImplementation(() => new Promise(() => {}));
+    keepReceiptAsk(SIG, SPLIT_ASK);
+    render(<SolanaSwapPage />);
+    await waitFor(() => expect(lastReceipt()).toMatchObject({ signature: SIG }));
+    await waitFor(() => expect(connection.getTransaction).toHaveBeenCalled());
+    // A reload: the page's memory goes, its card with it; this tab's storage stays.
+    cleanup();
+    clearReceipt();
+    connection.getTransaction.mockReset().mockResolvedValue(landedTx());
+    render(<SolanaSwapPage />);
+    await waitFor(() => expect(lastReceipt()).toMatchObject({ signature: SIG, action: 'bought' }));
+    await waitFor(() => expect(lastReceipt()?.under).not.toBeNull());
+    expect(sessionStorage.getItem('swap:receipt-asks')).toBeNull();
   });
 
   it('a split found again after a reload that the chain refused raises no receipt, and its kept reading goes', async () => {
