@@ -7,6 +7,12 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-09
+
+- The transaction receipt card shows its chain and status (Confirming, Confirmed, Unconfirmed and the rest) whole, on their own line under the venue's name. Before, the status ran off the card's right edge, nearly all of it on a phone.
+- The receipt card now reads Confirming, not Pending, for the few seconds after a transaction goes through, and pressing Share then asks you to wait a few seconds.
+- Pop-up notices now sit below the header and the wrong-network banner on every screen, so they no longer cover the wallet button or the banner's Switch now. On phones and iPads a notice's button, such as Check on Explorer, is tall enough for a thumb.
+
 ### 2026-12-07
 
 - Swap on Ethereum, Base, Robinhood Chain and HyperEVM: once your wallet has sent a swap, Swap stays off until it confirms, fails or is replaced in your wallet, also after you leave the page or reload. The form names that swap with an explorer link, says how it ended, and offers "I checked my wallet, let me swap again". A reload while your wallet is still asking is not covered yet: check your wallet before you swap again.
