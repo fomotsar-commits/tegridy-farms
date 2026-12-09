@@ -15,11 +15,12 @@
 -- solana-pools, cursor.kept), written with its cursor in one request. A row is a fact read
 -- from the chain, so writing one twice changes nothing (the key refuses the second).
 --
--- Apply before or after the code that keeps the rows is merged. Until both are in, nothing
--- breaks: the volume counts as always and the brick answers trades null. The counter marks
--- every pool within three five-minute runs of both being in (12 a run). Then, once,
--- Actions > "Venue pool swaps backfill" > Run workflow: it keeps every swap from before the
--- counter began, so a brick lit before then gets its count too.
+-- Apply this first, then merge the code that keeps the rows. Merged before it, every count
+-- reads old transactions it cannot use until this is in. Until both are in, nothing breaks:
+-- the volume counts as always and the brick answers trades null. The counter marks every pool
+-- within three five-minute runs of both being in (12 a run). Then Actions > "Venue pool swaps
+-- backfill" > Run workflow: it keeps every swap from before the counter began, so a brick lit
+-- before then gets its count too.
 --
 -- Not in the weekly backup: a lost table is rebuilt by that backfill.
 --

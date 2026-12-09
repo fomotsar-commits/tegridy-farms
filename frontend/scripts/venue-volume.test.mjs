@@ -426,6 +426,14 @@ function fakeSolana(sigs, txs, others = []) {
   return { call, calls };
 }
 
+// A node that lists `sig` and then does not give it, `times` times, before it does.
+function slipping(call, sig, times) {
+  return async (method, params) => {
+    if (method === "getTransaction" && params[0] === sig && times-- > 0) return null;
+    return call(method, params);
+  };
+}
+
 describe("the Solana cursor: each run reads only what is new", () => {
   const sigs = [
     { signature: "a", err: null },
@@ -470,9 +478,20 @@ describe("the Solana cursor: each run reads only what is new", () => {
     expect(got.cursor[SOL_BAYLA.address]).toBe("c");
   });
 
-  it("throws when a transaction does not come back, so the cursor is not moved past it", async () => {
+  it("throws when a transaction does not come back after three asks, so the cursor is not moved past it", async () => {
     const f = fakeSolana(sigs, { a: FX.poolDeposit });
-    await expect(readSolanaPools(f.call, {})).rejects.toThrow(/did not come back/);
+    const waits = [];
+    await expect(readSolanaPools(f.call, {}, { wait: async (ms) => waits.push(ms) })).rejects.toThrow(/transaction b did not come back, asked 3 times/);
+    expect(f.calls.filter(([m, p]) => m === "getTransaction" && p[0] === "b")).toHaveLength(3);
+    expect(waits).toEqual([2000, 4000]);
+  });
+
+  it("a transaction the node did not give is asked again, and counted when it comes back", async () => {
+    const f = fakeSolana(sigs, { a: FX.poolDeposit, b: FX.poolSolIn });
+    const waits = [];
+    const got = await readSolanaPools(slipping(f.call, "b", 2), {}, { wait: async (ms) => waits.push(ms) });
+    expect(got.swaps).toEqual([expect.objectContaining({ id: "b" })]);
+    expect(waits).toEqual([2000, 4000]);
   });
 });
 
@@ -1334,6 +1353,13 @@ describe("the brick's count: each swap in our pools kept, with its pool and time
     }
   });
 
+  it("an entry's transaction the node did not give at once is asked again for its time", async () => {
+    const f = fakeSolana(sigs, txs);
+    const got = await readSolanaPools(slipping(f.call, "a", 2), { [P]: "a" }, { wait: async () => {} });
+    expect(got.cursor.kept).toEqual({ [P]: { from: T_DEPOSIT, at: "c" } });
+    expect(lookups(f, "a")).toHaveLength(1);
+  });
+
   it(`marks at most ${MARKS_PER_RUN} pools again a run: the rest wait, unmarked, for the next`, async () => {
     for (const cursor of [{ [P]: "a" }, { [P]: "a", kept: { [P]: { from: 0, at: "x" } } }]) {
       const f = fakeSolana(sigs, txs);
@@ -1454,12 +1480,60 @@ describe("the backfill: every swap of a pool's life kept, then its mark moved to
     }
   });
 
-  it("a history that does not reach past the mark keeps its rows and leaves the mark", async () => {
-    const cursor = { [P]: "c", kept: { [P]: { from: T_SWAP + 5, at: "c" } } };
+  it("a pool with no transaction since the counter marked it is whole: the history holds the counter's entry", async () => {
+    const db = fakeDb([row({ [P]: "c", kept: { [P]: { from: T_SWAP + 5, at: "c" } } })]);
+    expect(await fill(db)).toBe("whole");
+    expect([...db.kept.values()]).toEqual([{ pool: P, signature: "b", block_time: T_SWAP }]);
+    expect(db.rows.get("solana-pools")).toEqual(row({ [P]: "c", kept: { [P]: { from: 0, at: "c" } } }, 8));
+  });
+
+  it("a history that holds neither the counter's entry nor a second past its mark keeps its rows and leaves the mark", async () => {
+    // The counter read "d" in the same second as "c", and this node does not list it yet.
+    const cursor = { [P]: "d", kept: { [P]: { from: T_SWAP + 5, at: "d" } } };
     const db = fakeDb([row(cursor)]);
-    expect(await fill(db)).toBe("later");
+    const logs = [];
+    const got = await backfillPool({ call: fakeSolana(sigs, txs).call, db: postgrest(env, db.fetchImpl), pool: SOL_BAYLA, log: (m) => logs.push(m) });
+    expect(got).toBe("later");
+    expect(logs).toEqual([`${P}: 1 swaps kept; the history read does not reach the counter's mark yet`]);
     expect(db.kept.size).toBe(1);
     expect(db.rows.get("solana-pools")).toEqual(row(cursor));
+  });
+
+  it("a history a second past the mark's time is enough, though this node does not list the counter's entry yet", async () => {
+    const db = fakeDb([row({ [P]: "d", kept: { [P]: { from: T_SWAP, at: "d" } } })]);
+    expect(await fill(db)).toBe("whole");
+    expect(db.rows.get("solana-pools")).toEqual(row({ [P]: "d", kept: { [P]: { from: 0, at: "d" } } }, 8));
+  });
+
+  it("an entry the counter moved past this read, in the mark's own second, is left as the counter wrote it", async () => {
+    const db = fakeDb([row({ [P]: "c", kept: { [P]: { from: T_SWAP + 5, at: "c" } } })]);
+    const f = fakeSolana(sigs, txs);
+    const moved = { [P]: "d", kept: { [P]: { from: T_SWAP + 5, at: "d" } } };
+    const call = async (m, p) => {
+      if (m === "getTransaction" && p[0] === "b") db.rows.get("solana-pools").cursor = moved;
+      return f.call(m, p);
+    };
+    expect(await fill(db, call)).toBe("later");
+    expect(db.rows.get("solana-pools").cursor).toEqual(moved);
+    expect(db.kept.size).toBe(1);
+  });
+
+  it("a transaction the node did not give is asked again, for longer than a count waits, and the pool's read goes on", async () => {
+    const db = fakeDb([row({ [P]: "c", kept: { [P]: { from: T_SWAP, at: "c" } } })]);
+    const waits = [];
+    const call = slipping(fakeSolana(sigs, txs).call, "b", 4);
+    const got = await backfillPool({ call, db: postgrest(env, db.fetchImpl), pool: SOL_BAYLA, log: () => {}, wait: async (ms) => waits.push(ms) });
+    expect(got).toBe("whole");
+    expect(waits).toEqual([5000, 10000, 15000, 20000]);
+    expect(db.kept.size).toBe(1);
+  });
+
+  it("a transaction still not given after five asks stops that pool's read, and nothing is written", async () => {
+    const db = fakeDb([row({ [P]: "c", kept: { [P]: { from: T_SWAP, at: "c" } } })]);
+    const call = slipping(fakeSolana(sigs, txs).call, "b", 5);
+    const got = backfillPool({ call, db: postgrest(env, db.fetchImpl), pool: SOL_BAYLA, log: () => {}, wait: async () => {} });
+    await expect(got).rejects.toThrow(/transaction b did not come back, asked 5 times/);
+    expect(db.writes).toEqual([]);
   });
 
   it("a mark that moved while the history was read is left as the counter wrote it", async () => {

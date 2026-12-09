@@ -459,20 +459,26 @@ export async function newSignatures(call, address, until) {
 
 // Version 1 transactions are on mainnet (first in one of our pools 2026-11-05); a node
 // refuses any transaction newer than the version asked for, so a newer one stays loud.
-export async function getTx(call, signature) {
-  const tx = await call("getTransaction", [
-    signature,
-    { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment: "finalized" },
-  ]);
-  if (!tx) throw new Error(`transaction ${signature} did not come back`);
-  return tx;
+// A finalized transaction the node listed and then did not give is its slip, not the chain's
+// (seen once in about 520 reads of the public node; the same transaction came back when asked
+// again later), so it is asked again, `pauseMs` more each time, before the read gives up.
+export async function getTx(call, signature, { tries = 3, pauseMs = 2000, wait = sleep } = {}) {
+  for (let i = 0; i < tries; i++) {
+    if (i) await wait(pauseMs * i);
+    const tx = await call("getTransaction", [
+      signature,
+      { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment: "finalized" },
+    ]);
+    if (tx) return tx;
+  }
+  throw new Error(`transaction ${signature} did not come back, asked ${tries} times`);
 }
 
 /** Walk one address's new transactions; `onTx` decides what each one is. */
-async function walk(call, address, until, onTx) {
+async function walk(call, address, until, onTx, txOpts) {
   const sigs = await newSignatures(call, address, until);
   for (const s of sigs) {
-    if (!s.err) onTx(await getTx(call, s.signature), s);
+    if (!s.err) onTx(await getTx(call, s.signature, txOpts), s);
   }
   return sigs.length ? sigs[sigs.length - 1].signature : until ?? null;
 }
@@ -521,7 +527,7 @@ export function keptMarks(cursor) {
  * Our pools and each one's new swaps, each with its pool and its time (`at`, unix seconds), and
  * the cursor with each pool's mark carried on (see KEPT).
  */
-export async function readSolanaPools(call, cursor = {}, { marksPerRun = MARKS_PER_RUN } = {}) {
+export async function readSolanaPools(call, cursor = {}, { marksPerRun = MARKS_PER_RUN, wait = sleep } = {}) {
   const countedTo = new Date().toISOString();
   const pools = await listSolanaPools(call);
   const next = { ...cursor };
@@ -539,13 +545,13 @@ export async function readSolanaPools(call, cursor = {}, { marksPerRun = MARKS_P
       // A swap with no time cannot be kept, so its pool is not marked this run.
       if (at === null) timeless = true;
       swaps.push({ ...hit, id: s.signature, pool: pool.address, at });
-    });
+    }, { wait });
     let since = null;
     if (!from) since = 0; // read from its first transaction
     else if (kept[pool.address]?.at === from) since = kept[pool.address].from;
     else if (looked < marksPerRun) {
       looked++;
-      const t = (await getTx(call, from)).blockTime;
+      const t = (await getTx(call, from, { wait })).blockTime;
       since = Number.isSafeInteger(t) ? t : null;
     }
     if (since !== null && !timeless && next[pool.address]) marks[pool.address] = { from: since, at: next[pool.address] };

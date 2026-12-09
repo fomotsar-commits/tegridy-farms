@@ -1,12 +1,12 @@
 name: Venue pool swaps backfill
 
-# Once, by hand, after migration 034 and the volume counter's first runs with it: keeps every
-# swap of each of our Solana pools' lives in venue_pool_swaps, so the brick's count of trades
-# (frontend/api/_lib/brick.js) reaches back before the counter began keeping them. Reads the
-# chain keyless; writes only that table and the pools' marks in the counter's own row. Safe to
-# run again: a row is a fact, and a pool already whole is passed over. RED means a pool was left
-# for a later run: run it again after the next five-minute count. No npm install: no
-# third-party code runs next to the service key.
+# By hand, after migration 034, the merge, and the volume counter's first runs with it: keeps
+# every swap of each of our Solana pools' lives in venue_pool_swaps, so the brick's count of
+# trades (frontend/api/_lib/brick.js) reaches back before the counter began keeping them. Reads
+# the chain keyless; writes only that table and the pools' marks in the counter's own row. Safe
+# to run again: a row is a fact, and a pool already whole is passed over. RED means a pool was
+# left for a later run, or the run reached its time limit: run it again after the next
+# five-minute count. No npm install: no third-party code runs next to the service key.
 
 on:
   workflow_dispatch: {}
@@ -21,8 +21,11 @@ concurrency:
 jobs:
   backfill:
     runs-on: ubuntu-latest
-    # About 6,600 transactions read one at a time from the public node, with its pauses.
-    timeout-minutes: 120
+    # About 9,000 transactions on 2026-12-09, a few hundred more each day, read one at a time
+    # from the public node at about two seconds each: three to six hours. Six hours is GitHub's
+    # limit for one job; a run stopped there is red, and the next run reads again only the pools
+    # not yet whole.
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
