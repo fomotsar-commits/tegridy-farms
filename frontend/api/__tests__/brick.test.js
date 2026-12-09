@@ -27,6 +27,7 @@ import {
   IX,
   LOCKED_LP,
   READ_BUDGET_MS,
+  TRADES_FRESH_S,
   TRY_MS,
   classifyEntry,
   floorCoin,
@@ -578,5 +579,118 @@ describe("the handler", () => {
     const pre = mockRes();
     await handleBrick(req({ id: `${f.pool}-${f.wallet}` }, "OPTIONS"), pre);
     expect(pre.statusCode).toBe(200);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// The trades: how many swaps crossed the brick since its day, from the volume counter's row for each
+// swap (venue_pool_swaps, migration 034; scripts/venue-volume.mjs keepPoolSwaps). A count is given only
+// when every swap since the day is a row: the island draws whatever number it is given.
+describe("the trades: the volume counter's rows since the day", () => {
+  const DB = "https://db.test";
+  const DAYS = 3;
+  const ENTRY = "E".repeat(88);
+  const counterRow = (f, { from = 0, at = ENTRY, entry = ENTRY, ago = 120 } = {}) => [
+    { counted_to: new Date((NOW - ago) * 1000).toISOString(), cursor: { [f.pool]: entry, kept: { [f.pool]: { from, at } } } },
+  ];
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  /** The chain as stubChain answers it, and the database as `db` says: what was asked of the database comes back. */
+  function withDb(f, history, db = {}) {
+    vi.stubEnv("SUPABASE_URL", DB);
+    vi.stubEnv("SUPABASE_SERVICE_KEY", "service");
+    const asked = [];
+    const { fetch } = stubChain(f, history);
+    const chain = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, init) => {
+      if (String(url).includes("/rest/v1/")) asked.push({ url: String(url), headers: init.headers });
+      if (!String(url).startsWith(DB)) return chain(url, init);
+      if (db.down) throw new Error("db down");
+      if (String(url).includes("/venue_volume?")) return new Response(JSON.stringify(db.counter ?? counterRow(f)), { status: db.counterStatus ?? 200 });
+      return new Response("[]", { status: db.swapsStatus ?? 206, headers: { "content-range": db.range ?? "0-0/7" } });
+    });
+    return asked;
+  }
+  const lit = (f, daysAgo = DAYS) => [tx(f, { kind: "deposit", lp: 10_000n, before: 0n, daysAgo })];
+  const SINCE = NOW - DAYS * DAY;
+
+  it("a brick with a day answers how many swaps the counter kept after that second", async () => {
+    const f = floor();
+    const asked = withDb(f, lit(f));
+    const res = await ask(f);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({ lit: true, lit_since_unix: SINCE, trades: 7 });
+    const swaps = asked.find((a) => a.url.includes("/venue_pool_swaps?"));
+    expect(swaps.url).toBe(`${DB}/rest/v1/venue_pool_swaps?pool=eq.${f.pool}&block_time=gt.${SINCE}&select=signature&limit=1`);
+    expect(swaps.headers.Prefer).toBe("count=exact");
+    expect(asked.find((a) => a.url.includes("/venue_volume?")).url).toBe(`${DB}/rest/v1/venue_volume?source=eq.solana-pools&select=counted_to,cursor`);
+  });
+
+  it("none since the day is a count of 0, not null", async () => {
+    const f = floor();
+    withDb(f, lit(f), { range: "*/0", swapsStatus: 200 });
+    expect((await ask(f)).body.trades).toBe(0);
+  });
+
+  it("a mark from the very second of the day covers it; a mark from after it does not", async () => {
+    const f = floor();
+    withDb(f, lit(f), { counter: counterRow(f, { from: SINCE }) });
+    expect((await ask(f)).body.trades).toBe(7);
+    const g = floor();
+    withDb(g, lit(g), { counter: counterRow(g, { from: SINCE + 1 }) });
+    expect((await ask(g)).body.trades).toBeNull();
+  });
+
+  it("no count when the pool's mark is not at its own cursor entry: a counter that kept no rows moved it", async () => {
+    const f = floor();
+    withDb(f, lit(f), { counter: counterRow(f, { at: "F".repeat(88) }) });
+    expect((await ask(f)).body.trades).toBeNull();
+    const g = floor();
+    withDb(g, lit(g), { counter: [{ counted_to: new Date(NOW * 1000).toISOString(), cursor: { [g.pool]: ENTRY } }] });
+    expect((await ask(g)).body.trades).toBeNull();
+    const h = floor();
+    withDb(h, lit(h), { counter: counterRow(h, { from: -1 }) });
+    expect((await ask(h)).body.trades).toBeNull();
+  });
+
+  it(`no count when the counter has not finished a run in ${TRADES_FRESH_S / 60} minutes`, async () => {
+    const f = floor();
+    withDb(f, lit(f), { counter: counterRow(f, { ago: TRADES_FRESH_S + 1 }) });
+    expect((await ask(f)).body.trades).toBeNull();
+    const g = floor();
+    withDb(g, lit(g), { counter: counterRow(g, { ago: TRADES_FRESH_S - 60 }) });
+    expect((await ask(g)).body.trades).toBe(7);
+  });
+
+  it("a database that cannot be read is no count, and the floor still answers in full", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const db of [{ down: true }, { counterStatus: 500 }, { swapsStatus: 500 }, { range: "" }, { counter: [] }]) {
+      const f = floor();
+      withDb(f, lit(f), db);
+      const res = await ask(f);
+      expect(res.statusCode, JSON.stringify(db)).toBe(200);
+      expect(res.body, JSON.stringify(db)).toMatchObject({ lit: true, lit_since_unix: SINCE, trades: null, floor_keeps_pct: 0.84 });
+    }
+  });
+
+  it("no day, no count: the database is not asked", async () => {
+    const f = floor({ lpHeld: 11_000n });
+    const asked = withDb(f, lit(f)); // balances that do not join up: lit, no day
+    const res = await ask(f);
+    expect(res.body).toMatchObject({ lit: true, lit_since_unix: null, trades: null });
+    expect(asked).toEqual([]);
+    const g = floor({ accountsHeld: [] });
+    expect(withDb(g, [])).toEqual([]);
+    expect((await ask(g)).body).toMatchObject({ lit: false, trades: null });
+  });
+
+  it("with no database set, the read is what it was: trades null", async () => {
+    const f = floor();
+    const asked = withDb(f, lit(f));
+    vi.stubEnv("SUPABASE_URL", "");
+    vi.stubEnv("VITE_SUPABASE_URL", "");
+    expect((await ask(f)).body).toMatchObject({ lit: true, lit_since_unix: SINCE, trades: null });
+    expect(asked).toEqual([]);
   });
 });

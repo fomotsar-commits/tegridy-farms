@@ -1,0 +1,39 @@
+name: Venue pool swaps backfill
+
+# Once, by hand, after migration 034 and the volume counter's first runs with it: keeps every
+# swap of each of our Solana pools' lives in venue_pool_swaps, so the brick's count of trades
+# (frontend/api/_lib/brick.js) reaches back before the counter began keeping them. Reads the
+# chain keyless; writes only that table and the pools' marks in the counter's own row. Safe to
+# run again: a row is a fact, and a pool already whole is passed over. RED means a pool was left
+# for a later run: run it again after the next five-minute count. No npm install: no
+# third-party code runs next to the service key.
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: venue-pool-swaps-backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    # About 6,600 transactions read one at a time from the public node, with its pauses.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Keep every pool's swaps
+        shell: bash
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: node frontend/scripts/venue-pool-swaps-backfill.mjs
