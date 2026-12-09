@@ -80,6 +80,17 @@ const clock = () => {
   return () => (t += 1_000);
 };
 
+/** From now on the test run shows `lamports` more SOL leaving the wallet (the signer is the first account watched). */
+const takesMore = (chain: FakeChain, lamports: number) => {
+  const before = chain.simulate;
+  chain.simulate = (v, config, c) => {
+    const r = before(v, config, c);
+    const [me, ...rest] = r.accounts ?? [];
+    return me ? { ...r, accounts: [{ ...me, lamports: me.lamports - lamports }, ...rest] } : r;
+  };
+};
+const CHANGED_TAKES_MORE = 'Blocked after your wallet changed it: the simulation shows more SOL leaving your wallet than this screen says. Nothing was sent.';
+
 const neverFailed = (o: TxOutcome) => {
   if (o.status === 'unknown') expect(o.message).not.toMatch(/fail/i);
 };
@@ -238,6 +249,14 @@ describe('before anything is sent', () => {
     const o = await submitPrepared(W(chain), walletSigner((tx) => tx.add(guard)), p, deps);
     expect(o.status).toBe('confirmed');
     expect(chain.calls).toContain('simulateTransaction');
+  });
+
+  it('a guard whose re-simulation takes more SOL than the review is blocked, in the words for a wallet’s change', async () => {
+    const { chain, p } = await preparedBuy();
+    takesMore(chain, 1_000_000);
+    const guard = new TransactionInstruction({ programId: LIGHTHOUSE_PROGRAM_ID, keys: [], data: Buffer.from([7]) });
+    expect(await submitPrepared(W(chain), walletSigner((tx) => tx.add(guard)), p, deps)).toEqual({ status: 'not-sent', stage: 'sign', message: CHANGED_TAKES_MORE });
+    expect(chain.calls).not.toContain('sendRawTransaction');
   });
 
   it('a wallet returning an unsigned transaction is refused (signatures verified)', async () => {
@@ -788,6 +807,15 @@ describe('version 1 (SIMD-0385)', () => {
     expect(o).toMatchObject({ status: 'confirmed' });
     expect(chain.calls).toContain('simulateTransaction');
     expect(chain.calls).toContain('sendRawTransaction');
+  });
+
+  it('a Lighthouse guard whose re-simulation takes more SOL than the review is blocked, in the words for a wallet’s change', async () => {
+    const { chain, p } = await preparedBuyV1();
+    takesMore(chain, 1_000_000);
+    const guard = { programAddress: address(LIGHTHOUSE_PROGRAM_ID.toBase58()), accounts: [], data: new Uint8Array([1]) };
+    const o = await submitPrepared(W(chain), v1Wallet((m) => ({ ...m, instructions: [...m.instructions, guard] })), p, deps);
+    expect(o).toEqual({ status: 'not-sent', stage: 'sign', message: CHANGED_TAKES_MORE });
+    expect(chain.calls).not.toContain('sendRawTransaction');
   });
 
   it('a wallet that raised the priority fee past the page cap is refused', async () => {

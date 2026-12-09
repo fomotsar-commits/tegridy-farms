@@ -874,6 +874,10 @@ function SplitSwapRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'sp
         </Notice>
       ))}
       <Notice>Both parts are in one transaction: if either would pay less than its floor, neither fills, and only the network fee is spent.</Notice>
+      {/* What the route opens hangs on the chain when it runs (submit.ts): tested again, and what is left said. */}
+      <Notice>
+        After your wallet signs, the test is run once more just before sending, and if it no longer matches this screen, nothing is sent. Between that test and the network running it (a few seconds), only each part&apos;s floor still holds.
+      </Notice>
       <Notice>
         {!q.native
           ? o.paysCoin

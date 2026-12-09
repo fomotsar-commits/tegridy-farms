@@ -15,12 +15,14 @@ import { bestSplit } from '../../../solana/swap/split';
 import { decodeIntent } from './intent';
 import { checkEffect } from './prepare';
 import { CPSWAP, EXT, FakeChain, addPool, cfgLocal, encodeTokenAccount, encodeTokenAccountWith, openAccount, rent, setClock, simInstructions, type PoolFixture, type SimHandler } from './testkit.fixture';
-import type { AggregatorLeg, IntentContext, PreparedTx, SplitSwapSummary, SwapIntent, SwapOpenGate, WriteRpc } from './types';
-import { decodeV1 } from './v1';
+import { submitPrepared } from './submit';
+import type { AggregatorLeg, IntentContext, PreparedTx, SplitSwapSummary, SwapIntent, SwapOpenGate, TxSigner, WriteRpc } from './types';
+import { decodeV1, signV1WithKeypairs } from './v1';
 import { SPLIT_SWAP_COPY, VENUE_SWAP_COPY, prepareSplitSwap, type SplitSwapArgs } from './venueSwap';
 
 const W = (c: FakeChain) => c as unknown as WriteRpc;
-const ME = Keypair.generate().publicKey;
+const WALLET = Keypair.generate();
+const ME = WALLET.publicKey;
 const STRANGER = Keypair.generate().publicKey;
 const FEE_ACCOUNT = Keypair.generate().publicKey;
 const OPEN: SwapOpenGate = { kind: 'open', cfg: cfgLocal };
@@ -394,6 +396,78 @@ describe('an account a venue on the aggregator route opens for the wallet', () =
     expect(p.simulated.opened?.every((o) => o.deposit === 0n)).toBe(true);
     expect(p.fees.newAccountRentLamports).toBe(0n);
     expect(p.check.expect.maxOpened).toBe(0n);
+  });
+});
+
+// CodeRabbit, 9th review: what a venue on the route opens hangs on the chain, not only on
+// the signed bytes. A split the wallet signed exactly as it was built is tested once more
+// just before it is sent, against the chain as it is then, and held to what the review showed.
+describe('signed as it was built, a split is tested once more just before it is sent', () => {
+  const PUMP_DEPOSIT = BigInt(rent(137));
+  const wallet: TxSigner = {
+    publicKey: ME,
+    signTransaction: async () => {
+      throw new Error('a split is version 1 only');
+    },
+    signV1: async (bytes) => signV1WithKeypairs(bytes, [WALLET]),
+  };
+  const deps = { sleep: async () => {}, intervalMs: 1 };
+  const prepared = async (w: World) => {
+    const p = ok(await prepareSplitSwap(W(w.chain), OPEN, splitBuy(w, 6n * SOL)));
+    w.chain.calls = [];
+    return p;
+  };
+  const notSent = (message: string | RegExp) => ({ status: 'not-sent', stage: 'sign', message: typeof message === 'string' ? message : expect.stringMatching(message) });
+
+  it('the chain as it was: tested once, then sent', async () => {
+    const w = world({ opens: PUMP_DEPOSIT });
+    const p = await prepared(w);
+    expect(await submitPrepared(W(w.chain), wallet, p, deps)).toMatchObject({ status: 'confirmed' });
+    expect(w.chain.calls.filter((c) => c === 'simulateTransaction')).toHaveLength(1);
+    expect(w.chain.calls.indexOf('simulateTransaction')).toBeLessThan(w.chain.calls.indexOf('sendRawTransaction'));
+  });
+
+  it('a route that would now open an account the review did not show: nothing is sent', async () => {
+    const w = world();
+    const p = await prepared(w);
+    expect(p.check.expect.maxOpened).toBe(0n);
+    w.chain.simulate = splitSimulator(OUTSIDE_BUY, PUMP_DEPOSIT);
+    expect(await submitPrepared(W(w.chain), wallet, p, deps)).toEqual(
+      notSent('Blocked just before sending: the simulation shows new accounts taking more SOL than this screen says. Nothing was sent.'),
+    );
+    expect(w.chain.calls).not.toContain('sendRawTransaction');
+  });
+
+  it('one that would now fail, or that cannot be tested, is not sent either', async () => {
+    const fails = world({ opens: PUMP_DEPOSIT });
+    const p = await prepared(fails);
+    fails.chain.simulate = splitSimulator((y) => OUTSIDE_BUY(y) / 2n, PUMP_DEPOSIT);
+    expect(await submitPrepared(W(fails.chain), wallet, p, deps)).toEqual(notSent(/^Tested again just before sending, this no longer works: .+ Nothing was sent\.$/));
+    expect(fails.chain.calls).not.toContain('sendRawTransaction');
+
+    const unread = world({ opens: PUMP_DEPOSIT });
+    const q = await prepared(unread);
+    unread.chain.simulate = () => ({ err: null, logs: [], unitsConsumed: 1, accounts: [] });
+    expect(await submitPrepared(W(unread.chain), wallet, q, deps)).toEqual(notSent(/^The test just before sending could not confirm this: .+\. Nothing was sent\.$/));
+    expect(unread.chain.calls).not.toContain('sendRawTransaction');
+
+    const down = world({ opens: PUMP_DEPOSIT });
+    const r = await prepared(down);
+    down.chain.simulate = () => {
+      throw new Error('503');
+    };
+    expect(await submitPrepared(W(down.chain), wallet, r, deps)).toEqual(notSent('Could not test this again just before sending (503), so nothing was sent.'));
+    expect(down.chain.calls).not.toContain('sendRawTransaction');
+  });
+
+  it('a blockhash the network no longer knows reads as signing that took too long, as the send itself would say', async () => {
+    const w = world({ opens: PUMP_DEPOSIT });
+    const p = await prepared(w);
+    w.chain.simulate = () => ({ err: 'BlockhashNotFound', logs: [], unitsConsumed: 0 });
+    expect(await submitPrepared(W(w.chain), wallet, p, deps)).toEqual(
+      notSent('The network refused this before sending it: It most likely took too long to sign, so it ran out of time. Start over to make a new one. Nothing was sent.'),
+    );
+    expect(w.chain.calls).not.toContain('sendRawTransaction');
   });
 });
 

@@ -297,6 +297,12 @@ describe('a split on the swap page', () => {
     ]);
     // The review says the cut the transaction holds, in the line's words.
     expect(screen.getByText('Split: 60% in our pool, 40% through Jupiter')).toBeInTheDocument();
+    // What this site holds it to once the wallet has signed, and what only the network holds after that.
+    expect(
+      screen.getByText(
+        "After your wallet signs, the test is run once more just before sending, and if it no longer matches this screen, nothing is sent. Between that test and the network running it (a few seconds), only each part's floor still holds.",
+      ),
+    ).toBeInTheDocument();
     expect(h.prepareVenueSwap).not.toHaveBeenCalled();
     expect(h.prepareSplitSwap).toHaveBeenCalledTimes(1);
     const args = h.prepareSplitSwap.mock.calls[0]![2] as SplitSwapArgs;
