@@ -71,6 +71,22 @@ the file when and how it was read (`frontend/src/nakamigos/__fixtures__/openseaO
 agreeing on a field name proves nothing about the service: read it once. Copied rows carry real end times (these bids
 ended 7 minutes after the read), so a test that uses them holds the clock at the read time (`vi.setSystemTime`).
 
+## 2026-12-03: a Toaster `offset` that puts toasts under the header does it on a phone too
+
+**Believed:** `<Toaster offset="calc(4.5rem + env(safe-area-inset-top, 0px))">` (sonner) holds every toast below
+the fixed header.
+
+**Measured** (sonner 2.0.8, production build, Chromium at 390 x 844, the "couldn't confirm" warning): the toast's
+top was at 16 px and the header's bottom at 57, so it lay 41 px into the header, over the wallet button. At 600 px
+and under, sonner's stylesheet reads only `--mobile-offset-*`, which come from a second prop, `mobileOffset`
+(16 px by default). With `mobileOffset={{ top: ... }}` the same toast's top moved to 65. The same sheet draws a
+toast's action button at `height: 24px`, so a 44 px target needs `min-height`;
+`toastOptions.classNames.actionButton` carries it.
+
+**Do:** set `mobileOffset` beside `offset`, as an object (a bare string is applied to all four sides; an object
+leaves the unnamed sides at the default). Assert the toast's box against the header's box at 390: the prop reading
+right proves nothing.
+
 ## 2026-12-04: a focus check right after `findBy` races the effect that moves focus, and `waitFor` around it hides the race
 
 **Believed:** the refused-pool cases of `LpDoor.test.tsx` failed now and then on CI (#1109, #1159,

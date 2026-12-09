@@ -7,6 +7,12 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-09
+
+- The transaction receipt card shows its chain and status (Confirming, Confirmed, Unconfirmed and the rest) whole, on their own line under the venue's name. Before, the status ran off the card's right edge, nearly all of it on a phone.
+- The receipt card now reads Confirming, not Pending, for the few seconds after a transaction goes through, and pressing Share then asks you to wait a few seconds.
+- Pop-up notices now sit below the header and the wrong-network banner on every screen, so they no longer cover the wallet button or the banner's Switch now. On phones and iPads a notice's button, such as Check on Explorer, is tall enough for a thumb.
+
 ### 2026-12-07
 
 - Transactions: a screen now waits up to 30 minutes for a pending transaction to confirm. If the venue has read no receipt by then, it says it could not confirm the transaction, not that it failed. Check it on the explorer before you send it again. A screen that could not confirm a transaction now also says what to do if it is still pending: don't send it again, speed it up or cancel it in your wallet. After that warning, the loan screens read your WETH again and say what sending that step twice would do, and a deposit on the Yield Routing page that is read as confirmed later now says so. On My Loans, the loan shield and a Yield Routing approval, a step you have sent now reads as waiting on the chain, not on your wallet. The "couldn't confirm" warning now comes down once the venue has the answer: when the transaction is read later and the screen says what happened, or when the screen's own read of the chain shows that step done. The button waits while that read is made. A loan repayment or claim your browser could not read is read by the venue's loan book instead: when the book confirms it, the screen says so and no warning shows.
