@@ -246,10 +246,12 @@ function applyLimitResult(res, { success, limit, remaining, reset }) {
 }
 
 // A bucket only the shared store can hold (`sharedOnly`): its limit is a share of an
-// upstream plan that every instance spends together (the split's swap-instructions asks,
+// upstream plan that every instance spends together (the split's asks of Jupiter,
 // aggregator.js), and a per-instance count would let N instances spend N times that
-// share. With Upstash missing or erroring it is refused, not counted here: 503, as the
-// breaker sheds, because the service is protecting its upstream, not blaming the caller.
+// share. With Upstash missing, erroring or too slow it is refused, not counted here: 503,
+// as the breaker sheds, because the service is protecting its upstream, not blaming the
+// caller. Too slow: @upstash/ratelimit answers a call that outlasts its timeout (five
+// seconds by default) with success: true and reason "timeout", and nothing was counted.
 function refuseUnshared(res, identifier) {
   console.error(`[ratelimit] "${identifier}" is held by the shared store only, which is unavailable — refusing (503).`);
   res.status(503).json({ error: 'Service temporarily unavailable' });
@@ -266,8 +268,9 @@ function refuseUnshared(res, identifier) {
  * Failure modes (see header comment, PROD OUTAGE FIX 2026-06-09):
  *   - Upstash env vars missing → in-memory fixed-window, same limits
  *   - Upstash request error    → in-memory fixed-window, same limits
- * Both paths console.error once per instance; neither 503s — unless
- * `opts.sharedOnly`: then both refuse with 503 (refuseUnshared).
+ *   - Upstash too slow         → the SDK's own "timeout" success, admitted
+ * The first two console.error once per instance; none 503s — unless
+ * `opts.sharedOnly`: then all three refuse with 503 (refuseUnshared).
  *
  * @param {import('http').IncomingMessage} req
  * @param {import('http').ServerResponse} res
@@ -290,7 +293,8 @@ export async function checkRateLimit(req, res, opts) {
   }
 
   try {
-    const { success, limit, remaining, reset } = await limiter.limit(key, { rate: cost });
+    const { success, limit, remaining, reset, reason } = await limiter.limit(key, { rate: cost });
+    if (opts.sharedOnly && reason === 'timeout') return refuseUnshared(res, opts.identifier);
     return applyLimitResult(res, { success, limit, remaining, reset });
   } catch (err) {
     console.error('[ratelimit] upstash error:', err?.message ?? err);
@@ -355,6 +359,7 @@ export async function checkGlobalLimit(res, opts) {
       warnDegraded('erroring');
       result = memoryRateLimit(`${globalOpts.identifier}:${KEY}`, limit, windowSec);
     }
+    if (sharedOnly && result.reason === 'timeout') return refuseUnshared(res, globalOpts.identifier);
   }
 
   if (!result.success) {

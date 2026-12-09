@@ -105,4 +105,13 @@ describe('the aggregator leg of a split', () => {
     await jupiter.getQuote({ inputMint: SWAP_SOL_BAYLA.quote.inputMint, outputMint: SWAP_SOL_BAYLA.quote.outputMint, amount: '1000', slippageBps: 100, maxAccounts: jupiter.SPLIT_MAX_ACCOUNTS });
     expect(String(fetchMock.mock.calls[0]![0])).toContain(`maxAccounts=${jupiter.SPLIT_MAX_ACCOUNTS}`);
   });
+
+  it("marks a split's quote for the proxy (split=1: the split's own bucket), and no other quote", async () => {
+    const fetchMock = answer(quoteOf(SWAP_SOL_BAYLA));
+    const pair = { inputMint: SWAP_SOL_BAYLA.quote.inputMint, outputMint: SWAP_SOL_BAYLA.quote.outputMint, amount: '1000', slippageBps: 100 };
+    await jupiter.getQuote({ ...pair, split: true });
+    expect(new URL(String(fetchMock.mock.calls[0]![0]), 'https://x.invalid').searchParams.get('split')).toBe('1');
+    await jupiter.getQuote(pair);
+    expect(new URL(String(fetchMock.mock.calls[1]![0]), 'https://x.invalid').searchParams.has('split')).toBe(false);
+  });
 });

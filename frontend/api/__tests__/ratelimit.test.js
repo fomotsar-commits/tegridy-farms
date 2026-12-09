@@ -70,7 +70,7 @@ describe("checkGlobalLimit (global circuit-breaker)", () => {
 });
 
 // A bucket that holds a share of an upstream plan across every instance (the split's
-// swap-instructions asks, aggregator.js) is only held by the shared store: counted per
+// asks of Jupiter, aggregator.js) is only held by the shared store: counted per
 // instance it would let N instances spend N times the share. With no shared store it
 // is refused; every other bucket still falls back to this instance's count.
 describe("sharedOnly: a bucket only the shared store can hold", () => {

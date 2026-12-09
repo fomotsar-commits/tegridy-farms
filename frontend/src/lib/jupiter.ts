@@ -171,6 +171,12 @@ export async function getQuote(params: {
    * aggregator's instruction then fits beside our pool's in one transaction with no lookup table.
    */
   maxAccounts?: number;
+  /**
+   * One of a split's quotes (its part's, and at a press the whole order's): marked `split=1`
+   * so the proxy spends it from the split's own share of the site's Jupiter allowance
+   * (api/aggregator.js pathLimit), not from what the ordinary quotes and swaps share.
+   */
+  split?: boolean;
 }): Promise<JupiterQuote> {
   const qs = new URLSearchParams({
     inputMint: params.inputMint,
@@ -185,6 +191,7 @@ export async function getQuote(params: {
     instructionVersion: 'V2',
   });
   if (params.maxAccounts !== undefined) qs.set('maxAccounts', String(params.maxAccounts));
+  if (params.split) qs.set('split', '1');
   if (params.pin) {
     qs.set('onlyDirectRoutes', 'true');
     qs.set('dexes', params.pin.dex);

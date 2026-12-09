@@ -215,7 +215,8 @@ const CONFIGS = {
     // on: ownPoolSwapMode.js, the page's own switch) + tokens/v2/search (any-pair token
     // search + paste-a-mint resolve). Exact segment matches only — keep the surface narrow.
     // swap-instructions also has a bucket of its own (pathLimit): a caller needs no split and
-    // no signature to ask for them, so they are held to a third of the key's minute.
+    // no signature to ask for them, so they are held to a third of the key's minute, with
+    // the split's quotes.
     matchPath: (segments) => {
       if (
         segments.length === 3 &&
@@ -279,12 +280,19 @@ const CONFIGS = {
       }
       return false;
     },
-    // A split asks for swap-instructions once a press: 6 a minute per visitor, 20 a
-    // minute in all (a third of the free key's 60), so the quotes and swaps keep the rest.
-    pathLimit: (segments) =>
-      segments.join("/") === "swap/v1/swap-instructions"
-        ? { identifier: "jupiter-split", limit: 6, globalLimit: 20, windowSec: 60 }
-        : null,
+    // Everything a split asks of Jupiter is spent from one bucket of its own: its
+    // swap-instructions, and its quotes, which carry `split=1` (never sent on to Jupiter:
+    // it is not in allowedQuery). Those are the quote for its part as the cut is shown,
+    // then at a press the whole order's and its part's again, before the instruction: a
+    // press is three. 12 a minute per visitor, 20 a minute in all (a third of the free
+    // key's 60), so the ordinary quotes and swaps keep the rest however many splits are
+    // asked for. A quote without the marker is an ordinary one, held to Jupiter's buckets.
+    pathLimit: (segments, query) => {
+      const path = segments.join("/");
+      return path === "swap/v1/swap-instructions" || (path === "swap/v1/quote" && query.split === "1")
+        ? { identifier: "jupiter-split", limit: 12, globalLimit: 20, windowSec: 60 }
+        : null;
+    },
     allowedMethods: new Set(["GET", "POST", "OPTIONS"]),
     // GET query allowlist (quote params + `query` for token search). The /swap
     // call is POST with a small JSON body (quoteResponse / userPublicKey /

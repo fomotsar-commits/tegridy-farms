@@ -1785,7 +1785,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
     async (amountIn: bigint): Promise<RemainderQuote | null> =>
       noFeePairs.current.has(`${payToken.mint}|${buyToken.mint}`)
         ? null
-        : getQuote({ inputMint: payToken.mint, outputMint: buyToken.mint, amount: amountIn.toString(), slippageBps, maxAccounts: SPLIT_MAX_ACCOUNTS }),
+        : getQuote({ inputMint: payToken.mint, outputMint: buyToken.mint, amount: amountIn.toString(), slippageBps, maxAccounts: SPLIT_MAX_ACCOUNTS, split: true }),
     [payToken.mint, buyToken.mint, slippageBps],
   );
   const route = useSolanaRoute({
@@ -2345,9 +2345,10 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
         let part: JupiterQuote;
         let leg: Awaited<ReturnType<typeof buildSwapInstructions>>;
         try {
-          // One after another: the site's Jupiter allowance is shared by every visitor.
-          whole = await pressQuote({ inputMint, outputMint, amount: baseAmount, slippageBps: bps });
-          part = await pressQuote({ inputMint, outputMint, amount: offer.otherIn.toString(), slippageBps: bps, maxAccounts: SPLIT_MAX_ACCOUNTS });
+          // One after another: the site's Jupiter allowance is shared by every visitor. Each is
+          // spent from the split's own share of it (`split`), as its instruction is.
+          whole = await pressQuote({ inputMint, outputMint, amount: baseAmount, slippageBps: bps, split: true });
+          part = await pressQuote({ inputMint, outputMint, amount: offer.otherIn.toString(), slippageBps: bps, maxAccounts: SPLIT_MAX_ACCOUNTS, split: true });
           leg = await pressSwapInstructions({ quote: part, userPublicKey: user });
         } catch (e) {
           // Jupiter's part failed this site's checks, or Jupiter has no route: asking again gets

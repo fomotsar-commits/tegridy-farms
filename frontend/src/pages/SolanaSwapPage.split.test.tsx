@@ -278,10 +278,21 @@ describe('a split on the swap page', () => {
     expect(screen.getByTestId('swap-footer').textContent).toMatch(/^No platform fee on our pool's part of a split\. /);
     // Jupiter was asked about its part once, for exactly the part, fitted to sit beside our swap.
     expect(asksForAPart()).toHaveLength(1);
-    expect(asksForAPart()[0]![0]).toMatchObject({ amount: String(OTHER_IN), maxAccounts: 40 });
+    expect(asksForAPart()[0]![0]).toMatchObject({ amount: String(OTHER_IN), maxAccounts: 40, split: true });
+    // The form's own quote is an ordinary one: only a split's asks are marked as the split's
+    // (the proxy holds those to the split's own share of Jupiter, api/aggregator.js).
+    const formQuotes = h.getQuote.mock.calls.filter(([p]) => (p as { maxAccounts?: number }).maxAccounts === undefined);
+    expect(formQuotes.length).toBeGreaterThan(0);
+    expect(formQuotes.map(([p]) => (p as { split?: boolean }).split)).toEqual(formQuotes.map(() => undefined));
+    const asksBeforePress = h.getQuote.mock.calls.length;
 
     fireEvent.click(buy);
     expect(await screen.findByText('Review your split swap', {}, { timeout: 20_000 })).toBeInTheDocument();
+    // At the press, Jupiter's quote for the whole order and for its part, both asked as the split's.
+    expect(h.getQuote.mock.calls.slice(asksBeforePress).map(([p]) => p)).toEqual([
+      expect.objectContaining({ amount: String(ORDER), split: true }),
+      expect.objectContaining({ amount: String(OTHER_IN), maxAccounts: 40, split: true }),
+    ]);
     // The review says the cut the transaction holds, in the line's words.
     expect(screen.getByText('Split: 60% in our pool, 40% through Jupiter')).toBeInTheDocument();
     expect(h.prepareVenueSwap).not.toHaveBeenCalled();
