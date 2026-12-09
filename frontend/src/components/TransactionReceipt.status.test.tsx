@@ -67,6 +67,24 @@ describe('TransactionReceipt status badge', () => {
     expect(within(ask).getByText(/couldn.?t confirm this tx/i)).toBeInTheDocument();
     expect(within(ask).getByText(/can.?t tell whether it went through/i)).toBeInTheDocument();
   });
+
+  // The "Transaction confirmed" toast fires at one block and the card waits for two, so for
+  // about a block both are on screen: the card must not answer "confirmed" with "Pending".
+  it('before its second block it reads Confirming, and sharing asks to wait in plain words', () => {
+    wagmiMock.setWriteStatus({ hash: HASH, isConfirming: true });
+    const dialog = open();
+    expect(within(dialog).getByRole('status')).toHaveTextContent(/^Confirming$/);
+    const share = shareButton(dialog);
+    expect(share).toHaveAttribute('title', 'Still confirming. Wait a few seconds before you share.');
+
+    fireEvent.click(share);
+    const ask = screen.getByRole('alertdialog');
+    expect(ask).toHaveAccessibleName('Still confirming');
+    expect(ask).toHaveAccessibleDescription(
+      'This went through a moment ago. Wait a few seconds before you share it: a transaction this new can still be undone.',
+    );
+    expect(dialog.textContent, 'builder words or an em dash on the card').not.toMatch(/pending|reorg|—/i);
+  });
 });
 
 // When the wallet replaces the tx at its nonce, viem RESOLVES the wait with the
