@@ -488,6 +488,14 @@ export default async function handler(req, res) {
     return handlePosition(req, res);
   }
 
+  // `?resource=brick` answers the read of a wallet's brick on a floor, `/brick/<pool>-<wallet>.json`
+  // (a vercel.json rewrite): the island draws its brick and add pictures from it alone (the island's
+  // answer forty-two). Made from the chain on each ask, like the position link. See _lib/brick.js.
+  if (req.query.resource === "brick") {
+    const { handleBrick } = await import("./_lib/brick.js");
+    return handleBrick(req, res);
+  }
+
   // `?resource=mint` answers a pool share's link, `/mint/:mint.json` (a vercel.json rewrite),
   // for a share with no committed file in public/mint/: its pair's words and picture, read
   // from chain. Every pool share keeps that link forever, and anything that is not one of our

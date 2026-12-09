@@ -39,6 +39,8 @@ export interface Receipt {
   island: boolean;
   /** On an add, the pool's pairing coin by its ticker: SOL, USDC or an island coin (`QUOTE_COINS`). */
   pairing?: string;
+  /** On an add, the pool's address: the island draws the add's picture of this pool's floor (lib/momentShare.ts addClip). */
+  pool?: string;
   /**
    * On an add: `coin.symbol` is no ticker of the coin's own, because none was read ("tokens") or it copies
    * a well-known coin ("fake USDC": lib/solana/lp/identity.ts `ownTicker`). The floor line and the post
