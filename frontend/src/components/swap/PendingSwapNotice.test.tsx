@@ -4,8 +4,8 @@ import { render, screen } from '@testing-library/react';
 import type { SwapHold } from '../../hooks/useSwapHold';
 import { PendingSwapNotice } from './PendingSwapNotice';
 
-const note = (i: number, agoMs = 0) => ({ hash: `0x${String(i).repeat(64)}` as `0x${string}`, nonce: i, what: `${i} ETH for TOWELI`, sentAt: Date.now() - agoMs });
-const hold = (over: Partial<SwapHold>): SwapHold => ({ held: true, shown: [note(1, 12 * 60_000)], look: null, holdsNow: () => true, sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
+const note = (i: number, agoMs = 0) => ({ hash: `0x${String(i).repeat(64)}`, nonce: i, what: `${i} ETH for TOWELI`, sentAt: Date.now() - agoMs });
+const hold = (over: Partial<SwapHold>): SwapHold => ({ held: true, shown: [note(1, 12 * 60_000)], look: null, holdsNow: () => true, noun: 'swap', notSent: () => '', sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
 const text = () => screen.getByTestId('swap-pending').textContent ?? '';
 
 describe('the pending-swap notice', () => {
@@ -38,5 +38,26 @@ describe('the pending-swap notice', () => {
     expect(text()).toContain('Check it on the explorer before you buy again.');
     rerender(<PendingSwapNotice hold={hold({ look: 'unread' })} chainId={1} />);
     expect(text()).toContain('We could not reach the network just now. We will keep trying.');
+  });
+
+  it('on a surface that is not a swap, says transaction and names what the button will do', () => {
+    const other = hold({ noun: 'transaction', shown: [{ ...note(1), what: 'Stake 1000 TOWELI', other: true }] });
+    for (const [act, verb, off] of [['stake', 'stake', 'Staking'], ['zap', 'zap', 'Zapping'], ['trade', 'trade', 'Trading'], ['order', 'send my orders', 'Sending orders']] as const) {
+      const { unmount } = render(<PendingSwapNotice hold={other} chainId={1} act={act} />);
+      expect(screen.getByRole('status')).toHaveTextContent('Your earlier transaction is not confirmed yet');
+      expect(text()).toContain(`${off} stays off until that transaction confirms or fails.`);
+      expect(screen.getByRole('button', { name: `I checked my wallet, let me ${verb} again` })).toBeInTheDocument();
+      expect(text()).toContain('It does not cancel that transaction.');
+      expect(text()).not.toContain('swap');
+      unmount();
+    }
+  });
+
+  it('gives a batch no explorer link, since the wallet alone knows it', () => {
+    const batch = { hash: 'batch-id-1', nonce: null, what: 'Zap 1 ETH', sentAt: Date.now(), batch: true as const, other: true as const };
+    render(<PendingSwapNotice hold={hold({ noun: 'transaction', shown: [batch] })} chainId={1} act="zap" />);
+    expect(text()).toContain('Zap 1 ETH, sent');
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(text()).toContain('Check your wallet for it');
   });
 });

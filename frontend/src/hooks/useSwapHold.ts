@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { usePublicClient } from 'wagmi';
 import { toast } from 'sonner';
 import { getAddressUrl, getTxUrl } from '../lib/explorer';
+import { batchReader } from '../lib/evm/batchReader';
 import {
   NO_SWAPS,
   dropPendingSwap,
   isSwapWaitedOn,
+  lookAtBatch,
   lookAtSwap,
   notePendingNonce,
   pendingSwapKey,
@@ -34,26 +36,43 @@ export interface SwapHold {
   look: Extract<SwapLook, 'pending' | 'mined' | 'unread'> | null;
   /** Read again now. A note another tab wrote counts before its event arrives. */
   holdsNow(): boolean;
-  /** Taken at the press, for the wallet and chain pressed with: give it the hash when there is one. */
-  sender(what: string): (hash: `0x${string}`) => void;
+  /**
+   * Taken at the press, for the wallet and chain pressed with: give it the hash when there is one.
+   * `other`: not a swap (the page says "transaction"). `batch`: what it is given is a wallet's
+   * batch id, not a hash.
+   */
+  sender(what: string, how?: { other?: boolean; batch?: boolean }): (hash: string) => void;
+  /** "swap" while every unanswered note is a swap, else "transaction". */
+  noun: 'swap' | 'transaction';
+  /** What to say when a surface asked again right before the wallet and found the hold. */
+  notSent(): string;
   /** This surface's own wait read an answer for it. */
   answered(hash: `0x${string}`): void;
   /** "I checked my wallet": drop the shown notes. */
   release(): void;
 }
 
-function announce(look: 'confirmed' | 'reverted' | 'moved', note: PendingSwap, chainId: number, wallet: string): void {
-  // A replaced swap's own hash leads nowhere: the wallet's page shows what took its place.
-  const url = look === 'moved' ? getAddressUrl(chainId, wallet) : getTxUrl(chainId, note.hash);
+const nounOf = (notes: readonly PendingSwap[]): 'swap' | 'transaction' => (notes.every((n) => !n.other) ? 'swap' : 'transaction');
+
+function announce(look: 'confirmed' | 'reverted' | 'moved' | 'rejected', note: PendingSwap, chainId: number, wallet: string): void {
+  // A replaced swap's own hash leads nowhere, and a batch has none: the wallet's page shows what happened.
+  const url = look === 'moved' || note.batch ? getAddressUrl(chainId, wallet) : getTxUrl(chainId, note.hash);
   const opts = {
     id: `swap-pending-${note.hash}`,
     action: { label: 'View on Explorer', onClick: () => window.open(url, '_blank', 'noopener,noreferrer') },
   };
-  if (look === 'confirmed') toast.success('Your earlier swap went through', { ...opts, description: note.what, duration: 10_000 });
-  else if (look === 'reverted') {
-    toast.error('Your earlier swap failed', { ...opts, description: `${note.what}: nothing was swapped, but the network fee was spent.`, duration: 15_000 });
-  } else {
+  const noun = nounOf([note]);
+  if (look === 'confirmed') toast.success(`Your earlier ${noun} went through`, { ...opts, description: note.what, duration: 10_000 });
+  else if (look === 'rejected') {
+    toast.error('Your wallet did not run it', { ...opts, description: `${note.what}: your wallet says it refused it before running any of it, so nothing was sent.`, duration: 15_000 });
+  } else if (look === 'reverted') {
+    if (note.batch) toast.error('Your earlier transaction ended with an error', { ...opts, description: `${note.what}: part of it may have run. Check what your wallet shows before you try again.`, duration: 15_000 });
+    else if (noun === 'swap') toast.error('Your earlier swap failed', { ...opts, description: `${note.what}: nothing was swapped, but the network fee was spent.`, duration: 15_000 });
+    else toast.error('Your earlier transaction failed', { ...opts, description: `${note.what}: the network fee was spent.`, duration: 15_000 });
+  } else if (noun === 'swap') {
     toast.warning('That swap was replaced in your wallet', { ...opts, description: `${note.what}: if you sped it up, the faster copy is in your wallet's history. If you cancelled it, nothing was swapped. Check before you swap again.`, duration: 30_000 });
+  } else {
+    toast.warning('That transaction was replaced in your wallet', { ...opts, description: `${note.what}: if you sped it up, the faster copy is in your wallet's history. If you cancelled it, it did not go through. Check before you try again.`, duration: 30_000 });
   }
 }
 
@@ -102,7 +121,7 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
 
   const [seen, setSeen] = useState<{ key: string; look: SwapHold['look'] } | null>(null);
   const holding = notes.length > 0;
-  const canRead = !!client;
+  const canRead = !!client || notes.some((n) => n.batch);
   useEffect(() => {
     if (!key || !wallet || !holding || !canRead) return;
     let live = true;
@@ -114,8 +133,9 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
       let found: SwapHold['look'] = null;
       for (const note of readPendingSwaps(key)) {
         const reader = clientRef.current;
-        if (!reader || isSwapWaitedOn(note.hash)) continue;
-        const r = await lookAtSwap(reader, wallet, note);
+        if (!note.batch && (!reader || isSwapWaitedOn(note.hash))) continue;
+        // A batch is asked of the wallet; a transaction of the chain.
+        const r = note.batch ? { ...(await lookAtBatch(batchReader(), chainId, note)), nonce: null } : await lookAtSwap(reader!, wallet, note);
         if (!live) return;
         if (r.nonce !== null && note.nonce === null) notePendingNonce(key, note.hash, r.nonce);
         // Called replaced only on two looks running.
@@ -125,7 +145,7 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
           continue;
         }
         movedOnce.delete(note.hash);
-        if (r.look === 'confirmed' || r.look === 'reverted' || r.look === 'moved') {
+        if (r.look === 'confirmed' || r.look === 'reverted' || r.look === 'moved' || r.look === 'rejected') {
           if (!dropPendingSwap(key, note.hash)) continue;
           announce(r.look, note, chainId, wallet);
         } else found = r.look;
@@ -153,11 +173,12 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
   });
 
   const sender = useCallback<SwapHold['sender']>(
-    (what) => {
+    (what, how) => {
       const reader = clientRef.current ?? client;
       return (hash) => {
         if (!wallet) return;
-        if (mounted.current) {
+        // A batch has no wait of this surface's own to hand over to: its note shows at once.
+        if (mounted.current && !how?.batch) {
           const stop = waitOnSwap(hash);
           const end = () => {
             clearTimeout(t);
@@ -169,19 +190,22 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
           handovers.current.set(hash, end);
           setHanding((h) => [...h, hash]);
         }
-        recordPendingSwap(reader, chainId, wallet, hash, what);
+        recordPendingSwap(reader, chainId, wallet, hash, what, how);
       };
     },
     [client, wallet, chainId],
   );
 
   const holdsNow = useCallback(() => !!key && readPendingSwaps(key).length > 0, [key]);
+  const notSent = useCallback(() => `Your earlier ${nounOf(key ? readPendingSwaps(key) : NO_SWAPS)} is not confirmed yet, so this one was not sent.`, [key]);
 
   return {
     held: holding,
     shown,
     look: seen && seen.key === key ? seen.look : null,
     holdsNow,
+    noun: nounOf(notes),
+    notSent,
     sender,
     answered: settlePendingSwap,
     release: () => {
