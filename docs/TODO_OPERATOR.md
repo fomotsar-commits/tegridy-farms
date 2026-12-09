@@ -29,6 +29,28 @@ stop and say so — a surprise is information.
 
 ---
 
+## 🔴 2026-12-09: the brick's count of trades (island answer forty-two): one database file and one button, free
+
+The island's brick picture needs how many trades crossed a wallet's pool since its shares went in. The
+count's pull request (`feat/island-answer-42-count`) has the volume counter keep a row for each swap in
+our Solana pools as it reads them, and the brick's read (`/brick/<pool>-<wallet>.json`) counts them.
+It carries #1440, so it merges with or after #1440. No money moves; nothing on memetics.finance changes.
+
+1. Paste `frontend/supabase/migrations/034_venue_pool_swaps.sql` in the Supabase SQL editor, before or
+   after the merge: until both are in, the volume counts as always and the brick's read says its
+   trades are not counted (`trades: null`). Check: `select filename from public.schema_migrations
+   where filename = '034_venue_pool_swaps.sql';` gives one row.
+2. Your word on the merge.
+3. About 15 minutes after both are in (three five-minute counts mark every pool): Actions >
+   "Venue pool swaps backfill" > Run workflow, once. It reads each pool's whole history from the
+   public node (about 6,600 transactions, under an hour) and keeps every swap from before the counter
+   began, so a brick lit before then gets its count too. Green: every pool is whole. Red: a pool was
+   left for a later run; run it again.
+4. Check: `select cursor->'kept' from venue_volume where source = 'solana-pools';` shows every pool
+   with `"from": 0`.
+
+---
+
 ## ✅ 2026-11-28: community pairing coins, phase 1 (PR #1245): merged and live, nothing for you to do
 
 On 2026-11-28 you chose to merge #1245 without asking the island first ("Skip the island: merge"), so
