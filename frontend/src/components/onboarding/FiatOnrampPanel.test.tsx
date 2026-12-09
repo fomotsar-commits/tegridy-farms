@@ -150,3 +150,77 @@ describe('the partner fee is disclosed, and an unset dial is never a zero', () =
     expect(container.textContent).toMatch(/nothing on this page is a quote/i);
   });
 });
+
+// The Solana swap's top-up (roadmap item 7, 2026-12-07): mounted when the SOL balance is
+// short. Same partners and rules as above, in the house's short form, with no em dash.
+describe("the Solana swap's card top-up", () => {
+  // A valid base58 Solana address (the wrapped SOL mint): a fixture, never a wallet.
+  const SOL_ADDRESS = 'So11111111111111111111111111111111111111112';
+  const noDash = (el: HTMLElement) => expect(el.textContent).not.toContain('\u2014');
+
+  it('with no partner switched on, says so and offers the no-partner path, with no link', () => {
+    const { container } = render(<FiatOnrampPanel chain="solana" walletAddress={SOL_ADDRESS} />);
+    const panel = screen.getByTestId('solana-top-up');
+    expect(screen.getByRole('heading', { name: 'Top up with a card' })).toBeTruthy();
+    expect(panel.textContent).toMatch(/not switched on here yet/);
+    expect(panel.textContent).toMatch(/Send SOL to this wallet from an exchange or another wallet/);
+    // The operator's keys sit in the small print, closed.
+    const details = panel.querySelector('details')!;
+    expect(details.hasAttribute('open')).toBe(false);
+    expect(details.textContent).toContain('VITE_ONRAMP_TRANSAK_KEY');
+    expect(container.querySelectorAll('a').length).toBe(0);
+    noDash(panel);
+  });
+
+  it('with Transak, links to buy SOL straight into the connected Solana wallet, in a new tab', () => {
+    configureTransak();
+    render(<FiatOnrampPanel chain="solana" walletAddress={SOL_ADDRESS} />);
+    const panel = screen.getByTestId('solana-top-up');
+    expect(panel.textContent).toMatch(/Transak sells you SOL by card and sends it straight to this wallet\./);
+    const link = screen.getByRole('link', { name: 'Buy SOL with Transak' }) as HTMLAnchorElement;
+    const url = new URL(link.href);
+    expect(url.origin).toBe('https://global.transak.com');
+    expect(url.searchParams.get('walletAddress')).toBe(SOL_ADDRESS);
+    expect(url.searchParams.get('cryptoCurrencyCode')).toBe('SOL');
+    expect(url.searchParams.get('network')).toBe('solana');
+    expect(link.target).toBe('_blank');
+    expect(link.rel).toContain('noopener');
+    noDash(panel);
+  });
+
+  it('refuses an Ethereum address: SOL sent there would be lost', () => {
+    configureTransak();
+    const { container } = render(<FiatOnrampPanel chain="solana" walletAddress={EVM} />);
+    expect(container.textContent).toMatch(/not a Solana address/);
+    expect(container.querySelectorAll('a').length).toBe(0);
+  });
+
+  it('says who pays whom: the partner pays this site its declared share, on top of their own fee', () => {
+    configureTransak();
+    vi.stubEnv('VITE_ONRAMP_PARTNER_FEE_BPS', '75');
+    render(<FiatOnrampPanel chain="solana" walletAddress={SOL_ADDRESS} />);
+    expect(screen.getByTestId('solana-top-up-fee').textContent).toBe(
+      'You pay Transak. Transak sends the SOL and pays this site a 0.75% partner fee, added to their own fee. Their checkout shows every fee before you pay.',
+    );
+  });
+
+  it('never states more than the 2% cap, and never reads an unset fee as none', () => {
+    configureTransak();
+    vi.stubEnv('VITE_ONRAMP_PARTNER_FEE_BPS', '500');
+    const { unmount } = render(<FiatOnrampPanel chain="solana" walletAddress={SOL_ADDRESS} />);
+    expect(screen.getByTestId('solana-top-up-fee').textContent).toMatch(/a 2% partner fee/);
+    unmount();
+    vi.stubEnv('VITE_ONRAMP_PARTNER_FEE_BPS', '');
+    render(<FiatOnrampPanel chain="solana" walletAddress={SOL_ADDRESS} />);
+    const line = screen.getByTestId('solana-top-up-fee').textContent ?? '';
+    expect(line).toMatch(/any share for this site/);
+    expect(line).not.toMatch(/no partner fee|0%/);
+  });
+
+  it('a declared zero says this site takes nothing', () => {
+    configureTransak();
+    vi.stubEnv('VITE_ONRAMP_PARTNER_FEE_BPS', '0');
+    render(<FiatOnrampPanel chain="solana" walletAddress={SOL_ADDRESS} />);
+    expect(screen.getByTestId('solana-top-up-fee').textContent).toMatch(/This site takes no partner fee\./);
+  });
+});

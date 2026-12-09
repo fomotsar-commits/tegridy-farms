@@ -47,7 +47,8 @@ const TANGEM = 'Tangem';
  * after the offered ones only while every wallet outside that list is
  * Installed, and a Loadable or NotDetected wallet outside it (Glow, say)
  * ranks after all of them. Its label is its name. It exists only when a
- * WalletConnect project id is set, and never on a phone.
+ * WalletConnect project id is set. On a phone it pairs with a wallet app on
+ * the same phone instead of drawing a QR (roadmap item 7, 2026-12-07).
  */
 const WALLETCONNECT_ROW = 'WalletConnect';
 
@@ -84,12 +85,38 @@ export function hasExtension(name: string): boolean {
 export const PHONE_WALLET_ROW = 'Mobile Wallet Adapter';
 const PHONE_WALLET_LABEL = 'Any wallet app';
 
+/**
+ * Phantom's Google or Apple sign-in (lib/solanaPhantomConnect.ts, roadmap item 7): a
+ * wallet made on this page, for a visitor who has none. Spelled out, not imported, so this
+ * file pulls in no adapter. FIRST when no wallet is detected in this browser: an iPhone
+ * with no wallet app otherwise met only rows that leave for an app store. Once a wallet is
+ * detected it is the visitor's own, and this row steps behind every named wallet.
+ */
+export const SIGN_IN_ROW = 'Phantom (Google or Apple)';
+// Short enough for one line beside its status at 390 px; the panel it opens says the rest.
+const SIGN_IN_LABEL = 'Google or Apple';
+
+/**
+ * Privy's X sign-in (lib/solanaPrivyConnect.ts, owner 2026-12-08): the same kind of row,
+ * placed right after Google or Apple wherever that one goes.
+ */
+export const X_SIGN_IN_ROW = 'Privy (X)';
+const X_SIGN_IN_LABEL = 'X (Twitter)';
+const SIGN_IN_ROWS: readonly string[] = [SIGN_IN_ROW, X_SIGN_IN_ROW];
+
+/** A row that makes a wallet on this page by signing in, rather than connecting one. */
+export function isSignInRow(name: string): boolean {
+  return SIGN_IN_ROWS.includes(name);
+}
+
 const LABELS = new Map(OFFERED_WALLETS.map((w) => [w.name, w.label]));
 const PRIORITY = new Map(OFFERED_WALLETS.map((w, i) => [w.name, i]));
 
 /** The row label for an adapter name: ours where we have one, else its own. */
 export function walletLabel(name: string): string {
   if (name === PHONE_WALLET_ROW) return PHONE_WALLET_LABEL;
+  if (name === SIGN_IN_ROW) return SIGN_IN_LABEL;
+  if (name === X_SIGN_IN_ROW) return X_SIGN_IN_LABEL;
   return LABELS.get(name) ?? name;
 }
 
@@ -102,14 +129,17 @@ export function walletLabel(name: string): string {
  * list's notice and the card's (SolanaWalletModal, SolanaConnectButton).
  */
 export function waitedOnWalletLabel(name: string): string | null {
-  if (name === WALLETCONNECT_ROW) return null;
+  // A sign-in row's wait is the page leaving for the sign-in, or its return being read.
+  if (name === WALLETCONNECT_ROW || isSignInRow(name)) return null;
   return name === PHONE_WALLET_ROW ? 'your wallet app' : walletLabel(name);
 }
 
 /**
  * Detected first; then the offered order; then everything else as given;
- * WalletConnect last of all. Fixed on purpose: Standard wallets register in
- * whatever order their extensions load. A row that is not detected is dropped
+ * WalletConnect last of all. The Google or Apple row, then the X row, lead when
+ * nothing is detected, and otherwise come after every other row but WalletConnect.
+ * Fixed on purpose: Standard wallets register in whatever order their
+ * extensions load. A row that is not detected is dropped
  * when a detected wallet carries its label: WalletProvider dedupes by exact
  * name only, so a wallet registered as "Trust Wallet" left our "Trust" row
  * beside it, as a link out of the browser the visitor is already in.
@@ -118,13 +148,18 @@ export function orderWallets(wallets: readonly Wallet[]): Wallet[] {
   const detected = new Set(
     wallets.filter((w) => w.readyState === WalletReadyState.Installed).map((w) => walletLabel(w.adapter.name)),
   );
+  // -1 before everything, +1 after everything but WalletConnect (which is +2).
+  const signInPlace = detected.size === 0 ? -1 : 1;
+  const place = (wallet: Wallet) =>
+    wallet.adapter.name === WALLETCONNECT_ROW ? 2 : isSignInRow(wallet.adapter.name) ? signInPlace : 0;
   return wallets
     .filter((w) => w.readyState === WalletReadyState.Installed || !detected.has(walletLabel(w.adapter.name)))
     .map((wallet, index) => ({ wallet, index }))
     .sort((a, b) => {
-      const lastA = a.wallet.adapter.name === WALLETCONNECT_ROW ? 1 : 0;
-      const lastB = b.wallet.adapter.name === WALLETCONNECT_ROW ? 1 : 0;
-      if (lastA !== lastB) return lastA - lastB;
+      const placeA = place(a.wallet);
+      const placeB = place(b.wallet);
+      if (placeA !== placeB) return placeA - placeB;
+      if (placeA === signInPlace) return SIGN_IN_ROWS.indexOf(a.wallet.adapter.name) - SIGN_IN_ROWS.indexOf(b.wallet.adapter.name);
       const installedA = a.wallet.readyState === WalletReadyState.Installed ? 0 : 1;
       const installedB = b.wallet.readyState === WalletReadyState.Installed ? 0 : 1;
       if (installedA !== installedB) return installedA - installedB;
@@ -153,10 +188,15 @@ export function opensInWalletApp(readyState: WalletReadyState, name: string): bo
   return readyState === WalletReadyState.Loadable && PRIORITY.has(name) && name !== TANGEM;
 }
 
-/** What a click on this row will do, in the row's own words. */
-export function rowStatus(readyState: WalletReadyState, name?: string, canScan = false): string {
-  // Always Loadable, but a click shows a QR code — it opens no app.
-  if (name === WALLETCONNECT_ROW) return 'Scan QR code';
+/**
+ * What a click on this row will do, in the row's own words. `onPhone`: the
+ * WalletConnect row pairs with an app on this same phone (solanaWalletConnect.ts
+ * rule 2), so there is nothing to scan.
+ */
+export function rowStatus(readyState: WalletReadyState, name?: string, canScan = false, onPhone = false): string {
+  // Always Loadable, but a click shows a QR code, or on a phone opens a wallet app to approve.
+  if (name === WALLETCONNECT_ROW) return onPhone ? 'Approve in app' : 'Scan QR code';
+  if (name !== undefined && isSignInRow(name)) return 'No app needed';
   if (name !== undefined && scansForWallet(readyState, name, canScan)) return 'Scan QR code';
   if (readyState === WalletReadyState.Installed) return 'Detected';
   if (readyState === WalletReadyState.Loadable) return 'Open app';

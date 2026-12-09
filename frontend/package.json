@@ -31,6 +31,8 @@
     "@irys/web-upload-ethereum": "^0.0.16",
     "@metamask/connect-evm": "^2.1.1",
     "@noble/curves": "1.9.1",
+    "@phantom/browser-sdk": "2.0.5",
+    "@privy-io/js-sdk-core": "0.82.0",
     "@rainbow-me/rainbowkit": "^2.2.11",
     "@safe-global/safe-apps-provider": "^0.18.6",
     "@safe-global/safe-apps-sdk": "^9.1.0",
@@ -107,6 +109,9 @@
   "overrides": {
     "@ethersproject/providers": {
       "ws": "~8.23.0"
+    },
+    "@phantom/browser-sdk": {
+      "axios": "1.20.0"
     },
     "ethers": {
       "ws": "~8.23.0"

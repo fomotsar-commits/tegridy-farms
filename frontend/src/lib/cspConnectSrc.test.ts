@@ -6,7 +6,7 @@
 // one fails here.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { cspAllows } from '../test/csp';
@@ -56,5 +56,93 @@ describe('vercel.json CSP connect-src: the MetaMask connector', () => {
       .filter((url) => /analytics/.test(new URL(url).hostname));
     expect(endpoints.length, 'no analytics endpoint found in @metamask/analytics').toBeGreaterThan(0);
     for (const url of endpoints) expect(cspAllows('connect-src', url), `connect-src permits ${url}`).toBe(false);
+  });
+});
+
+// Phantom's Google or Apple sign-in (lib/solanaPhantomConnect.ts). The page itself LEAVES
+// for connect.phantom.app (a navigation, which connect-src does not govern), and after the
+// return it fetches the token exchange and the wallet service: blocked, the visitor comes
+// back from Google to a page that cannot finish signing in, in production only. Hosts are
+// read from the installed SDK's own builds, so a bump that moves one fails here.
+describe("vercel.json CSP connect-src: Phantom's Google or Apple sign-in", () => {
+  // These packages export no ./package.json: find each one's folder from its entry.
+  const packageDir = (from: NodeJS.Require, pkg: string): string => {
+    const named = (dir: string) =>
+      existsSync(join(dir, 'package.json'))
+      && (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf-8')) as { name?: string }).name === pkg;
+    let dir = dirname(from.resolve(pkg));
+    while (!named(dir)) {
+      const up = dirname(dir);
+      expect(up, `no package.json for ${pkg}`).not.toBe(dir);
+      dir = up;
+    }
+    return dir;
+  };
+  const sdkRequire = createRequire(join(packageDir(require, '@phantom/browser-sdk'), 'package.json'));
+  const phantomBuild = (pkg: string): string => {
+    const dir = pkg === '@phantom/browser-sdk' ? packageDir(require, pkg) : packageDir(sdkRequire, pkg);
+    const { exports } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf-8')) as { exports: { '.': { import: string } } };
+    return readFileSync(join(dir, exports['.'].import), 'utf-8');
+  };
+  // Pages the visitor is SENT to, never fetched: the sign-in page, and Phantom's app link.
+  const NAVIGATED_TO = new Set(['connect.phantom.app', 'phantom.app']);
+
+  it('permits the token exchange and the wallet service the SDK defaults to', () => {
+    const constants = phantomBuild('@phantom/constants');
+    const auth = constants.match(/DEFAULT_AUTH_API_BASE_URL = "([^"]+)"/)?.[1];
+    const wallets = constants.match(/DEFAULT_WALLET_API_URL = "([^"]+)"/)?.[1];
+    expect(auth, 'no DEFAULT_AUTH_API_BASE_URL in @phantom/constants: find where it signs in now').toBeTruthy();
+    expect(wallets, 'no DEFAULT_WALLET_API_URL in @phantom/constants').toBeTruthy();
+    for (const url of [new URL('/oauth2/token', auth!).toString(), `${wallets}/kms/rpc`]) {
+      expect(cspAllows('connect-src', url), `connect-src blocks ${url}: Google or Apple sign-in cannot finish`).toBe(true);
+    }
+  });
+
+  it('permits every other phantom.app host its builds name', () => {
+    const hosts = new Set<string>();
+    for (const pkg of ['@phantom/browser-sdk', '@phantom/constants', '@phantom/auth2', '@phantom/client', '@phantom/embedded-provider-core']) {
+      for (const url of urlLiterals(phantomBuild(pkg), 'https')) {
+        const host = new URL(url.replace(/\$\{[^}]*\}/g, 'x')).hostname;
+        if (host.endsWith('phantom.app') && !NAVIGATED_TO.has(host)) hosts.add(host);
+      }
+    }
+    expect(hosts.size, 'no phantom.app host found in the SDK builds').toBeGreaterThan(0);
+    for (const host of hosts) expect(cspAllows('connect-src', `https://${host}/`), `connect-src blocks ${host}`).toBe(true);
+  });
+});
+
+// Privy's X sign-in (lib/solanaPrivyConnect.ts). The page LEAVES for X's sign-in (a
+// navigation), then talks to Privy's API and runs Privy's hidden key frame, both on the
+// SDK's base URL. Blocked, the visitor comes back from X to a page that cannot sign in, in
+// production only. The host is read from the installed SDK's own build.
+describe("vercel.json CSP: Privy's X sign-in", () => {
+  // The package exports no ./package.json: walk up from its entry to its own.
+  const coreBuild = (): string => {
+    let dir = dirname(require.resolve('@privy-io/js-sdk-core'));
+    while (!existsSync(join(dir, 'package.json'))) {
+      expect(dirname(dir), 'no package.json for @privy-io/js-sdk-core').not.toBe(dir);
+      dir = dirname(dir);
+    }
+    const { name, module } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf-8')) as { name: string; module: string };
+    expect(name).toBe('@privy-io/js-sdk-core');
+    return readFileSync(join(dir, module), 'utf-8');
+  };
+
+  it('permits the API and the key frame on the base URL the SDK defaults to', () => {
+    const base = coreBuild().match(/baseUrl\s*=\s*\w+\.baseUrl\s*\?\?\s*[`'"]([^`'"]+)[`'"]/)?.[1];
+    expect(base, 'no default baseUrl in @privy-io/js-sdk-core: find where it signs in now').toBeTruthy();
+    expect(cspAllows('connect-src', `${base}/api/v1/oauth/init`), `connect-src blocks ${base}: X sign-in cannot start`).toBe(true);
+    expect(cspAllows('frame-src', `${base}/apps/app/embedded-wallets`), `frame-src blocks ${base}: no wallet, no signature`).toBe(true);
+  });
+
+  it('permits every privy.io host its build names, but the docs', () => {
+    const hosts = new Set(
+      urlLiterals(coreBuild(), 'https')
+        .map((url) => new URL(url.replace(/\$\{[^}]*\}/g, 'x')).hostname)
+        // privy.io itself appears only inside sign-in message text; docs.privy.io only in error text.
+        .filter((host) => host.endsWith('.privy.io') && host !== 'docs.privy.io'),
+    );
+    expect(hosts.size, 'no privy.io host found in the SDK build').toBeGreaterThan(0);
+    for (const host of hosts) expect(cspAllows('connect-src', `https://${host}/`), `connect-src blocks ${host}`).toBe(true);
   });
 });

@@ -28,6 +28,7 @@ import {
   setSolanaSurface,
   wantOwnSolana,
 } from '../../lib/solanaSurface';
+import { phantomTrip, privyTrip } from '../../lib/signInTrip';
 
 /** Lets the lazy import and its Suspense settle. */
 const settle = () =>
@@ -111,6 +112,20 @@ describe("TopBarSolana: the top bar's own Solana connection", () => {
     );
     window.history.replaceState(null, '', `/?${SOLANA_HANDOFF_PARAM}=1`);
     noteSolanaHandoffArrival();
+    render(<TopBarSolana solanaPage={false} />);
+    expect(getSolanaSurfaceState().ownWanted).toBe(true);
+    await settle();
+    expect(await screen.findByTestId('own-solana')).toBeTruthy();
+  });
+
+  // Back from a Google, Apple or X sign-in (lib/signInTrip.ts), maybe on the page the
+  // visitor pressed from: the wallet is restored there, so the Solana code loads at once.
+  // MUTATION CHECK: drop signInPending() from TopBarSolana's effect, or either trip from it.
+  it.each([
+    ['a Google or Apple', phantomTrip],
+    ['an X', privyTrip],
+  ])('mounts at once on a page %s sign-in is finishing on', async (_label, trip) => {
+    trip.mark('https://memetics.test/launch');
     render(<TopBarSolana solanaPage={false} />);
     expect(getSolanaSurfaceState().ownWanted).toBe(true);
     await settle();

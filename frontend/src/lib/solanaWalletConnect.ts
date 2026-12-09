@@ -77,11 +77,12 @@ import type SignClientClass from '@walletconnect/sign-client';
  *     It was once compiled in regardless, and the bundler hoisted
  *     sign-client's @noble/@scure deps into the EAGER vendor-crypto chunk:
  *     +93 KB on every page of every no-id build (CI, fork PRs, clones).
- *  2. Not offered on a phone: a QR cannot be scanned by the screen showing it,
- *     and phones already get in-app-browser rows (Phantom, Trust, MetaMask,
- *     Coinbase) and the Mobile Wallet Adapter. The one exception is a wallet
- *     with its own link into its app on the same phone, which pairs without a
- *     QR: TangemWalletAdapter, at the end of this file.
+ *  2. On a phone there is no QR: a screen cannot scan itself. The pairing link
+ *     goes to a wallet app on the same phone instead (phonePairingLinks), at
+ *     the visitor's press, and the approval connects THIS page: the visitor
+ *     stays in their own browser (roadmap item 7, 2026-12-07; until then the
+ *     row was not offered on a phone at all). Tangem's row has a link of its
+ *     own and opens its app by itself: TangemWalletAdapter, at the end.
  *  3. autoConnect RESTORES ONLY: a live Solana session connects silently; no
  *     session means nothing happens. It never shows a QR. "Live" means inside
  *     its expiry: the engine prunes expired sessions only when it starts, so a
@@ -413,6 +414,23 @@ function isPhone(): boolean {
   return /android/i.test(navigator.userAgent) || /iPhone|iPod/.test(navigator.userAgent);
 }
 
+/** The same test, for the connect list: on a phone the WalletConnect row opens an app, not a QR. */
+export const isPhoneBrowser = isPhone;
+
+/**
+ * On a phone, where the pairing link goes (rule 2), in the order offered. Both forms are
+ * @rainbow-me/rainbowkit 2.2.11's own, verbatim: trustWallet's mobile getUri
+ * (`trust://wc?uri=<encoded>`) and walletConnectWallet's (the bare `wc:` URI, which the
+ * phone hands to whichever wallet app takes it). Trust is named because its app signs
+ * Solana over WalletConnect (SCANNABLE_WALLETS in solanaWalletOrder.ts).
+ */
+export function phonePairingLinks(uri: string): ReadonlyArray<{ readonly label: string; readonly href: string }> {
+  return [
+    { label: 'Open Trust Wallet', href: `trust://wc?uri=${encodeURIComponent(uri)}` },
+    { label: 'Open another wallet app', href: uri },
+  ];
+}
+
 /**
  * solana_signTransaction params, as the WalletConnect Solana spec lists them:
  * `transaction` (base64 of the serialized transaction, unsigned slots zeroed),
@@ -510,7 +528,7 @@ export class WalletConnectWalletAdapter extends BaseSignerWalletAdapter {
     super();
     this._projectId = config.projectId;
     this._readyState =
-      typeof window === 'undefined' || typeof document === 'undefined' || !config.projectId || isPhone()
+      typeof window === 'undefined' || typeof document === 'undefined' || !config.projectId
         ? WalletReadyState.Unsupported
         : WalletReadyState.Loadable;
   }
@@ -890,7 +908,7 @@ const TANGEM_APP = 'tangem://wc';
  *    WalletConnect row's QR, named for Tangem (solanaWalletOrder.ts
  *    SCANNABLE_WALLETS); the connection is that row's, saved under its name.
  *    An iPad counts as a computer here too: it has no NFC for the card.
- *  - On a phone, where that row does not exist (rule 2), this row is Loadable
+ *  - On a phone, where that row has no QR (rule 2), this row is Loadable
  *    and pairs by itself. The pairing link opens the Tangem app on the same
  *    phone, `tangem://wc?uri=<encoded uri>`: the form Tangem's iOS app's URL
  *    tests accept (tangem-app-ios IncomingURLValidatorTests), which its
@@ -902,8 +920,8 @@ const TANGEM_APP = 'tangem://wc';
  *
  * Every rule above holds for it unchanged: one SignClient, the 'solana'
  * prefix, the session read at sign time, the signature checked before sending.
- * On a phone it is the only WalletConnect adapter, so the store's sessions
- * are its own.
+ * On a phone the WalletConnect row is Loadable beside it: both read the one
+ * SignClient's sessions, and the saved choice says which row restores one.
  */
 export class TangemWalletAdapter extends WalletConnectWalletAdapter {
   override name: WalletName = TangemWalletName;
@@ -912,8 +930,8 @@ export class TangemWalletAdapter extends WalletConnectWalletAdapter {
 
   constructor(config: { projectId: string }) {
     super(config);
-    // super() reads a phone as Unsupported (rule 2): the very place this row
-    // is the way in. Without a project id it is inert, like the QR row.
+    // On a phone this row pairs by itself; elsewhere it hands its click to the
+    // QR row. Without a project id it is inert, like the QR row.
     const usable = typeof window !== 'undefined' && typeof document !== 'undefined' && Boolean(config.projectId);
     this._readyState = !usable
       ? WalletReadyState.Unsupported

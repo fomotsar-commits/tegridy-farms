@@ -14,6 +14,8 @@ import {
   TrustWalletAdapter,
 } from '../../lib/solanaWallets';
 import { TangemWalletAdapter, WalletConnectWalletAdapter } from '../../lib/solanaWalletConnect';
+import { PhantomSignInWalletAdapter } from '../../lib/solanaPhantomConnect';
+import { PrivySignInWalletAdapter } from '../../lib/solanaPrivyConnect';
 // THE WALLET LIST'S STYLESHEET IS NOT IMPORTED HERE (2026-11-11). src/main.tsx imports the vendored
 // styles/wallet-adapter-ui.css, so its rules ride the entry's stylesheet. Imported here it became a
 // stylesheet of this lazy chunk's own, fetched when the chunk was asked for, and WebKit (every
@@ -82,8 +84,9 @@ import {
  * installed behind "More options" as soon as one is, which is how a Phantom
  * user came to see no Trust at all. See SolanaWalletModal.tsx.
  *
- * WalletConnect (2026-09-25) is the last row, on computers and iPads only: a
- * QR code in that modal, scanned by a wallet app on a phone. It is our own
+ * WalletConnect (2026-09-25) is the last row: on computers and iPads a QR
+ * code in that modal, scanned by a wallet app on a phone; on a phone (since
+ * 2026-12-07) a link into a wallet app on that same phone. It is our own
  * small adapter on the SignClient the EVM connector already loads, under its
  * own storage prefix — never AppKit, never UniversalProvider, whose cleanup
  * erases the EVM side's saved session (lib/solanaWalletConnect.ts). It reads
@@ -97,6 +100,12 @@ import {
  * no extension and no in-app browser, it gets the QR on a computer or an iPad
  * and a link into its app on a phone (lib/solanaWalletConnect.ts
  * TangemWalletAdapter). It needs the same project id.
+ *
+ * "Continue with Google or Apple" (2026-12-07, roadmap item 7) is Phantom's
+ * embedded wallet, for a visitor with no wallet at all: lib/solanaPhantomConnect.ts.
+ * It reads VITE_PHANTOM_APP_ID; unset, it reports Unsupported and there is no row,
+ * and the build carries none of Phantom's SDK. "Continue with X" (2026-12-08) is
+ * Privy's, lib/solanaPrivyConnect.ts, the same way behind VITE_PRIVY_APP_ID.
  */
 /**
  * Hands this page's Solana connection to the top bar (lib/solanaSurface.ts),
@@ -248,6 +257,11 @@ export function SolanaProviders({ children, own = false, mixed = false }: { chil
       // WalletConnect code in the build at all.
       new TangemWalletAdapter({ projectId: walletConnectProjectId }),
       new WalletConnectWalletAdapter({ projectId: walletConnectProjectId }),
+      // Unset VITE_PHANTOM_APP_ID (CI, previews, and production until the owner has one):
+      // Unsupported, so no row and no Phantom SDK in the build.
+      new PhantomSignInWalletAdapter(),
+      // Unset VITE_PRIVY_APP_ID: the same, for X sign-in and Privy's SDK.
+      new PrivySignInWalletAdapter(),
     ];
   }, []);
   return (
