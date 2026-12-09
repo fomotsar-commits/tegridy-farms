@@ -605,7 +605,7 @@ describe("the trades: the volume counter's rows since the day", () => {
     const chain = fetch.getMockImplementation();
     fetch.mockImplementation(async (url, init) => {
       if (String(url).includes("/rest/v1/")) asked.push({ url: String(url), headers: init.headers });
-      if (!String(url).startsWith(DB)) return chain(url, init);
+      if (new URL(String(url)).origin !== DB) return chain(url, init);
       if (db.down) throw new Error("db down");
       if (String(url).includes("/venue_volume?")) return new Response(JSON.stringify(db.counter ?? counterRow(f)), { status: db.counterStatus ?? 200 });
       return new Response("[]", { status: db.swapsStatus ?? 206, headers: { "content-range": db.range ?? "0-0/7" } });

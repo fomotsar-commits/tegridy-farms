@@ -1361,8 +1361,9 @@ describe("the brick's count: each swap in our pools kept, with its pool and time
   // The counter's whole run, through its own reader, with SOL at $100.
   const priced = (db) =>
     vi.fn(async (url, init) => {
-      if (String(url).includes("coinbase.com")) return new Response(JSON.stringify({ data: { amount: "100" } }));
-      if (String(url).includes("coingecko.com")) return new Response(JSON.stringify({ solana: { usd: 100 } }));
+      const host = new URL(String(url)).host;
+      if (host === "api.coinbase.com") return new Response(JSON.stringify({ data: { amount: "100" } }));
+      if (host === "api.coingecko.com") return new Response(JSON.stringify({ solana: { usd: 100 } }));
       return db.fetchImpl(url, init);
     });
   const run = (db, extra = {}) => main({ env, fetchImpl: priced(db), deps: { solana: fakeSolana(sigs, txs).call }, sources: ["solana-pools"], ...quiet, ...extra });
