@@ -1,35 +1,55 @@
 /**
  * The way out for a wallet made at "Continue with X" (a Privy embedded Solana wallet): the
- * /x-wallet page, where Privy's own window shows its key to copy into another wallet app.
+ * /x-wallet page, where Privy's own sheet copies its key into another wallet app.
  * Without VITE_PRIVY_APP_ID there is no X wallet, no route and no Privy code in the build.
  */
 
 // TYPE-ONLY: the SDK itself loads with /x-wallet's page, never with this file.
 import type { PrivyClientConfig } from '@privy-io/react-auth';
 
-/** The App ID, or '' (no page). The same check the X sign-in row makes. */
+/** The App ID, or '' (no page). Privy's provider throws unless the ID is 25 characters. */
 export function privyAppId(): string {
   const raw = (import.meta.env.VITE_PRIVY_APP_ID as string | undefined)?.trim() ?? '';
-  return /^[\w-]{8,128}$/.test(raw) ? raw : '';
+  return /^[\w-]{25}$/.test(raw) ? raw : '';
 }
 
+/** How long Privy may take to start before the page says it didn't load. */
+export const PRIVY_START_LIMIT_MS = 20_000;
+export const PRIVY_DIDNT_LOAD = 'Privy didn’t load. Reload the page to try again.';
+
 /**
- * Privy's React SDK, for /x-wallet only: Privy's plain-JS SDK has no key export
- * (its docs: "client side export is only available in the React SDK"). The key is shown
- * in Privy's own frame from auth.privy.io, so this site's code never holds it.
- *
- * X only, sign-up off: this page finds a wallet the X sign-in made; it makes none, moves
- * none to another kind, and signs nothing.
+ * Privy's React SDK, for /x-wallet only: its plain-JS SDK has no key export. X only,
+ * sign-up off: the page finds the wallet the X sign-in made; it makes none and signs nothing.
+ * X sends the visitor back to exactly <origin>/x-wallet: Privy's list of return addresses
+ * is exact, so the address they came in on (a slash, a ?ref=) must never be sent.
  */
-export const PRIVY_CONFIG: PrivyClientConfig = {
-  loginMethods: ['twitter'],
-  appearance: { theme: 'dark', accentColor: '#2D8B4E', walletChainType: 'solana-only' },
-  embeddedWallets: {
-    ethereum: { createOnLogin: 'off' },
-    solana: { createOnLogin: 'off' },
-    disableAutomaticMigration: true,
-  },
-};
+export function privyConfig(origin: string): PrivyClientConfig {
+  return {
+    loginMethods: ['twitter'],
+    customOAuthRedirectUrl: `${origin}/x-wallet`,
+    appearance: { theme: 'dark', accentColor: '#2D8B4E', walletChainType: 'solana-only' },
+    embeddedWallets: {
+      ethereum: { createOnLogin: 'off' },
+      solana: { createOnLogin: 'off' },
+      disableAutomaticMigration: true,
+    },
+  };
+}
+
+// Privy reads these from the address to finish a phone wallet app's sign-in.
+const PRIVY_WALLET_RETURN = ['privy_connector', 'privy_wallet_client', 'privy_connect_only'];
+
+/**
+ * The address without Privy's wallet-return words, or null when it has none. With them, a
+ * link opens Privy's own wallet sheets over the page, and one path signs a new account up.
+ * X's way back to Privy (privy_oauth_*) stays.
+ */
+export function withoutPrivyWalletReturn(href: string): string | null {
+  const url = new URL(href);
+  if (!PRIVY_WALLET_RETURN.some((word) => url.searchParams.has(word))) return null;
+  for (const word of PRIVY_WALLET_RETURN) url.searchParams.delete(word);
+  return url.toString();
+}
 
 /** The fields of a Privy linked account this page reads (@privy-io/react-auth 3.52). */
 export interface LinkedAccountLike {

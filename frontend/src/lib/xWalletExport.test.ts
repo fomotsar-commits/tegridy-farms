@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { privyAppId, xWalletAddress, type LinkedAccountLike } from './xWalletExport';
+import { privyAppId, privyConfig, withoutPrivyWalletReturn, xWalletAddress, type LinkedAccountLike } from './xWalletExport';
 
 const solana = (over: Partial<LinkedAccountLike>): LinkedAccountLike => ({
   type: 'wallet',
@@ -60,17 +60,47 @@ describe('privyAppId', () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it('is the trimmed App ID', () => {
-    vi.stubEnv('VITE_PRIVY_APP_ID', '  clabc123def456  ');
-    expect(privyAppId()).toBe('clabc123def456');
+    vi.stubEnv('VITE_PRIVY_APP_ID', '  clabc123def456ghi789jkl0m  ');
+    expect(privyAppId()).toBe('clabc123def456ghi789jkl0m');
   });
 
-  it('is empty when unset, short, or not an ID', () => {
-    vi.stubEnv('VITE_PRIVY_APP_ID', '');
-    expect(privyAppId()).toBe('');
-    vi.stubEnv('VITE_PRIVY_APP_ID', 'short');
-    expect(privyAppId()).toBe('');
-    vi.stubEnv('VITE_PRIVY_APP_ID', 'cl abc 123 def');
-    expect(privyAppId()).toBe('');
+  it('is empty when unset, not an ID, or not the 25 characters Privy takes', () => {
+    for (const raw of ['', 'short', 'cl abc 123 def 456 ghi 78', 'clabc123def456ghi789jkl0', 'clabc123def456ghi789jkl0mn']) {
+      vi.stubEnv('VITE_PRIVY_APP_ID', raw);
+      expect(privyAppId(), `${raw.length} characters: ${raw}`).toBe('');
+    }
+  });
+});
+
+describe('privyConfig: where X sends the visitor back', () => {
+  it('is exactly https://memetics.finance/x-wallet on the site, the one line in Privy’s list', () => {
+    expect(privyConfig('https://memetics.finance').customOAuthRedirectUrl).toBe('https://memetics.finance/x-wallet');
+  });
+
+  it('keeps sign-in to X only, makes no wallet and moves none', () => {
+    const config = privyConfig('https://memetics.finance');
+    expect(config.loginMethods).toEqual(['twitter']);
+    expect(config.embeddedWallets?.solana?.createOnLogin).toBe('off');
+    expect(config.embeddedWallets?.ethereum?.createOnLogin).toBe('off');
+    expect(config.embeddedWallets?.disableAutomaticMigration).toBe(true);
+  });
+});
+
+describe("withoutPrivyWalletReturn: a link can't open Privy's wallet sheets", () => {
+  it("drops Privy's three wallet-return words and keeps the rest of the address", () => {
+    expect(
+      withoutPrivyWalletReturn('https://memetics.finance/x-wallet?privy_connector=solana_adapter&privy_wallet_client=phantom&privy_connect_only=true&ref=tweet#how'),
+    ).toBe('https://memetics.finance/x-wallet?ref=tweet#how');
+  });
+
+  it.each(['privy_connector=solana_adapter', 'privy_wallet_client=phantom', 'privy_connect_only=true'])('drops %s alone', (word) => {
+    expect(withoutPrivyWalletReturn(`https://memetics.finance/x-wallet?${word}`)).toBe('https://memetics.finance/x-wallet');
+  });
+
+  it("leaves X's own way back to Privy, and a clean address, as they are", () => {
+    expect(withoutPrivyWalletReturn('https://memetics.finance/x-wallet?privy_oauth_code=a&privy_oauth_state=b&privy_oauth_provider=twitter')).toBeNull();
+    expect(withoutPrivyWalletReturn('https://memetics.finance/x-wallet?ref=tweet')).toBeNull();
+    expect(withoutPrivyWalletReturn('https://memetics.finance/x-wallet')).toBeNull();
   });
 });
 
