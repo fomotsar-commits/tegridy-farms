@@ -167,7 +167,7 @@ function world(o: { venue?: (y: bigint) => bigint; transferFee?: boolean; opens?
 }
 
 /** The best cut of `amountIn` between our pool and the outside venue, and the split args built from it. */
-function splitBuy(w: World, amountIn: bigint, over: { leg?: Partial<AggregatorLeg['quote']>; ix?: Partial<Parameters<typeof aggregatorIx>[0]>; whole?: bigint; ownIn?: bigint } = {}): SplitSwapArgs {
+function splitBuy(w: World, amountIn: bigint, over: { leg?: Partial<AggregatorLeg['quote']>; ix?: Partial<Parameters<typeof aggregatorIx>[0]>; whole?: bigint; ownIn?: bigint; rangeOnly?: bigint } = {}): SplitSwapArgs {
   const own = (x: bigint) => poolOut(x, COIN_RESERVE, TOKEN_RESERVE);
   const plan = bestSplit(amountIn, own, OUTSIDE_BUY)!;
   const ownIn = over.ownIn ?? plan.ownIn;
@@ -182,6 +182,7 @@ function splitBuy(w: World, amountIn: bigint, over: { leg?: Partial<AggregatorLe
     amountIn,
     ownIn,
     slippageBps: SLIPPAGE,
+    rangeOnly: over.rangeOnly ?? 0n,
     aggregator: {
       leg: { quote, feeBps: FEE_BPS, feeAccount: FEE_ACCOUNT.toBase58() },
       ix: aggregatorIx({ source: w.wsolAta, destination: w.tokenAta, inputMint: WSOL_MINT, outputMint: w.mint, inAmount: BigInt(quote.inAmount), quotedOut: BigInt(quote.outAmount), ...over.ix }),
@@ -284,6 +285,14 @@ describe('a buy with SOL, cut between our pool and the aggregator', () => {
     const poor = splitBuy(w, 6n * SOL, { leg: { outAmount: String(ownAlone - own) }, whole: 1n });
     expect(poolOut(a.ownIn, COIN_RESERVE, TOKEN_RESERVE) + BigInt(poor.aggregator.leg.quote.outAmount)).toBe(ownAlone);
     expect((await refusal(w, poor)).message).toBe(SPLIT_SWAP_COPY.noLongerBetter);
+  });
+
+  it('is not built when our range pool, as the form showed it, pays as much; one that pays less is carried to the review', async () => {
+    const w = world();
+    const a = splitBuy(w, 6n * SOL);
+    const total = poolOut(a.ownIn, COIN_RESERVE, TOKEN_RESERVE) + OUTSIDE_BUY(6n * SOL - a.ownIn);
+    expect((await refusal(w, splitBuy(w, 6n * SOL, { rangeOnly: total }))).message).toBe(SPLIT_SWAP_COPY.noLongerBetter);
+    expect(summaryOf(ok(await prepareSplitSwap(W(w.chain), OPEN, splitBuy(w, 6n * SOL, { rangeOnly: total - 1n })))).rangeOnly).toBe(total - 1n);
   });
 
   it('is not built for a token that keeps a fee on every transfer', async () => {
@@ -398,7 +407,7 @@ describe('a sell for SOL, cut between our pool and the aggregator', () => {
     const otherIn = amountIn - plan.ownIn;
     const quote = { inputMint: w.mint.toBase58(), outputMint: WSOL_MINT.toBase58(), inAmount: String(otherIn), outAmount: String(OUTSIDE_SELL(otherIn)), slippageBps: Number(SLIPPAGE) };
     const a: SplitSwapArgs = {
-      owner: ME, txVersion: 1, pool: w.pool.address, inputMint: w.mint, outputMint: WSOL_MINT, amountIn, ownIn: plan.ownIn, slippageBps: SLIPPAGE,
+      owner: ME, txVersion: 1, pool: w.pool.address, inputMint: w.mint, outputMint: WSOL_MINT, amountIn, ownIn: plan.ownIn, slippageBps: SLIPPAGE, rangeOnly: 0n,
       aggregator: {
         leg: { quote, feeBps: FEE_BPS, feeAccount: FEE_ACCOUNT.toBase58() },
         ix: aggregatorIx({ source: w.tokenAta, destination: w.wsolAta, inputMint: w.mint, outputMint: WSOL_MINT, inAmount: otherIn, quotedOut: BigInt(quote.outAmount) }),

@@ -838,6 +838,9 @@ function SplitSwapRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'sp
   const more = (than: bigint) => (than > 0n && quoted > than ? edgePercent(Number(quoted - than) / Number(than)) : null);
   const thanOwn = more(s.ownOnly);
   const thanJupiter = more(s.aggregatorOnly);
+  // Our best range pool, which takes no part in a split: as the form showed it, when one quoted.
+  const thanRange = s.rangeOnly > 0n ? more(s.rangeOnly) : null;
+  const range = s.rangeOnly > 0n ? `. ${thanRange ? `${thanRange} more` : 'More'} than all in our range pool, as the form showed it` : '';
   return (
     <>
       <Row label="Route" value={`Split: ${splitShares(o.amountIn, a.amountIn)[0]} in our pool, ${splitShares(o.amountIn, a.amountIn)[1]} through ${a.label}`} mono={false} />
@@ -848,7 +851,7 @@ function SplitSwapRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'sp
       <Row label="You receive at least" value={get(o.minimumAmountOut + a.minimumAmountOut, true)} />
       <Row
         label="Compared with one route"
-        value={`${thanOwn ? `${thanOwn} more than all in our pool` : 'more than all in our pool'}, and ${thanJupiter ? `${thanJupiter} more than all through ${a.label}` : `more than all through ${a.label}`}, as each quoted just before this was built`}
+        value={`${thanOwn ? `${thanOwn} more than all in our pool` : 'more than all in our pool'}, and ${thanJupiter ? `${thanJupiter} more than all through ${a.label}` : `more than all through ${a.label}`}, as each quoted just before this was built${range}`}
         mono={false}
         line="market"
       />

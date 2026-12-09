@@ -90,6 +90,7 @@ function preparedSplit(a: SplitSwapArgs): PreparedTx {
       aggregator: { label: a.aggregator.label, amountIn: a.amountIn - a.ownIn, quotedOut: otherOut, minimumAmountOut: (otherOut * 9_950n) / 10_000n, feeBps: a.aggregator.leg.feeBps, via: a.aggregator.via },
       ownOnly: 1_000_000n,
       aggregatorOnly: a.aggregator.whole,
+      rangeOnly: a.rangeOnly,
       unwrapsWsol: true,
       wsolHeldBefore: 0n,
       notices: [],
@@ -230,6 +231,7 @@ beforeEach(() => {
     plan: { ownIn: OWN_IN, ownOut: OWN_PART_OUT, otherIn: OTHER_IN, otherOut: 405_000n, total: OWN_PART_OUT + 405_000n },
     ownOnly: 1_000_000n,
     aggregatorOnly: 1_000_000n,
+    rangeOnly: 0n,
     ownImpact: 0.003,
   };
   h.recheckOutcome.mockImplementation(async (_rpc: unknown, signature: string) => ({ status: 'unknown', signature, message: 'not asked' }));
@@ -299,7 +301,9 @@ describe('a split on the swap page', () => {
     expect(h.prepareSplitSwap).toHaveBeenCalledTimes(1);
     const args = h.prepareSplitSwap.mock.calls[0]![2] as SplitSwapArgs;
     expect(args.pool.toBase58()).toBe(POOL);
-    expect(args).toMatchObject({ txVersion: 1, amountIn: ORDER, ownIn: OWN_IN, slippageBps: 50n });
+    expect(args).toMatchObject({ txVersion: 1, amountIn: ORDER, ownIn: OWN_IN, slippageBps: 50n, rangeOnly: 0n });
+    // With no range pool of ours quoting, the review compares with our pool and Jupiter only.
+    expect(screen.getByText('Compared with one route').parentElement!.textContent).not.toMatch(/range pool/);
     // Fresh at the press: Jupiter's whole-order quote to beat, and its part built from its own fresh quote.
     expect(args.aggregator).toMatchObject({ label: 'Jupiter', whole: 1_000_000n, leg: { quote: { inAmount: String(OTHER_IN), outAmount: String(OTHER_PART_OUT), slippageBps: 50 }, feeBps: 0, feeAccount: null } });
     expect(args.aggregator.ix).toBe(LEG.ix);
@@ -312,6 +316,19 @@ describe('a split on the swap page', () => {
     // Read as a split: what the wallet got in all, the pool's fee rows and the site fee on Jupiter's part.
     expect(h.settleSwapReceipt.mock.calls[0]![2]).toMatchObject({ sent: ORDER, route: { kind: 'split', pool: POOL, rates: { protocolFeeRate: 104_000n, fundFeeRate: 56_000n } } });
     expect(getActivity(USER.toBase58())[0]).toMatchObject({ sig: SIG, summary: 'Bought ≈1.016 BAYLA with 0.1 SOL, split between our pool and Jupiter' });
+  });
+
+  it('beside a range pool of ours that quoted: said against it, held to it at the press, and named in the review', async () => {
+    // Our range pool pays 1.01 for the whole order: more than our other pool (1) and Jupiter (1), less than the split (1.016).
+    h.splitAsk.value = { ...(h.splitAsk.value as object), rangeOnly: 1_010_000n };
+    const buy = await readyToBuy();
+    await waitFor(() => expect(receive()).toBe('1.016'));
+    expect(screen.getByTestId('solana-route-line').textContent).toBe('RouteSplit: 60% in our pool, 40% through Jupiter, in one transaction. Pays 0.594% more than all in our pool.');
+    fireEvent.click(buy);
+    expect(await screen.findByText('Review your split swap', {}, { timeout: 20_000 })).toBeInTheDocument();
+    // The builder is handed the range pool's figure from the form, and refuses a split that does not beat it.
+    expect((h.prepareSplitSwap.mock.calls[0]![2] as SplitSwapArgs).rangeOnly).toBe(1_010_000n);
+    expect(screen.getByText('Compared with one route').parentElement!.textContent).toMatch(/as each quoted just before this was built\. 0\.594% more than all in our range pool, as the form showed it$/);
   });
 
   it('is never looked for with a wallet that does not sign version 1: Jupiter is not asked about a part, and the tie stays in our pool', async () => {

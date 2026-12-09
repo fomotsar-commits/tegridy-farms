@@ -88,7 +88,7 @@ describe('the split the swap page offers', () => {
     expect(ask.pool.poolAddress).toBe(pools[0]!.poolAddress);
     expect(ask.rangeOnly).toBe(plain.ownOnly);
     expect(confirmSplit({ ...ask, rangeOnly: total }, remainder)).toBeNull();
-    expect(confirmSplit({ ...ask, rangeOnly: total - 1n }, remainder)!.total).toBe(total);
+    expect(confirmSplit({ ...ask, rangeOnly: total - 1n }, remainder)).toMatchObject({ total, rangeOnly: total - 1n });
     // While the range pools are being read, what they pay is not known: nothing is asked.
     expect(splitToAsk({ read, inputMint: WSOL_MINT, amountIn, pools, aggregator, rangeReading: true })).toBeNull();
   });

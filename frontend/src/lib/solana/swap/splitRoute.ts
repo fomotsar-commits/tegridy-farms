@@ -14,7 +14,7 @@
  *
  * Range pools take no part: the split's builder is for our constant-product pools only. They
  * still compete: a split is offered only when it pays more than each of them alone, and not
- * while they are being read. Nor does a token that keeps a fee on every transfer: the two venues' quotes would each
+ * while they are being read; the builder holds it to the best of them again, as the form showed it. Nor does a token that keeps a fee on every transfer: the two venues' quotes would each
  * have to carry it the same way, and the builder refuses it.
  */
 import { applySlippage } from '../../launcher/solana/curve/math';
@@ -45,6 +45,11 @@ export interface SplitOffer<Q> {
   /** What each venue quotes for the WHOLE order: the split pays more than both. */
   ownOnly: bigint;
   aggregatorOnly: bigint;
+  /**
+   * Our best range pool's quote for the whole order as the form shows it; 0n when none quoted.
+   * The split pays more than it too, and is held to it again at the press (prepareSplitSwap).
+   */
+  rangeOnly: bigint;
   /** Each part's price impact, as a fraction; null when its venue did not say. */
   ownImpact: number | null;
   otherImpact: number | null;
@@ -117,6 +122,7 @@ export function confirmSplit<Q extends { inAmount: string; outAmount: string; pr
     total,
     ownOnly: ask.ownOnly,
     aggregatorOnly: ask.aggregatorOnly,
+    rangeOnly: ask.rangeOnly,
     ownImpact: ask.ownImpact,
     otherImpact: Number.isFinite(said) ? said : null,
     remainder,

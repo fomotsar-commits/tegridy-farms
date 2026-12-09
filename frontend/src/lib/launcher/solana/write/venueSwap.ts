@@ -436,6 +436,11 @@ export async function prepareVenueSwap(rpc: WriteRpc, gate: SwapOpenGate, a: Ven
 export interface SplitSwapArgs extends Omit<VenueSwapArgs, 'aggregator'> {
   /** The part of `amountIn` (the whole order) for our pool. The rest is the aggregator leg's. */
   ownIn: bigint;
+  /**
+   * Our best range pool's quote for the whole order, as the form showed it (0n: none quoted).
+   * Range pools take no part in a split, but one is a single route it must still pay more than.
+   */
+  rangeOnly: bigint;
   aggregator: {
     /** The leg as quoted: what its instruction is held to (intent.ts). */
     leg: AggregatorLeg;
@@ -452,8 +457,9 @@ export interface SplitSwapArgs extends Omit<VenueSwapArgs, 'aggregator'> {
 /**
  * One order cut between one of our pools and the aggregator, in one transaction. Built only
  * when, on the numbers read just now, the two parts together pay MORE than our pool alone
- * (read here, from the same pool read) and more than the aggregator alone (`aggregator.whole`).
- * A tie is our pool alone. Version 1 only: the aggregator's instruction names many accounts
+ * (read here, from the same pool read), more than the aggregator alone (`aggregator.whole`),
+ * and more than our best range pool alone, as the form showed it (`rangeOnly`).
+ * A tie is a single route. Version 1 only: the aggregator's instruction names many accounts
  * and this builder loads none from a lookup table.
  */
 export async function prepareSplitSwap(rpc: WriteRpc, gate: SwapOpenGate, a: SplitSwapArgs): Promise<Prepared> {
@@ -478,7 +484,7 @@ export async function prepareSplitSwap(rpc: WriteRpc, gate: SwapOpenGate, a: Spl
   if (!part || !whole) return notSent('build', VENUE_SWAP_COPY.cannotPrice);
   const otherOut = BigInt(q.outAmount);
   const total = part.outAmount + otherOut;
-  if (total <= whole.outAmount || total <= a.aggregator.whole) return notSent('build', SPLIT_SWAP_COPY.noLongerBetter);
+  if (total <= whole.outAmount || total <= a.aggregator.whole || total <= a.rangeOnly) return notSent('build', SPLIT_SWAP_COPY.noLongerBetter);
   const ownMin = applySlippage(part.outAmount, a.slippageBps);
   const otherMin = applySlippage(otherOut, a.slippageBps);
   if (ownMin === null || ownMin <= 0n || otherMin === null || otherMin <= 0n) return notSent('build', VENUE_SWAP_COPY.tooSmall);
@@ -549,6 +555,7 @@ export async function prepareSplitSwap(rpc: WriteRpc, gate: SwapOpenGate, a: Spl
         aggregator: { label: a.aggregator.label, amountIn: otherIn, quotedOut: otherOut, minimumAmountOut: otherMin, feeBps: a.aggregator.leg.feeBps, via: a.aggregator.via },
         ownOnly: whole.outAmount,
         aggregatorOnly: a.aggregator.whole,
+        rangeOnly: a.rangeOnly,
         unwrapsWsol: bodySteps(steps).some((x) => x.kind === 'close-wsol'),
         wsolHeldBefore: plan ? plan.heldBefore : 0n,
         notices,

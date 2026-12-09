@@ -552,7 +552,7 @@ export interface VenueSwapSummary {
  * One order cut between a pool of ours and the aggregator, as the review shows it. Each
  * leg's amounts are decoded from the prepared bytes; `ownOnly` and `aggregatorOnly` are
  * what each venue quoted for the WHOLE order just before it was built: the split was held
- * to pay more than both.
+ * to pay more than both, and than `rangeOnly` (our best range pool, as the form showed it).
  */
 export interface SplitSwapSummary {
   kind: 'split-swap';
@@ -570,6 +570,8 @@ export interface SplitSwapSummary {
   /** What each venue quoted for the whole order, just before this was built. */
   ownOnly: bigint;
   aggregatorOnly: bigint;
+  /** Our best range pool's quote for the whole order, as the form showed it; 0n when none quoted. */
+  rangeOnly: bigint;
   unwrapsWsol: boolean;
   wsolHeldBefore: bigint;
   notices: string[];

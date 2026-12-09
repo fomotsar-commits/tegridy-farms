@@ -2304,8 +2304,9 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
    * The trade cut between our pool and Jupiter (lib/solana/swap/splitRoute.ts), built as ONE
    * transaction: both parts fill or neither does. The cut is the one on screen. Jupiter is
    * asked again for the whole order and for its part, the builder reads our pool again, and
-   * it builds nothing unless the split still pays more than either route alone. Its review
-   * shows both parts before the wallet is asked.
+   * it builds nothing unless the split still pays more than each route alone: our pool and
+   * Jupiter on those reads, and our best range pool as the form showed it. Its review shows
+   * both parts before the wallet is asked.
    */
   function startSplitSwap(offer: SplitOffer<RemainderQuote>) {
     const ready = venueSwap.ready;
@@ -2370,6 +2371,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
           amountIn,
           slippageBps: BigInt(bps),
           ownIn: offer.ownIn,
+          rangeOnly: offer.rangeOnly,
           aggregator: {
             leg: { quote: { inputMint, outputMint, inAmount: part.inAmount, outAmount: part.outAmount, slippageBps: part.slippageBps }, feeBps: leg.feeBps, feeAccount: leg.feeAccount },
             ix: leg.ix,

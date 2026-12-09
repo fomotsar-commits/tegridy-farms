@@ -66,8 +66,10 @@ export function SolanaRouteLine({ route, ownUnavailable = null, aggregatorFail =
 
   if (split) {
     const [ours, theirs] = splitShares(split.ownIn, split.otherIn);
-    // Beside the better single route; a tie between the two is our pool's.
-    const [best, alone] = split.ownOnly >= split.aggregatorOnly ? [split.ownOnly, 'all in our pool'] : [split.aggregatorOnly, `all through ${aggregatorLabel}`];
+    // Beside the best single route: the better of our pools (a range pool included), or the
+    // aggregator; a tie between ours and the aggregator is our pool's.
+    const ownBest = split.rangeOnly > split.ownOnly ? split.rangeOnly : split.ownOnly;
+    const [best, alone] = ownBest >= split.aggregatorOnly ? [ownBest, 'all in our pool'] : [split.aggregatorOnly, `all through ${aggregatorLabel}`];
     const by = best > 0n ? `${edgePercent(Number(split.total - best) / Number(best))} more than ${alone}` : `more than ${alone}`;
     return (
       <RouteShell tone="good">
