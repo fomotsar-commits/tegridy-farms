@@ -3,7 +3,7 @@
 // apart. Everything else here is the fail-closed rule: an answer that is not exactly the shape
 // the server sends is "unread", and unread never draws a green row or an empty queue.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { parseVaultQueue, queueSummary, standing, timeLeft, utc, type QueuedProposal } from './vaultQueue';
+import { parseVaultQueue, queueSummary, standing, timeLeft, utc, waitWords, type QueuedProposal } from './vaultQueue';
 
 vi.mock('../../../api/_lib/ratelimit.js', () => ({ checkRateLimit: vi.fn(async () => true), checkGlobalLimit: vi.fn(async () => true) }));
 
@@ -18,6 +18,17 @@ beforeAll(async () => {
   ANSWER = JSON.parse(JSON.stringify(answer));
 });
 const clone = () => JSON.parse(JSON.stringify(ANSWER)) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+/** A raw action whose program sits in an address lookup table, as the server says one. */
+const LOOKUP = {
+  program: null,
+  programId: 'lookup #0',
+  name: null,
+  kind: 'unknown',
+  say: 'Not decoded: uses 2 accounts from an address lookup table, which this page does not read. Its program, accounts and bytes are shown as they are.',
+  accounts: [{ address: 'lookup #1' }],
+  dataHex: '00',
+  decoded: false,
+};
 
 describe("the server's real answer", () => {
   it('parses whole: three approved proposals, four programs that match the record', () => {
@@ -50,6 +61,12 @@ describe('fails closed', () => {
     ['an unknown kind', (b) => { b.queued[2].actions[0].kind = 'harmless'; }],
     ['a multisig without its wait', (b) => { delete b.multisig.time_lock_secs; }],
     ['a read the server did not finish', (b) => { b.programs[1].read = false; }],
+    ['a lookup-table action whose words are not text', (b) => { b.queued[2].actions[0] = { ...LOOKUP, say: { text: 'x' } }; }],
+    ['a lookup-table action with no decoded flag', (b) => { b.queued[2].actions[0] = { ...LOOKUP, decoded: 'no' }; }],
+    ['a lookup-table action said to be decoded', (b) => { b.queued[2].actions[0] = { ...LOOKUP, decoded: true }; }],
+    ['a program row without its key read state', (b) => { delete b.programs[0].upgrade_authority_read; }],
+    ['a key said to be unread that carries a key', (b) => { b.programs[0].upgrade_authority_read = false; }],
+    ['a proposal without what it waits on', (b) => { delete b.queued[0].blocked_by; }],
   ];
   it.each(cases)('%s is unread', (_name, spoil) => {
     const b = clone();
@@ -69,6 +86,20 @@ describe('fails closed', () => {
     b.programs[3].problems = ['the program account is not executable'];
     const q = parseVaultQueue(b);
     expect(q.state === 'ok' && q.programs[3].matchesRegistry).toBe(false);
+  });
+
+  it('a well-formed lookup-table action still parses, as raw', () => {
+    const b = clone();
+    b.queued[2].actions[0] = { ...LOOKUP };
+    const q = parseVaultQueue(b);
+    expect(q.state === 'ok' && q.queued[2].actions[0]).toMatchObject({ programId: 'lookup #0', kind: 'unknown', decoded: false });
+  });
+
+  it('a key that was not read is not green, and is said as not read', () => {
+    const b = clone();
+    Object.assign(b.programs[1], { upgrade_authority: null, upgrade_authority_read: false, matches_registry: false, problems: ['the upgrade key could not be read'] });
+    const q = parseVaultQueue(b);
+    expect(q.state === 'ok' && q.programs[1]).toMatchObject({ upgradeAuthority: null, upgradeAuthorityRead: false, matchesRegistry: false });
   });
 
   it('an unread answer is never "nothing queued"', () => {
@@ -96,12 +127,20 @@ describe('the words', () => {
     expect(line).toMatch(/^Approved\. Its wait ended .*: the vault can carry it out at any time\.$/);
   });
 
+  it('one whose account to close is gone says it would fail as the chain stands, not that it can run', () => {
+    const p18 = q().queued.find((p) => p.index === 18)!;
+    expect(p18.blockedBy).toEqual(['7ZSMwH3NXcJE2Am2Xui2TnziDUz56orwqBKcHeVevHuD']);
+    const line = standing(p18, 2, NOW / 1000);
+    expect(line).toMatch(/^Approved\. Its wait ended .*, but it needs an account that does not exist now, so as the chain stands it would fail\. If an account is created at that address, it could run at any time\.$/);
+    expect(line).not.toMatch(/the vault can carry it out/);
+  });
+
   it('the summary counts what is queued and says the loud kinds on screen', () => {
     const s = queueSummary(q(), NOW / 1000);
-    expect(s.line).toMatch(/^3 changes queued in the vault: 3 approved and past their wait\. Read from chain .* ago\.$/);
+    expect(s.line).toMatch(/^3 changes queued in the vault: 3 approved and past their wait, 1 waiting on an account that does not exist now\. Read from chain .* ago\.$/);
     // Before #39's wait ends: #18 and #37 are past theirs, #39 is not.
     const dec4 = Date.parse('2026-12-04T00:00:00Z') / 1000;
-    expect(queueSummary(q(), dec4).line).toMatch(/^3 changes queued in the vault: 3 approved, 2 past their wait\. Read from chain/);
+    expect(queueSummary(q(), dec4).line).toMatch(/^3 changes queued in the vault: 3 approved, 2 past their wait, 1 waiting on an account that does not exist now\. Read from chain/);
     expect(s.loud).toBeNull(); // a buffer close, a rent collector and a SOL wrap: no code change, no switch, nothing raw
     const b = clone();
     b.queued[2].actions[0] = { ...b.queued[2].actions[0], kind: 'upgrade', name: 'upgrade', say: 'Replace the code of the swap pool program.' };
@@ -113,6 +152,26 @@ describe('the words', () => {
     const b = clone();
     b.queued = [];
     expect(queueSummary(parseVaultQueue(b), NOW / 1000).line).toMatch(/^Nothing is queued in the vault\. Read from chain .* ago\.$/);
+  });
+
+  it('a read that did not reach the oldest proposals never says nothing is queued in the vault', () => {
+    const b = clone();
+    b.queued = [];
+    b.scanned = { from: 2, to: 1001 };
+    const s = queueSummary(parseVaultQueue(b), NOW / 1000);
+    expect(s.line).toMatch(/^Nothing is queued among proposals #2 to #1001\. Proposals before #2 were not read\. Read from chain .* ago\.$/);
+    expect(s.tone).toBe('amber');
+    const c = clone();
+    c.scanned = { from: 2, to: 1001 };
+    const some = queueSummary(parseVaultQueue(c), NOW / 1000);
+    expect(some.line).toMatch(/\. Proposals before #2 were not read\. Read from chain .* ago\.$/);
+    expect(some.tone).toBe('amber');
+  });
+
+  it('a wait of zero is no wait, and a short one is said in seconds', () => {
+    expect(waitWords(0)).toBeNull();
+    expect(waitWords(45)).toBe('45 seconds');
+    expect(waitWords(172_800)).toBe('2 days');
   });
 
   it('never says will, never names the step that carries one out, no em dash', () => {

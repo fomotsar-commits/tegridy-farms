@@ -11,6 +11,12 @@ import { useSyncExternalStore } from 'react';
 export const VAULT_QUEUE_URL = '/api/vault-queue';
 /** The server keeps its answer a few minutes; asking more often only reads its cache. */
 export const VAULT_QUEUE_REFRESH_MS = 3 * 60_000;
+/**
+ * How long the browser waits. The server gives up on the chain at READ_DEADLINE_MS (10 s, in
+ * api/_lib/vault-queue.js) and answers 502 itself, so the browser hears the server's own answer;
+ * the server's test pins the order.
+ */
+export const VAULT_QUEUE_TIMEOUT_MS = 15_000;
 
 export type ActionKind = 'upgrade' | 'switches' | 'fees' | 'money' | 'keys' | 'other' | 'unknown';
 const KINDS: readonly ActionKind[] = ['upgrade', 'switches', 'fees', 'money', 'keys', 'other', 'unknown'];
@@ -41,6 +47,8 @@ export interface QueuedProposal {
   runnableAt: number | null;
   canStillRun: boolean;
   whyNot: string | null;
+  /** Accounts it would close or upgrade from that do not exist now: as the chain stands it would fail. */
+  blockedBy: string[];
   type: 'vault' | 'config' | 'batch' | 'unreadable';
   whyUnreadable: string | null;
   actions: QueuedAction[];
@@ -51,7 +59,9 @@ export interface ProgramRow {
   name: string;
   program: string;
   programData: string;
+  /** Who can change its code. Null with `upgradeAuthorityRead` is no one; null without it is not read. */
   upgradeAuthority: string | null;
+  upgradeAuthorityRead: boolean;
   registryUpgradeAuthority: string;
   lastDeploySlot: number | null;
   matchesRegistry: boolean;
@@ -98,10 +108,10 @@ function action(raw: unknown): QueuedAction {
   const a = raw as Record<string, unknown>;
   if (!a || typeof a !== 'object') throw new Bad();
   const kind = a.kind as ActionKind;
-  if (!KINDS.includes(kind) || typeof a.decoded !== 'boolean' || !isText(a.say) || !isAddress(a.programId)) {
-    // A raw action from a lookup table names its program "lookup #n"; keep it as raw text.
-    if (!(typeof a.programId === 'string' && /^lookup #\d+$/.test(a.programId) && kind === 'unknown')) throw new Bad();
-  }
+  if (!KINDS.includes(kind) || typeof a.decoded !== 'boolean' || !isText(a.say)) throw new Bad();
+  // A raw action from a lookup table names its program "lookup #n": only a raw one may.
+  const lookup = typeof a.programId === 'string' && /^lookup #\d+$/.test(a.programId);
+  if (!isAddress(a.programId) && !(lookup && kind === 'unknown' && a.decoded === false)) throw new Bad();
   if (!a.decoded && kind !== 'unknown') throw new Bad(); // never draw an undecoded action as anything but unknown
   if (!Array.isArray(a.accounts)) throw new Bad();
   const accounts = a.accounts.map((x) => {
@@ -137,6 +147,7 @@ function proposal(raw: unknown): QueuedProposal {
   const actions = p.actions.map(action);
   // A transaction with nothing in it to show is unreadable, never "does nothing".
   if (actions.length === 0 && type !== 'unreadable') throw new Bad();
+  const blockedBy = need(Array.isArray(p.blocked_by) && p.blocked_by.every(isAddress) ? (p.blocked_by as string[]) : undefined);
   return {
     index: p.index,
     proposal: p.proposal,
@@ -146,6 +157,7 @@ function proposal(raw: unknown): QueuedProposal {
     runnableAt,
     canStillRun: p.can_still_run,
     whyNot: need(orNull(p.why_not, isText)),
+    blockedBy,
     type,
     whyUnreadable: need(orNull(p.why_unreadable, isText)),
     actions,
@@ -155,16 +167,18 @@ function proposal(raw: unknown): QueuedProposal {
 function program(raw: unknown): ProgramRow {
   const r = raw as Record<string, unknown>;
   if (!r || !isText(r.id) || !isText(r.name) || !isAddress(r.program) || !isAddress(r.program_data) || !isAddress(r.registry_upgrade_authority)) throw new Bad();
-  if (r.read !== true || typeof r.matches_registry !== 'boolean' || !isTexts(r.problems)) throw new Bad();
+  if (r.read !== true || typeof r.matches_registry !== 'boolean' || !isTexts(r.problems) || typeof r.upgrade_authority_read !== 'boolean') throw new Bad();
   const upgradeAuthority = need(orNull(r.upgrade_authority, isAddress));
-  // Green only when the live key IS the registry's and nothing else disagreed.
-  const matchesRegistry = r.matches_registry && r.problems.length === 0 && upgradeAuthority === r.registry_upgrade_authority;
+  if (!r.upgrade_authority_read && upgradeAuthority !== null) throw new Bad(); // a key not read carries no key
+  // Green only when the live key was read, IS the registry's, and nothing else disagreed.
+  const matchesRegistry = r.matches_registry && r.problems.length === 0 && r.upgrade_authority_read && upgradeAuthority === r.registry_upgrade_authority;
   return {
     id: r.id,
     name: r.name,
     program: r.program,
     programData: r.program_data,
     upgradeAuthority,
+    upgradeAuthorityRead: r.upgrade_authority_read,
     registryUpgradeAuthority: r.registry_upgrade_authority,
     lastDeploySlot: need(orNull(r.last_deploy_slot, isCount)),
     matchesRegistry,
@@ -207,7 +221,7 @@ export function parseVaultQueue(body: unknown): VaultQueue {
 
 export async function fetchVaultQueue(fetchImpl: typeof fetch = fetch): Promise<VaultQueue> {
   try {
-    const r = await fetchImpl(VAULT_QUEUE_URL, { signal: AbortSignal.timeout(15_000) });
+    const r = await fetchImpl(VAULT_QUEUE_URL, { signal: AbortSignal.timeout(VAULT_QUEUE_TIMEOUT_MS) });
     if (!r.ok) return UNREAD;
     return parseVaultQueue(await r.json());
   } catch {
@@ -284,6 +298,16 @@ export function timeLeft(secs: number): string {
   return m > 0 ? part(m, 'minute') : 'under a minute';
 }
 
+/**
+ * The vault's set wait in words: "2 days", "45 seconds". Null when there is no wait at all, so a
+ * sentence can say so plainly ("under a minute" is for a countdown that has some time left).
+ */
+export function waitWords(secs: number): string | null {
+  const s = Math.max(0, Math.floor(secs));
+  if (s === 0) return null;
+  return s < 60 ? `${s} second${s === 1 ? '' : 's'}` : timeLeft(s);
+}
+
 /** A UTC time as "Dec 5, 03:53 UTC". */
 export function utc(secs: number): string {
   const d = new Date(secs * 1000);
@@ -299,6 +323,14 @@ export function standing(p: QueuedProposal, threshold: number, nowSecs: number):
   switch (p.status) {
     case 'approved': {
       const at = p.runnableAt as number;
+      if (p.blockedBy.length) {
+        // It stays queued: an account created again at that address would let it run.
+        const one = p.blockedBy.length === 1;
+        const needs = `it needs ${one ? 'an account that does' : 'accounts that do'} not exist now, so as the chain stands it would fail`;
+        return at > nowSecs
+          ? `Approved. Queued until ${utc(at)}: ${timeLeft(at - nowSecs)} left, but ${needs}.`
+          : `Approved. Its wait ended ${utc(at)}, but ${needs}. If ${one ? 'an account is created at that address' : 'accounts are created at those addresses'}, it could run at any time.`;
+      }
       return at > nowSecs
         ? `Approved. Queued until ${utc(at)}: ${timeLeft(at - nowSecs)} left.`
         : `Approved. Its wait ended ${utc(at)}: the vault can carry it out at any time.`;
@@ -333,9 +365,17 @@ export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: str
   }
   const live = q.queued.filter((p) => p.canStillRun);
   const ago = timeLeft(Math.max(0, nowSecs - Math.floor(q.readAt.getTime() / 1000)));
-  if (live.length === 0) return { line: `Nothing is queued in the vault. Read from chain ${ago} ago.`, loud: null, tone: 'calm' };
+  // A vault past the server's scan cap was read from its newest proposals only: the line says so.
+  const from = q.scanned.from !== null && q.scanned.from > 1 ? q.scanned.from : null;
+  const unscanned = from === null ? '' : ` Proposals before #${from} were not read.`;
+  if (live.length === 0) {
+    return from === null
+      ? { line: `Nothing is queued in the vault. Read from chain ${ago} ago.`, loud: null, tone: 'calm' }
+      : { line: `Nothing is queued among proposals #${from} to #${q.scanned.to}.${unscanned} Read from chain ${ago} ago.`, loud: null, tone: 'amber' };
+  }
   const approved = live.filter((p) => p.status === 'approved');
   const ready = approved.filter((p) => (p.runnableAt ?? Infinity) <= nowSecs).length;
+  const blocked = approved.filter((p) => p.blockedBy.length > 0).length;
   const voting = live.filter((p) => p.status === 'active' || p.status === 'draft').length;
   const its = (n: number) => (n === 1 ? 'its' : 'their');
   const parts = [
@@ -346,6 +386,7 @@ export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: str
         : ready
           ? `${approved.length} approved, ${ready} past ${its(ready)} wait`
           : `${approved.length} approved`,
+    blocked ? `${blocked} waiting on ${blocked === 1 ? 'an account that does' : 'accounts that do'} not exist now` : '',
     voting ? `${voting} being voted on` : '',
     live.length - approved.length - voting > 0 ? `${live.length - approved.length - voting} other` : '',
   ].filter(Boolean);
@@ -353,8 +394,8 @@ export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: str
   const loudKinds = LOUD.filter((k) => kinds.has(k));
   const loud = loudKinds.length ? `Includes ${loudKinds.map((k) => LOUD_WORDS[k]).join(', ')}.` : null;
   return {
-    line: `${plural(live.length, 'change', 'changes')} queued in the vault: ${parts.join(', ')}. Read from chain ${ago} ago.`,
+    line: `${plural(live.length, 'change', 'changes')} queued in the vault: ${parts.join(', ')}.${unscanned} Read from chain ${ago} ago.`,
     loud,
-    tone: loudKinds.includes('unknown') ? 'red' : loudKinds.length ? 'amber' : 'calm',
+    tone: loudKinds.includes('unknown') ? 'red' : loudKinds.length || from !== null ? 'amber' : 'calm',
   };
 }

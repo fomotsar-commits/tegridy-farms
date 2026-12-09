@@ -1,6 +1,6 @@
 import { CardArt } from '../../ui/CardArt';
 import { FinePrint } from '../../ui/FinePrint';
-import { timeLeft, useVaultQueue, type ProgramRow, type VaultQueue } from '../../../lib/solana/vaultQueue';
+import { useVaultQueue, waitWords, type ProgramRow, type VaultQueue } from '../../../lib/solana/vaultQueue';
 import { QueuedVaultChanges } from './QueuedVaultChanges';
 
 // The live Solana venue on the trust pages (roadmap item 20, G2-2): the four programs the venue
@@ -31,8 +31,9 @@ const Mono = ({ children }: { children: string }) => (
 
 function ProgramLine({ p, vault }: { p: ProgramRow; vault: string }) {
   const tone: Tone = p.matchesRegistry ? 'ok' : 'differs';
-  const key =
-    p.upgradeAuthority === null
+  const key = !p.upgradeAuthorityRead
+    ? 'not read'
+    : p.upgradeAuthority === null
       ? 'none: no one can change its code'
       : p.upgradeAuthority === vault
         ? "the team's vault"
@@ -71,6 +72,7 @@ function VaultLine({ q }: { q: VaultQueue | null }) {
   }
   const m = q.multisig;
   const tone: Tone = m.matchesRegistry ? 'ok' : 'differs';
+  const wait = waitWords(m.timeLockSecs);
   return (
     <li className="py-2.5 space-y-1" data-testid="venue-vault" data-tone={tone}>
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
@@ -79,7 +81,7 @@ function VaultLine({ q }: { q: VaultQueue | null }) {
       </div>
       <Mono>{m.vault}</Mono>
       <p className="text-white/75 text-[12px]">
-        {m.threshold} of its {m.members} keys must approve an action, then it waits {timeLeft(m.timeLockSecs)} before it can run.
+        {m.threshold} of its {m.members} keys must approve an action, then {wait ? `it waits ${wait} before it can run` : 'it can run at once: there is no wait'}.
       </p>
       {!m.matchesRegistry && (
         <ul className="text-amber-300 text-[12px] list-disc pl-5">

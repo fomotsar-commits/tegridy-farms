@@ -16,10 +16,12 @@
 // Read only. Nothing here signs, builds or links to anything that could carry a proposal out:
 // the words say "queued", never that a change is going to happen.
 //
-// Cost: one multisig read, one sliced read of the four programs, one read of every proposal
-// (100 per call), one of the pending transactions, and one zero-byte read of the accounts they
-// would close or upgrade from. All getMultipleAccounts, no program scan; cached CACHE_MS in the
-// instance and s-maxage at the edge.
+// Cost: one multisig read, one sliced read of the four programs, one read per 100 proposals
+// (sent together), one of the pending transactions, and one zero-byte read of the accounts they
+// would close or upgrade from: 4 calls plus one per 100 proposals, so 5 today and 14 at the
+// MAX_SCAN cap. All getMultipleAccounts, no program scan; cached CACHE_MS in the instance and
+// s-maxage at the edge. The whole read keeps to READ_DEADLINE_MS, so the handler answers its own
+// 502 well inside the function's limit (vercel.json) and before the browser gives up.
 
 import { createHash } from "node:crypto";
 import { base58 } from "@scure/base";
@@ -107,7 +109,16 @@ export const EDGE_MAX_AGE_SEC = 180;
 export const SWR_SECS = 600;
 /** The most proposals read. A vault past this many reads its newest MAX_SCAN and says where it started. */
 export const MAX_SCAN = 1000;
-const RPC_TIMEOUT_MS = 8_000;
+/**
+ * The whole read, every call and every upstream together. Past it the read gives up and the
+ * handler answers 502 itself: well inside the function's 30 s (vercel.json) and before the
+ * browser stops waiting (VAULT_QUEUE_TIMEOUT_MS in src/lib/solana/vaultQueue.ts, 15 s).
+ */
+export const READ_DEADLINE_MS = 10_000;
+/** One try at one upstream. A getMultipleAccounts of 100 small accounts answers in well under a second. */
+const RPC_TIMEOUT_MS = 5_000;
+/** A try with less time than this left is not started: it could not finish. */
+const MIN_TRY_MS = 500;
 const CAP_BYTES = 2_000_000;
 
 let cache = null; // { at, answer }
@@ -249,8 +260,11 @@ export function decodeTransactionAccount(bytes) {
       r.key(); // creator
       r.u64(); // index
       r.u8(); // bump
-      const { actions, unreadable } = decodeConfigActions(bytes, r.o);
-      return unreadable ? { type: "config", actions, why: "an action this page does not know stopped the decode" } : { type: "config", actions };
+      const { actions, unreadable, end } = decodeConfigActions(bytes, r.o);
+      if (unreadable) return { type: "config", actions, why: "an action this page does not know stopped the decode" };
+      // Read whole, as a vault transaction is: bytes past the last action were not accounted for.
+      if (end !== bytes.length) throw new RangeError(`${bytes.length - end} bytes after the actions`);
+      return { type: "config", actions };
     }
     if (same(head, DISC.batch)) {
       return { type: "batch", actions: [raw({ programId: SQUADS_PROGRAM, accounts: [], data: bytes.subarray(0, 8) }, "a batch of vault transactions, whose parts this page does not read")] };
@@ -273,7 +287,7 @@ const permissionWords = (mask) => PERMISSIONS.filter(([bit]) => mask & bit).map(
 /**
  * The config actions of a ConfigTransaction (or of config_transaction_create's arguments),
  * starting at `at` on their Vec's u32 count. Stops at the first action it does not know and
- * says so, because Borsh has no way to skip one.
+ * says so, because Borsh has no way to skip one. `end` is where the last action it read ended.
  */
 export function decodeConfigActions(bytes, at) {
   const r = new Reader(bytes, at);
@@ -293,11 +307,11 @@ export function decodeConfigActions(bytes, at) {
     else if (tag === 6) a = { tag, newRentCollector: r.option(() => r.key()) };
     else {
       actions.push(raw({ programId: SQUADS_PROGRAM, accounts: [], data: bytes.subarray(start) }, `a vault rule change this page does not know (kind ${tag})`));
-      return { actions, unreadable: true };
+      return { actions, unreadable: true, end: null };
     }
     actions.push(describeConfigAction(a));
   }
-  return { actions, unreadable: false };
+  return { actions, unreadable: false, end: r.o };
 }
 
 const PERIOD = ["once", "a day", "a week", "a month"];
@@ -384,7 +398,8 @@ function loader(ix) {
     if (a.length >= 4) return done(ix, "close_program", "upgrade", `Close program ${say(a[3])}, deleting its code, and send its SOL to ${say(a[1])}.`, [a[0]]);
     return done(ix, "close", "money", `Close ${a[0]} and send its SOL to ${say(a[1])}.`, [a[0]]);
   }
-  if (tag === 6 && r.left === 4) {
+  if (tag === 6 && r.left === 4 && a.length >= 2) {
+    // ExtendProgram: programdata, program, then the system program and payer when it pays.
     const more = r.u32();
     return done(ix, "extend_program", "upgrade", `Make room for ${more.toLocaleString("en-US")} more bytes of code in ${say(a[0])}.`);
   }
@@ -506,14 +521,17 @@ function cpSwap(ix) {
     const who = d === CP.collect_protocol_fee ? "venue's" : "island's";
     return done(ix, d === CP.collect_protocol_fee ? "collect_protocol_fee" : "collect_fund_fee", "money", `Collect the ${who} share of fees from pool ${a[2]} into ${say(a[8])} and ${say(a[9])}.`);
   }
-  if (d === CP.sweep_fees && ix.data.length === 9) {
-    return done(ix, "sweep_fees", "money", `Sweep the ${r.bool() ? "island's" : "venue's"} share of fees from pool ${a[1] ?? "(none named)"} to its collector.`);
+  if (d === CP.sweep_fees && ix.data.length === 9 && a.length >= 2) {
+    // The program's authority, then the pool (SweepFees in lib.rs).
+    return done(ix, "sweep_fees", "money", `Sweep the ${r.bool() ? "island's" : "venue's"} share of fees from pool ${a[1]} to its collector.`);
   }
-  if (d === CP.create_permission_pda || d === CP.close_permission_pda) {
-    return done(ix, d === CP.create_permission_pda ? "create_permission_pda" : "close_permission_pda", "keys", `${d === CP.create_permission_pda ? "Let" : "Stop letting"} ${say(a[2] ?? a[1])} open launch pools on the swap pool program.`);
+  if ((d === CP.create_permission_pda || d === CP.close_permission_pda) && ix.data.length === 8 && a.length >= 3) {
+    // owner, permission_authority, the permission account (create/close_permission_pda.rs).
+    return done(ix, d === CP.create_permission_pda ? "create_permission_pda" : "close_permission_pda", "keys", `${d === CP.create_permission_pda ? "Let" : "Stop letting"} ${say(a[1])} open launch pools on the swap pool program.`);
   }
-  if (d === CP.create_support_mint_associated || d === CP.close_support_mint_associated) {
-    return done(ix, d === CP.create_support_mint_associated ? "create_support_mint_associated" : "close_support_mint_associated", "other", `${d === CP.create_support_mint_associated ? "Allow" : "Stop allowing"} Token-2022 coin ${a[2] ?? a[1]} in swap pools.`);
+  if ((d === CP.create_support_mint_associated || d === CP.close_support_mint_associated) && ix.data.length === 8 && a.length >= 3) {
+    // owner, token_mint, the support record (create/close_support_mint_associated.rs).
+    return done(ix, d === CP.create_support_mint_associated ? "create_support_mint_associated" : "close_support_mint_associated", "other", `${d === CP.create_support_mint_associated ? "Allow" : "Stop allowing"} Token-2022 coin ${coin(a[1])} in swap pools.`);
   }
   return null;
 }
@@ -570,17 +588,27 @@ function clmm(ix) {
     return what ? done(ix, "update_operation_account", "keys", `${what} ${keys.join(", ")} as ${role}.`) : null;
   }
   if (d === CL.create_operation_account) return done(ix, "create_operation_account", "other", "Open the range pool program's operator list.");
-  if (d === CL.transfer_reward_owner && ix.data.length === 40) return done(ix, "transfer_reward_owner", "keys", `Hand the rewards of range pool ${a[1] ?? ""} to ${say(r.key())}.`);
-  if (d === CL.set_reward_params && ix.data.length === 8 + 1 + 16 + 16) {
+  // Each call below names the account at its place in the program's own account list.
+  if (d === CL.transfer_reward_owner && ix.data.length === 40 && a.length >= 2) {
+    // authority, pool_state (transfer_reward_owner.rs).
+    return done(ix, "transfer_reward_owner", "keys", `Hand the rewards of range pool ${a[1]} to ${say(r.key())}.`);
+  }
+  if (d === CL.set_reward_params && ix.data.length === 8 + 1 + 16 + 16 && a.length >= 3) {
+    // authority, amm_config, pool_state (set_reward_params.rs).
     const [index, rate, open, end] = [r.u8(), r.u128(), r.u64(), r.u64()];
-    return done(ix, "set_reward_params", "money", `Change reward ${index} of range pool ${a[2] ?? a[1] ?? ""}: ${rate} per second (x64), from ${new Date(Number(open) * 1000).toISOString()} to ${new Date(Number(end) * 1000).toISOString()}.`);
+    return done(ix, "set_reward_params", "money", `Change reward ${index} of range pool ${a[2]}: ${rate} per second (x64), from ${new Date(Number(open) * 1000).toISOString()} to ${new Date(Number(end) * 1000).toISOString()}.`);
   }
-  if (d === CL.collect_remaining_rewards) return done(ix, "collect_remaining_rewards", "money", `Take back the unearned rewards of range pool ${a[1] ?? ""}.`);
-  if ((d === CL.collect_protocol_fee || d === CL.collect_fund_fee) && ix.data.length === 24) {
-    return done(ix, d === CL.collect_protocol_fee ? "collect_protocol_fee" : "collect_fund_fee", "money", `Collect the ${d === CL.collect_protocol_fee ? "venue's" : "island's"} share of fees from range pool ${a[1] ?? ""}.`);
+  if (d === CL.collect_remaining_rewards && ix.data.length === 9 && a.length >= 3) {
+    // reward_funder, funder_token_account, pool_state (collect_remaining_rewards.rs).
+    return done(ix, "collect_remaining_rewards", "money", `Take back the unearned rewards of range pool ${a[2]}.`);
   }
-  if (d === CL.create_support_mint_associated || d === CL.close_support_mint_associated) {
-    return done(ix, d === CL.create_support_mint_associated ? "create_support_mint_associated" : "close_support_mint_associated", "other", `${d === CL.create_support_mint_associated ? "Allow" : "Stop allowing"} a Token-2022 coin in range pools.`);
+  if ((d === CL.collect_protocol_fee || d === CL.collect_fund_fee) && ix.data.length === 24 && a.length >= 2) {
+    // owner, pool_state (collect_protocol_fee.rs, collect_fund_fee.rs).
+    return done(ix, d === CL.collect_protocol_fee ? "collect_protocol_fee" : "collect_fund_fee", "money", `Collect the ${d === CL.collect_protocol_fee ? "venue's" : "island's"} share of fees from range pool ${a[1]}.`);
+  }
+  if ((d === CL.create_support_mint_associated || d === CL.close_support_mint_associated) && ix.data.length === 8 && a.length >= 3) {
+    // owner, token_mint, the support record (create/close_support_mint_associated.rs).
+    return done(ix, d === CL.create_support_mint_associated ? "create_support_mint_associated" : "close_support_mint_associated", "other", `${d === CL.create_support_mint_associated ? "Allow" : "Stop allowing"} Token-2022 coin ${coin(a[1])} in range pools.`);
   }
   return null;
 }
@@ -599,23 +627,30 @@ const LD = Object.freeze({
   sweep_orphaned_penalty: ixDisc("sweep_orphaned_penalty"),
 });
 
+// Where each call keeps the pool in its account list: second, after the key that signs, unless
+// nothing signs for it (first) or it is being opened (payer, mint, then the pool).
+const LADDER_POOL_AT = Object.freeze({ [LD.execute_cap_raise]: 0, [LD.sweep_orphaned_penalty]: 0, [LD.initialize_pool]: 2 });
+
 function ladder(ix) {
   const d = hex(ix.data.subarray(0, 8));
+  const at = LADDER_POOL_AT[d] ?? 1;
+  if (ix.accounts.length <= at) return null;
+  const pool = ix.accounts[at];
+  const len = ix.data.length;
   const r = new Reader(ix.data, 8);
-  const pool = ix.accounts[0] ?? "";
-  if (d === LD.propose_authority && ix.data.length === 40) return done(ix, "propose_authority", "keys", `Offer the keys of lock ladder ${pool} to ${say(r.key())}.`);
-  if (d === LD.accept_authority) return done(ix, "accept_authority", "keys", `Take the keys of lock ladder ${pool}.`);
-  if (d === LD.propose_cap_raise && ix.data.length === 16) return done(ix, "propose_cap_raise", "other", `Propose raising lock ladder ${pool}'s deposit cap to ${r.u64().toLocaleString("en-US")} base units.`);
-  if (d === LD.execute_cap_raise) return done(ix, "apply_cap_raise", "other", `Apply the proposed deposit cap raise on lock ladder ${pool}.`);
-  if (d === LD.cancel_cap_raise) return done(ix, "cancel_cap_raise", "other", `Drop the proposed deposit cap raise on lock ladder ${pool}.`);
-  if (d === LD.raise_wallet_cap && ix.data.length === 16) return done(ix, "raise_wallet_cap", "other", `Raise how much one wallet may lock in ladder ${pool} to ${r.u64().toLocaleString("en-US")} base units.`);
-  if (d === LD.declare_degraded) return done(ix, "declare_degraded", "switches", `Declare lock ladder ${pool} degraded: locks may leave early without the usual cost.`);
-  if (d === LD.notify_reward && ix.data.length === 24) {
+  if (d === LD.propose_authority && len === 40) return done(ix, "propose_authority", "keys", `Offer the keys of lock ladder ${pool} to ${say(r.key())}.`);
+  if (d === LD.accept_authority && len === 8) return done(ix, "accept_authority", "keys", `Take the keys of lock ladder ${pool}.`);
+  if (d === LD.propose_cap_raise && len === 16) return done(ix, "propose_cap_raise", "other", `Propose raising lock ladder ${pool}'s deposit cap to ${r.u64().toLocaleString("en-US")} base units.`);
+  if (d === LD.execute_cap_raise && len === 8) return done(ix, "apply_cap_raise", "other", `Apply the proposed deposit cap raise on lock ladder ${pool}.`);
+  if (d === LD.cancel_cap_raise && len === 8) return done(ix, "cancel_cap_raise", "other", `Drop the proposed deposit cap raise on lock ladder ${pool}.`);
+  if (d === LD.raise_wallet_cap && len === 16) return done(ix, "raise_wallet_cap", "other", `Raise how much one wallet may lock in ladder ${pool} to ${r.u64().toLocaleString("en-US")} base units.`);
+  if (d === LD.declare_degraded && len === 8) return done(ix, "declare_degraded", "switches", `Declare lock ladder ${pool} degraded: locks may leave early without the usual cost.`);
+  if (d === LD.notify_reward && len === 24) {
     const [amount, fromBudget] = [r.u64(), r.u64()];
     return done(ix, "notify_reward", "money", `Pay ${amount.toLocaleString("en-US")} base units of rewards into lock ladder ${pool} (${fromBudget.toLocaleString("en-US")} from its budget).`);
   }
-  if (d === LD.initialize_pool) return done(ix, "initialize_pool", "other", `Open a new lock ladder ${pool}.`);
-  if (d === LD.sweep_orphaned_penalty) return done(ix, "sweep_orphaned_penalty", "money", `Move lock ladder ${pool}'s unclaimed early-exit penalties to its rewards.`);
+  if (d === LD.initialize_pool && len === 8 + 1 + 24) return done(ix, "initialize_pool", "other", `Open a new lock ladder ${pool}.`);
+  if (d === LD.sweep_orphaned_penalty && len === 8) return done(ix, "sweep_orphaned_penalty", "money", `Move lock ladder ${pool}'s unclaimed early-exit penalties to its rewards.`);
   return null;
 }
 
@@ -679,38 +714,72 @@ export function describeInstruction(ix) {
 
 // ── The live read ───────────────────────────────────────────────────────────────────────────
 
-async function rpc(method, params, { fetchImpl, env }) {
-  const res = await solanaRpcFetch(
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    },
-    { fetchImpl, urls: solanaRpcUpstreams(env), timeoutMs: RPC_TIMEOUT_MS },
-  );
-  if (!res.ok) throw new Error(`the chain answered HTTP ${res.status}`);
-  const { text, truncated } = await readBoundedText(res, CAP_BYTES);
-  if (truncated) throw new Error("the chain's answer was over the cap");
-  const parsed = JSON.parse(text);
-  if (parsed?.error) throw new Error(`the chain answered an error (${String(parsed.error.code ?? "")})`);
-  if (!parsed?.result || !Array.isArray(parsed.result.value)) throw new Error("the chain's answer carried no accounts");
-  return parsed.result;
+/** JSON-RPC's "minimum context slot has not been reached": this node is behind the read. */
+const BEHIND = -32016;
+
+/**
+ * One JSON-RPC call inside the read's one deadline (`deps.deadline` on `deps.now`'s clock).
+ *
+ * solanaRpcFetch moves to the next upstream when one cannot answer. Here, three more rules,
+ * this read's only (the shared helper is unchanged for its other callers):
+ *   - an upstream that failed once in this read is not asked again, so a hung provider costs
+ *     one timeout per read, not one per call;
+ *   - a 200 whose body is not a readable answer is a failed try, so the next upstream is asked;
+ *   - so is a node that says it is behind the slot this read asked for (minContextSlot): its
+ *     "this account does not exist" could be an account it has not seen yet.
+ * Any other JSON-RPC error is the chain's own answer: another node would say the same.
+ */
+async function rpc(method, params, deps) {
+  const all = solanaRpcUpstreams(deps.env);
+  let failure = null;
+  for (;;) {
+    const left = deps.deadline - deps.now();
+    if (left < MIN_TRY_MS) throw new Error(`the read ran out of time${failure ? ` (${failure.message})` : ""}`);
+    const urls = all.filter((u) => !deps.failed.has(u));
+    if (!urls.length) throw failure ?? new Error("no Solana RPC upstream could answer");
+    const res = await solanaRpcFetch(
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      },
+      { fetchImpl: deps.fetchImpl, urls, timeoutMs: Math.min(RPC_TIMEOUT_MS, left), budgetMs: left, now: deps.now, onSkip: (i) => deps.failed.add(urls[i - 1]) },
+    );
+    let parsed = null;
+    if (res.ok) {
+      try {
+        const { text, truncated } = await readBoundedText(res, CAP_BYTES);
+        if (!truncated) parsed = JSON.parse(text);
+      } catch {
+        parsed = null; // a body cut off or not JSON: this try failed
+      }
+    } else {
+      res.body?.cancel?.().catch(() => {});
+    }
+    if (parsed?.error && parsed.error.code !== BEHIND) throw new Error(`the chain answered an error (${String(parsed.error.code ?? "")})`);
+    if (parsed?.result && Array.isArray(parsed.result.value)) return parsed.result;
+    failure = new Error(!res.ok ? `the chain answered HTTP ${res.status}` : parsed?.error ? "the node was behind the read" : "the chain's answer could not be read");
+    deps.failed.add(urls[(res.upstream ?? urls.length) - 1]);
+  }
 }
 
 const FINAL = Object.freeze({ encoding: "base64", commitment: "finalized" });
 const bodyOf = (v) => (v && Array.isArray(v.data) && v.data[1] === "base64" ? Uint8Array.from(Buffer.from(v.data[0], "base64")) : null);
+/** A read that depends on an earlier one is answered from that read's slot or later, never earlier. */
+const after = (slot) => (slot > 0 ? { minContextSlot: slot } : {});
 
+/** getMultipleAccounts, 100 keys a call, the calls sent together. */
 async function accounts(keys, deps, extra = {}) {
-  const out = [];
-  let slot = 0;
-  for (let i = 0; i < keys.length; i += 100) {
-    const part = keys.slice(i, i + 100);
-    const r = await rpc("getMultipleAccounts", [part, { ...FINAL, ...extra }], deps);
-    if (r.value.length !== part.length) throw new Error("the chain answered for a different list of accounts");
-    out.push(...r.value);
-    slot = Math.max(slot, Number(r.context?.slot) || 0);
-  }
-  return { value: out, slot };
+  const parts = [];
+  for (let i = 0; i < keys.length; i += 100) parts.push(keys.slice(i, i + 100));
+  const answers = await Promise.all(
+    parts.map(async (part) => {
+      const r = await rpc("getMultipleAccounts", [part, { ...FINAL, ...extra }], deps);
+      if (r.value.length !== part.length) throw new Error("the chain answered for a different list of accounts");
+      return r;
+    }),
+  );
+  return { value: answers.flatMap((r) => r.value), slot: Math.max(0, ...answers.map((r) => Number(r.context?.slot) || 0)) };
 }
 
 const u64le = (n) => {
@@ -724,12 +793,18 @@ export const proposalAddress = (i) => findProgramAddress([enc("multisig"), base5
 
 const OPEN = new Set(["draft", "active", "approved", "executing"]);
 
-/** One venue program's row: the live read beside the registry's, green only when they agree. */
+/**
+ * One venue program's row: the live read beside the registry's, green only when they agree.
+ *
+ * The code account read is the one the registry names. Its upgrade key and deploy slot are said
+ * as this program's only when the program points at it; otherwise they are not read (null, and
+ * `upgrade_authority_read: false`). `upgrade_authority: null` with `upgrade_authority_read: true`
+ * is a code account that says it has no key: no one can change the code.
+ */
 function programRow(p, program, data) {
   const problems = [];
-  let upgradeAuthority = null;
-  let lastDeploySlot = null;
   let executable = false;
+  let pointsHere = false;
   if (program === null) problems.push(`program ${p.program} does not exist`);
   else {
     executable = program.executable === true;
@@ -738,16 +813,21 @@ function programRow(p, program, data) {
     if (program.owner !== LOADER) problems.push(`the program is owned by ${program.owner}, not the upgradeable loader`);
     if (!b || b.length < 36 || new DataView(b.buffer, b.byteOffset).getUint32(0, true) !== 2) problems.push("the program account does not point at a code account");
     else if (base58.encode(b.subarray(4, 36)) !== p.programData) problems.push(`its code account is ${base58.encode(b.subarray(4, 36))}, the registry says ${p.programData}`);
+    else pointsHere = program.owner === LOADER;
   }
-  if (data === null) problems.push(`code account ${p.programData} does not exist`);
-  else {
-    const b = bodyOf(data);
-    if (!b || b.length < 13 || new DataView(b.buffer, b.byteOffset).getUint32(0, true) !== 3) problems.push("the code account is not a program data account");
+  let upgradeAuthority = null;
+  let keyRead = false;
+  let lastDeploySlot = null;
+  if (pointsHere) {
+    const b = data === null ? null : bodyOf(data);
+    if (data === null) problems.push(`code account ${p.programData} does not exist`);
+    else if (!b || b.length < 13 || new DataView(b.buffer, b.byteOffset).getUint32(0, true) !== 3) problems.push("the code account is not a program data account");
     else {
       lastDeploySlot = Number(new DataView(b.buffer, b.byteOffset).getBigUint64(4, true));
-      if (b[12] === 1 && b.length >= 45) upgradeAuthority = base58.encode(b.subarray(13, 45));
-      else if (b[12] !== 0) problems.push("the upgrade key could not be read");
-      if (upgradeAuthority !== p.upgradeAuthority) {
+      if (b[12] === 1 && b.length >= 45) [upgradeAuthority, keyRead] = [base58.encode(b.subarray(13, 45)), true];
+      else if (b[12] === 0) keyRead = true;
+      else problems.push("the upgrade key could not be read");
+      if (keyRead && upgradeAuthority !== p.upgradeAuthority) {
         problems.push(upgradeAuthority ? `its upgrade key is ${upgradeAuthority}, the registry says ${p.upgradeAuthority}` : `it has no upgrade key, the registry says ${p.upgradeAuthority}`);
       }
     }
@@ -760,6 +840,7 @@ function programRow(p, program, data) {
     read: true,
     is_program: executable,
     upgrade_authority: upgradeAuthority,
+    upgrade_authority_read: keyRead,
     registry_upgrade_authority: p.upgradeAuthority,
     last_deploy_slot: lastDeploySlot,
     matches_registry: problems.length === 0,
@@ -768,7 +849,7 @@ function programRow(p, program, data) {
 }
 
 async function readOnce({ fetchImpl, env, nowMs }) {
-  const deps = { fetchImpl, env };
+  const deps = { fetchImpl, env, now: nowMs, deadline: nowMs() + READ_DEADLINE_MS, failed: new Set() };
   const [msRead, progRead] = await Promise.all([
     accounts([MULTISIG], deps),
     accounts(VENUE_PROGRAMS.flatMap((p) => [p.program, p.programData]), deps, { dataSlice: { offset: 0, length: 45 } }),
@@ -786,12 +867,14 @@ async function readOnce({ fetchImpl, env, nowMs }) {
   const to = ms.transactionIndex;
   const from = Math.max(1, to - MAX_SCAN + 1);
   const indexes = Array.from({ length: Math.max(0, to - from + 1) }, (_, k) => from + k);
-  const propRead = await accounts(indexes.map(proposalAddress), deps);
+  // From the multisig's slot on: an older node would answer "no proposal" for one it has not seen.
+  const propRead = await accounts(indexes.map(proposalAddress), deps, after(msRead.slot));
   const open = [];
   propRead.value.forEach((v, k) => {
+    if (v === null) return; // no proposal: closed, or never proposed, so nothing can carry it out
     const b = bodyOf(v);
-    if (!b) return; // no proposal: closed, or never proposed, so nothing can carry it out
-    const p = decodeProposal(b);
+    const p = b ? decodeProposal(b) : null;
+    // An account that is there but does not read as this vault's proposal is listed as unreadable.
     if (!p || v.owner !== SQUADS_PROGRAM || p.multisig !== MULTISIG || p.transactionIndex !== indexes[k]) {
       open.push({ index: indexes[k], proposal: null, unreadable: true });
       return;
@@ -799,7 +882,8 @@ async function readOnce({ fetchImpl, env, nowMs }) {
     if (OPEN.has(p.status)) open.push({ index: indexes[k], proposal: p });
   });
 
-  const txRead = open.length ? await accounts(open.map((o) => transactionAddress(o.index)), deps) : { value: [] };
+  const floor = Math.max(msRead.slot, propRead.slot);
+  const txRead = open.length ? await accounts(open.map((o) => transactionAddress(o.index)), deps, after(floor)) : { value: [], slot: 0 };
   const decoded = open.map((o, k) => {
     const v = txRead.value[k];
     const b = bodyOf(v);
@@ -811,7 +895,7 @@ async function readOnce({ fetchImpl, env, nowMs }) {
   const targets = [...new Set(decoded.flatMap((t) => t.actions.flatMap((a) => a.targets ?? [])))];
   const exists = new Map();
   if (targets.length) {
-    const t = await accounts(targets, deps, { dataSlice: { offset: 0, length: 0 } });
+    const t = await accounts(targets, deps, { dataSlice: { offset: 0, length: 0 }, ...after(Math.max(floor, txRead.slot)) });
     targets.forEach((a, k) => exists.set(a, t.value[k] !== null));
   }
 
@@ -832,6 +916,10 @@ async function readOnce({ fetchImpl, env, nowMs }) {
       canStillRun = false;
       whyNot = "A later change to the vault's own rules made it stale: a stale rule change can no longer run.";
     }
+    // An account it would close or upgrade from that does not exist now: as the chain stands it
+    // would fail. It stays queued, because an account created again at that address would let it
+    // run (an upgrade's new buffer could hold any code), and the page says what it waits on.
+    const blockedBy = [...new Set(t.actions.flatMap((a) => (a.targets ?? []).filter((x) => exists.get(x) === false)))];
     return {
       index: o.index,
       proposal: proposalAddress(o.index),
@@ -844,6 +932,7 @@ async function readOnce({ fetchImpl, env, nowMs }) {
       runnable_at: status === "approved" && p.timestamp !== null ? p.timestamp + ms.timeLock : null,
       can_still_run: canStillRun,
       why_not: whyNot,
+      blocked_by: blockedBy,
       type: t.type,
       why_unreadable: t.why ?? null,
       actions: t.actions.map((a) => {

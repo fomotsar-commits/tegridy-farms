@@ -1,13 +1,19 @@
 // A JSON-RPC stand-in for the vault-queue tests: it serves the mainnet accounts captured on
-// 2026-12-07 (mainnet-2026-12-07.json), honouring getMultipleAccounts' dataSlice, and records
-// each call. `override` replaces an account by address (null deletes it); `fail` answers 503.
+// 2026-12-07 (mainnet-2026-12-07.json), honouring getMultipleAccounts' dataSlice and
+// minContextSlot, and records each call. `override` replaces an account by address (null deletes
+// it; `rpcData` replaces the data tuple the node answers); `fail` answers 503 everywhere.
+// Per upstream URL: `hang` never answers (the try times out), `garble` answers a 200 that is not
+// JSON, and `lag` is a node behind the others: for a call that asks for any of `lag.hide`, it
+// answers from an older slot where those accounts do not exist yet. `onCall` runs first on each call.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 export const FX = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "mainnet-2026-12-07.json"), "utf-8"));
 
-export function chain({ override = {}, fail = false, fn = (impl) => impl } = {}) {
+const rpcError = (code, message) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code, message } }), { status: 200 });
+
+export function chain({ override = {}, fail = false, fn = (impl) => impl, hang = null, garble = null, lag = null, onCall = null } = {}) {
   const accounts = new Map();
   const put = (address, v) => v && accounts.set(address, v);
   put(FX.multisig.address, FX.multisig);
@@ -19,20 +25,30 @@ export function chain({ override = {}, fail = false, fn = (impl) => impl } = {})
   }
   for (const [k, v] of Object.entries(override)) (v === null ? accounts.delete(k) : accounts.set(k, v));
   const calls = [];
-  const fetchImpl = fn(async (_url, init) => {
+  const fetchImpl = fn(async (url, init) => {
     const { method, params } = JSON.parse(init.body);
-    calls.push({ method, n: params[0]?.length, slice: params[1]?.dataSlice });
+    const keys = params[0] ?? [];
+    calls.push({ url, method, n: keys.length, slice: params[1]?.dataSlice, minContextSlot: params[1]?.minContextSlot, keys });
+    if (onCall) await onCall({ url, keys });
     if (fail) return new Response("upstream down", { status: 503 });
+    if (hang && url === hang) throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    if (garble && url === garble) return new Response("<html>bad gateway</html>", { status: 200 });
     if (method !== "getMultipleAccounts") throw new Error(`unexpected ${method}`);
+    const behind = lag && url === lag.url && keys.some((k) => lag.hide.includes(k));
+    const slot = behind ? FX.slot - 50 : FX.slot;
+    const min = params[1]?.minContextSlot;
+    if (min !== undefined && slot < min) return rpcError(-32016, "Minimum context slot has not been reached");
     const slice = params[1]?.dataSlice;
-    const value = params[0].map((a) => {
+    const value = keys.map((a) => {
       const v = accounts.get(a);
-      if (!v) return null;
+      if (!v || (behind && lag.hide.includes(a))) return null;
+      const meta = { owner: v.owner, executable: v.executable, lamports: v.lamports, space: v.space };
+      if (v.rpcData !== undefined) return { ...meta, data: v.rpcData };
       let data = Buffer.from(v.data, "base64");
       if (slice) data = data.subarray(slice.offset, slice.offset + slice.length);
-      return { owner: v.owner, executable: v.executable, lamports: v.lamports, space: v.space, data: [data.toString("base64"), "base64"] };
+      return { ...meta, data: [data.toString("base64"), "base64"] };
     });
-    return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { context: { slot: FX.slot }, value } }), { status: 200 });
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { context: { slot }, value } }), { status: 200 });
   });
   return { fetchImpl, calls };
 }

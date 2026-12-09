@@ -11,6 +11,9 @@
 //   - the answer is cached, so a visitor costs the chain nothing;
 //   - the words say "queued", never "will happen", and never offer to carry anything out.
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { base58 } from "@scure/base";
 import REGISTRY from "../../../scripts/addresses.json";
 import { FX, chain as serveChain } from "../../__tests__/__fixtures__/vault-queue/chain.js";
@@ -37,6 +40,8 @@ const {
   REGISTRY_MULTISIG,
   KNOWN_ACCOUNTS,
   CACHE_MS,
+  READ_DEADLINE_MS,
+  proposalAddress,
 } = await import("../vault-queue.js");
 
 const b64 = (s) => Uint8Array.from(Buffer.from(s, "base64"));
@@ -346,7 +351,7 @@ describe("readVaultQueue: the live read", () => {
   it("a program account that is gone reads as gone, not as a match", async () => {
     const { fetchImpl } = chain({ override: { "EJLP5GEJXEyPTdoKbGtp2xJiREJpE4DkHSWbVEs9FfUQ": null } });
     const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
-    expect(q.programs[2]).toMatchObject({ read: true, matches_registry: false });
+    expect(q.programs[2]).toMatchObject({ read: true, matches_registry: false, upgrade_authority: null, upgrade_authority_read: false });
     expect(q.programs[2].problems.join(" ")).toMatch(/does not exist/i);
   });
 
@@ -450,5 +455,202 @@ describe("pinned to the registry (scripts/addresses.json)", () => {
     for (const [address, { id }] of Object.entries(KNOWN_ACCOUNTS)) {
       expect(row(id)?.address, id).toBe(address);
     }
+  });
+});
+
+// ── CodeRabbit's review of 912ad3269 (2026-12-08): each rule below failed on that commit ──────
+
+/** A distinct stand-in address per number, none of them a registry row. */
+const K = (n) => base58.encode(Uint8Array.from({ length: 32 }, (_, i) => (i === 0 ? n : 7)));
+const ixDisc = (name) => [...createHash("sha256").update(`global:${name}`).digest().subarray(0, 8)];
+const u64 = (n) => [...Buffer.from(new BigUint64Array([BigInt(n)]).buffer)];
+const CP_SWAP = VENUE_PROGRAMS[0].program;
+const CLMM = VENUE_PROGRAMS[1].program;
+const LADDER = VENUE_PROGRAMS[2].program;
+
+describe("each instruction names the account at its own place (the programs' account lists)", () => {
+  const [SIGNER, NAMED, OTHER, MORE] = [K(1), K(2), K(3), K(4)];
+  // [instruction, what it names, program, accounts in the program's order, argument bytes]
+  const cases = [
+    // cp-swap create/close_permission_pda.rs: owner, permission_authority, permission PDA, system.
+    ["create_permission_pda", "the authority it lets open launch pools", CP_SWAP, [SIGNER, NAMED, OTHER, MORE], []],
+    ["close_permission_pda", "the authority it stops letting open launch pools", CP_SWAP, [SIGNER, NAMED, OTHER, MORE], []],
+    // cp-swap and range create/close_support_mint_associated.rs: owner, token_mint, the support record, system.
+    ["create_support_mint_associated", "the coin", CP_SWAP, [SIGNER, NAMED, OTHER, MORE], []],
+    ["close_support_mint_associated", "the coin", CP_SWAP, [SIGNER, NAMED, OTHER, MORE], []],
+    ["create_support_mint_associated", "the coin", CLMM, [SIGNER, NAMED, OTHER, MORE], []],
+    ["close_support_mint_associated", "the coin", CLMM, [SIGNER, NAMED, OTHER, MORE], []],
+    // range collect_remaining_rewards.rs: reward_funder, funder_token_account, pool_state, ...
+    ["collect_remaining_rewards", "the pool", CLMM, [SIGNER, OTHER, NAMED, MORE], [0]],
+    // range set_reward_params.rs: authority, amm_config, pool_state, operation_state, ...
+    ["set_reward_params", "the pool", CLMM, [SIGNER, OTHER, NAMED, MORE], [0, ...u64(1), ...u64(0), ...u64(1_765_000_000), ...u64(1_766_000_000)]],
+    // The lock ladder (idl/bayla_ladder.json): the pool is second, after the key that signs...
+    ["propose_authority", "the ladder", LADDER, [SIGNER, NAMED], [...base58.decode(MORE)]],
+    ["accept_authority", "the ladder", LADDER, [SIGNER, NAMED], []],
+    ["propose_cap_raise", "the ladder", LADDER, [SIGNER, NAMED], u64(5)],
+    ["cancel_cap_raise", "the ladder", LADDER, [SIGNER, NAMED], []],
+    ["raise_wallet_cap", "the ladder", LADDER, [SIGNER, NAMED], u64(5)],
+    ["declare_degraded", "the ladder", LADDER, [SIGNER, NAMED], []],
+    ["notify_reward", "the ladder", LADDER, [SIGNER, NAMED, OTHER, MORE], [...u64(5), ...u64(1)]],
+    // ...first when nothing signs for it...
+    ["execute_cap_raise", "the ladder", LADDER, [NAMED], []],
+    ["sweep_orphaned_penalty", "the ladder", LADDER, [NAMED, OTHER, MORE], []],
+    // ...and third when a new one is opened: payer, mint, pool.
+    ["initialize_pool", "the ladder", LADDER, [SIGNER, OTHER, NAMED, MORE], [1, ...u64(1), ...u64(2), ...u64(3)]],
+  ];
+  it.each(cases)("%s names %s", (name, _label, programId, accounts, args) => {
+    const a = describeInstruction({ programId, accounts, data: Uint8Array.from([...ixDisc(name), ...args]) });
+    expect(a.decoded, a.say).toBe(true);
+    expect(a.say).toContain(NAMED);
+    expect(a.say).not.toContain(SIGNER);
+    expect(a.say).not.toContain(OTHER);
+  });
+
+  it.each(cases)("%s without %s is raw, never a guess", (name, _label, programId, accounts, args) => {
+    const place = accounts.indexOf(NAMED);
+    const a = describeInstruction({ programId, accounts: accounts.slice(0, place), data: Uint8Array.from([...ixDisc(name), ...args]) });
+    expect(a).toMatchObject({ decoded: false, kind: "unknown" });
+  });
+});
+
+describe("a config transaction account is read whole, as a vault transaction is", () => {
+  it("bytes left over after its actions make it unreadable", () => {
+    const whole = b64(FX.transactions[37].data);
+    expect(decodeTransactionAccount(whole).type).toBe("config");
+    const longer = new Uint8Array(whole.length + 4);
+    longer.set(whole);
+    expect(decodeTransactionAccount(longer)).toMatchObject({ type: "unreadable", actions: [] });
+  });
+
+  it("an action it does not know still stops the decode with the rest shown raw", () => {
+    const b = Buffer.from(FX.transactions[37].data, "base64");
+    b[85] = 99; // the first action's tag, after the 81-byte head and the list's count
+    const t = decodeTransactionAccount(Uint8Array.from(b));
+    expect(t.type).toBe("config");
+    expect(t.why).toMatch(/does not know/);
+    expect(t.actions.at(-1)).toMatchObject({ decoded: false, kind: "unknown" });
+  });
+});
+
+describe("a program row says only what was read of that program", () => {
+  it("a program that points at another code account is not given the registry account's key or slot", async () => {
+    const id = "EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT";
+    const prog = FX.programs[id].program;
+    const b = Buffer.from(prog.data, "base64");
+    b.set(base58.decode(DEPLOYER), 4);
+    const { fetchImpl } = chain({ override: { [id]: { ...prog, data: b.toString("base64") } } });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.programs[0]).toMatchObject({ matches_registry: false, upgrade_authority: null, upgrade_authority_read: false, last_deploy_slot: null });
+    expect(q.programs[0].problems.join(" ")).toContain(DEPLOYER);
+    expect(q.programs[0].problems.join(" ")).toContain(VENUE_PROGRAMS[0].programData);
+  });
+
+  it("an upgrade key that could not be read is unread, never 'no upgrade key'", async () => {
+    const cp = FX.programs["7ghzbbmq59QEbdweSzM1ggpeBH1Q2CyxZg4Tr2x8Aso"].programData;
+    const b = Buffer.from(cp.data, "base64").subarray(0, 20); // says a key follows, then ends
+    expect(b[12]).toBe(1);
+    const { fetchImpl } = chain({ override: { [cp.address]: { ...cp, data: Buffer.from(b).toString("base64") } } });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.programs[1]).toMatchObject({ upgrade_authority: null, upgrade_authority_read: false, matches_registry: false });
+    expect(q.programs[1].problems.join(" ")).toMatch(/could not be read/);
+    expect(q.programs[1].problems.join(" ")).not.toMatch(/no upgrade key/);
+  });
+
+  it("a key read as none is read; a key read whole is read", async () => {
+    const cp = FX.programs["7ghzbbmq59QEbdweSzM1ggpeBH1Q2CyxZg4Tr2x8Aso"].programData;
+    const b = Buffer.from(cp.data, "base64");
+    b[12] = 0;
+    const { fetchImpl } = chain({ override: { [cp.address]: { ...cp, data: b.toString("base64") } } });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.programs[1]).toMatchObject({ upgrade_authority: null, upgrade_authority_read: true });
+    expect(q.programs[0]).toMatchObject({ upgrade_authority: VAULT, upgrade_authority_read: true });
+  });
+});
+
+describe("a proposal that is there but cannot be read is listed, never dropped", () => {
+  it("a proposal account whose data comes back in another shape is unreadable, not absent", async () => {
+    const { fetchImpl } = chain({ override: { [FX.proposals[39].address]: { ...FX.proposals[39], rpcData: ["AAAA", "base58"] } } });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.queued.find((p) => p.index === 39)).toMatchObject({ status: "unreadable", can_still_run: true });
+  });
+
+  it("a node behind the multisig read cannot answer that a proposal is absent: the read asks one that is not behind", async () => {
+    const { fetchImpl, calls } = chain({ lag: { url: ENV.SOLANA_RPC_URL, hide: [FX.proposals[39].address] } });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.queued.map((p) => p.index)).toEqual([18, 37, 39]);
+    const proposals = calls.filter((c) => c.keys.includes(FX.proposals[39].address));
+    expect(proposals.every((c) => c.minContextSlot === FX.slot)).toBe(true);
+  });
+});
+
+describe("an approved proposal whose account to close or upgrade from is gone says so", () => {
+  it("#18's buffer is gone: it is still queued, and it says what it is waiting on", async () => {
+    const { fetchImpl } = chain();
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    const byIndex = Object.fromEntries(q.queued.map((p) => [p.index, p]));
+    expect(byIndex[18]).toMatchObject({ status: "approved", can_still_run: true, blocked_by: ["7ZSMwH3NXcJE2Am2Xui2TnziDUz56orwqBKcHeVevHuD"] });
+    expect(byIndex[37].blocked_by).toEqual([]);
+    expect(byIndex[39].blocked_by).toEqual([]);
+  });
+});
+
+describe("the read keeps to one deadline, inside the function's limit", () => {
+  it("the server answers before the browser stops waiting, and both inside the function's limit", () => {
+    const client = readFileSync(join(process.cwd(), "src/lib/solana/vaultQueue.ts"), "utf8");
+    const browser = Number(client.match(/VAULT_QUEUE_TIMEOUT_MS = ([\d_]+)/)?.[1].replaceAll("_", ""));
+    const limit = JSON.parse(readFileSync(join(process.cwd(), "vercel.json"), "utf8")).functions["api/vault-queue.js"].maxDuration * 1000;
+    expect(client).toMatch(/AbortSignal\.timeout\(VAULT_QUEUE_TIMEOUT_MS\)/);
+    expect(READ_DEADLINE_MS + 3_000).toBeLessThanOrEqual(browser); // room for the rate check and a cold start
+    expect(browser).toBeLessThan(limit);
+  });
+
+  it("a read that runs past its deadline answers 502 itself, and the edge does not keep it", async () => {
+    let t = NOW;
+    const { fetchImpl } = chain({ onCall: () => { t += 3_000; } }); // every call takes 3 s
+    const r = { headers: {}, statusCode: 0, body: null };
+    r.setHeader = (k, v) => { r.headers[k.toLowerCase()] = v; };
+    r.status = (s) => { r.statusCode = s; return r; };
+    r.json = (b) => { r.body = b; return r; };
+    await handleVaultQueue({ method: "GET", headers: {}, query: {} }, r, { fetchImpl, env: ENV, nowMs: () => t });
+    expect(r.statusCode).toBe(502);
+    expect(r.headers["cache-control"]).toBe("private, no-store");
+    expect(r.body.detail).toMatch(/time/);
+    expect(t - NOW).toBeLessThanOrEqual(READ_DEADLINE_MS + 3_000);
+  });
+
+  it("an upstream that timed out once is not asked again in the same read", async () => {
+    const { fetchImpl, calls } = chain({ hang: ENV.SOLANA_RPC_URL });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.state).toBe("ok");
+    expect(calls.filter((c) => c.url === ENV.SOLANA_RPC_URL).length).toBeLessThanOrEqual(2); // the two first reads go out together
+  });
+
+  it("a 200 that is not JSON is a failed try: the next upstream is asked", async () => {
+    const { fetchImpl } = chain({ garble: ENV.SOLANA_RPC_URL });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.state).toBe("ok");
+    expect(q.queued.map((p) => p.index)).toEqual([18, 37, 39]);
+  });
+
+  it("past 100 proposals the reads go out together, and the count is 4 plus one per 100", async () => {
+    const ms = Buffer.from(FX.multisig.data, "base64");
+    ms.writeBigUInt64LE(101n, 78);
+    let open = 0;
+    let peak = 0;
+    const firsts = new Set([proposalAddress(1), proposalAddress(101)]);
+    const { fetchImpl, calls } = chain({
+      override: { [FX.multisig.address]: { ...FX.multisig, data: ms.toString("base64") } },
+      onCall: async ({ keys }) => {
+        if (!keys.some((k) => firsts.has(k))) return;
+        open += 1;
+        peak = Math.max(peak, open);
+        await new Promise((r) => setTimeout(r, 10));
+        open -= 1;
+      },
+    });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.scanned).toEqual({ from: 1, to: 101 });
+    expect(peak).toBe(2);
+    expect(calls).toHaveLength(4 + 2);
   });
 });

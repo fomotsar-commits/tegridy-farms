@@ -5,6 +5,7 @@ import {
   standing,
   timeLeft,
   useVaultQueue,
+  waitWords,
   type ActionKind,
   type QueuedAction,
   type QueuedProposal,
@@ -119,6 +120,7 @@ export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'tru
   const live = q?.state === 'ok' ? q.queued.filter((p) => p.canStillRun) : [];
   const dead = q?.state === 'ok' ? q.queued.filter((p) => !p.canStillRun) : [];
   const waitDiffers = q?.state === 'ok' && q.multisig.timeLockSecs !== STANDARD_WAIT_SECS;
+  const wait = q?.state === 'ok' ? waitWords(q.multisig.timeLockSecs) : null;
   const Heading = where === 'trust' ? 'h3' : 'p';
   return (
     <div className="space-y-1.5 text-[12px] leading-relaxed" data-testid="vault-queue" id={where === 'trust' ? 'vault-queue' : undefined}>
@@ -133,7 +135,9 @@ export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'tru
       )}
       {waitDiffers && q?.state === 'ok' && (
         <p className="text-amber-300" data-testid="vault-queue-wait">
-          The vault&apos;s wait, read now, is {timeLeft(q.multisig.timeLockSecs)} after approval, not the {timeLeft(STANDARD_WAIT_SECS)} this site states.
+          {wait
+            ? `The vault's wait, read now, is ${wait} after approval, not the ${timeLeft(STANDARD_WAIT_SECS)} this site states.`
+            : `The vault has no wait now: an approved change can run at once, not after the ${timeLeft(STANDARD_WAIT_SECS)} this site states.`}
         </p>
       )}
       {q?.state === 'ok' && (
@@ -157,9 +161,10 @@ export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'tru
           )}
           <p className="pt-2 text-white/60">
             Read from chain every few minutes: every proposal of the vault&apos;s multisig <Mono>{q.multisig.address}</Mono> that can still be
-            approved or carried out, decoded from the instructions it holds. Each one waits {timeLeft(q.multisig.timeLockSecs)} after its approval
-            before it can run, and the keys can still cancel it, so a queued change may never happen. An instruction this page cannot name is
-            shown as its raw bytes. Read at slot {q.slot.toLocaleString('en-US')}
+            approved or carried out, decoded from the instructions it holds.{' '}
+            {wait ? `Each one waits ${wait} after its approval before it can run` : 'Each one can run as soon as it is approved: there is no wait'}, and
+            the keys can still cancel it, so a queued change may never happen. An instruction this page cannot name is shown as its raw bytes.
+            Read up to slot {q.slot.toLocaleString('en-US')}
             {q.scanned.from && q.scanned.from > 1 ? `; proposals before #${q.scanned.from} were not read` : ''}.
           </p>
         </FinePrint>
