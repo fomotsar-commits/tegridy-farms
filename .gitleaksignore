@@ -89,3 +89,11 @@ f0e23d57fad9d1faa8cf2b10b1ab76682ab75d33:frontend/src/lib/solana/keeper/rule.tes
 # cardano/minswap-dex-v2/ (a guard fails on any edit there). It names Minswap's public
 # on-chain LP token policy, a script hash anyone can read on Cardano. Not a secret.
 6ebce9ce5bf58cb206531d0937cc57ca245293a5:cardano/minswap-dex-v2/README.md:generic-api-key:51
+#
+# 2026-12-09, PR #1453. The price robot's heartbeat tests each held a made-up signing key
+# for the HMAC checks, written out as 64 hex characters, and the generic-api-key rule read
+# it as a credential. It signs nothing real: the robot's real key is set only on the server
+# and on Vercel. From the commit that adds these lines, both tests work the key out at run
+# time, so the branch head has nothing for the rule to read.
+fa4f4594f2b208637800f5ce5188dcfa29e10b3c:frontend/src/lib/solana/keeper/heartbeat.test.ts:generic-api-key:20
+fa4f4594f2b208637800f5ce5188dcfa29e10b3c:frontend/api/__tests__/keeper-heartbeat.test.js:generic-api-key:18
