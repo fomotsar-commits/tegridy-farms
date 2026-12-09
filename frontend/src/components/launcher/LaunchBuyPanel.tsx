@@ -20,6 +20,8 @@ import { usePublicClient } from 'wagmi';
 import { toast } from 'sonner';
 import { formatEther, type Address } from 'viem';
 import { useOneClickLaunchBuy } from '../../hooks/useOneClickLaunchBuy';
+import { HoldRefusal } from '../../hooks/useSwapHold';
+import { PendingSwapNotice } from '../swap/PendingSwapNotice';
 import {
   planLaunchBuy,
   DOPPLER_HOOK_POOL_KEY_ABI,
@@ -84,7 +86,7 @@ export function LaunchBuyPanel({
   now = () => Math.floor(Date.now() / 1000),
 }: LaunchBuyPanelProps) {
   const publicClient = usePublicClient({ chainId: CHAIN_ID });
-  const { canBatch, buyOneClick } = useOneClickLaunchBuy();
+  const { canBatch, buyOneClick, hold } = useOneClickLaunchBuy();
 
   const [pool, setPool] = useState<PoolState>({ k: 'loading' });
   const [amount, setAmount] = useState('');
@@ -178,6 +180,12 @@ export function LaunchBuyPanel({
       setPhase({ k: 'sent', id });
       toast.success('Buy submitted in one signature.');
     } catch (e) {
+      if (e instanceof HoldRefusal) {
+        // Held, not refused: an earlier trade is not answered. The quote stands and the notice says what to do.
+        setPhase(phase);
+        toast.error(e.message);
+        return;
+      }
       const reason = e instanceof Error ? e.message : 'The wallet rejected the batch.';
       setPhase({ k: 'refused', reason });
       toast.error(reason);
@@ -306,14 +314,16 @@ export function LaunchBuyPanel({
             </div>
           )}
 
+          {phase.k === 'ready' && <PendingSwapNotice hold={hold} chainId={CHAIN_ID} act="buy" />}
+
           {phase.k === 'ready' && (
             <div className="flex items-center gap-3 flex-wrap">
               <button
                 onClick={submit}
-                disabled={stale || phase.plan.tokenOut.toLowerCase() !== tokenAddress.toLowerCase()}
+                disabled={stale || hold.held || phase.plan.tokenOut.toLowerCase() !== tokenAddress.toLowerCase()}
                 className="px-4 py-2 min-h-[44px] md:min-h-0 rounded-lg text-xs font-semibold bg-emerald-500/90 text-black disabled:opacity-40 hover:bg-emerald-400 transition"
               >
-                Buy {tokenSymbol}
+                {hold.held ? `Waiting for your earlier ${hold.noun}` : `Buy ${tokenSymbol}`}
               </button>
               {stale && (
                 <span className="text-amber-200 text-xs">

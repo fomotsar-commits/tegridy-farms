@@ -21,6 +21,8 @@ import { useAccount, useChainId, usePublicClient } from 'wagmi';
 import type { Address } from 'viem';
 import { ERC20_ABI } from '../lib/contracts';
 import { readReceiptOutcome, waitForReceiptOutcome } from '../lib/txErrors';
+import { waitOnSwap } from '../lib/evm/pendingSwap';
+import { useSwapHold, type SwapHold } from './useSwapHold';
 import { CHAIN_ID, TEGRIDY_LP_ADDRESS, TOWELI_ADDRESS } from '../lib/constants';
 import {
   callsId,
@@ -76,6 +78,8 @@ export interface UseZapRun {
    */
   orphanedRun: { summary: string; reason: string } | null;
   isRunning: boolean;
+  /** A trade this wallet sent that is not answered: a zap is off while it holds. */
+  hold: SwapHold;
   start: () => Promise<void>;
   resumeRun: () => Promise<void>;
   /** Read the chain for an unread leg. The preferred way out of a blocked resume. */
@@ -88,6 +92,9 @@ export interface UseZapRun {
   /** Forget the record. Undoes nothing on-chain, and the surface says so. */
   discard: () => void;
 }
+
+/** A call bound for sending: `trade` is false for an approval, which is neither noted nor held. */
+type BoundCall = { index: number; call: WalletCall; trade: boolean; label: string };
 
 type PublicClientLike = {
   readContract(args: { address: Address; abi: unknown; functionName: string; args?: unknown[] }): Promise<unknown>;
@@ -116,6 +123,12 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
   const [orphanedRun, setOrphanedRun] = useState<UseZapRun['orphanedRun']>(null);
   const [isRunning, setIsRunning] = useState(false);
   const runRef = useRef<ZapRunState | null>(null);
+  // A trade this wallet sent that is not answered holds a zap, and a zap's trade legs hold the
+  // rest. An approval is not a trade, so it is neither noted nor held.
+  const hold = useSwapHold({ chainId: CHAIN_ID, wallet: address });
+  const { holdsNow, notSent, sender, answered } = hold;
+  /** Set from a press until its run has gone as far as it will: a second press starts nothing. */
+  const pressedRef = useRef(false);
 
   // Bound to the plan it was created for, not to a ref read at call time. An in-flight
   // stage keeps writing under the descriptor it started with even if a quote refresh
@@ -275,28 +288,9 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
 
   // ─── Sending ──────────────────────────────────────────────────────────────
 
-  const sendAsBatch = useCallback(
-    async (provider: Eip1193Like, account: Address, bound: { index: number; call: WalletCall }[]): Promise<boolean> => {
-      const indexes = bound.map((b) => b.index);
-      emit({ type: 'signing', steps: indexes, at: Date.now() });
-      let batchId: string;
-      try {
-        const result = await sendCalls(provider, {
-          from: account,
-          chainId: CHAIN_HEX,
-          calls: bound.map((b) => b.call),
-        });
-        batchId = callsId(result);
-      } catch (error) {
-        if (isRejection(error)) {
-          emit({ type: 'rejected', steps: indexes, detail: describeError(error), at: Date.now() });
-        } else {
-          emit({ type: 'lost', steps: indexes, detail: describeError(error), at: Date.now() });
-        }
-        return false;
-      }
-      emit({ type: 'submitted', steps: indexes, batchId, at: Date.now() });
-
+  /** Ask the wallet how a sent batch ended, and record each leg from its own receipt. */
+  const settleBatch = useCallback(
+    async (provider: Eip1193Like, batchId: string, bound: BoundCall[], indexes: number[]): Promise<boolean> => {
       for (let attempt = 0; attempt < BATCH_POLL_ATTEMPTS; attempt++) {
         let raw: unknown;
         try {
@@ -311,6 +305,7 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
           continue;
         }
         if (parsed.kind === 'failed') {
+          answered(batchId);
           emit({ type: 'rejected', steps: indexes, detail: parsed.detail, at: Date.now() });
           return false;
         }
@@ -320,6 +315,7 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
         }
         // Per-call outcomes: a batch sent without `atomicRequired` may land in part, so
         // each leg is recorded from its own receipt rather than from the batch's verdict.
+        answered(batchId);
         let allConfirmed = true;
         parsed.calls.forEach((outcome, i) => {
           const index = bound[i]!.index;
@@ -346,12 +342,59 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
       });
       return false;
     },
-    [emit],
+    [emit, answered],
+  );
+
+  const sendAsBatch = useCallback(
+    async (provider: Eip1193Like, account: Address, bound: BoundCall[]): Promise<boolean> => {
+      const indexes = bound.map((b) => b.index);
+      // Only a batch with a trade in it is a trade to hold; asked right before the wallet.
+      const trades = bound.filter((b) => b.trade);
+      if (trades.length > 0 && holdsNow()) {
+        setBlockedReason(notSent());
+        return false;
+      }
+      const noteSent = trades.length > 0 ? sender(`Zap: ${trades.map((b) => b.label).join(', ')}`, { other: true, batch: true }) : null;
+      emit({ type: 'signing', steps: indexes, at: Date.now() });
+      let batchId: string;
+      try {
+        const result = await sendCalls(provider, {
+          from: account,
+          chainId: CHAIN_HEX,
+          calls: bound.map((b) => b.call),
+        });
+        batchId = callsId(result);
+      } catch (error) {
+        if (isRejection(error)) {
+          emit({ type: 'rejected', steps: indexes, detail: describeError(error), at: Date.now() });
+        } else {
+          emit({ type: 'lost', steps: indexes, detail: describeError(error), at: Date.now() });
+        }
+        return false;
+      }
+      emit({ type: 'submitted', steps: indexes, batchId, at: Date.now() });
+      // Noted at once under the wallet's own id: a reload or a second tab finds it. This page's own
+      // polling answers for it when the wallet says how it ended; any other ending is left to the hold.
+      noteSent?.(batchId);
+      const stopWaiting = noteSent ? waitOnSwap(batchId) : () => {};
+      try {
+        return await settleBatch(provider, batchId, bound, indexes);
+      } finally {
+        stopWaiting();
+      }
+    },
+    [emit, holdsNow, notSent, sender, settleBatch],
   );
 
   const sendSequentially = useCallback(
-    async (provider: Eip1193Like, account: Address, bound: { index: number; call: WalletCall }[]): Promise<boolean> => {
-      for (const { index, call } of bound) {
+    async (provider: Eip1193Like, account: Address, bound: BoundCall[]): Promise<boolean> => {
+      for (const { index, call, trade, label } of bound) {
+        // Asked again before each trade leg: another tab can send while an earlier leg is mining.
+        if (trade && holdsNow()) {
+          setBlockedReason(notSent());
+          return false;
+        }
+        const noteSent = trade ? sender(`Zap: ${label}`, { other: true }) : null;
         emit({ type: 'signing', steps: [index], at: Date.now() });
         let hash: `0x${string}`;
         try {
@@ -377,6 +420,7 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
           return false;
         }
         emit({ type: 'submitted', steps: [index], txHash: hash, at: Date.now() });
+        noteSent?.(hash);
 
         if (!publicClient) {
           emit({
@@ -387,13 +431,21 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
           });
           return false;
         }
-        const outcome = await waitForReceiptOutcome(publicClient, hash);
+        const stopWaiting = noteSent ? waitOnSwap(hash) : () => {};
+        let outcome;
+        try {
+          outcome = await waitForReceiptOutcome(publicClient, hash);
+        } finally {
+          stopWaiting();
+        }
         if (outcome.kind === 'unreadable') {
           // The hash is out there and the receipt did not arrive. This is the case the
-          // whole `unknown` status exists for — never recorded as a failure.
+          // whole `unknown` status exists for — never recorded as a failure. Its note stays,
+          // and the hold goes on looking for it.
           emit({ type: 'lost', steps: [index], detail: describeError(outcome.error), at: Date.now() });
           return false;
         }
+        answered(hash);
         if (outcome.kind === 'replaced') {
           // A cancel's receipt says success, and used to be recorded as this leg
           // confirming, so the next leg was sent on top of an approval that never ran.
@@ -425,7 +477,7 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
       }
       return true;
     },
-    [emit, publicClient],
+    [emit, publicClient, holdsNow, notSent, sender, answered],
   );
 
   /** Run one stage. Returns false when the caller must stop. */
@@ -444,7 +496,7 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
       };
 
       const nowSeconds = Math.floor(Date.now() / 1000);
-      const bound: { index: number; call: WalletCall }[] = [];
+      const bound: BoundCall[] = [];
       for (const index of indexes) {
         const result = bindZapStep(thePlan.steps[index]!, account, balances, nowSeconds);
         if (result.kind === 'blocked') {
@@ -457,7 +509,8 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
           emit({ type: 'skipped', steps: [index], detail: result.reason, at: Date.now() });
           continue;
         }
-        bound.push({ index, call: result.call });
+        const step = thePlan.steps[index]!;
+        bound.push({ index, call: result.call, trade: step.kind !== 'approve', label: step.label });
       }
       if (bound.length === 0) return true;
       setBlockedReason(null);
@@ -486,8 +539,12 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
     [connector, executeStage],
   );
 
-  const start = useCallback(async () => {
-    if (!plan || !address || chainId !== CHAIN_ID) return;
+  const startOnce = useCallback(async (plan: ZapPlan, address: Address) => {
+    if (holdsNow()) {
+      // Before the run is written: a zap that was never sent leaves no record to resume or discard.
+      setBlockedReason(notSent());
+      return;
+    }
     // One record per account per chain. Starting a different zap over an unfinished one
     // would overwrite the only evidence of where the first stopped — so it refuses, and
     // says which two ways out there are.
@@ -516,7 +573,18 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
       ),
     );
     await drive(plan, address, 0);
-  }, [plan, address, chainId, readMeasured, commit, drive]);
+  }, [chainId, readMeasured, commit, drive, holdsNow, notSent]);
+
+  const start = useCallback(async () => {
+    if (!plan || !address || chainId !== CHAIN_ID) return;
+    if (pressedRef.current) return;
+    pressedRef.current = true;
+    try {
+      await startOnce(plan, address);
+    } finally {
+      pressedRef.current = false;
+    }
+  }, [plan, address, chainId, startOnce]);
 
   const resumeRun = useCallback(async () => {
     const state = runRef.current;
@@ -525,9 +593,19 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
     // THE single gate. A blocked resume is never overridden from here, and there is no
     // force path: the only ways past it are `verifyStep` and `markStepOutcome`.
     if (decision.kind !== 'resume') return;
-    setBlockedReason(null);
-    await drive(plan, address, plan.steps[decision.fromStep]!.stage);
-  }, [plan, address, chainId, drive]);
+    if (pressedRef.current) return;
+    if (plan.steps[decision.fromStep]!.kind !== 'approve' && holdsNow()) {
+      setBlockedReason(notSent());
+      return;
+    }
+    pressedRef.current = true;
+    try {
+      setBlockedReason(null);
+      await drive(plan, address, plan.steps[decision.fromStep]!.stage);
+    } finally {
+      pressedRef.current = false;
+    }
+  }, [plan, address, chainId, drive, holdsNow, notSent]);
 
   const verifyStep = useCallback(
     async (index: number) => {
@@ -539,6 +617,7 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
       // Still unread. The leg stays `unknown` and the resume stays blocked, which is
       // the correct outcome of a failed lookup — not a licence to assume anything.
       if (outcome.kind === 'unreadable') return;
+      answered(step.txHash);
       emit({
         type: 'observed',
         step: index,
@@ -547,7 +626,7 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
         at: Date.now(),
       });
     },
-    [emit, publicClient],
+    [emit, publicClient, answered],
   );
 
   const markStepOutcome = useCallback(
@@ -578,6 +657,7 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
     blockedReason,
     orphanedRun,
     isRunning,
+    hold,
     start,
     resumeRun,
     verifyStep,

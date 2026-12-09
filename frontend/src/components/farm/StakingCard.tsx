@@ -63,6 +63,8 @@ interface StakingCardProps {
     stakeNeedsApproval: boolean;
   };
   handleStake: () => void;
+  /** Set while an earlier trade is not answered and the one-click stake is the path: the button waits. */
+  heldNoun?: string | null;
   lastActionRef: React.MutableRefObject<string | null>;
   /** F106: submit-time snapshot of the claim/unstake amount (avoids "claimed 0"). */
   submittedAmountRef: React.MutableRefObject<string | null>;
@@ -77,7 +79,7 @@ interface StakingCardProps {
 export function StakingCard({
   isConnected, pos, actions, nft,
   input, confirms, setConfirm, pool, computed,
-  handleStake, lastActionRef, submittedAmountRef, betaOver,
+  handleStake, heldNoun, lastActionRef, submittedAmountRef, betaOver,
 }: StakingCardProps) {
   const { amount: stakeAmount, setAmount: setStakeAmount, lock: selectedLock, setLock: setSelectedLock, extendLockDuration, setExtendLockDuration } = input;
   const { boostDisplay, amtNum, effectiveStake, stakeNeedsApproval, totalBoostBps } = computed;
@@ -784,7 +786,7 @@ export function StakingCard({
             )}
 
             <button onClick={handleStake}
-              disabled={actions.isPending || actions.isConfirming || amtNum <= 0 || stakeBlocked}
+              disabled={actions.isPending || actions.isConfirming || amtNum <= 0 || stakeBlocked || !!heldNoun}
               className="btn-primary w-full py-3.5 text-[14px] disabled:opacity-70 disabled:cursor-not-allowed">
               {actions.isPending || actions.isConfirming
                 ? 'Processing...'
@@ -793,6 +795,7 @@ export function StakingCard({
                 : maxStakeWei === null ? 'Stake cap unknown, reload'
                 : belowMin ? `Minimum ${MIN_STAKE_TOWELI} TOWELI`
                 : overCap ? `Max ${maxStakeDisplay} per wallet`
+                : heldNoun ? `Waiting for your earlier ${heldNoun}`
                 : stakeNeedsApproval ? 'Approve TOWELI'
                 : `Stake & Lock for ${selectedLock.label}`}
             </button>

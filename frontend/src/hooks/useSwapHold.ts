@@ -25,6 +25,9 @@ export const PENDING_SWAP_RECHECK_MS = 8_000;
 /** Between a hash reaching us and this surface's own wait taking it up. */
 const HANDOVER_MS = 3_000;
 /** Said by a surface that asked again just before the wallet and found a swap unanswered. */
+/** Thrown by a send that asked the hold and was refused: nothing was sent, and the wallet is not at fault. */
+export class HoldRefusal extends Error {}
+
 export const HELD_SWAP_NOT_SENT = 'Your earlier swap is not confirmed yet, so this one was not sent.';
 
 export interface SwapHold {
