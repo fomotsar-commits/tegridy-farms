@@ -113,6 +113,7 @@ import { notSignedCopy } from '../lib/solana/walletThrow';
 import { WRITE_COPY } from '../lib/solana/walletWrite';
 import { clearReceipt, lastReceipt } from '../lib/receipt';
 import { keepReceiptAsk } from '../components/swap/swapReceiptAsks';
+import { NOTE_RECHECK_MS } from '../components/swap/useVenueSwap';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -271,6 +272,26 @@ describe('the hold, wherever the note came from', () => {
     expect(readPendingTrades(mine())).toEqual([]);
     // Taken as it was raised: nothing is left to raise it again.
     expect(sessionStorage.getItem('swap:receipt-asks')).toBeNull();
+  });
+
+  it('a split whose note another tab already cleared still ends on its receipt here, the tab that sent it', async () => {
+    recheckOutcome.mockImplementation(async (_c: unknown, signature: string) => ({ status: 'confirmed', signature, message: '' }));
+    // Another tab heard it land and cleared the shared note; this tab kept what its receipt is read by.
+    keepReceiptAsk(SIG, SPLIT_ASK);
+    render(<SolanaSwapPage />);
+    await waitFor(() => expect(lastReceipt()).toMatchObject({ signature: SIG, action: 'bought', coin: { symbol: 'USDC' } }));
+    expect(recheckOutcome).toHaveBeenCalledWith(connection, SIG, undefined);
+    expect(sessionStorage.getItem('swap:receipt-asks')).toBeNull();
+  });
+
+  it('a kept reading whose swap the chain cannot answer for yet stays, and is asked again', async () => {
+    keepReceiptAsk(SIG, SPLIT_ASK);
+    render(<SolanaSwapPage />);
+    await waitFor(() => expect(recheckOutcome).toHaveBeenCalledTimes(1));
+    expect(lastReceipt()).toBeNull();
+    recheckOutcome.mockImplementation(async (_c: unknown, signature: string) => ({ status: 'confirmed', signature, message: '' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(NOTE_RECHECK_MS + 1_000); });
+    await waitFor(() => expect(lastReceipt()).toMatchObject({ signature: SIG }));
   });
 
   it('a split found again after a reload that the chain refused raises no receipt, and its kept reading goes', async () => {

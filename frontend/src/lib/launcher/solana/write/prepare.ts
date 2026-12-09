@@ -267,19 +267,31 @@ const OPENS_FOR_WALLET: ReadonlyMap<string, (signer: PublicKey) => PublicKey> = 
  * Why a new account that SOL reached was not opened for `signer`, or null when it was: an
  * account a program opened (owned by a program, holding its data), at an address only that
  * program signs for (off the curve: no one holds a key to it), and then either a token
- * account the signer holds, or the account a known program (OPENS_FOR_WALLET) opens for the
- * signer, at the very address it opens it at.
+ * account that is the signer's alone (tokenAccountNotYours), or the account a known program
+ * (OPENS_FOR_WALLET) opens for the signer, at the very address it opens it at.
  */
 function notOpenedFor(signer: PublicKey, account: PublicKey, owner: string | undefined, data: Uint8Array): string | null {
   if (owner === undefined) return 'the network did not say what it is';
   if (owner === SYSTEM_PROGRAM || data.length === 0) return 'it is a plain wallet';
   if (PublicKey.isOnCurve(account.toBytes())) return 'someone holds a key to it';
-  if (TOKEN_PROGRAMS.has(owner)) {
-    return data.length >= 64 && new PublicKey(data.subarray(32, 64)).equals(signer) ? null : 'it is a token account someone else holds';
-  }
+  if (TOKEN_PROGRAMS.has(owner)) return tokenAccountNotYours(signer, data);
   const opensAt = OPENS_FOR_WALLET.get(owner);
   if (!opensAt) return 'this site does not know whose account that program keeps';
   return opensAt(signer).equals(account) ? null : 'it is not your account at that program';
+}
+
+/**
+ * Why a token account is not the signer's alone, or null when it is, read from the base
+ * layout both token programs share: the signer holds it, no one else may move what it holds
+ * (no delegate), and no one else can close it and take its SOL (no close authority, or the
+ * signer). An account opened for a wallet in a swap has neither.
+ */
+function tokenAccountNotYours(signer: PublicKey, data: Uint8Array): string | null {
+  if (data.length < TOKEN_ACCOUNT_SIZE || !new PublicKey(data.subarray(32, 64)).equals(signer)) return 'it is a token account someone else holds';
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  if (view.getUint32(72, true) !== 0) return 'someone else may move what it holds';
+  if (view.getUint32(129, true) !== 0 && !new PublicKey(data.subarray(133, 165)).equals(signer)) return 'someone else can close it and take its SOL';
+  return null;
 }
 
 /** An account's header, which rent counts as bytes (the network's ACCOUNT_STORAGE_OVERHEAD). */

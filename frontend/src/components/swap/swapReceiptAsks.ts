@@ -6,7 +6,9 @@
 // on the receipt too.
 //
 // sessionStorage: this tab only. A reload keeps it; another tab, which follows the same
-// wallet's notes, never raises a receipt for a trade this tab sent.
+// wallet's notes, never raises a receipt for a trade this tab sent. The page asks the chain
+// about each kept one by its own signature (keptReceipts), not through its note: the note's
+// recheck, or another tab, may clear the note before this tab heard the answer.
 import { PENDING_TRADE_TTL_MS } from '../solana/curve/pendingTrade';
 import type { FeeRoute } from '../../lib/solana/receiptRead';
 
@@ -19,7 +21,7 @@ const KEY = 'swap:receipt-asks';
 /** As many as a wallet's notes may stand (MAX_NOTES): more is never needed. */
 const MAX_ASKS = 64;
 
-type Kept = { at: number; ask: ReceiptAsk };
+type Kept = { at: number; ask: ReceiptAsk; lastValidBlockHeight?: number | null };
 
 // bigint is written as { $n: "123" }, and read back as one.
 const toJson = (_k: string, v: unknown): unknown => (typeof v === 'bigint' ? { $n: v.toString() } : v);
@@ -54,9 +56,20 @@ function writeAll(all: Record<string, Kept>): void {
   }
 }
 
-/** Keep what this signature's receipt is read by, until the chain answers for it. */
-export function keepReceiptAsk(signature: string, ask: ReceiptAsk, now: number = Date.now()): void {
-  writeAll({ ...readAll(now), [signature]: { at: now, ask } });
+/**
+ * Keep what this signature's receipt is read by, until the chain answers for it.
+ * `lastValidBlockHeight`: the height past which it can no longer land, when known.
+ */
+export function keepReceiptAsk(signature: string, ask: ReceiptAsk, now: number = Date.now(), lastValidBlockHeight: number | null = null): void {
+  writeAll({ ...readAll(now), [signature]: { at: now, ask, lastValidBlockHeight } });
+}
+
+/** The signatures a receipt is kept for, each with the height past which it can no longer land. */
+export function keptReceipts(now: number = Date.now()): Array<{ signature: string; lastValidBlockHeight: number | null }> {
+  return Object.entries(readAll(now)).map(([signature, k]) => ({
+    signature,
+    lastValidBlockHeight: typeof k.lastValidBlockHeight === 'number' && Number.isSafeInteger(k.lastValidBlockHeight) ? k.lastValidBlockHeight : null,
+  }));
 }
 
 /** What this signature's receipt is read by, taken: whoever takes it raises the receipt, once. */

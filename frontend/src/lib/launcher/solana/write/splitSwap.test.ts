@@ -14,7 +14,7 @@ import { JUPITER_SWAP_PROGRAM } from '../../../solana/swap/jupiterTxGuard';
 import { bestSplit } from '../../../solana/swap/split';
 import { decodeIntent } from './intent';
 import { checkEffect } from './prepare';
-import { CPSWAP, EXT, FakeChain, addPool, cfgLocal, encodeTokenAccount, openAccount, rent, setClock, simInstructions, type PoolFixture, type SimHandler } from './testkit.fixture';
+import { CPSWAP, EXT, FakeChain, addPool, cfgLocal, encodeTokenAccount, encodeTokenAccountWith, openAccount, rent, setClock, simInstructions, type PoolFixture, type SimHandler } from './testkit.fixture';
 import type { AggregatorLeg, IntentContext, PreparedTx, SplitSwapSummary, SwapIntent, SwapOpenGate, WriteRpc } from './types';
 import { decodeV1 } from './v1';
 import { SPLIT_SWAP_COPY, VENUE_SWAP_COPY, prepareSplitSwap, type SplitSwapArgs } from './venueSwap';
@@ -348,6 +348,14 @@ describe('an account a venue on the aggregator route opens for the wallet', () =
     // A token account opened for someone else, paid with this wallet's SOL.
     const theirs = world({ opens: BigInt(rent(165)), openedAs: { program: TOKEN_PROGRAM_ID, data: encodeTokenAccount(WSOL_MINT, STRANGER, 0n) } });
     expect(await refusal(theirs, splitBuy(theirs, 6n * SOL))).toMatchObject(blocked('it is a token account someone else holds'));
+    // This wallet's token account, but one someone else can close (and so take its SOL), or spend from.
+    const closable = world({ opens: BigInt(rent(165)), openedAs: { program: TOKEN_PROGRAM_ID, data: encodeTokenAccountWith(WSOL_MINT, ME, 0n, { closeAuthority: STRANGER }) } });
+    expect(await refusal(closable, splitBuy(closable, 6n * SOL))).toMatchObject(blocked('someone else can close it and take its SOL'));
+    const delegated = world({ opens: BigInt(rent(165)), openedAs: { program: TOKEN_PROGRAM_ID, data: encodeTokenAccountWith(WSOL_MINT, ME, 0n, { delegate: STRANGER, delegatedAmount: 1n }) } });
+    expect(await refusal(delegated, splitBuy(delegated, 6n * SOL))).toMatchObject(blocked('someone else may move what it holds'));
+    // Closable by this wallet itself: still its own.
+    const ownClose = world({ opens: BigInt(rent(165)), openedAs: { program: TOKEN_PROGRAM_ID, data: encodeTokenAccountWith(WSOL_MINT, ME, 0n, { closeAuthority: ME }) } });
+    expect(ok(await prepareSplitSwap(W(ownClose.chain), OPEN, splitBuy(ownClose, 6n * SOL))).simulated.opened?.find((o) => o.deposit > 0n)?.deposit).toBe(BigInt(rent(165)));
     // Pump.fun's account, but another wallet's: the address it opens for this wallet is the only one.
     const strangers = PublicKey.findProgramAddressSync([Buffer.from('user_volume_accumulator'), STRANGER.toBuffer()], PUMP_AMM)[0];
     const other = world({ opens: PUMP_DEPOSIT });

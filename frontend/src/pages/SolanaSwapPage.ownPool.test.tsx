@@ -397,6 +397,42 @@ describe('our own pool pays more: the trade goes there', () => {
     expect(sessionStorage.getItem('swap:receipt-asks')).toBeNull();
   });
 
+  it('a recheck that hears "landed" first, then a reload before the page heard it: the receipt still comes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => { vi.useRealTimers(); });
+    h.submitPrepared.mockImplementation(async (_rpc: unknown, _signer: unknown, p: PreparedTx, deps?: SubmitDeps) => {
+      deps?.onSent?.(SIG, p.lastValidBlockHeight);
+      return new Promise(() => {});
+    });
+    h.recheckOutcome.mockImplementation(async (_rpc: unknown, signature: string) => ({ status: 'confirmed', signature, slot: 7 }));
+    fireEvent.click(await readyToBuy());
+    await signOnReview();
+    await screen.findByRole('button', { name: 'Confirming…' });
+    // The note's recheck hears it landed and clears the note; the page's own wait has not ended.
+    await act(async () => { await vi.advanceTimersByTimeAsync(NOTE_RECHECK_MS + 1_000); });
+    await waitFor(() => expect(readPendingTrades(swapPendingScope(USER.toBase58()))).toEqual([]));
+    expect(lastReceipt()).toBeNull();
+    // A reload: no note is left to find, and the receipt still comes, once.
+    cleanup();
+    h.recheckOutcome.mockClear();
+    render(<MemoryRouter><SolanaSwapPage /></MemoryRouter>);
+    await waitFor(() => expect(lastReceipt()).toMatchObject({ signature: SIG, action: 'bought', coin: { symbol: 'BAYLA' } }));
+    expect(sessionStorage.getItem('swap:receipt-asks')).toBeNull();
+    // Asked by its own signature, with the height past which it could no longer land.
+    expect(h.recheckOutcome).toHaveBeenCalledWith(expect.anything(), SIG, { lastValidBlockHeight: expect.any(Number) });
+  });
+
+  it("the page's own wait runs out after the chain said landed: the receipt comes at once, not on the next recheck", async () => {
+    h.submitPrepared.mockImplementation(async (_rpc: unknown, _signer: unknown, p: PreparedTx, deps?: SubmitDeps) => {
+      deps?.onSent?.(SIG, p.lastValidBlockHeight);
+      return { status: 'unknown', signature: SIG, message: 'The network has no record of it yet. It may still be landing.' };
+    });
+    h.recheckOutcome.mockImplementation(async (_rpc: unknown, signature: string) => ({ status: 'confirmed', signature, slot: 7 }));
+    fireEvent.click(await readyToBuy());
+    await signOnReview();
+    await waitFor(() => expect(lastReceipt()).toMatchObject({ signature: SIG, action: 'bought' }), { timeout: 5_000 });
+  });
+
   it('a reload after the wallet signed and before the chain answered still ends on the receipt', async () => {
     h.submitPrepared.mockImplementation(async (_rpc: unknown, _signer: unknown, p: PreparedTx, deps?: SubmitDeps) => {
       deps?.onSent?.(SIG, p.lastValidBlockHeight);

@@ -54,6 +54,8 @@ export interface VenueSwap {
   flow: TxFlow;
   /** Swaps the connected wallet sent from this browser, by either route, that the chain has not answered for yet. */
   pending: PendingTradesState;
+  /** What the chain says of one signature now: the check the notes are looked up with. */
+  checkSignature: CheckSignature;
 }
 
 export function useVenueSwap(o: {
@@ -190,5 +192,5 @@ export function useVenueSwap(o: {
   );
   const flow = useTxFlow(lazy, connection, settled, sentHere);
 
-  return { loading: on && latched && gateState.status === 'loading', unavailable, ready, api, cfg, rpc: connection, signerState, flow, pending };
+  return { loading: on && latched && gateState.status === 'loading', unavailable, ready, api, cfg, rpc: connection, signerState, flow, pending, checkSignature: check };
 }

@@ -382,6 +382,35 @@ describe("aggregator proxy — jupiter swap (POST path)", () => {
     }
   });
 
+  it("split asks its own bucket refuses spend nothing of Jupiter's: the visitor's next swap still goes through", async () => {
+    // Counting buckets, as Upstash keeps them: per IP per identifier, and in total.
+    const { checkRateLimit, checkGlobalLimit } = await import("../_lib/ratelimit.js");
+    const used = new Map();
+    const take = (key, limit) => {
+      const n = (used.get(key) ?? 0) + 1;
+      used.set(key, n);
+      return n <= limit;
+    };
+    checkRateLimit.mockImplementation(async (_req, _res, o) => take(`ip:${o.identifier}`, o.limit));
+    checkGlobalLimit.mockImplementation(async (_res, o) => take(`all:${o.identifier}`, o.limit));
+    try {
+      const body = { userPublicKey: "abc", quoteResponse: { x: 1 } };
+      const split = () => handler(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions"] }, body }), makeRes().res);
+      // Six reach Jupiter; the next 54 are refused by the split's own bucket.
+      for (let i = 0; i < 60; i++) await split();
+      expect(fetchMock).toHaveBeenCalledTimes(6);
+      // The visitor's Jupiter allowance (60 a minute) holds only the six that went through.
+      expect(used.get("ip:jupiter")).toBe(6);
+      const whole = makeRes();
+      await handler(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap"] }, body }), whole.res);
+      expect(whole.statusSpy).toHaveBeenCalledWith(200);
+      expect(fetchMock).toHaveBeenCalledTimes(7);
+    } finally {
+      checkRateLimit.mockImplementation(async () => true);
+      checkGlobalLimit.mockImplementation(async () => true);
+    }
+  });
+
   it("still refuses any other swap/v1 path", async () => {
     const req = makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions-x"] }, body: {} });
     const { res, statusSpy } = makeRes();
