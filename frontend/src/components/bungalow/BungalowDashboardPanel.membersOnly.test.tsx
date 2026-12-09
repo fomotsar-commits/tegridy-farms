@@ -413,6 +413,15 @@ describe('your positions: what the locks and pool shares hold, in USD', () => {
     expect(walletReads.readSolanaLadder).toHaveBeenCalledWith(WALLET_A, expect.objectContaining({ id: 'bayla', ladderPool: MEMBERS_ONLY.ladderPool }));
   });
 
+  it('a position whose page is closed is listed and counted, its title plain text, not a link', async () => {
+    fixtures.shares = { status: 'ok', rows: [row({ key: 's1', title: 'BAYLA / SOL pool', usd: 320, to: null })] };
+    mount(MEMBERS_ONLY);
+    const c = await waitFor(() => { const el = card(); expect(el).toBeTruthy(); return el!; });
+    expect(c.textContent).toContain('≈ $320.00');
+    expect(within(c).getByText('BAYLA / SOL pool')).toBeInTheDocument();
+    expect(within(c).queryByRole('link', { name: 'BAYLA / SOL pool' })).toBeNull();
+  });
+
   it("a room with its own ladder reads that room's ladder, not BAYLA's (owner, 2026-10-31)", async () => {
     const BOBO_LADDER = { ...MEMBERS_ONLY, id: 'bobo', symbol: 'BOBO', ladderPool: 'CX24Ti8vamGXAVF2T9bgJj3EfX627Na4tcXbfkaDz1pT' } as unknown as Dashboarded;
     fixtures.ladder = { status: 'ok', rows: [row({ key: 'l1', roomId: 'bobo', title: 'BOBO lock', to: '/earn/bobo' })] };
