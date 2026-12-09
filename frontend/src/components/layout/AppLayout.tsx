@@ -305,13 +305,24 @@ export function AppLayout() {
           spinner it is trying to explain. */}
       <WalletConnectWatchdog />
 
-      {/* F28: clear the fixed 56px header (+ notch inset) so top-right toasts
-          don't render behind/flush with the header on small screens. */}
+      {/* F28: at every width a toast rests under the header (as TopNav measures it) and
+          under the wrong-network banner (--app-alert-h, above), so neither's switch is covered.
+          sonner reads `offset` above 600px and `mobileOffset` at 600px and under. An object
+          leaves the sides it does not name at sonner's 24px, so `right` is named. */}
       <Toaster
         position="top-right"
         theme={isDark ? 'dark' : 'light'}
-        offset="calc(4.5rem + env(safe-area-inset-top, 0px))"
+        offset={{
+          top: 'calc(var(--app-header-h, calc(3.5rem + env(safe-area-inset-top, 0px))) + var(--app-alert-h, 0px) + 1rem)',
+          right: '4.5rem',
+        }}
+        mobileOffset={{
+          top: 'calc(var(--app-header-h, calc(3.5rem + env(safe-area-inset-top, 0px))) + var(--app-alert-h, 0px) + 0.5rem)',
+        }}
         toastOptions={{
+          // sonner draws a toast's button 24px tall; on a phone or an iPad (the app's
+          // `handheld:`, index.css) it takes the 44px floor.
+          classNames: { actionButton: 'handheld:min-h-[44px] handheld:min-w-[44px] handheld:justify-center' },
           style: {
             background: 'var(--color-bg-elevated)',
             border: '1px solid var(--color-border)',
