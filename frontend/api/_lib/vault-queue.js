@@ -724,12 +724,14 @@ const BEHIND = -32016;
  * this read's only (the shared helper is unchanged for its other callers):
  *   - an upstream that failed once in this read is not asked again, so a hung provider costs
  *     one timeout per read, not one per call;
- *   - a 200 whose body is not a readable answer is a failed try, so the next upstream is asked;
+ *   - a 200 whose body is not a readable answer is a failed try, so the next upstream is asked,
+ *     and so is one whose answer does not fit what was asked (`misfit` says why, null when it
+ *     fits): the check is inside the retry, so a wrong answer costs one try, never the read;
  *   - so is a node that says it is behind the slot this read asked for (minContextSlot): its
  *     "this account does not exist" could be an account it has not seen yet.
  * Any other JSON-RPC error is the chain's own answer: another node would say the same.
  */
-async function rpc(method, params, deps) {
+async function rpc(method, params, deps, misfit) {
   const all = solanaRpcUpstreams(deps.env);
   let failure = null;
   for (;;) {
@@ -757,8 +759,10 @@ async function rpc(method, params, deps) {
       res.body?.cancel?.().catch(() => {});
     }
     if (parsed?.error && parsed.error.code !== BEHIND) throw new Error(`the chain answered an error (${String(parsed.error.code ?? "")})`);
-    if (parsed?.result && Array.isArray(parsed.result.value)) return parsed.result;
-    failure = new Error(!res.ok ? `the chain answered HTTP ${res.status}` : parsed?.error ? "the node was behind the read" : "the chain's answer could not be read");
+    const result = parsed?.result;
+    const why = result && typeof result === "object" ? misfit(result) : null;
+    if (result && typeof result === "object" && why === null) return result;
+    failure = new Error(!res.ok ? `the chain answered HTTP ${res.status}` : parsed?.error ? "the node was behind the read" : (why ?? "the chain's answer could not be read"));
     deps.failed.add(urls[(res.upstream ?? urls.length) - 1]);
   }
 }
@@ -768,18 +772,35 @@ const bodyOf = (v) => (v && Array.isArray(v.data) && v.data[1] === "base64" ? Ui
 /** A read that depends on an earlier one is answered from that read's slot or later, never earlier. */
 const after = (slot) => (slot > 0 ? { minContextSlot: slot } : {});
 
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+/** One entry of a base64 getMultipleAccounts answer: null (no account), or its owner, executable flag and data. */
+const isAccount = (v) =>
+  v === null ||
+  (typeof v === "object" && !Array.isArray(v) && typeof v.owner === "string" && typeof v.executable === "boolean" &&
+    Array.isArray(v.data) && v.data.length === 2 && v.data[1] === "base64" && typeof v.data[0] === "string" && BASE64.test(v.data[0]));
+
+/**
+ * Why an answer to getMultipleAccounts does not fit the call (`n` keys, answered at slot `min` or
+ * later), or null when it fits. A node that answers 200 with any of these is that node failing.
+ */
+function accountsMisfit(r, n, min = 0) {
+  if (!Array.isArray(r.value)) return "the chain's answer could not be read";
+  if (r.value.length !== n) return "the chain answered for a different list of accounts";
+  const slot = r.context?.slot;
+  if (!Number.isSafeInteger(slot) || slot <= 0) return "the chain's answer did not say its slot";
+  if (slot < min) return "the node was behind the read";
+  if (!r.value.every(isAccount)) return "the chain's answer held an entry that is not an account in base64";
+  return null;
+}
+
 /** getMultipleAccounts, 100 keys a call, the calls sent together. */
 async function accounts(keys, deps, extra = {}) {
   const parts = [];
   for (let i = 0; i < keys.length; i += 100) parts.push(keys.slice(i, i + 100));
   const answers = await Promise.all(
-    parts.map(async (part) => {
-      const r = await rpc("getMultipleAccounts", [part, { ...FINAL, ...extra }], deps);
-      if (r.value.length !== part.length) throw new Error("the chain answered for a different list of accounts");
-      return r;
-    }),
+    parts.map((part) => rpc("getMultipleAccounts", [part, { ...FINAL, ...extra }], deps, (r) => accountsMisfit(r, part.length, extra.minContextSlot))),
   );
-  return { value: answers.flatMap((r) => r.value), slot: Math.max(0, ...answers.map((r) => Number(r.context?.slot) || 0)) };
+  return { value: answers.flatMap((r) => r.value), slot: Math.max(0, ...answers.map((r) => r.context.slot)) };
 }
 
 const u64le = (n) => {

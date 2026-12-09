@@ -568,8 +568,8 @@ describe("a program row says only what was read of that program", () => {
 });
 
 describe("a proposal that is there but cannot be read is listed, never dropped", () => {
-  it("a proposal account whose data comes back in another shape is unreadable, not absent", async () => {
-    const { fetchImpl } = chain({ override: { [FX.proposals[39].address]: { ...FX.proposals[39], rpcData: ["AAAA", "base58"] } } });
+  it("a proposal account whose bytes are not a proposal is unreadable, not absent", async () => {
+    const { fetchImpl } = chain({ override: { [FX.proposals[39].address]: { ...FX.proposals[39], rpcData: ["AAAA", "base64"] } } });
     const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
     expect(q.queued.find((p) => p.index === 39)).toMatchObject({ status: "unreadable", can_still_run: true });
   });
@@ -652,5 +652,64 @@ describe("the read keeps to one deadline, inside the function's limit", () => {
     expect(q.scanned).toEqual({ from: 1, to: 101 });
     expect(peak).toBe(2);
     expect(calls).toHaveLength(4 + 2);
+  });
+});
+
+describe("an answer that does not fit what was asked is that upstream failing: the next one is asked", () => {
+  // Each check runs inside the retry, so a node that answers 200 with the wrong thing costs one try,
+  // never the read. The five reads, and six ways a node can answer one of them wrongly.
+  const BUFFER_18 = "7ZSMwH3NXcJE2Am2Xui2TnziDUz56orwqBKcHeVevHuD";
+  const READS = {
+    multisig: (keys) => keys.length === 1 && keys[0] === MULTISIG,
+    programs: (keys) => keys.includes(VENUE_PROGRAMS[0].program),
+    proposals: (keys) => keys.includes(FX.proposals[39].address),
+    transactions: (keys) => keys.includes(FX.transactions[39].address),
+    targets: (keys) => keys.includes(BUFFER_18),
+  };
+  const MANGLES = {
+    'an empty list, {"value":[]}': () => ({ value: [] }),
+    "one account too many": (r) => ({ ...r, value: [...r.value, null] }),
+    "no slot": (r) => ({ value: r.value }),
+    "entries that are not accounts": (r) => ({ ...r, value: r.value.map(() => ({})) }),
+    "data in another encoding than asked": (r) => ({ ...r, value: r.value.map((v) => v && { ...v, data: [v.data[0], "base58"] }) }),
+    "a slot older than it was asked for, where nothing exists yet": (r, c) => ({ context: { slot: c.minContextSlot - 1 }, value: r.value.map(() => null) }),
+  };
+  // A node can only answer older than asked for a read that asks a slot (the ones after the first
+  // two), and #18's buffer is gone, so there is no target data to send in another encoding.
+  const cases = Object.keys(READS).flatMap((read) => Object.keys(MANGLES).map((how) => [read, how]))
+    .filter(([read, how]) => !(how.startsWith("a slot older") && (read === "multisig" || read === "programs")))
+    .filter(([read, how]) => !(how.startsWith("data in another") && read === "targets"));
+
+  it.each(cases)("the %s read answered with %s: the fallback answers it, and the page reads the same", async (read, how) => {
+    const right = await readVaultQueue({ fetchImpl: serveChain().fetchImpl, env: ENV, nowMs: () => NOW });
+    __resetVaultQueue();
+    const wrong = []; // whether each wrong answer really differs (a throw here would read as the node failing)
+    const { fetchImpl, calls } = serveChain({
+      mangle: {
+        url: ENV.SOLANA_RPC_URL,
+        fn: (r, c) => {
+          if (!READS[read](c.keys)) return r;
+          const out = MANGLES[how](r, c);
+          wrong.push(JSON.stringify(out) !== JSON.stringify(r));
+          return out;
+        },
+      },
+    });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(wrong).toEqual([true]); // asked once, answered wrongly, never asked again
+    expect(q).toEqual(right);
+    expect(calls.some((c) => c.url !== ENV.SOLANA_RPC_URL && READS[read](c.keys))).toBe(true);
+  });
+
+  it("when every upstream answers in another encoding, the read fails and says so: nothing is read as unreadable", async () => {
+    const { fetchImpl } = serveChain({ override: { [FX.proposals[39].address]: { ...FX.proposals[39], rpcData: ["AAAA", "base58"] } } });
+    const r = { headers: {}, statusCode: 0, body: null };
+    r.setHeader = (k, v) => { r.headers[k.toLowerCase()] = v; };
+    r.status = (s) => { r.statusCode = s; return r; };
+    r.json = (b) => { r.body = b; return r; };
+    await handleVaultQueue({ method: "GET", headers: {}, query: {} }, r, { fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(r.statusCode).toBe(502);
+    expect(r.headers["cache-control"]).toBe("private, no-store");
+    expect(r.body.detail).toMatch(/not an account/);
   });
 });

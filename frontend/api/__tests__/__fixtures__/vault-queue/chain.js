@@ -5,6 +5,8 @@
 // Per upstream URL: `hang` never answers (the try times out), `garble` answers a 200 that is not
 // JSON, and `lag` is a node behind the others: for a call that asks for any of `lag.hide`, it
 // answers from an older slot where those accounts do not exist yet. `onCall` runs first on each call.
+// `mangle: { url, fn }` lets that upstream answer a 200 the read did not ask for: `fn(result, call)`
+// gets the right answer (`call` = { keys, minContextSlot }) and returns what the node sends instead.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -13,7 +15,7 @@ export const FX = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta
 
 const rpcError = (code, message) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code, message } }), { status: 200 });
 
-export function chain({ override = {}, fail = false, fn = (impl) => impl, hang = null, garble = null, lag = null, onCall = null } = {}) {
+export function chain({ override = {}, fail = false, fn = (impl) => impl, hang = null, garble = null, lag = null, onCall = null, mangle = null } = {}) {
   const accounts = new Map();
   const put = (address, v) => v && accounts.set(address, v);
   put(FX.multisig.address, FX.multisig);
@@ -48,7 +50,9 @@ export function chain({ override = {}, fail = false, fn = (impl) => impl, hang =
       if (slice) data = data.subarray(slice.offset, slice.offset + slice.length);
       return { ...meta, data: [data.toString("base64"), "base64"] };
     });
-    return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { context: { slot }, value } }), { status: 200 });
+    let result = { context: { slot }, value };
+    if (mangle && url === mangle.url) result = mangle.fn(structuredClone(result), { keys, minContextSlot: min });
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }), { status: 200 });
   });
   return { fetchImpl, calls };
 }
