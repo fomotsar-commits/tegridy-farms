@@ -13,6 +13,7 @@ The site's Changelog tab shows both files.
 - The receipt card now reads Confirming, not Pending, for the few seconds after a transaction goes through, and pressing Share then asks you to wait a few seconds.
 - Pop-up notices now sit below the header and the wrong-network banner on every screen, so they no longer cover the wallet button or the banner's Switch now. On phones and iPads a notice's button, such as Check on Explorer, is tall enough for a thumb.
 - Dashboard: your range positions on Solana are listed under Positions and counted in the total, each with its pair, whether it is in range, what it holds now and the fees it has earned. Before, the total left them out, so a range LP saw less than they hold. When they cannot be read, the board says so and prints no total without them.
+- NFT lending, making an offer: switch wallets while a wrap or an approval is still confirming, and the form no longer takes the other wallet's WETH as proof it went through. If it can't tell, it says so, as for any wrap or approval it could not confirm.
 
 ### 2026-12-07
 
