@@ -54,6 +54,23 @@ simulation above opened the wallet's 170-byte Token-2022 account at exactly 1,51
 keeps passing, because it tests the arithmetic, not the network, so a green test run won't
 catch a stale figure.
 
+## 2026-12-04: a test row typed from memory kept a dead field green, because the code was written from the same memory
+
+**Believed:** OpenSea marks a trait bid with `criteria.trait = { type, value }`. The reading code's comment said so, and
+the test built its trait bid the same way and passed, so the trait panels were known to read trait bids.
+
+**Measured** (`offers/collection/nakamigos/all` through `/api/opensea`, one request, 2026-12-04): 32 of 50 rows were
+trait bids, each `criteria.traits: [{ type: "Type", value: "Ghost" }]` with `numeric_traits` and `encoded_token_ids`
+beside it. No row carried `criteria.trait`. A collection bid read `traits: null, numeric_traits: null,
+encoded_token_ids: "*"`. So the trait panels had said "No trait offers" against live bids, while the test agreed with
+the code. A second check written the same way, `numericTraits`, had matched nothing either: the field is
+`numeric_traits`. Fixed in #1433.
+
+**Do:** build a fixture for another company's API from a saved live response, cut down but never retyped, and say in
+the file when and how it was read (`frontend/src/nakamigos/__fixtures__/openseaOfferRows.js`). A test and the code
+agreeing on a field name proves nothing about the service: read it once. Copied rows carry real end times (these bids
+ended 7 minutes after the read), so a test that uses them holds the clock at the read time (`vi.setSystemTime`).
+
 ## 2026-12-04: a focus check right after `findBy` races the effect that moves focus, and `waitFor` around it hides the race
 
 **Believed:** the refused-pool cases of `LpDoor.test.tsx` failed now and then on CI (#1109, #1159,
