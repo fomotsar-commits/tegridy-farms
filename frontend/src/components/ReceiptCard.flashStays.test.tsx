@@ -1,6 +1,7 @@
-// The island's answer forty-two: an add's Share on X hands over the island's picture of that add, the flash behind it.
-// The picture's file is asked once the card rises (the add has landed), always from the network, and carries the band.
-// A tap never waits for it: until its ask ends with a GIF, the flash goes, exactly as today.
+// THE FLASH STAYS (the island's answer forty-four; the owner, 2026-12-09: "the current gifs that show when people add
+// LP are good, I dont want those to be superseded"). An add's Share on X hands the flash, with what went in across its
+// top, whatever the island holds under the add's own name: that picture is never asked for from this card and never
+// takes the flash's place. Forty-two's file 1 put it first at this tap; the island takes that back.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
@@ -101,102 +102,42 @@ const frames = async (share: ReturnType<typeof phone>, call = 0) => readGif(new 
 const FLASH_FRAMES = readGif(ISLAND)!.frames.length;
 const PICTURE_FRAMES = readGif(PICTURE)!.frames.length;
 
-describe('an add shares the island’s picture of it', () => {
+describe('an add shares the flash, always', () => {
   it('the picture is the test’s own: a frame short of the flash', () => {
     expect(PICTURE_FRAMES).toBe(FLASH_FRAMES - 1);
   });
 
-  it('the island has it: once its ask has ended, a tap hands over the add’s picture, with the flash’s words, under its own name', async () => {
+  it('the island holds the add’s own picture: a tap still hands the flash, under the flash’s name, and the picture is never asked for', async () => {
     const share = phone();
     island(() => gif(PICTURE));
-    act(() => raiseReceipt(added()));
-    await flush();
-    expect(addAsks()).toEqual([[ADD, { cache: 'reload' }]]);
-    fireEvent.click(shareLink());
-    await flush();
-    expect(share).toHaveBeenCalledTimes(1);
-    const data = share.mock.calls[0]![0];
-    expect(data.text).toBe(ADD_POST);
-    expect(data.files?.[0]?.name).toBe('memetics-finance-add-bayla.gif');
-    expect(await frames(share)).toBe(PICTURE_FRAMES);
-  });
-
-  it('the island is still making it (202 for ever): a tap hands the flash at once, as today', async () => {
-    const share = phone();
-    island(() => new Response('making it', { status: 202, headers: { 'retry-after': '5' } }));
     act(() => raiseReceipt(added()));
     await flush();
     fireEvent.click(shareLink());
     await flush();
     expect(note()).toBeNull();
     expect(share).toHaveBeenCalledTimes(1);
+    const data = share.mock.calls[0]![0];
+    expect(data.text).toBe(ADD_POST);
+    expect(data.files?.[0]?.name).toBe('memetics-finance-flash-bayla.gif');
     expect(await frames(share)).toBe(FLASH_FRAMES);
-    expect(share.mock.calls[0]![0].files?.[0]?.name).toBe('memetics-finance-flash-bayla.gif');
+    // Not as the card rises, not later, not after the tap.
     await flush(11_000);
-    expect(addAsks().length).toBeGreaterThan(1);
-    expect(addAsks().every(([, init]) => init?.cache === 'reload')).toBe(true);
-  });
-
-  it('the island answers 503: asked again after 3 s, twice at most; the flash goes, as today', async () => {
-    const share = phone();
-    island(() => new Response('the floor could not be read', { status: 503 }));
-    act(() => raiseReceipt(added()));
-    await flush();
-    fireEvent.click(shareLink());
-    await flush();
-    expect(await frames(share)).toBe(FLASH_FRAMES);
-    expect(addAsks()).toHaveLength(1);
-    await flush(3_000);
-    expect(addAsks()).toHaveLength(2);
-    await flush(3_100);
-    expect(addAsks()).toHaveLength(3);
-    await flush(3_100);
-    expect(addAsks()).toHaveLength(3);
-    fireEvent.click(shareLink());
-    await flush();
-    expect(await frames(share, 1)).toBe(FLASH_FRAMES);
-  });
-
-  it('a picture that comes after a tap is the file for the next tap', async () => {
-    const share = phone();
-    island((n) => (n === 1 ? new Response('no brick lit here for this wallet', { status: 404 }) : gif(PICTURE)));
-    act(() => raiseReceipt(added()));
-    await flush();
-    fireEvent.click(shareLink());
-    await flush();
-    expect(await frames(share)).toBe(FLASH_FRAMES);
-    await flush(3_100);
-    expect(addAsks()).toHaveLength(2);
-    fireEvent.click(shareLink());
-    await flush();
-    expect(await frames(share, 1)).toBe(PICTURE_FRAMES);
-  });
-
-  it('no flash on the island: a tap waits as today, and the add’s picture makes the button ready', async () => {
-    const share = phone();
-    let answer: (r: Response) => void = () => {};
-    fetchClip.mockImplementation((url) => (url === ADD ? new Promise<Response>((r) => { answer = r; }) : Promise.resolve(new Response('none', { status: 404 }))));
-    act(() => raiseReceipt(added()));
-    await flush();
-    fireEvent.click(shareLink());
-    expect(note()).toHaveTextContent('Getting your GIF…');
-    await act(async () => {
-      answer(gif(PICTURE));
-      await vi.advanceTimersByTimeAsync(20);
-    });
-    expect(note()).toHaveTextContent('Your GIF is ready. Tap Share on X.');
-    fireEvent.click(shareLink());
-    await flush();
-    expect(await frames(share)).toBe(PICTURE_FRAMES);
-  });
-
-  it('a receipt that carries no pool asks for no picture: the flash, as today', async () => {
-    phone();
-    island(() => gif(PICTURE));
-    act(() => raiseReceipt(added({ pool: undefined })));
-    await flush();
     expect(addAsks()).toHaveLength(0);
     expect(fetchClip).toHaveBeenCalledWith(FLASH);
+  });
+
+  it('a second tap hands the flash again', async () => {
+    const share = phone();
+    island(() => gif(PICTURE));
+    act(() => raiseReceipt(added()));
+    await flush();
+    fireEvent.click(shareLink());
+    await flush(4_000);
+    fireEvent.click(shareLink());
+    await flush();
+    expect(share).toHaveBeenCalledTimes(2);
+    expect(await frames(share, 1)).toBe(FLASH_FRAMES);
+    expect(addAsks()).toHaveLength(0);
   });
 
   it('a buy asks for no picture', async () => {
@@ -207,45 +148,30 @@ describe('an add shares the island’s picture of it', () => {
     expect(addAsks()).toHaveLength(0);
   });
 
-  describe('what went in stays on whichever file goes', () => {
+  describe('what went in stays on the flash', () => {
     let canvas: ReturnType<typeof fakeCanvas>;
     beforeEach(() => {
       canvas = fakeCanvas({ only: (c) => c.height === Math.round(c.width / 10) });
     });
     afterEach(() => canvas.restore());
     const DEPOSIT = { quote: 500_000_000n, quoteDecimals: 9, token: 1_234_567_890_000n, tokenDecimals: 6 };
-    const settle = () =>
-      act(async () => {
-        settleReceipt(SIG, { fee: { kind: 'add', network: '0.000005 SOL' }, deposit: DEPOSIT });
-        await vi.advanceTimersByTimeAsync(50);
-      });
-    const banded = async (share: ReturnType<typeof phone>, base: Uint8Array) => {
-      const out = readGif(new Uint8Array(await share.mock.calls[0]![0].files![0]!.arrayBuffer()))!;
-      const before = readGif(base)!;
-      expect([out.width, out.height, out.frames.length]).toEqual([before.width, before.height + Math.round(before.width / 10), before.frames.length]);
-    };
 
-    it('on the add’s picture', async () => {
+    it('the band is written across the flash, with the island holding the add’s picture', async () => {
       const share = phone();
       island(() => gif(PICTURE));
       act(() => raiseReceipt(added({ fee: { kind: 'reading' } })));
       await flush();
-      await settle();
+      await act(async () => {
+        settleReceipt(SIG, { fee: { kind: 'add', network: '0.000005 SOL' }, deposit: DEPOSIT });
+        await vi.advanceTimersByTimeAsync(50);
+      });
       fireEvent.click(shareLink());
       await flush();
-      await banded(share, PICTURE);
+      const out = readGif(new Uint8Array(await share.mock.calls[0]![0].files![0]!.arrayBuffer()))!;
+      const before = readGif(ISLAND)!;
+      expect([out.width, out.height, out.frames.length]).toEqual([before.width, before.height + Math.round(before.width / 10), before.frames.length]);
       expect(canvas.drawn.map((d) => d.text)).toEqual(['0.5 SOL', '  +  ', '1.23M $BAYLA']);
-    });
-
-    it('on the flash, when the picture is still being made', async () => {
-      const share = phone();
-      island(() => new Response('making it', { status: 202, headers: { 'retry-after': '5' } }));
-      act(() => raiseReceipt(added({ fee: { kind: 'reading' } })));
-      await flush();
-      await settle();
-      fireEvent.click(shareLink());
-      await flush();
-      await banded(share, ISLAND);
+      expect(addAsks()).toHaveLength(0);
     });
   });
 });
