@@ -352,17 +352,27 @@ export function withdrawUnconfirmedTx(hash: string): void {
  * `explorerUrl` should point at the REPLACEMENT, the transaction that did confirm.
  * With no recorded reason the copy makes no claim either way: the replacement may
  * be a speed-up, so the only honest advice is to look before sending again.
+ * `sender` names the wallet that sent it, when another is on screen.
  */
 export function surfaceReplacedTx(
   toast: UnconfirmedToastLike,
-  opts: { hash: string; replacement: ReceiptReplacement; explorerUrl: string },
+  opts: { hash: string; replacement: ReceiptReplacement; explorerUrl: string; sender?: string | null },
 ): void {
   const sent = shortHash(opts.hash);
   const took = shortHash(opts.replacement.hash);
   const { reason } = opts.replacement;
+  const by = opts.sender;
   const title = reason === 'cancelled' ? 'Transaction cancelled' : 'Transaction replaced';
-  const description =
-    reason === 'cancelled'
+  const description = by
+    ? reason === 'cancelled'
+      ? `${sent} was cancelled in wallet ${by}: an empty transaction (${took}) confirmed in its place, so what ` +
+        `that wallet sent did not happen.`
+      : reason === 'replaced'
+        ? `Wallet ${by} replaced ${sent} with a different transaction (${took}), which confirmed in its place. ` +
+          `What it sent did not happen as sent.`
+        : `Another transaction from wallet ${by} (${took}) confirmed in place of ${sent}. If it was sped up, it ` +
+          `went through; if it was cancelled or changed, it did not. Check it on the explorer before sending it again.`
+    : reason === 'cancelled'
       ? `${sent} was cancelled in your wallet: an empty transaction (${took}) confirmed in its ` +
         `place, so what you sent did not happen.`
       : reason === 'replaced'

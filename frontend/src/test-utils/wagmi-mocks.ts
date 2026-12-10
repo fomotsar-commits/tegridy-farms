@@ -40,6 +40,7 @@
  *   - `useWaitForTransactionReceipt` returns flags the test sets via
  *     `setWriteStatus`.
  */
+import { useRef } from 'react';
 import { vi } from 'vitest';
 
 export type Address = `0x${string}`;
@@ -99,6 +100,9 @@ interface WagmiMockState {
   refetchedWith: { functionName: string; args?: readonly unknown[] }[];
   /** When set, refetch() waits on it: a re-read the test settles itself. `only` holds one functionName's. */
   refetchHold: { until: Promise<void>; only?: string } | null;
+  /** When set, `isPending` and `data` are the last-pressed write hook's alone, as in wagmi; else every hook's. */
+  pendingPerHook: boolean;
+  lastWriter: object | null;
 }
 
 function defaultWriteStatus(): WriteStatus {
@@ -119,6 +123,8 @@ function defaultState(): WagmiMockState {
     refetched: [],
     refetchedWith: [],
     refetchHold: null,
+    pendingPerHook: false,
+    lastWriter: null,
   };
 }
 
@@ -139,6 +145,12 @@ export const wagmiMock = {
     state.refetched = next.refetched;
     state.refetchedWith = next.refetchedWith;
     state.refetchHold = next.refetchHold;
+    state.pendingPerHook = next.pendingPerHook;
+    state.lastWriter = next.lastWriter;
+  },
+  /** `isPending` and `data` follow the write hook last pressed, not every write hook on the page. */
+  pendingPerHook() {
+    state.pendingPerHook = true;
   },
   /** Which reads were asked for again, by functionName. */
   refetched: () => state.refetched,
@@ -275,13 +287,27 @@ vi.mock('wagmi', () => {
     return { data: arr, error: undefined, isLoading: false, isError: false, refetch: vi.fn() };
   };
 
-  const useWriteContract = () => ({
-    writeContract: state.writeContractMock,
-    data: state.writeStatus.hash,
-    isPending: state.writeStatus.isPending,
-    error: state.writeStatus.isTxError ? new Error('write failed') : undefined,
-    reset: vi.fn(),
-  });
+  const useWriteContract = () => {
+    // Each hook's own press, so `pendingPerHook` can tell which hook a pending prompt is in.
+    const self = useRef<{ write: (...args: unknown[]) => unknown } | null>(null);
+    if (!self.current) {
+      const me = {
+        write: (...args: unknown[]) => {
+          state.lastWriter = me;
+          return (state.writeContractMock as unknown as (...a: unknown[]) => unknown)(...args);
+        },
+      };
+      self.current = me;
+    }
+    const mine = !state.pendingPerHook || state.lastWriter === self.current;
+    return {
+      writeContract: state.pendingPerHook ? self.current.write : state.writeContractMock,
+      data: mine ? state.writeStatus.hash : undefined,
+      isPending: state.writeStatus.isPending && mine,
+      error: state.writeStatus.isTxError ? new Error('write failed') : undefined,
+      reset: vi.fn(),
+    };
+  };
 
   const useWaitForTransactionReceipt = () => ({
     // AUDIT FIX 2026-08-24 — model REAL wagmi, not a fiction: the receipt

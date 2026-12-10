@@ -17,12 +17,12 @@ import {
  * (lib/txErrors.ts); the revert's words stay with the caller.
  * A surface that can check the step on the chain passes `reread` (run when the wait ends
  * unread; the warning waits for it) and `landed` (that read shows the step done: no warning).
- * `sender` names the wallet that sent it while another is on screen.
+ * `sender` names the wallet that sent it while another is on screen. `waitEnded`: see useWaitEnded.
  */
 export function useReceiptOutcome(
   query: ReceiptQueryLike,
   opts: { hash: `0x${string}` | undefined; chainId: number; repeatCost: string; reread?: () => unknown; landed?: boolean; sender?: string | null },
-): ReturnType<typeof receiptOutcome> & { isRereading: boolean } {
+): ReturnType<typeof receiptOutcome> & { isRereading: boolean; waitEnded: boolean } {
   const { hash, chainId, repeatCost, reread, landed, sender } = opts;
   const outcome = receiptOutcome(query, hash);
   const step = useUnreadStep(outcome.isReceiptUnreadable, hash, reread, landed);
@@ -37,9 +37,22 @@ export function useReceiptOutcome(
     if (was.hash === hash && was.step === 'unseen' && !unconfirmedStillShown(hash)) return;
     surfaceUnconfirmedTx(toast, { hash, explorerUrl: getTxUrl(chainId, hash), repeatCost, sender });
   }, [step, hash, chainId, repeatCost, sender]);
-  useWithdrawOnAnswer(outcome.isSuccess || outcome.isReverted || outcome.isReplaced, hash);
-  useReplacedTxNotice(outcome, hash, chainId);
-  return { ...outcome, isRereading: step === 'reading' };
+  const answered = outcome.isSuccess || outcome.isReverted || outcome.isReplaced;
+  useWithdrawOnAnswer(answered, hash);
+  useReplacedTxNotice(outcome, hash, chainId, sender);
+  const waitEnded = useWaitEnded(answered || step === 'unseen' || step === 'landed', hash);
+  return { ...outcome, isRereading: step === 'reading', waitEnded };
+}
+
+/**
+ * Whether the wait for `hash` has had its answer: `answered` has been true for it. A tab back in
+ * front starts a receipt wait that ended unread over again, for up to 30 minutes; that is the
+ * same step, so it holds no other wallet's press again.
+ */
+export function useWaitEnded(answered: boolean, hash: string | undefined): boolean {
+  const [endedFor, setEndedFor] = useState<string>();
+  if (answered && hash && endedFor !== hash) setEndedFor(hash);
+  return !!hash && (answered || endedFor === hash);
 }
 
 /**
@@ -179,21 +192,28 @@ export function useWithdrawOnAnswer(answered: boolean, hash: string | undefined)
  * The "cancelled" / "replaced" warning for a receipt wait whose receipt turned out
  * to be another transaction's (see lib/txErrors.ts). For surfaces that call
  * `receiptOutcome()` directly; `useReceiptOutcome()` already includes it.
+ * `sender` names the wallet that sent it, as on screen when the answer came: once per answer.
  */
 export function useReplacedTxNotice(
   outcome: { isReplaced: boolean; replacement: ReceiptReplacement | null },
   hash: `0x${string}` | undefined,
   chainId: number,
+  sender?: string | null,
 ): void {
   const { isReplaced, replacement } = outcome;
   const replacementHash = replacement?.hash;
   const reason = replacement?.reason;
+  const by = useRef(sender);
+  useEffect(() => {
+    by.current = sender;
+  });
   useEffect(() => {
     if (!isReplaced || !hash || !replacementHash || !reason) return;
     surfaceReplacedTx(toast, {
       hash,
       replacement: { hash: replacementHash, reason },
       explorerUrl: getTxUrl(chainId, replacementHash),
+      sender: by.current,
     });
   }, [isReplaced, hash, replacementHash, reason, chainId]);
 }

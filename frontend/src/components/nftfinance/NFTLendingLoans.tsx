@@ -74,6 +74,11 @@ export function WaitingFor({ step, from }: { step: string; from: string }) {
   );
 }
 
+/** Under a held press: a wait can outlast a step that is never mined by 30 minutes. */
+export function HeldNote() {
+  return <p className="text-white/70 text-[11px] mt-1">Taking long? Reloading the page stops the wait and undoes nothing.</p>;
+}
+
 export function MyLoansTab() {
   const { address, isConnected } = useAccount();
   const loans = useBookLoans(LENDING_LIVE ? address : undefined);
@@ -114,6 +119,8 @@ export function MyLoansTab() {
     <div className="space-y-6">
       {loans.isLoading ? (
         <div className="text-center py-12 text-white/70 text-[13px]">Loading loans...</div>
+      ) : loans.isError && rows.length > 0 ? (
+        <Notice title="Couldn't refresh your loans." line="These are as last read." />
       ) : loans.isError ? (
         <Notice title="Couldn't load your loans." line="The offer book did not answer. Your loans are safe on chain; try again in a moment." />
       ) : rows.length === 0 ? (
@@ -311,7 +318,7 @@ function LoanCard({ row, chainHash, userAddress, carry, senders }: {
   // wrap or an approval, the book (which reads that transaction itself) for a repayment or a
   // claim. Never the WETH for those: a repayment that landed spent the allowance. A step then
   // shown done (a later one due, or the book names how the loan closed) draws no warning.
-  const { isSuccess: txOk, isReverted: txReverted, isRereading: txRereading, isReceiptUnreadable: txUnread } = useReceiptOutcome(txQuery, {
+  const { isSuccess: txOk, isReverted: txReverted, isRereading: txRereading, isReceiptUnreadable: txUnread, waitEnded: txEnded } = useReceiptOutcome(txQuery, {
     hash: tx.data,
     chainId: CHAIN_ID,
     repeatCost: REPEAT_COST[sent],
@@ -422,7 +429,8 @@ function LoanCard({ row, chainHash, userAddress, carry, senders }: {
     if (!ok) toast.error(`Could not build the calendar file. The loan is due ${formatDue(end)}.`);
   };
 
-  const out = tx.isPending || txQuery.isLoading || txRereading;
+  // Out until answered; a tab back in front waits for an answered one's receipt again.
+  const out = tx.isPending || ((txQuery.isLoading || txRereading) && !txEnded);
   useEffect(() => {
     carry(row.loanId, out ? row : null);
   }, [carry, out, row]);
@@ -614,24 +622,30 @@ function LoanCard({ row, chainHash, userAddress, carry, senders }: {
           {busy ? busyLabel : 'Claim the NFT'}
         </button>
       )}
+      {isLender && view === 'overdue' && heldFor && <HeldNote />}
     </div>
   );
 }
 
 /* ─── My open offers ────────────────────────────────────────────── */
+const offerKey = (r: BookOffer) => `${r.offer.lender.toLowerCase()}-${r.offer.offerId}`;
+
 function MyOffers({ rows, loading, failed }: { rows: BookOffer[]; loading: boolean; failed: boolean }) {
-  if (loading) return null;
+  // The wallet on screen's own offers. A row whose cancel is out stays through a switch, as a loan card does.
+  const { shown, carry } = useCarriedRows(rows, offerKey);
+  if (loading && shown.length === 0) return null;
   return (
     <div className="space-y-2" data-dwg="offers">
       <p className="text-white/90 text-[11px] uppercase tracking-wider" style={LABEL_STYLE}>Your open offers</p>
-      {failed ? (
+      {loading ? null : failed ? (
         <p className="text-white/70 text-[12px]">Couldn&apos;t load your offers right now.</p>
       ) : rows.length === 0 ? (
         <p className="text-white/70 text-[12px]">None. Make one in the Lend tab.</p>
-      ) : (
+      ) : null}
+      {shown.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {rows.map((r) => (
-            <MyOfferRow key={r.offer.offerId} row={r} />
+          {shown.map((r) => (
+            <MyOfferRow key={offerKey(r)} row={r} carry={carry} />
           ))}
         </div>
       )}
@@ -639,29 +653,40 @@ function MyOffers({ rows, loading, failed }: { rows: BookOffer[]; loading: boole
   );
 }
 
-function MyOfferRow({ row }: { row: BookOffer }) {
+function MyOfferRow({ row, carry }: { row: BookOffer; carry: (key: string, row: BookOffer | null) => void }) {
+  const { address } = useAccount();
   const chainId = useChainId();
   const refreshBook = useRefreshBook();
   const o = row.offer;
   const cancel = useWriteContract();
   const cancelQuery = useWaitForTransactionReceipt({ hash: cancel.data, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
-  const { isSuccess: cancelled, isReverted } = useReceiptOutcome(cancelQuery, {
+  // The wallet that sent the cancel: a notice about it names that wallet to another one.
+  const [sentBy, setSentBy] = useState<Address>();
+  const sentFrom = sentBy && !(address && sameAddress(sentBy, address)) ? shortenAddress(sentBy) : null;
+  const { isSuccess: cancelled, isReverted, waitEnded } = useReceiptOutcome(cancelQuery, {
     hash: cancel.data,
     chainId: CHAIN_ID,
     repeatCost: 'cancelling again only costs gas.',
+    sender: sentFrom,
   });
   useEffect(() => {
     if (!cancelled) return;
-    toast.success('Offer cancelled on-chain. Nobody can take it now.');
+    toast.success(sentFrom ? `The offer from wallet ${sentFrom} is cancelled on-chain. Nobody can take it now.` : 'Offer cancelled on-chain. Nobody can take it now.');
     void syncOffer(o.lender, o.offerId).catch(() => undefined).finally(refreshBook);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once per confirmed tx
   }, [cancelled]);
   useEffect(() => {
-    if (isReverted) toast.error('Cancelling reverted on-chain. The offer is still open.');
+    if (isReverted) toast.error(sentFrom ? `Cancelling in wallet ${sentFrom} reverted on-chain. The offer is still open.` : 'Cancelling reverted on-chain. The offer is still open.');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per reverted cancel, not again on a wallet switch
   }, [isReverted]);
+  const out = cancel.isPending || (cancelQuery.isLoading && !waitEnded);
+  useEffect(() => {
+    carry(offerKey(row), out ? row : null);
+  }, [carry, out, row]);
 
   const handleCancel = () => {
     if (chainId !== CHAIN_ID) { toast.error('Please switch to Ethereum Mainnet'); return; }
+    setSentBy(address);
     cancel.writeContract(
       { chainId: CHAIN_ID, address: GONDI_LOAN_ADDRESS, abi: GONDI_LOAN_ABI, functionName: 'cancelOffer', args: [BigInt(o.offerId)] },
       { onError: (err) => surfaceTxError(err, toast, { component: 'NFTLendingLoans.cancelOffer' }) },
@@ -683,6 +708,19 @@ function MyOfferRow({ row }: { row: BookOffer }) {
     reusable && typeof usedRead.data === 'bigint'
       ? `${(usedRead.data / BigInt(o.principalAmount)).toString()} of ${loansPerOffer(o).toString()} taken · `
       : '';
+  // Carried to a wallet that is not its lender: what it waits on, and nothing to press.
+  if (!(address && sameAddress(o.lender, address))) {
+    return (
+      <div className="rounded-xl p-3" data-dwg="offer-row" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }}>
+        <p className="text-white text-[13px] font-semibold">
+          {fmtWethUp(BigInt(o.principalAmount))} WETH · {bpsToPercent(Number(o.aprBps))}% · {formatDuration(Number(o.duration))}
+        </p>
+        <p className="text-white/80 text-[11px]" role="status">
+          {sentFrom ? `The cancel from wallet ${sentFrom} is still on its way. This row stays until it is answered.` : 'Not an offer of this wallet.'}
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="rounded-xl p-3 flex items-center justify-between gap-3" data-dwg="offer-row" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }}>
       <div className="min-w-0">

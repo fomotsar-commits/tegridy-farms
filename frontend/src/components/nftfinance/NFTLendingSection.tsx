@@ -54,7 +54,7 @@ import { artImgProps } from '../../lib/artSrcSet';
 import { useWalletCollectionNfts } from '../../lib/gondi/walletNfts';
 import { FLOOR_SHARES, floorShareAmount, lendLinkCollection, lenderLink, rateRank, requestAsLendForm } from '../../lib/gondi/lendDesk';
 import { useLendingMarket } from '../../lib/gondi/lenderPitch';
-import { MyLoansTab, WaitingFor } from './NFTLendingLoans';
+import { HeldNote, MyLoansTab, WaitingFor } from './NFTLendingLoans';
 import { LoanTimeline } from './LoanTimeline';
 import { LenderMarketPanel } from './LenderMarketPanel';
 import { LoanWall } from '../dwg/LoanWall';
@@ -382,7 +382,7 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
   const wrapQuery = useWaitForTransactionReceipt({ hash: wrapTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   // An unread wrap or approval may have landed: its read is made again, or the form still offers
   // it. The form waits for that read, and a step it shows done draws no warning.
-  const { isSuccess: wrapOk, isReverted: wrapReverted, isRereading: wrapRereading } = useReceiptOutcome(wrapQuery, {
+  const { isSuccess: wrapOk, isReverted: wrapReverted, isRereading: wrapRereading, waitEnded: wrapEnded } = useReceiptOutcome(wrapQuery, {
     hash: wrapTx,
     chainId: CHAIN_ID,
     repeatCost: 'wrapping again turns more of your ETH into WETH, which you can unwrap.',
@@ -392,7 +392,7 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
   });
   const { writeContract: approve, data: approveTx, isPending: approving, reset: resetApprove } = useWriteContract();
   const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
-  const { isSuccess: approveOk, isReverted: approveReverted, isRereading: approveRereading } = useReceiptOutcome(approveQuery, {
+  const { isSuccess: approveOk, isReverted: approveReverted, isRereading: approveRereading, waitEnded: approveEnded } = useReceiptOutcome(approveQuery, {
     hash: approveTx,
     chainId: CHAIN_ID,
     repeatCost: 'a second approval only costs gas.',
@@ -432,9 +432,10 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
   const wrapWaits = wrapTarget !== null && mine(wrapTarget) && (wrapQuery.isLoading || wrapRereading);
   const approveWaits = approveTarget !== null && mine(approveTarget) && (approveQuery.isLoading || approveRereading);
   // One wrap and one approval at a time: another wallet's press of the same step would replace
-  // the one still out, and every check on it, so that press waits and says for whom.
-  const wrapHeld = wrapFrom !== null && (wrapping || wrapQuery.isLoading || wrapRereading);
-  const approveHeld = approveFrom !== null && (approving || approveQuery.isLoading || approveRereading);
+  // the one still out, and every check on it, so that press waits and says for whom. Until it is
+  // answered: a tab back in front waits for an answered one's receipt again.
+  const wrapHeld = wrapFrom !== null && (wrapping || ((wrapQuery.isLoading || wrapRereading) && !wrapEnded));
+  const approveHeld = approveFrom !== null && (approving || ((approveQuery.isLoading || approveRereading) && !approveEnded));
   const busy = (wrapping && !wrapFrom) || wrapWaits || (approving && !approveFrom) || approveWaits || signing || back.rereading;
 
   const preflight = (): boolean => {
@@ -838,6 +839,7 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
       >
         {primary.label}
       </button>
+      {isConnected && !back.rereading && ((step === 0 && wethShort !== null && wethShort > 0n && wrapHeld) || (step === 1 && approveHeld)) && <HeldNote />}
       {/* A card like the ones above it, so the small print reads over the page's art. It reads as one
           press, so its summary takes the card's whole width (FinePrint's own is inline). */}
       <div className="relative isolate rounded-xl px-3 [&_summary]:flex [&_summary]:w-full" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }} data-testid="lend-about-offers">
@@ -1062,7 +1064,7 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
 
   const { writeContract: approveNft, data: approveTx, isPending: approving } = useWriteContract();
   const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
-  const { isSuccess: approveOk, isReverted: approveReverted } = useReceiptOutcome(approveQuery, {
+  const { isSuccess: approveOk, isReverted: approveReverted, waitEnded: approveEnded } = useReceiptOutcome(approveQuery, {
     hash: approveTx,
     chainId: CHAIN_ID,
     repeatCost: 'a second approval only costs gas.',
@@ -1085,7 +1087,7 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
 
   const { writeContract: emitLoan, data: borrowTx, isPending: borrowing } = useWriteContract();
   const borrowQuery = useWaitForTransactionReceipt({ hash: borrowTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
-  const { isSuccess: borrowOk, isReverted: borrowReverted } = useReceiptOutcome(borrowQuery, {
+  const { isSuccess: borrowOk, isReverted: borrowReverted, waitEnded: borrowEnded } = useReceiptOutcome(borrowQuery, {
     hash: borrowTx,
     chainId: CHAIN_ID,
     repeatCost: 'borrowing again opens a second loan if the offer still has room, or reverts.',
@@ -1180,7 +1182,14 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   const blocked = status !== 'live';
   const approveOut = approving || approveQuery.isLoading;
   const borrowOut = borrowing || borrowQuery.isLoading;
-  const stepDisabled = !isConnected || blocked || pledgedId === null || knownNotOwned || (approvedForPledged ? borrowOut : approveOut);
+  // Another wallet's step holds this one until it is answered: a tab back in front waits for an
+  // answered one's receipt again.
+  const approveHeld = !!approveFrom && (approving || (approveQuery.isLoading && !approveEnded));
+  const borrowHeld = !!borrowFrom && (borrowing || (borrowQuery.isLoading && !borrowEnded));
+  const held = approvedForPledged ? borrowHeld : approveHeld;
+  const stepDisabled =
+    !isConnected || blocked || pledgedId === null || knownNotOwned ||
+    (approvedForPledged ? (borrowFrom ? borrowHeld : borrowOut) : approveFrom ? approveHeld : approveOut);
 
   return (
     <div
@@ -1344,9 +1353,10 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
                 style={stepDisabled ? FADED : undefined}
               >
                 {approvedForPledged
-                  ? borrowFrom && borrowOut ? <WaitingFor step="loan" from={borrowFrom} /> : borrowing ? 'Confirm...' : borrowQuery.isLoading ? 'Opening loan...' : 'Take Loan'
-                  : approveFrom && approveOut ? <WaitingFor step="approval" from={approveFrom} /> : approving ? 'Confirm...' : approveQuery.isLoading ? 'Approving...' : 'Approve NFT'}
+                  ? borrowHeld ? <WaitingFor step="loan" from={borrowFrom!} /> : borrowFrom ? 'Take Loan' : borrowing ? 'Confirm...' : borrowQuery.isLoading ? 'Opening loan...' : 'Take Loan'
+                  : approveHeld ? <WaitingFor step="approval" from={approveFrom!} /> : approveFrom ? 'Approve NFT' : approving ? 'Confirm...' : approveQuery.isLoading ? 'Approving...' : 'Approve NFT'}
               </button>
+              {held && <HeldNote />}
             </div>
           </m.div>
         )}
