@@ -31,6 +31,8 @@ export const LOCKED_LP = 100n;
 
 /** The share account's transactions read for the day, newest first, as one page of the ledger (txHistory.ts). */
 export const HISTORY_PAGE = 20;
+/** Pages the day's walk reads before it answers none: the page's own five (txHistory.ts HISTORY_PAGES_MAX). */
+export const HISTORY_PAGES = 5;
 /** Transactions asked at once: a page in four rounds stays under the public node's limit. */
 const TX_ROUND = 5;
 /** The whole read, every call in it. The island waits 6 s. */
@@ -235,7 +237,7 @@ export function litSince(entries, lpAmount, chainNow) {
  */
 function rpcWithin(deadline) {
   let urls = solanaRpcUpstreams();
-  return async (method, params) => {
+  const call = async (method, params) => {
     const left = deadline - Date.now();
     if (left < 250) throw new Error("the read ran out of time");
     const tried = urls;
@@ -250,6 +252,9 @@ function rpcWithin(deadline) {
     if (json.error || !("result" in json)) throw new Error(`solana rpc did not answer ${method}`);
     return json.result;
   };
+  /** What is left of the read's budget, for a walk that must not begin what it cannot finish. */
+  call.left = () => deadline - Date.now();
+  return call;
 }
 
 function account(v) {
@@ -279,18 +284,40 @@ async function sharesHeld(rpc, wallet, lpMint) {
   });
 }
 
-/** The day's proof over the share account's newest page, read in rounds and stopped at the start it finds. */
+/** How many pages the walk may read: the BRICK_PAGES knob, from 1 (one page, the read as it was) to HISTORY_PAGES. */
+export function historyPages(env = process.env) {
+  const asked = Math.trunc(Number(env.BRICK_PAGES));
+  return asked >= 1 ? Math.min(asked, HISTORY_PAGES) : HISTORY_PAGES;
+}
+
+/**
+ * The day's proof over the share account's history, newest first: a page at a time, each read in rounds and
+ * stopped at the start it finds. A wallet that adds often puts its start past the newest page, so the walk
+ * reads on with `before`, to historyPages() pages or a short one. A later page, and each round of it, is begun
+ * only with a whole try left of the read's budget: without it the day is none, as one page answered it, never
+ * a failed read. The first page is read as it always was.
+ */
 async function readLitSince(rpc, share, held, chainNow) {
-  const sigs = await rpc("getSignaturesForAddress", [share.lpAccount, { limit: HISTORY_PAGE, commitment: "confirmed" }]);
-  if (!Array.isArray(sigs) || sigs.length > HISTORY_PAGE) throw new Error("getSignaturesForAddress: no page");
-  for (const s of sigs) if (typeof s?.signature !== "string") throw new Error("getSignaturesForAddress: an entry carried no signature");
+  const pages = historyPages();
   const entries = [];
-  for (let i = 0; i < sigs.length; i += TX_ROUND) {
-    const round = sigs.slice(i, i + TX_ROUND);
-    const raws = await Promise.all(round.map((s) => rpc("getTransaction", [s.signature, { encoding: "json", maxSupportedTransactionVersion: 1, commitment: "confirmed" }])));
-    for (const raw of raws) entries.push(classifyEntry(raw === null ? null : parseTx(raw), share));
-    const since = litSince(entries, held, chainNow);
-    if (since !== undefined) return since;
+  let before;
+  for (let page = 0; page < pages; page++) {
+    const later = page > 0;
+    if (later && rpc.left() < TRY_MS) return null;
+    const sigs = await rpc("getSignaturesForAddress", [share.lpAccount, { limit: HISTORY_PAGE, ...(later ? { before } : {}), commitment: "confirmed" }]);
+    if (!Array.isArray(sigs) || sigs.length > HISTORY_PAGE) throw new Error("getSignaturesForAddress: no page");
+    for (const s of sigs) if (typeof s?.signature !== "string") throw new Error("getSignaturesForAddress: an entry carried no signature");
+    for (let i = 0; i < sigs.length; i += TX_ROUND) {
+      if (later && rpc.left() < TRY_MS) return null;
+      const round = sigs.slice(i, i + TX_ROUND);
+      const raws = await Promise.all(round.map((s) => rpc("getTransaction", [s.signature, { encoding: "json", maxSupportedTransactionVersion: 1, commitment: "confirmed" }])));
+      for (const raw of raws) entries.push(classifyEntry(raw === null ? null : parseTx(raw), share));
+      const since = litSince(entries, held, chainNow);
+      if (since !== undefined) return since;
+    }
+    // A short page is the account's whole history: there is no older start to find.
+    if (sigs.length < HISTORY_PAGE) return null;
+    before = sigs[sigs.length - 1].signature;
   }
   return null;
 }
@@ -344,6 +371,8 @@ export async function handleBrick(req, res, { programId = CP_SWAP_PROGRAM } = {}
   if (!asked) return res.status(400).json({ error: "Malformed brick link" });
   // A read costs at most 24 chain calls (a lit brick: 4, and one page of 20 transactions), a position's 3, so
   // the caps are lower than the position's. Both are knobs: BRICK_IP_RPM (30) and BRICK_GLOBAL_RPM (120).
+  // A start older than one page is read on for (readLitSince): 21 more chain calls a page, 108 at the most in a
+  // read. BRICK_PAGES (5) is that knob; at 1 the read is one page, as the line above counts it.
   const perCaller = await checkRateLimit(req, res, { limit: Number(process.env.BRICK_IP_RPM) || 30, windowSec: 60, identifier: "brick-ip" });
   if (!perCaller) return;
   for (const h of ["X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"]) res.removeHeader?.(h);
