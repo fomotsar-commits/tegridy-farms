@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import {
   useAccount,
@@ -21,6 +21,7 @@ import { recordSettlement } from '../../lib/commerce/store';
 import { canSign, settlementStandingText, type SettlementAttestation } from '../../lib/commerce/settlement';
 import { judgeReceipt } from '../../lib/commerce/receiptProof';
 import { paymentLinkUrl } from '../../lib/commerce/paymentLink';
+import { forgetSentPayment, readSentPayment, recordSentPayment, sentPaymentKey, subscribeSentPayments } from '../../lib/commerce/sentPayments';
 import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome, shortHash, STILL_PENDING_ADVICE } from '../../lib/txErrors';
 import { getTxUrl } from '../../lib/explorer';
 import { SettlementDisclosure } from './SettlementDisclosure';
@@ -93,6 +94,8 @@ export interface CheckoutWidgetProps {
 }
 
 type PostState = { kind: 'idle' } | { kind: 'sent'; detail: string } | { kind: 'failed'; detail: string };
+
+const PAY_AGAIN = 'I checked my wallet, let me pay again';
 
 const CARD = 'rounded-xl border border-white/15 bg-white/[0.02] p-4';
 const AMBER_CARD = 'rounded-xl border border-amber-400/30 bg-amber-400/[0.06] p-4';
@@ -168,8 +171,21 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
     query: { enabled: Boolean(invoice && address) },
   });
 
-  const { writeContract, data: txHash, isPending, reset } = useWriteContract();
-  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
+  // The payment noted for this invoice (lib/commerce/sentPayments.ts) is judged here after a
+  // reload, from another tab, and when the wallet answered after the page was left.
+  const sentKey = invoice ? sentPaymentKey(invoice) : null;
+  const noted = useSyncExternalStore(subscribeSentPayments, () => (sentKey ? readSentPayment(sentKey) : null), () => null);
+  const [pressedKey, setPressedKey] = useState<string | null>(null);
+
+  const { writeContractAsync, data: txHash, isPending, reset } = useWriteContract();
+  // wagmi's own hash belongs to the invoice it was pressed on, never to another one drawn here.
+  const hash = noted ?? (pressedKey === null || pressedKey === sentKey ? txHash : undefined);
+  const receiptQuery = useWaitForTransactionReceipt({
+    hash,
+    chainId: invoice?.chainId,
+    onReplaced: noteReplacement,
+    timeout: RECEIPT_WAIT_TIMEOUT_MS,
+  });
   const { data: receipt, isLoading: isConfirming, isSuccess: isReceiptFetched } = receiptQuery;
   // AUDIT (receipt-status, 2026-08-24): wagmi's `isSuccess` only means the receipt
   // was FETCHED. Only `receipt.status === 'success'` is a real success, and since
@@ -187,11 +203,19 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
   // judged the cancel. A speed-up's is the payment itself, but under a new hash,
   // and the proof link and the merchant's record were both bound to the hash
   // that never mined. `paidHash` is the one that did.
-  const outcome = receiptOutcome(receiptQuery, txHash);
+  const outcome = receiptOutcome(receiptQuery, hash);
   const { isReverted, isReceiptUnreadable, isReplaced } = outcome;
   const replacementHash = outcome.replacement?.hash;
   const replacementReason = outcome.replacement?.reason;
-  const paidHash = replacementReason === 'repriced' ? replacementHash : txHash;
+  const paidHash = replacementReason === 'repriced' ? replacementHash : hash;
+  // A speed-up is the same payment under a new hash, and the old one never mines.
+  useEffect(() => {
+    if (sentKey && replacementReason === 'repriced' && replacementHash) recordSentPayment(sentKey, replacementHash);
+  }, [sentKey, replacementReason, replacementHash]);
+  // No money moved on a revert or a cancel. Anything else sent may have paid, so Pay stays off.
+  const noMoneyMoved = isReverted || replacementReason === 'cancelled';
+  const spent = hash !== undefined && !noMoneyMoved;
+  const waiting = isPending || (hash !== undefined && isConfirming);
   const { data: block } = useBlock({
     blockNumber: receipt?.blockNumber,
     chainId: invoice?.chainId,
@@ -230,16 +254,29 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
   const holdsEnough = invoice !== null && balance.kind === 'read' && balance.value >= invoice.settleAmount;
   const knownShort = invoice !== null && balance.kind === 'read' && balance.value < invoice.settleAmount;
 
-  async function payNow() {
-    if (!invoice || !address) return;
-    writeContract({
+  function payNow() {
+    if (!invoice || !address || !sentKey) return;
+    // Asked again right here: another tab may have paid since this button was drawn.
+    const out = readSentPayment(sentKey);
+    if (out !== null && !(out === hash && noMoneyMoved)) return;
+    letGo();
+    setPressedKey(sentKey);
+    // Noted from the promise, which still answers when the page has been left. A refusal sends nothing.
+    writeContractAsync({
       address: invoice.settleToken,
       abi: ERC20_ABI,
       functionName: 'transfer',
       // The INVOICE amount. Never a balance, never a quote output.
       args: [invoice.merchant, invoice.settleAmount],
       chainId: invoice.chainId,
-    });
+    }).then((sentHash) => recordSentPayment(sentKey, sentHash), () => {});
+  }
+
+  /** Stop judging the payment that was out. */
+  function letGo() {
+    if (sentKey) forgetSentPayment(sentKey);
+    reset();
+    setPosted({ kind: 'idle' });
   }
 
   async function reportPayment() {
@@ -388,6 +425,16 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
   if (!invoice) return null;
 
   const due = `${formatScaled(invoice.settleAmount, invoice.settleDecimals)} ${invoice.settleSymbol}`;
+  // A proof link carries a payment's hash: it is for checking, and offers nothing to pay.
+  const proofLink = link.status === 'verified' && link.tx !== null;
+  const canPay = tokenCheck.verdict === 'matches' && !!quote.plan && canSign(quote.plan) && !proofLink;
+  // The button stays, disabled, while a payment is being answered, and goes once one is out.
+  const offerPay = canPay && (waiting || !spent);
+  const release = (label: string) => (
+    <button type="button" onClick={letGo} className="btn-secondary mt-2 min-h-11 px-4 py-1.5 text-[12px]">
+      {label}
+    </button>
+  );
 
   return (
     <div className="space-y-4">
@@ -515,196 +562,218 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
           ) : null}
 
           {quote.detail ? <p className="text-[12px] leading-relaxed text-amber-200/85">{quote.detail}</p> : null}
+        </>
+      ) : null}
 
-          {quote.plan && canSign(quote.plan) ? (
-            <section className={`relative isolate ${CARD}`}>
-              <CardArt pageId="checkout" idx={7} />
-              {balance.kind === 'reading' ? (
-                <p className="text-[13px] text-white/70" aria-busy="true">
-                  Reading your {invoice.settleSymbol} balance…
+      {proofLink ? (
+        <p className="text-[13px] leading-relaxed text-white/75">
+          This is a proof link, so nothing is offered to pay here. To pay, open the invoice link the merchant sent.
+        </p>
+      ) : null}
+
+      {/* ── Pay, and what became of the payment ────────────────────────── */}
+
+      {canPay || hash !== undefined ? (
+        <section className={`relative isolate ${CARD}`}>
+          <CardArt pageId="checkout" idx={7} />
+          {offerPay && balance.kind === 'reading' ? (
+            <p className="text-[13px] text-white/70" aria-busy="true">
+              Reading your {invoice.settleSymbol} balance…
+            </p>
+          ) : null}
+
+          {offerPay && balance.kind === 'unread' ? (
+            <>
+              <p className="text-[13px] leading-relaxed text-white/85">
+                Your {invoice.settleSymbol} balance on chain {invoice.chainId} could not be read. That is the
+                RPC, not your wallet.
+              </p>
+              <button
+                type="button"
+                onClick={() => void refetchBalance()}
+                className="btn-secondary mt-3 min-h-11 px-4 py-1.5 text-[12px]"
+              >
+                Try again
+              </button>
+            </>
+          ) : null}
+
+          {offerPay && holdsEnough ? (
+            <>
+              <p className="text-[13px] leading-relaxed text-white/75">
+                You hold the {invoice.settleSymbol}. This signs one transfer of exactly {due} to the merchant.
+              </p>
+              <button
+                type="button"
+                onClick={payNow}
+                disabled={waiting}
+                className="btn-primary mt-3 min-h-11 px-5 py-2 text-[13px]"
+              >
+                {isPending
+                  ? 'Confirm in your wallet…'
+                  : waiting
+                    ? 'Waiting for the chain…'
+                    : 'Pay the exact amount'}
+              </button>
+            </>
+          ) : null}
+
+          {canPay && !spent && knownShort ? (
+            <>
+              <p className="text-[13px] font-medium text-white">Step 1 happens on the trade surface</p>
+              <p className="mt-2 text-[13px] leading-relaxed text-white/75">
+                Get {due} on{' '}
+                <Link to="/swap" className="underline">
+                  the trade page
+                </Link>
+                , then come back to sign the exact transfer here.
+              </p>
+              <FinePrint summary="Why no swap here" className="mt-1">
+                <p>
+                  This checkout does not swap for you. The routers it compares are quote-only on this
+                  deployment, so a swap signed here would fill at a price other than the one shown above.
                 </p>
-              ) : null}
+              </FinePrint>
+            </>
+          ) : null}
 
-              {balance.kind === 'unread' ? (
-                <>
-                  <p className="text-[13px] leading-relaxed text-white/85">
-                    Your {invoice.settleSymbol} balance on chain {invoice.chainId} could not be read. That is the
-                    RPC, not your wallet.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void refetchBalance()}
-                    className="btn-secondary mt-3 min-h-11 px-4 py-1.5 text-[12px]"
-                  >
-                    Try again
-                  </button>
-                </>
-              ) : null}
+          {hash !== undefined && isConfirming && hash !== txHash ? (
+            <div className="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/[0.06] p-3">
+              <p className="text-[13px] leading-relaxed text-white/85">
+                {shortHash(hash)} was sent from this browser and is not answered yet.
+              </p>
+              <p className="mt-2 text-[13px] leading-relaxed text-white/75">
+                Paying again would send {due} a second time. {STILL_PENDING_ADVICE}
+              </p>
+              <a
+                href={getTxUrl(invoice.chainId, hash)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-secondary mt-3 inline-flex min-h-11 items-center px-4 py-1.5 text-[12px]"
+              >
+                Check on the explorer
+              </a>
+              <div>{release(PAY_AGAIN)}</div>
+            </div>
+          ) : null}
 
-              {holdsEnough ? (
-                <>
-                  <p className="text-[13px] leading-relaxed text-white/75">
-                    You hold the {invoice.settleSymbol}. This signs one transfer of exactly {due} to the merchant.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={payNow}
-                    disabled={isPending || isConfirming}
-                    className="btn-primary mt-3 min-h-11 px-5 py-2 text-[13px]"
-                  >
-                    {isPending
-                      ? 'Confirm in your wallet…'
-                      : isConfirming
-                        ? 'Waiting for the chain…'
-                        : 'Pay the exact amount'}
-                  </button>
-                </>
+          {(isReceiptFetched || isReverted) && paidHash && verdict ? (
+            <div
+              className={`mt-4 rounded-lg border p-3 ${
+                verdict.verification === 'chain-confirmed'
+                  ? 'border-emerald-400/25 bg-emerald-400/[0.06]'
+                  : 'border-rose-400/30 bg-rose-400/[0.06]'
+              }`}
+            >
+              <p className="text-[13px] leading-relaxed text-white/85">
+                {settlementStandingText(verdict.verification)}
+              </p>
+              {verdict.verification === 'chain-refuted' ? (
+                <p className="mt-2 text-[13px] leading-relaxed text-white/75">{verdict.detail}</p>
               ) : null}
+              <p className="mt-2 text-[12px] leading-relaxed text-white/60">
+                {receipt?.blockNumber !== undefined ? `As of block ${receipt.blockNumber.toString()}` : 'As of the receipt'}
+                {verdict.verification === 'chain-confirmed' && verdict.minedAt !== null
+                  ? ` (chain time ${new Date(verdict.minedAt * 1000).toISOString()})`
+                  : ' — block time not read'}
+                .
+              </p>
+              <p className="mt-2 break-all font-mono text-[11px] text-white/60">{paidHash}</p>
 
-              {knownShort ? (
-                <>
-                  <p className="text-[13px] font-medium text-white">Step 1 happens on the trade surface</p>
-                  <p className="mt-2 text-[13px] leading-relaxed text-white/75">
-                    Get {due} on{' '}
-                    <Link to="/swap" className="underline">
-                      the trade page
-                    </Link>
-                    , then come back to sign the exact transfer here.
+              {verdict.verification === 'chain-confirmed' && link.status === 'verified' ? (
+                <div className="mt-3">
+                  <p className="text-[12px] font-medium text-white/85">Proof of payment</p>
+                  <p className="mt-1 text-[12px] leading-relaxed text-white/70">
+                    Send this to the merchant, and keep the hash.
                   </p>
-                  <FinePrint summary="Why no swap here" className="mt-1">
+                  <code className="mt-2 block break-all rounded bg-black/40 px-2 py-1 text-[11px] text-white/85">
+                    {paymentLinkUrl(link.payload, paidHash)}
+                  </code>
+                  <CopyButton
+                    text={paymentLinkUrl(link.payload, paidHash)}
+                    display="Copy the proof link"
+                    className="btn-secondary mt-2 min-h-11 px-4 py-1.5 text-[12px]"
+                  />
+                  <FinePrint summary="How proof works" className="mt-1">
                     <p>
-                      This checkout does not swap for you. The routers it compares are quote-only on this
-                      deployment, so a swap signed here would fill at a price other than the one shown above.
+                      Anyone who opens it reads the receipt from the chain — it needs no account and no
+                      server. Keep the hash: it is the only proof that binds.
                     </p>
                   </FinePrint>
-                </>
+                </div>
               ) : null}
 
-              {(isReceiptFetched || isReverted) && paidHash && verdict ? (
-                <div
-                  className={`mt-4 rounded-lg border p-3 ${
-                    verdict.verification === 'chain-confirmed'
-                      ? 'border-emerald-400/25 bg-emerald-400/[0.06]'
-                      : 'border-rose-400/30 bg-rose-400/[0.06]'
-                  }`}
-                >
-                  <p className="text-[13px] leading-relaxed text-white/85">
-                    {settlementStandingText(verdict.verification)}
-                  </p>
-                  {verdict.verification === 'chain-refuted' ? (
-                    <p className="mt-2 text-[13px] leading-relaxed text-white/75">{verdict.detail}</p>
-                  ) : null}
-                  <p className="mt-2 text-[12px] leading-relaxed text-white/60">
-                    {receipt?.blockNumber !== undefined ? `As of block ${receipt.blockNumber.toString()}` : 'As of the receipt'}
-                    {verdict.verification === 'chain-confirmed' && verdict.minedAt !== null
-                      ? ` (chain time ${new Date(verdict.minedAt * 1000).toISOString()})`
-                      : ' — block time not read'}
-                    .
-                  </p>
-                  <p className="mt-2 break-all font-mono text-[11px] text-white/60">{paidHash}</p>
-
-                  {verdict.verification === 'chain-confirmed' && link.status === 'verified' ? (
-                    <div className="mt-3">
-                      <p className="text-[12px] font-medium text-white/85">Proof of payment</p>
-                      <p className="mt-1 text-[12px] leading-relaxed text-white/70">
-                        Send this to the merchant, and keep the hash.
-                      </p>
-                      <code className="mt-2 block break-all rounded bg-black/40 px-2 py-1 text-[11px] text-white/85">
-                        {paymentLinkUrl(link.payload, paidHash)}
-                      </code>
-                      <CopyButton
-                        text={paymentLinkUrl(link.payload, paidHash)}
-                        display="Copy the proof link"
-                        className="btn-secondary mt-2 min-h-11 px-4 py-1.5 text-[12px]"
-                      />
-                      <FinePrint summary="How proof works" className="mt-1">
-                        <p>
-                          Anyone who opens it reads the receipt from the chain — it needs no account and no
-                          server. Keep the hash: it is the only proof that binds.
-                        </p>
-                      </FinePrint>
-                    </div>
-                  ) : null}
-
-                  {verdict.verification === 'chain-confirmed' ? (
-                    posted.kind === 'idle' ? (
-                      <button
-                        type="button"
-                        onClick={reportPayment}
-                        className="btn-secondary mt-3 min-h-11 px-4 py-1.5 text-[12px]"
-                      >
-                        Tell the merchant
-                      </button>
-                    ) : (
-                      <p
-                        className={`mt-3 text-[12px] leading-relaxed ${posted.kind === 'sent' ? 'text-white/70' : 'text-amber-200/85'}`}
-                      >
-                        {posted.detail}
-                      </p>
-                    )
-                  ) : null}
-
+              {verdict.verification === 'chain-confirmed' ? (
+                posted.kind === 'idle' ? (
                   <button
                     type="button"
-                    onClick={() => {
-                      reset();
-                      setPosted({ kind: 'idle' });
-                    }}
-                    className="btn-secondary mt-2 min-h-11 px-4 py-1.5 text-[12px]"
+                    onClick={reportPayment}
+                    className="btn-secondary mt-3 min-h-11 px-4 py-1.5 text-[12px]"
                   >
-                    Done
+                    Tell the merchant
                   </button>
-                </div>
+                ) : (
+                  <p
+                    className={`mt-3 text-[12px] leading-relaxed ${posted.kind === 'sent' ? 'text-white/70' : 'text-amber-200/85'}`}
+                  >
+                    {posted.detail}
+                  </p>
+                )
               ) : null}
 
-              {isReceiptUnreadable && txHash ? (
-                <div className="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/[0.06] p-3">
-                  <p className="text-[13px] leading-relaxed text-white/85">
-                    {shortHash(txHash)} was sent, but its result could not be read, so we can&apos;t tell whether
-                    the merchant was paid.
-                  </p>
-                  <p className="mt-2 text-[13px] leading-relaxed text-white/75">
-                    Check it on the explorer before you pay again: if it landed, paying again sends {due} a
-                    second time. {STILL_PENDING_ADVICE}
-                  </p>
-                  <p className="mt-2 break-all font-mono text-[11px] text-white/60">{txHash}</p>
-                  <a
-                    href={getTxUrl(invoice.chainId, txHash)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn-secondary mt-3 inline-flex min-h-11 items-center px-4 py-1.5 text-[12px]"
-                  >
-                    Check on the explorer
-                  </a>
-                </div>
-              ) : null}
-
-              {isReplaced && replacementHash && txHash ? (
-                <div className="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/[0.06] p-3">
-                  <p className="text-[13px] leading-relaxed text-white/85">
-                    {replacementReason === 'cancelled'
-                      ? `${shortHash(txHash)} was cancelled in your wallet: an empty transaction confirmed in its place, so this payment did not happen and the merchant was not paid by it.`
-                      : replacementReason === 'replaced'
-                        ? `Your wallet replaced ${shortHash(txHash)} with a different transaction, which confirmed in its place, so this payment did not happen as sent.`
-                        : `Another transaction from your wallet confirmed in place of ${shortHash(txHash)}. If you sped it up, the merchant may have been paid under the new hash; if you cancelled or changed it, they were not.`}
-                  </p>
-                  <p className="mt-2 text-[13px] leading-relaxed text-white/75">
-                    Check what confirmed on the explorer before you pay again.
-                  </p>
-                  <p className="mt-2 break-all font-mono text-[11px] text-white/60">{replacementHash}</p>
-                  <a
-                    href={getTxUrl(invoice.chainId, replacementHash)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn-secondary mt-3 inline-flex min-h-11 items-center px-4 py-1.5 text-[12px]"
-                  >
-                    Check on the explorer
-                  </a>
-                </div>
-              ) : null}
-            </section>
+              {/* A confirmed payment has no way back: this invoice is paid. */}
+              {verdict.verification === 'chain-confirmed' ? null : <div>{release(noMoneyMoved ? 'Done' : PAY_AGAIN)}</div>}
+            </div>
           ) : null}
-        </>
+
+          {isReceiptUnreadable && hash ? (
+            <div className="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/[0.06] p-3">
+              <p className="text-[13px] leading-relaxed text-white/85">
+                {shortHash(hash)} was sent, but its result could not be read, so we can&apos;t tell whether
+                the merchant was paid.
+              </p>
+              <p className="mt-2 text-[13px] leading-relaxed text-white/75">
+                Check it on the explorer before you pay again: if it landed, paying again sends {due} a
+                second time. {STILL_PENDING_ADVICE}
+              </p>
+              <p className="mt-2 break-all font-mono text-[11px] text-white/60">{hash}</p>
+              <a
+                href={getTxUrl(invoice.chainId, hash)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-secondary mt-3 inline-flex min-h-11 items-center px-4 py-1.5 text-[12px]"
+              >
+                Check on the explorer
+              </a>
+              <div>{release(PAY_AGAIN)}</div>
+            </div>
+          ) : null}
+
+          {isReplaced && replacementHash && hash ? (
+            <div className="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/[0.06] p-3">
+              <p className="text-[13px] leading-relaxed text-white/85">
+                {replacementReason === 'cancelled'
+                  ? `${shortHash(hash)} was cancelled in your wallet: an empty transaction confirmed in its place, so this payment did not happen and the merchant was not paid by it.`
+                  : replacementReason === 'replaced'
+                    ? `Your wallet replaced ${shortHash(hash)} with a different transaction, which confirmed in its place, so this payment did not happen as sent.`
+                    : `Another transaction from your wallet confirmed in place of ${shortHash(hash)}. If you sped it up, the merchant may have been paid under the new hash; if you cancelled or changed it, they were not.`}
+              </p>
+              <p className="mt-2 text-[13px] leading-relaxed text-white/75">
+                Check what confirmed on the explorer before you pay again.
+              </p>
+              <p className="mt-2 break-all font-mono text-[11px] text-white/60">{replacementHash}</p>
+              <a
+                href={getTxUrl(invoice.chainId, replacementHash)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-secondary mt-3 inline-flex min-h-11 items-center px-4 py-1.5 text-[12px]"
+              >
+                Check on the explorer
+              </a>
+              <div>{release(noMoneyMoved ? 'Done' : PAY_AGAIN)}</div>
+            </div>
+          ) : null}
+        </section>
       ) : null}
 
       {/* A proof link the buyer re-opened: the hash was signed by somebody else's
