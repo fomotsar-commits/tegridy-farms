@@ -461,10 +461,18 @@ export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: str
   // A vault past the server's scan cap was read from its newest proposals only: the line says so.
   const from = q.scanned.from !== null && q.scanned.from > 1 ? q.scanned.from : null;
   const unscanned = from === null ? '' : ` Proposals before #${from} were not read.`;
+  // Proposals read in batches that answered at different slots are no one moment: the line says
+  // so itself, and never that nothing IS queued (the drop-down has the slots).
+  const batched = q.proposalsSlots.from !== q.proposalsSlots.to;
+  const read = batched
+    ? `Read from chain in batches ${ago} ago, so a change proposed during that read may only show at the next one.`
+    : `Read from chain ${ago} ago.`;
   if (live.length === 0) {
+    const nothing = batched ? 'Nothing was queued' : 'Nothing is queued';
+    const at = batched ? ' at the last read' : '';
     return from === null
-      ? { line: `Nothing is queued in the vault. Read from chain ${ago} ago.`, loud: null, tone: 'calm' }
-      : { line: `Nothing is queued among proposals #${from} to #${q.scanned.to}.${unscanned} Read from chain ${ago} ago.`, loud: null, tone: 'amber' };
+      ? { line: `${nothing} ${batched ? 'at the last read' : 'in the vault'}. ${read}`, loud: null, tone: 'calm' }
+      : { line: `${nothing} among proposals #${from} to #${q.scanned.to}${at}.${unscanned} ${read}`, loud: null, tone: 'amber' };
   }
   const approved = live.filter((p) => p.status === 'approved');
   const ready = approved.filter((p) => (p.runnableAt ?? Infinity) <= nowSecs).length;
@@ -487,7 +495,7 @@ export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: str
   const loudKinds = LOUD.filter((k) => kinds.has(k));
   const loud = loudKinds.length ? `Includes ${loudKinds.map((k) => LOUD_WORDS[k]).join(', ')}.` : null;
   return {
-    line: `${plural(live.length, 'change', 'changes')} queued in the vault: ${parts.join(', ')}.${unscanned} Read from chain ${ago} ago.`,
+    line: `${plural(live.length, 'change', 'changes')} queued in the vault: ${parts.join(', ')}.${unscanned} ${read}`,
     loud,
     tone: loudKinds.includes('unknown') ? 'red' : loudKinds.length || from !== null ? 'amber' : 'calm',
   };

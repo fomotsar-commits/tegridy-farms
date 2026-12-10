@@ -4,7 +4,7 @@
 // raw bytes, a row green only when the chain agrees with the record, an unread read never drawn
 // as "nothing queued" or as green, and nothing on the panel that could carry a proposal out.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, within, cleanup } from '@testing-library/react';
+import { act, render, screen, within, cleanup, waitFor } from '@testing-library/react';
 import { QueuedVaultChanges } from './QueuedVaultChanges';
 import { SolanaVenueLive } from './SolanaVenueLive';
 import { __resetVaultQueueStore } from '../../../lib/solana/vaultQueue';
@@ -127,6 +127,17 @@ describe('QueuedVaultChanges', () => {
     const list = container.querySelector('[data-testid="vault-queue-list"]');
     expect(list).toHaveTextContent("Proposals as they stood at slot 400,000,001. The vault's rules were read again at slot 400,000,004, after the list, and had not changed.");
     expect(list).not.toHaveTextContent('Read up to slot');
+  });
+
+  it.each([
+    ['a pool', 'pools'],
+    ['the trust card', 'trust'],
+  ] as const)('on %s, an empty list read in batches at different slots says so on the line itself, not in the drop-down', async (_, where) => {
+    serve({ ...ANSWER, queued: [], proposals_slots: { from: 400_000_001, to: 400_000_003 } });
+    const { container } = render(<QueuedVaultChanges where={where} />);
+    const line = await screen.findByTestId('vault-queue-line');
+    await waitFor(() => expect(line).toHaveTextContent(/^Nothing was queued at the last read\. Read from chain in batches .* ago, so a change proposed during that read may only show at the next one\.$/));
+    expect(container.textContent).not.toMatch(/Nothing is queued/);
   });
 
   it('proposals read in batches at different slots are said as a range, never as one slot', async () => {

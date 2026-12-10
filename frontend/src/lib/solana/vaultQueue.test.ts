@@ -178,6 +178,31 @@ describe('the words', () => {
     expect(some.tone).toBe('amber');
   });
 
+  it('a list read in batches at different slots never says nothing IS queued: the line itself says it was read in batches', () => {
+    const TAIL = 'Read from chain in batches .* ago, so a change proposed during that read may only show at the next one\\.$';
+    const spread = (b: ReturnType<typeof clone>) => { b.proposals_slots = { from: b.proposals_slots.to - 2, to: b.proposals_slots.to }; return b; };
+    const empty = spread(clone());
+    empty.queued = [];
+    const none = queueSummary(parseVaultQueue(empty), NOW / 1000);
+    expect(none.line).toMatch(new RegExp(`^Nothing was queued at the last read\\. ${TAIL}`));
+    expect(none.line).not.toMatch(/Nothing is queued/);
+    expect(none.tone).toBe('calm');
+    const part = spread(clone());
+    part.queued = [];
+    part.scanned = { from: 2, to: 1001 };
+    expect(queueSummary(parseVaultQueue(part), NOW / 1000).line).toMatch(
+      new RegExp(`^Nothing was queued among proposals #2 to #1001 at the last read\\. Proposals before #2 were not read\\. ${TAIL}`),
+    );
+    expect(queueSummary(parseVaultQueue(spread(clone())), NOW / 1000).line).toMatch(new RegExp(`^3 changes queued in the vault: .*\\. ${TAIL}`));
+  });
+
+  it('a list whose batches all answered at one slot keeps the plain line', () => {
+    const b = clone();
+    b.queued = [];
+    expect(b.proposals_slots.from).toBe(b.proposals_slots.to);
+    expect(queueSummary(parseVaultQueue(b), NOW / 1000).line).toMatch(/^Nothing is queued in the vault\. Read from chain .* ago\.$/);
+  });
+
   it('a wait of zero is no wait, and a short one is said in seconds', () => {
     expect(waitWords(0)).toBeNull();
     expect(waitWords(45)).toBe('45 seconds');
