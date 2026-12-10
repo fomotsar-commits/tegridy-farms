@@ -45,12 +45,12 @@ describe('the pending-swap notice', () => {
   it('a wallet asked and not heard from: says the page cannot tell whether it was sent', () => {
     render(<PendingSwapNotice hold={hold({ shown: [], asked: [ask(2, 3 * 60_000)] })} chainId={1} />);
     expect(screen.getByRole('status')).toHaveTextContent('Your wallet may have an earlier swap waiting');
-    expect(text()).toContain('did not see the answer, so it cannot tell whether the swap was sent.');
+    expect(text()).toContain('We asked your wallet to confirm a swap and have not seen the answer, so we cannot tell whether it was sent.');
     expect(text()).toContain('Swapping again now could trade twice. Swap stays off until you have checked your wallet.');
     expect(text()).toContain('2 ETH for TOWELI, asked 3m ago');
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.getByRole('button', { name: 'I checked my wallet, let me swap again' })).toBeInTheDocument();
-    expect(text()).toContain('If your wallet is still asking about that swap, answer it there first. If you confirmed it, wait for it to land before you swap again.');
+    expect(text()).toContain('If your wallet is still asking about that swap, answer it there first. If you confirmed it, wait until your wallet shows it confirmed before you swap again.');
     expect(text()).not.toContain('It does not cancel that swap');
   });
 
@@ -64,7 +64,7 @@ describe('the pending-swap notice', () => {
     const release = vi.fn();
     render(<PendingSwapNotice hold={hold({ asked: [ask(2)], release })} chainId={1} />);
     expect(screen.getByRole('status')).toHaveTextContent('Your earlier swap is not confirmed yet');
-    expect(text()).toContain('This page also asked your wallet to confirm a swap and did not see the answer:');
+    expect(text()).toContain('We also asked your wallet to confirm a swap and have not seen the answer:');
     expect(text()).toContain('2 ETH for TOWELI, asked just now');
     expect(screen.getAllByRole('button')).toHaveLength(1);
   });

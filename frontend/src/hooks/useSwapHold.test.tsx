@@ -157,6 +157,45 @@ describe('a wallet asked and not heard from', () => {
     expect(readAsks(askingKey(1, wallet)).map((a) => a.what)).toEqual(['mine']);
   });
 
+  // A spent approval still reads as Swap until the form reads again (the allowance has no timer),
+  // so a mark let go must tell the form as a sent swap's note does.
+  it('"I checked my wallet" on a mark tells the form to read its allowance and balances again', async () => {
+    localStorage.setItem(askingKey(1, wallet), JSON.stringify([{ id: 'ask0001', what: '1000 TOWELI for ETH', at: Date.now() }]));
+    const told = vi.fn();
+    const form = renderHook(() => useSwapHold({ chainId: 1, wallet, onCleared: told }));
+    await settle();
+    expect(form.result.current.asked).toHaveLength(1);
+    act(() => form.result.current.release());
+    await settle();
+    expect(form.result.current.held).toBe(false);
+    expect(told, 'the mark is gone and Swap is live, but the form was not told to read again').toHaveBeenCalled();
+  });
+
+  it('a mark let go on another surface of the same page tells this one too', async () => {
+    localStorage.setItem(askingKey(1, wallet), JSON.stringify([{ id: 'ask0002', what: '1000 TOWELI for ETH', at: Date.now() }]));
+    const told = vi.fn();
+    const form = renderHook(() => useSwapHold({ chainId: 1, wallet, onCleared: told }));
+    const dialog = renderHook(() => useSwapHold({ chainId: 1, wallet }));
+    await settle();
+    expect(form.result.current.asked).toHaveLength(1);
+    act(() => dialog.result.current.release());
+    await settle();
+    expect(form.result.current.held).toBe(false);
+    expect(told, 'this surface was showing the mark and was not told it is gone').toHaveBeenCalled();
+  });
+
+  it('the prompt this surface is itself asking about ending is not a mark it was showing: no read', async () => {
+    const told = vi.fn();
+    const form = renderHook(() => useSwapHold({ chainId: 1, wallet, onCleared: told }));
+    const send = form.result.current.sender('mine');
+    act(() => send.asking());
+    await settle();
+    act(() => send.refused());
+    await settle();
+    expect(form.result.current.held).toBe(false);
+    expect(told).not.toHaveBeenCalled();
+  });
+
   it('a wallet switch or a chain switch is another key: the mark does not follow', () => {
     const asker = renderHook(({ c }) => useSwapHold({ chainId: c, wallet }), { initialProps: { c: 1 } });
     act(() => asker.result.current.sender('x').asking());

@@ -13,7 +13,7 @@ import { extractErrorMessage, isUserRejection, surfaceReceiptNotice, waitForRece
 import { BasketCta, IslandBasketButton, IslandBasketDialog, type BasketRow, type RowTone } from './IslandBasket';
 import { useBasketSplit } from './useBasketSplit';
 import { PendingSwapNotice } from './PendingSwapNotice';
-import { useSwapHold } from '../../hooks/useSwapHold';
+import { heldLabel, useSwapHold } from '../../hooks/useSwapHold';
 
 /** A quote older than this is asked for again while the order is open (the swap's own window). */
 const REQUOTE_MS = 30_000;
@@ -292,7 +292,7 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
   let disabled = false;
   if (running) [label, disabled] = ['Buying…', true];
   else if (!isConnected) [label, disabled] = ['Connect a wallet to buy', true];
-  else if (hold.held) [label, disabled] = ['Waiting for your earlier swap', true];
+  else if (hold.held) [label, disabled] = [heldLabel(hold), true];
   else if (!dollars) [label, disabled] = ['Enter an amount', true];
   else if (tooSmall) [label, disabled] = [`Enter at least ${usdText(least)}`, true];
   else if (ethUsd <= 0) [label, disabled] = ['ETH price unavailable', true];

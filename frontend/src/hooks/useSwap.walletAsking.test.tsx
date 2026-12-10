@@ -290,17 +290,26 @@ describe('a reload while the wallet is still asking', () => {
     expect(next.result.current.pendingSwap.asked).toHaveLength(0);
   });
 
-  it('an approval is not a swap: nothing is marked while the wallet asks for one', () => {
+  // After a swap on this page the sender is still set, so the guard in onMutate is what keeps an
+  // approval from being marked as that swap (and, its success skipped, never cleared).
+  it('an approval is not a swap: nothing is marked while the wallet asks for one, even after a swap here', async () => {
     w.v3 = false;
     w.chainId = 1;
     w.walletMode = 'ask';
-    const first = renderHook(() => useSwap());
-    act(() => first.result.current.setInputAmount('0.01'));
-    act(() => first.result.current.approve());
-    expect(w.sent.map((v) => v.functionName)).toEqual(['approve']);
-    expect(localStorage.getItem(askingKey())).toBeNull();
-    const next = reload(first);
-    expect(next.result.current.pendingSwap.held).toBe(false);
+    w.receipt = 'success';
+    const r = renderHook(() => useSwap());
+    act(() => r.result.current.setInputAmount('0.01'));
+    act(() => r.result.current.executeSwap());
+    expect(w.sent.map((v) => v.functionName)).toHaveLength(1);
+    expect(localStorage.getItem(askingKey()), 'control: the swap itself was not marked').not.toBeNull();
+    act(() => w.open!.ok(`0x${'ab'.repeat(32)}`));
+    await settle(4500);
+    expect(localStorage.getItem(askingKey()), 'control: the hash did not clear the mark').toBeNull();
+    act(() => r.result.current.setInputAmount('0.01'));
+    act(() => r.result.current.approve());
+    expect(w.sent.map((v) => v.functionName).at(-1), 'control: the approval never reached the wallet').toBe('approve');
+    expect(localStorage.getItem(askingKey()), 'an approval was marked as a swap the wallet is asking about').toBeNull();
+    expect(r.result.current.pendingSwap.held, 'an approval left Swap held').toBe(false);
   });
 
   it('a prompt another tab is asking holds this page too, and ends when that tab hears back', async () => {

@@ -54,7 +54,7 @@ async function open() {
   renderWithProviders(<IslandBasketEvm chainId={8453} slippagePct={1} />);
   fireEvent.click(screen.getByTestId('island-basket-open'));
   // Priced, whatever the button then says.
-  await waitFor(() => expect(screen.getByTestId('island-basket-buy')).toHaveTextContent(/Buy all 6|Waiting for your earlier swap/));
+  await waitFor(() => expect(screen.getByTestId('island-basket-buy')).toHaveTextContent(/Buy all 6|Waiting for your earlier swap|Check your wallet first/));
 }
 const buy = () => screen.getByTestId('island-basket-buy');
 
@@ -124,6 +124,8 @@ describe('the island order while the wallet is still asking', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(h.send, 'a second order was sent while the wallet was still asking about the first').toHaveBeenCalledTimes(1);
     expect(buy()).toBeDisabled();
+    // Nothing is waited on here, and nothing will end by itself: the person is sent to the wallet.
+    expect(buy()).toHaveTextContent('Check your wallet first');
     expect(screen.getByText('Your wallet may have an earlier swap waiting')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'I checked my wallet, let me buy again' }));

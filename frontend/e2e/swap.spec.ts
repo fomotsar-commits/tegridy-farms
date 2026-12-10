@@ -279,7 +279,9 @@ test.describe('Swap happy path', () => {
 
       await expect(page.getByText('Your wallet may have an earlier swap waiting')).toBeVisible({ timeout: 30_000 });
       await amount.fill('0.01');
-      const held = page.getByRole('button', { name: /waiting for your earlier swap/i });
+      // The quote is in (the Min. Received row has a number), so the button is off for the hold alone.
+      await expect(page.getByText(/[1-9][\d,]*\.\d{4} TOWELI/).first()).toBeVisible({ timeout: 30_000 });
+      const held = page.getByRole('button', { name: /check your wallet first/i });
       await expect(held).toBeDisabled();
       const sent = forkTxCount(page);
       await held.click({ force: true });

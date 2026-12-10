@@ -38,7 +38,7 @@ export function PendingSwapNotice({ hold, chainId, act = 'swap', className = '' 
       {rows.length > 0 ? (
         <p className="text-[12px] leading-snug text-white/85">{`${words.risk} ${words.off} stays off until that swap confirms or fails.`}</p>
       ) : (
-        <p className="text-[12px] leading-snug text-white/85">{`This page asked your wallet to confirm a swap and did not see the answer, so it cannot tell whether the swap was sent. ${words.risk} ${words.off} stays off until you have checked your wallet.`}</p>
+        <p className="text-[12px] leading-snug text-white/85">{`We asked your wallet to confirm a swap and have not seen the answer, so we cannot tell whether it was sent. ${words.risk} ${words.off} stays off until you have checked your wallet.`}</p>
       )}
       {hold.look === 'mined' && <p className="text-[12px] leading-snug text-white/75">{`It is on chain, but we could not read yet whether it went through. Check it on the explorer before you ${words.verb} again.`}</p>}
       {hold.look === 'unread' && <p className="text-[12px] leading-snug text-white/75">We could not reach the network just now. We will keep trying.</p>}
@@ -60,7 +60,7 @@ export function PendingSwapNotice({ hold, chainId, act = 'swap', className = '' 
         </ul>
       )}
       {more > 0 && <p className="text-[12px] text-white/75">{`and ${more} more, not listed here`}</p>}
-      {rows.length > 0 && asked.length > 0 && <p className="text-[12px] leading-snug text-white/85">This page also asked your wallet to confirm a swap and did not see the answer:</p>}
+      {rows.length > 0 && asked.length > 0 && <p className="text-[12px] leading-snug text-white/85">We also asked your wallet to confirm a swap and have not seen the answer:</p>}
       {asked.length > 0 && askedRows}
       <button
         type="button"
@@ -73,7 +73,7 @@ export function PendingSwapNotice({ hold, chainId, act = 'swap', className = '' 
       <p className="text-[11px] leading-snug text-white/65">
         {rows.length > 0
           ? `This button only turns ${words.back} back on. It does not cancel that swap. If your wallet still shows it as pending, speed it up or cancel it there first.`
-          : `This button only turns ${words.back} back on. If your wallet is still asking about that swap, answer it there first. If you confirmed it, wait for it to land before you ${words.verb} again.`}
+          : `This button only turns ${words.back} back on. If your wallet is still asking about that swap, answer it there first. If you confirmed it, wait until your wallet shows it confirmed before you ${words.verb} again.`}
       </p>
     </div>
   );

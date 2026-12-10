@@ -6,7 +6,7 @@ import { PERMIT2, PERMIT2_ALLOWANCE_ABI, PERMIT_SINGLE_TYPES, permit2Domain, typ
 import { amountText, bpsText, parseAmount, withDeadline } from '../../lib/hyperevm/format';
 import { feeSplitText, feeTierText } from '../../lib/hyperevm/pools';
 import { buildSwapTx, minReceived, priceImpactBps, quoteSwap, type QuoteResult } from '../../lib/hyperevm/swap';
-import { HELD_SWAP_NOT_SENT, useSwapHold, type SwapHold } from '../../hooks/useSwapHold';
+import { HELD_SWAP_NOT_SENT, heldLabel, useSwapHold, type SwapHold } from '../../hooks/useSwapHold';
 import { PendingSwapNotice } from '../swap/PendingSwapNotice';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
@@ -284,13 +284,13 @@ function SwapAction(p: {
   const waiting = p.hold.waiting;
   if (!p.send.isConnected) return <p className="text-white/75 text-[12px]">Connect a wallet to swap.</p>;
   if (!p.send.onChain) return <button type="button" className={btn} style={style} onClick={() => void p.send.switchToHyperEvm()}>Switch wallet to HyperEVM</button>;
-  if (!p.review) return <button type="button" className={btn} style={style} disabled={!p.best || p.blocked || working || p.hold.held} onClick={p.onReview} data-testid="hyperevm-swap-review-button">{waiting ? 'Waiting for your earlier swap' : 'Review swap'}</button>;
+  if (!p.review) return <button type="button" className={btn} style={style} disabled={!p.best || p.blocked || working || p.hold.held} onClick={p.onReview} data-testid="hyperevm-swap-review-button">{waiting ? heldLabel(p.hold) : 'Review swap'}</button>;
   return (
     <div className="space-y-2">
       {p.reviewBody}
       <div className="flex gap-2">
         <button type="button" className="min-h-[48px] px-4 rounded-xl text-[13px] text-white/80 bg-black/45" onClick={p.onBack} disabled={working}>Back</button>
-        <button type="button" className={btn} style={style} disabled={!p.best || p.blocked || working || p.hold.held} onClick={p.onSwap} data-testid="hyperevm-swap-send">{waiting ? 'Waiting for your earlier swap' : 'Swap'}</button>
+        <button type="button" className={btn} style={style} disabled={!p.best || p.blocked || working || p.hold.held} onClick={p.onSwap} data-testid="hyperevm-swap-send">{waiting ? heldLabel(p.hold) : 'Swap'}</button>
       </div>
     </div>
   );

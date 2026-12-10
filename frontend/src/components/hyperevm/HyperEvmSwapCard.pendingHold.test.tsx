@@ -126,6 +126,7 @@ describe('a HyperEVM swap while the wallet is still asking', () => {
     await trySwap();
     expect(h.send, 'a second swap was sent while the wallet was still asking about the first').toHaveBeenCalledTimes(1);
     expect(screen.getByText('Your wallet may have an earlier swap waiting')).toBeInTheDocument();
+    expect(screen.getByTestId('hyperevm-swap-review-button')).toHaveTextContent('Check your wallet first');
   });
 
   it('a wallet that says no leaves nothing held', async () => {

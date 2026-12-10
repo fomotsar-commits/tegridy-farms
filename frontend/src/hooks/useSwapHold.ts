@@ -27,6 +27,10 @@ const HANDOVER_MS = 3_000;
 export const HELD_SWAP_NOT_SENT = 'Your earlier swap is not confirmed yet, so this one was not sent.';
 
 /** Called with the hash; `asking` just before the wallet is asked, `refused` if it says no or fails. */
+/** A held button's words: a sent swap is waited on and ends by itself; a mark does not, so it sends the person to the wallet. */
+export const heldLabel = (hold: Pick<SwapHold, 'shown' | 'asked'>) =>
+  hold.shown.length === 0 && hold.asked.length > 0 ? 'Check your wallet first' : 'Waiting for your earlier swap';
+
 export type SwapSend = ((hash: `0x${string}`) => void) & { asking(): void; refused(): void };
 
 export interface SwapHold {
@@ -157,13 +161,15 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
   const shown = notes.filter((n) => n.hash !== waitingOn && !handing.includes(n.hash));
   const asked = asks.filter((a) => !asking.includes(a.id));
 
-  // Told here whoever dropped it: this look or button, another surface on this page, or
-  // another tab. Only one of them wrote; each of them had read balances while it was pending.
-  const showed = useRef<{ key: string | null; hashes: readonly string[] }>({ key: null, hashes: [] });
+  // Told here whoever dropped a note or a mark: this look or button, another surface on this page,
+  // or another tab. Only one of them wrote; each had read balances while it was pending, and a
+  // spent approval still reads as Swap until the form reads again.
+  const showed = useRef<{ key: string | null; hashes: readonly string[]; ids: readonly string[] }>({ key: null, hashes: [], ids: [] });
   useEffect(() => {
     const before = showed.current;
-    showed.current = { key, hashes: shown.map((n) => n.hash) };
-    if (before.key === key && before.hashes.some((h) => !notes.some((n) => n.hash === h))) clearedRef.current?.();
+    showed.current = { key, hashes: shown.map((n) => n.hash), ids: asked.map((a) => a.id) };
+    const gone = before.hashes.some((h) => !notes.some((n) => n.hash === h)) || before.ids.some((id) => !asks.some((a) => a.id === id));
+    if (before.key === key && gone) clearedRef.current?.();
   });
 
   const sender = useCallback<SwapHold['sender']>(
