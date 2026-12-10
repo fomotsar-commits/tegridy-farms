@@ -15,6 +15,48 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-10: the Upstash client sends every command to `/pipeline`, and a call its signal cuts off does not always throw
+
+**Believed:** `@upstash/redis` makes one REST call a command (`["SET", key, value]` to `/`), so
+a small local server answering that shape stands in for Upstash. And a call the abort signal
+cuts off rejects, so "it did not throw" means the store took the write.
+
+**Measured** (`@upstash/redis` 1.38.4, the real client over HTTP to a local Node server,
+2026-12-10): every command went to `/pipeline` as a list of commands, names and options in lower
+case (`[["set","k","v","nx","px",100000]]`), with `Upstash-Encoding: base64`: a string comes back
+in base64, except `"OK"`. Against a server that took only `/`, every call threw, and an empty
+store read as "could not be read". Once the server spoke `/pipeline`: `get` of a missing key is
+`null`; `set(k, v, { nx: true, px })` is `"OK"`, then `null` while the key is held; an `eval` of
+compare-and-delete is `0` or `1`; a value written with `JSON.stringify` comes back from `get`
+parsed, an object and not a string. A call cut off by `signal: AbortSignal.timeout(300)` threw
+`TypeError: res.map is not a function`: the client answers its own cut-off call with a made-up
+200, `{ result: <the abort reason> }`, and the pipeline code wanted a list. On the path for a
+single command that made-up answer is returned as the result (read in `request()`, not run).
+With `signal: () => AbortSignal.timeout(300)`, a function, the same call threw `TimeoutError`
+after 306 ms. A plain signal is also built once: a timeout made with the client is spent that
+long after the cold start, and every later call on the instance is cut off by it.
+
+**Do:**
+
+- Give the client its signal as a function, so each call gets its own limit and a cut-off call
+  throws.
+- Count a lock or a write as done only on the exact reply (`"OK"`), never on "it did not throw".
+- Race each call against a timer of your own as well, and say which call ran out.
+- Build a stand-in on `/pipeline` with base64, and prove it with one real-client call before
+  measuring anything through it. A fake with the client's methods cannot show any of the above.
+
+## 2026-12-10: `vi.fn(aMock)` hands back the same mock, so "the second caller asked nothing" fails on the first caller's calls
+
+**Believed:** `vi.fn(w.fetchImpl)` makes a new spy that calls through to `w.fetchImpl`, so
+`expect(spy).not.toHaveBeenCalled()` says whether this caller used it.
+
+**Measured** (vitest 5.0.3): with `inner = vi.fn(...)` already called twice,
+`outer = vi.fn(inner)` gave `outer === inner`, and `outer.mock.calls.length` was 2 before
+anything called `outer`. `vi.fn((x) => inner(x))` was a new mock with 0 calls. A test of two
+runs behind a lock failed with "called 2 times" on the run that had made no call at all.
+
+**Do:** wrap an existing mock in an arrow function when a second, separate record is wanted.
+
 ## 2026-12-07: a Jupiter swap instruction can open an account with the wallet's SOL, so a strict "SOL out" check refuses a good trade
 
 **Believed:** once the site opens the wallet's own token accounts itself, the only SOL a Jupiter
