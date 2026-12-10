@@ -312,10 +312,11 @@ function FeeRows({ receipt }: { receipt: Receipt }) {
   if (f.kind === 'site') return <Row label={RECEIPT_WORDS.toVenue}>{f.venue ?? 'nothing on this route'}</Row>;
   return (
     <>
-      <Row label={RECEIPT_WORDS.fee}>{f.fee}</Row>
+      <Row label={f.site === undefined ? RECEIPT_WORDS.fee : RECEIPT_WORDS.splitPoolFee}>{f.fee}</Row>
       <Row label={RECEIPT_WORDS.toLps}>{f.lps}</Row>
       <Row label={RECEIPT_WORDS.toVenue}>{f.venue}</Row>
       {f.creator && <Row label="To the pool's creator">{f.creator}</Row>}
+      {f.site !== undefined && <Row label={RECEIPT_WORDS.splitSiteFee}>{f.site ?? 'none on this route'}</Row>}
     </>
   );
 }

@@ -322,6 +322,39 @@ describe('review', () => {
     expect(screen.getByText('Test run: your $BAYLA changes by').parentElement).toHaveTextContent(/^Test run: your \$BAYLA changes by-100,000$/);
   });
 
+  // Live, 12-07: Pump.fun's AMM on Jupiter's part opened an account for the wallet. Its
+  // deposit is in the rent line's amount, and the line says whose part opened it.
+  describe('a split whose aggregator part opens an account', () => {
+    const split = (rent: bigint, deposit: bigint) =>
+      prepared(
+        {
+          kind: 'split-swap',
+          own: { coin: SOL_QUOTE, paysCoin: true, amountIn: 1_000_000_000n, quoted: { outAmount: 5n } },
+          aggregator: { label: 'Jupiter', amountIn: 3_000_000_000n, quotedOut: 9n, minimumAmountOut: 8n, feeBps: 50, via: ['Pump.fun Amm'] },
+        } as unknown as TxSummary,
+        {
+          fees: { baseLamports: 5_000n, priorityLamports: 0n, priorityFeeRead: true, newAccountRentLamports: rent },
+          simulated: { signerLamportsDelta: -4_000_000_000n - rent, tokenDeltas: [], opened: [{ account: KEY(40), deposit }] },
+        },
+      );
+    const rentRow = () => screen.getByText(/^One-time deposit/).parentElement;
+
+    it('only theirs: the line names the part that opened it', () => {
+      render(<FeeRows prepared={split(1_346_200n, 1_346_200n)} decimals={6} />);
+      expect(rentRow()).toHaveTextContent(/^One-time deposit for a new account Jupiter's part opens \(it stays in that account\)0\.0013462 SOL$/);
+    });
+
+    it('theirs and a new token account of yours: one line, both named', () => {
+      render(<FeeRows prepared={split(2_039_280n + 1_346_200n, 1_346_200n)} decimals={6} />);
+      expect(rentRow()).toHaveTextContent(/^One-time deposits for your new token account and for a new account Jupiter's part opens \(each stays in its own account\)0\.00338548 SOL$/);
+    });
+
+    it('none opened: the usual line', () => {
+      render(<FeeRows prepared={split(2_039_280n, 0n)} decimals={6} />);
+      expect(rentRow()).toHaveTextContent(/^One-time deposit for your new token account \(it stays in that account\)/);
+    });
+  });
+
   // F3: graduation's rent is paid back inside the same instruction.
   it('migrate: does not call the refunded rent a cost', async () => {
     const api = fakeApi();

@@ -539,14 +539,24 @@ describe('what it refuses to build, in words', () => {
     expect((await refusal(off, buy(off))).message).toBe(VENUE_SWAP_COPY.cannotPrice);
     const early = world({ openTime: NOW + 60n });
     expect((await refusal(early, buy(early))).message).toBe(VENUE_SWAP_COPY.cannotPrice);
+    // Verdicts on the pool, unlike the clock that could not be read: asking again may work.
+    for (const w of [frozen, off, early]) expect((await refusal(w, buy(w))).retry).toBeUndefined();
     const noClock = world({ clock: null });
-    expect((await refusal(noClock, buy(noClock))).message).toBe(VENUE_SWAP_COPY.noClock);
+    expect(await refusal(noClock, buy(noClock))).toMatchObject({ message: VENUE_SWAP_COPY.noClock, retry: true });
+  });
+
+  it('a pool read that fails is said as such, and asking again may work', async () => {
+    const w = world();
+    w.chain.getMultipleAccountsInfo = async () => {
+      throw new Error('HTTP 502');
+    };
+    expect(await refusal(w, buy(w))).toMatchObject({ stage: 'build', message: VENUE_SWAP_COPY.poolUnread, retry: true });
   });
 
   it('a pool whose fee settings cannot be read', async () => {
     const w = world();
     w.chain.accounts.delete(TIER1.toBase58());
-    expect((await refusal(w, buy(w))).message).toBe(VENUE_SWAP_COPY.feesUnread);
+    expect(await refusal(w, buy(w))).toMatchObject({ message: VENUE_SWAP_COPY.feesUnread, retry: true });
   });
 
   it('a sale of a token the wallet has no account for, or holds too little of', async () => {
