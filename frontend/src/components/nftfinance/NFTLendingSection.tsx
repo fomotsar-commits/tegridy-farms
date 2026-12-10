@@ -388,6 +388,7 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
     repeatCost: 'wrapping again turns more of your ETH into WETH, which you can unwrap.',
     reread: refetchWeth,
     landed: reached(wrapTarget, wethBalance),
+    sender: sentFrom(wrapTarget),
   });
   const { writeContract: approve, data: approveTx, isPending: approving, reset: resetApprove } = useWriteContract();
   const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
@@ -397,6 +398,7 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
     repeatCost: 'a second approval only costs gas.',
     reread: refetchAllowance,
     landed: reached(approveTarget, allowance),
+    sender: sentFrom(approveTarget),
   });
   const { signTypedDataAsync } = useSignTypedData();
 

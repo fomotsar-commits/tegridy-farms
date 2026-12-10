@@ -16,18 +16,22 @@ import {
  * (lib/txErrors.ts); the revert's words stay with the caller.
  * A surface that can check the step on the chain passes `reread` (run when the wait ends
  * unread; the warning waits for it) and `landed` (that read shows the step done: no warning).
+ * `sender`, the wallet that sent it when another is on screen, is named as the warning goes up.
  */
 export function useReceiptOutcome(
   query: ReceiptQueryLike,
-  opts: { hash: `0x${string}` | undefined; chainId: number; repeatCost: string; reread?: () => unknown; landed?: boolean },
+  opts: { hash: `0x${string}` | undefined; chainId: number; repeatCost: string; reread?: () => unknown; landed?: boolean; sender?: string | null },
 ): ReturnType<typeof receiptOutcome> & { isRereading: boolean } {
   const { hash, chainId, repeatCost, reread, landed } = opts;
+  // A ref: a wallet switch after the warning is up does not raise it again.
+  const sender = useRef(opts.sender);
+  useEffect(() => { sender.current = opts.sender; });
   const outcome = receiptOutcome(query, hash);
   const step = useUnreadStep(outcome.isReceiptUnreadable, hash, reread, landed);
   useEffect(() => {
     if (!hash || !step || step === 'reading') return;
     if (step === 'landed') withdrawUnconfirmedTx(hash);
-    else surfaceUnconfirmedTx(toast, { hash, explorerUrl: getTxUrl(chainId, hash), repeatCost });
+    else surfaceUnconfirmedTx(toast, { hash, explorerUrl: getTxUrl(chainId, hash), repeatCost, sender: sender.current });
   }, [step, hash, chainId, repeatCost]);
   useWithdrawOnAnswer(outcome.isSuccess || outcome.isReverted || outcome.isReplaced, hash);
   useReplacedTxNotice(outcome, hash, chainId);

@@ -642,6 +642,29 @@ describe('lend: what the offer means and where it stands', () => {
     expect(toast.error).not.toHaveBeenCalledWith(plain);
   });
 
+  it.each([
+    ['wrap', parseEther('0.5'), 0n, 'Wrap 0.5000 ETH to WETH', /wrapping again/],
+    ['approval', parseEther('5'), parseEther('0.5'), 'Approve 1.0000 WETH', /a second approval only costs gas/],
+  ] as const)('the %s left unread while another wallet is on screen says whose it was', async (_, held, approved, press, cost) => {
+    const hash = `0x${'e'.repeat(64)}` as const;
+    wethOf(WALLET, held, approved);
+    wethOf(OTHER, 0n, 0n);
+    renderWithProviders(<NFTLendingSection />);
+    fillLend();
+    fireEvent.click(screen.getByRole('button', { name: press }));
+    wagmiMock.setAccount({ address: OTHER });
+    vi.mocked(toast.warning).mockClear();
+    unreadNow(hash);
+    await waitFor(() => expect(costs().some((d) => cost.test(d))).toBe(true));
+    expect(costs().filter((d) => cost.test(d))).toEqual([expect.stringContaining(`was sent from wallet ${SENDER}, but`)]);
+  });
+
+  it('a step left unread on the wallet that sent it names no wallet', async () => {
+    unreadOnTheForm(0n, 0n, `0x${'d'.repeat(64)}`);
+    await waitFor(() => expect(costs().some((d) => /wrapping again/.test(d))).toBe(true));
+    expect(costs().every((d) => / was sent, but /.test(d))).toBe(true);
+  });
+
   it('says what the lender owns if it is not repaid, and that an empty book makes it the first offer', async () => {
     weth(parseEther('5'), parseEther('5'));
     renderWithProviders(<NFTLendingSection />);
@@ -880,6 +903,25 @@ describe('my loans: only a loan the chain confirms gets a button', () => {
     wagmiMock.setWriteStatus(unreadReceipt(sent));
     await waitFor(() => expect(warned().some((d) => cost.test(d))).toBe(true), TICK);
     expect(toast.dismiss).not.toHaveBeenCalledWith(`unconfirmed-${sent}`);
+  });
+
+  it.each(STEPS)("a borrower's unread %s says whose it was to the lender switched to", async (_, held, approved, button) => {
+    const sent = `0x${'9'.repeat(64)}` as const;
+    const { card, switchTo } = await twoWallets(LENDER, WALLET, loanJson, held, approved);
+    fireEvent.click(within(card()).getByRole('button', { name: button }));
+    switchTo(LENDER);
+    vi.mocked(toast.warning).mockClear();
+    wagmiMock.setWriteStatus(unreadReceipt(sent));
+    await waitFor(() => expect(warned()).toEqual([expect.stringContaining(`was sent from wallet ${BORROWER}, but`)]), TICK);
+  });
+
+  it("a borrower's unread wrap on the borrower's own screen names no wallet", async () => {
+    const sent = `0x${'8'.repeat(64)}` as const;
+    const { card } = await twoWallets(WALLET, WALLET, loanJson, 0n, parseEther('5'));
+    fireEvent.click(within(card()).getByRole('button', { name: STEPS[0][3] }));
+    vi.mocked(toast.warning).mockClear();
+    wagmiMock.setWriteStatus(unreadReceipt(sent));
+    await waitFor(() => expect(warned()).toEqual([expect.stringMatching(/ was sent, but .*wrapping again/)]), TICK);
   });
 
   it.each([

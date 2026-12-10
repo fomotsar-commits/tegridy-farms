@@ -292,6 +292,7 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
     repeatCost: REPEAT_COST[sent],
     reread: () => (closing ? askBook(tx.data!, row.loanId).then(setClosedAs) : Promise.allSettled([refetchWeth(), refetchAllowance()])),
     landed: closing ? view === CLOSING_PROOF[sent] : sentHere && repayStepPast(sent, repayStep),
+    sender: sentFrom,
   });
   // A closing step the book shows done ends as a confirmed one does.
   const closedUnread = txUnread && closing && view === CLOSING_PROOF[sent];

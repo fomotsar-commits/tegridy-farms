@@ -297,18 +297,20 @@ export const STILL_PENDING_ADVICE =
  * to resend, and a resent add, stake or swap pays twice. A warning, not an error, and long-lived
  * so it can be read. `repeatCost` completes "if it landed, ___", written per call site.
  * A Solana signature is base58, never "0x": that chain has no speed-up or cancel to advise.
+ * `sender` names the wallet that sent it, when another is on screen.
  */
 export function surfaceUnconfirmedTx(
   toast: UnconfirmedToastLike,
-  opts: { hash: string; explorerUrl: string; repeatCost: string },
+  opts: { hash: string; explorerUrl: string; repeatCost: string; sender?: string | null },
 ): void {
   const pending = opts.hash.startsWith('0x') ? ` ${STILL_PENDING_ADVICE}` : '';
+  const from = opts.sender ? ` from wallet ${opts.sender}` : '';
   const id = `unconfirmed-${opts.hash}`;
   unconfirmedShown.set(opts.hash, () => toast.dismiss?.(id));
   toast.warning("We couldn't confirm this transaction", {
     id,
     description:
-      `${shortHash(opts.hash)} was sent, but we couldn't read its result, so we can't tell ` +
+      `${shortHash(opts.hash)} was sent${from}, but we couldn't read its result, so we can't tell ` +
       `whether it went through. Check it on the explorer before you send it again: if it ` +
       `landed, ${opts.repeatCost}${pending}`,
     action: checkOnExplorer(opts.explorerUrl),
