@@ -7,6 +7,10 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-10
+
+- Pools: the outside price beside each pool now comes from a list the site refreshes by itself every two minutes, so the price row answers at once for everyone. Before, the first visitor after a quiet spell waited close to a minute while the whole list was read for them.
+
 ### 2026-12-09
 
 - The transaction receipt card shows its chain and status (Confirming, Confirmed, Unconfirmed and the rest) whole, on their own line under the venue's name. Before, the status ran off the card's right edge, nearly all of it on a phone.
