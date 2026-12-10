@@ -1,0 +1,306 @@
+// An invoice is paid once. The buyer's page must not offer the same debt again after the
+// payment confirms, after a reload or leaving the page, or beside a tab that already paid it.
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import {
+  CallExecutionError,
+  ExecutionRevertedError,
+  TransactionReceiptNotFoundError,
+  encodeAbiParameters,
+  encodeEventTopics,
+  erc20Abi,
+  pad,
+  type Log,
+} from 'viem';
+
+const MERCHANT = '0x1111111111111111111111111111111111111111' as const;
+const BUYER = '0x2222222222222222222222222222222222222222' as const;
+const WETH = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2' as const;
+const HASH = `0x${'ab'.repeat(32)}` as const;
+const NOW = Math.floor(Date.now() / 1000);
+
+type Receipt = { status: 'success'; logs: Log[]; blockNumber: bigint; transactionHash: string };
+/** What the chain says about a hash. Unlisted: still pending. */
+type Answer = Receipt | 'reverted' | 'unreadable';
+
+const h = vi.hoisted(() => ({
+  answers: new Map<string, unknown>(),
+  replaced: new Map<string, string>(),
+  balance: 0n as bigint,
+  /** What the wallet is asked to send; resolves with the hash. */
+  send: vi.fn(),
+  waits: [] as { hash?: string; chainId?: number }[],
+}));
+
+const publicClient = {
+  getCode: () => Promise.resolve('0x60006000'),
+  readContract: ({ functionName }: { functionName: string }) => Promise.resolve(functionName === 'symbol' ? 'WETH' : 18),
+};
+
+vi.mock('wagmi', async () => {
+  const { useState } = await import('react');
+  return {
+    useAccount: () => ({ address: BUYER, isConnected: true, chain: { id: 1 } }),
+    useChainId: () => 1,
+    usePublicClient: () => publicClient,
+    useReadContract: () => ({ data: h.balance, isLoading: false, isError: false, refetch: vi.fn() }),
+    useBlock: ({ blockNumber }: { blockNumber?: bigint }) => ({ data: blockNumber ? { timestamp: BigInt(NOW) } : undefined }),
+    // As wagmi: the hash is this mount's own state, gone with the component.
+    useWriteContract: () => {
+      const [data, setData] = useState<string | undefined>(undefined);
+      const writeContractAsync = async (args: unknown) => {
+        const hash = (await h.send(args)) as string;
+        setData(hash);
+        return hash;
+      };
+      return {
+        writeContractAsync,
+        writeContract: (args: unknown) => void writeContractAsync(args).catch(() => {}),
+        data,
+        isPending: false,
+        reset: () => setData(undefined),
+      };
+    },
+    useWaitForTransactionReceipt: ({ hash, chainId, onReplaced }: { hash?: string; chainId?: number; onReplaced?: (r: unknown) => void }) => {
+      h.waits.push({ hash, chainId });
+      const reason = hash ? h.replaced.get(hash) : undefined;
+      if (hash && reason) onReplaced?.({ reason, replacedTransaction: { hash } });
+      const answer = (hash ? h.answers.get(hash) : undefined) as Answer | undefined;
+      const read = typeof answer === 'object';
+      const error =
+        answer === 'reverted' ? new CallExecutionError(new ExecutionRevertedError({ message: 'execution reverted' }), {})
+        : answer === 'unreadable' ? new TransactionReceiptNotFoundError({ hash: hash as `0x${string}` })
+        : null;
+      return { data: read ? answer : undefined, isLoading: !!hash && !answer, isSuccess: read, isError: !!error, error };
+    },
+  };
+});
+
+import type { Invoice } from '../../lib/commerce/invoice';
+import type { PaymentLinkState } from '../../hooks/usePaymentLink';
+import { CheckoutWidget } from './CheckoutWidget';
+
+function invoice(over: Partial<Invoice> = {}): Invoice {
+  return {
+    id: 'inv-abc234def567',
+    merchant: MERCHANT,
+    chainId: 1,
+    settleToken: WETH,
+    settleSymbol: 'WETH',
+    settleDecimals: 18,
+    settleAmount: 10n ** 18n,
+    memo: 'one towel, delivered',
+    expiresAt: NOW + 900,
+    createdAt: NOW - 60,
+    ...over,
+  };
+}
+
+function verified(over: Partial<Invoice> = {}): PaymentLinkState {
+  return { status: 'verified', invoice: invoice(over), signature: `0x${'cd'.repeat(65)}`, payload: 'PAYLOAD', tx: null };
+}
+
+function paid(hash: string = HASH, value: bigint = 10n ** 18n): Receipt {
+  const log = {
+    address: WETH,
+    topics: encodeEventTopics({ abi: erc20Abi, eventName: 'Transfer', args: { from: BUYER, to: MERCHANT } }),
+    data: encodeAbiParameters([{ type: 'uint256' }], [value]),
+    blockNumber: 21_000_000n,
+    blockHash: pad('0x01', { size: 32 }),
+    transactionHash: hash,
+    transactionIndex: 1,
+    logIndex: 0,
+    removed: false,
+  } as unknown as Log;
+  return { status: 'success', logs: [log], blockNumber: 21_000_000n, transactionHash: hash };
+}
+
+const page = (link: PaymentLinkState) => (
+  <MemoryRouter>
+    <CheckoutWidget invoiceId={null} link={link} />
+  </MemoryRouter>
+);
+const draw = (link: PaymentLinkState = verified()) => render(page(link));
+
+const payButton = () => screen.queryByRole('button', { name: /pay the exact amount|waiting for the chain|confirm in your wallet/i });
+const release = () => screen.queryByRole('button', { name: /let me pay again/i });
+
+async function press() {
+  const button = await screen.findByRole('button', { name: /pay the exact amount/i });
+  await act(async () => {
+    fireEvent.click(button);
+  });
+}
+
+/** Sent, then the page is left (or reloaded: the same loss of component state). */
+async function payAndLeave(link: PaymentLinkState = verified()) {
+  const first = draw(link);
+  await press();
+  first.unmount();
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  h.answers.clear();
+  h.replaced.clear();
+  h.waits.length = 0;
+  h.balance = 10n ** 18n;
+  h.send.mockReset();
+  h.send.mockResolvedValue(HASH);
+});
+afterEach(() => cleanup());
+
+describe('a paid invoice is not offered again', () => {
+  it('takes the pay button away once the payment confirms, on the same page', async () => {
+    h.answers.set(HASH, paid());
+    draw();
+    await press();
+    expect(await screen.findByText(/the transfer to you was found in it/i)).toBeInTheDocument();
+    expect(payButton()).toBeNull();
+    expect(release(), 'a confirmed payment must not be releasable').toBeNull();
+    expect(screen.queryByRole('button', { name: /^done$/i })).toBeNull();
+  });
+
+  it('still says it is paid after a reload, with no pay button', async () => {
+    h.answers.set(HASH, paid());
+    await payAndLeave();
+    draw();
+    expect(await screen.findByText(/the transfer to you was found in it/i)).toBeInTheDocument();
+    expect(screen.getByText('Proof of payment')).toBeInTheDocument();
+    expect(payButton()).toBeNull();
+  });
+
+  it('does not tell a buyer who paid to go and get more', async () => {
+    h.answers.set(HASH, paid());
+    await payAndLeave();
+    h.balance = 0n;
+    draw();
+    expect(await screen.findByText(/the transfer to you was found in it/i)).toBeInTheDocument();
+    expect(screen.queryByText(/step 1 happens on the trade surface/i)).toBeNull();
+  });
+
+  it('keeps Pay off after a reload while the payment is still pending, on the invoice chain', async () => {
+    await payAndLeave();
+    h.waits.length = 0;
+    draw();
+    expect(await screen.findByRole('button', { name: /waiting for the chain/i })).toBeDisabled();
+    expect(h.waits).toContainEqual({ hash: HASH, chainId: 1 });
+    expect(release()).not.toBeNull();
+  });
+
+  it('notes a payment the wallet hands back after the page was left', async () => {
+    let answer!: (hash: string) => void;
+    h.send.mockReturnValue(new Promise<string>((resolve) => (answer = resolve)));
+    const first = draw();
+    await press();
+    first.unmount();
+    await act(async () => answer(HASH));
+    draw();
+    expect(await screen.findByRole('button', { name: /waiting for the chain/i })).toBeDisabled();
+  });
+
+  it('takes the button away when another tab pays', async () => {
+    h.answers.set(HASH, paid());
+    // The other tab is this same module's storage, written under the same key.
+    await payAndLeave();
+    const [key, value] = [localStorage.key(0)!, localStorage.getItem(localStorage.key(0)!)!];
+    localStorage.clear();
+    draw();
+    expect(await screen.findByRole('button', { name: /pay the exact amount/i })).toBeInTheDocument();
+    act(() => {
+      localStorage.setItem(key, value);
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+    });
+    expect(payButton()).toBeNull();
+  });
+
+  it('asks again right before the wallet, so a tab not yet told sends nothing', async () => {
+    await payAndLeave();
+    const [key, value] = [localStorage.key(0)!, localStorage.getItem(localStorage.key(0)!)!];
+    localStorage.clear();
+    draw();
+    const button = await screen.findByRole('button', { name: /pay the exact amount/i });
+    localStorage.setItem(key, value);
+    h.send.mockClear();
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it('offers nothing to pay on a proof link, which another device opens with no note', async () => {
+    h.answers.set(HASH, paid());
+    draw({ ...verified(), tx: HASH } as PaymentLinkState);
+    expect(await screen.findByText(/this is a proof link/i)).toBeInTheDocument();
+    // The token read has answered, so a Pay button would be up by now.
+    await screen.findByText(/pay in/i);
+    await act(async () => {});
+    expect(payButton()).toBeNull();
+  });
+
+  it('does not carry one invoice\'s payment to another', async () => {
+    h.answers.set(HASH, paid());
+    const view = draw();
+    await press();
+    view.rerender(page(verified({ id: 'inv-zzz999yyy888' })));
+    expect(await screen.findByRole('button', { name: /pay the exact amount/i })).toBeEnabled();
+    expect(screen.queryByText(/the transfer to you was found in it/i)).toBeNull();
+  });
+});
+
+describe('Pay comes back when no money moved, or the buyer says so', () => {
+  it('offers Pay again after a revert, also after a reload', async () => {
+    h.answers.set(HASH, 'reverted');
+    await payAndLeave();
+    draw();
+    expect(await screen.findByRole('button', { name: /pay the exact amount/i })).toBeEnabled();
+    expect(screen.getByText(/reverted on chain/i)).toBeInTheDocument();
+  });
+
+  it('offers Pay again after the buyer cancelled the transaction in the wallet', async () => {
+    h.replaced.set(HASH, 'cancelled');
+    h.answers.set(HASH, { status: 'success', logs: [], blockNumber: 21_000_000n, transactionHash: `0x${'cc'.repeat(32)}` });
+    await payAndLeave();
+    draw();
+    expect(await screen.findByRole('button', { name: /pay the exact amount/i })).toBeEnabled();
+  });
+
+  it('remembers the hash that MINED after a speed-up', async () => {
+    const SPED = `0x${'5e'.repeat(32)}`;
+    h.replaced.set(HASH, 'repriced');
+    h.answers.set(HASH, paid(SPED));
+    h.answers.set(SPED, paid(SPED));
+    await payAndLeave();
+    draw();
+    expect(await screen.findByText('Proof of payment')).toBeInTheDocument();
+    cleanup();
+    h.replaced.clear();
+    h.answers.delete(HASH);
+    draw();
+    expect(await screen.findByText('Proof of payment')).toBeInTheDocument();
+    expect(payButton()).toBeNull();
+  });
+
+  it('holds Pay when the receipt cannot be read, until the buyer says they checked', async () => {
+    h.answers.set(HASH, 'unreadable');
+    await payAndLeave();
+    draw();
+    expect(await screen.findByText(/can.?t tell whether\s+the merchant was paid/i)).toBeInTheDocument();
+    expect(payButton()).toBeNull();
+    await act(async () => {
+      fireEvent.click(release()!);
+    });
+    expect(await screen.findByRole('button', { name: /pay the exact amount/i })).toBeEnabled();
+  });
+
+  it('holds Pay when the merchant got less than the invoice, until the buyer says so', async () => {
+    h.answers.set(HASH, paid(HASH, 10n ** 18n - 1n));
+    await payAndLeave();
+    draw();
+    expect(await screen.findByText(/does NOT contain the transfer to you/i)).toBeInTheDocument();
+    expect(payButton()).toBeNull();
+    expect(release()).not.toBeNull();
+  });
+});
