@@ -9,8 +9,9 @@
 //
 // Fail closed. An instruction this file cannot name is shown raw (program, accounts, bytes),
 // never hidden and never summarised as harmless. A transaction account it cannot parse is
-// "unreadable", never an empty list. A read that did not return answers 502 and the edge keeps
-// the last good answer; a program row is green only when the live read equals the registry
+// "unreadable", never an empty list. A queue read that did not return answers 502 and the edge
+// keeps the last good answer, and that 502 still says the vault's rules and the program rows,
+// each as read or "not read"; a program row is green only when the live read equals the registry
 // (scripts/addresses.json, pinned by the test), and says both values when it does not.
 //
 // Read only. Nothing here signs, builds or links to anything that could carry a proposal out:
@@ -716,8 +717,9 @@ const BEHIND = -32016;
  *
  * solanaRpcFetch moves to the next upstream when one cannot answer. Here, three more rules,
  * this read's only (the shared helper is unchanged for its other callers):
- *   - an upstream that failed once in this read is not asked again, so a hung provider costs
- *     one timeout per read, not one per call;
+ *   - an upstream that failed once in this part of the read (the programs, or the queue: each
+ *     part keeps its own `deps.failed`) is not asked again in that part, so a hung provider
+ *     costs each part one timeout, not one per call, and failing one part never fails the other;
  *   - a 200 whose body is not a readable answer is a failed try, so the next upstream is asked,
  *     and so is one whose answer does not fit what was asked (`misfit` says why, null when it
  *     fits): the check is inside the retry, so a wrong answer costs one try, never the read;
@@ -881,31 +883,60 @@ export function notReadRow(p) {
   };
 }
 
+/** The vault's multisig when it was not read: every rule it would state is null, so it is never green. */
+export function notReadMultisig() {
+  return {
+    address: MULTISIG,
+    vault: VAULT,
+    read: false,
+    threshold: null,
+    members: null,
+    time_lock_secs: null,
+    config_authority: null,
+    transaction_index: null,
+    stale_transaction_index: null,
+    matches_registry: false,
+    problems: [],
+  };
+}
+
 /**
- * The programs and the queue are read side by side, and one failing never takes the other's
- * answer with it: a queue read that fails throws with the program rows on the error
- * (`programs`), and a programs read that fails leaves each row "not read" beside the queue.
+ * The programs and the queue are read side by side from the start, inside the read's one
+ * deadline, and one failing never takes the other's answer with it. Each part keeps its own
+ * list of upstreams that failed it, so a provider that fails the programs read is still asked
+ * for the queue. A queue read that fails throws with the program rows (`programs`) and the
+ * vault's own rules (`multisig`) on the error: the rules as read when the multisig was read,
+ * each "not read" when it was not. A programs read that fails leaves each row "not read"
+ * beside the queue.
  */
 async function readOnce({ fetchImpl, env, nowMs }) {
-  const deps = { fetchImpl, env, now: nowMs, deadline: nowMs() + READ_DEADLINE_MS, failed: new Set() };
-  const [msSettled, progSettled] = await Promise.allSettled([
-    accounts([MULTISIG], deps),
-    accounts(VENUE_PROGRAMS.flatMap((p) => [p.program, p.programData]), deps, { dataSlice: { offset: 0, length: 45 } }),
+  const deadline = nowMs() + READ_DEADLINE_MS;
+  const part = () => ({ fetchImpl, env, now: nowMs, deadline, failed: new Set() });
+  const seen = { multisig: null };
+  const [queueSettled, progSettled] = await Promise.allSettled([
+    readQueue(part(), seen),
+    accounts(VENUE_PROGRAMS.flatMap((p) => [p.program, p.programData]), part(), { dataSlice: { offset: 0, length: 45 } }),
   ]);
   const progRead = progSettled.status === "fulfilled" ? progSettled.value : null;
   const programs = progRead ? VENUE_PROGRAMS.map((p, i) => programRow(p, progRead.value[2 * i], progRead.value[2 * i + 1])) : VENUE_PROGRAMS.map(notReadRow);
-  try {
-    if (msSettled.status === "rejected") throw msSettled.reason;
-    return await readQueue(msSettled.value, progRead, programs, deps, nowMs);
-  } catch (e) {
+  if (queueSettled.status === "rejected") {
+    const e = queueSettled.reason;
     const err = e instanceof Error ? e : new Error(String(e));
     err.programs = programs;
+    err.multisig = seen.multisig ?? notReadMultisig();
     throw err;
   }
+  const { slot, multisig, queued, scanned } = queueSettled.value;
+  return { state: "ok", read_at: nowMs(), slot: Math.max(slot, progRead?.slot ?? 0), multisig, queued, scanned, programs };
 }
 
-/** The vault's multisig and its queue, from the multisig read on. */
-async function readQueue(msRead, progRead, programs, deps, nowMs) {
+/**
+ * The vault's multisig and its queue. The multisig's rules go into `seen` as soon as they are
+ * read, so a proposals read that fails after it never hides them: a cut or removed wait is
+ * what the card exists to say.
+ */
+async function readQueue(deps, seen) {
+  const msRead = await accounts([MULTISIG], deps);
   const msBody = bodyOf(msRead.value[0]);
   if (!msBody || msRead.value[0].owner !== SQUADS_PROGRAM) throw new Error("the multisig did not read as a Squads account");
   const ms = decodeMultisig(msBody);
@@ -914,6 +945,20 @@ async function readQueue(msRead, progRead, programs, deps, nowMs) {
   const msProblems = [];
   for (const k of ["threshold", "timeLock", "configAuthority"]) if (ms[k] !== REGISTRY_MULTISIG[k]) msProblems.push(`${k} is ${ms[k]}, the registry says ${REGISTRY_MULTISIG[k]}`);
   if (ms.members.length !== REGISTRY_MULTISIG.members) msProblems.push(`it has ${ms.members.length} members, the registry says ${REGISTRY_MULTISIG.members}`);
+  const multisig = {
+    address: MULTISIG,
+    vault: VAULT,
+    read: true,
+    threshold: ms.threshold,
+    members: ms.members.length,
+    time_lock_secs: ms.timeLock,
+    config_authority: ms.configAuthority,
+    transaction_index: ms.transactionIndex,
+    stale_transaction_index: ms.staleTransactionIndex,
+    matches_registry: msProblems.length === 0,
+    problems: msProblems,
+  };
+  seen.multisig = multisig;
 
   const to = ms.transactionIndex;
   const from = Math.max(1, to - MAX_SCAN + 1);
@@ -994,27 +1039,7 @@ async function readQueue(msRead, progRead, programs, deps, nowMs) {
     };
   });
 
-  return {
-    state: "ok",
-    read_at: nowMs(),
-    slot: Math.max(msRead.slot, progRead?.slot ?? 0, propRead.slot),
-    multisig: {
-      address: MULTISIG,
-      vault: VAULT,
-      read: true,
-      threshold: ms.threshold,
-      members: ms.members.length,
-      time_lock_secs: ms.timeLock,
-      config_authority: ms.configAuthority,
-      transaction_index: ms.transactionIndex,
-      stale_transaction_index: ms.staleTransactionIndex,
-      matches_registry: msProblems.length === 0,
-      problems: msProblems,
-    },
-    queued,
-    scanned: { from: indexes[0] ?? null, to: indexes.at(-1) ?? null },
-    programs,
-  };
+  return { slot: Math.max(msRead.slot, propRead.slot), multisig, queued, scanned: { from: indexes[0] ?? null, to: indexes.at(-1) ?? null } };
 }
 
 /** Every part was read: only such an answer is kept, here or at the edge. */
@@ -1056,8 +1081,14 @@ export async function handleVaultQueue(req, res, { fetchImpl = globalThis.fetch,
     res.setHeader("Cache-Control", isWhole(answer) ? `s-maxage=${EDGE_MAX_AGE_SEC}, stale-while-revalidate=${SWR_SECS}` : "private, no-store");
     return res.status(200).json(answer);
   } catch (e) {
-    // The queue was not read; the program rows go with the answer, read or each "not read".
+    // The queue was not read. The vault's rules and the program rows go with the answer, each as
+    // read or "not read".
     res.setHeader("Cache-Control", "private, no-store");
-    return res.status(502).json({ state: "unread", detail: logSafe(e?.message ?? String(e)), programs: e?.programs ?? VENUE_PROGRAMS.map(notReadRow) });
+    return res.status(502).json({
+      state: "unread",
+      detail: logSafe(e?.message ?? String(e)),
+      multisig: e?.multisig ?? notReadMultisig(),
+      programs: e?.programs ?? VENUE_PROGRAMS.map(notReadRow),
+    });
   }
 }

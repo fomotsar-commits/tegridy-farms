@@ -108,7 +108,7 @@ describe('fails closed', () => {
   });
 
   it('an unread answer is never "nothing queued"', () => {
-    const s = queueSummary({ state: 'unread', programs: notReadRows() }, NOW / 1000);
+    const s = queueSummary({ state: 'unread', multisig: null, programs: notReadRows() }, NOW / 1000);
     expect(s.line).toMatch(/not read/i);
     expect(s.line).toMatch(/does not mean nothing is queued/);
   });
@@ -184,7 +184,7 @@ describe('the words', () => {
     const text = [
       ...r.queued.flatMap((p) => [standing(p, 2, NOW / 1000), standing(p, 2, 0), ...p.actions.map((a) => a.say)]),
       queueSummary(r, NOW / 1000).line,
-      queueSummary({ state: 'unread', programs: notReadRows() }, 0).line,
+      queueSummary({ state: 'unread', multisig: null, programs: notReadRows() }, 0).line,
       queueSummary(null, 0).line,
     ].join(' | ');
     expect(text).not.toMatch(/\bwill\b/i);
@@ -254,5 +254,51 @@ describe('the four program rows are always on the card: what was read, and "not 
     spoil(b);
     const q = parseVaultQueue({ state: 'unread', detail: 'x', programs: b.programs });
     expect(q.programs.map((p) => [p.id, p.read])).toEqual(IDS.map((id) => [id, false]));
+  });
+});
+
+describe("the vault's own rules are their own read: a queue that was not read never hides them", () => {
+  /** The live multisig with its wait cut from 2 days to 1 hour, as the server says it. */
+  const cut = () => ({ ...clone().multisig, time_lock_secs: 3_600, matches_registry: false, problems: ['timeLock is 3600, the registry says 172800'] });
+  const NOT_READ_MULTISIG = { address: 'EVGSnRZFWqjCaWR7z2xKbSXnuddY8upevEQK5HFmj6NK', vault: 'GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd', read: false, threshold: null, members: null, time_lock_secs: null, config_authority: null, transaction_index: null, stale_transaction_index: null, matches_registry: false, problems: [] };
+
+  it('the queue was not read but the multisig was: its rules are kept, a cut wait and all', () => {
+    const q = parseVaultQueue({ state: 'unread', detail: 'the chain answered HTTP 503', multisig: cut(), programs: clone().programs });
+    expect(q.state).toBe('unread');
+    expect(q.multisig).toMatchObject({ vault: 'GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd', threshold: 2, members: 2, timeLockSecs: 3_600, matchesRegistry: false, problems: ['timeLock is 3600, the registry says 172800'] });
+  });
+
+  it("a 502 carrying the vault's rules: the page's read keeps them", async () => {
+    const body = { state: 'unread', detail: 'the chain answered HTTP 503', multisig: cut(), programs: clone().programs };
+    const q = await fetchVaultQueue((async () => new Response(JSON.stringify(body), { status: 502 })) as typeof fetch);
+    expect(q.state).toBe('unread');
+    expect(q.multisig).toMatchObject({ timeLockSecs: 3_600, matchesRegistry: false });
+  });
+
+  it('the multisig was not read: no rules are said', () => {
+    const q = parseVaultQueue({ state: 'unread', detail: 'x', multisig: NOT_READ_MULTISIG, programs: clone().programs });
+    expect(q.multisig).toBeNull();
+  });
+
+  // Built when each case runs: the server's answer is read in beforeAll.
+  it.each([
+    ['a not-read multisig that claims a wait', () => ({ ...NOT_READ_MULTISIG, time_lock_secs: 172_800, threshold: 2, members: 2 })],
+    ['a read multisig without its wait', () => { const m: Record<string, unknown> = { ...clone().multisig }; delete m.time_lock_secs; return m; }],
+    ['a read multisig whose vault is cut short', () => ({ ...clone().multisig, vault: 'GRMtSxgs…' })],
+    ['no multisig at all', () => undefined],
+  ])('%s: no rules are said', (_name, multisig) => {
+    const q = parseVaultQueue({ state: 'unread', detail: 'x', multisig: multisig(), programs: clone().programs });
+    expect(q.state).toBe('unread');
+    expect(q.multisig).toBeNull();
+  });
+
+  it('the server could not be reached: no rules are said', async () => {
+    const q = await fetchVaultQueue((async () => { throw new TypeError('offline'); }) as typeof fetch);
+    expect(q.multisig).toBeNull();
+  });
+
+  it("the line says the queue was not read, not that the vault did not answer, when the vault's rules were read", () => {
+    const q = parseVaultQueue({ state: 'unread', detail: 'x', multisig: clone().multisig, programs: clone().programs });
+    expect(queueSummary(q, NOW / 1000)).toEqual({ line: "Not read: the vault's queue could not be read just now. That does not mean nothing is queued.", loud: null, tone: 'amber' });
   });
 });

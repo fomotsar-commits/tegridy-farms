@@ -119,8 +119,10 @@ export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'tru
   const s = queueSummary(q, now);
   const live = q?.state === 'ok' ? q.queued.filter((p) => p.canStillRun) : [];
   const dead = q?.state === 'ok' ? q.queued.filter((p) => !p.canStillRun) : [];
-  const waitDiffers = q?.state === 'ok' && q.multisig.timeLockSecs !== STANDARD_WAIT_SECS;
-  const wait = q?.state === 'ok' ? waitWords(q.multisig.timeLockSecs) : null;
+  // The vault's rules, whenever its multisig was read: a queue that was not read never hides a cut wait.
+  const rules = q?.multisig ?? null;
+  const waitDiffers = rules !== null && rules.timeLockSecs !== STANDARD_WAIT_SECS;
+  const wait = rules ? waitWords(rules.timeLockSecs) : null;
   const Heading = where === 'trust' ? 'h3' : 'p';
   return (
     <div className="space-y-1.5 text-[12px] leading-relaxed" data-testid="vault-queue" id={where === 'trust' ? 'vault-queue' : undefined}>
@@ -133,7 +135,7 @@ export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'tru
           {s.loud}
         </p>
       )}
-      {waitDiffers && q?.state === 'ok' && (
+      {waitDiffers && (
         <p className="text-amber-300" data-testid="vault-queue-wait">
           {wait
             ? `The vault's wait, read now, is ${wait} after approval, not the ${timeLeft(STANDARD_WAIT_SECS)} this site states.`

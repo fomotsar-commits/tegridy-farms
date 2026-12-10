@@ -235,3 +235,49 @@ describe('SolanaVenueLive', () => {
     expect(rows[2]).toHaveTextContent('Can change its code: not read.');
   });
 });
+
+describe("the vault's rules stay on screen when only the queue was not read", () => {
+  /** A 502 whose multisig was read with its wait cut from 2 days to 1 hour. */
+  const cut502 = () => ({
+    state: 'unread',
+    detail: 'the chain answered HTTP 503',
+    multisig: { ...ANSWER.multisig, time_lock_secs: 3_600, matches_registry: false, problems: ['timeLock is 3600, the registry says 172800'] },
+    programs: ANSWER.programs,
+  });
+
+  it('the trust card says the vault as read: amber, its cut wait and what differs', async () => {
+    serve(cut502(), 502);
+    const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
+    await screen.findByText("Not read: the vault's queue could not be read just now. That does not mean nothing is queued.");
+    const vault = container.querySelector('[data-testid="venue-vault"]');
+    expect(vault).toHaveAttribute('data-tone', 'differs');
+    expect(vault).toHaveTextContent('2 of its 2 keys must approve an action, then it waits 1 hour before it can run.');
+    expect(vault).toHaveTextContent('timeLock is 3600, the registry says 172800');
+    expect(vault).toHaveTextContent('GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd');
+    expect(container.querySelector('[data-testid="vault-queue-list"]')).toBeNull();
+  });
+
+  it('the pool disclosure still says the cut wait on screen', async () => {
+    serve(cut502(), 502);
+    const { container } = render(<QueuedVaultChanges />);
+    expect(await screen.findByTestId('vault-queue-wait')).toHaveTextContent("The vault's wait, read now, is 1 hour after approval, not the 2 days this site states.");
+    expect(container.textContent).not.toMatch(/Nothing is queued/);
+    expect(container.querySelector('[data-testid="vault-queue-list"]')).toBeNull();
+  });
+
+  it('a wait removed altogether is said too', async () => {
+    const b = cut502();
+    b.multisig = { ...b.multisig, time_lock_secs: 0, problems: ['timeLock is 0, the registry says 172800'] };
+    serve(b, 502);
+    render(<QueuedVaultChanges />);
+    expect(await screen.findByTestId('vault-queue-wait')).toHaveTextContent('The vault has no wait now: an approved change can run at once, not after the 2 days this site states.');
+  });
+
+  it('the multisig was not read either: the vault row is not read, and no wait is said', async () => {
+    serve({ ...cut502(), multisig: { ...ANSWER.multisig, read: false, threshold: null, members: null, time_lock_secs: null, config_authority: null, transaction_index: null, stale_transaction_index: null, matches_registry: false, problems: [] } }, 502);
+    const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
+    await screen.findByText(/^Not read: the vault did not answer just now/);
+    expect(container.querySelector('[data-testid="venue-vault"]')).toHaveAttribute('data-tone', 'unread');
+    expect(container.querySelector('[data-testid="vault-queue-wait"]')).toBeNull();
+  });
+});

@@ -5,8 +5,9 @@
 // part that was not read never draws a green row or an empty list ("nothing queued" is a claim,
 // and it is made only from a read that returned). The four program rows are always there: as
 // read, or each "not read" (the programs and the queue are read side by side, and one failing
-// never hides the other). Read only: nothing here signs or links to anything
-// that could carry a proposal out.
+// never hides the other). The vault's own rules are their own read too: a queue that was not
+// read keeps them when the multisig was, so a cut or removed wait is still said. Read only:
+// nothing here signs or links to anything that could carry a proposal out.
 
 import { useSyncExternalStore } from 'react';
 import { VENUE_PROGRAMS } from '../../../api/_lib/venuePrograms.js';
@@ -84,7 +85,8 @@ export interface VaultMultisig {
 }
 
 export type VaultQueue =
-  | { state: 'unread'; programs: ProgramRow[] }
+  /** `multisig` is the vault's rules when the multisig was read, null when it was not. */
+  | { state: 'unread'; multisig: VaultMultisig | null; programs: ProgramRow[] }
   | {
       state: 'ok';
       readAt: Date;
@@ -225,40 +227,62 @@ function programRows(raw: unknown): ProgramRow[] | null {
   }
 }
 
-/** Unread, with the program rows the server read when they parse, and each "not read" when they do not. */
-const unread = (rawPrograms?: unknown): VaultQueue => ({ state: 'unread', programs: programRows(rawPrograms) ?? notReadRows() });
+/** The server's multisig, read whole, or Bad. */
+function multisig(raw: unknown): VaultMultisig {
+  const m = raw as Record<string, unknown>;
+  if (!m || m.read !== true || !isAddress(m.address) || !isAddress(m.vault) || !isCount(m.threshold) || !isCount(m.members) || !isCount(m.time_lock_secs)) throw new Bad();
+  if (typeof m.matches_registry !== 'boolean' || !isTexts(m.problems)) throw new Bad();
+  return {
+    address: m.address,
+    vault: m.vault,
+    threshold: m.threshold,
+    members: m.members,
+    timeLockSecs: m.time_lock_secs,
+    matchesRegistry: m.matches_registry && m.problems.length === 0,
+    problems: m.problems,
+  };
+}
+
+/** The vault's rules when the server read its multisig whole; null when it did not, or said them in any other shape. */
+function readMultisig(raw: unknown): VaultMultisig | null {
+  try {
+    return multisig(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Unread, with what the server did read: its program rows when they parse (each "not read" when
+ * they do not), and the vault's rules when the multisig was read.
+ */
+const unread = (b?: Record<string, unknown> | null): VaultQueue => ({
+  state: 'unread',
+  multisig: readMultisig(b?.multisig),
+  programs: programRows(b?.programs) ?? notReadRows(),
+});
 
 /** The server's answer, or unread when any part of it is not what the server sends. */
 export function parseVaultQueue(body: unknown): VaultQueue {
   const b = (body && typeof body === 'object' ? body : null) as Record<string, unknown> | null;
   try {
-    if (!b || b.state !== 'ok' || !isCount(b.read_at) || !isCount(b.slot)) return unread(b?.programs);
-    const m = b.multisig as Record<string, unknown>;
-    if (!m || m.read !== true || !isAddress(m.address) || !isAddress(m.vault) || !isCount(m.threshold) || !isCount(m.members) || !isCount(m.time_lock_secs)) return unread(b.programs);
-    if (typeof m.matches_registry !== 'boolean' || !isTexts(m.problems)) return unread(b.programs);
+    if (!b || b.state !== 'ok' || !isCount(b.read_at) || !isCount(b.slot)) return unread(b);
+    const m = multisig(b.multisig);
     const programs = programRows(b.programs);
-    if (!Array.isArray(b.queued) || !programs) return unread(b.programs);
+    if (!Array.isArray(b.queued) || !programs) return unread(b);
     const s = b.scanned as Record<string, unknown>;
     const scanned = { from: need(orNull(s?.from, isCount)), to: need(orNull(s?.to, isCount)) };
     return {
       state: 'ok',
       readAt: new Date(b.read_at),
       slot: b.slot,
-      multisig: {
-        address: m.address,
-        vault: m.vault,
-        threshold: m.threshold,
-        members: m.members,
-        timeLockSecs: m.time_lock_secs,
-        matchesRegistry: m.matches_registry && m.problems.length === 0,
-        problems: m.problems,
-      },
+      multisig: m,
       queued: b.queued.map(proposal),
       scanned,
       programs,
     };
   } catch {
-    return unread(b?.programs);
+    return unread(b);
   }
 }
 
@@ -266,9 +290,10 @@ export async function fetchVaultQueue(fetchImpl: typeof fetch = fetch): Promise<
   try {
     const r = await fetchImpl(VAULT_QUEUE_URL, { signal: AbortSignal.timeout(VAULT_QUEUE_TIMEOUT_MS) });
     if (!r.ok) {
-      // The server's own "not read" still carries the four program rows, read or each not read.
+      // The server's own "not read" still carries the vault's rules and the four program rows,
+      // each as read or not read.
       const body: unknown = await r.json().catch(() => null);
-      return unread(body && typeof body === 'object' ? (body as Record<string, unknown>).programs : undefined);
+      return unread(body && typeof body === 'object' ? (body as Record<string, unknown>) : null);
     }
     return parseVaultQueue(await r.json());
   } catch {
@@ -408,7 +433,9 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: string; loud: string | null; tone: 'calm' | 'amber' | 'red' } {
   if (q === null) return { line: 'Reading what the vault has queued…', loud: null, tone: 'calm' };
   if (q.state === 'unread') {
-    return { line: 'Not read: the vault did not answer just now. That does not mean nothing is queued.', loud: null, tone: 'amber' };
+    // When the vault's rules were read, the card says them: only the queue was not read.
+    const what = q.multisig ? "the vault's queue could not be read just now" : 'the vault did not answer just now';
+    return { line: `Not read: ${what}. That does not mean nothing is queued.`, loud: null, tone: 'amber' };
   }
   const live = q.queued.filter((p) => p.canStillRun);
   const ago = timeLeft(Math.max(0, nowSecs - Math.floor(q.readAt.getTime() / 1000)));

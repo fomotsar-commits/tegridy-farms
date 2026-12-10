@@ -9,7 +9,8 @@ import { QueuedVaultChanges } from './QueuedVaultChanges';
 // the address record CI keeps (scripts/addresses.json). A row is green ONLY when the live read
 // agrees with the record; when it does not, it is amber and says both values; when nothing was
 // read, it says "not read" and is neither. The four program rows are always on the card: as
-// read, or each "not read", whatever happened to the rest of the read. Every address is said whole.
+// read, or each "not read", whatever happened to the rest of the read. So is the vault row: its
+// rules as read whenever the multisig was read, even if its queue was not. Every address is said whole.
 
 /** Before the first answer: the four rows, each not read. */
 const NOT_READ_ROWS = notReadRows();
@@ -67,7 +68,8 @@ function ProgramLine({ p, vault }: { p: ProgramRow; vault: string }) {
 }
 
 function VaultLine({ q }: { q: VaultQueue | null }) {
-  if (q === null || q.state === 'unread') {
+  const m = q?.multisig ?? null;
+  if (m === null) {
     return (
       <li className="py-2.5 flex items-baseline justify-between gap-3 flex-wrap" data-testid="venue-vault" data-tone="unread">
         <span className="text-white font-semibold text-[13px]">The team&apos;s vault</span>
@@ -75,7 +77,6 @@ function VaultLine({ q }: { q: VaultQueue | null }) {
       </li>
     );
   }
-  const m = q.multisig;
   const tone: Tone = m.matchesRegistry ? 'ok' : 'differs';
   const wait = waitWords(m.timeLockSecs);
   return (
@@ -119,7 +120,7 @@ export function SolanaVenueLive({ artPageId, artIdx }: { artPageId: string; artI
       <ul className="mb-3">
         <VaultLine q={q} />
         {(q?.programs ?? NOT_READ_ROWS).map((p) => (
-          <ProgramLine key={p.id} p={p} vault={q?.state === 'ok' ? q.multisig.vault : VAULT} />
+          <ProgramLine key={p.id} p={p} vault={q?.multisig?.vault ?? VAULT} />
         ))}
       </ul>
       <div className="pt-3" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>

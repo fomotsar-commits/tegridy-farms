@@ -722,8 +722,9 @@ describe("the programs and the queue are read side by side: one failing never ta
    * failed for the rest of the read; a JSON-RPC error is the chain's answer to that call alone.
    */
   const RPC_ERROR = JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32005, message: "Node is unhealthy" } });
-  const down = (read, how = "503") =>
+  const down = (read, how = "503", opts = {}) =>
     serveChain({
+      ...opts,
       fn: (impl) => async (url, init) =>
         READS[read](JSON.parse(init.body).params[0]) ? (how === "503" ? new Response("upstream down", { status: 503 }) : new Response(RPC_ERROR, { status: 200 })) : impl(url, init),
     });
@@ -749,6 +750,20 @@ describe("the programs and the queue are read side by side: one failing never ta
     matches_registry: false,
     problems: [],
   });
+  /** The vault's multisig when it was not read: every rule it would state is null, so it is never green. */
+  const NOT_READ_MULTISIG = {
+    address: MULTISIG,
+    vault: VAULT,
+    read: false,
+    threshold: null,
+    members: null,
+    time_lock_secs: null,
+    config_authority: null,
+    transaction_index: null,
+    stale_transaction_index: null,
+    matches_registry: false,
+    problems: [],
+  };
 
   it.each(["multisig", "proposals", "transactions", "targets"])("the %s read fails: the queue is unread, and the four program rows are the ones read", async (read) => {
     const right = JSON.parse(JSON.stringify(await readVaultQueue({ fetchImpl: serveChain().fetchImpl, env: ENV, nowMs: () => NOW })));
@@ -760,6 +775,8 @@ describe("the programs and the queue are read side by side: one failing never ta
     expect(r.body.state).toBe("unread");
     expect(r.body.programs).toEqual(right.programs);
     expect(r.body.programs.every((p) => p.read && p.matches_registry)).toBe(true);
+    // The vault's own rules are their own read: kept when the multisig was read, not read when it was not.
+    expect(r.body.multisig).toEqual(read === "multisig" ? NOT_READ_MULTISIG : right.multisig);
   });
 
   it("the chain answers the programs read with an error: the queue is still answered, each program row says not read, and nothing keeps it", async () => {
@@ -775,11 +792,66 @@ describe("the programs and the queue are read side by side: one failing never ta
     expect(calls.length).toBeGreaterThan(before); // nor does this instance: the next visitor reads again
   });
 
-  it("every upstream is down for the programs read: the read stops, and still says the four rows, each not read", async () => {
+  it("every upstream answers 503 to the programs read: that read alone fails, and the queue is still read from the same upstreams", async () => {
     const r = respond();
     await handleVaultQueue(GET, r, { fetchImpl: down("programs").fetchImpl, env: ENV, nowMs: () => NOW });
-    expect(r.statusCode).toBe(502);
+    expect(r.statusCode).toBe(200);
+    expect(r.body.queued.map((p) => p.index)).toEqual([18, 37, 39]);
+    expect(r.body.multisig.read).toBe(true);
     expect(r.body.programs).toEqual(VENUE_PROGRAMS.map(NOT_READ));
+    expect(r.headers["cache-control"]).toBe("private, no-store");
+  });
+
+  it("the programs read spends 9.6 s of the 10 s failing: the queue, asked at the same time, is still read", async () => {
+    let t = NOW;
+    let asked;
+    const targetsAsked = new Promise((ok) => { asked = ok; });
+    const timers = [];
+    // Read one after the other, the targets are never asked while the programs read is out: wait 1 s at most.
+    const later = () => new Promise((ok) => timers.push(setTimeout(ok, 1_000)));
+    const { fetchImpl } = serveChain({
+      fn: (impl) => async (url, init) => {
+        const keys = JSON.parse(init.body).params[0];
+        if (READS.targets(keys)) asked();
+        if (!READS.programs(keys)) return impl(url, init);
+        await Promise.race([targetsAsked, later()]);
+        t += 4_800; // each upstream times out on it
+        throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      },
+    });
+    const r = respond();
+    try {
+      await handleVaultQueue(GET, r, { fetchImpl, env: ENV, nowMs: () => t });
+    } finally {
+      timers.forEach(clearTimeout);
+    }
+    expect(t - NOW).toBe(9_600);
+    expect(r.statusCode).toBe(200);
+    expect(r.body.queued.map((p) => p.index)).toEqual([18, 37, 39]);
+    expect(r.body.programs).toEqual(VENUE_PROGRAMS.map(NOT_READ));
+  });
+
+  it("the multisig says its wait was cut, and the proposals read fails: the 502 still says the vault's rules as read", async () => {
+    const ms = Buffer.from(FX.multisig.data, "base64");
+    ms.writeUInt32LE(3_600, 74); // the wait after approval, cut from 2 days to 1 hour
+    const override = { [FX.multisig.address]: { ...FX.multisig, data: ms.toString("base64") } };
+    const right = JSON.parse(JSON.stringify(await readVaultQueue({ fetchImpl: serveChain({ override }).fetchImpl, env: ENV, nowMs: () => NOW })));
+    expect(right.multisig).toMatchObject({ read: true, time_lock_secs: 3_600, matches_registry: false, problems: ["timeLock is 3600, the registry says 172800"] });
+    __resetVaultQueue();
+    const r = respond();
+    await handleVaultQueue(GET, r, { fetchImpl: down("proposals", "503", { override }).fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(r.statusCode).toBe(502);
+    expect(r.body.state).toBe("unread");
+    expect(r.body.multisig).toEqual(right.multisig);
+  });
+
+  it("a multisig account that is not a Squads multisig is not read: none of its rules are said", async () => {
+    const r = respond();
+    const override = { [FX.multisig.address]: { ...FX.multisig, data: Buffer.alloc(100).toString("base64") } };
+    await handleVaultQueue(GET, r, { fetchImpl: serveChain({ override }).fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(r.statusCode).toBe(502);
+    expect(r.body.multisig).toEqual(NOT_READ_MULTISIG);
+    expect(r.body.programs.every((p) => p.read && p.matches_registry)).toBe(true);
   });
 
   it("nothing could be read: 502, and still the four program rows, each not read", async () => {
@@ -787,5 +859,6 @@ describe("the programs and the queue are read side by side: one failing never ta
     await handleVaultQueue(GET, r, { fetchImpl: serveChain({ fail: true }).fetchImpl, env: ENV, nowMs: () => NOW });
     expect(r.statusCode).toBe(502);
     expect(r.body.programs).toEqual(VENUE_PROGRAMS.map(NOT_READ));
+    expect(r.body.multisig).toEqual(NOT_READ_MULTISIG);
   });
 });
