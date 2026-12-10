@@ -91,7 +91,10 @@ vi.mock('wagmi', async () => {
 const recordLoanTx = vi.hoisted(() =>
   vi.fn((_hash: string): Promise<{ loans: { loanId: string; status: string }[] }> => Promise.resolve({ loans: [] })),
 );
-vi.mock('../lib/gondi/offerBook', async (actual) => ({ ...(await actual<object>()), recordLoanTx }));
+// A confirmed repayment is recorded and the book read again; the card is rendered without the
+// app's query client here.
+const refreshBook = vi.hoisted(() => vi.fn());
+vi.mock('../lib/gondi/offerBook', async (actual) => ({ ...(await actual<object>()), recordLoanTx, useRefreshBook: () => refreshBook }));
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
 vi.mock('framer-motion', () => {

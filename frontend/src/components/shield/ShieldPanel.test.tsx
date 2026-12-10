@@ -16,10 +16,11 @@
 //                 (LoanExpiredError), so no signature may be offered past it.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 import { parseEther, TransactionReceiptNotFoundError, type Address } from 'viem';
 import type { Loan } from '../../lib/gondi/loanMath';
+import { noteReplacement } from '../../lib/txErrors';
 import {
   buildSnapshot,
   idleSnapshot,
@@ -44,8 +45,22 @@ const state = vi.hoisted(() => ({
   /** The wallet on screen; the borrower when unset. */
   address: undefined as string | undefined,
   /** The one send: the card that sent it alone sees its hash, as each wagmi hook is its own. */
-  send: { by: null as object | null, hash: undefined as `0x${string}` | undefined, waiting: false, confirmed: false, unread: false },
+  send: {
+    by: null as object | null,
+    hash: undefined as `0x${string}` | undefined,
+    /** The wallet's prompt is open; `refused`: it was rejected or failed to send. */
+    pending: false,
+    refused: false,
+    waiting: false,
+    confirmed: false,
+    unread: false,
+    /** The receipt is this transaction's: the step was replaced at its nonce. */
+    receiptHash: undefined as `0x${string}` | undefined,
+  },
   sends: 0,
+  /** The transactions the book was asked to record, and how often it was read again. */
+  recorded: [] as string[],
+  bookReads: 0,
   /** The functionName of each read asked for again. */
   refetched: [] as string[],
   alerts: {
@@ -70,6 +85,15 @@ vi.mock('../../hooks/useShieldAlerts', () => ({
   useShieldAlerts: () => state.alerts,
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), dismiss: vi.fn() } }));
+vi.mock('../../lib/gondi/offerBook', () => ({
+  recordLoanTx: (hash: string) => {
+    state.recorded.push(hash);
+    return Promise.resolve({ loans: [] });
+  },
+  useRefreshBook: () => () => {
+    state.bookReads += 1;
+  },
+}));
 vi.mock('wagmi', async () => {
   const { useRef } = await import('react');
   return {
@@ -91,21 +115,25 @@ vi.mock('wagmi', async () => {
           state.sends += 1;
         },
         data: mine ? state.send.hash : undefined,
-        isPending: false,
-        error: null,
+        isPending: mine && state.send.pending,
+        error: mine && state.send.refused ? new Error('rejected') : null,
         reset: () => {},
       };
     },
-    useWaitForTransactionReceipt: ({ hash }: { hash?: `0x${string}` }) =>
-      hash
-        ? {
-            isLoading: state.send.waiting,
-            isSuccess: state.send.confirmed,
-            isError: state.send.unread,
-            error: state.send.unread ? new TransactionReceiptNotFoundError({ hash }) : null,
-            data: state.send.confirmed ? { status: 'success', transactionHash: hash } : undefined,
-          }
-        : { isLoading: false, isSuccess: false, isError: false },
+    // Every step is sent on Ethereum: a wait that asks another chain finds no receipt. With no
+    // chain named, wagmi asks the wallet's.
+    useWaitForTransactionReceipt: ({ hash, chainId }: { hash?: `0x${string}`; chainId?: number }) =>
+      !hash
+        ? { isLoading: false, isSuccess: false, isError: false }
+        : (chainId ?? state.chainId) !== 1
+          ? { isLoading: true, isSuccess: false, isError: false }
+          : {
+              isLoading: state.send.waiting,
+              isSuccess: state.send.confirmed,
+              isError: state.send.unread,
+              error: state.send.unread ? new TransactionReceiptNotFoundError({ hash }) : null,
+              data: state.send.confirmed ? { status: 'success', transactionHash: state.send.receiptHash ?? hash } : undefined,
+            },
   };
 });
 
@@ -143,10 +171,14 @@ function mount(snapshot: ShieldPositionsSnapshot) {
 beforeEach(() => {
   state.chainId = 1;
   state.address = undefined;
-  state.send = { by: null, hash: undefined, waiting: false, confirmed: false, unread: false };
+  state.send = { by: null, hash: undefined, pending: false, refused: false, waiting: false, confirmed: false, unread: false, receiptHash: undefined };
   state.sends = 0;
+  state.recorded = [];
+  state.bookReads = 0;
   state.refetched = [];
   vi.mocked(toast.success).mockClear();
+  vi.mocked(toast.info).mockClear();
+  vi.mocked(toast.warning).mockClear();
   // Enough WETH, approved: the next step is the repayment itself.
   state.reads = { balanceOf: parseEther('5'), allowance: parseEther('5') };
   state.alerts.rules = [];
@@ -352,7 +384,7 @@ describe('a borrower whose wallet is on another chain', () => {
 // screen, and the wait for its step with it: back on the borrower the step was offered again.
 describe('a step on its way through a wallet switch', () => {
   const STRANGER = '0x6666666666666666666666666666666666666666';
-  const SENDER = '0x1111…1111'; // the borrower, as the card names a wallet
+  const SENDER = '0x1111...1111'; // the borrower, shortened as everywhere on the site
   const HASH = `0x${'ab'.repeat(32)}` as const;
   /** The borrower presses the wrap, and it is sent: the chain has not answered. */
   function wrapSent() {
@@ -379,6 +411,8 @@ describe('a step on its way through a wallet switch', () => {
     switchTo(STRANGER);
     expect(screen.getByText(`The wrap from wallet ${SENDER} is still on its way. This card stays until it is answered.`)).toBeTruthy();
     expect(screen.queryAllByRole('button', { name: /Review and sign/ })).toEqual([]);
+    // "No open borrow … nothing is being watched" over a card that is watched read oddly.
+    expect(screen.queryByText(SHIELD_COPY.noPositions)).toBeNull();
     switchTo(undefined);
     expect((screen.getByRole('button', { name: 'Waiting for the chain…' }) as HTMLButtonElement).disabled).toBe(true);
     expect(state.sends).toBe(1);
@@ -411,5 +445,85 @@ describe('a step on its way through a wallet switch', () => {
     view.rerender(<ShieldPanel />);
     switchTo(STRANGER);
     expect(screen.queryByText(/is still on its way/)).toBeNull();
+  });
+
+  // The same for the borrower: its own button waited again after a dropped step, and the line
+  // that says the result could not be read stays until there is one.
+  it('once the wait for its own wrap has ended, a tab back in front does not hold the borrower, and the unread line stays', async () => {
+    const { view } = wrapSent();
+    state.send.waiting = false;
+    state.send.unread = true;
+    view.rerender(<ShieldPanel />);
+    expect(await screen.findByText(/its result could not be read/)).toBeTruthy();
+    state.send.unread = false;
+    state.send.waiting = true;
+    view.rerender(<ShieldPanel />);
+    expect((screen.getByRole('button', { name: SHIELD_COPY.signButton.wrap }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Waiting for the chain…' })).toBeNull();
+    expect(screen.getByText(/its result could not be read/)).toBeTruthy();
+  });
+
+  // Every step is sent on Ethereum. The wait followed the wallet's network: moved to Base, it asked
+  // Base about a mainnet wrap and never said it landed.
+  it('a wrap that confirms on Ethereum while the wallet moved to Base says whose it was', () => {
+    const { view, switchTo } = wrapSent();
+    switchTo(STRANGER);
+    state.chainId = 8453;
+    state.send.waiting = false;
+    state.send.confirmed = true;
+    view.rerender(<ShieldPanel />);
+    expect(toast.success).toHaveBeenCalledWith(`ETH wrapped to WETH in wallet ${SENDER}.`);
+  });
+
+  it('a wrap cancelled in its wallet while another wallet is on screen names that wallet', () => {
+    const { view, switchTo } = wrapSent();
+    switchTo(STRANGER);
+    noteReplacement({ reason: 'cancelled', replacedTransaction: { hash: HASH } });
+    state.send.waiting = false;
+    state.send.confirmed = true;
+    state.send.receiptHash = `0x${'cd'.repeat(32)}`;
+    view.rerender(<ShieldPanel />);
+    const [title, shown] = vi.mocked(toast.warning).mock.lastCall as unknown as [string, { description: string }];
+    expect(title).toBe('Transaction cancelled');
+    expect(shown.description).toContain(`was cancelled in wallet ${SENDER}:`);
+  });
+
+  // Kept while its wallet's prompt is open, it said the wrap was on its way before it was sent; and
+  // a prompt refused there took the card away with nothing said.
+  it("a wrap still waiting for its wallet's confirmation says so, and one refused there is said", () => {
+    state.reads = { balanceOf: 0n, allowance: 0n };
+    const view = mount(buildSnapshot([raw()], NOW));
+    fireEvent.click(screen.getByRole('button', { name: SHIELD_COPY.signButton.wrap }));
+    state.send.pending = true;
+    view.rerender(<ShieldPanel />);
+    expect(screen.getByRole('button', { name: 'Waiting for your wallet…' })).toBeTruthy();
+    state.address = STRANGER;
+    state.snapshot = buildSnapshot([], NOW);
+    view.rerender(<ShieldPanel />);
+    expect(screen.getByText(`Wallet ${SENDER} has not confirmed the wrap yet. This card stays until it is answered.`)).toBeTruthy();
+    expect(screen.queryByText(/is still on its way/)).toBeNull();
+    state.send.pending = false;
+    state.send.refused = true;
+    view.rerender(<ShieldPanel />);
+    expect(toast.info).toHaveBeenCalledWith(`Wallet ${SENDER} did not send the wrap. Nothing moved.`);
+    expect(screen.queryByText(/has not confirmed/)).toBeNull();
+  });
+
+  // A confirmed repayment offered "Review and sign repayment" again until the loans were read
+  // again, up to a minute, and a second one only reverts. The book is told at once, as on My Loans.
+  it('a repayment that confirms is recorded at once, and is not offered again', async () => {
+    const view = mount(buildSnapshot([raw()], NOW));
+    fireEvent.click(screen.getByRole('button', { name: SHIELD_COPY.signButton.repay }));
+    state.send.hash = HASH;
+    state.send.waiting = true;
+    view.rerender(<ShieldPanel />);
+    state.send.waiting = false;
+    state.send.confirmed = true;
+    view.rerender(<ShieldPanel />);
+    expect(screen.getByText(/Repayment confirmed on-chain/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: SHIELD_COPY.signButton.repay })).toBeNull();
+    expect(state.recorded).toEqual([HASH]);
+    await waitFor(() => expect(state.bookReads).toBe(1));
+    expect(state.sends).toBe(1);
   });
 });

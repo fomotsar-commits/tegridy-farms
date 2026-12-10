@@ -5,9 +5,10 @@ import { formatEther } from 'viem';
 import { CHAIN_ID } from '../../lib/constants';
 import { ERC20_ABI } from '../../lib/contracts';
 import { WETH_ADDRESS } from '../../lib/gondi/loanOffer.js';
-import { recordLoanTx } from '../../lib/gondi/offerBook';
+import { recordLoanTx, useRefreshBook } from '../../lib/gondi/offerBook';
 import { repayStepPast, type RepayStep } from '../../lib/gondi/repay';
 import { getTxUrl } from '../../lib/explorer';
+import { shortenAddress } from '../../lib/formatting';
 import {
   noteReplacement,
   RECEIPT_WAIT_TIMEOUT_MS,
@@ -69,10 +70,6 @@ const AWAY_REPEAT: Record<RepayStep, string> = {
   repay: 'a second repayment reverts and only costs gas.',
 };
 
-function short(a: string): string {
-  return `${a.slice(0, 6)}…${a.slice(-4)}`;
-}
-
 export function ShieldPositionCard({
   position,
   senders,
@@ -85,7 +82,7 @@ export function ShieldPositionCard({
   const { address } = useAccount();
   const chainId = useChainId();
   const { sendTransaction, data: txHash, isPending, error, reset } = useSendTransaction();
-  const receipt = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
+  const receipt = useWaitForTransactionReceipt({ hash: txHash, chainId: CHAIN_ID, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   // AUDIT (receipt-status, 2026-08-24): wagmi's isSuccess only means the receipt
   // was FETCHED. Only receipt.data.status === 'success' is an on-chain success.
   //
@@ -137,15 +134,21 @@ export function ShieldPositionCard({
   // and by which wallet: what happens to it is said to another wallet on screen by that name.
   const [sentKind, setSentKind] = useState<RepayStep | null>(null);
   const [sentBy, setSentBy] = useState<string>();
-  const sentFrom = sentBy && !(address && address.toLowerCase() === sentBy.toLowerCase()) ? short(sentBy) : null;
+  const sentFrom = sentBy && !(address && address.toLowerCase() === sentBy.toLowerCase()) ? shortenAddress(sentBy) : null;
   // The panel lists the borrower's side only and keeps a card through a switch while its step is
   // out. A card that left is new when it comes back: the wallet that sent a wrap or an approval
   // from it reads its WETH again.
   const card = `${position.lendingContract}-${position.loanId}`;
   const back = useRereadOnReturn(address, () => Promise.allSettled([weth.refetch(), allowance.refetch()]), (w) => senders?.sent(card, w) ?? false);
-  // A wrap or approval that confirmed changes which step comes next: read again.
+  const refreshBook = useRefreshBook();
+  // A wrap or approval that confirmed changes which step comes next: read again. A repayment closed
+  // the loan: the book is told at once, as My Loans does, and the list drops the card once read.
   useEffect(() => {
-    if (!isConfirmed || sentKind === 'repay') return;
+    if (!isConfirmed) return;
+    if (sentKind === 'repay') {
+      void recordLoanTx(txHash!).catch(() => undefined).finally(refreshBook);
+      return;
+    }
     void weth.refetch();
     void allowance.refetch();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once per confirmed step
@@ -168,10 +171,17 @@ export function ShieldPositionCard({
         : Promise.allSettled([weth.refetch(), allowance.refetch()]),
     repaidUnread || (sentKind !== null && prepared.ok && repayStepPast(sentKind, prepared.action.kind)),
   );
-  const waitsOnChain = receipt.isLoading || unreadStep === 'reading';
-  // Out until answered; a tab back in front waits for an answered one's receipt again.
-  const ended = useWaitEnded(isConfirmed || isReverted || isReplaced || unreadStep === 'unseen' || unreadStep === 'landed', txHash);
-  const out = isPending || (waitsOnChain && !ended);
+  const answered = isConfirmed || isReverted || isReplaced;
+  // Out until answered: a tab back in front waits for an answered one's receipt again, and that
+  // holds nothing, the borrower's button included. The line saying its result could not be read
+  // stays until there is one. A repayment that confirmed is not offered again.
+  const ended = useWaitEnded(answered || unreadStep === 'unseen' || unreadStep === 'landed', txHash);
+  const waits = (receipt.isLoading || unreadStep === 'reading') && !ended;
+  const out = isPending || waits;
+  const unseenOnce = useWaitEnded(unreadStep === 'unseen', txHash);
+  const landedOnce = useWaitEnded(unreadStep === 'landed', txHash);
+  const unseen = unseenOnce && !landedOnce && !answered;
+  const repaid = sentKind === 'repay' && (isConfirmed || repaidUnread);
   useEffect(() => {
     carry?.(card, out ? position : null);
   }, [carry, card, out, position]);
@@ -181,13 +191,18 @@ export function ShieldPositionCard({
   });
   useEffect(() => {
     const by = away.current;
-    if (!by || !sentKind || !txHash) return;
+    if (!by || !sentKind) return;
+    if (error) {
+      toast.info(`Wallet ${by} did not send the ${STEP_WORD[sentKind]}. Nothing moved.`);
+      return;
+    }
+    if (!txHash) return;
     if (isConfirmed || unreadStep === 'landed') toast.success(AWAY_CONFIRMED[sentKind](by));
     else if (isReverted) toast.error(`The transaction from wallet ${by} reverted on-chain. Nothing was repaid and the loan is unchanged.`);
     else if (unreadStep === 'unseen') surfaceUnconfirmedTx(toast, { hash: txHash, explorerUrl: getTxUrl(CHAIN_ID, txHash), repeatCost: AWAY_REPEAT[sentKind], sender: by });
     else if (isReplaced && replacement) surfaceReplacedTx(toast, { hash: txHash, replacement, explorerUrl: getTxUrl(CHAIN_ID, replacement.hash), sender: by });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per answer, to the wallet on screen then
-  }, [isConfirmed, isReverted, isReplaced, unreadStep]);
+  }, [isConfirmed, isReverted, isReplaced, unreadStep, error]);
 
   const color = BAND_COLOR[health.band];
 
@@ -198,9 +213,11 @@ export function ShieldPositionCard({
         <CardArt pageId="shield" idx={0} />
         <p className="text-white text-[13px] font-semibold">Loan #{position.loanId}</p>
         <p className="mt-1 text-white/80 text-[12px] leading-snug" role="status">
-          {sentFrom && sentKind
-            ? `The ${STEP_WORD[sentKind]} from wallet ${sentFrom} is still on its way. This card stays until it is answered.`
-            : 'Not a loan of this wallet.'}
+          {!sentFrom || !sentKind
+            ? 'Not a loan of this wallet.'
+            : isPending
+              ? `Wallet ${sentFrom} has not confirmed the ${STEP_WORD[sentKind]} yet. This card stays until it is answered.`
+              : `The ${STEP_WORD[sentKind]} from wallet ${sentFrom} is still on its way. This card stays until it is answered.`}
         </p>
       </li>
     );
@@ -218,7 +235,7 @@ export function ShieldPositionCard({
       <div className="flex items-baseline justify-between gap-2">
         <p className="text-white text-[13px] font-semibold">
           Loan #{position.loanId}
-          <span className="text-white/50 font-normal"> · {short(position.collateralContract)} #{position.tokenId.toString()}</span>
+          <span className="text-white/50 font-normal"> · {shortenAddress(position.collateralContract)} #{position.tokenId.toString()}</span>
         </p>
         <span className="text-[11px] uppercase tracking-wider shrink-0" style={{ color }}>
           {BAND_LABEL[health.band]}
@@ -255,10 +272,11 @@ export function ShieldPositionCard({
             </div>
           </dl>
           <p className="mt-2 text-white/55 text-[11px] leading-snug">{prepared.action.disclosure}</p>
+          {!repaid && (
           <button
             data-dwg="act"
             type="button"
-            disabled={isPending || waitsOnChain || back.rereading}
+            disabled={out || back.rereading}
             onClick={() => {
               reset();
               setSentKind(prepared.action.kind);
@@ -282,12 +300,13 @@ export function ShieldPositionCard({
           >
             {isPending
               ? 'Waiting for your wallet…'
-              : waitsOnChain
+              : waits
                 ? 'Waiting for the chain…'
                 : back.rereading
                   ? 'Reading your WETH…'
                   : SHIELD_COPY.signButton[prepared.action.kind]}
           </button>
+          )}
           {error && (
             <p className="mt-2 text-[11px] leading-snug" style={{ color: '#FF9C9C' }} role="alert">
               The wallet rejected or failed to send this transaction. Nothing was repaid.
@@ -298,7 +317,7 @@ export function ShieldPositionCard({
               The transaction reverted on-chain. Nothing was repaid and the loan is unchanged.
             </p>
           )}
-          {unreadStep === 'unseen' && txHash && (
+          {unseen && txHash && (
             <p className="mt-2 text-[11px] leading-snug" style={{ color: '#FFD37C' }} role="status">
               The transaction was sent, but its result could not be read, so we can&apos;t tell whether it went
               through.{' '}

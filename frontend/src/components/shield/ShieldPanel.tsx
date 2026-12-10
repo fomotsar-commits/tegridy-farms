@@ -55,7 +55,8 @@ export function ShieldPanel() {
         </p>
       )}
 
-      {snapshot.status === 'ready' && snapshot.positions.length === 0 && (
+      {/* Not over a card kept for another wallet's step: that one is being watched. */}
+      {snapshot.status === 'ready' && shown.length === 0 && (
         <p
           data-dwg="line"
           className="text-white/70 text-[12px] leading-snug rounded-xl p-3"

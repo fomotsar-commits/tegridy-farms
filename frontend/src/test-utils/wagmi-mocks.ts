@@ -103,6 +103,10 @@ interface WagmiMockState {
   /** When set, `isPending` and `data` are the last-pressed write hook's alone, as in wagmi; else every hook's. */
   pendingPerHook: boolean;
   lastWriter: object | null;
+  /** When set, receipts are found on this chain alone. */
+  receiptChain: number | undefined;
+  /** Receipts set for one transaction, apart from the write's. */
+  receipts: Map<string, Partial<WriteStatus>>;
 }
 
 function defaultWriteStatus(): WriteStatus {
@@ -125,6 +129,8 @@ function defaultState(): WagmiMockState {
     refetchHold: null,
     pendingPerHook: false,
     lastWriter: null,
+    receiptChain: undefined,
+    receipts: new Map(),
   };
 }
 
@@ -147,6 +153,16 @@ export const wagmiMock = {
     state.refetchHold = next.refetchHold;
     state.pendingPerHook = next.pendingPerHook;
     state.lastWriter = next.lastWriter;
+    state.receiptChain = next.receiptChain;
+    state.receipts = next.receipts;
+  },
+  /** Receipts are found on `chainId` alone. A wait that names no chain asks the wallet's, as in wagmi. */
+  onlyReceiptsOn(chainId: number) {
+    state.receiptChain = chainId;
+  },
+  /** The receipt of `hash` alone, apart from the write's: a wait for that hash reads it. */
+  setReceiptFor(hash: Address, partial: Partial<WriteStatus>) {
+    state.receipts.set(hash.toLowerCase(), partial);
   },
   /** `isPending` and `data` follow the write hook last pressed, not every write hook on the page. */
   pendingPerHook() {
@@ -309,33 +325,41 @@ vi.mock('wagmi', () => {
     };
   };
 
-  const useWaitForTransactionReceipt = () => ({
-    // AUDIT FIX 2026-08-24 — model REAL wagmi, not a fiction: the receipt
-    // lives on `data` (`data.status`, `data.blockNumber`) and the error is an
-    // Error object on `error` whose `.name` viem sets (TransactionReplacedError
-    // etc.). The old shape exposed top-level receiptStatus/blockNumber/errorName
-    // fields that exist nowhere in real wagmi — and the R044 reorg-defense hook
-    // shipped reading them, so a reverted tx reported 'confirmed' in production
-    // while its suite stayed green. `isSuccess` still means "receipt FETCHED"
-    // and is deliberately true for reverted receipts, exactly like real wagmi.
-    data: state.writeStatus.isSuccess
-      ? {
-          status: state.writeStatus.receiptStatus ?? ('success' as const),
-          blockNumber: state.writeStatus.blockNumber,
-          transactionHash: state.writeStatus.receiptHash ?? state.writeStatus.hash,
-        }
-      : undefined,
-    isLoading: state.writeStatus.isConfirming,
-    isSuccess: state.writeStatus.isSuccess,
-    isError: state.writeStatus.isTxError || state.writeStatus.receiptError !== undefined,
-    error: state.writeStatus.receiptError !== undefined
-      ? state.writeStatus.receiptError
-      : state.writeStatus.isTxError
-      ? Object.assign(new Error(state.writeStatus.errorName ?? 'receipt error'), {
-          name: state.writeStatus.errorName ?? 'Error',
-        })
-      : null,
-  });
+  const useWaitForTransactionReceipt = (opts?: { hash?: string; chainId?: number }) => {
+    // Asked on a chain that does not hold it: no receipt, ever. Still waiting while there is a hash.
+    if (state.receiptChain !== undefined && (opts?.chainId ?? state.chainId) !== state.receiptChain) {
+      return { data: undefined, isLoading: !!opts?.hash, isSuccess: false, isError: false, error: null };
+    }
+    const own = opts?.hash ? state.receipts.get(opts.hash.toLowerCase()) : undefined;
+    const ws: WriteStatus = own ? { ...defaultWriteStatus(), hash: opts!.hash as Address, ...own } : state.writeStatus;
+    return {
+      // AUDIT FIX 2026-08-24 — model REAL wagmi, not a fiction: the receipt
+      // lives on `data` (`data.status`, `data.blockNumber`) and the error is an
+      // Error object on `error` whose `.name` viem sets (TransactionReplacedError
+      // etc.). The old shape exposed top-level receiptStatus/blockNumber/errorName
+      // fields that exist nowhere in real wagmi — and the R044 reorg-defense hook
+      // shipped reading them, so a reverted tx reported 'confirmed' in production
+      // while its suite stayed green. `isSuccess` still means "receipt FETCHED"
+      // and is deliberately true for reverted receipts, exactly like real wagmi.
+      data: ws.isSuccess
+        ? {
+            status: ws.receiptStatus ?? ('success' as const),
+            blockNumber: ws.blockNumber,
+            transactionHash: ws.receiptHash ?? ws.hash,
+          }
+        : undefined,
+      isLoading: ws.isConfirming,
+      isSuccess: ws.isSuccess,
+      isError: ws.isTxError || ws.receiptError !== undefined,
+      error: ws.receiptError !== undefined
+        ? ws.receiptError
+        : ws.isTxError
+        ? Object.assign(new Error(ws.errorName ?? 'receipt error'), {
+            name: ws.errorName ?? 'Error',
+          })
+        : null,
+    };
+  };
 
   // R075: no-op so hooks using useWatchContractEvent still mount in tests.
   const useWatchContractEvent = (_opts: unknown) => undefined;

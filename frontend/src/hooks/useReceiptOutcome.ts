@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { getTxUrl } from '../lib/explorer';
 import {
   receiptOutcome,
+  replacedStillShown,
   surfaceReplacedTx,
   surfaceUnconfirmedTx,
   unconfirmedStillShown,
@@ -191,8 +192,9 @@ export function useWithdrawOnAnswer(answered: boolean, hash: string | undefined)
 /**
  * The "cancelled" / "replaced" warning for a receipt wait whose receipt turned out
  * to be another transaction's (see lib/txErrors.ts). For surfaces that call
- * `receiptOutcome()` directly; `useReceiptOutcome()` already includes it.
- * `sender` names the wallet that sent it, as on screen when the answer came: once per answer.
+ * `receiptOutcome()` directly; `useReceiptOutcome()` already includes it. `sender` names the
+ * wallet that sent it while another is on screen: a switch re-words the warning in place (same
+ * id) while it is up, and never raises one the visitor closed or that timed out.
  */
 export function useReplacedTxNotice(
   outcome: { isReplaced: boolean; replacement: ReceiptReplacement | null },
@@ -203,17 +205,16 @@ export function useReplacedTxNotice(
   const { isReplaced, replacement } = outcome;
   const replacementHash = replacement?.hash;
   const reason = replacement?.reason;
-  const by = useRef(sender);
-  useEffect(() => {
-    by.current = sender;
-  });
+  const raisedFor = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!isReplaced || !hash || !replacementHash || !reason) return;
+    if (raisedFor.current === hash && !replacedStillShown(hash)) return;
+    raisedFor.current = hash;
     surfaceReplacedTx(toast, {
       hash,
       replacement: { hash: replacementHash, reason },
       explorerUrl: getTxUrl(chainId, replacementHash),
-      sender: by.current,
+      sender,
     });
-  }, [isReplaced, hash, replacementHash, reason, chainId]);
+  }, [isReplaced, hash, replacementHash, reason, chainId, sender]);
 }

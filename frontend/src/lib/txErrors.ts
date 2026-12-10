@@ -381,12 +381,24 @@ export function surfaceReplacedTx(
         : `Another transaction from your wallet (${took}) confirmed in place of ${sent}. If you ` +
           `sped it up, it went through; if you cancelled or changed it, it did not. Check it on ` +
           `the explorer before you send it again.`;
+  replacedShown.add(opts.hash);
+  const gone = () => replacedShown.delete(opts.hash);
   toast.warning(title, {
     id: `replaced-${opts.hash}`,
     description,
     action: checkOnExplorer(opts.explorerUrl),
     duration: 30_000,
+    onDismiss: gone,
+    onAutoClose: gone,
   });
+}
+
+/** The replaced warnings on screen, by transaction: not closed and not timed out. */
+const replacedShown = new Set<string>();
+
+/** Whether the replaced warning for `hash` is still up. */
+export function replacedStillShown(hash: string): boolean {
+  return replacedShown.has(hash);
 }
 
 // ─────────────────────────────────────────────────────────────────────────

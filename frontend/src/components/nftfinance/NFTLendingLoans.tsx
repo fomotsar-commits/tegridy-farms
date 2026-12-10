@@ -74,9 +74,18 @@ export function WaitingFor({ step, from }: { step: string; from: string }) {
   );
 }
 
-/** Under a held press: a wait can outlast a step that is never mined by 30 minutes. */
-export function HeldNote() {
-  return <p className="text-white/70 text-[11px] mt-1">Taking long? Reloading the page stops the wait and undoes nothing.</p>;
+/**
+ * Under a held press: a wait can outlast a step that is never mined by 30 minutes. A loan's wait
+ * also records the loan to My Loans, which a reload stops: the line says how to add it there.
+ */
+export function HeldNote({ loan = false }: { loan?: boolean }) {
+  return (
+    <p className="text-white/70 text-[11px] mt-1">
+      {loan
+        ? 'Taking long? Reloading the page stops the wait and undoes nothing on chain. If that loan goes through later, add it in My Loans under "A loan is missing?".'
+        : 'Taking long? Reloading the page stops the wait and undoes nothing.'}
+    </p>
+  );
 }
 
 export function MyLoansTab() {
@@ -123,7 +132,7 @@ export function MyLoansTab() {
         <Notice title="Couldn't refresh your loans." line="These are as last read." />
       ) : loans.isError ? (
         <Notice title="Couldn't load your loans." line="The offer book did not answer. Your loans are safe on chain; try again in a moment." />
-      ) : rows.length === 0 ? (
+      ) : shown.length === 0 ? (
         <Notice title="No loans yet." line="Take an offer in the Borrow tab, or make one in the Lend tab." />
       ) : (
         <LoanTotals rows={openRows} hashes={hashes.data?.slice(0, openRows.length)} wallet={address} />
@@ -304,7 +313,7 @@ function LoanCard({ row, chainHash, userAddress, carry, senders }: {
   const wethShort = next?.wethShort ?? null;
 
   const tx = useWriteContract();
-  const txQuery = useWaitForTransactionReceipt({ hash: tx.data, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
+  const txQuery = useWaitForTransactionReceipt({ hash: tx.data, chainId: CHAIN_ID, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   // The last step sent: the unread warning prices a repeat of that step.
   const [sent, setSent] = useState<LoanStep>('repay');
   const closing = sent === 'repay' || sent === 'claim';
@@ -348,8 +357,12 @@ function LoanCard({ row, chainHash, userAddress, carry, senders }: {
           ? sentFrom ? `Loan repaid. The NFT is back in wallet ${sentFrom}.` : 'Loan repaid. Your NFT is back in your wallet.'
           : sentFrom ? `NFT claimed. It is in wallet ${sentFrom} now.` : 'The NFT is yours: it is in your wallet now.',
       );
-      // An unread one the book shows done is in the book already.
-      if (txOk) void recordLoanTx(tx.data).catch(() => undefined).finally(refreshBook);
+      // It closed the loan: the card says so now, not once the book is read back. An unread one
+      // the book shows done is in the book already.
+      if (txOk) {
+        setClosedAs(step === 'repay' ? 'repaid' : 'liquidated');
+        void recordLoanTx(tx.data).catch(() => undefined).finally(refreshBook);
+      }
     }
     pending.current = null;
     tx.reset();
@@ -429,12 +442,14 @@ function LoanCard({ row, chainHash, userAddress, carry, senders }: {
     if (!ok) toast.error(`Could not build the calendar file. The loan is due ${formatDue(end)}.`);
   };
 
-  // Out until answered; a tab back in front waits for an answered one's receipt again.
-  const out = tx.isPending || ((txQuery.isLoading || txRereading) && !txEnded);
+  // Out until answered: a tab back in front waits for an answered one's receipt again, and that
+  // holds nothing, its sender's button included.
+  const waits = (txQuery.isLoading || txRereading) && !txEnded;
+  const out = tx.isPending || waits;
   useEffect(() => {
     carry(row.loanId, out ? row : null);
   }, [carry, out, row]);
-  const waitsHere = !sentFrom && (txQuery.isLoading || txRereading);
+  const waitsHere = !sentFrom && waits;
   // One transaction at a time per card: another wallet's press would replace the one still out,
   // and every check on it, so any step waits and says for whom.
   const heldFor = sentFrom && out ? sentFrom : null;
@@ -462,7 +477,11 @@ function LoanCard({ row, chainHash, userAddress, carry, senders }: {
         <CardArt pageId="nft-finance" idx={20} />
         <span data-dwg="no" className="text-white/70 text-[11px] font-mono">Loan #{row.loanId}</span>
         <p className="text-white/80 text-[11px]" role="status">
-          {sentFrom ? `The ${STEP_WORD[sent]} from wallet ${sentFrom} is still on its way. This card stays until it is answered.` : 'Not a loan of this wallet.'}
+          {!sentFrom
+            ? 'Not a loan of this wallet.'
+            : tx.isPending
+              ? `Wallet ${sentFrom} has not confirmed the ${STEP_WORD[sent]} yet. This card stays until it is answered.`
+              : `The ${STEP_WORD[sent]} from wallet ${sentFrom} is still on its way. This card stays until it is answered.`}
         </p>
       </div>
     );
@@ -639,7 +658,7 @@ function MyOffers({ rows, loading, failed }: { rows: BookOffer[]; loading: boole
       <p className="text-white/90 text-[11px] uppercase tracking-wider" style={LABEL_STYLE}>Your open offers</p>
       {loading ? null : failed ? (
         <p className="text-white/70 text-[12px]">Couldn&apos;t load your offers right now.</p>
-      ) : rows.length === 0 ? (
+      ) : shown.length === 0 ? (
         <p className="text-white/70 text-[12px]">None. Make one in the Lend tab.</p>
       ) : null}
       {shown.length > 0 && (
@@ -659,7 +678,7 @@ function MyOfferRow({ row, carry }: { row: BookOffer; carry: (key: string, row: 
   const refreshBook = useRefreshBook();
   const o = row.offer;
   const cancel = useWriteContract();
-  const cancelQuery = useWaitForTransactionReceipt({ hash: cancel.data, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
+  const cancelQuery = useWaitForTransactionReceipt({ hash: cancel.data, chainId: CHAIN_ID, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   // The wallet that sent the cancel: a notice about it names that wallet to another one.
   const [sentBy, setSentBy] = useState<Address>();
   const sentFrom = sentBy && !(address && sameAddress(sentBy, address)) ? shortenAddress(sentBy) : null;
@@ -679,6 +698,8 @@ function MyOfferRow({ row, carry }: { row: BookOffer; carry: (key: string, row: 
     if (isReverted) toast.error(sentFrom ? `Cancelling in wallet ${sentFrom} reverted on-chain. The offer is still open.` : 'Cancelling reverted on-chain. The offer is still open.');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per reverted cancel, not again on a wallet switch
   }, [isReverted]);
+  // Out until answered: a tab back in front waits for an answered one's receipt again, and that
+  // holds nothing, the lender's button included.
   const out = cancel.isPending || (cancelQuery.isLoading && !waitEnded);
   useEffect(() => {
     carry(offerKey(row), out ? row : null);
@@ -716,7 +737,11 @@ function MyOfferRow({ row, carry }: { row: BookOffer; carry: (key: string, row: 
           {fmtWethUp(BigInt(o.principalAmount))} WETH · {bpsToPercent(Number(o.aprBps))}% · {formatDuration(Number(o.duration))}
         </p>
         <p className="text-white/80 text-[11px]" role="status">
-          {sentFrom ? `The cancel from wallet ${sentFrom} is still on its way. This row stays until it is answered.` : 'Not an offer of this wallet.'}
+          {!sentFrom
+            ? 'Not an offer of this wallet.'
+            : cancel.isPending
+              ? `Wallet ${sentFrom} has not confirmed the cancel yet. This row stays until it is answered.`
+              : `The cancel from wallet ${sentFrom} is still on its way. This row stays until it is answered.`}
         </p>
       </div>
     );
@@ -733,11 +758,11 @@ function MyOfferRow({ row, carry }: { row: BookOffer; carry: (key: string, row: 
       <button
         data-dwg="quiet"
         onClick={handleCancel}
-        disabled={cancel.isPending || cancelQuery.isLoading || !LENDING_LIVE}
+        disabled={out || !LENDING_LIVE}
         className="min-h-[44px] px-3 rounded-xl text-[12px] font-medium text-white disabled:opacity-40"
         style={{ background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.3)' }}
       >
-        {cancel.isPending ? 'Confirm...' : cancelQuery.isLoading ? 'Cancelling...' : 'Cancel'}
+        {cancel.isPending ? 'Confirm...' : out ? 'Cancelling...' : 'Cancel'}
       </button>
     </div>
   );

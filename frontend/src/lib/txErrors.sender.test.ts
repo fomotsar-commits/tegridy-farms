@@ -2,7 +2,7 @@
 // they name the wallet that sent it, and never say "your wallet" to one that sent nothing.
 // With no sender passed, every other page's words stay as they were.
 import { describe, it, expect, vi } from 'vitest';
-import { surfaceReplacedTx, surfaceUnconfirmedTx, unconfirmedStillShown } from './txErrors';
+import { replacedStillShown, surfaceReplacedTx, surfaceUnconfirmedTx, unconfirmedStillShown } from './txErrors';
 
 const SENT = `0x${'14'.repeat(32)}`;
 const TOOK = `0x${'cc'.repeat(32)}` as const;
@@ -47,5 +47,22 @@ describe('an unconfirmed warning that is gone', () => {
     const [, shown] = t.warning.mock.calls[0]!;
     (shown as Record<string, () => void>)[hook]!();
     expect(unconfirmedStillShown(hash)).toBe(false);
+  });
+});
+
+// The same for the cancelled and replaced notice: a switch re-words it while it is up, and never
+// raises again one the visitor closed or that timed out.
+describe('a cancelled notice that is gone', () => {
+  it.each([
+    ['timed out', 'onAutoClose'],
+    ['was closed', 'onDismiss'],
+  ] as const)('one that %s no longer counts as on screen, so a wallet switch does not raise it again', (_, hook) => {
+    const hash = `0x${hook === 'onAutoClose' ? '63' : '64'}${'0'.repeat(62)}`;
+    const t = toastDouble();
+    surfaceReplacedTx(t, { hash, replacement: { hash: TOOK, reason: 'cancelled' }, explorerUrl: 'https://etherscan.io/tx/x' });
+    expect(replacedStillShown(hash)).toBe(true);
+    const [, shown] = t.warning.mock.calls[0]!;
+    (shown as Record<string, () => void>)[hook]!();
+    expect(replacedStillShown(hash)).toBe(false);
   });
 });
