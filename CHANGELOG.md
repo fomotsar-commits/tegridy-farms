@@ -7,10 +7,23 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-10
+
+- A new public read says whether a wallet's brick on one of our Solana pool floors is lit, since when, and what the floor keeps of each trade (/brick/<pool>-<wallet>.json). The island draws its brick pictures from it. Nothing on a screen changes yet: sharing an add on X hands the same GIF as before.
+
+### 2026-12-09
+
+- The transaction receipt card shows its chain and status (Confirming, Confirmed, Unconfirmed and the rest) whole, on their own line under the venue's name. Before, the status ran off the card's right edge, nearly all of it on a phone.
+- The receipt card now reads Confirming, not Pending, for the few seconds after a transaction goes through, and pressing Share then asks you to wait a few seconds.
+- Pop-up notices now sit below the header and the wrong-network banner on every screen, so they no longer cover the wallet button or the banner's Switch now. On phones and iPads a notice's button, such as Check on Explorer, is tall enough for a thumb.
+- Dashboard: your range positions on Solana are listed under Positions and counted in the total, each with its pair, whether it is in range, what it holds now and the fees it has earned. Before, the total left them out, so a range LP saw less than they hold. When they cannot be read, the board says so and prints no total without them.
+- NFT lending, making an offer: switch wallets while a wrap or an approval is still confirming, and the form no longer takes the other wallet's WETH as proof it went through. If it can't tell, it says so, as for any wrap or approval it could not confirm.
+
 ### 2026-12-07
 
-- Sharing an add on X: when it is ready in time, the GIF is now a picture of your own brick on that pool's floor, lit, beside a dark one, with how much of each coin went in across its top. If it is not ready when you tap, the GIF goes as it did before, and the next tap shares the new one.
+- Swap (Solana): when cutting an order between our own pool and Jupiter pays you more than either alone, Buy sends both parts in one transaction, and both fill or neither does. The route line says the cut (for example 60% in our pool, 40% through Jupiter) and how much more it pays, and the review shows each part. Each part pays what it would alone: our pool's fee (to its LPs, the venue and the island) on our part, the site fee on Jupiter's. When a venue on Jupiter's route opens an account for your wallet (Pump.fun does on your first buy there), the review shows its one-time deposit, which stays in that account. For wallets that sign Solana's newer transaction format, such as Phantom.
 - Transactions: a screen now waits up to 30 minutes for a pending transaction to confirm. If the venue has read no receipt by then, it says it could not confirm the transaction, not that it failed. Check it on the explorer before you send it again. A screen that could not confirm a transaction now also says what to do if it is still pending: don't send it again, speed it up or cancel it in your wallet. After that warning, the loan screens read your WETH again and say what sending that step twice would do, and a deposit on the Yield Routing page that is read as confirmed later now says so. On My Loans, the loan shield and a Yield Routing approval, a step you have sent now reads as waiting on the chain, not on your wallet. The "couldn't confirm" warning now comes down once the venue has the answer: when the transaction is read later and the screen says what happened, or when the screen's own read of the chain shows that step done. The button waits while that read is made. A loan repayment or claim your browser could not read is read by the venue's loan book instead: when the book confirms it, the screen says so and no warning shows.
+- Sharing a Solana trade: a link that opens a swap (the swap page's "Trade link copied", a room's Trade button, a buy's post for a coin with no room) now shows that coin's own card on X, Telegram and Discord, with its ticker and its whole address, instead of the site's front-page card. A coin whose ticker copies a known coin's reads "fake BOBO", and its card offers no buy.
 
 ### 2026-12-05
 

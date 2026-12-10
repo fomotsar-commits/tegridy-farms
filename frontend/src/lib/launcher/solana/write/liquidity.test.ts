@@ -357,6 +357,11 @@ describe('readPoolForWrite: one read for the maths', () => {
     expect(await readPoolForWrite(W(w.chain), cfgLocal, { pool: w.pool.address, tokenMint: w.mint, quote: SOL_QUOTE, owner: ME })).toBe(POOL_READ_FAILED);
     expect(refused(await deposit(w))).toBe(LP_COPY.depositPoolUnread);
     expect(refused(await withdraw(w))).toBe(LP_COPY.withdrawPoolUnread);
+    // No verdict on the pool: asking again may work.
+    const d = await deposit(w);
+    const wd = await withdraw(w);
+    expect(!d.ok && d.outcome.retry).toBe(true);
+    expect(!wd.ok && wd.outcome.retry).toBe(true);
   });
 
   it('a pool account owned by someone else, or a pool for another token, is refused', async () => {

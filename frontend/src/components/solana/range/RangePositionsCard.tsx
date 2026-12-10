@@ -6,6 +6,7 @@ import { feeSplit, poolFeeCeiling } from '../../../lib/solana/clmm/feeText';
 import { formatSolPrice } from '../../../lib/solana/lp/format';
 import { priceNumber } from '../../../lib/solana/clmm/rangeMath';
 import { POOL_STATUS_BIT, poolAllows } from '../../../lib/solana/clmm/program';
+import { RANGE_POSITIONS_SECTION } from '../../../lib/solana/clmm/programId';
 import { CardArt } from '../../ui/CardArt';
 import { Card, Notice, Row, SlippagePicker } from '../curve/ui';
 import { DEFAULT_SLIPPAGE_BPS } from '../curve/uiFormat';
@@ -58,7 +59,7 @@ export function RangePositionsCard(p: {
   const list = p.read?.kind === 'ok' ? p.read.value : null;
 
   return (
-    <Card title="Your range positions" testId="range-positions" art={<CardArt pageId="range-pools" idx={3} />}>
+    <Card title="Your range positions" testId="range-positions" id={RANGE_POSITIONS_SECTION} art={<CardArt pageId="range-pools" idx={3} />}>
       {!connected ? (
         <>
           <p className="text-white/70">Connect a wallet to see the range positions it holds.</p>

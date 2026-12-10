@@ -486,8 +486,10 @@ function TransactionReceiptOverlay({
 
         {/* Content — text-shadow (inherited) keeps amounts/hashes crisp over art */}
         <div className="relative z-10 p-6" style={{ textShadow: '0 1px 10px rgba(0,0,0,0.95), 0 0 3px rgba(0,0,0,0.9)' }}>
-          {/* Header */}
-          <div className="flex items-center justify-between mb-4">
+          {/* Header. The venue's name and the two chips can be wider than the card, even
+              at its full width, so the row wraps: the chips take their own line rather
+              than run off the right edge. */}
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div className="flex items-center gap-2">
               <span className="text-[18px]">{'\u{1F33F}'}</span>
               <span
@@ -497,7 +499,7 @@ function TransactionReceiptOverlay({
                 {VENUE.name}
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 ml-auto">
               <div className="badge badge-primary text-[10px] px-2 py-0.5">
                 {chainLabel}
               </div>
@@ -522,7 +524,7 @@ function TransactionReceiptOverlay({
                       ? 'Replaced'
                       : status === 'unconfirmed'
                       ? 'Unconfirmed'
-                      : 'Pending'}
+                      : 'Confirming'}
               </div>
             </div>
           </div>
@@ -602,7 +604,7 @@ function TransactionReceiptOverlay({
                   : status === 'replaced'
                     ? 'Nothing to share: your wallet cancelled or replaced this transaction, so it did not happen'
                   : status === 'pending'
-                    ? 'Tx still pending — confirm before sharing'
+                    ? 'Still confirming. Wait a few seconds before you share.'
                     : status === 'unconfirmed'
                       ? "We couldn't read this tx's result — check the explorer before sharing"
                       : 'Share this receipt to X'
@@ -682,12 +684,12 @@ function TransactionReceiptOverlay({
                 onClick={(e) => e.stopPropagation()}
               >
                 <p id="pending-share-title" className="text-[13px] text-amber-300 font-semibold mb-2">
-                  {status === 'unconfirmed' ? "Couldn't confirm this tx" : 'Tx still pending'}
+                  {status === 'unconfirmed' ? "Couldn't confirm this tx" : 'Still confirming'}
                 </p>
                 <p id="pending-share-desc" className="text-[12px] text-white/75 mb-4">
                   {status === 'unconfirmed'
                     ? "We couldn't read its result, so we can't tell whether it went through. Check the explorer before sharing."
-                    : 'Wait for confirmation before sharing — pending transactions can revert under reorg.'}
+                    : 'This went through a moment ago. Wait a few seconds before you share it: a transaction this new can still be undone.'}
                 </p>
                 <div className="flex gap-2">
                   <button
