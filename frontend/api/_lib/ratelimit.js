@@ -384,7 +384,9 @@ export async function checkGlobalLimit(res, opts) {
  * `identifier`, and answers no one: for upstream work a handler does on its own account (a cache
  * refresh), which no per-request limit counts. Its bucket is its own (`-budget`), so a request
  * breaker of the same name never spends it. Same Upstash-with-in-memory-fallback as
- * checkGlobalLimit: a Redis blip falls back to this instance's own count, never to no limit.
+ * checkGlobalLimit: a store that is missing, erroring or too slow falls back to this instance's
+ * own count, never to no limit. Too slow is the SDK's "timeout" answer (see refuseUnshared): it
+ * says success: true, and nothing was counted, so it is never taken as a token.
  *
  * @param {{ limit: number, windowSec: number, identifier: string }} opts
  * @returns {Promise<boolean>} true = allowed
@@ -398,7 +400,10 @@ export async function takeGlobalToken({ limit, windowSec, identifier }) {
     return local();
   }
   try {
-    return (await limiter.limit('global')).success;
+    const { success, reason } = await limiter.limit('global');
+    if (reason !== 'timeout') return success;
+    warnDegraded('timing out');
+    return local();
   } catch (err) {
     console.error('[ratelimit] upstash error (budget):', err?.message ?? err);
     warnDegraded('erroring');

@@ -17,6 +17,7 @@ vi.mock("@upstash/ratelimit", () => ({
       if (store.mode === "throw") throw new Error("upstash unreachable");
       // The SDK's own answer when the store outlasts its timeout (dist/index.js applyTimeout).
       if (store.mode === "timeout") return { success: true, limit: 0, remaining: 0, reset: 0, pending: Promise.resolve(), reason: "timeout" };
+      if (store.mode === "full") return { success: false, limit: 5, remaining: 0, reset: Date.now() + 60_000, pending: Promise.resolve() };
       return { success: true, limit: 5, remaining: 4, reset: Date.now() + 60_000, pending: Promise.resolve() };
     }
   },
@@ -91,5 +92,33 @@ describe("sharedOnly, with the shared store too slow (the SDK's timeout answers 
     const all = makeRes();
     expect(await rl.checkGlobalLimit(all.res, { limit: 5, windowSec: 60, identifier: "counted-all", sharedOnly: true })).toBe(true);
     expect(all.state.statusCode).toBeNull();
+  });
+});
+
+// takeGlobalToken: the vault reader's refresh budget (vault-queue.js). It is never refused for an
+// unavailable store (the reader then makes no read and says so), but it never hands out a token
+// nobody counted: a store that errors or times out falls back to this instance's own count.
+describe("takeGlobalToken, with the shared store failing or slow", () => {
+  const take = async (identifier, n) => {
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(await rl.takeGlobalToken({ limit: 2, windowSec: 60, identifier }));
+    return out;
+  };
+
+  it("a timeout is no count: it falls back to this instance's count, never to tokens without end", async () => {
+    store.mode = "timeout";
+    expect(await take("slow-budget", 4)).toEqual([true, true, false, false]);
+  });
+
+  it("an erroring store falls back to this instance's count too", async () => {
+    store.mode = "throw";
+    expect(await take("erroring-budget", 3)).toEqual([true, true, false]);
+  });
+
+  it("an answer the store counted is the store's answer", async () => {
+    store.mode = "ok";
+    expect(await take("counted-budget", 3)).toEqual([true, true, true]);
+    store.mode = "full";
+    expect(await take("full-budget", 1)).toEqual([false]);
   });
 });
