@@ -24,6 +24,7 @@ import {
   CP_POOL,
   FEE_DENOMINATOR,
   HISTORY_PAGE,
+  HISTORY_PAGES,
   IX,
   LOCKED_LP,
   READ_BUDGET_MS,
@@ -33,9 +34,11 @@ import {
   floorCoin,
   floorKeepsPct,
   handleBrick,
+  historyPages,
   isqrt,
   litSince,
   parseTx,
+  readFloor,
   resolveBrick,
 } from "../_lib/brick.js";
 import {
@@ -59,7 +62,7 @@ import { QUOTE_COINS, USDC_QUOTE, readPair } from "../../src/lib/solana/lp/quote
 import { CLOCK_SYSVAR as SITE_CLOCK } from "../../src/lib/solana/lp/poolFinder";
 import { classifyLedgerTx } from "../../src/lib/solana/lp/ledger";
 import { poolDays } from "../../src/lib/solana/lp/poolDays";
-import { HISTORY_PAGE as SITE_PAGE, parseTx as siteParseTx } from "../../src/lib/solana/lp/txHistory";
+import { HISTORY_PAGE as SITE_PAGE, HISTORY_PAGES_MAX as SITE_PAGES, parseTx as siteParseTx } from "../../src/lib/solana/lp/txHistory";
 import { PROGRAM, buildPool, clockAccount, configBytes, key, tokenAccountBytes, txJson, viewOf } from "../../src/lib/solana/lp/testkit.fixture";
 
 const FE = process.cwd();
@@ -174,6 +177,7 @@ describe("what the server says twice is the site's", () => {
     expect(LOCKED_LP).toBe(SITE_LOCKED_LP);
     for (const n of [0n, 1n, 2n, 3n, 4n, 99n, 100n, 10n ** 30n + 7n, 2n ** 127n - 1n]) expect(isqrt(n)).toBe(siteIsqrt(n));
     expect(HISTORY_PAGE).toBe(SITE_PAGE);
+    expect(HISTORY_PAGES).toBe(SITE_PAGES);
     expect(CLOCK_SYSVAR).toBe(SITE_CLOCK);
   });
 
@@ -256,7 +260,7 @@ function tx(f, o) {
 }
 
 /** A fetch that answers the read's JSON-RPC calls from `f`, with `history` newest first. */
-function stubChain(f, history, { fail = new Set(), calls = [], nullTx = new Set(), hang = false } = {}) {
+function stubChain(f, history, { fail = new Set(), calls = [], pages = [], nullTx = new Set(), hang = false } = {}) {
   const sigs = history.map((_, i) => ({ signature: `${i + 1}`.padEnd(88, "s"), slot: 100 - i, blockTime: null, err: null, confirmationStatus: "finalized" }));
   const txs = Object.fromEntries(sigs.map((s, i) => [s.signature, nullTx.has(i) ? null : history[i]]));
   const fetch = vi.fn(async (_url, init) => {
@@ -276,7 +280,11 @@ function stubChain(f, history, { fail = new Set(), calls = [], nullTx = new Set(
     } else if (method === "getSignaturesForAddress") {
       expect(params[0]).toBe(f.lpAccount);
       expect(params[1].limit).toBe(HISTORY_PAGE);
-      result = sigs;
+      // A page at a time, as the node answers it: the entries older than `before`, the limit at the most.
+      const from = params[1].before === undefined ? 0 : sigs.findIndex((s) => s.signature === params[1].before) + 1;
+      if (params[1].before !== undefined) expect(from, "`before` is a signature the node gave").toBeGreaterThan(0);
+      pages.push(params[1].before ?? null);
+      result = sigs.slice(from, from + HISTORY_PAGE);
     } else if (method === "getTransaction") {
       result = txs[params[0]];
     } else throw new Error(`not stubbed: ${method}`);
@@ -354,6 +362,154 @@ describe("the day is the page's day, over the same entries", () => {
     expect(res.body.lit_since_unix).toBe(NOW - DAY);
     // One round of five transactions, never the whole page.
     expect(calls.filter((c) => c === "getTransaction")).toHaveLength(5);
+  });
+
+  // A wallet that adds often: `tops` top-ups, newest first, over the deposit that found the account empty.
+  const often = (f, tops, { start = true, each = 100n, first = 1_000n, startDaysAgo = 67 } = {}) => {
+    const history = [];
+    for (let k = tops; k >= 1; k--) history.push(tx(f, { kind: "deposit", lp: each, before: first + BigInt(k - 1) * each, daysAgo: (startDaysAgo * (tops + 1 - k)) / (tops + 1) }));
+    if (start) history.push(tx(f, { kind: "deposit", lp: first, before: 0n, daysAgo: startDaysAgo }));
+    return history;
+  };
+  const heldAfter = (tops, { each = 100n, first = 1_000n } = {}) => first + BigInt(tops) * each;
+
+  it("a start older than one page is read on for: the day is the deposit that found the account empty", async () => {
+    const f = floor({ lpHeld: heldAfter(24) });
+    const calls = [];
+    const pages = [];
+    const { sigs } = stubChain(f, often(f, 24), { calls, pages });
+    const res = await ask(f);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.lit_since_unix).toBe(NOW - 67 * DAY);
+    // The second page is asked from the last signature of the first, and only its one round is read.
+    expect(pages).toEqual([null, sigs[HISTORY_PAGE - 1].signature]);
+    expect(calls.filter((c) => c === "getTransaction")).toHaveLength(HISTORY_PAGE + 5);
+  });
+
+  it("a start on the last entry of a full page asks no other page", async () => {
+    const f = floor({ lpHeld: heldAfter(HISTORY_PAGE - 1) });
+    const pages = [];
+    stubChain(f, often(f, HISTORY_PAGE - 1), { pages });
+    const res = await ask(f);
+    expect(res.body.lit_since_unix).toBe(NOW - 67 * DAY);
+    expect(pages).toEqual([null]);
+  });
+
+  it("a short page is the whole history: no start in it is none, and no page is asked after it", async () => {
+    const f = floor({ lpHeld: heldAfter(24) });
+    const pages = [];
+    stubChain(f, often(f, 24, { start: false }), { pages });
+    const res = await ask(f);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.lit).toBe(true);
+    expect(res.body.lit_since_unix).toBeNull();
+    expect(pages).toHaveLength(2);
+    // One entry short of a page is already the whole history: nothing is asked after it.
+    const g = floor({ lpHeld: heldAfter(HISTORY_PAGE - 1) });
+    const one = [];
+    stubChain(g, often(g, HISTORY_PAGE - 1, { start: false }), { pages: one });
+    expect((await ask(g)).body.lit_since_unix).toBeNull();
+    expect(one).toEqual([null]);
+  });
+
+  it("a history that ends on a full page: the empty page after it ends the walk with none", async () => {
+    const f = floor({ lpHeld: heldAfter(HISTORY_PAGE) });
+    const pages = [];
+    stubChain(f, often(f, HISTORY_PAGE, { start: false }), { pages });
+    const res = await ask(f);
+    expect(res.body.lit_since_unix).toBeNull();
+    expect(pages).toHaveLength(2);
+  });
+
+  it(`a start older than ${HISTORY_PAGES} pages: none, and the walk asks ${HISTORY_PAGES} pages and no more`, async () => {
+    const tops = HISTORY_PAGE * HISTORY_PAGES + 7;
+    const f = floor({ lpHeld: heldAfter(tops) });
+    const calls = [];
+    const pages = [];
+    stubChain(f, often(f, tops), { calls, pages });
+    const res = await ask(f);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.lit).toBe(true);
+    expect(res.body.lit_since_unix).toBeNull();
+    expect(pages).toHaveLength(HISTORY_PAGES);
+    // The most a read costs: 3 calls for the floor and the shares, then a page's 21, five times.
+    expect(calls).toHaveLength(3 + HISTORY_PAGES * (1 + HISTORY_PAGE));
+    expect(calls).toHaveLength(108);
+  });
+
+  it("an entry the walk refuses on a later page is none, as on the first", async () => {
+    const f = floor({ lpHeld: heldAfter(24) });
+    const history = often(f, 24);
+    // The newest entry of the second page becomes a transfer in of the same size: the balances still join up.
+    history[HISTORY_PAGE] = tx(f, { kind: "transfer", lp: 100n, before: heldAfter(3), daysAgo: 50 });
+    const calls = [];
+    stubChain(f, history, { calls });
+    const res = await ask(f);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.lit).toBe(true);
+    expect(res.body.lit_since_unix).toBeNull();
+    expect(calls.filter((c) => c === "getTransaction")).toHaveLength(HISTORY_PAGE + 5);
+  });
+
+  it("a later page is begun only with a whole try left of the budget: else none, never a failed read", async () => {
+    const f = floor({ lpHeld: heldAfter(24) });
+    const pages = [];
+    stubChain(f, often(f, 24), { pages });
+    const program = { programId: PROGRAM.toBase58() };
+    // Less than one try left when the first page ends: the second is not asked, and the floor still answers.
+    const short = await readFloor(f.pool, f.wallet, { ...program, deadline: Date.now() + TRY_MS - 100 });
+    expect(short.lit).toBe(true);
+    expect(short.lit_since_unix).toBeNull();
+    expect(pages).toEqual([null]);
+    // The same floor with the whole budget: the day.
+    const whole = await readFloor(f.pool, f.wallet, program);
+    expect(whole.lit_since_unix).toBe(NOW - 67 * DAY);
+    // The first page asks for no such margin: it is read as it always was.
+    const g = floor({ lpHeld: heldAfter(3) });
+    stubChain(g, often(g, 3));
+    const first = await readFloor(g.pool, g.wallet, { ...program, deadline: Date.now() + TRY_MS - 100 });
+    expect(first.lit_since_unix).toBe(NOW - 67 * DAY);
+  });
+
+  it("each round of a later page needs a whole try left too: a page whose list comes late ends the walk with none", async () => {
+    const f = floor({ lpHeld: heldAfter(24) });
+    const calls = [];
+    const { fetch } = stubChain(f, often(f, 24), { calls });
+    const quick = fetch.getMockImplementation();
+    // The second page is begun with a try left; its list comes back 300 ms later, and by then a round has none.
+    fetch.mockImplementation((url, init) => (JSON.parse(init.body).params?.[1]?.before === undefined ? quick(url, init) : new Promise((resolve) => setTimeout(() => resolve(quick(url, init)), 300))));
+    const out = await readFloor(f.pool, f.wallet, { programId: PROGRAM.toBase58(), deadline: Date.now() + TRY_MS + 150 });
+    expect(out.lit).toBe(true);
+    expect(out.lit_since_unix).toBeNull();
+    expect(calls.filter((c) => c === "getTransaction")).toHaveLength(HISTORY_PAGE);
+  });
+
+  it("a failed call on a later page is a failed read, as on the first: a 503, never none", async () => {
+    const f = floor({ lpHeld: heldAfter(24) });
+    const { fetch } = stubChain(f, often(f, 24));
+    const answer = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, init) => (JSON.parse(init.body).params?.[1]?.before !== undefined ? { ok: false, status: 502, json: async () => ({}) } : answer(url, init)));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await ask(f);
+    expect(res.statusCode).toBe(503);
+    expect(res.headers["Cache-Control"]).toBe("no-store");
+    expect(res.body.pool).toBeUndefined();
+  });
+
+  it("BRICK_PAGES is the walk's knob: at 1 the read is one page, as it was; unset, or anything that is no count, is the five", async () => {
+    expect(historyPages({})).toBe(HISTORY_PAGES);
+    for (const [set, want] of [["1", 1], ["3", 3], ["5", 5], ["9", HISTORY_PAGES], ["0", HISTORY_PAGES], ["-2", HISTORY_PAGES], ["pages", HISTORY_PAGES], ["", HISTORY_PAGES], ["2.9", 2]]) expect(historyPages({ BRICK_PAGES: set }), set).toBe(want);
+    vi.stubEnv("BRICK_PAGES", "1");
+    const f = floor({ lpHeld: heldAfter(24) });
+    const calls = [];
+    const pages = [];
+    stubChain(f, often(f, 24), { calls, pages });
+    const res = await ask(f);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.lit_since_unix).toBeNull();
+    expect(pages).toEqual([null]);
+    expect(calls).toHaveLength(24);
+    vi.unstubAllEnvs();
   });
 
   it("shares held in more than one account: lit, and no day", async () => {

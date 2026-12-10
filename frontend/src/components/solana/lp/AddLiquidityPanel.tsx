@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { raiseAddReceipt } from './addReceipt';
 import { momentWanted } from '../../../hooks/useMomentShare';
-import { addClip, askMoment, momentClip, warmAddMoment } from '../../../lib/momentShare';
+import { askMoment, momentClip } from '../../../lib/momentShare';
 import { useConnection } from '@solana/wallet-adapter-react';
 import { ownTicker, tokenTicker } from '../../../lib/solana/lp/identity';
 import { PublicKey } from '@solana/web3.js';
@@ -149,10 +149,7 @@ function AddInner({
   // receipt's first tap carries the GIF even when the island is making it for the first time.
   useEffect(() => {
     if (flow.state.step !== 'submitting' || !momentWanted()) return;
-    const flash = momentClip({ action: 'added', coin: { symbol: ticker, mint: view.tokenMint }, pairing: coin.symbol, unnamed: !named });
-    askMoment(flash);
-    // The add's own picture is asked too, only to start the island's make: its file is asked again once the add lands.
-    if (owner) warmAddMoment(addClip({ action: 'added', wallet: owner, pool: view.address }, flash));
+    askMoment(momentClip({ action: 'added', coin: { symbol: ticker, mint: view.tokenMint }, pairing: coin.symbol, unnamed: !named }));
     // One ask a signing: the step is what moves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flow.state.step]);
