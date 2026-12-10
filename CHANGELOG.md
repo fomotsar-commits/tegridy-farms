@@ -7,6 +7,10 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-10
+
+- Adding liquidity from a coin's room, a pool's own link, your position or the home card: the form now opens as soon as the pool has been read from the chain, a few seconds. Before, it could sit on "Reading this pool from the chain…" for close to a minute while the outside price was fetched. That price now fills in on its own row a moment later, and Review still reads it fresh before you sign.
+
 ### 2026-12-09
 
 - The transaction receipt card shows its chain and status (Confirming, Confirmed, Unconfirmed and the rest) whole, on their own line under the venue's name. Before, the status ran off the card's right edge, nearly all of it on a phone.
