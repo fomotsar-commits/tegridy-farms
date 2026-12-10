@@ -15,6 +15,21 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-10: a step sent from one wallet was judged by whichever wallet was on screen
+
+**Believed:** a form's pending wrap or approval belongs to the form, so after a wallet switch the
+wallet on screen can wait on it, prove it and be told about it.
+
+**Measured** (NFT lending, #1448 and #1463: vitest with the wagmi double, and a read-only walk
+at 390 on `vite preview` with a stub wallet): the other wallet's WETH was taken as proof the step
+landed, its button was held as "Wrapping..." for a step it never sent, the notices spoke to it,
+and back on the sender within the app's 30 s read cache the same step was offered again.
+
+**Do:** new forms copy this policy: keep the earlier wallet's transaction through a switch and tie
+everything about it to its sender. Only the sender's read proves it, only the sender's screen is
+held by its wait, a notice shown to another wallet names the sender by short address, and the
+sender's reads run again when it is back (`useRereadOnReturn` in `hooks/useReceiptOutcome.ts`).
+
 ## 2026-12-07: a Jupiter swap instruction can open an account with the wallet's SOL, so a strict "SOL out" check refuses a good trade
 
 **Believed:** once the site opens the wallet's own token accounts itself, the only SOL a Jupiter
