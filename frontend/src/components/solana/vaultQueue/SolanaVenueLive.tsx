@@ -1,6 +1,6 @@
 import { CardArt } from '../../ui/CardArt';
 import { FinePrint } from '../../ui/FinePrint';
-import { notReadRows, useVaultQueue, waitWords, type ProgramRow, type VaultQueue } from '../../../lib/solana/vaultQueue';
+import { notReadRows, readAge, useNowSecs, useVaultQueue, waitWords, type ProgramRow, type VaultQueue } from '../../../lib/solana/vaultQueue';
 import { VAULT } from '../../../../api/_lib/venuePrograms.js';
 import { QueuedVaultChanges } from './QueuedVaultChanges';
 
@@ -11,24 +11,28 @@ import { QueuedVaultChanges } from './QueuedVaultChanges';
 // read, it says "not read" and is neither. The four program rows are always on the card: as
 // read, or each "not read", whatever happened to the rest of the read. So is the vault row: its
 // rules as read whenever the multisig was read, even if its queue was not. Every address is said whole.
+// The read is kept for everyone and made again every few minutes, so a row says how long ago it
+// was read: green is a match as of that read, never a check made as you look.
 
 /** Before the first answer: the four rows, each not read. */
 const NOT_READ_ROWS = notReadRows();
 
 type Tone = 'ok' | 'differs' | 'unread' | 'earlier';
 const TONE: Record<Tone, { mark: string; words: string; cls: string }> = {
-  ok: { mark: '✓', words: 'Matches our record', cls: 'text-[#22c55e]' },
-  differs: { mark: '!', words: 'Differs from our record', cls: 'text-amber-300' },
+  // Said with the read's age: "Matched our record 3 minutes ago".
+  ok: { mark: '✓', words: 'Matched our record', cls: 'text-[#22c55e]' },
+  differs: { mark: '!', words: 'Differed from our record', cls: 'text-amber-300' },
   unread: { mark: '–', words: 'Not read', cls: 'text-white/60' },
   // Read at the start of the check and matched, but not read again at its end: never green.
   earlier: { mark: '–', words: 'Not checked again', cls: 'text-white/60' },
 };
 
-function Mark({ tone }: { tone: Tone }) {
+function Mark({ tone, ago }: { tone: Tone; ago: string | null }) {
   const t = TONE[tone];
+  const words = ago !== null && (tone === 'ok' || tone === 'differs') ? `${t.words} ${ago} ago` : t.words;
   return (
     <span className={`text-[11px] font-semibold whitespace-nowrap ${t.cls}`} data-tone={tone}>
-      <span aria-hidden="true">{t.mark}</span> {t.words}
+      <span aria-hidden="true">{t.mark}</span> {words}
     </span>
   );
 }
@@ -37,9 +41,11 @@ const Mono = ({ children }: { children: string }) => (
   <span className="block font-mono text-[11px] tracking-tight text-white/80 [overflow-wrap:anywhere]">{children}</span>
 );
 
-function ProgramLine({ p, vault }: { p: ProgramRow; vault: string }) {
-  const tone: Tone = !p.read ? 'unread' : p.matchesRegistry ? 'ok' : 'differs';
-  const key = !p.read || !p.upgradeAuthorityRead
+function ProgramLine({ p, vault, ago }: { p: ProgramRow; vault: string; ago: string | null }) {
+  // A row is said as read only with when it was read.
+  const read = p.read && ago !== null;
+  const tone: Tone = !read ? 'unread' : p.matchesRegistry ? 'ok' : 'differs';
+  const key = !read || !p.upgradeAuthorityRead
     ? 'not read'
     : p.upgradeAuthority === null
       ? 'none: no one can change its code'
@@ -50,12 +56,12 @@ function ProgramLine({ p, vault }: { p: ProgramRow; vault: string }) {
     <li className="py-2.5 space-y-1" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }} data-testid="venue-program" data-id={p.id} data-tone={tone}>
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
         <span className="text-white font-semibold text-[13px]">{p.name}</span>
-        <Mark tone={tone} />
+        <Mark tone={tone} ago={ago} />
       </div>
       <Mono>{p.program}</Mono>
       <p className="text-white/75 text-[12px]">
         Can change its code: <span className={tone === 'differs' ? 'text-amber-300' : ''}>{key}</span>
-        {p.lastDeploySlot !== null ? `. Code last replaced at slot ${p.lastDeploySlot.toLocaleString('en-US')}.` : '.'}
+        {read && p.lastDeploySlot !== null ? `. Code last replaced at slot ${p.lastDeploySlot.toLocaleString('en-US')}.` : '.'}
       </p>
       {tone === 'differs' && (
         <ul className="text-amber-300 text-[12px] list-disc pl-5">
@@ -69,13 +75,13 @@ function ProgramLine({ p, vault }: { p: ProgramRow; vault: string }) {
   );
 }
 
-function VaultLine({ q }: { q: VaultQueue | null }) {
+function VaultLine({ q, ago }: { q: VaultQueue | null; ago: string | null }) {
   const m = q?.multisig ?? null;
-  if (m === null) {
+  if (m === null || ago === null) {
     return (
       <li className="py-2.5 flex items-baseline justify-between gap-3 flex-wrap" data-testid="venue-vault" data-tone="unread">
         <span className="text-white font-semibold text-[13px]">The team&apos;s vault</span>
-        <Mark tone="unread" />
+        <Mark tone="unread" ago={null} />
       </li>
     );
   }
@@ -86,7 +92,7 @@ function VaultLine({ q }: { q: VaultQueue | null }) {
     <li className="py-2.5 space-y-1" data-testid="venue-vault" data-tone={tone}>
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
         <span className="text-white font-semibold text-[13px]">The team&apos;s vault</span>
-        <Mark tone={tone} />
+        <Mark tone={tone} ago={ago} />
       </div>
       <Mono>{m.vault}</Mono>
       <p className="text-white/75 text-[12px]">
@@ -111,6 +117,7 @@ function VaultLine({ q }: { q: VaultQueue | null }) {
 /** The card. `artPageId`/`artIdx` name its registered art surface (lib/artSurfaces.ts). */
 export function SolanaVenueLive({ artPageId, artIdx }: { artPageId: string; artIdx: number }) {
   const q = useVaultQueue();
+  const ago = readAge(q, useNowSecs(q));
   return (
     <section
       className="relative isolate rounded-2xl p-4 md:p-5"
@@ -120,15 +127,15 @@ export function SolanaVenueLive({ artPageId, artIdx }: { artPageId: string; artI
     >
       <CardArt pageId={artPageId} idx={artIdx} />
       <h2 id={`solana-venue-${artPageId}`} className="text-white font-bold text-lg md:text-xl mb-1" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>
-        The Solana venue, read live
+        The Solana venue, read from chain
       </h2>
       <p className="text-white/80 text-[13px] mb-2" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.85)' }}>
         Our four Solana programs and the vault that holds them, read from chain and checked against our address record.
       </p>
       <ul className="mb-3">
-        <VaultLine q={q} />
+        <VaultLine q={q} ago={ago} />
         {(q?.programs ?? NOT_READ_ROWS).map((p) => (
-          <ProgramLine key={p.id} p={p} vault={q?.multisig?.vault ?? VAULT} />
+          <ProgramLine key={p.id} p={p} vault={q?.multisig?.vault ?? VAULT} ago={ago} />
         ))}
       </ul>
       <div className="pt-3" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>
@@ -140,7 +147,8 @@ export function SolanaVenueLive({ artPageId, artIdx }: { artPageId: string; artI
           names who can change the code and the slot it last changed. A row is green only when both agree with the record our checks keep
           (scripts/addresses.json in the source). When they differ, the row says what the chain shows and what the record says. The vault
           row reads its multisig: how many keys must approve and how long an approved action waits. Read every few minutes, for everyone at
-          once.
+          once, and kept in between: each row says how long ago it was read, so a green row is a match as of that read, not a check made as
+          you look.
         </p>
       </FinePrint>
     </section>

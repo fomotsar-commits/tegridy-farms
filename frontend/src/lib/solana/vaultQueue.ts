@@ -9,7 +9,7 @@
 // read keeps them when the multisig was, so a cut or removed wait is still said. Read only:
 // nothing here signs or links to anything that could carry a proposal out.
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { VENUE_PROGRAMS } from '../../../api/_lib/venuePrograms.js';
 
 export const VAULT_QUEUE_URL = '/api/vault-queue';
@@ -92,8 +92,11 @@ export interface VaultMultisig {
 }
 
 export type VaultQueue =
-  /** `multisig` is the vault's rules when the multisig was read, null when it was not. */
-  | { state: 'unread'; multisig: VaultMultisig | null; programs: ProgramRow[] }
+  /**
+   * `multisig` is the vault's rules when the multisig was read, null when it was not. `readAt` is
+   * when the server read them; an answer that does not say keeps no rules and no read rows.
+   */
+  | { state: 'unread'; readAt: Date | null; multisig: VaultMultisig | null; programs: ProgramRow[] }
   | {
       state: 'ok';
       readAt: Date;
@@ -269,13 +272,19 @@ function readMultisig(raw: unknown): VaultMultisig | null {
 
 /**
  * Unread, with what the server did read: its program rows when they parse (each "not read" when
- * they do not), and the vault's rules when the multisig was read.
+ * they do not), and the vault's rules when the multisig was read. Only with when it was read: a
+ * match is said as of its read, so an answer that does not say when keeps none of it.
  */
-const unread = (b?: Record<string, unknown> | null): VaultQueue => ({
-  state: 'unread',
-  multisig: readMultisig(b?.multisig),
-  programs: programRows(b?.programs) ?? notReadRows(),
-});
+const unread = (b?: Record<string, unknown> | null): VaultQueue => {
+  const at = b?.read_at;
+  const readAt = isCount(at) ? new Date(at) : null;
+  return {
+    state: 'unread',
+    readAt,
+    multisig: readAt ? readMultisig(b?.multisig) : null,
+    programs: (readAt ? programRows(b?.programs) : null) ?? notReadRows(),
+  };
+};
 
 /** The server's answer, or unread when any part of it is not what the server sends. */
 export function parseVaultQueue(body: unknown): VaultQueue {
@@ -377,6 +386,35 @@ export function __resetVaultQueueStore(): void {
   listeners.clear();
 }
 
+/**
+ * Seconds since the epoch, moved on every 30 seconds while a panel is on screen, and again as
+ * soon as a new answer arrives. Every age on the page is counted from it ("Read from chain 3
+ * minutes ago", "Matched our record 3 minutes ago"): a clock that stood still would say an old
+ * read was new.
+ */
+export function useNowSecs(answer: unknown): number {
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const tick = () => setNow(Math.floor(Date.now() / 1000));
+    const fresh = setTimeout(tick, 0);
+    const id = setInterval(tick, 30_000);
+    return () => {
+      clearTimeout(fresh);
+      clearInterval(id);
+    };
+  }, [answer]);
+  return now;
+}
+
+/**
+ * How long ago the server read this answer, in words ("3 minutes"), or null when it does not say.
+ * The answer is kept for everyone and read again every few minutes, so this is never "now".
+ */
+export function readAge(q: VaultQueue | null, nowSecs: number): string | null {
+  return q?.readAt ? ageOf(q.readAt, nowSecs) : null;
+}
+const ageOf = (readAt: Date, nowSecs: number): string => timeLeft(Math.max(0, nowSecs - Math.floor(readAt.getTime() / 1000)));
+
 /** "1 day 4 hours", "3 hours 20 minutes", "12 minutes": the time left, in two parts at most. */
 export function timeLeft(secs: number): string {
   const s = Math.max(0, Math.floor(secs));
@@ -457,7 +495,7 @@ export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: str
     return { line: `Not read: ${what}. That does not mean nothing is queued.`, loud: null, tone: 'amber' };
   }
   const live = q.queued.filter((p) => p.canStillRun);
-  const ago = timeLeft(Math.max(0, nowSecs - Math.floor(q.readAt.getTime() / 1000)));
+  const ago = ageOf(q.readAt, nowSecs);
   // A vault past the server's scan cap was read from its newest proposals only: the line says so.
   const from = q.scanned.from !== null && q.scanned.from > 1 ? q.scanned.from : null;
   const unscanned = from === null ? '' : ` Proposals before #${from} were not read.`;

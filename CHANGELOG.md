@@ -9,7 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-10
 
-- Queued vault changes: the Security, Contracts and Treasury pages, and the Risks of the swap and range pools, now show what the team's Solana vault has queued, read from chain every few minutes. Each proposal says in plain words what it does and from when it can be carried out; an instruction the page cannot name is shown as its raw bytes. The same pages read the four Solana programs live, and a row is green only when the chain agrees with the venue's address record.
+- Queued vault changes: the Security, Contracts and Treasury pages, and the Risks of the swap and range pools, now show what the team's Solana vault has queued, read from chain every few minutes. Each proposal says in plain words what it does and from when it can be carried out; an instruction the page cannot name is shown as its raw bytes. The same pages read the four Solana programs from chain, and a row is green only when the chain agreed with the venue's address record; each row says how long ago it was read.
 
 ### 2026-12-09
 

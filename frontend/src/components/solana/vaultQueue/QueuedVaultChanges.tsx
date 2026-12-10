@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react';
 import { FinePrint } from '../../ui/FinePrint';
 import {
   queueSummary,
+  readAge,
   standing,
   timeLeft,
+  useNowSecs,
   useVaultQueue,
   waitWords,
   type ActionKind,
   type QueuedAction,
   type QueuedProposal,
+  type VaultMultisig,
 } from '../../../lib/solana/vaultQueue';
 
 // What the team's vault has queued, read from chain (api/vault-queue.js, roadmap item 20).
@@ -41,22 +43,19 @@ const KIND_STYLE: Record<ActionKind, string> = {
 const STANDARD_WAIT_SECS = 172_800;
 
 /**
- * Seconds since the epoch, moved on every 30 seconds while the panel is on screen, and again as
- * soon as a new answer arrives. Every line here is aged from it ("Read from chain 3 minutes
- * ago"), countdown or not: a clock that stood still would say an old read was new.
+ * The vault's wait as read, said with when: its age when the rules were read again at the end of
+ * the check, its slot when they were not. A read is kept for everyone for a few minutes, so a wait
+ * is never said as now, and one that matches the site is a match as of that read.
  */
-function useNowSecs(answer: unknown): number {
-  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
-  useEffect(() => {
-    const tick = () => setNow(Math.floor(Date.now() / 1000));
-    const fresh = setTimeout(tick, 0);
-    const id = setInterval(tick, 30_000);
-    return () => {
-      clearTimeout(fresh);
-      clearInterval(id);
-    };
-  }, [answer]);
-  return now;
+function waitLine(m: VaultMultisig, ago: string | null): string {
+  const wait = waitWords(m.timeLockSecs);
+  const stated = timeLeft(STANDARD_WAIT_SECS);
+  const read = m.checkedAtEnd && ago !== null ? `read ${ago} ago` : `read at slot ${m.readSlot.toLocaleString('en-US')}`;
+  const again = m.checkedAtEnd ? '' : ' It could not be read again at the end of this check.';
+  if (m.timeLockSecs === STANDARD_WAIT_SECS) return `The vault's wait was ${wait}, as this site states, when ${read}.${again}`;
+  return wait
+    ? `The vault's wait was ${wait} after approval when ${read}, not the ${stated} this site states.${again}`
+    : `When ${read}, the vault had no wait: an approved change could run at once, not after the ${stated} this site states.${again}`;
 }
 
 const Mono = ({ children }: { children: string }) => (
@@ -130,6 +129,9 @@ export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'tru
   const rules = q?.multisig ?? null;
   const waitDiffers = rules !== null && rules.timeLockSecs !== STANDARD_WAIT_SECS;
   const wait = rules ? waitWords(rules.timeLockSecs) : null;
+  // On a pool the wait is said even when it matches, with when it was read. On the trust card the
+  // vault row above says it, dated, so only a wait that differs is said again here.
+  const sayWait = rules !== null && (waitDiffers || where === 'pools');
   const Heading = where === 'trust' ? 'h3' : 'p';
   return (
     <div className="space-y-1.5 text-[12px] leading-relaxed" data-testid="vault-queue" id={where === 'trust' ? 'vault-queue' : undefined}>
@@ -142,18 +144,9 @@ export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'tru
           {s.loud}
         </p>
       )}
-      {waitDiffers && rules && (
-        <p className="text-amber-300" data-testid="vault-queue-wait">
-          {rules.checkedAtEnd
-            ? wait
-              ? `The vault's wait, read now, is ${wait} after approval, not the ${timeLeft(STANDARD_WAIT_SECS)} this site states.`
-              : `The vault has no wait now: an approved change can run at once, not after the ${timeLeft(STANDARD_WAIT_SECS)} this site states.`
-            : // Read at the start of the check, not again at its end: said as of its slot, never as now.
-              `${
-                wait
-                  ? `The vault's wait was ${wait} after approval when read at slot ${rules.readSlot.toLocaleString('en-US')}, not the ${timeLeft(STANDARD_WAIT_SECS)} this site states.`
-                  : `When read at slot ${rules.readSlot.toLocaleString('en-US')}, the vault had no wait: an approved change could run at once, not after the ${timeLeft(STANDARD_WAIT_SECS)} this site states.`
-              } It could not be read again at the end of this check.`}
+      {sayWait && rules && (
+        <p className={waitDiffers ? 'text-amber-300' : 'text-white/70'} data-testid="vault-queue-wait" data-tone={waitDiffers ? 'amber' : 'calm'}>
+          {waitLine(rules, readAge(q, now))}
         </p>
       )}
       {q?.state === 'ok' && (

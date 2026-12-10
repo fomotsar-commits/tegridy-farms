@@ -1187,10 +1187,11 @@ export async function handleVaultQueue(req, res, { fetchImpl = globalThis.fetch,
     return res.status(200).json(answer);
   } catch (e) {
     // The queue was not read. The vault's rules and the program rows go with the answer, each as
-    // read or "not read".
+    // read or "not read", and when they were read: the page says a match as of then, never as now.
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(502).json({
       state: "unread",
+      read_at: nowMs(),
       detail: logSafe(e?.message ?? String(e)),
       multisig: e?.multisig ?? notReadMultisig(),
       programs: e?.programs ?? VENUE_PROGRAMS.map(notReadRow),

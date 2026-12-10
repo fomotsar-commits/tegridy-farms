@@ -426,6 +426,14 @@ describe("handleVaultQueue", () => {
     expect(r.body.state).toBe("unread");
   });
 
+  it("a 502 says when it was read, as a good answer does: the page dates every row it carries", async () => {
+    const { fetchImpl } = chain({ fail: true });
+    const r = res();
+    await handleVaultQueue(req(), r, { fetchImpl, env: ENV, nowMs: () => NOW + 4_000 });
+    expect(r.statusCode).toBe(502);
+    expect(r.body.read_at).toBe(NOW + 4_000);
+  });
+
   it("refuses anything but GET", async () => {
     const r = res();
     await handleVaultQueue(req("POST"), r, { fetchImpl: vi.fn(), env: ENV });
@@ -1041,6 +1049,7 @@ describe("when each part was read, and what the read leaves behind", () => {
     expect(r.statusCode).toBe(502);
     expect(r.body.queued).toBeUndefined();
     expect(r.body.multisig).toMatchObject({ read: true, matches_registry: true, read_slot: S, checked_at_end: false });
+    expect(r.body.read_at).toBe(NOW);
   });
 
   it("a 503's body is let go before the refresh settles: letting it go is part of the read", async () => {

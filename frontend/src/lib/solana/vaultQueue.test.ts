@@ -3,7 +3,7 @@
 // apart. Everything else here is the fail-closed rule: an answer that is not exactly the shape
 // the server sends is "unread", and unread never draws a green row or an empty queue.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { fetchVaultQueue, notReadRows, parseVaultQueue, queueSummary, standing, timeLeft, utc, waitWords, type QueuedProposal } from './vaultQueue';
+import { fetchVaultQueue, notReadRows, parseVaultQueue, queueSummary, readAge, standing, timeLeft, utc, waitWords, type QueuedProposal } from './vaultQueue';
 import { VENUE_PROGRAMS } from '../../../api/_lib/vault-queue.js';
 
 vi.mock('../../../api/_lib/ratelimit.js', () => ({ checkRateLimit: vi.fn(async () => true), checkGlobalLimit: vi.fn(async () => true) }));
@@ -113,7 +113,7 @@ describe('fails closed', () => {
   });
 
   it('an unread answer is never "nothing queued"', () => {
-    const s = queueSummary({ state: 'unread', multisig: null, programs: notReadRows() }, NOW / 1000);
+    const s = queueSummary({ state: 'unread', readAt: null, multisig: null, programs: notReadRows() }, NOW / 1000);
     expect(s.line).toMatch(/not read/i);
     expect(s.line).toMatch(/does not mean nothing is queued/);
   });
@@ -214,7 +214,7 @@ describe('the words', () => {
     const text = [
       ...r.queued.flatMap((p) => [standing(p, 2, NOW / 1000), standing(p, 2, 0), ...p.actions.map((a) => a.say)]),
       queueSummary(r, NOW / 1000).line,
-      queueSummary({ state: 'unread', multisig: null, programs: notReadRows() }, 0).line,
+      queueSummary({ state: 'unread', readAt: null, multisig: null, programs: notReadRows() }, 0).line,
       queueSummary(null, 0).line,
     ].join(' | ');
     expect(text).not.toMatch(/\bwill\b/i);
@@ -234,13 +234,13 @@ describe('the four program rows are always on the card: what was read, and "not 
   const NOT_READ = { read: false, is_program: false, upgrade_authority: null, upgrade_authority_read: false, last_deploy_slot: null, matches_registry: false, problems: [] };
 
   it('the server could not read the queue: the program rows it did read are kept', () => {
-    const q = parseVaultQueue({ state: 'unread', detail: 'the read ran out of time', programs: clone().programs });
+    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'the read ran out of time', programs: clone().programs });
     expect(q.state).toBe('unread');
     expect(q.programs.map((p) => [p.id, p.read, p.matchesRegistry])).toEqual(IDS.map((id) => [id, true, true]));
   });
 
   it("a 502 carrying the rows: the page's read keeps them", async () => {
-    const body = { state: 'unread', detail: 'the read ran out of time', programs: clone().programs };
+    const body = { state: 'unread', read_at: NOW, detail: 'the read ran out of time', programs: clone().programs };
     const q = await fetchVaultQueue((async () => new Response(JSON.stringify(body), { status: 502 })) as typeof fetch);
     expect(q.state).toBe('unread');
     expect(q.programs.map((p) => [p.id, p.read, p.matchesRegistry])).toEqual(IDS.map((id) => [id, true, true]));
@@ -282,7 +282,7 @@ describe('the four program rows are always on the card: what was read, and "not 
   ])('%s: the four rows are said as not read', (_name, spoil) => {
     const b = clone();
     spoil(b);
-    const q = parseVaultQueue({ state: 'unread', detail: 'x', programs: b.programs });
+    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', programs: b.programs });
     expect(q.programs.map((p) => [p.id, p.read])).toEqual(IDS.map((id) => [id, false]));
   });
 });
@@ -293,20 +293,20 @@ describe("the vault's own rules are their own read: a queue that was not read ne
   const NOT_READ_MULTISIG = { address: 'EVGSnRZFWqjCaWR7z2xKbSXnuddY8upevEQK5HFmj6NK', vault: 'GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd', read: false, threshold: null, members: null, time_lock_secs: null, config_authority: null, transaction_index: null, stale_transaction_index: null, matches_registry: false, problems: [], read_slot: null, checked_at_end: false };
 
   it('the queue was not read but the multisig was: its rules are kept, a cut wait and all', () => {
-    const q = parseVaultQueue({ state: 'unread', detail: 'the chain answered HTTP 503', multisig: cut(), programs: clone().programs });
+    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'the chain answered HTTP 503', multisig: cut(), programs: clone().programs });
     expect(q.state).toBe('unread');
     expect(q.multisig).toMatchObject({ vault: 'GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd', threshold: 2, members: 2, timeLockSecs: 3_600, matchesRegistry: false, problems: ['timeLock is 3600, the registry says 172800'] });
   });
 
   it("a 502 carrying the vault's rules: the page's read keeps them", async () => {
-    const body = { state: 'unread', detail: 'the chain answered HTTP 503', multisig: cut(), programs: clone().programs };
+    const body = { state: 'unread', read_at: NOW, detail: 'the chain answered HTTP 503', multisig: cut(), programs: clone().programs };
     const q = await fetchVaultQueue((async () => new Response(JSON.stringify(body), { status: 502 })) as typeof fetch);
     expect(q.state).toBe('unread');
     expect(q.multisig).toMatchObject({ timeLockSecs: 3_600, matchesRegistry: false });
   });
 
   it('the multisig was not read: no rules are said', () => {
-    const q = parseVaultQueue({ state: 'unread', detail: 'x', multisig: NOT_READ_MULTISIG, programs: clone().programs });
+    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', multisig: NOT_READ_MULTISIG, programs: clone().programs });
     expect(q.multisig).toBeNull();
   });
 
@@ -317,7 +317,7 @@ describe("the vault's own rules are their own read: a queue that was not read ne
     ['a read multisig whose vault is cut short', () => ({ ...clone().multisig, vault: 'GRMtSxgs…' })],
     ['no multisig at all', () => undefined],
   ])('%s: no rules are said', (_name, multisig) => {
-    const q = parseVaultQueue({ state: 'unread', detail: 'x', multisig: multisig(), programs: clone().programs });
+    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', multisig: multisig(), programs: clone().programs });
     expect(q.state).toBe('unread');
     expect(q.multisig).toBeNull();
   });
@@ -328,14 +328,39 @@ describe("the vault's own rules are their own read: a queue that was not read ne
   });
 
   it("the line says the queue was not read, not that the vault did not answer, when the vault's rules were read", () => {
-    const q = parseVaultQueue({ state: 'unread', detail: 'x', multisig: clone().multisig, programs: clone().programs });
+    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', multisig: clone().multisig, programs: clone().programs });
     expect(queueSummary(q, NOW / 1000)).toEqual({ line: "Not read: the vault's queue could not be read just now. That does not mean nothing is queued.", loud: null, tone: 'amber' });
+  });
+});
+
+describe('every answer says when it was read: a row is a match as of then, never a check made now', () => {
+  it('an unread answer keeps the time the server read it', () => {
+    const q = parseVaultQueue({ state: 'unread', read_at: NOW - 60_000, detail: 'x', multisig: clone().multisig, programs: clone().programs });
+    expect(q.state).toBe('unread');
+    expect(q.readAt?.getTime()).toBe(NOW - 60_000);
+    expect(q.programs.every((p) => p.read)).toBe(true);
+    expect(q.multisig).not.toBeNull();
+  });
+
+  it('an unread answer that does not say when it was read keeps nothing that could be drawn as a match', () => {
+    const q = parseVaultQueue({ state: 'unread', detail: 'x', multisig: clone().multisig, programs: clone().programs });
+    expect(q.state).toBe('unread');
+    expect(q.readAt).toBeNull();
+    expect(q.multisig).toBeNull();
+    expect(q.programs.map((p) => p.read)).toEqual([false, false, false, false]);
+  });
+
+  it('a good answer is aged from its read, not from when the page got it', () => {
+    const q = parseVaultQueue({ ...clone(), read_at: NOW - 600_000 });
+    expect(readAge(q, NOW / 1000)).toBe('10 minutes');
+    expect(readAge(null, NOW / 1000)).toBeNull();
+    expect(readAge({ state: 'unread', readAt: null, multisig: null, programs: notReadRows() }, NOW / 1000)).toBeNull();
   });
 });
 
 describe('rules read at the start of a check, and not read again at its end, are said as such', () => {
   it('a queue not read beside rules read once: the rules are kept, marked as not checked again', () => {
-    const q = parseVaultQueue({ state: 'unread', detail: 'x', multisig: { ...clone().multisig, checked_at_end: false }, programs: clone().programs });
+    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', multisig: { ...clone().multisig, checked_at_end: false }, programs: clone().programs });
     expect(q.state).toBe('unread');
     expect(q.multisig).toMatchObject({ matchesRegistry: true, checkedAtEnd: false, readSlot: ANSWER.slot });
   });
