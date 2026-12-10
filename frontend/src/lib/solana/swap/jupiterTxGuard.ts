@@ -205,6 +205,35 @@ function refusalOf(b64: string, expect: JupiterTxExpectation): string | null {
 
 type At = (ix: { accountKeyIndexes: number[] }, n: number) => string | null;
 
+/** What one swap instruction is held to: the swap expectation, less the whole transaction's fee cap. */
+export type JupiterSwapIxExpectation = Omit<Extract<JupiterTxExpectation, { kind: 'swap' }>, 'maxPriorityLamports'>;
+
+/**
+ * One Jupiter swap instruction on its own: the aggregator's part of a split, which the site
+ * puts into a transaction it builds itself (launcher/solana/write/splitSwap.ts). Held to
+ * every rule the swap inside a whole Jupiter transaction is held to, and one more: it spends
+ * from the signer's own account for the coin paid in (slot 1 of route_v2, slot 2 of
+ * shared_accounts_route_v2, as every captured swap shows), the one account the split funds.
+ *
+ * @param keys  the instruction's accounts, in order. The site's own builder loads none from a
+ *              lookup table, so every account a rule reads is here.
+ * @returns why the instruction must not be signed, or null when it may
+ */
+export function jupiterSwapIxRefusal(keys: readonly string[], data: Uint8Array, expect: JupiterSwapIxExpectation): string | null {
+  // A check that cannot finish is a refusal, never a pass.
+  try {
+    const ix = { accountKeyIndexes: keys.map((_, i) => i) };
+    const at: At = (_ix, n) => keys[n] ?? null;
+    const why = flowRefusal({ ...expect, maxPriorityLamports: 0 }, ix, at, data);
+    if (why) return why;
+    const source = keys[hex8(data) === SHARED_ACCOUNTS_ROUTE_V2 ? 2 : 1];
+    if (!source || !usersAta(expect.user, expect.quote.inputMint).has(source)) return 'the swap spends from an account that is not yours';
+    return null;
+  } catch {
+    return 'it could not be checked';
+  }
+}
+
 function flowRefusal(expect: JupiterTxExpectation, ix: { accountKeyIndexes: number[] }, at: At, data: Uint8Array): string | null {
   const disc = hex8(data);
   const user = expect.user;

@@ -19,6 +19,7 @@
 // etc.) so no frontend changes required.
 
 import { runProxy } from "./_lib/aggregator-proxy.js";
+import { OWN_POOL_SWAPS } from "../src/lib/solana/swap/ownPoolSwapMode.js";
 
 // ─── Per-provider configs (verbatim from the prior individual files) ─────────
 
@@ -208,14 +209,20 @@ const CONFIGS = {
       const shareable = (path === "swap/v1/quote" && query.platformFeeBps == null) || path === "price/v3";
       return shareable ? "s-maxage=30, stale-while-revalidate=15" : null;
     },
-    // swap/v1/{quote,swap} (trade) + tokens/v2/search (any-pair token search +
-    // paste-a-mint resolve). Exact segment matches only — keep the surface narrow.
+    // swap/v1/{quote,swap,swap-instructions} (trade; swap-instructions is the
+    // aggregator's one swap instruction for a split order, which the site puts into a
+    // transaction of its own, so it is admitted only while swaps in our own pools are
+    // on: ownPoolSwapMode.js, the page's own switch) + tokens/v2/search (any-pair token
+    // search + paste-a-mint resolve). Exact segment matches only — keep the surface narrow.
+    // swap-instructions also has a bucket of its own (pathLimit): a caller needs no split and
+    // no signature to ask for them, so they are held to a third of the key's minute, with
+    // the split's quotes.
     matchPath: (segments) => {
       if (
         segments.length === 3 &&
         segments[0] === "swap" &&
         segments[1] === "v1" &&
-        (segments[2] === "quote" || segments[2] === "swap")
+        (segments[2] === "quote" || segments[2] === "swap" || (segments[2] === "swap-instructions" && OWN_POOL_SWAPS === "on"))
       ) {
         return true;
       }
@@ -272,6 +279,19 @@ const CONFIGS = {
         return true;
       }
       return false;
+    },
+    // Everything a split asks of Jupiter is spent from one bucket of its own: its
+    // swap-instructions, and its quotes, which carry `split=1` (never sent on to Jupiter:
+    // it is not in allowedQuery). Those are the quote for its part as the cut is shown,
+    // then at a press the whole order's and its part's again, before the instruction: a
+    // press is three. 12 a minute per visitor, 20 a minute in all (a third of the free
+    // key's 60), so the ordinary quotes and swaps keep the rest however many splits are
+    // asked for. A quote without the marker is an ordinary one, held to Jupiter's buckets.
+    pathLimit: (segments, query) => {
+      const path = segments.join("/");
+      return path === "swap/v1/swap-instructions" || (path === "swap/v1/quote" && query.split === "1")
+        ? { identifier: "jupiter-split", limit: 12, globalLimit: 20, windowSec: 60 }
+        : null;
     },
     allowedMethods: new Set(["GET", "POST", "OPTIONS"]),
     // GET query allowlist (quote params + `query` for token search). The /swap

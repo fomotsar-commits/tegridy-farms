@@ -1,8 +1,13 @@
+import { createSolanaRpc, getCompiledTransactionMessageDecoder, getTransactionDecoder, signature as kitSignature } from '@solana/kit';
 import { PublicKey } from '@solana/web3.js';
 import type { Connection } from '@solana/web3.js';
+import { base64ToBytes } from './lp/accounts';
 import { fundFee, protocolFee } from './cpswap/math';
 import { RECEIPT_WORDS } from '../arrival';
 import { settleReceipt, type ReceiptFee } from '../receipt';
+
+/** Wrapped SOL's mint. */
+const WSOL_MINT_ADDRESS = 'So11111111111111111111111111111111111111112';
 
 /**
  * The receipt card's figures, read from the confirmed transaction (island answer twenty-five,
@@ -93,7 +98,8 @@ export function poolFeeSplit(e: SwapEvent, rates: { protocolFeeRate: bigint; fun
 
 type Meta = {
   err: unknown;
-  fee: number;
+  /** A number from web3.js, a bigint from kit. */
+  fee: number | bigint;
   logMessages?: readonly string[] | null;
   preTokenBalances?: readonly TokenBalance[] | null;
   postTokenBalances?: readonly TokenBalance[] | null;
@@ -136,18 +142,51 @@ export function amountText(base: bigint, decimals: number, wholeOnlyFrom = 1_000
 
 const feeText = (base: bigint, decimals: number, symbol: string) => `${amountText(base, decimals, 10n ** 30n)} ${symbol}`;
 
-type Rpc = Pick<Connection, 'getTransaction'>;
-type Tx = NonNullable<Awaited<ReturnType<Connection['getTransaction']>>>;
+/**
+ * What a receipt reads through: a Connection's own read, and its endpoint, which a version 1
+ * transaction (a split's) is read at through kit. Both required: a reader without the
+ * endpoint could not read a split's receipt, and would only say so at run time.
+ */
+export type ReceiptRpc = Pick<Connection, 'getTransaction' | 'rpcEndpoint'>;
+type Rpc = ReceiptRpc;
+
+/**
+ * What a receipt reads of a confirmed transaction: its meta and the accounts its message names,
+ * the fee payer first. web3.js's answer is one; a version 1 transaction is read into the same shape.
+ */
+export type ReceiptTx = {
+  meta: (Meta & { preBalances: readonly (number | bigint)[]; postBalances: readonly (number | bigint)[] }) | null;
+  transaction: { message: { staticAccountKeys: readonly PublicKey[] } };
+};
+
+/**
+ * A transaction web3.js cannot read (version 1: the split swap's), read through kit as the send
+ * path's log read does (write/submit.ts), into the shape the receipt reads.
+ */
+async function readThroughKit(endpoint: string, signature: string): Promise<ReceiptTx | null> {
+  const t = await createSolanaRpc(endpoint)
+    .getTransaction(kitSignature(signature), { encoding: 'base64', commitment: 'confirmed', maxSupportedTransactionVersion: 1 })
+    .send();
+  if (!t) return null;
+  const message = getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(base64ToBytes(t.transaction[0])).messageBytes);
+  return { meta: t.meta, transaction: { message: { staticAccountKeys: message.staticAccounts.map((a) => new PublicKey(a)) } } };
+}
 
 /** The confirmed transaction, asked again while the node has not indexed it yet (a few seconds at most). */
-export async function readTx(rpc: Rpc, signature: string, waitsMs: readonly number[] = [1_000, 2_000, 4_000]): Promise<Tx | null> {
+export async function readTx(rpc: Rpc, signature: string, waitsMs: readonly number[] = [1_000, 2_000, 4_000]): Promise<ReceiptTx | null> {
   if (typeof rpc.getTransaction !== 'function') return null;
   for (let i = 0; ; i++) {
     try {
       const tx = await rpc.getTransaction(signature, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 });
       if (tx) return tx;
     } catch {
-      /* asked again below */
+      // A version 1 transaction is refused by this read (web3.js reads up to version 0): read it through kit.
+      try {
+        const tx = typeof rpc.rpcEndpoint === 'string' ? await readThroughKit(rpc.rpcEndpoint, signature) : null;
+        if (tx) return tx;
+      } catch {
+        /* asked again below */
+      }
     }
     const wait = waitsMs[i];
     if (wait === undefined) return null;
@@ -160,14 +199,17 @@ export async function readTx(rpc: Rpc, signature: string, waitsMs: readonly numb
  * accounts' gain, or for native SOL the payer's lamports with the network fee given back
  * (receivedBy's reading). Null when the transaction cannot say.
  */
-export function receivedIn(tx: Tx, wallet: string, got: { mint: string; native: boolean }): bigint | null {
+export function receivedIn(tx: ReceiptTx, wallet: string, got: { mint: string; native: boolean }): bigint | null {
   const meta = tx.meta as Meta | null | undefined;
   if (!meta || meta.err) return null;
   if (!got.native) return ownerDelta(meta, wallet, got.mint);
   const payer = tx.transaction.message.staticAccountKeys[0]?.toBase58();
   const pre = tx.meta?.preBalances[0];
   const post = tx.meta?.postBalances[0];
-  return payer === wallet && pre !== undefined && post !== undefined ? BigInt(post) - BigInt(pre) + BigInt(meta.fee) : null;
+  if (payer !== wallet || pre === undefined || post === undefined) return null;
+  // SOL received can stay wrapped: a sell into a wrapped-SOL account the wallet already held
+  // keeps it open, and the proceeds stay in it. What the wallet holds wrapped is counted too.
+  return BigInt(post) - BigInt(pre) + BigInt(meta.fee) + ownerDelta(meta, wallet, WSOL_MINT_ADDRESS);
 }
 
 export interface Coin {
@@ -179,11 +221,19 @@ export interface Coin {
 export type FeeRoute =
   | { kind: 'pool'; pool: string; rates: { protocolFeeRate: bigint; fundFeeRate: bigint } }
   | { kind: 'site'; feeOwner: string | null }
+  /** One order cut between this pool and Jupiter, in one transaction: the pool's fee rows and the site fee on Jupiter's part. */
+  | { kind: 'split'; pool: string; rates: { protocolFeeRate: bigint; fundFeeRate: bigint }; feeOwner: string | null }
   /** Whichever the transaction shows: a swap in this pool, else Jupiter's route (step 1 of an add made with one coin). */
   | { kind: 'auto'; pool: string; rates: { protocolFeeRate: bigint; fundFeeRate: bigint }; feeOwner: string | null };
 
 /** The fee rows of one swap's transaction, by its route. */
 export function swapFee(meta: Meta, route: FeeRoute, paid: Coin): ReceiptFee {
+  if (route.kind === 'split') {
+    const pool = swapFee(meta, { kind: 'pool', pool: route.pool, rates: route.rates }, paid);
+    if (pool.kind !== 'pool') return pool;
+    const site = swapFee(meta, { kind: 'site', feeOwner: route.feeOwner }, paid);
+    return { ...pool, site: site.kind === 'site' ? site.venue : null };
+  }
   if (route.kind === 'auto') {
     const inPool = eventsOf(meta.logMessages).swaps.some((s) => s.pool === route.pool);
     return swapFee(meta, inPool ? { kind: 'pool', pool: route.pool, rates: route.rates } : { kind: 'site', feeOwner: route.feeOwner }, paid);
@@ -207,19 +257,22 @@ export function swapFee(meta: Meta, route: FeeRoute, paid: Coin): ReceiptFee {
 
 /**
  * A swap's card, settled from its transaction: what it paid and got (the pool's event, or for
- * Jupiter's route what was sent and what the wallet received) and the fee rows.
+ * Jupiter's route what was sent and what the wallet received) and the fee rows. True when the
+ * transaction was read; false when the network gave nothing to read within readTx's tries.
  */
 export async function settleSwapReceipt(
   rpc: Rpc,
   signature: string,
   ask: { wallet: string; action: 'bought' | 'sold'; paid: Coin; got: Coin & { native: boolean }; sent: bigint; route: FeeRoute; coin: string },
-): Promise<void> {
+): Promise<boolean> {
   const tx = await readTx(rpc, signature);
   const meta = tx?.meta as Meta | null | undefined;
   if (!tx || !meta || meta.err) {
     settleReceipt(signature, { fee: { kind: 'unread' } });
-    return;
+    return Boolean(tx && meta);
   }
+  // The pool's event is the whole trade only on a swap in our pool alone: a split's pool event is
+  // one part, so what it got is what the wallet received in all, as on Jupiter's route.
   const e = ask.route.kind === 'pool' ? eventsOf(meta.logMessages).swaps.find((s) => ask.route.kind === 'pool' && s.pool === ask.route.pool) : undefined;
   const got: bigint | null = e ? e.outputAmount : receivedIn(tx, ask.wallet, ask.got);
   const paidAmount = e ? e.inputAmount : ask.sent;
@@ -238,6 +291,7 @@ export async function settleSwapReceipt(
     under: otherAmount !== null && otherAmount > 0n ? RECEIPT_WORDS.boughtFor(amountText(otherAmount, otherSide.decimals), otherSide.symbol) : null,
     fee: swapFee(meta, ask.route, ask.paid),
   });
+  return true;
 }
 
 /**
