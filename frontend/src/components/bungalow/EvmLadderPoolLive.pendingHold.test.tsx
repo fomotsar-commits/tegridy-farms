@@ -110,7 +110,7 @@ describe('EvmLadderPoolLive: a stake the chain has not answered', () => {
     type();
     expect(stakeButton()).toBeDisabled();
     expect(stakeButton()).toHaveTextContent('Waiting for your earlier transaction');
-    expect(screen.getByTestId('swap-pending')).toHaveTextContent('Staking again now could stake twice.');
+    expect(screen.getByTestId('swap-pending')).toHaveTextContent('Staking now could stake twice.');
     // Claim is not a second stake.
     expect(screen.getByRole('button', { name: /claim rewards/i })).toBeEnabled();
     await press(screen.getByRole('button', { name: /i checked my wallet, let me stake again/i }));
@@ -150,6 +150,21 @@ describe('EvmLadderPoolLive: a stake the chain has not answered', () => {
     await press(stakeButton());
     expect(notes()).toEqual([]);
     expect(stakeButton()).toBeEnabled();
+  });
+
+  it('says waiting only over an amount Stake would otherwise take', () => {
+    swapOut();
+    render(<EvmLadderPoolLive bungalow={QR} />);
+    // Nothing typed, then more than the wallet holds: the button is off for that, not for the wait.
+    for (const amount of ['', '1000']) {
+      type(amount);
+      expect(screen.queryByTestId('swap-pending')).toBeNull();
+      expect(screen.queryByRole('button', { name: /waiting for your earlier/i })).toBeNull();
+    }
+    expect(screen.getByRole('button', { name: /more than your balance/i })).toBeDisabled();
+    type();
+    expect(stakeButton()).toHaveTextContent('Waiting for your earlier swap');
+    expect(screen.getByTestId('swap-pending')).toBeInTheDocument();
   });
 
   it('does not hold or note an approval or a claim', async () => {

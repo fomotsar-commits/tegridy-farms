@@ -152,12 +152,28 @@ describe('YieldDepositPanel: a deposit the chain has not answered', () => {
     expect(notes()).toEqual([]);
   });
 
+  it('says waiting only over a deposit that would otherwise run', () => {
+    swapOut();
+    panel();
+    // Nothing typed, then more than the wallet holds: no deposit to hold.
+    for (const amount of ['', '100000']) {
+      type(amount);
+      expect(screen.queryByTestId('swap-pending')).toBeNull();
+      expect(screen.queryByRole('button', { name: /waiting for your earlier/i })).toBeNull();
+    }
+    type();
+    expect(depositButton()).toHaveTextContent('Waiting for your earlier swap');
+    expect(screen.getByTestId('swap-pending')).toBeInTheDocument();
+  });
+
   it('does not hold or note an approval', async () => {
     swapOut();
     panel(AAVE);
     type();
     const approve = screen.getByRole('button', { name: /^step 1 of 2/i });
     expect(approve).toBeEnabled();
+    // Said already here: the deposit after this approval will wait.
+    expect(screen.getByTestId('swap-pending')).toHaveTextContent('Depositing stays off');
     await press(approve);
     expect(w.sent.map((c) => c.functionName)).toEqual(['approve']);
     expect(notes().map((n) => n.what)).toEqual(['Swap 1 ETH for USDC']);

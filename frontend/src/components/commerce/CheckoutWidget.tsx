@@ -627,11 +627,10 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
             </>
           ) : null}
 
-          {/* This invoice's own payment is waited on here, so the notice does not list it. */}
-          {offerPay ? <PendingSwapNotice hold={hold} chainId={invoice.chainId} act="pay" className="mb-3" /> : null}
-
           {offerPay && holdsEnough ? (
             <>
+              {/* This invoice's own payment is waited on here, so the notice does not list it. */}
+              <PendingSwapNotice hold={hold} chainId={invoice.chainId} act="pay" className="mb-3" />
               <p className="text-[13px] leading-relaxed text-white/75">
                 You hold the {invoice.settleSymbol}. This signs one transfer of exactly {due} to the merchant.
               </p>

@@ -215,6 +215,8 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
   // minimum". `belowMin` is only true once an amount has actually been typed —
   // an empty field is not an error, it is an empty field.
   const belowMin = amountRaw !== null && amountRaw > 0n && amountRaw < MIN_STAKE_RAW;
+  // A stake there is to run. Any other amount keeps the button off itself, so nothing says "waiting".
+  const wouldStake = amountRaw !== null && amountRaw > 0n && !belowMin && !(walletRaw !== null && amountRaw > walletRaw);
   const projected = projectedRawPerSec(view, big(1), myBoostIfStaked);
   const soloPool = big(1) === 0n;
 
@@ -442,7 +444,7 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                   </div>
                 )}
 
-                {!stakeClosed && <PendingSwapNotice hold={hold} chainId={poolChainId} act="stake" className="mb-3" />}
+                {!stakeClosed && wouldStake && <PendingSwapNotice hold={hold} chainId={poolChainId} act="stake" className="mb-3" />}
 
                 <div className="flex flex-wrap gap-2 mb-4">
                   {stakeClosed ? null : needsApproval ? (
@@ -454,7 +456,7 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                     <button type="button" disabled={busy !== null || hold.held || !amountRaw || amountRaw === 0n || belowMin || (walletRaw !== null && amountRaw > walletRaw)}
                       className="btn-primary px-5 py-2 text-[13px] disabled:opacity-50"
                       onClick={() => void stake(amountRaw ?? 0n)}>
-                      {busy === 'stake' ? 'Staking…' : hold.held ? `Waiting for your earlier ${hold.noun}` : belowMin ? `Minimum ${fmtRawUp(MIN_STAKE_RAW, decimals, 0)} ${bungalow.symbol}` : walletRaw !== null && amountRaw !== null && amountRaw > walletRaw ? 'More than your balance' : `Stake for ${chosen.length}`}
+                      {busy === 'stake' ? 'Staking…' : hold.held && wouldStake ? `Waiting for your earlier ${hold.noun}` : belowMin ? `Minimum ${fmtRawUp(MIN_STAKE_RAW, decimals, 0)} ${bungalow.symbol}` : walletRaw !== null && amountRaw !== null && amountRaw > walletRaw ? 'More than your balance' : `Stake for ${chosen.length}`}
                     </button>
                   )}
                   <button type="button" disabled={busy !== null || earnedRaw === null || earnedRaw === 0n} className="btn-secondary px-5 py-2 text-[13px] disabled:opacity-50"

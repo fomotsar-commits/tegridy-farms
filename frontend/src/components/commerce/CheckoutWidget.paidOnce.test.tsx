@@ -329,6 +329,14 @@ describe('the shared pending hold', () => {
     expect(await screen.findByRole('button', { name: /pay the exact amount/i })).toBeEnabled();
   });
 
+  it('says nothing about waiting to a wallet that cannot pay anyway', async () => {
+    swapOut();
+    h.balance = 0n;
+    draw();
+    expect(await screen.findByText(/step 1 happens on the trade surface/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('swap-pending')).toBeNull();
+  });
+
   it('notes the payment for every held button', async () => {
     draw();
     await press();

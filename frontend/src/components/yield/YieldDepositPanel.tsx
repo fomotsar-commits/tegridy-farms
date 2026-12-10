@@ -136,7 +136,8 @@ export function YieldDepositPanel({ venue, rocket, depositFee1e18, block }: Yiel
         </ol>
       )}
 
-      <PendingSwapNotice hold={deposit.hold} chainId={YIELD_CHAIN_ID} act="deposit" className="mb-3" />
+      {/* Only with a deposit to run: "waiting" over a button that is off anyway promises nothing. */}
+      {steps.length > 0 && <PendingSwapNotice hold={deposit.hold} chainId={YIELD_CHAIN_ID} act="deposit" className="mb-3" />}
 
       <PlanControl plan={plan} venue={venue} busy={busy} heldNoun={heldNoun} sent={deposit.phase === 'confirming'} onSubmit={deposit.submit} onSwitch={() => switchChain({ chainId: YIELD_CHAIN_ID })} />
 
