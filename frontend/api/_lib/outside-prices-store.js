@@ -2,8 +2,8 @@
 // `GET /api/outside-prices` answers what the last run stored (outside-prices.js, on Vercel's
 // cron) and never prices anything itself: this file does not import the loop. An empty or
 // unreadable store is 503 `unread`, and the browser then reads a price itself (sharedPrices.ts).
-// A reply from the store counts only when it is the exact one expected: a call cut off by a
-// plain abort signal RESOLVES in @upstash/redis, with the abort reason as its result.
+// A reply from the store counts only when it is the exact one expected: @upstash/redis can
+// RESOLVE a call that a plain abort signal cut off, with the abort reason as its result.
 
 import { Redis } from "@upstash/redis";
 import { checkRateLimit, checkGlobalLimit } from "./ratelimit.js";
@@ -64,13 +64,24 @@ export function listStore(redis, { readMs = READ_TIMEOUT_MS, writeMs = WRITE_TIM
   };
 }
 
-let shared;
-/** The store on this deployment's Upstash, or null when it is not set up. A signal given as a function makes a cut-off call throw. */
-export function defaultStore(env = process.env) {
-  if (shared !== undefined) return shared;
+/**
+ * The Upstash client's options, or null when the store is not set up. The signal is a FUNCTION:
+ * each call gets its own limit and a cut-off call throws. One signal made here would be spent
+ * five seconds after a cold start, and every later call on the instance cut off with it.
+ */
+export function clientOptions(env = process.env) {
   const url = (env.UPSTASH_REDIS_REST_URL || "").trim();
   const token = (env.UPSTASH_REDIS_REST_TOKEN || "").trim();
-  shared = url && token ? listStore(new Redis({ url, token, retry: { retries: 1, backoff: () => 150 }, signal: () => AbortSignal.timeout(WRITE_TIMEOUT_MS) })) : null;
+  if (!url || !token) return null;
+  return { url, token, retry: { retries: 1, backoff: () => 150 }, signal: () => AbortSignal.timeout(WRITE_TIMEOUT_MS) };
+}
+
+let shared;
+/** The store on this deployment's Upstash, or null when it is not set up. */
+export function defaultStore(env = process.env) {
+  if (shared !== undefined) return shared;
+  const options = clientOptions(env);
+  shared = options ? listStore(new Redis(options)) : null;
   return shared;
 }
 

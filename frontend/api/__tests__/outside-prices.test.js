@@ -7,6 +7,7 @@
 // priced nothing leaving the stored list standing, and a log line for every quote.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,7 +16,8 @@ vi.mock("../_lib/ratelimit.js", () => ({ checkRateLimit: vi.fn(async () => true)
 import handler from "../outside-prices.js";
 import runHandler from "../outside-prices-run.js";
 import { __resetOutsidePrices, probeAmount, midPrice, spacingMs, tokensOf, pricingOrder, readUsd, FIRST_MINTS, FRESH_FOR_MS, LOOP_BUDGET_MS } from "../_lib/outside-prices.js";
-import { __resetOutsidePricesStore, listStore, LIST_KEY, LOCK_KEY, LOCK_TTL_MS, LIST_TTL_SEC, READ_TIMEOUT_MS, WRITE_TIMEOUT_MS } from "../_lib/outside-prices-store.js";
+import { __resetOutsidePricesStore, listStore, defaultStore, clientOptions, LIST_KEY, LOCK_KEY, LOCK_TTL_MS, LIST_TTL_SEC, READ_TIMEOUT_MS, WRITE_TIMEOUT_MS } from "../_lib/outside-prices-store.js";
+import { Redis } from "@upstash/redis";
 import { BUNGALOWS } from "../../src/lib/bungalows.ts";
 import { CP_SWAP_PROGRAM, WSOL_MINT, TOKEN_PROGRAM, TOKEN_2022_PROGRAM, OFFSETS } from "../_lib/pool-index.js";
 import { base58 } from "@scure/base";
@@ -681,6 +683,94 @@ describe("the store takes no answer on trust", () => {
     const [, script, keys, args] = redis.calls.at(-1);
     expect(script).toBe('if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end');
     expect([keys, args]).toEqual([[LOCK_KEY], ["b"]]);
+  });
+});
+
+// The store's calls through the real @upstash/redis client, over HTTP, to a server that speaks
+// Upstash's REST shape in front of the fake above: the client sends its commands in lower case
+// to /pipeline, a list at a time, and asks for strings back in base64.
+describe("the store over the real Upstash client", () => {
+  async function standIn(redis, { silent = false } = {}) {
+    const b64 = (v) => (typeof v === "string" && v !== "OK" ? Buffer.from(v, "utf-8").toString("base64") : v);
+    const one = async ([name, ...a]) => {
+      const n = String(name).toLowerCase();
+      if (n === "get") return { result: b64(await redis.get(a[0])) };
+      if (n === "eval") return { result: await redis.eval(a[0], a.slice(2, 2 + Number(a[1])), a.slice(2 + Number(a[1]))) };
+      if (n !== "set") return { error: `ERR unknown command '${n}'` };
+      const o = {};
+      for (let i = 2; i < a.length; i++) {
+        const k = String(a[i]).toLowerCase();
+        if (k === "nx") o.nx = true;
+        else o[k] = Number(a[++i]);
+      }
+      return { result: await redis.set(a[0], a[1], o) };
+    };
+    const paths = [];
+    const server = createServer(async (req, res) => {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      paths.push(req.url);
+      if (silent) return;
+      const body = JSON.parse(raw);
+      const outs = req.url === "/pipeline" ? await Promise.all(body.map(one)) : await one(body);
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(outs));
+    });
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    const env = { UPSTASH_REDIS_REST_URL: `http://127.0.0.1:${server.address().port}`, UPSTASH_REDIS_REST_TOKEN: "stand-in" };
+    const close = () => new Promise((r) => (server.closeAllConnections(), server.close(r)));
+    return { env, paths, close };
+  }
+
+  it("an empty store is null, the lock is given once, a list reads back as written, and only the holder frees the lock", async () => {
+    const redis = fakeRedis();
+    const up = await standIn(redis);
+    try {
+      const store = defaultStore(up.env);
+      expect(await store.read()).toBeNull();
+      expect(await store.acquire("a")).toBe(true);
+      expect(await store.acquire("b")).toBe(false);
+      expect(await store.release("b")).toBe(false);
+      const doc = { v: 1, read_at: 5, prices: { [BAYLA]: { state: "ok", sol_per_token: 7.5e-6, read_at: 4, probe: "6600000000", pools: [ROUTE_POOL] } }, usd: null, asked: { [BAYLA]: 3 } };
+      expect(await store.write(doc)).toBe(true);
+      expect(await store.read()).toEqual(doc);
+      expect(await store.release("a")).toBe(true);
+      expect(redis.data.has(LOCK_KEY)).toBe(false);
+      // What reached the server: the lock with NX and its lifetime, the list with its own.
+      expect(redis.calls).toContainEqual(["set", LOCK_KEY, { nx: true, px: LOCK_TTL_MS }]);
+      expect(redis.calls).toContainEqual(["set", LIST_KEY, { ex: LIST_TTL_SEC }]);
+      expect(up.paths.length).toBeGreaterThan(0);
+    } finally {
+      await up.close();
+    }
+  });
+
+  it("a server that never answers: every call ends at its limit by throwing, never by resolving", async () => {
+    const up = await standIn(fakeRedis(), { silent: true });
+    try {
+      const store = listStore(new Redis(clientOptions(up.env)), { readMs: 150, writeMs: 150 });
+      const t0 = Date.now();
+      await expect(store.read()).rejects.toThrow("took over 150 ms");
+      await expect(store.acquire("a")).rejects.toThrow("took over 150 ms");
+      await expect(store.write({ v: 1, read_at: 5, prices: {} })).rejects.toThrow("took over 150 ms");
+      await expect(store.release("a")).rejects.toThrow("took over 150 ms");
+      expect(Date.now() - t0).toBeLessThan(2_000);
+    } finally {
+      await up.close();
+    }
+  });
+
+  it("the client's own limit is made fresh for each call, and there is no client without both settings", () => {
+    const options = clientOptions({ UPSTASH_REDIS_REST_URL: " https://store.test ", UPSTASH_REDIS_REST_TOKEN: "t" });
+    expect(options.url).toBe("https://store.test");
+    expect(typeof options.signal).toBe("function");
+    const [first, second] = [options.signal(), options.signal()];
+    expect(first).not.toBe(second);
+    expect(first.aborted).toBe(false);
+    expect(options.retry.retries).toBe(1);
+    expect(clientOptions({ UPSTASH_REDIS_REST_URL: "https://store.test" })).toBeNull();
+    expect(clientOptions({ UPSTASH_REDIS_REST_TOKEN: "t" })).toBeNull();
+    expect(defaultStore({})).toBeNull();
   });
 });
 
