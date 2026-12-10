@@ -1,12 +1,15 @@
 // What the team's Solana vault has queued, and who holds the four Solana programs, as
 // /api/vault-queue reads them from chain (api/_lib/vault-queue.js; roadmap item 20).
 //
-// Fail closed: an answer that is not exactly the shape the server sends is "unread", and an
-// unread answer never draws a green row or an empty list ("nothing queued" is a claim, and it
-// is made only from a read that returned). Read only: nothing here signs or links to anything
+// Fail closed: an answer that is not exactly the shape the server sends is "unread", and a
+// part that was not read never draws a green row or an empty list ("nothing queued" is a claim,
+// and it is made only from a read that returned). The four program rows are always there: as
+// read, or each "not read" (the programs and the queue are read side by side, and one failing
+// never hides the other). Read only: nothing here signs or links to anything
 // that could carry a proposal out.
 
 import { useSyncExternalStore } from 'react';
+import { VENUE_PROGRAMS } from '../../../api/_lib/venuePrograms.js';
 
 export const VAULT_QUEUE_URL = '/api/vault-queue';
 /** The server keeps its answer a few minutes; asking more often only reads its cache. */
@@ -59,6 +62,8 @@ export interface ProgramRow {
   name: string;
   program: string;
   programData: string;
+  /** False when the server could not read this program: then every value below is null or false. */
+  read: boolean;
   /** Who can change its code. Null with `upgradeAuthorityRead` is no one; null without it is not read. */
   upgradeAuthority: string | null;
   upgradeAuthorityRead: boolean;
@@ -79,7 +84,7 @@ export interface VaultMultisig {
 }
 
 export type VaultQueue =
-  | { state: 'unread' }
+  | { state: 'unread'; programs: ProgramRow[] }
   | {
       state: 'ok';
       readAt: Date;
@@ -90,7 +95,6 @@ export type VaultQueue =
       programs: ProgramRow[];
     };
 
-const UNREAD: VaultQueue = { state: 'unread' };
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const isAddress = (v: unknown): v is string => typeof v === 'string' && ADDRESS.test(v);
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
@@ -167,16 +171,19 @@ function proposal(raw: unknown): QueuedProposal {
 function program(raw: unknown): ProgramRow {
   const r = raw as Record<string, unknown>;
   if (!r || !isText(r.id) || !isText(r.name) || !isAddress(r.program) || !isAddress(r.program_data) || !isAddress(r.registry_upgrade_authority)) throw new Bad();
-  if (r.read !== true || typeof r.matches_registry !== 'boolean' || !isTexts(r.problems) || typeof r.upgrade_authority_read !== 'boolean') throw new Bad();
+  if (typeof r.read !== 'boolean' || typeof r.matches_registry !== 'boolean' || !isTexts(r.problems) || typeof r.upgrade_authority_read !== 'boolean') throw new Bad();
   const upgradeAuthority = need(orNull(r.upgrade_authority, isAddress));
   if (!r.upgrade_authority_read && upgradeAuthority !== null) throw new Bad(); // a key not read carries no key
+  // A row the server could not read states nothing: one that claims a match, a key or a slot is refused.
+  if (!r.read && (r.matches_registry || r.upgrade_authority_read || r.last_deploy_slot !== null)) throw new Bad();
   // Green only when the live key was read, IS the registry's, and nothing else disagreed.
-  const matchesRegistry = r.matches_registry && r.problems.length === 0 && r.upgrade_authority_read && upgradeAuthority === r.registry_upgrade_authority;
+  const matchesRegistry = r.read && r.matches_registry && r.problems.length === 0 && r.upgrade_authority_read && upgradeAuthority === r.registry_upgrade_authority;
   return {
     id: r.id,
     name: r.name,
     program: r.program,
     programData: r.program_data,
+    read: r.read,
     upgradeAuthority,
     upgradeAuthorityRead: r.upgrade_authority_read,
     registryUpgradeAuthority: r.registry_upgrade_authority,
@@ -186,15 +193,51 @@ function program(raw: unknown): ProgramRow {
   };
 }
 
+/** The four venue programs, each "not read": what the card says when nothing about them was read. */
+export function notReadRows(): ProgramRow[] {
+  return VENUE_PROGRAMS.map((p) => ({
+    id: p.id,
+    name: p.name,
+    program: p.program,
+    programData: p.programData,
+    read: false,
+    upgradeAuthority: null,
+    upgradeAuthorityRead: false,
+    registryUpgradeAuthority: p.upgradeAuthority,
+    lastDeploySlot: null,
+    matchesRegistry: false,
+    problems: [],
+  }));
+}
+
+/** The server's four program rows, each the program it should be and in its place, or null. */
+function programRows(raw: unknown): ProgramRow[] | null {
+  try {
+    if (!Array.isArray(raw) || raw.length !== VENUE_PROGRAMS.length) return null;
+    const rows = raw.map(program);
+    const inPlace = rows.every((r, i) => {
+      const p = VENUE_PROGRAMS[i];
+      return !!p && r.id === p.id && r.name === p.name && r.program === p.program && r.programData === p.programData && r.registryUpgradeAuthority === p.upgradeAuthority;
+    });
+    return inPlace ? rows : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Unread, with the program rows the server read when they parse, and each "not read" when they do not. */
+const unread = (rawPrograms?: unknown): VaultQueue => ({ state: 'unread', programs: programRows(rawPrograms) ?? notReadRows() });
+
 /** The server's answer, or unread when any part of it is not what the server sends. */
 export function parseVaultQueue(body: unknown): VaultQueue {
+  const b = (body && typeof body === 'object' ? body : null) as Record<string, unknown> | null;
   try {
-    const b = body as Record<string, unknown>;
-    if (!b || b.state !== 'ok' || !isCount(b.read_at) || !isCount(b.slot)) return UNREAD;
+    if (!b || b.state !== 'ok' || !isCount(b.read_at) || !isCount(b.slot)) return unread(b?.programs);
     const m = b.multisig as Record<string, unknown>;
-    if (!m || m.read !== true || !isAddress(m.address) || !isAddress(m.vault) || !isCount(m.threshold) || !isCount(m.members) || !isCount(m.time_lock_secs)) return UNREAD;
-    if (typeof m.matches_registry !== 'boolean' || !isTexts(m.problems)) return UNREAD;
-    if (!Array.isArray(b.queued) || !Array.isArray(b.programs) || b.programs.length === 0) return UNREAD;
+    if (!m || m.read !== true || !isAddress(m.address) || !isAddress(m.vault) || !isCount(m.threshold) || !isCount(m.members) || !isCount(m.time_lock_secs)) return unread(b.programs);
+    if (typeof m.matches_registry !== 'boolean' || !isTexts(m.problems)) return unread(b.programs);
+    const programs = programRows(b.programs);
+    if (!Array.isArray(b.queued) || !programs) return unread(b.programs);
     const s = b.scanned as Record<string, unknown>;
     const scanned = { from: need(orNull(s?.from, isCount)), to: need(orNull(s?.to, isCount)) };
     return {
@@ -212,20 +255,24 @@ export function parseVaultQueue(body: unknown): VaultQueue {
       },
       queued: b.queued.map(proposal),
       scanned,
-      programs: b.programs.map(program),
+      programs,
     };
   } catch {
-    return UNREAD;
+    return unread(b?.programs);
   }
 }
 
 export async function fetchVaultQueue(fetchImpl: typeof fetch = fetch): Promise<VaultQueue> {
   try {
     const r = await fetchImpl(VAULT_QUEUE_URL, { signal: AbortSignal.timeout(VAULT_QUEUE_TIMEOUT_MS) });
-    if (!r.ok) return UNREAD;
+    if (!r.ok) {
+      // The server's own "not read" still carries the four program rows, read or each not read.
+      const body: unknown = await r.json().catch(() => null);
+      return unread(body && typeof body === 'object' ? (body as Record<string, unknown>).programs : undefined);
+    }
     return parseVaultQueue(await r.json());
   } catch {
-    return UNREAD;
+    return unread();
   }
 }
 

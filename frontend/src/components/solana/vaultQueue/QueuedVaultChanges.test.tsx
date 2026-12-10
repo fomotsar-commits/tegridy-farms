@@ -184,5 +184,54 @@ describe('SolanaVenueLive', () => {
     expect(container.querySelectorAll('[data-tone="ok"]')).toHaveLength(0);
     expect(container.textContent).not.toMatch(/Matches our record/);
     expect(container.querySelector('[data-testid="venue-vault"]')).toHaveAttribute('data-tone', 'unread');
+    // The four program rows are still there, each not read.
+    const rows = [...container.querySelectorAll('[data-testid="venue-program"]')];
+    expect(rows.map((r) => r.getAttribute('data-tone'))).toEqual(['unread', 'unread', 'unread', 'unread']);
+  });
+
+  it('the queue was not read: the four program rows still say what was read', async () => {
+    serve({ state: 'unread', detail: 'the read ran out of time', programs: ANSWER.programs }, 502);
+    const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
+    await screen.findByText(/^Not read: the vault did not answer just now/);
+    const rows = [...container.querySelectorAll('[data-testid="venue-program"]')];
+    expect(rows.map((r) => [r.getAttribute('data-id'), r.getAttribute('data-tone')])).toEqual([
+      ['cp-swap-program-restart', 'ok'],
+      ['range-clmm-program', 'ok'],
+      ['bayla-ladder-program', 'ok'],
+      ['tegridy-launch-program-restart', 'ok'],
+    ]);
+    expect(rows[0]).toHaveTextContent("Can change its code: the team's vault");
+    expect(container.querySelector('[data-testid="venue-vault"]')).toHaveAttribute('data-tone', 'unread');
+  });
+
+  it('nothing reached the page: the four program rows are there, each not read, every address whole', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
+    await screen.findByText(/^Not read: the vault did not answer just now/);
+    const rows = [...container.querySelectorAll('[data-testid="venue-program"]')];
+    expect(rows.map((r) => [r.getAttribute('data-id'), r.getAttribute('data-tone')])).toEqual([
+      ['cp-swap-program-restart', 'unread'],
+      ['range-clmm-program', 'unread'],
+      ['bayla-ladder-program', 'unread'],
+      ['tegridy-launch-program-restart', 'unread'],
+    ]);
+    for (const r of rows) {
+      expect(r).toHaveTextContent('Not read');
+      expect(r).toHaveTextContent('Can change its code: not read.');
+      expect(r).not.toHaveTextContent(/Matches our record|Differs from our record|no one can change/);
+    }
+    expect(rows[0]).toHaveTextContent('EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT');
+    expect(rows[3]).toHaveTextContent('64WBTeNcrSHfmBpiqymyifW6FUNNLvJcuiqF9rXmz4q2');
+  });
+
+  it('a program row the server could not read says not read, beside the rows it did', async () => {
+    const b = JSON.parse(JSON.stringify(ANSWER));
+    Object.assign(b.programs[2], { read: false, is_program: false, upgrade_authority: null, upgrade_authority_read: false, last_deploy_slot: null, matches_registry: false, problems: [] });
+    serve(b);
+    const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
+    await screen.findByText(/changes queued in the vault/);
+    const rows = [...container.querySelectorAll('[data-testid="venue-program"]')];
+    expect(rows.map((r) => r.getAttribute('data-tone'))).toEqual(['ok', 'ok', 'unread', 'ok']);
+    expect(rows[2]).toHaveTextContent('Can change its code: not read.');
   });
 });

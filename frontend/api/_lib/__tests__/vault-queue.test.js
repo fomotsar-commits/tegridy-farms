@@ -655,17 +655,19 @@ describe("the read keeps to one deadline, inside the function's limit", () => {
   });
 });
 
+// The five reads, each told apart by a key only it asks for.
+const BUFFER_18 = "7ZSMwH3NXcJE2Am2Xui2TnziDUz56orwqBKcHeVevHuD";
+const READS = {
+  multisig: (keys) => keys.length === 1 && keys[0] === MULTISIG,
+  programs: (keys) => keys.includes(VENUE_PROGRAMS[0].program),
+  proposals: (keys) => keys.includes(FX.proposals[39].address),
+  transactions: (keys) => keys.includes(FX.transactions[39].address),
+  targets: (keys) => keys.includes(BUFFER_18),
+};
+
 describe("an answer that does not fit what was asked is that upstream failing: the next one is asked", () => {
   // Each check runs inside the retry, so a node that answers 200 with the wrong thing costs one try,
   // never the read. The five reads, and six ways a node can answer one of them wrongly.
-  const BUFFER_18 = "7ZSMwH3NXcJE2Am2Xui2TnziDUz56orwqBKcHeVevHuD";
-  const READS = {
-    multisig: (keys) => keys.length === 1 && keys[0] === MULTISIG,
-    programs: (keys) => keys.includes(VENUE_PROGRAMS[0].program),
-    proposals: (keys) => keys.includes(FX.proposals[39].address),
-    transactions: (keys) => keys.includes(FX.transactions[39].address),
-    targets: (keys) => keys.includes(BUFFER_18),
-  };
   const MANGLES = {
     'an empty list, {"value":[]}': () => ({ value: [] }),
     "one account too many": (r) => ({ ...r, value: [...r.value, null] }),
@@ -711,5 +713,79 @@ describe("an answer that does not fit what was asked is that upstream failing: t
     expect(r.statusCode).toBe(502);
     expect(r.headers["cache-control"]).toBe("private, no-store");
     expect(r.body.detail).toMatch(/not an account/);
+  });
+});
+
+describe("the programs and the queue are read side by side: one failing never takes the other's answer", () => {
+  /**
+   * A chain where every upstream fails one read and answers the rest. 503 marks each upstream
+   * failed for the rest of the read; a JSON-RPC error is the chain's answer to that call alone.
+   */
+  const RPC_ERROR = JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32005, message: "Node is unhealthy" } });
+  const down = (read, how = "503") =>
+    serveChain({
+      fn: (impl) => async (url, init) =>
+        READS[read](JSON.parse(init.body).params[0]) ? (how === "503" ? new Response("upstream down", { status: 503 }) : new Response(RPC_ERROR, { status: 200 })) : impl(url, init),
+    });
+  const respond = () => {
+    const r = { headers: {}, statusCode: 0, body: null };
+    r.setHeader = (k, v) => { r.headers[k.toLowerCase()] = v; };
+    r.status = (s) => { r.statusCode = s; return r; };
+    r.json = (b) => { r.body = JSON.parse(JSON.stringify(b)); return r; };
+    return r;
+  };
+  const GET = { method: "GET", headers: {}, query: {} };
+  const NOT_READ = (p) => ({
+    id: p.id,
+    name: p.name,
+    program: p.program,
+    program_data: p.programData,
+    read: false,
+    is_program: false,
+    upgrade_authority: null,
+    upgrade_authority_read: false,
+    registry_upgrade_authority: p.upgradeAuthority,
+    last_deploy_slot: null,
+    matches_registry: false,
+    problems: [],
+  });
+
+  it.each(["multisig", "proposals", "transactions", "targets"])("the %s read fails: the queue is unread, and the four program rows are the ones read", async (read) => {
+    const right = JSON.parse(JSON.stringify(await readVaultQueue({ fetchImpl: serveChain().fetchImpl, env: ENV, nowMs: () => NOW })));
+    __resetVaultQueue();
+    const r = respond();
+    await handleVaultQueue(GET, r, { fetchImpl: down(read).fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(r.statusCode).toBe(502);
+    expect(r.headers["cache-control"]).toBe("private, no-store");
+    expect(r.body.state).toBe("unread");
+    expect(r.body.programs).toEqual(right.programs);
+    expect(r.body.programs.every((p) => p.read && p.matches_registry)).toBe(true);
+  });
+
+  it("the chain answers the programs read with an error: the queue is still answered, each program row says not read, and nothing keeps it", async () => {
+    const { fetchImpl, calls } = down("programs", "rpc error");
+    const r = respond();
+    await handleVaultQueue(GET, r, { fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(r.statusCode).toBe(200);
+    expect(r.body.queued.map((p) => p.index)).toEqual([18, 37, 39]);
+    expect(r.body.programs).toEqual(VENUE_PROGRAMS.map(NOT_READ));
+    expect(r.headers["cache-control"]).toBe("private, no-store"); // the edge does not keep a half read
+    const before = calls.length;
+    await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW + 1_000 });
+    expect(calls.length).toBeGreaterThan(before); // nor does this instance: the next visitor reads again
+  });
+
+  it("every upstream is down for the programs read: the read stops, and still says the four rows, each not read", async () => {
+    const r = respond();
+    await handleVaultQueue(GET, r, { fetchImpl: down("programs").fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(r.statusCode).toBe(502);
+    expect(r.body.programs).toEqual(VENUE_PROGRAMS.map(NOT_READ));
+  });
+
+  it("nothing could be read: 502, and still the four program rows, each not read", async () => {
+    const r = respond();
+    await handleVaultQueue(GET, r, { fetchImpl: serveChain({ fail: true }).fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(r.statusCode).toBe(502);
+    expect(r.body.programs).toEqual(VENUE_PROGRAMS.map(NOT_READ));
   });
 });

@@ -31,24 +31,18 @@ import { readBoundedText } from "./bodycap.js";
 import { logSafe } from "./logSafe.js";
 import { solanaRpcFetch, solanaRpcUpstreams } from "./solanaUpstreams.js";
 import { findProgramAddress } from "./launch-pins.js";
+import { VAULT, VENUE_PROGRAMS } from "./venuePrograms.js";
 
 // ── Addresses (whole, never truncated; the test pins each to its registry row) ──────────────
 
 export const SQUADS_PROGRAM = "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf";
 /** addresses.json `squads-multisig`. */
 export const MULTISIG = "EVGSnRZFWqjCaWR7z2xKbSXnuddY8upevEQK5HFmj6NK";
-/** addresses.json `squads-vault`: vault 0 of the multisig. */
-export const VAULT = "GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd";
+/** addresses.json `squads-vault` and the four venue programs: venuePrograms.js, which the trust card reads too. */
+export { VAULT, VENUE_PROGRAMS };
 /** addresses.json `squads-multisig`.expect. */
 export const REGISTRY_MULTISIG = Object.freeze({ threshold: 2, members: 2, timeLock: 172_800, configAuthority: "none" });
 
-/** The four live venue programs, their program data accounts and the upgrade key the registry names (solanaFields). */
-export const VENUE_PROGRAMS = Object.freeze([
-  Object.freeze({ id: "cp-swap-program-restart", name: "Swap pool program", program: "EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT", programData: "F475omgJMd5mnDXJFyjHTkg9zs7WSb6ek9dFoUmUvi5V", upgradeAuthority: VAULT }),
-  Object.freeze({ id: "range-clmm-program", name: "Range pool program", program: "7ghzbbmq59QEbdweSzM1ggpeBH1Q2CyxZg4Tr2x8Aso", programData: "5MsddzsfUWfEWixTynrss4MMjnD3dneFFkdm4XpCqMWG", upgradeAuthority: VAULT }),
-  Object.freeze({ id: "bayla-ladder-program", name: "Lock ladder program", program: "EJLP5GEJXEyPTdoKbGtp2xJiREJpE4DkHSWbVEs9FfUQ", programData: "FormQpVVwmM3Rpyh6qrpCLmMRuPamTvV6vx7VD8yt3Dw", upgradeAuthority: VAULT }),
-  Object.freeze({ id: "tegridy-launch-program-restart", name: "Launch program", program: "64WBTeNcrSHfmBpiqymyifW6FUNNLvJcuiqF9rXmz4q2", programData: "EQ8GJTuNRuwcpMuAPSkWU2osMfLaMjJqyspFXjwe1LD4", upgradeAuthority: VAULT }),
-]);
 const [CP_SWAP, CLMM, LADDER, LAUNCH] = VENUE_PROGRAMS.map((p) => p.program);
 
 /** Accounts a decoded action names in words, by registry row. */
@@ -869,18 +863,54 @@ function programRow(p, program, data) {
   };
 }
 
+/** A venue program the read could not reach: every value it would state is null, so the row is never green. */
+export function notReadRow(p) {
+  return {
+    id: p.id,
+    name: p.name,
+    program: p.program,
+    program_data: p.programData,
+    read: false,
+    is_program: false,
+    upgrade_authority: null,
+    upgrade_authority_read: false,
+    registry_upgrade_authority: p.upgradeAuthority,
+    last_deploy_slot: null,
+    matches_registry: false,
+    problems: [],
+  };
+}
+
+/**
+ * The programs and the queue are read side by side, and one failing never takes the other's
+ * answer with it: a queue read that fails throws with the program rows on the error
+ * (`programs`), and a programs read that fails leaves each row "not read" beside the queue.
+ */
 async function readOnce({ fetchImpl, env, nowMs }) {
   const deps = { fetchImpl, env, now: nowMs, deadline: nowMs() + READ_DEADLINE_MS, failed: new Set() };
-  const [msRead, progRead] = await Promise.all([
+  const [msSettled, progSettled] = await Promise.allSettled([
     accounts([MULTISIG], deps),
     accounts(VENUE_PROGRAMS.flatMap((p) => [p.program, p.programData]), deps, { dataSlice: { offset: 0, length: 45 } }),
   ]);
+  const progRead = progSettled.status === "fulfilled" ? progSettled.value : null;
+  const programs = progRead ? VENUE_PROGRAMS.map((p, i) => programRow(p, progRead.value[2 * i], progRead.value[2 * i + 1])) : VENUE_PROGRAMS.map(notReadRow);
+  try {
+    if (msSettled.status === "rejected") throw msSettled.reason;
+    return await readQueue(msSettled.value, progRead, programs, deps, nowMs);
+  } catch (e) {
+    const err = e instanceof Error ? e : new Error(String(e));
+    err.programs = programs;
+    throw err;
+  }
+}
+
+/** The vault's multisig and its queue, from the multisig read on. */
+async function readQueue(msRead, progRead, programs, deps, nowMs) {
   const msBody = bodyOf(msRead.value[0]);
   if (!msBody || msRead.value[0].owner !== SQUADS_PROGRAM) throw new Error("the multisig did not read as a Squads account");
   const ms = decodeMultisig(msBody);
   if (!ms) throw new Error("the multisig did not decode");
 
-  const programs = VENUE_PROGRAMS.map((p, i) => programRow(p, progRead.value[2 * i], progRead.value[2 * i + 1]));
   const msProblems = [];
   for (const k of ["threshold", "timeLock", "configAuthority"]) if (ms[k] !== REGISTRY_MULTISIG[k]) msProblems.push(`${k} is ${ms[k]}, the registry says ${REGISTRY_MULTISIG[k]}`);
   if (ms.members.length !== REGISTRY_MULTISIG.members) msProblems.push(`it has ${ms.members.length} members, the registry says ${REGISTRY_MULTISIG.members}`);
@@ -967,7 +997,7 @@ async function readOnce({ fetchImpl, env, nowMs }) {
   return {
     state: "ok",
     read_at: nowMs(),
-    slot: Math.max(msRead.slot, progRead.slot, propRead.slot),
+    slot: Math.max(msRead.slot, progRead?.slot ?? 0, propRead.slot),
     multisig: {
       address: MULTISIG,
       vault: VAULT,
@@ -987,13 +1017,16 @@ async function readOnce({ fetchImpl, env, nowMs }) {
   };
 }
 
+/** Every part was read: only such an answer is kept, here or at the edge. */
+const isWhole = (answer) => answer.programs.every((p) => p.read);
+
 /** The answer, from this instance's cache when it is fresh. One read at a time per instance. */
 export async function readVaultQueue({ fetchImpl = globalThis.fetch, env = process.env, nowMs = () => Date.now() } = {}) {
   if (cache && nowMs() - cache.at < CACHE_MS) return cache.answer;
   if (!inflight) {
     inflight = readOnce({ fetchImpl, env, nowMs })
       .then((answer) => {
-        cache = { at: nowMs(), answer };
+        if (isWhole(answer)) cache = { at: nowMs(), answer }; // a half read is read again by the next visitor
         return answer;
       })
       .finally(() => {
@@ -1020,10 +1053,11 @@ export async function handleVaultQueue(req, res, { fetchImpl = globalThis.fetch,
   if (!(await checkGlobalLimit(res, { limit: 600, windowSec: 60, identifier: "vault-queue" }))) return;
   try {
     const answer = await readVaultQueue({ fetchImpl, env, nowMs });
-    res.setHeader("Cache-Control", `s-maxage=${EDGE_MAX_AGE_SEC}, stale-while-revalidate=${SWR_SECS}`);
+    res.setHeader("Cache-Control", isWhole(answer) ? `s-maxage=${EDGE_MAX_AGE_SEC}, stale-while-revalidate=${SWR_SECS}` : "private, no-store");
     return res.status(200).json(answer);
   } catch (e) {
+    // The queue was not read; the program rows go with the answer, read or each "not read".
     res.setHeader("Cache-Control", "private, no-store");
-    return res.status(502).json({ state: "unread", detail: logSafe(e?.message ?? String(e)) });
+    return res.status(502).json({ state: "unread", detail: logSafe(e?.message ?? String(e)), programs: e?.programs ?? VENUE_PROGRAMS.map(notReadRow) });
   }
 }

@@ -1,13 +1,18 @@
 import { CardArt } from '../../ui/CardArt';
 import { FinePrint } from '../../ui/FinePrint';
-import { useVaultQueue, waitWords, type ProgramRow, type VaultQueue } from '../../../lib/solana/vaultQueue';
+import { notReadRows, useVaultQueue, waitWords, type ProgramRow, type VaultQueue } from '../../../lib/solana/vaultQueue';
+import { VAULT } from '../../../../api/_lib/venuePrograms.js';
 import { QueuedVaultChanges } from './QueuedVaultChanges';
 
 // The live Solana venue on the trust pages (roadmap item 20, G2-2): the four programs the venue
 // runs and the vault that holds them, read from chain (api/vault-queue.js) and checked against
 // the address record CI keeps (scripts/addresses.json). A row is green ONLY when the live read
 // agrees with the record; when it does not, it is amber and says both values; when nothing was
-// read, it says "not read" and is neither. Every address is said whole.
+// read, it says "not read" and is neither. The four program rows are always on the card: as
+// read, or each "not read", whatever happened to the rest of the read. Every address is said whole.
+
+/** Before the first answer: the four rows, each not read. */
+const NOT_READ_ROWS = notReadRows();
 
 type Tone = 'ok' | 'differs' | 'unread';
 const TONE: Record<Tone, { mark: string; words: string; cls: string }> = {
@@ -30,8 +35,8 @@ const Mono = ({ children }: { children: string }) => (
 );
 
 function ProgramLine({ p, vault }: { p: ProgramRow; vault: string }) {
-  const tone: Tone = p.matchesRegistry ? 'ok' : 'differs';
-  const key = !p.upgradeAuthorityRead
+  const tone: Tone = !p.read ? 'unread' : p.matchesRegistry ? 'ok' : 'differs';
+  const key = !p.read || !p.upgradeAuthorityRead
     ? 'not read'
     : p.upgradeAuthority === null
       ? 'none: no one can change its code'
@@ -46,10 +51,10 @@ function ProgramLine({ p, vault }: { p: ProgramRow; vault: string }) {
       </div>
       <Mono>{p.program}</Mono>
       <p className="text-white/75 text-[12px]">
-        Can change its code: <span className={p.matchesRegistry ? '' : 'text-amber-300'}>{key}</span>
+        Can change its code: <span className={tone === 'differs' ? 'text-amber-300' : ''}>{key}</span>
         {p.lastDeploySlot !== null ? `. Code last replaced at slot ${p.lastDeploySlot.toLocaleString('en-US')}.` : '.'}
       </p>
-      {!p.matchesRegistry && (
+      {tone === 'differs' && (
         <ul className="text-amber-300 text-[12px] list-disc pl-5">
           {p.problems.map((x) => (
             <li key={x} className="[overflow-wrap:anywhere]">{x}</li>
@@ -113,9 +118,9 @@ export function SolanaVenueLive({ artPageId, artIdx }: { artPageId: string; artI
       </p>
       <ul className="mb-3">
         <VaultLine q={q} />
-        {q?.state === 'ok'
-          ? q.programs.map((p) => <ProgramLine key={p.id} p={p} vault={q.multisig.vault} />)
-          : null}
+        {(q?.programs ?? NOT_READ_ROWS).map((p) => (
+          <ProgramLine key={p.id} p={p} vault={q?.state === 'ok' ? q.multisig.vault : VAULT} />
+        ))}
       </ul>
       <div className="pt-3" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>
         <QueuedVaultChanges where="trust" />

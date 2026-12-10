@@ -3,7 +3,8 @@
 // apart. Everything else here is the fail-closed rule: an answer that is not exactly the shape
 // the server sends is "unread", and unread never draws a green row or an empty queue.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { parseVaultQueue, queueSummary, standing, timeLeft, utc, waitWords, type QueuedProposal } from './vaultQueue';
+import { fetchVaultQueue, notReadRows, parseVaultQueue, queueSummary, standing, timeLeft, utc, waitWords, type QueuedProposal } from './vaultQueue';
+import { VENUE_PROGRAMS } from '../../../api/_lib/vault-queue.js';
 
 vi.mock('../../../api/_lib/ratelimit.js', () => ({ checkRateLimit: vi.fn(async () => true), checkGlobalLimit: vi.fn(async () => true) }));
 
@@ -50,6 +51,8 @@ describe("the server's real answer", () => {
   });
 });
 
+const IDS = ['cp-swap-program-restart', 'range-clmm-program', 'bayla-ladder-program', 'tegridy-launch-program-restart'];
+
 describe('fails closed', () => {
   const cases: [string, (b: Record<string, any>) => void][] = [ // eslint-disable-line @typescript-eslint/no-explicit-any
     ['not ok', (b) => { b.state = 'unread'; }],
@@ -68,10 +71,12 @@ describe('fails closed', () => {
     ['a key said to be unread that carries a key', (b) => { b.programs[0].upgrade_authority_read = false; }],
     ['a proposal without what it waits on', (b) => { delete b.queued[0].blocked_by; }],
   ];
-  it.each(cases)('%s is unread', (_name, spoil) => {
+  it.each(cases)('%s is unread, and the four program rows are still there', (_name, spoil) => {
     const b = clone();
     spoil(b);
-    expect(parseVaultQueue(b)).toEqual({ state: 'unread' });
+    const q = parseVaultQueue(b);
+    expect(q.state).toBe('unread');
+    expect(q.programs.map((p) => p.id)).toEqual(IDS);
   });
 
   it('a row the server called a match is not green when its key is not the registry key', () => {
@@ -103,7 +108,7 @@ describe('fails closed', () => {
   });
 
   it('an unread answer is never "nothing queued"', () => {
-    const s = queueSummary({ state: 'unread' }, NOW / 1000);
+    const s = queueSummary({ state: 'unread', programs: notReadRows() }, NOW / 1000);
     expect(s.line).toMatch(/not read/i);
     expect(s.line).toMatch(/does not mean nothing is queued/);
   });
@@ -179,7 +184,7 @@ describe('the words', () => {
     const text = [
       ...r.queued.flatMap((p) => [standing(p, 2, NOW / 1000), standing(p, 2, 0), ...p.actions.map((a) => a.say)]),
       queueSummary(r, NOW / 1000).line,
-      queueSummary({ state: 'unread' }, 0).line,
+      queueSummary({ state: 'unread', programs: notReadRows() }, 0).line,
       queueSummary(null, 0).line,
     ].join(' | ');
     expect(text).not.toMatch(/\bwill\b/i);
@@ -192,5 +197,62 @@ describe('the words', () => {
     expect(timeLeft(90_061)).toBe('1 day 1 hour');
     expect(timeLeft(3_660)).toBe('1 hour 1 minute');
     expect(timeLeft(59)).toBe('under a minute');
+  });
+});
+
+describe('the four program rows are always on the card: what was read, and "not read" for the rest', () => {
+  const NOT_READ = { read: false, is_program: false, upgrade_authority: null, upgrade_authority_read: false, last_deploy_slot: null, matches_registry: false, problems: [] };
+
+  it('the server could not read the queue: the program rows it did read are kept', () => {
+    const q = parseVaultQueue({ state: 'unread', detail: 'the read ran out of time', programs: clone().programs });
+    expect(q.state).toBe('unread');
+    expect(q.programs.map((p) => [p.id, p.read, p.matchesRegistry])).toEqual(IDS.map((id) => [id, true, true]));
+  });
+
+  it("a 502 carrying the rows: the page's read keeps them", async () => {
+    const body = { state: 'unread', detail: 'the read ran out of time', programs: clone().programs };
+    const q = await fetchVaultQueue((async () => new Response(JSON.stringify(body), { status: 502 })) as typeof fetch);
+    expect(q.state).toBe('unread');
+    expect(q.programs.map((p) => [p.id, p.read, p.matchesRegistry])).toEqual(IDS.map((id) => [id, true, true]));
+  });
+
+  it('the server could not be reached: the four rows, each not read, every address whole', async () => {
+    const q = await fetchVaultQueue((async () => { throw new TypeError('offline'); }) as typeof fetch);
+    expect(q.state).toBe('unread');
+    expect(q.programs.map((p) => [p.id, p.read, p.matchesRegistry, p.upgradeAuthorityRead, p.upgradeAuthority])).toEqual(IDS.map((id) => [id, false, false, false, null]));
+    expect(q.programs.map((p) => [p.program, p.programData])).toEqual(VENUE_PROGRAMS.map((p) => [p.program, p.programData]));
+  });
+
+  it('a row the server says it did not read is not read, and never green', () => {
+    const b = clone();
+    Object.assign(b.programs[2], NOT_READ);
+    const q = parseVaultQueue(b);
+    expect(q.state).toBe('ok');
+    expect(q.programs[2]).toMatchObject({ id: 'bayla-ladder-program', read: false, matchesRegistry: false, upgradeAuthorityRead: false });
+    expect(q.programs.filter((p) => p.read).length).toBe(3);
+  });
+
+  const claims: [string, Record<string, unknown>][] = [
+    ['a match', { matches_registry: true }],
+    ['a key', { upgrade_authority: 'GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd', upgrade_authority_read: true }],
+    ['a deploy slot', { last_deploy_slot: 300_000_000 }],
+  ];
+  it.each(claims)('a not-read row that claims %s is refused: the four rows are said as not read', (_name, claim) => {
+    const b = clone();
+    Object.assign(b.programs[0], NOT_READ, claim);
+    const q = parseVaultQueue(b);
+    expect(q.state).toBe('unread');
+    expect(q.programs.map((p) => [p.id, p.read])).toEqual(IDS.map((id) => [id, false]));
+  });
+
+  it.each([
+    ['one row missing', (b: Record<string, any>) => { b.programs.pop(); }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ['two rows swapped', (b: Record<string, any>) => { b.programs.reverse(); }], // eslint-disable-line @typescript-eslint/no-explicit-any
+    ['a row naming another program', (b: Record<string, any>) => { b.programs[1].program = b.programs[0].program; }], // eslint-disable-line @typescript-eslint/no-explicit-any
+  ])('%s: the four rows are said as not read', (_name, spoil) => {
+    const b = clone();
+    spoil(b);
+    const q = parseVaultQueue({ state: 'unread', detail: 'x', programs: b.programs });
+    expect(q.programs.map((p) => [p.id, p.read])).toEqual(IDS.map((id) => [id, false]));
   });
 });
