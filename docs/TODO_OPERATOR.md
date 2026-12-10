@@ -64,7 +64,7 @@ the same two signers and 48-hour lock as the treasury (vault 0):
 - Staker fund, vault 1: `DJzJnSdybNQEBmrKJC17zJ4RJ7rHbXoznyrxwrhwDHqk`
 - LP fund, vault 2: `9bxWHLtNnfXDU6c6yeGfrgrBwh2jWxFe8tpLpVUqBsMk`
 
-The site's /rewards page shows both. Every hour a GitHub job records who holds what in every pool
+The site's Rewards tab under Earn (/rewards) shows both. Every hour a GitHub job records who holds what in every pool
 (table `reward_fund_snapshots`). Each month you build that month's claim lists from the records and
 what the funds hold, and pay them through Jito's claim program, which nobody can change. Agents
 never send any of it.
@@ -76,9 +76,10 @@ never send any of it.
    read is red on both, and the funds cannot pay SOL out (each must keep 0.00089 SOL).
 2. In the Supabase SQL editor, run `frontend/supabase/migrations/035_reward_fund_snapshots.sql`. It
    is safe to run twice.
-3. Merge. Then Actions > "Reward Funds Record" > Run workflow, once: it must go green and say
+3. Tell the island. Merging puts the page on Earn's tab strip (your word, 2026-12-09), so BAYLA
+   stakers will see the staker fund from that moment.
+4. Merge. Then Actions > "Reward Funds Record" > Run workflow, once: it must go green and say
    "recorded". It runs by itself every hour from then on.
-4. Tell the island before BAYLA stakers are told about the staker fund.
 
 **Each month, from the 1st (about 30 minutes, plus the 48-hour lock):**
 

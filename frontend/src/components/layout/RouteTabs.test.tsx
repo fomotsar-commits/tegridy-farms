@@ -73,19 +73,20 @@ describe('RouteTabs: off is not listed', () => {
   });
 });
 
-// Owner, 2026-11-11: Earn's strip is Staking and NFT Loans. An entry taken off its strip, though
-// it is on, is shown as an off one is: not listed, and on its own page listed and lit.
+// Owner, 2026-11-11: Earn's strip is Staking and NFT Loans; 2026-12-09: Rewards joins it. An entry
+// taken off its strip, though it is on, is shown as an off one is: not listed, and on its own page
+// listed and lit.
 describe('RouteTabs: unlisted is not listed', () => {
-  it("lists Earn's Staking and NFT Loans only, and an unlisted tab only on its own page, lit", () => {
+  it("lists Earn's Staking, NFT Loans and Rewards only, and an unlisted tab only on its own page, lit", () => {
     strip(EARN_SECTION.items, '/earn');
     const earnIds = (...tos: string[]) => tos.map((to) => tabDomId('t', to));
-    expect(screen.getAllByRole('tab').map((t) => t.getAttribute('id'))).toEqual(earnIds('/earn', '/nft-finance'));
+    expect(screen.getAllByRole('tab').map((t) => t.getAttribute('id'))).toEqual(earnIds('/earn', '/nft-finance', '/rewards'));
     cleanup();
     for (const to of ['/yield', '/copy-trading', '/checkout']) {
       strip(EARN_SECTION.items, to);
       const ids = screen.getAllByRole('tab').map((t) => t.getAttribute('id'));
-      expect(ids, to).toEqual(earnIds('/earn', '/nft-finance', to));
-      expect(screen.getAllByRole('tab')[2], to).toHaveAttribute('aria-selected', 'true');
+      expect(ids, to).toEqual(earnIds('/earn', '/nft-finance', '/rewards', to));
+      expect(screen.getAllByRole('tab')[3], to).toHaveAttribute('aria-selected', 'true');
       cleanup();
     }
   });

@@ -209,9 +209,9 @@ export const NAV_SECTIONS: NavSection[] = [
       ...(NFT_FINANCE_LIVE ? [{ to: '/nft-finance', label: 'Borrow on NFTs', tabLabel: 'NFT Loans' }] : []),
       // The two public reward funds and the wallet's claims (owner, 2026-12-09: "the reward
       // pool address to be public so anyone can fund it"). Every figure on it is a chain read.
-      // Unlisted until the owner says whether it joins the strip (11-11: Staking and NFT Loans).
-      { to: '/rewards', label: 'Reward Funds', tabLabel: 'Rewards', unlisted: true },
-      // Owner, 2026-11-11: the strip is Staking and NFT Loans. The three below are unlisted:
+      // Owner, 2026-12-09: it joins the strip ("Yes, list it").
+      { to: '/rewards', label: 'Reward Funds', tabLabel: 'Rewards' },
+      // Owner, 2026-11-11: the strip is Staking and NFT Loans (and Rewards since 2026-12-09). The three below are unlisted:
       // each still opens by its address, lights Earn there and shows its own tab, lit.
       // Off only while no venue carries an on-chain-verified deposit target.
       { to: '/yield', label: 'Yield Routing', tabLabel: 'Yield', soon: !hasRoutableYieldVenue(), unlisted: true },
