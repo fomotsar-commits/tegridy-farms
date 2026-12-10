@@ -60,7 +60,9 @@ export function useTriggerOrders({ kind, sellToken, buyToken }: UseTriggerOrders
   const [isSubmitting, setIsSubmitting] = useState(false);
   // A registration sent and not answered holds every trade this wallet could send next, and a
   // trade it sent holds this one: a second stop-loss is a second order on the same tokens.
-  const hold = useSwapHold({ chainId: CHAIN_ID, wallet: address });
+  /** The registration this page's own wait is on: not shown as an earlier one meanwhile. */
+  const [waitingOn, setWaitingOn] = useState<string | null>(null);
+  const hold = useSwapHold({ chainId: CHAIN_ID, wallet: address, waitingOn });
   const { holdsNow, notSent, sender } = hold;
 
   // Classify the connected account: contract (Safe / smart wallet) vs EOA. An RPC
@@ -207,7 +209,7 @@ export function useTriggerOrders({ kind, sellToken, buyToken }: UseTriggerOrders
         }
         const salt = randomSalt();
         const staticInput = encodeStopLossStaticInput(data);
-        const noteSent = sender(`${plan.kind === 'take-profit' ? 'Take-profit' : 'Stop-loss'} registration`, { other: true });
+        const noteSent = sender(`${plan.kind === 'take-profit' ? 'Take-profit' : 'Stop-loss'} registration`, { other: true, queue: true });
         const txHash = await writeContractAsync({
           chainId: CHAIN_ID,
           address: COMPOSABLE_COW_ADDRESS,
@@ -219,6 +221,7 @@ export function useTriggerOrders({ kind, sellToken, buyToken }: UseTriggerOrders
         // it when it reads a receipt; an unread one is left to the hold, which keeps looking.
         noteSent(txHash);
         const stopWaiting = waitOnSwap(txHash);
+        setWaitingOn(txHash);
         // The file header names this as the one bug this surface cannot ship:
         // telling a user their stop-loss is live when it is not. A reverted
         // create still mines a receipt, so the status check IS that guarantee.
@@ -227,6 +230,7 @@ export function useTriggerOrders({ kind, sellToken, buyToken }: UseTriggerOrders
           created = await waitForReceiptOutcome(publicClient, txHash);
         } finally {
           stopWaiting();
+          setWaitingOn(null);
         }
         if (created.kind !== 'unreadable') settlePendingSwap(txHash);
         if (created.kind === 'reverted') {

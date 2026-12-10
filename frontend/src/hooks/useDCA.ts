@@ -10,7 +10,7 @@ import { selectOnChainVenue } from '../lib/venueSelect';
 import { isValidAddress as isValidTokenAddress } from '../lib/tokenList';
 import { readReceiptOutcome, surfaceReceiptNotice, waitForReceiptOutcome, type DirectReceiptOutcome } from '../lib/txErrors';
 import { settlePendingSwap, waitOnSwap } from '../lib/evm/pendingSwap';
-import { useSwapHold } from './useSwapHold';
+import { useSwapHold, type SwapHold } from './useSwapHold';
 
 const DCA_CHANNEL = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('tegridy_dca_sync') : null;
 
@@ -220,9 +220,12 @@ function saveSchedules(address: string, schedules: DCASchedule[]): boolean {
 }
 
 /** What to say about sending a schedule's swap again, if the one we could not read landed. */
-const HELD_NOTICE = 'A DCA swap is waiting for your earlier transaction';
 /** One line, however many polls find it held. */
 const HELD_OPTIONS = { id: 'dca-held', description: 'It sends once that one is confirmed or failed.' } as const;
+/** Once per hold, not on every poll, in the same word the notice uses. */
+function sayHeld(hold: SwapHold): void {
+  if (hold.tellOnce()) toast.info(`A DCA swap is waiting for your earlier ${hold.nounNow()}`, HELD_OPTIONS);
+}
 const REPEAT_COST = 'swapping again buys a second time for this interval. This schedule waits until it can read the result.';
 
 function buildPath(fromToken: DCASchedule['fromToken'], toToken: DCASchedule['toToken']): `0x${string}`[] {
@@ -263,7 +266,9 @@ export function useDCA() {
   const storageHoldsListRef = useRef(true);
   // A swap this wallet sent that is not answered holds every trade it could send next, DCA slices
   // included: a poller must not send a second one beside it, and the one it sends holds the rest.
-  const hold = useSwapHold({ chainId: CHAIN_ID, wallet: address });
+  /** The swap this hook's own wait is on: not shown as an earlier one meanwhile. */
+  const [waitingOn, setWaitingOn] = useState<string | null>(null);
+  const hold = useSwapHold({ chainId: CHAIN_ID, wallet: address, waitingOn });
   const holdRef = useRef(hold);
   useEffect(() => { holdRef.current = hold; });
   /** Set right before a swap goes to the wallet (useSwapHold's `sender`): notes the hash it returns. */
@@ -275,6 +280,7 @@ export function useDCA() {
   const endWait = useCallback((hash: string) => {
     waitsRef.current.get(hash)?.();
     waitsRef.current.delete(hash);
+    setWaitingOn((on) => (on === hash ? null : on));
   }, []);
 
   useEffect(() => {
@@ -503,7 +509,7 @@ export function useDCA() {
     if (chainId !== CHAIN_ID) { toast.error('Please switch to Ethereum Mainnet'); return; }
     if (executingRef.current.has(schedule.id)) return;
     // Another trade this wallet sent is not answered: the schedule stays due and goes on a later poll.
-    if (holdRef.current.holdsNow()) { toast.info(HELD_NOTICE, HELD_OPTIONS); return; }
+    if (holdRef.current.holdsNow()) { sayHeld(holdRef.current); return; }
     // Multi-tab mutex: skip if a peer broadcast OR localStorage lock claims it.
     if (!claimWithBroadcast(schedule.id)) return;
     executingRef.current.add(schedule.id);
@@ -631,7 +637,7 @@ export function useDCA() {
     // The quotes and the allowance read take their time: asked again right before the wallet.
     if (holdRef.current.holdsNow()) {
       executingRef.current.delete(schedule.id); releaseWithBroadcast(schedule.id);
-      toast.info(HELD_NOTICE, HELD_OPTIONS);
+      sayHeld(holdRef.current);
       return;
     }
     noteSentRef.current = holdRef.current.sender(`DCA: ${schedule.amountPerSwap} ${schedule.fromToken.symbol} for ${schedule.toToken.symbol}`, { other: true });
@@ -639,6 +645,7 @@ export function useDCA() {
     const onTxSubmitted = (hash: `0x${string}`) => {
       endWait(hash);
       waitsRef.current.set(hash, waitOnSwap(hash));
+      setWaitingOn(hash);
       // Recorded before anything waits on it, so no later path (an unread
       // receipt, a reload, leaving the page) can find this schedule due again
       // while its swap is out.

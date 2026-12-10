@@ -144,6 +144,7 @@ describe('useZapRun — the hold, one leg at a time', () => {
     await settle();
     await act(async () => { await result.current.start(); });
     expect(notes()).toHaveLength(1);
+    expect(result.current.hold.shown.map((n) => n.hash), 'its own wait gave up: the way out is shown').toEqual([H2]);
     state.receipts = { [H2]: { status: 'success' } };
     await act(async () => { await result.current.verifyStep(1); });
     expect(notes(), 'the leg was read, and its note held on').toEqual([]);
@@ -160,6 +161,7 @@ describe('useZapRun — the hold, a batch', () => {
     await act(async () => { await result.current.start(); });
     expect(notes()).toHaveLength(1);
     expect(notes()[0]).toMatchObject({ hash: '0xbatch', batch: true, other: true });
+    expect(result.current.hold.shown.map((n) => n.hash)).toEqual(['0xbatch']);
   });
 
   it('is answered by the wallet saying how it ended: a confirmed batch leaves no note', async () => {
@@ -178,5 +180,23 @@ describe('useZapRun — the hold, a batch', () => {
     await settle();
     await act(async () => { await result.current.start(); });
     expect(sent).toEqual([]);
+  });
+});
+
+// The read of #1466 (2026-12-10).
+describe('useZapRun — its own leg', () => {
+  it('is not shown as an earlier trade while this page is still waiting for it', async () => {
+    state.receipts = { [H2]: new Promise(() => {}) as unknown as { status: string } };
+    stubWallet({ hashes: [H1, H2] });
+    const { result } = renderHook(() => useZapRun(toweliLockPlan()));
+    await settle();
+    vi.useFakeTimers();
+    try {
+      await act(async () => { void result.current.start(); await vi.advanceTimersByTimeAsync(4_000); });
+      expect(result.current.hold.held).toBe(true);
+      expect(result.current.hold.shown).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

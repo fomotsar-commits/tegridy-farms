@@ -602,7 +602,7 @@ function ToweliFarm() {
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-10">
           {/* Staking Card */}
-          {canBatchStake && <PendingSwapNotice hold={oneClickStake.hold} chainId={CHAIN_ID} act="stake" className="mb-3" />}
+          {canBatchStake && <PendingSwapNotice hold={oneClickStake.hold} chainId={CHAIN_ID} act="stake" className="mb-3 lg:col-span-2" />}
           <StakingCard
             isConnected={isConnected}
             pos={pos}

@@ -15,6 +15,8 @@ export interface PendingSwap {
   other?: true;
   /** `hash` is a wallet_sendCalls id. The wallet says how it ended; the node has no such hash. */
   batch?: true;
+  /** From a contract wallet: the hash may be a queue hash no chain has (a Safe's). */
+  queue?: true;
 }
 
 import { readReceiptOutcome } from '../txErrors';
@@ -26,8 +28,8 @@ export const NO_SWAPS: readonly PendingSwap[] = Object.freeze([]);
 const MAX_NOTES = 12;
 const WHAT_MAX = 80;
 const HASH = /^0x[0-9a-fA-F]{64}$/;
-/** A wallet's batch id: visible characters only, so nothing can redraw the line it sits on. */
-const BATCH_ID = /^[!-~]{1,256}$/;
+/** A wallet's batch id: visible characters only, up to EIP-5792's 4096 bytes written as hex. */
+const BATCH_ID = /^[!-~]{1,8194}$/;
 /** Control and direction-override characters, which could redraw the line a note is shown on. */
 const UNDRAWABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 
@@ -42,6 +44,7 @@ function parse(x: unknown): PendingSwap | null {
   const note: PendingSwap = { hash: v.hash, nonce, what: v.what.replace(UNDRAWABLE, ''), sentAt: v.sentAt };
   if (v.other === true) note.other = true;
   if (batch) note.batch = true;
+  if (v.queue === true) note.queue = true;
   return note;
 }
 
@@ -162,7 +165,7 @@ export function recordPendingSwap(
   wallet: string,
   hash: string,
   what: string,
-  how?: { other?: boolean; batch?: boolean },
+  how?: { other?: boolean; batch?: boolean; queue?: boolean },
 ): void {
   const batch = how?.batch === true;
   if (!(batch ? BATCH_ID : HASH).test(hash)) return;
@@ -170,6 +173,7 @@ export function recordPendingSwap(
   const note: PendingSwap = { hash, nonce: null, what: what.replace(UNDRAWABLE, '').slice(0, WHAT_MAX), sentAt: Date.now() };
   if (how?.other) note.other = true;
   if (batch) note.batch = true;
+  if (how?.queue) note.queue = true;
   notedAt.set(hash, key);
   write(key, [note, ...readPendingSwaps(key).filter((n) => n.hash !== hash)].slice(0, MAX_NOTES));
   if (reader && !batch) void learnNonce(reader, key, hash as `0x${string}`);

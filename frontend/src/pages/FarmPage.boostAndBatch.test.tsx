@@ -25,6 +25,7 @@ const hooks = vi.hoisted(() => ({
   stakeOneClick: vi.fn(),
   /** The pending-trade hold the one-click hook hands the page. */
   held: false,
+  shown: [] as unknown[],
   approve: vi.fn(),
   stake: vi.fn(),
   allowance: 0n,
@@ -61,7 +62,7 @@ vi.mock('../hooks/useOneClickStake', () => ({
   useOneClickStake: () => ({
     canBatch: hooks.canBatch,
     stakeOneClick: hooks.stakeOneClick,
-    hold: { held: hooks.held, shown: [], look: null, noun: 'transaction', holdsNow: () => hooks.held, notSent: () => '', sender: () => () => {}, answered: () => {}, release: () => {} },
+    hold: { held: hooks.held, shown: hooks.shown, look: null, noun: 'transaction', holdsNow: () => hooks.held, notSent: () => '', sender: () => () => {}, answered: () => {}, release: () => {} },
   }),
 }));
 
@@ -175,6 +176,7 @@ beforeEach(() => {
   hooks.lpPeriodFinish = undefined;
   hooks.canBatch = false;
   hooks.held = false;
+  hooks.shown = [];
   hooks.lastHeldNoun = undefined;
   hooks.allowance = 0n;
   hooks.refreshBoost.mockReset();
@@ -308,6 +310,15 @@ describe('EIP-5792 approve+stake', () => {
     renderFarm();
     enterAmount();
     expect(hooks.lastHeldNoun).toBe('transaction');
+  });
+
+  it('draws the held notice across both columns, so the card stays where it was', () => {
+    hooks.canBatch = true;
+    hooks.held = true;
+    hooks.shown = [{ hash: `0x${'ee'.repeat(32)}`, nonce: 4, what: '1000 TOWELI for ETH', sentAt: Date.now() }];
+    renderFarm();
+    enterAmount();
+    expect(screen.getByTestId('swap-pending').className).toContain('lg:col-span-2');
   });
 
   it('keeps the one-click affordance when the user simply declined', async () => {

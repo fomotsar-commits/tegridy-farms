@@ -15,14 +15,14 @@ vi.mock('../../hooks/useCowLimitOrder', () => ({ useCowLimitOrder: () => ({ reco
 
 import { LimitOrderTab } from './LimitOrderTab';
 
-const hold = (over: Partial<SwapHold>): SwapHold => ({ held: false, shown: [], look: null, holdsNow: () => false, noun: 'transaction', nounNow: () => 'transaction', notSent: () => '', sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
+const hold = (over: Partial<SwapHold>): SwapHold => ({ held: false, shown: [], look: null, holdsNow: () => false, noun: 'transaction', nounNow: () => 'transaction', notSent: () => '', tellOnce: () => false, sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
 
 describe('the limit order tab while a trade is unanswered', () => {
   it('says why, and turns the place button off', () => {
     limit.hold = hold({ held: true, shown: [{ hash: `0x${'ee'.repeat(32)}`, nonce: 4, what: '1000 TOWELI for ETH', sentAt: Date.now() }] });
     render(<LimitOrderTab />);
     expect(screen.getByRole('status')).toHaveTextContent('Your earlier transaction is not confirmed yet');
-    expect(screen.getByRole('button', { name: 'I checked my wallet, let me send my orders again' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'I checked my wallet, let my orders send' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /waiting for your earlier transaction/i })).toBeDisabled();
   });
 
