@@ -15,6 +15,19 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-10: a sonner toast with a fixed id is not said once, the next poll draws it again
+
+**Believed:** a fixed `id` on a poller's toast makes it one line, however many polls find the
+same thing. The code comment said so, and the test was green.
+
+**Measured** (the read at 390 of the every-button hold, production build on a local fork): the
+id only merges a toast that is still on screen. Once it times out, the next call draws a new
+one, so a held limit order said it again every 15 s (DCA every 30 s), on the dashboard too.
+The test asked `toHaveBeenCalledWith` of a mocked toast, which a repeat also satisfies.
+
+**Rule:** a poller remembers what it has said (`tellOnce` in `useSwapHold`), and its test counts
+the calls across several polls.
+
 ## 2026-12-07: a Jupiter swap instruction can open an account with the wallet's SOL, so a strict "SOL out" check refuses a good trade
 
 **Believed:** once the site opens the wallet's own token accounts itself, the only SOL a Jupiter
