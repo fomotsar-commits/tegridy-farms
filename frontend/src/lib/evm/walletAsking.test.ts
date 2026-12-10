@@ -10,6 +10,9 @@ beforeEach(() => {
   key = askingKey(1, `0x${n.toString(16).padStart(40, 'a')}`);
 });
 
+/** What storage holds for this wallet, however it is laid out. */
+const stored = () => Object.keys(localStorage).filter((k) => k.startsWith(key));
+
 describe('a wallet-asking mark', () => {
   it('is kept per wallet and chain, whatever the case of the address', () => {
     expect(askingKey(1, '0xABCDEF')).toBe(askingKey(1, '0xabcdef'));
@@ -24,7 +27,7 @@ describe('a wallet-asking mark', () => {
     expect(readAsks(key)).toHaveLength(1);
     expect(clearAsking(key, id)).toBe(true);
     expect(readAsks(key)).toBe(NO_ASKS);
-    expect(localStorage.getItem(key)).toBeNull();
+    expect(stored()).toEqual([]);
   });
 
   it('keeps its identity between reads, so a store watching it does not redraw for nothing', () => {
@@ -38,9 +41,14 @@ describe('a wallet-asking mark', () => {
     for (const id of ids) expect(id).toMatch(/^[0-9a-z]{6,32}$/);
   });
 
-  it('keeps the newest three', () => {
+  it('draws the newest three, and drops none: the rest show when those are let go', () => {
+    let t = 1_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (t += 1));
     for (let i = 0; i < 5; i += 1) markAsking(key, `id${i}abcdef`, `swap ${i}`);
     expect(readAsks(key).map((a) => a.what)).toEqual(['swap 4', 'swap 3', 'swap 2']);
+    for (const a of readAsks(key)) clearAsking(key, a.id);
+    expect(readAsks(key).map((a) => a.what)).toEqual(['swap 1', 'swap 0']);
+    clock.mockRestore();
   });
 
   it('tells a listener in this tab, and when another tab writes', () => {
@@ -72,6 +80,11 @@ describe('a wallet-asking mark', () => {
     expect(readAsks(key)).toBe(NO_ASKS);
     localStorage.setItem(key, '{"id":"goodid12"}');
     expect(readAsks(key)).toBe(NO_ASKS);
+    // One bad entry does not hide a good one.
+    localStorage.removeItem(key);
+    markAsking(key, 'goodid12', 'fine');
+    localStorage.setItem(`${key}:junk0001`, '{not json');
+    expect(readAsks(key).map((a) => a.what)).toEqual(['fine']);
   });
 
   it('strips control and direction-override characters from what it draws', () => {
@@ -97,7 +110,7 @@ describe('a wallet-asking mark', () => {
     markUnclear(key, 'goodid12', '1 ETH for TOWELI');
     expect(readAsks(key)).toEqual([{ id: 'goodid12', what: '1 ETH for TOWELI', at: 1_000, unclear: true }]);
     // Only a true is believed.
-    localStorage.setItem(key, JSON.stringify([{ id: 'goodid12', what: 'x', at: 1, unclear: 'yes' }]));
+    localStorage.setItem(`${key}:goodid12`, JSON.stringify({ id: 'goodid12', what: 'x', at: 1, unclear: 'yes' }));
     expect(readAsks(key)[0]).not.toHaveProperty('unclear');
     vi.restoreAllMocks();
   });
@@ -109,5 +122,59 @@ describe('a wallet-asking mark', () => {
     markUnclear(key, 'otherid34', 'y');
     expect(readAsks(key).map((a) => a.what)).toEqual(['y', 'x']);
     set.mockRestore();
+  });
+});
+
+// Several tabs share these. One write must never drop a mark another tab has just added.
+describe('another tab writing between a write being worked out and landing', () => {
+  function whileWriting(otherTab: () => void, write: () => void) {
+    const set = Storage.prototype.setItem;
+    const remove = Storage.prototype.removeItem;
+    let done = false;
+    const slip = () => {
+      if (done) return;
+      done = true;
+      otherTab();
+    };
+    const spies = [
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) { slip(); set.call(this, k, v); }),
+      vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, k: string) { slip(); remove.call(this, k); }),
+    ];
+    write();
+    spies.forEach((s) => s.mockRestore());
+    expect(done, 'control: the other tab never wrote').toBe(true);
+  }
+  const theirs = () => markAsking(key, 'theirs001', 'theirs');
+  const held = () => readAsks(key).map((a) => a.what).sort();
+
+  it('a new ask keeps it', () => {
+    markAsking(key, 'mine0001', 'mine');
+    whileWriting(theirs, () => markAsking(key, 'mine0002', 'mine too'));
+    expect(held()).toEqual(['mine', 'mine too', 'theirs']);
+  });
+
+  it('a late unclear answer for a mark already let go keeps it', () => {
+    whileWriting(theirs, () => markUnclear(key, 'mine0001', 'mine'));
+    expect(held()).toEqual(['mine', 'theirs']);
+  });
+
+  it('letting one go keeps it', () => {
+    markAsking(key, 'mine0001', 'mine');
+    whileWriting(theirs, () => clearAsking(key, 'mine0001'));
+    expect(held()).toEqual(['theirs']);
+  });
+});
+
+describe('a list left by the page before this one', () => {
+  it('still holds, beside new marks, and can be let go', () => {
+    localStorage.setItem(key, JSON.stringify([{ id: 'oldpage01', what: 'theirs', at: 1 }, { id: 'oldpage02', what: 'theirs too', at: 2 }]));
+    expect(readAsks(key)).toHaveLength(2);
+    markAsking(key, 'newask001', 'mine');
+    expect(readAsks(key).map((a) => a.what)).toEqual(['mine', 'theirs too', 'theirs']);
+    expect(clearAsking(key, 'oldpage01')).toBe(true);
+    expect(readAsks(key).map((a) => a.what)).toEqual(['mine', 'theirs too']);
+    expect(clearAsking(key, 'oldpage02')).toBe(true);
+    expect(clearAsking(key, 'newask001')).toBe(true);
+    expect(stored()).toEqual([]);
   });
 });

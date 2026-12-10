@@ -220,6 +220,8 @@ describe('the pair cannot be turned while an answer is awaited', () => {
 // trade (both landed on a mainnet fork). The wallet's question is noted before it is asked.
 describe('a reload while the wallet is still asking', () => {
   const askingKey = () => `tegridy:swap-asking:v1:1:${w.wallet.toLowerCase()}`;
+  /** What storage holds for this wallet's marks, however it is laid out. */
+  const marks = () => Object.keys(localStorage).filter((k) => k.startsWith(askingKey()));
   const pendingKey = () => `tegridy:swap-pending:v1:1:${w.wallet.toLowerCase()}`;
   const refusal = () => Object.assign(new Error('User rejected the request.'), { code: 4001 });
 
@@ -273,7 +275,7 @@ describe('a reload while the wallet is still asking', () => {
     act(() => w.open!.no(refusal()));
     await settle();
     expect(first.result.current.pendingSwap.held).toBe(false);
-    expect(localStorage.getItem(askingKey()), 'a refused prompt left its mark').toBeNull();
+    expect(marks(), 'a refused prompt left its mark').toEqual([]);
     const next = reload(first);
     expect(next.result.current.pendingSwap.held).toBe(false);
   });
@@ -282,7 +284,7 @@ describe('a reload while the wallet is still asking', () => {
     const first = pressAndLeave();
     act(() => w.open!.ok(`0x${'ab'.repeat(32)}`));
     await settle();
-    expect(localStorage.getItem(askingKey()), 'the mark was left beside the note').toBeNull();
+    expect(marks(), 'the mark was left beside the note').toEqual([]);
     expect(JSON.parse(localStorage.getItem(pendingKey()) ?? '[]')).toHaveLength(1);
     const next = reload(first);
     await settle();
@@ -302,14 +304,14 @@ describe('a reload while the wallet is still asking', () => {
     act(() => r.result.current.setInputAmount('0.01'));
     act(() => r.result.current.executeSwap());
     expect(w.sent.map((v) => v.functionName)).toHaveLength(1);
-    expect(localStorage.getItem(askingKey()), 'control: the swap itself was not marked').not.toBeNull();
+    expect(marks(), 'control: the swap itself was not marked').not.toEqual([]);
     act(() => w.open!.ok(`0x${'ab'.repeat(32)}`));
     await settle(4500);
-    expect(localStorage.getItem(askingKey()), 'control: the hash did not clear the mark').toBeNull();
+    expect(marks(), 'control: the hash did not clear the mark').toEqual([]);
     act(() => r.result.current.setInputAmount('0.01'));
     act(() => r.result.current.approve());
     expect(w.sent.map((v) => v.functionName).at(-1), 'control: the approval never reached the wallet').toBe('approve');
-    expect(localStorage.getItem(askingKey()), 'an approval was marked as a swap the wallet is asking about').toBeNull();
+    expect(marks(), 'an approval was marked as a swap the wallet is asking about').toEqual([]);
     expect(r.result.current.pendingSwap.held, 'an approval left Swap held').toBe(false);
   });
 
@@ -318,13 +320,14 @@ describe('a reload while the wallet is still asking', () => {
     w.chainId = 1;
     const r = renderHook(() => useSwap());
     act(() => r.result.current.setInputAmount('0.01'));
-    localStorage.setItem(askingKey(), JSON.stringify([{ id: 'othertab1', what: '0.5 ETH for TOWELI', at: Date.now() }]));
-    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: askingKey() })); });
+    const theirs = `${askingKey()}:othertab1`;
+    localStorage.setItem(theirs, JSON.stringify({ id: 'othertab1', what: '0.5 ETH for TOWELI', at: Date.now() }));
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: theirs })); });
     expect(r.result.current.pendingSwap.held, 'the other tab\'s prompt did not hold this page').toBe(true);
     act(() => r.result.current.executeSwap());
     expect(w.sent).toHaveLength(0);
-    localStorage.removeItem(askingKey());
-    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: askingKey() })); });
+    localStorage.removeItem(theirs);
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: theirs })); });
     expect(r.result.current.pendingSwap.held).toBe(false);
   });
 });
@@ -333,6 +336,8 @@ describe('a reload while the wallet is still asking', () => {
 // still send afterwards. Both swaps landed on a mainnet fork, one press apart.
 describe('a wallet error that does not say whether the swap was sent', () => {
   const askingKey = () => `tegridy:swap-asking:v1:1:${w.wallet.toLowerCase()}`;
+  /** What storage holds for this wallet's marks, however it is laid out. */
+  const marks = () => Object.keys(localStorage).filter((k) => k.startsWith(askingKey()));
   // Made by viem itself, before the clock is faked. -32603 is a wallet's bare "internal error":
   // viem hands it back from a contract write labelled as a revert.
   let expired: Error;
@@ -391,7 +396,7 @@ describe('a wallet error that does not say whether the swap was sent', () => {
     const r = await pressThenHear(expired);
     act(() => r.result.current.pendingSwap.release());
     expect(r.result.current.pendingSwap.held).toBe(false);
-    expect(localStorage.getItem(askingKey())).toBeNull();
+    expect(marks()).toEqual([]);
     act(() => r.result.current.setInputAmount('0.01'));
     act(() => r.result.current.executeSwap());
     expect(w.sent).toHaveLength(2);
@@ -400,7 +405,7 @@ describe('a wallet error that does not say whether the swap was sent', () => {
   it('control: an error that can only mean nothing was sent leaves nothing held', async () => {
     const r = await pressThenHear(noFunds);
     expect(r.result.current.pendingSwap.held, 'a failure for lack of ETH cost a press of the button').toBe(false);
-    expect(localStorage.getItem(askingKey())).toBeNull();
+    expect(marks()).toEqual([]);
     expect(JSON.stringify(vi.mocked(toast.error).mock.calls)).not.toContain('clear answer');
     act(() => r.result.current.executeSwap());
     expect(w.sent).toHaveLength(2);
