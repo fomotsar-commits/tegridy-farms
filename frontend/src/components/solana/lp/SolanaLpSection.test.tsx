@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { PublicKey } from '@solana/web3.js';
@@ -13,6 +13,7 @@ import type { Position } from '../../../lib/solana/lp/positions';
 import { ExplorerLink, Row } from '../curve/ui';
 import { buildPool, key } from '../../../lib/solana/lp/testkit.fixture';
 import { fakeLpApi, unusedGateRpc } from './fakeLpWriteApi.fixture';
+import { __resetVaultQueueStore } from '../../../lib/solana/vaultQueue';
 import { recordedFeeTiers, recordedTier, splitFeeTiers } from '../../../lib/solana/cpswap/mainnetVenueReplay.fixture';
 import { CP_SWAP_PROGRAM_ID, PLATFORM_TREASURY_MULTISIG, PLATFORM_TREASURY_VAULT } from '../../../lib/launcher/solana/curve/program';
 
@@ -460,6 +461,23 @@ describe('your positions: a share too small to take out', () => {
 // actions, the positions, the rates, the routes, the full notice last. No risk line on the page
 // (owner, 2026-10-17: "remove this warning from everywhere"): it leads the notice's Risks.
 describe('the order of the section', () => {
+  // The vault's one line is not one of the section's own cards: it stands between the earn line and
+  // the actions only when it has something to say (the last test here, and SheetVaultQueue.test.tsx).
+  // Here its read never answers, so no earlier test's read can put it on screen.
+  beforeEach(() => {
+    __resetVaultQueueStore();
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("the vault could not be read: its one quiet line stands between the earn line and the actions", async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ state: 'unread', read_at: Date.now(), detail: 'x' }), { status: 502 })));
+    mount(readers(), '/pools');
+    const line = await screen.findByTestId('vault-queue-warning');
+    expect(line).toHaveAttribute('data-tone', 'quiet');
+    expect(parts()).toEqual(['lp-earn-line', 'vault-queue-warning', ...ORDER.slice(1)]);
+  });
+
   const RISK_LINE =
     "The team's vault can switch off withdrawals, change fees or replace the program, 48 hours after both keys approve (read on chain 2026‑11‑14). Our changes to Raydium's program have no outside audit. Only add what you can afford to lose.";
   const ORDER = ['lp-earn-line', 'lp-finder', 'lp-positions', 'fee-tiers', 'lp-routes', 'lp-disclosure'];

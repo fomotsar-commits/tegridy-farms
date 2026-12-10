@@ -153,7 +153,9 @@ export function SolanaVenueLive({ artPageId, artIdx }: { artPageId: string; artI
           row reads its multisig: how many keys must approve and how long an approved action waits. Read every few minutes, for everyone at
           once, and kept in between: each row says how long ago it was read, so a green row is a match as of that read, not a check made as
           you look. A read more than 20 minutes old is never green.
-          {q?.programsSlot ? ` The programs were read at slot ${q.programsSlot.toLocaleString('en-US')}, no earlier than the vault's own read.` : ''}
+          {q?.programsSlot
+            ? ` The programs were read at slot ${q.programsSlot.toLocaleString('en-US')}${q.multisig ? ", no earlier than this check's first read of the vault" : ''}. An answer from a node more than three minutes behind is never used.`
+            : ''}
         </p>
       </FinePrint>
     </section>

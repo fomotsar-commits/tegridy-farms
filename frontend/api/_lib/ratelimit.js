@@ -69,9 +69,28 @@ import { randomUUID } from 'node:crypto';
 let limiterCache = new Map();
 let redisClient = null;
 let configWarned = false;
+let clientBroken = false; // the client could not be made from the configured URL and token
+
+/**
+ * The Upstash client, made once. A URL or token it cannot be made from (its constructor throws on
+ * an invalid URL) is the store being unavailable, said once: request limiters take their degraded
+ * path, and every budget only the store may hold refuses. Never a thrown error out of a limiter.
+ */
+function makeClient(config) {
+  try {
+    return new Redis(config);
+  } catch (err) {
+    if (!clientBroken) {
+      clientBroken = true;
+      console.error(`[ratelimit] the Upstash client could not be made (${err?.message ?? err}): the shared store is unavailable on this instance.`);
+    }
+    return null;
+  }
+}
 
 function getRedis() {
   if (redisClient) return redisClient;
+  if (clientBroken) return null;
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) {
@@ -84,7 +103,7 @@ function getRedis() {
     }
     return null;
   }
-  redisClient = new Redis({ url, token });
+  redisClient = makeClient({ url, token });
   return redisClient;
 }
 
@@ -383,6 +402,23 @@ export async function checkGlobalLimit(res, opts) {
 // A budget that only the shared store may hold (takeGlobalToken) is refused when the store is
 // missing, failing or slow, and nothing else stands in for it.
 const BUDGET_TIMEOUT_MS = 1_000;
+let budgetClient = null;
+/**
+ * The budget's own client: one try, and each request cut off at BUDGET_TIMEOUT_MS, so a reply
+ * never comes back long after the budget has answered. (The shared client retries five times,
+ * over seconds. `retry: false` would still try twice in @upstash/redis 1.38: `retries: 0` is one.)
+ */
+function getBudgetRedis() {
+  if (budgetClient) return budgetClient;
+  if (clientBroken || !getRedis()) return null;
+  budgetClient = makeClient({
+    url: process.env.UPSTASH_REDIS_REST_URL,
+    token: process.env.UPSTASH_REDIS_REST_TOKEN,
+    retry: { retries: 0 },
+    signal: () => AbortSignal.timeout(BUDGET_TIMEOUT_MS),
+  });
+  return budgetClient;
+}
 function refuseBudget(identifier, why) {
   console.error(`[ratelimit] "${identifier}" budget: the shared store ${why}; refusing.`);
   return false;
@@ -395,7 +431,10 @@ function refuseBudget(identifier, why) {
  *
  * Exact: the shared store keeps the time of every admission (a sorted set under its own key, so a
  * request breaker of the same name never spends it), and a token is given only while fewer than
- * `limit` admissions fall in the `windowSec` ending now. Upstash's slidingWindow is not used here:
+ * `limit` admissions fall in the `windowSec` and BUDGET_TIMEOUT_MS ending now. The limit counts the
+ * work started, not the asks: an admission is scored when asked, and its caller starts when the
+ * answer comes, up to BUDGET_TIMEOUT_MS later, so each is held that much longer than the window.
+ * Then no more than `limit` starts fall in any `windowSec`. Upstash's slidingWindow is not used here:
  * it weighs the window before by its elapsed share and rounds down, so it can admit close to twice
  * `limit` across a window's edge. In one transaction the store drops admissions older than the
  * window, adds this one and counts; past `limit`, this one is taken out again and refused. Two
@@ -403,32 +442,50 @@ function refuseBudget(identifier, why) {
  *
  * Shared only. With the store missing, erroring or slower than BUDGET_TIMEOUT_MS this refuses:
  * a count held by one instance would let every instance spend the whole budget. The caller then
- * makes no read and says so.
+ * makes no read and says so. A slow store may still write the admission it refused: when that
+ * reply comes, the admission is taken out again, so a refusal never holds the budget.
  *
  * @param {{ limit: number, windowSec: number, identifier: string }} opts
  * @returns {Promise<boolean>} true = allowed
  */
 export async function takeGlobalToken({ limit, windowSec, identifier }) {
-  const redis = getRedis();
-  if (!redis) return refuseBudget(identifier, 'is not configured');
+  const redis = getBudgetRedis();
+  if (!redis) return refuseBudget(identifier, 'is not configured or could not be made');
   const key = `tegridy:${identifier}-budget:log`;
   const windowMs = windowSec * 1000;
+  const heldMs = windowMs + BUDGET_TIMEOUT_MS;
   const now = Date.now();
   const member = `${now}:${randomUUID()}`;
-  let timer;
+  const deadline = now + BUDGET_TIMEOUT_MS;
+  const takeBack = () => redis.zrem(key, member).catch(() => {});
+  let answer = null;
   try {
-    const answer = redis.multi().zremrangebyscore(key, 0, now - windowMs).zadd(key, { score: now, member }).zcard(key).pexpire(key, windowMs).exec();
-    const late = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`no answer in ${BUDGET_TIMEOUT_MS} ms`)), BUDGET_TIMEOUT_MS);
-    });
-    const [, , count] = await Promise.race([answer, late]);
+    answer = redis.multi().zremrangebyscore(key, 0, now - heldMs).zadd(key, { score: now, member }).zcard(key).pexpire(key, heldMs).exec();
+    const [, , count] = await by(answer, deadline);
     if (Number.isSafeInteger(count) && count <= limit) return true;
-    // Over the limit (or an answer that is not a count): this admission is taken back. If that
-    // fails it stays counted, which only refuses more.
-    redis.zrem(key, member).catch(() => {});
+    // Over the limit (or an answer that is not a count): this admission is taken back, awaited
+    // inside the same second, so a function frozen as soon as it answers cannot lose it. If it is
+    // lost all the same it stays counted, which only refuses more.
+    await by(takeBack(), deadline).catch(() => {});
     return false;
   } catch (err) {
+    // Refused. If the store wrote this admission all the same, it is taken out once its reply (or
+    // its failure: the client gives up on a request after a second) comes, awaited for one more
+    // second: a write it made counts nothing it did not admit, and the removal is not left to
+    // run after the answer.
+    if (answer) await by(answer.then(takeBack, takeBack), Date.now() + BUDGET_TIMEOUT_MS).catch(() => {});
     return refuseBudget(identifier, `failed (${err?.message ?? err})`);
+  }
+}
+
+/** A promise, or a refusal once the deadline (ms since the epoch) passes. */
+async function by(promise, deadline) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer in ${BUDGET_TIMEOUT_MS} ms`)), Math.max(0, deadline - Date.now()));
+  });
+  try {
+    return await Promise.race([promise, late]);
   } finally {
     clearTimeout(timer);
   }

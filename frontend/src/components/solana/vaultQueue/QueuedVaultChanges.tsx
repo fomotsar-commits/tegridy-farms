@@ -5,6 +5,7 @@ import {
   queueSummary,
   readAge,
   standing,
+  STANDARD_WAIT_SECS,
   unnamedPayees,
   useNowSecs,
   useVaultQueue,
@@ -42,7 +43,6 @@ const KIND_STYLE: Record<ActionKind, string> = {
   other: 'border-white/20 bg-white/5 text-white/70',
   unknown: 'border-red-500/50 bg-red-500/10 text-red-300',
 };
-const STANDARD_WAIT_SECS = 172_800;
 
 /**
  * The vault's wait as read, said with when: its age when the rules were read again at the end of
@@ -103,12 +103,12 @@ function ActionRow({ a }: { a: QueuedAction }) {
   );
 }
 
-function ProposalRow({ p, threshold, now }: { p: QueuedProposal; threshold: number; now: number }) {
+function ProposalRow({ p, threshold, now, waitSecs }: { p: QueuedProposal; threshold: number; now: number; waitSecs: number }) {
   return (
     <li className="py-2 space-y-1.5" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }} data-testid="vault-proposal" data-index={p.index}>
       <p className="text-white/90">
         <span className="font-semibold">Proposal #{p.index}</span>
-        {p.type === 'config' ? ' (a change to the vault’s own rules)' : ''}. {standing(p, threshold, now)}
+        {p.type === 'config' ? ' (a change to the vault’s own rules)' : ''}. {standing(p, threshold, now, waitSecs)}
       </p>
       {p.type === 'unreadable' || p.type === 'batch' ? (
         <p className="text-red-300">
@@ -125,18 +125,44 @@ function ProposalRow({ p, threshold, now }: { p: QueuedProposal; threshold: numb
 
 /**
  * The one line a pool keeps on screen, outside its Risks drop-down (owner's rule: warnings stay
- * visible): only when something loud is queued, with the earliest time it can run. Nothing at all
- * otherwise: a quiet queue stays in the drop-down.
+ * visible): amber or red when the vault's rules or a program differ from our record, or something
+ * loud is queued (with the earliest time it can run); quiet when the vault could not be read, or
+ * was read too long ago (loudNotice). Nothing at all on a calm day: a quiet queue stays in the
+ * drop-down.
  */
+const TONE_TEXT = { red: 'text-red-300', amber: 'text-amber-300', quiet: 'text-white/60' } as const;
+
 export function QueuedVaultWarning() {
   const q = useVaultQueue();
   const now = useNowSecs(q);
   const n = loudNotice(q, now);
   if (!n) return null;
   return (
-    <p className={`text-[12px] leading-relaxed [overflow-wrap:anywhere] ${n.tone === 'red' ? 'text-red-300' : 'text-amber-300'}`} data-testid="vault-queue-warning" data-tone={n.tone} role="status">
+    <p className={`text-[12px] leading-relaxed [overflow-wrap:anywhere] ${TONE_TEXT[n.tone]}`} data-testid="vault-queue-warning" data-tone={n.tone} role="status">
       {n.line}
     </p>
+  );
+}
+
+/**
+ * Where no Risks drop-down is drawn (the sheet's Add forms, CodeRabbit 2026-12-10): the same line,
+ * and, when it is a warning, the list in a drop-down under it. A quiet queue adds nothing to a
+ * screen drawn without it; a vault that could not be read is said in its one quiet line.
+ */
+export function QueuedVaultAlert() {
+  const q = useVaultQueue();
+  const now = useNowSecs(q);
+  const n = loudNotice(q, now);
+  if (!n) return null;
+  return (
+    <div className="flex flex-col gap-1" data-testid="vault-queue-alert">
+      <QueuedVaultWarning />
+      {n.tone !== 'quiet' && (
+        <FinePrint summary="What is queued">
+          <QueuedVaultChanges />
+        </FinePrint>
+      )}
+    </div>
   );
 }
 
@@ -163,25 +189,29 @@ export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'tru
   return (
     <div className="space-y-1.5 text-[12px] leading-relaxed" data-testid="vault-queue" id={where === 'trust' ? 'vault-queue' : undefined}>
       <Heading className="text-white font-semibold text-[13px]">Queued vault changes</Heading>
-      <p className={s.tone === 'calm' ? 'text-white/80' : 'text-amber-300'} data-testid="vault-queue-line" role="status">
-        {s.line}
-      </p>
-      {s.loud && (
-        <p className={s.tone === 'red' ? 'text-red-300' : 'text-amber-300'} data-testid="vault-queue-loud">
-          {s.loud}
+      {/* One polite status region: a change to the wait is announced too, also when the queue was not
+          read and the wait is the one thing that changed (CodeRabbit, 2026-12-10). */}
+      <div role="status" className="space-y-1.5" data-testid="vault-queue-status">
+        <p className={s.tone === 'calm' ? 'text-white/80' : 'text-amber-300'} data-testid="vault-queue-line">
+          {s.line}
         </p>
-      )}
-      {sayWait && rules && (
-        <p className={waitTone === 'amber' ? 'text-amber-300' : 'text-white/70'} data-testid="vault-queue-wait" data-tone={waitTone}>
-          {waitLine(rules, readAge(q, now))}
-        </p>
-      )}
+        {s.loud && (
+          <p className={s.tone === 'red' ? 'text-red-300' : 'text-amber-300'} data-testid="vault-queue-loud">
+            {s.loud}
+          </p>
+        )}
+        {sayWait && rules && (
+          <p className={waitTone === 'amber' ? 'text-amber-300' : 'text-white/70'} data-testid="vault-queue-wait" data-tone={waitTone}>
+            {waitLine(rules, readAge(q, now))}
+          </p>
+        )}
+      </div>
       {q?.state === 'ok' && (
         <FinePrint summary={live.length ? 'The list' : 'How this is read'} testId="vault-queue-list">
           {live.length > 0 && (
             <ul>
               {live.map((p) => (
-                <ProposalRow key={p.index} p={p} threshold={q.multisig.threshold} now={now} />
+                <ProposalRow key={p.index} p={p} threshold={q.multisig.threshold} now={now} waitSecs={q.multisig.timeLockSecs} />
               ))}
             </ul>
           )}
@@ -190,7 +220,7 @@ export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'tru
               <p className="pt-2 text-white/70">Still open on chain, but can no longer run:</p>
               <ul>
                 {dead.map((p) => (
-                  <ProposalRow key={p.index} p={p} threshold={q.multisig.threshold} now={now} />
+                  <ProposalRow key={p.index} p={p} threshold={q.multisig.threshold} now={now} waitSecs={q.multisig.timeLockSecs} />
                 ))}
               </ul>
             </>

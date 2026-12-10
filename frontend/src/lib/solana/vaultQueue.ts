@@ -504,8 +504,12 @@ export function utc(secs: number): string {
   return `${mon} ${d.getUTCDate()}, ${d.getUTCFullYear()}, ${hh}:${mm} UTC`;
 }
 
-/** Where a queued proposal stands, in one line. Says "queued" and "can be carried out", never that it is going to happen. */
-export function standing(p: QueuedProposal, threshold: number, nowSecs: number): string {
+/**
+ * Where a queued proposal stands, in one line. Says "queued" and "can be carried out", never that it
+ * is going to happen. `waitSecs` is the vault's wait as read (null when it was not): a proposal
+ * being voted on is told the wait it would meet, or that there is none.
+ */
+export function standing(p: QueuedProposal, threshold: number, nowSecs: number, waitSecs: number | null = null): string {
   if (!p.canStillRun) return p.whyNot ?? 'It can no longer run.';
   switch (p.status) {
     case 'approved': {
@@ -523,7 +527,9 @@ export function standing(p: QueuedProposal, threshold: number, nowSecs: number):
         : `Approved. Its wait ended ${utc(at)}: the vault can carry it out at any time.`;
     }
     case 'active':
-      return `Being voted on: ${p.approvals ?? 0} of ${threshold} approvals. Once approved, it waits before it can run.`;
+      return `Being voted on: ${p.approvals ?? 0} of ${threshold} approvals. ${
+        waitSecs === null ? 'Once approved, it waits before it can run.' : waitSecs > 0 ? `Once approved, it waits ${waitWords(waitSecs)} before it can run.` : 'Once approved, it can run at once: the vault has no wait.'
+      }`;
     case 'draft':
       return 'A draft, not yet open for votes.';
     case 'running':
@@ -589,15 +595,19 @@ export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: str
   const batched = q.proposalsSlots.from !== q.proposalsSlots.to;
   // A read this old is said as old, and never calm (STALE_AFTER_SECS).
   const old = isStale(q.readAt, nowSecs);
+  // An empty list is said as of its read, never as now, from one slot too: a proposal can open
+  // for a transaction already made after its account was read, and the vault's own bytes do not
+  // change, so the check at the end does not see it (CodeRabbit, 2026-12-10).
+  const empty = live.length === 0;
   const read = (batched
     ? `Read from chain in batches ${ago} ago, so a change proposed during that read may only show at the next one.`
-    : `Read from chain ${ago} ago.`) + (old ? ' That is longer ago than it should be: it is read every few minutes.' : '');
-  if (live.length === 0) {
-    const nothing = batched ? 'Nothing was queued' : 'Nothing is queued';
-    const at = batched ? ' at the last read' : '';
+    : empty
+      ? `Read from chain ${ago} ago, so a change proposed since then may only show at the next read.`
+      : `Read from chain ${ago} ago.`) + (old ? ' That is longer ago than it should be: it is read every few minutes.' : '');
+  if (empty) {
     return from === null
-      ? { line: `${nothing} ${batched ? 'at the last read' : 'in the vault'}. ${read}`, loud: null, tone: old ? 'amber' : 'calm' }
-      : { line: `${nothing} among proposals #${from} to #${q.scanned.to}${at}.${unscanned} ${read}`, loud: null, tone: 'amber' };
+      ? { line: `Nothing was queued at the last read. ${read}`, loud: null, tone: old ? 'amber' : 'calm' }
+      : { line: `Nothing was queued among proposals #${from} to #${q.scanned.to} at the last read.${unscanned} ${read}`, loud: null, tone: 'amber' };
   }
   const approved = live.filter((p) => p.status === 'approved');
   const ready = approved.filter((p) => (p.runnableAt ?? Infinity) <= nowSecs).length;
@@ -606,15 +616,18 @@ export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: str
   const voting = live.filter((p) => p.status === 'active').length;
   const drafts = live.filter((p) => p.status === 'draft').length;
   const its = (n: number) => (n === 1 ? 'its' : 'their');
+  // Those waiting on an account are counted among the approved, never beside them: a reader adds up
+  // only what is said once (the independent read, 2026-12-10).
+  const needs = (n: number) => `${n === 1 ? 'needs an account that does' : 'need accounts that do'} not exist now`;
+  const among = approved.length === 1 ? `it ${needs(1)}` : `${blocked} of ${ready === approved.length ? 'them' : `the ${approved.length} approved`} ${needs(blocked)}`;
   const parts = [
-    approved.length === 0
+    (approved.length === 0
       ? ''
       : ready === approved.length
         ? `${approved.length} approved and past ${its(ready)} wait`
         : ready
           ? `${approved.length} approved, ${ready} past ${its(ready)} wait`
-          : `${approved.length} approved`,
-    blocked ? `${blocked} waiting on ${blocked === 1 ? 'an account that does' : 'accounts that do'} not exist now` : '',
+          : `${approved.length} approved`) + (blocked ? `; ${among}` : ''),
     voting ? `${voting} being voted on` : '',
     drafts ? plural(drafts, 'draft not yet open for votes', 'drafts not yet open for votes') : '',
     live.length - approved.length - voting - drafts > 0 ? `${live.length - approved.length - voting - drafts} other` : '',
@@ -623,19 +636,47 @@ export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: str
   const loudKinds = LOUD_ORDER.filter((w) => why.has(w));
   const loud = loudKinds.length ? `Includes ${loudKinds.map((k) => LOUD_WORDS[k]).join('; ')}.` : null;
   return {
-    line: `${plural(live.length, 'change', 'changes')} queued in the vault: ${parts.join(', ')}.${unscanned} ${read}`,
+    line: `${plural(live.length, 'change', 'changes')} queued in the vault: ${parts.join(blocked ? '; ' : ', ')}.${unscanned} ${read}`,
     loud,
     tone: loudKinds.includes('unknown') ? 'red' : loudKinds.length || from !== null || old ? 'amber' : 'calm',
   };
 }
 
+/** The wait this site states (48 hours), and the multisig's record. */
+export const STANDARD_WAIT_SECS = 172_800;
+
+/** A program row read whole but not as our record says: a difference, not a read that fell short. */
+const differs = (p: ProgramRow) => p.read && !p.matchesRegistry && !p.problems.every((x) => /could not be read/i.test(x));
+
 /**
- * The one warning that stays on screen outside a drop-down (owner's rule: warnings stay visible):
- * only when something loud is queued, with the earliest time it can run. Null when nothing loud is
- * queued, or the queue was not read (the panel says that inside the drop-down).
+ * The one line that stays on screen outside a drop-down (owner's rule: warnings stay visible).
+ * Amber (red for an instruction this page cannot name) when the vault's rules or a program already
+ * differ from our record, or something loud is queued, with the earliest time it can run. One quiet
+ * line when the vault could not be read, or its read is older than it should be: silence there
+ * would look like a calm day (the independent read, 2026-12-10). Null while the first read is on
+ * its way, and on a calm day.
  */
-export function loudNotice(q: VaultQueue | null, nowSecs: number): { line: string; tone: 'amber' | 'red' } | null {
-  if (q?.state !== 'ok') return null;
+export function loudNotice(q: VaultQueue | null, nowSecs: number): { line: string; tone: 'amber' | 'red' | 'quiet' } | null {
+  if (q === null) return null;
+  const said: string[] = [];
+  const rules = q.multisig;
+  if (rules && rules.timeLockSecs !== STANDARD_WAIT_SECS) {
+    const w = waitWords(rules.timeLockSecs);
+    said.push(`The team's vault ${w ? `waits ${w}` : 'has no wait'} after approval, not the 48 hours this site states.`);
+  } else if (rules && !rules.matchesRegistry) said.push("The team's vault's keys or rules do not match our record.");
+  const moved = q.programs.filter(differs).map((p) => `the ${p.name.toLowerCase()}`);
+  if (moved.length) said.push(`${moved.join(' and ').replace(/^t/, 'T')} ${moved.length === 1 ? 'does' : 'do'} not match our record.`);
+  const queued = q.state === 'ok' ? queuedNotice(q, nowSecs) : null;
+  if (queued) said.unshift(queued.line);
+  const unread = q.state === 'unread' ? `Not read: we could not read the team's vault${rules ? "'s queue" : ''} just now. That does not mean nothing is queued.` : null;
+  const old = q.state === 'ok' && isStale(q.readAt, nowSecs) ? `The team's vault was read ${ageOf(q.readAt, nowSecs)} ago, longer ago than it should be: a change queued since may not show.` : null;
+  if (said.length === 0) return unread || old ? { line: (unread ?? old) as string, tone: 'quiet' } : null;
+  if (unread) said.push(`Its queue could not be read just now.`);
+  return { line: said.join(' '), tone: queued?.tone === 'red' ? 'red' : 'amber' };
+}
+
+/** Something loud queued, with the earliest time it can run; null when nothing loud is queued. */
+function queuedNotice(q: VaultQueue & { state: 'ok' }, nowSecs: number): { line: string; tone: 'amber' | 'red' } | null {
   const loud = q.queued.filter((p) => p.canStillRun && loudOf(p).length > 0);
   if (loud.length === 0) return null;
   const kinds = LOUD_ORDER.filter((k) => loud.some((p) => loudOf(p).includes(k)));
@@ -645,7 +686,7 @@ export function loudNotice(q: VaultQueue | null, nowSecs: number): { line: strin
   const wait = waitWords(q.multisig.timeLockSecs);
   let when: string;
   if (loud.some((p) => p.status === 'unreadable')) {
-    when = 'A proposal among them could not be read: treat it as able to run at any time.';
+    when = `${one ? 'It' : 'A proposal among them'} could not be read: treat it as able to run at any time.`;
   } else {
     // Approved (or marked running): from approval plus the wait. Not approved yet: the wait from then.
     const times = loud.filter((p) => p.status === 'approved' || p.status === 'running').map((p) => p.runnableAt ?? nowSecs);

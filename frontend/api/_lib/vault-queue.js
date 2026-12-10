@@ -68,18 +68,64 @@ export const KNOWN_ACCOUNTS = Object.freeze({
   CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg: { id: "tegridy-launch-deployer", label: "the team's deploy key" },
   "7ZvLJKpE5u9Y86RCjnPVXLQhx3LfxFMMZvtkZK9hQfs2": { id: "tegridy-launch-global-restart", label: "the launch program's settings" },
   Bq6jovnQhayMjr5RqsezGMxgmF5851mqFAhX6LrsXTXV: { id: "bayla-ladder-pool", label: "the BAYLA lock ladder" },
+  "3yFvfhdRS9WNJEwVec7fgB3KRcKAi7Lo4jUyzzDMPAK1": { id: "bayla-ladder-reward-vault", label: "the BAYLA lock ladder's reward vault" },
+  CX24Ti8vamGXAVF2T9bgJj3EfX627Na4tcXbfkaDz1pT: { id: "ladder-pool-bobo", label: "the BOBO lock ladder" },
+  "9v2LmXDVxiYV4YeEaUdHg1gVZHpZ1v7KoCF2CCnUMUMM": { id: "ladder-reward-vault-bobo", label: "the BOBO lock ladder's reward vault" },
+  "3woT5BZgznYQGvemUQmaKesbUmXJRWxaGUxAYkudSYBn": { id: "ladder-pool-soy", label: "the SOY lock ladder" },
+  Hi6cYu7LmJKiyh4Z5agx8tGVtHoyCkHdbLZrLamhTbs7: { id: "ladder-reward-vault-soy", label: "the SOY lock ladder's reward vault" },
+  "9LunTnw1r4Xtjb86Cf9UeMTQMREmx3yc61CqzVLyBdGG": { id: "ladder-pool-brainlet", label: "the BRAINLET lock ladder" },
+  GZgCXvMXTcMWPXExYhLp9nj1SYcbSvo2MF91ZZuhFMue: { id: "ladder-reward-vault-brainlet", label: "the BRAINLET lock ladder's reward vault" },
+  AenisnJhCvL7cPz49T7UHhePvBi1bjhJAfY4bV2t1Hgw: { id: "ladder-pool-rizz", label: "the RIZZ lock ladder" },
+  Ebfm8jM6LGaxxUUPKXwN8m5YxGxkUmbC9Yn2b3Wab4eo: { id: "ladder-reward-vault-rizz", label: "the RIZZ lock ladder's reward vault" },
+  // The public reward funds (owner, 2026-12-09): the multisig's vaults 1 and 2, named before draft
+  // #1465 pays from them, so a top-up reads as a payout to a named address. VAULT_FUNDS says how
+  // each is derived; #1465 adds their record rows under these ids.
+  DJzJnSdybNQEBmrKJC17zJ4RJ7rHbXoznyrxwrhwDHqk: { id: "squads-vault-stakers-fund", label: "the stakers' reward fund" },
+  "9bxWHLtNnfXDU6c6yeGfrgrBwh2jWxFe8tpLpVUqBsMk": { id: "squads-vault-lps-fund", label: "the LPs' reward fund" },
   ...Object.fromEntries(VENUE_PROGRAMS.flatMap((p) => [
     [p.program, { id: p.id, label: `the ${p.name.toLowerCase()}` }],
     [p.programData, { id: p.id.replace(/-program(-restart)?$/, "-programdata$1"), label: `the ${p.name.toLowerCase()}'s code account` }],
   ])),
 });
 
-/** Coins a decoded action names, by ticker: every coin is said with its ticker beside its whole address. */
-const TICKERS = Object.freeze({
-  So11111111111111111111111111111111111111112: "wrapped SOL",
-  EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: "USDC",
+/** The reward funds' vault indexes: each is the multisig's vault PDA at that index (a test derives them). */
+export const VAULT_FUNDS = Object.freeze({ "squads-vault-stakers-fund": 1, "squads-vault-lps-fund": 2 });
+
+/**
+ * Coins a decoded action names, by ticker, with their decimals (addresses.json): every coin is said
+ * with its ticker beside its whole address, and an amount of one in its own units.
+ */
+const COINS = Object.freeze({
+  So11111111111111111111111111111111111111112: { ticker: "wrapped SOL", decimals: 9 },
+  EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: { ticker: "USDC", decimals: 6 },
+  Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: { ticker: "USDT", decimals: 6 },
+  "7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump": { ticker: "BAYLA", decimals: 6 },
+  "4nV5gNwwP68zUDat26ySChREqVaQaLudfJBkSgEzpump": { ticker: "BOBO", decimals: 6 },
+  "8zsZESzrGoYVi1dVH4QNWXJ2EfW4v287aEGNiDvQpump": { ticker: "SOY", decimals: 6 },
+  "4XKGjKaKowFvL5sYwh2AKx72vj9iwC8MNvpL44E9pump": { ticker: "BRAINLET", decimals: 6 },
+  "5ad4puH6yDBoeCcrQfwV5s9bxvPnAeWDoYDj3uLyBS8k": { ticker: "RIZZ", decimals: 6 },
 });
-const coin = (mint) => (TICKERS[mint] ? `${mint} (${TICKERS[mint]})` : mint);
+const coin = (mint) => (COINS[mint] ? `${mint} (${COINS[mint].ticker})` : mint);
+/** The coin each of the vault's own token accounts holds (addresses.json): a send from one is said in that coin. */
+const ACCOUNT_MINT = Object.freeze({
+  "2sa31zceMSTAAbSu5wfSnNA6sBYzS7r97nvZYaQouEXa": "So11111111111111111111111111111111111111112",
+  "3gGzyz6cushQWNTAYRj4qJoQJyGcqdctXh98vNwBRvZ6": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  GT8LWC8xwwXGE9FatRyMDZccSYBqYNRMZkz2SCdgV6dj: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+});
+/** The coin each lock ladder locks and pays in (addresses.json, its pool's row). */
+const LADDER_MINT = Object.freeze({
+  Bq6jovnQhayMjr5RqsezGMxgmF5851mqFAhX6LrsXTXV: "7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump",
+  CX24Ti8vamGXAVF2T9bgJj3EfX627Na4tcXbfkaDz1pT: "4nV5gNwwP68zUDat26ySChREqVaQaLudfJBkSgEzpump",
+  "3woT5BZgznYQGvemUQmaKesbUmXJRWxaGUxAYkudSYBn": "8zsZESzrGoYVi1dVH4QNWXJ2EfW4v287aEGNiDvQpump",
+  "9LunTnw1r4Xtjb86Cf9UeMTQMREmx3yc61CqzVLyBdGG": "4XKGjKaKowFvL5sYwh2AKx72vj9iwC8MNvpL44E9pump",
+  AenisnJhCvL7cPz49T7UHhePvBi1bjhJAfY4bV2t1Hgw: "5ad4puH6yDBoeCcrQfwV5s9bxvPnAeWDoYDj3uLyBS8k",
+});
+/**
+ * An amount of a coin: in its own units with its ticker when the coin is known here (25,000 USDC),
+ * else the chain's base units, with the coin's whole address when there is one.
+ */
+const amountOf = (amount, mint) =>
+  COINS[mint] ? `${units(amount, COINS[mint].decimals)} ${COINS[mint].ticker}` : `${amount.toLocaleString("en-US")} base units${mint ? ` of token ${mint}` : ""}`;
 
 const LOADER = "BPFLoaderUpgradeab1e11111111111111111111111";
 const SYSTEM = "11111111111111111111111111111111";
@@ -127,21 +173,37 @@ const MIN_TRY_MS = 500;
  */
 export const MAX_TRIES = 30;
 const CAP_BYTES = 2_000_000;
+/**
+ * How far behind this server's clock the chain's own clock may be in a read that is shown: finalized
+ * answers run a few seconds behind, and the cluster's clock drifts a little. A node further behind is
+ * not current, and is not asked for this read again.
+ */
+export const MAX_CHAIN_LAG_MS = 3 * 60_000;
 /** After a read that failed or was not whole, how long this instance answers with it before reading again. */
 export const RETRY_AFTER_MS = 30_000;
+/**
+ * When the refresh budget refuses, the last whole answer is given instead, with its own read time,
+ * for as long as the page still draws one as current (vaultQueue.ts STALE_AFTER_SECS): an outage of
+ * the shared store is ridden out on what was last read, dated as read.
+ */
+export const KEEP_LAST_MS = 20 * 60_000;
+/** How far the chain's clock may say a slot other than the one the node answered at. */
+export const CLOCK_SLOT_SLACK = 150;
 /**
  * The most refreshes a minute, every instance together: at most REFRESHES_PER_MIN x MAX_TRIES
  * calls a minute of the upstreams /api/solrpc shares, so swaps keep the rest.
  */
 export const REFRESHES_PER_MIN = 6;
 /** The route's own limits: per address, and the breaker for everyone (charged only when a read may start). */
-export const ROUTE_LIMIT = Object.freeze({ limit: 60, windowSec: 60, identifier: "vault-queue" });
-export const ROUTE_BREAKER = Object.freeze({ limit: 600, windowSec: 60, identifier: "vault-queue" });
+export const ROUTE_LIMIT = { limit: 60, windowSec: 60, identifier: "vault-queue" };
+export const ROUTE_BREAKER = { limit: 600, windowSec: 60, identifier: "vault-queue" };
 const REFRESH_BUDGET = { limit: REFRESHES_PER_MIN, windowSec: 60, identifier: "vault-queue-refresh" };
 
 let cache = null; // { at, ms, answer } or { at, ms, error }
 let inflight = null;
-let programsFloor = 0; // the latest slot this instance has read the programs at: never shown older
+let admission = null; // the breaker's charge for the read about to start, shared by every request that waits on it
+let slotFloor = 0; // the latest slot this instance has read the vault or the programs at: no later read is used from before it
+let lastWhole = null; // the last whole answer: given, with its own age, when the budget refuses a refresh (KEEP_LAST_MS)
 
 /**
  * A reason the reader gives in its own words. Only these reach the 502's `detail`: an upstream's
@@ -152,7 +214,9 @@ const own = (message) => new ReadError(message);
 export function __resetVaultQueue() {
   cache = null;
   inflight = null;
-  programsFloor = 0;
+  admission = null;
+  slotFloor = 0;
+  lastWhole = null;
 }
 
 // ── Bytes ───────────────────────────────────────────────────────────────────────────────────
@@ -354,8 +418,8 @@ export function describeConfigAction(a) {
     case 1: return acts("remove_member", "keys", `Remove ${a.oldMember} from the vault's multisig.`, [a.oldMember]);
     case 2: return acts("change_threshold", "keys", `Change how many keys must approve a vault action to ${a.newThreshold} of the members.`);
     case 3: return acts("set_time_lock", "keys", a.newTimeLock === 0 ? "Remove the wait after approval: a change could then run as soon as it is approved." : `Change the wait after approval to ${waitWords(a.newTimeLock)}.`);
-    case 4: return acts("add_spending_limit", "keys", `Let ${a.members.join(", ")} spend up to ${a.mint === SYSTEM ? `${sol(a.amount)} SOL` : `${a.amount.toLocaleString("en-US")} base units of token ${coin(a.mint)}`} from vault ${a.vaultIndex} ${PERIOD[a.period] ?? `per period ${a.period}`} without a vote${a.destinations.length ? `, only to ${a.destinations.join(", ")}` : ", to any account"}.`, [...a.members, a.mint, ...a.destinations]);
-    case 5: return acts("remove_spending_limit", "money", `Remove the spending limit ${a.spendingLimit}.`, [a.spendingLimit]);
+    case 4: return acts("add_spending_limit", "keys", `Let ${a.members.join(", ")} spend up to ${a.mint === SYSTEM ? `${sol(a.amount)} SOL` : amountOf(a.amount, a.mint) + (COINS[a.mint] ? ` (token ${a.mint})` : "")} from vault ${a.vaultIndex} ${PERIOD[a.period] ?? `per period ${a.period}`} without a vote${a.destinations.length ? `, only to ${a.destinations.join(", ")}` : ", to any account"}.`, [...a.members, a.mint, ...a.destinations]);
+    case 5: return acts("remove_spending_limit", "keys", `Remove the spending limit ${a.spendingLimit}.`, [a.spendingLimit]);
     case 6: return acts("set_rent_collector", "other", a.newRentCollector ? `Send the rent of finished proposals to ${a.newRentCollector}${label(a.newRentCollector)}.` : "Stop collecting the rent of finished proposals.", a.newRentCollector ? [a.newRentCollector] : [], a.newRentCollector ? [a.newRentCollector] : []);
     default: return raw({ programId: SQUADS_PROGRAM, accounts: [], data: new Uint8Array() }, `a vault rule change this page does not know (kind ${a.tag})`);
   }
@@ -459,7 +523,7 @@ function token(ix) {
   const r = new Reader(ix.data);
   const tag = r.u8();
   const a = ix.accounts;
-  if (tag === 3 && r.left === 8 && a.length >= 3) return done(ix, "transfer", "money", `Send ${r.u64().toLocaleString("en-US")} base units from token account ${say(a[0])} to ${say(a[1])}.`, [], [a[1]]);
+  if (tag === 3 && r.left === 8 && a.length >= 3) return done(ix, "transfer", "money", `Send ${amountOf(r.u64(), ACCOUNT_MINT[a[0]])}${ACCOUNT_MINT[a[0]] ? ` (token ${ACCOUNT_MINT[a[0]]})` : ""} from token account ${say(a[0])} to ${say(a[1])}.`, [], [a[1]]);
   if (tag === 12 && r.left === 9 && a.length >= 4) {
     const amount = r.u64();
     const decimals = r.u8();
@@ -560,9 +624,10 @@ function cpSwap(ix) {
     const who = d === CP.collect_protocol_fee ? "venue's" : "island's";
     return done(ix, d === CP.collect_protocol_fee ? "collect_protocol_fee" : "collect_fund_fee", "money", `Collect the ${who} share of fees from pool ${a[2]} into ${say(a[8])} and ${say(a[9])}.`, [], [a[8], a[9]]);
   }
-  if (d === CP.sweep_fees && ix.data.length === 9 && a.length >= 2) {
-    // The program's authority, then the pool (SweepFees in lib.rs).
-    return done(ix, "sweep_fees", "money", `Sweep the ${r.bool() ? "island's" : "venue's"} share of fees from pool ${a[1]} to its collector.`);
+  if (d === CP.sweep_fees && ix.data.length === 9 && a.length >= 9) {
+    // SweepFees in lib.rs: the program's authority, the pool, its config, the two vaults, the two
+    // mints, then the collector's two token accounts it pays. Without them it is raw.
+    return done(ix, "sweep_fees", "money", `Sweep the ${r.bool() ? "island's" : "venue's"} share of fees from pool ${a[1]} into ${say(a[7])} and ${say(a[8])}.`, [], [a[7], a[8]]);
   }
   if ((d === CP.create_permission_pda || d === CP.close_permission_pda) && ix.data.length === 8 && a.length >= 3) {
     // owner, permission_authority, the permission account (create/close_permission_pda.rs).
@@ -680,14 +745,17 @@ function ladder(ix) {
   const r = new Reader(ix.data, 8);
   if (d === LD.propose_authority && len === 40) return done(ix, "propose_authority", "keys", `Offer the keys of lock ladder ${pool} to ${say(r.key())}.`);
   if (d === LD.accept_authority && len === 8) return done(ix, "accept_authority", "keys", `Take the keys of lock ladder ${pool}.`);
-  if (d === LD.propose_cap_raise && len === 16) return done(ix, "propose_cap_raise", "other", `Propose raising lock ladder ${pool}'s deposit cap to ${r.u64().toLocaleString("en-US")} base units.`);
+  if (d === LD.propose_cap_raise && len === 16) return done(ix, "propose_cap_raise", "other", `Propose raising lock ladder ${say(pool)}'s deposit cap to ${amountOf(r.u64(), LADDER_MINT[pool])}.`);
   if (d === LD.execute_cap_raise && len === 8) return done(ix, "apply_cap_raise", "other", `Apply the proposed deposit cap raise on lock ladder ${pool}.`);
   if (d === LD.cancel_cap_raise && len === 8) return done(ix, "cancel_cap_raise", "other", `Drop the proposed deposit cap raise on lock ladder ${pool}.`);
-  if (d === LD.raise_wallet_cap && len === 16) return done(ix, "raise_wallet_cap", "other", `Raise how much one wallet may lock in ladder ${pool} to ${r.u64().toLocaleString("en-US")} base units.`);
+  if (d === LD.raise_wallet_cap && len === 16) return done(ix, "raise_wallet_cap", "other", `Raise how much one wallet may lock in ladder ${say(pool)} to ${amountOf(r.u64(), LADDER_MINT[pool])}.`);
   if (d === LD.declare_degraded && len === 8) return done(ix, "declare_degraded", "switches", `Declare lock ladder ${pool} degraded: locks may leave early without the usual cost.`);
-  if (d === LD.notify_reward && len === 24) {
+  if (d === LD.notify_reward && len === 24 && ix.accounts.length >= 5) {
+    // NotifyReward in lib.rs: authority, pool, mint, the funder's account, then the reward vault the
+    // amount goes to. An amount of 0 only schedules what the budget already holds: it pays no one.
     const [amount, fromBudget] = [r.u64(), r.u64()];
-    return done(ix, "notify_reward", "money", `Pay ${amount.toLocaleString("en-US")} base units of rewards into lock ladder ${say(pool)} (${fromBudget.toLocaleString("en-US")} from its budget).`, [], [pool]);
+    const [mint, vault] = [ix.accounts[2], ix.accounts[4]];
+    return done(ix, "notify_reward", "money", `Pay ${amountOf(amount, mint)} of rewards into lock ladder ${say(pool)}${amount > 0n ? `, to its reward vault ${say(vault)}` : ""} (${amountOf(fromBudget, mint)} from its budget).`, [], amount > 0n ? [vault] : []);
   }
   if (d === LD.initialize_pool && len === 8 + 1 + 24) return done(ix, "initialize_pool", "other", `Open a new lock ladder ${pool}.`);
   if (d === LD.sweep_orphaned_penalty && len === 8) return done(ix, "sweep_orphaned_penalty", "money", `Move lock ladder ${pool}'s unclaimed early-exit penalties to its rewards.`);
@@ -820,6 +888,45 @@ const bodyOf = (v) => (v && Array.isArray(v.data) && v.data[1] === "base64" ? Ui
 /** A read that depends on an earlier one is answered from that read's slot or later, never earlier. */
 const after = (slot) => (slot > 0 ? { minContextSlot: slot } : {});
 
+/**
+ * The chain's own clock, read in the same call as what it vouches for: a node answers from its own
+ * slot, so a node stuck far behind answers with an old clock. Clock sysvar: slot, epoch start,
+ * epoch, leader epoch, then unix_timestamp (i64 at 32).
+ */
+export const CLOCK = "SysvarC1ock11111111111111111111111111111111";
+const SYSVAR_OWNER = "Sysvar1111111111111111111111111111111111111";
+/** The slot the chain's clock says it is from (u64 at 0), or null. */
+export function clockSlotOf(entry) {
+  const b = entry && entry.owner === SYSVAR_OWNER ? bodyOf(entry) : null;
+  if (!b || b.length < 40) return null;
+  const slot = Number(new DataView(b.buffer, b.byteOffset).getBigUint64(0, true));
+  return Number.isSafeInteger(slot) && slot > 0 ? slot : null;
+}
+export function chainMsOf(entry) {
+  const b = entry && entry.owner === SYSVAR_OWNER ? bodyOf(entry) : null;
+  if (!b || b.length < 40) return null;
+  const secs = Number(new DataView(b.buffer, b.byteOffset).getBigInt64(32, true));
+  return Number.isSafeInteger(secs) && secs > 0 ? secs * 1000 : null;
+}
+/**
+ * A call that carries the clock is answered only by a node whose clock is within MAX_CHAIN_LAG_MS
+ * of this server's: an older answer is a misfit, and the next upstream is asked. None current, and
+ * the part is not read: a match is never shown green from a node far behind.
+ */
+function clockMisfit(r, batch, deps) {
+  const i = batch.indexOf(CLOCK);
+  if (i < 0) return null;
+  const chainMs = chainMsOf(r.value[i]);
+  if (chainMs === null) return "the chain's clock could not be read with the answer";
+  if (chainMs < deps.now() - MAX_CHAIN_LAG_MS) return "the node's answer was more than three minutes old";
+  // A clock from the future, or from a slot other than the answer's, vouches for nothing: an answer
+  // that says a slot far ahead would otherwise raise this instance's floor past every node (slotFloor).
+  if (chainMs > deps.now() + MAX_CHAIN_LAG_MS) return "the node's clock was more than three minutes ahead";
+  const clockSlot = clockSlotOf(r.value[i]);
+  if (clockSlot === null || Math.abs(clockSlot - r.context.slot) > CLOCK_SLOT_SLACK) return "the chain's clock was not from the slot the node answered at";
+  return null;
+}
+
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 /** One entry of a base64 getMultipleAccounts answer: null (no account), or its owner, executable flag and data. */
 const isAccount = (v) =>
@@ -851,7 +958,7 @@ async function accounts(keys, deps, extra = {}) {
   for (let i = 0; i < keys.length; i += 100) batches.push(keys.slice(i, i + 100));
   const settled = await Promise.allSettled(
     batches.map((batch) =>
-      rpc("getMultipleAccounts", [batch, { ...FINAL, ...extra }], deps, (r) => accountsMisfit(r, batch.length, extra.minContextSlot)).catch((e) => {
+      rpc("getMultipleAccounts", [batch, { ...FINAL, ...extra }], deps, (r) => accountsMisfit(r, batch.length, extra.minContextSlot) ?? clockMisfit(r, batch, deps)).catch((e) => {
         deps.stop ??= e;
         throw e;
       }),
@@ -886,6 +993,7 @@ const OPEN = new Set(["draft", "active", "approved", "executing"]);
  */
 function programRow(p, program, data) {
   const problems = [];
+  let cut = false;
   let executable = false;
   let pointsHere = false;
   if (program === null) problems.push(`program ${p.program} does not exist`);
@@ -894,8 +1002,16 @@ function programRow(p, program, data) {
     const b = bodyOf(program);
     if (!executable) problems.push("the program account is not executable");
     if (program.owner !== LOADER) problems.push(`the program is owned by ${program.owner}, not the upgradeable loader`);
-    if (!b || b.length < 36 || new DataView(b.buffer, b.byteOffset).getUint32(0, true) !== 2) problems.push("the program account does not point at a code account");
-    else if (base58.encode(b.subarray(4, 36)) !== p.programData) problems.push(`Its code account is ${base58.encode(b.subarray(4, 36))}. Our record says ${p.programData}.`);
+    // Bytes too short to hold a tag are a node's cut answer, not the chain's: not read (a later read
+    // may give them whole). A tag that says something else is the chain's answer, and a difference.
+    if (!b || b.length < 4) {
+      problems.push("the program account could not be read");
+      cut = true;
+    } else if (new DataView(b.buffer, b.byteOffset).getUint32(0, true) !== 2) problems.push("the program account does not point at a code account");
+    else if (b.length < 36) {
+      problems.push("the program account could not be read whole");
+      cut = true;
+    } else if (base58.encode(b.subarray(4, 36)) !== p.programData) problems.push(`Its code account is ${base58.encode(b.subarray(4, 36))}. Our record says ${p.programData}.`);
     else pointsHere = program.owner === LOADER;
   }
   let upgradeAuthority = null;
@@ -907,8 +1023,14 @@ function programRow(p, program, data) {
     if (data === null) problems.push(`code account ${p.programData} does not exist`);
     // Its header is trusted only from an account the loader owns: any other could say anything.
     else if (data.owner !== LOADER) problems.push(`its code account is owned by ${data.owner}, not the upgradeable loader`);
-    else if (!b || b.length < 13 || new DataView(b.buffer, b.byteOffset).getUint32(0, true) !== 3) problems.push("the code account is not a program data account");
-    else {
+    else if (!b || b.length < 4) {
+      problems.push("the code account could not be read");
+      cut = true;
+    } else if (new DataView(b.buffer, b.byteOffset).getUint32(0, true) !== 3) problems.push("the code account is not a program data account");
+    else if (b.length < 13) {
+      problems.push("the code account could not be read whole");
+      cut = true;
+    } else {
       lastDeploySlot = Number(new DataView(b.buffer, b.byteOffset).getBigUint64(4, true));
       if (b[12] === 1 && b.length >= 45) [upgradeAuthority, keyRead] = [base58.encode(b.subarray(13, 45)), true];
       else if (b[12] === 0) keyRead = true;
@@ -933,10 +1055,11 @@ function programRow(p, program, data) {
     registry_upgrade_authority: p.upgradeAuthority,
     last_deploy_slot: lastDeploySlot,
     matches_registry: problems.length === 0,
-    problems,
+    // Each its own line on the card: said as a sentence, with a capital and a full stop.
+    problems: problems.map((x) => x[0].toUpperCase() + x.slice(1) + (x.endsWith(".") ? "" : ".")),
     // Read, but not all of it: an upgrade key whose bytes did not decode. Shown as it is, and the
     // answer is not kept as a whole one (isWhole): a later read may decode it.
-    complete: !keyUnreadable,
+    complete: !keyUnreadable && !cut,
   };
 }
 
@@ -1031,21 +1154,29 @@ async function readOnce({ fetchImpl, env, nowMs }) {
   };
   const seen = { multisig: null };
   const queueDeps = part();
-  const first = accounts([MULTISIG], queueDeps);
-  // The programs are read from the vault's first read's slot on, and never from before the last
-  // programs read of this instance: a node behind either is refused, and the next one asked. So a
-  // lagging node cannot show an old upgrade key as a fresh match. Their own slot and time go with
-  // them (`programs_slot`, `programs_read_at`): the page dates a match by its own read.
+  // The vault's rules, with the chain's clock as evidence the node answering is current.
+  // From no earlier than this instance's floor: a node behind what was already shown is not used.
+  const first = accounts([MULTISIG, CLOCK], queueDeps, after(slotFloor));
+  // The programs are read at once, beside the vault, from no earlier than this instance's floor
+  // (the latest slot it has read the vault or the programs at), with the chain's clock (a node more than MAX_CHAIN_LAG_MS behind is refused,
+  // and the next asked): a slow vault read does not hold them up, and a cold instance with no
+  // floor still shows only a current read. When the vault's first read answers from a later slot,
+  // they are read again from that slot; when it fails, their own read stands. Their own slot and
+  // time go with them (`programs_slot`, `programs_read_at`): the page dates a match by its own read.
+  const programKeys = [...VENUE_PROGRAMS.flatMap((p) => [p.program, p.programData]), CLOCK];
   const readPrograms = async () => {
-    const msSlot = await first.then((r) => r.slot, () => 0);
-    const min = Math.max(msSlot, programsFloor);
-    const r = await accounts(VENUE_PROGRAMS.flatMap((p) => [p.program, p.programData]), part(), { dataSlice: { offset: 0, length: 45 }, ...after(min) });
+    const deps = part();
+    const read = (min) => accounts(programKeys, deps, { dataSlice: { offset: 0, length: 45 }, ...after(min) });
+    let r = await read(slotFloor);
+    const msSlot = await first.then((x) => x.slot, () => 0);
+    if (r.firstSlot < msSlot) r = await read(msSlot);
     return { ...r, at: nowMs() };
   };
   const [queueSettled, progSettled] = await Promise.allSettled([readQueue(queueDeps, seen, first), readPrograms()]);
   await settle();
   const progRead = progSettled.status === "fulfilled" ? progSettled.value : null;
-  if (progRead) programsFloor = Math.max(programsFloor, progRead.firstSlot);
+  // The floor rises only from answers that passed the clock check: never to a slot no node has reached.
+  slotFloor = Math.max(slotFloor, progRead?.firstSlot ?? 0, await first.then((x) => x.slot, () => 0));
   const programs = progRead ? VENUE_PROGRAMS.map((p, i) => programRow(p, progRead.value[2 * i], progRead.value[2 * i + 1])) : VENUE_PROGRAMS.map(notReadRow);
   const programsSlot = progRead ? progRead.firstSlot : null;
   const programsReadAt = progRead ? progRead.at : null;
@@ -1246,9 +1377,16 @@ const isWhole = (answer) => answer.programs.every((p) => p.read && p.complete);
  */
 async function refresh({ fetchImpl, env, nowMs, mayRefresh }) {
   try {
-    if (!(await mayRefresh())) throw own(`the reader's ${REFRESHES_PER_MIN} chain reads a minute are used, or could not be counted just now`);
+    if (!(await mayRefresh())) {
+      if (lastWhole && nowMs() - lastWhole.read_at < KEEP_LAST_MS) {
+        cache = { at: nowMs(), ms: RETRY_AFTER_MS, answer: lastWhole };
+        return lastWhole;
+      }
+      throw own(`the reader's ${REFRESHES_PER_MIN} chain reads a minute are used, or could not be counted just now`);
+    }
     const answer = await readOnce({ fetchImpl, env, nowMs });
     cache = { at: nowMs(), ms: isWhole(answer) ? CACHE_MS : RETRY_AFTER_MS, answer };
+    if (isWhole(answer)) lastWhole = answer;
     return answer;
   } catch (e) {
     const err = e instanceof Error ? e : new Error(String(e));
@@ -1286,6 +1424,52 @@ export async function readVaultQueue({
   return inflight;
 }
 
+/**
+ * The breaker, charged once for the read about to start. A request that comes while that charge is
+ * asked waits on it and shares its answer; one that comes while the read runs joins the read, not
+ * charged. The charge is asked with a reply that only records, and a refusal is written to each
+ * request's own reply.
+ */
+async function breakerAdmits(res) {
+  if (inflight) return true;
+  admission ??= (async () => {
+    const said = recordingReply();
+    const ok = await checkGlobalLimit(said, ROUTE_BREAKER);
+    return { ok, said };
+  })().finally(() => {
+    admission = null;
+  });
+  const { ok, said } = await admission;
+  if (!ok) said.writeTo(res);
+  return ok;
+}
+
+/** A reply that keeps what is written to it, to write it again to each request that shares it. */
+function recordingReply() {
+  const headers = [];
+  let code = 0;
+  let body;
+  const r = {
+    setHeader: (k, v) => {
+      headers.push([k, v]);
+      return r;
+    },
+    status: (c) => {
+      code = c;
+      return r;
+    },
+    json: (b) => {
+      body = b;
+      return r;
+    },
+    writeTo: (res) => {
+      for (const [k, v] of headers) res.setHeader(k, v);
+      if (code) res.status(code).json(body);
+    },
+  };
+  return r;
+}
+
 function setCors(req, res) {
   const origin = req.headers?.origin || "";
   if (origin && isOriginAllowed(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
@@ -1301,14 +1485,18 @@ export async function handleVaultQueue(req, res, { fetchImpl = globalThis.fetch,
   if (!isRequestOriginAllowed(req)) return res.status(403).json({ error: "Origin not allowed" });
   // A kept answer costs the chain nothing, so it is given before any limit is charged, as
   // venueTvl.js does: requests that cost nothing upstream never spend the breaker. A request
-  // that would start a read is charged per address, and the breaker when no read is running.
+  // that would start a read is charged per address, then looks again (a read may have ended
+  // meanwhile), and the breaker is charged once for the read that starts (breakerAdmits).
   if (!kept(nowMs)) {
     if (!(await checkRateLimit(req, res, ROUTE_LIMIT))) return;
-    if (!inflight && !(await checkGlobalLimit(res, ROUTE_BREAKER))) return;
+    if (!kept(nowMs) && !(await breakerAdmits(res))) return;
   }
   try {
     const answer = await readVaultQueue({ fetchImpl, env, nowMs, ...(mayRefresh ? { mayRefresh } : {}) });
-    res.setHeader("Cache-Control", isWhole(answer) ? `s-maxage=${EDGE_MAX_AGE_SEC}, stale-while-revalidate=${SWR_SECS}` : "private, no-store");
+    // An answer older than its cache time (the last whole one, given when the budget refused) is
+    // this instance's to give, dated as read: the edge never keeps it as if just read.
+    const edge = isWhole(answer) && nowMs() - answer.read_at < CACHE_MS;
+    res.setHeader("Cache-Control", edge ? `s-maxage=${EDGE_MAX_AGE_SEC}, stale-while-revalidate=${SWR_SECS}` : "private, no-store");
     return res.status(200).json(answer);
   } catch (e) {
     // The queue was not read. The vault's rules and the program rows go with the answer, each as

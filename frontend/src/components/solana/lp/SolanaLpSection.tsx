@@ -29,7 +29,7 @@ import type { LpDoorAnchor } from './lpDoor';
 import { useSheet } from '../../sheet/sheetContext';
 import { SHEET_PRESS, sheetHref, sheetRoom } from '../../../lib/sheet';
 import { bringIntoView } from '../../../lib/bringIntoView';
-import { QueuedVaultChanges, QueuedVaultWarning } from '../vaultQueue/QueuedVaultChanges';
+import { QueuedVaultAlert, QueuedVaultChanges, QueuedVaultWarning } from '../vaultQueue/QueuedVaultChanges';
 
 /**
  * The Solana LP section on /pools (owner, 2026-10-14:
@@ -245,10 +245,14 @@ function LpBody({ readers, mode, reloadKey, home, door, module }: { readers: LpR
     />
   );
 
+  // The sheet draws no Risks drop-down (LpDisclosure): when something loud is queued in the vault,
+  // its warning and the list sit above the forms, beside a deposit and its review (CodeRabbit,
+  // 2026-12-10). A quiet queue adds nothing to the screens the island drew.
   if (homeMint && sheet) {
     return (
       <div className="flex flex-col gap-3" data-testid="lp-section" data-lp-mode={mode} data-lp-sheet="">
         {writesTop}
+        <QueuedVaultAlert />
         {finder}
       </div>
     );
@@ -259,6 +263,7 @@ function LpBody({ readers, mode, reloadKey, home, door, module }: { readers: LpR
     return (
       <div className="flex flex-col gap-4" data-testid="lp-section" data-lp-mode={mode} data-lp-module="">
         {writesTop}
+        <QueuedVaultAlert />
         {finder}
         {positions}
       </div>
@@ -270,6 +275,8 @@ function LpBody({ readers, mode, reloadKey, home, door, module }: { readers: LpR
       <div className="flex flex-col gap-3" data-testid="lp-section" data-lp-mode={mode} data-lp-home="">
         <LpEarnLine />
         {writesTop}
+        {/* Above the Add form, where a deposit starts: the vault's one line, when it has one (as the sheet's). */}
+        <QueuedVaultWarning />
         {finder}
         {/* No Your positions card: each Add form carries its own Connect, and a wallet's
             shares are on the Pools page (/pools). The full notice is one drop-down. */}
@@ -285,6 +292,9 @@ function LpBody({ readers, mode, reloadKey, home, door, module }: { readers: LpR
     <div className="flex flex-col gap-4" data-testid="lp-section" data-lp-mode={mode}>
       <LpEarnLine />
       {writesTop}
+      {/* Above the Add form, where a deposit starts: the vault's one line, when it has one (as the sheet's).
+          The Risks at the end hold the list (the independent read, 2026-12-10: it was 2,896 px down). */}
+      <QueuedVaultWarning />
       {finder}
       {positions}
       {allPools}
@@ -374,9 +384,7 @@ export function LpDisclosure({ programId, mode = 'off', programBelow = true, bar
   // "The program" (VenueProgramCard) is the last section of every page that mounts this one.
   const risks = (
       <>
-        {/* Outside the drop-down, and only when something loud is queued in the vault: with the earliest
-            time it can run (owner's rule: warnings stay visible; roadmap item 20). */}
-        <QueuedVaultWarning />
+        {/* The vault's one line outside the drop-down is the section's, above its Add form (LpInner). */}
         <FinePrint summary="Risks">
           {/* The vault risk in one sentence, once on screen and now here (owner, 2026-10-17: "remove this warning from everywhere").
               It says the changes below have no outside audit and to add only what you can afford to lose, so they are not said twice. */}

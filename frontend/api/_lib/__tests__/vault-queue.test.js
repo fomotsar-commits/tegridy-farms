@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { base58 } from "@scure/base";
 import REGISTRY from "../../../scripts/addresses.json";
-import { FX, chain as serveChain } from "../../__tests__/__fixtures__/vault-queue/chain.js";
+import { FX, CLOCK, clockAccount, chain as serveChain } from "../../__tests__/__fixtures__/vault-queue/chain.js";
 
 vi.mock("../ratelimit.js", () => ({
   checkRateLimit: vi.fn(async () => true),
@@ -41,6 +41,9 @@ const {
   VENUE_PROGRAMS,
   REGISTRY_MULTISIG,
   KNOWN_ACCOUNTS,
+  VAULT_FUNDS,
+  KEEP_LAST_MS,
+  MAX_CHAIN_LAG_MS,
   CACHE_MS,
   READ_DEADLINE_MS,
   MAX_TRIES,
@@ -365,8 +368,11 @@ describe("readVaultQueue: the live read", () => {
     await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
     expect(calls.length).toBeLessThanOrEqual(6); // the five reads, and the multisig read again after the scan
     expect(calls.every((c) => c.method === "getMultipleAccounts")).toBe(true);
-    const programs = calls.find((c) => c.n === 8);
+    const programs = calls.find((c) => c.keys.includes(VENUE_PROGRAMS[0].program));
+    expect(programs.n).toBe(9); // the four programs, their four code accounts, and the chain's clock
+    expect(programs.keys.at(-1)).toBe(CLOCK);
     expect(programs.slice).toEqual({ offset: 0, length: 45 });
+    expect(calls[0].keys).toEqual([MULTISIG, CLOCK]); // the vault's rules, with the clock
   });
 
   it("keeps a good answer for a few minutes, so a second visitor costs nothing", async () => {
@@ -466,10 +472,11 @@ describe("pinned to the registry (scripts/addresses.json)", () => {
     }
   });
 
-  it("every named account is a registry row at its whole address", () => {
+  it("every named account is a registry row at its whole address, or one of the multisig's own vaults (vault-queue.funds.test.js derives those)", () => {
     for (const [address, { id }] of Object.entries(KNOWN_ACCOUNTS)) {
-      expect(row(id)?.address, id).toBe(address);
+      if (!(id in VAULT_FUNDS)) expect(row(id)?.address, id).toBe(address);
     }
+    expect(Object.values(KNOWN_ACCOUNTS).filter(({ id }) => id in VAULT_FUNDS)).toHaveLength(2);
   });
 });
 
@@ -507,7 +514,9 @@ describe("each instruction names the account at its own place (the programs' acc
     ["cancel_cap_raise", "the ladder", LADDER, [SIGNER, NAMED], []],
     ["raise_wallet_cap", "the ladder", LADDER, [SIGNER, NAMED], u64(5)],
     ["declare_degraded", "the ladder", LADDER, [SIGNER, NAMED], []],
-    ["notify_reward", "the ladder", LADDER, [SIGNER, NAMED, OTHER, MORE], [...u64(5), ...u64(1)]],
+    // bayla-ladder NotifyReward: authority, pool, mint, the funder's account, the reward vault.
+    // notify_reward: authority, pool, mint (said as the coin), the funder's account, the reward vault.
+    ["notify_reward", "the ladder", LADDER, [SIGNER, NAMED, K(6), OTHER, K(5)], [...u64(5), ...u64(1)]],
     // ...first when nothing signs for it...
     ["execute_cap_raise", "the ladder", LADDER, [NAMED], []],
     ["sweep_orphaned_penalty", "the ladder", LADDER, [NAMED, OTHER, MORE], []],
@@ -570,6 +579,36 @@ describe("a program row says only what was read of that program", () => {
     expect(q.programs[1]).toMatchObject({ upgrade_authority: null, upgrade_authority_read: false, matches_registry: false });
     expect(q.programs[1].problems.join(" ")).toMatch(/could not be read/);
     expect(q.programs[1].problems.join(" ")).not.toMatch(/no upgrade key/);
+  });
+
+  it.each([
+    ["a code account cut to 12 bytes", (p) => p.programData, 12, /code account could not be read whole/],
+    ["a code account cut to 2 bytes", (p) => p.programData, 2, /code account could not be read/],
+    ["a program account cut before its code account's address ends", (p) => p.program, 20, /program account could not be read whole/],
+  ])("%s is read, but not whole: never kept or cached as a whole answer", async (_shape, which, keep, said) => {
+    // CodeRabbit (2026-12-10): a 12-byte code account was complete: true, so it was kept for two minutes and cached at the edge.
+    const id = which(VENUE_PROGRAMS[1]);
+    const entry = FX.programs[VENUE_PROGRAMS[1].program][id === VENUE_PROGRAMS[1].program ? "program" : "programData"];
+    const cut = Buffer.from(entry.data, "base64").subarray(0, keep);
+    const { fetchImpl, calls } = chain({ override: { [id]: { ...entry, data: Buffer.from(cut).toString("base64") } } });
+    const r = respondR12();
+    await handleVaultQueue({ method: "GET", headers: {}, query: {} }, r, { fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(r.body.programs[1]).toMatchObject({ read: true, matches_registry: false, complete: false });
+    expect(r.body.programs[1].problems.join(" ")).toMatch(said);
+    expect(r.headers["cache-control"]).toBe("private, no-store");
+    const before = calls.length;
+    await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW + RETRY_AFTER_MS });
+    expect(calls.length).toBeGreaterThan(before);
+  });
+
+  it("a program account that points elsewhere is the chain's answer: a difference, kept whole", async () => {
+    const prog = FX.programs[VENUE_PROGRAMS[1].program].program;
+    const b = Buffer.from(prog.data, "base64");
+    b.writeUInt32LE(3, 0); // a tag that is not "points at a code account"
+    const { fetchImpl } = chain({ override: { [VENUE_PROGRAMS[1].program]: { ...prog, data: b.toString("base64") } } });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.programs[1]).toMatchObject({ matches_registry: false, complete: true });
+    expect(q.programs[1].problems.join(" ")).toMatch(/does not point at a code account/);
   });
 
   it("a key read as none is read; a key read whole is read", async () => {
@@ -674,7 +713,8 @@ describe("the read keeps to one deadline, inside the function's limit", () => {
 // The five reads, each told apart by a key only it asks for.
 const BUFFER_18 = "7ZSMwH3NXcJE2Am2Xui2TnziDUz56orwqBKcHeVevHuD";
 const READS = {
-  multisig: (keys) => keys.length === 1 && keys[0] === MULTISIG,
+  // The vault's rules: alone at the end, with the chain's clock at the start.
+  multisig: (keys) => keys[0] === MULTISIG && keys.slice(1).every((k) => k === CLOCK),
   programs: (keys) => keys.includes(VENUE_PROGRAMS[0].program),
   proposals: (keys) => keys.includes(FX.proposals[39].address),
   transactions: (keys) => keys.includes(FX.transactions[39].address),
@@ -1296,7 +1336,7 @@ describe("a program row trusts a code account only from the loader", () => {
     const { fetchImpl } = chain({ override: { [pd.address]: { ...pd, owner: SQUADS_PROGRAM } } });
     const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
     expect(q.programs[0]).toMatchObject({ read: true, matches_registry: false, upgrade_authority: null, upgrade_authority_read: false, last_deploy_slot: null });
-    expect(q.programs[0].problems).toEqual([`its code account is owned by ${SQUADS_PROGRAM}, not the upgradeable loader`]);
+    expect(q.programs[0].problems).toEqual([`Its code account is owned by ${SQUADS_PROGRAM}, not the upgradeable loader.`]);
     expect(q.programs.slice(1).every((p) => p.matches_registry)).toBe(true);
   });
 });
@@ -1356,15 +1396,36 @@ describe("a body cut off at the size cap is let go through its reader, and that 
 });
 
 describe("the programs are read from the vault's own slot on, and dated by their own read", () => {
-  it("a node behind the vault's first read is refused for the programs: an old upgrade key is never shown as fresh", async () => {
+  it("an answer from before the vault's first read is never kept for the programs: they are read again from its slot, so an old upgrade key is never shown", async () => {
     const env = { SOLANA_RPC_URL: "https://rpc.test" };
     // The keyed node lags 50 slots on the programs, where the first program does not exist yet.
     const { fetchImpl, calls } = chain({ lag: { url: env.SOLANA_RPC_URL, hide: [VENUE_PROGRAMS[0].program] } });
     const q = await readVaultQueue({ fetchImpl, env, nowMs: () => NOW });
     const programsCalls = calls.filter((c) => c.keys.includes(VENUE_PROGRAMS[0].program));
-    expect(programsCalls.every((c) => c.minContextSlot === FX.slot)).toBe(true);
+    expect(programsCalls[0].minContextSlot).toBeUndefined(); // asked at once, beside the vault (a cold instance has no floor)
+    expect(programsCalls.slice(1).every((c) => c.minContextSlot === FX.slot)).toBe(true);
     expect(q.programs.every((p) => p.read && p.matches_registry)).toBe(true);
     expect(q.programs_slot).toBe(FX.slot);
+  });
+
+  it("the vault's first read runs out the read's time on every upstream: the programs, asked at once, are still in the 502", async () => {
+    // CodeRabbit (2026-12-10): the programs waited on that read, so by the time it failed there was no time left to ask them.
+    let t = NOW;
+    const { fetchImpl } = serveChain({
+      fn: (impl) => async (url, init) => {
+        if (READS.multisig(JSON.parse(init.body).params[0])) {
+          t += READ_DEADLINE_MS / 2; // each try takes half the read's time, then times out
+          throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+        }
+        return impl(url, init);
+      },
+    });
+    const r = respondR12();
+    await handleVaultQueue({ method: "GET", headers: {}, query: {} }, r, { fetchImpl, env: ENV, nowMs: () => t });
+    expect(r.statusCode).toBe(502);
+    expect(r.body.multisig.read).toBe(false);
+    expect(r.body.programs.every((p) => p.read && p.matches_registry)).toBe(true);
+    expect(r.body.programs_slot).toBe(FX.slot);
   });
 
   it("their own time, not the time the whole read ended", async () => {
@@ -1380,17 +1441,39 @@ describe("the programs are read from the vault's own slot on, and dated by their
     expect(q.read_at).toBe(NOW + 5_000);
   });
 
-  it("never older than the programs this instance already showed", async () => {
+  it("never older than what this instance already showed: the vault and its queue, and the programs", async () => {
     let behind = false;
-    const { fetchImpl } = chain({ slotOf: () => (behind ? FX.slot - 10 : FX.slot) });
+    const { fetchImpl, calls } = chain({ slotOf: () => (behind ? FX.slot - 10 : FX.slot) });
     let t = NOW;
     const first = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => t });
     expect(first.programs_slot).toBe(FX.slot);
     behind = true; // every node now answers from ten slots back
     t = NOW + CACHE_MS;
-    const second = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => t });
-    expect(second.programs.every((p) => !p.read)).toBe(true);
-    expect(second.programs_slot).toBeNull();
+    const n = calls.length;
+    const err = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => t }).then(() => null, (e) => e);
+    expect(err).not.toBeNull(); // the queue is not read from behind the floor either (the independent read, N9)
+    expect(calls.slice(n).filter((c) => READS.multisig(c.keys)).every((c) => c.minContextSlot === FX.slot)).toBe(true);
+    expect(err.programs.every((p) => !p.read)).toBe(true);
+    expect(err.programsSlot).toBeNull();
+  });
+
+  it("the programs could not be read, the vault could: the vault's own slot still holds the floor", async () => {
+    // Found by the round-13b mutation run: the programs' slot hid it whenever they were read.
+    let [programsDown, behind] = [true, false];
+    const { fetchImpl, calls } = serveChain({
+      slotOf: () => (behind ? FX.slot - 10 : FX.slot),
+      fn: (impl) => async (url, init) => (programsDown && READS.programs(JSON.parse(init.body).params[0]) ? new Response("down", { status: 503 }) : impl(url, init)),
+    });
+    let t = NOW;
+    const first = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => t }).then((q) => q, (e) => e);
+    expect(first.programs.every((p) => !p.read)).toBe(true);
+    expect(first.multisig).toMatchObject({ read: true, read_slot: FX.slot });
+    [programsDown, behind] = [false, true]; // the programs answer again, but every node is ten slots back
+    t = NOW + CACHE_MS;
+    const n = calls.length;
+    const err = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => t }).then(() => null, (e) => e);
+    expect(err).not.toBeNull();
+    expect(calls.slice(n).filter((c) => READS.multisig(c.keys)).every((c) => c.minContextSlot === FX.slot)).toBe(true);
   });
 
   it("a 502 carries the programs' own slot and time too", async () => {
@@ -1401,6 +1484,51 @@ describe("the programs are read from the vault's own slot on, and dated by their
     await handleVaultQueue({ method: "GET", headers: {}, query: {} }, r, { fetchImpl, env: ENV, nowMs: () => NOW });
     expect(r.statusCode).toBe(502);
     expect(r.body).toMatchObject({ programs_slot: FX.slot, programs_read_at: NOW });
+  });
+});
+
+describe("evidence the chain read is current: the chain's own clock, read in the same call", () => {
+  // CodeRabbit (2026-12-10, architecture): a cold instance has no floor, and a lagging node can
+  // answer both the vault's read and the programs' read from before an upgrade key changed.
+  const old = (r, { keys }) => {
+    const i = keys.indexOf(CLOCK);
+    if (i >= 0) r.value[i] = { ...r.value[i], data: [clockAccount(NOW - 4 * 60_000).data, "base64"] };
+    return r;
+  };
+
+  it("a node whose clock is more than three minutes old is not asked again: the next one answers, and what is shown is current", async () => {
+    const { fetchImpl, calls } = chain({ mangle: { url: ENV.SOLANA_RPC_URL, fn: old } });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.state).toBe("ok");
+    expect(q.programs.every((p) => p.read && p.matches_registry)).toBe(true);
+    const clocked = calls.filter((c) => c.keys.includes(CLOCK));
+    expect(clocked.some((c) => c.url === ENV.SOLANA_RPC_URL)).toBe(true);
+    expect(clocked.some((c) => c.url !== ENV.SOLANA_RPC_URL)).toBe(true);
+  });
+
+  it("every node more than three minutes old: nothing is shown green, the vault's rules and the programs are not read", async () => {
+    const { fetchImpl } = chain({ clockMs: NOW - 4 * 60_000 });
+    const r = respondR12();
+    await handleVaultQueue({ method: "GET", headers: {}, query: {} }, r, { fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(r.statusCode).toBe(502);
+    expect(r.body.multisig.read).toBe(false);
+    expect(r.body.programs.every((p) => !p.read && !p.matches_registry)).toBe(true);
+    expect(r.headers["cache-control"]).toBe("private, no-store");
+  });
+
+  it("a clock a few seconds behind, as finalized answers are, is current", async () => {
+    const { fetchImpl } = chain({ clockMs: NOW - 20_000 });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.programs.every((p) => p.read && p.matches_registry)).toBe(true);
+  });
+
+  it("an answer without the clock it was asked for is a misfit: the next node is asked", async () => {
+    const { fetchImpl, calls } = chain({
+      mangle: { url: ENV.SOLANA_RPC_URL, fn: (r, { keys }) => (keys.includes(CLOCK) ? ((r.value[keys.indexOf(CLOCK)] = null), r) : r) },
+    });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.state).toBe("ok");
+    expect(calls.filter((c) => c.keys.includes(CLOCK)).some((c) => c.url !== ENV.SOLANA_RPC_URL)).toBe(true);
   });
 });
 
@@ -1481,6 +1609,54 @@ describe("the route's guards: origin gate, per-address limit, breaker; and a kep
     expect(checkGlobalLimit).not.toHaveBeenCalled();
   });
 
+  it("two cold requests at once: the breaker is charged once, and both are answered from the one read", async () => {
+    // CodeRabbit (2026-12-10): both saw no read running while the breaker was asked, and both spent it.
+    const { fetchImpl } = chain();
+    const [a, b] = [respondR12(), respondR12()];
+    await Promise.all([handleVaultQueue(GET, a, { fetchImpl, env: ENV, nowMs: () => NOW }), handleVaultQueue(GET, b, { fetchImpl, env: ENV, nowMs: () => NOW })]);
+    expect(checkRateLimit).toHaveBeenCalledTimes(2);
+    expect(checkGlobalLimit).toHaveBeenCalledTimes(1);
+    expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+    expect(b.body).toEqual(a.body);
+  });
+
+  it("a breaker refusal shared by two requests is written to each one's own reply", async () => {
+    checkGlobalLimit.mockImplementationOnce(async (res) => {
+      res.setHeader("Retry-After", "7");
+      res.status(503).json({ error: "Service temporarily unavailable" });
+      return false;
+    });
+    const { fetchImpl, calls } = chain();
+    const [a, b] = [respondR12(), respondR12()];
+    await Promise.all([handleVaultQueue(GET, a, { fetchImpl, env: ENV, nowMs: () => NOW }), handleVaultQueue(GET, b, { fetchImpl, env: ENV, nowMs: () => NOW })]);
+    expect(checkGlobalLimit).toHaveBeenCalledTimes(1);
+    for (const r of [a, b]) {
+      expect(r.statusCode).toBe(503);
+      expect(r.headers["retry-after"]).toBe("7");
+      expect(r.body).toEqual({ error: "Service temporarily unavailable" });
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("a read that ends while a request is charged per address: that request is answered from it, and the breaker is not asked", async () => {
+    // CodeRabbit (2026-12-10): it was asked anyway, and could answer 503 with a kept answer ready.
+    const { fetchImpl } = chain();
+    let firstDone;
+    const done = new Promise((ok) => { firstDone = ok; });
+    checkRateLimit.mockImplementationOnce(async () => true).mockImplementationOnce(async () => {
+      await done; // the per-address check takes as long as the first read
+      return true;
+    });
+    const a = respondR12();
+    const b = respondR12();
+    const first = handleVaultQueue(GET, a, { fetchImpl, env: ENV, nowMs: () => NOW }).then(() => firstDone());
+    const second = handleVaultQueue(GET, b, { fetchImpl, env: ENV, nowMs: () => NOW });
+    await Promise.all([first, second]);
+    expect(checkGlobalLimit).toHaveBeenCalledTimes(1); // the first request's read only
+    expect(b.statusCode).toBe(200);
+    expect(b.body).toEqual(a.body);
+  });
+
   it("a request that joins a read already running is charged per address, not to the breaker", async () => {
     let release;
     const gate = new Promise((ok) => { release = ok; });
@@ -1550,7 +1726,10 @@ describe("each action says whom it pays, with the name this site has for it", ()
     ["the island's share collected from a range pool", { programId: P1.program, accounts: [VAULT, X, K(44), K(45), K(46), K(47), K(48), PAYEE, PAYEE_2], data: Uint8Array.from([...ixDisc("collect_fund_fee"), ...u64(1), ...u64(1)]) }, [PAYEE, PAYEE_2]],
     // range collect_remaining_rewards.rs: reward_funder, funder_token_account (where they go back to), pool.
     ["a range pool's unearned rewards taken back", { programId: P1.program, accounts: [VAULT, PAYEE, X, K(44)], data: Uint8Array.from([...ixDisc("collect_remaining_rewards"), 0]) }, [PAYEE]],
-    ["rewards paid into a lock ladder", { programId: LADDER, accounts: [VAULT, PAYEE, K(44), K(45)], data: Uint8Array.from([...ixDisc("notify_reward"), ...u64(5), ...u64(1)]) }, [PAYEE]],
+    // bayla-ladder NotifyReward: authority, pool, mint, the funder's account, then the reward vault the amount goes to.
+    ["rewards paid into a lock ladder", { programId: LADDER, accounts: [VAULT, X, K(44), K(45), PAYEE], data: Uint8Array.from([...ixDisc("notify_reward"), ...u64(5), ...u64(1)]) }, [PAYEE]],
+    // cp-swap SweepFees: authority, pool, config, two vaults, two mints, then the collector's two token accounts.
+    ["a swap pool's fee share swept to its collector", { programId: P0.program, accounts: [K(44), X, K(45), K(46), K(47), K(48), K(49), PAYEE, PAYEE_2], data: Uint8Array.from([...ixDisc("sweep_fees"), 1]) }, [PAYEE, PAYEE_2]],
   ];
 
   it.each(cases)("%s: says whom it pays, and that address is in its words", (_shape, ix, payees) => {
@@ -1566,6 +1745,28 @@ describe("each action says whom it pays, with the name this site has for it", ()
     expect(a.paysTo).toEqual([{ address: fee, label: "the vault's wrapped-SOL fee account" }]);
   });
 
+  it("each lock ladder's reward vault is named (addresses.json), so a reward top-up stays calm", () => {
+    const pool = "Bq6jovnQhayMjr5RqsezGMxgmF5851mqFAhX6LrsXTXV";
+    const vault = "3yFvfhdRS9WNJEwVec7fgB3KRcKAi7Lo4jUyzzDMPAK1";
+    const a = describeInstruction({ programId: LADDER, accounts: [VAULT, pool, K(44), K(45), vault], data: Uint8Array.from([...ixDisc("notify_reward"), ...u64(5), ...u64(0)]) });
+    expect(a.paysTo).toEqual([{ address: vault, label: "the BAYLA lock ladder's reward vault" }]);
+    for (const id of ["bobo", "soy", "brainlet", "rizz"]) {
+      expect(KNOWN_ACCOUNTS[row(`ladder-reward-vault-${id}`).address]?.id).toBe(`ladder-reward-vault-${id}`);
+      expect(KNOWN_ACCOUNTS[row(`ladder-pool-${id}`).address]?.id).toBe(`ladder-pool-${id}`);
+    }
+  });
+
+  it("a swap pool's fee sweep without its two token accounts is raw, never a payout to no one", () => {
+    // CodeRabbit (2026-12-10): it was a calm "money" action that paid no one, so an unnamed collector account stayed quiet.
+    const a = describeInstruction({ programId: P0.program, accounts: [K(44), X, K(45), K(46), K(47), K(48), K(49), PAYEE], data: Uint8Array.from([...ixDisc("sweep_fees"), 0]) });
+    expect(a).toMatchObject({ decoded: false, kind: "unknown", paysTo: [] });
+  });
+
+  it("rewards into a lock ladder without its reward vault are raw", () => {
+    const a = describeInstruction({ programId: LADDER, accounts: [VAULT, X, K(44), K(45)], data: Uint8Array.from([...ixDisc("notify_reward"), ...u64(5), ...u64(1)]) });
+    expect(a).toMatchObject({ decoded: false, kind: "unknown", paysTo: [] });
+  });
+
   it("a range pool's fee collect without its two recipients is raw, never a payout to no one", () => {
     const a = describeInstruction({ programId: P1.program, accounts: [VAULT, X], data: Uint8Array.from([...ixDisc("collect_protocol_fee"), ...u64(1), ...u64(1)]) });
     expect(a).toMatchObject({ decoded: false, kind: "unknown", paysTo: [] });
@@ -1574,7 +1775,8 @@ describe("each action says whom it pays, with the name this site has for it", ()
   it("an action that pays no one says so: an empty list", () => {
     const none = [
       describeInstruction({ programId: P0.program, accounts: [VAULT, "CapqvAA9HvERTwzmE26xrtFhMaNcaXXoQUADpBWqWjKy"], data: Uint8Array.from([...ixDisc("update_amm_config"), 0, ...u64(3000)]) }),
-      describeInstruction({ programId: P0.program, accounts: [VAULT, X], data: Uint8Array.from([...ixDisc("sweep_fees"), 0]) }),
+      // An amount of 0 schedules what the ladder's budget already holds: nothing is paid in.
+      describeInstruction({ programId: LADDER, accounts: [VAULT, X, K(44), K(45), PAYEE], data: Uint8Array.from([...ixDisc("notify_reward"), ...u64(0), ...u64(1)]) }),
       describeInstruction({ programId: LOADER, accounts: [P0.programData, VAULT, PAYEE], data: Uint8Array.from(le32(4)) }),
       describeConfigAction({ tag: 2, newThreshold: 1 }),
       describeInstruction({ programId: "Stake11111111111111111111111111111111111111", accounts: [VAULT], data: Uint8Array.of(9) }),
@@ -1593,12 +1795,116 @@ describe("each action says whom it pays, with the name this site has for it", ()
     expect(a.kind).toBe("keys");
   });
 
+  it("a spending limit removed is a change to the vault's rules too, and pays no one", () => {
+    // CodeRabbit (2026-12-10): it was "money", so a limit's removal sat calm in the count.
+    const a = describeConfigAction({ tag: 5, spendingLimit: K(1) });
+    expect(a).toMatchObject({ kind: "keys", paysTo: [] });
+  });
+
   it("the live queue: #18 pays the team's deploy key and #39 the vault's own fee account, both by name", async () => {
     __resetVaultQueue();
-    const answer = JSON.parse(JSON.stringify(await readVaultQueue({ fetchImpl: serveChain().fetchImpl, env: ENV })));
+    const answer = JSON.parse(JSON.stringify(await readVaultQueue({ fetchImpl: serveChain().fetchImpl, env: ENV, nowMs: () => NOW })));
     const pays = Object.fromEntries(answer.queued.map((p) => [p.index, p.actions.flatMap((a) => a.paysTo)]));
     expect(pays[18]).toEqual([{ address: "CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg", label: "the team's deploy key" }]);
     expect(pays[37]).toEqual([{ address: VAULT, label: "the team's vault" }]);
     expect(pays[39]).toEqual([{ address: "2sa31zceMSTAAbSu5wfSnNA6sBYzS7r97nvZYaQouEXa", label: "the vault's wrapped-SOL fee account" }]);
+  });
+});
+
+// ── The independent read of 36b0264a6 + 992a0dcdc (2026-12-10): each rule below failed before ──
+
+describe("the reward funds have their names before #1465 pays from them (N12)", () => {
+  it.each([
+    ["DJzJnSdybNQEBmrKJC17zJ4RJ7rHbXoznyrxwrhwDHqk", "the stakers' reward fund"],
+    ["9bxWHLtNnfXDU6c6yeGfrgrBwh2jWxFe8tpLpVUqBsMk", "the LPs' reward fund"],
+  ])("SOL sent to %s is a payout to %s: named, so never loud", (fund, label) => {
+    const a = describeInstruction({ programId: "11111111111111111111111111111111", accounts: [VAULT, fund], data: Uint8Array.from([2, 0, 0, 0, ...u64(1_000_000_000)]) });
+    expect(a.paysTo).toEqual([{ address: fund, label }]);
+    expect(a.say).toContain(fund);
+  });
+});
+
+describe("amounts in their own coin where the coin is known (N13)", () => {
+  const BAYLA = "7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump";
+  const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const BAYLA_POOL = "Bq6jovnQhayMjr5RqsezGMxgmF5851mqFAhX6LrsXTXV";
+  const TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+  it("rewards into the BAYLA lock ladder are said in BAYLA", () => {
+    const a = describeInstruction({ programId: LADDER, accounts: [VAULT, BAYLA_POOL, BAYLA, K(45), K(46)], data: Uint8Array.from([...ixDisc("notify_reward"), ...u64(50_000_000_000), ...u64(1_500_000)]) });
+    expect(a.say).toMatch(/^Pay 50,000 BAYLA of rewards into lock ladder /);
+    expect(a.say).toContain("(1.5 BAYLA from its budget)");
+    expect(a.say).not.toContain("base units");
+  });
+  it("a coin this site does not know stays in the chain's base units, with its whole address", () => {
+    const a = describeInstruction({ programId: LADDER, accounts: [VAULT, K(44), K(47), K(45), K(46)], data: Uint8Array.from([...ixDisc("notify_reward"), ...u64(5), ...u64(1)]) });
+    expect(a.say).toContain(`Pay 5 base units of token ${K(47)} of rewards`);
+  });
+  it("a send from the vault's USDC fee account is said in USDC, with the coin's whole address", () => {
+    const a = describeInstruction({ programId: TOKEN, accounts: ["3gGzyz6cushQWNTAYRj4qJoQJyGcqdctXh98vNwBRvZ6", K(44), VAULT], data: Uint8Array.from([3, ...u64(25_000_000_000)]) });
+    expect(a.say).toMatch(new RegExp(`^Send 25,000 USDC \\(token ${USDC}\\) from token account `));
+  });
+  it("a send from a token account this site does not know stays in base units", () => {
+    const a = describeInstruction({ programId: TOKEN, accounts: [K(43), K(44), VAULT], data: Uint8Array.from([3, ...u64(25_000_000_000)]) });
+    expect(a.say).toMatch(/^Send 25,000,000,000 base units from token account /);
+  });
+  it("a USDC spending limit is said in USDC", () => {
+    const a = describeConfigAction({ tag: 4, createKey: K(1), vaultIndex: 0, mint: USDC, amount: 25_000_000_000n, period: 1, members: [K(2)], destinations: [] });
+    expect(a.say).toContain(`spend up to 25,000 USDC (token ${USDC})`);
+  });
+});
+
+describe("a program's problems are sentences (N13)", () => {
+  it("each starts with a capital and ends with a full stop", async () => {
+    const pd = FX.programs[VENUE_PROGRAMS[0].program].programData;
+    const { fetchImpl } = chain({ override: { [pd.address]: { ...pd, data: Buffer.from(pd.data, "base64").subarray(0, 2).toString("base64") } } });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.programs[0].problems).toEqual(["The code account could not be read."]);
+  });
+});
+
+describe("the chain's clock vouches only for its own slot, and only from now (N10)", () => {
+  it("a clock more than three minutes ahead is a misfit: the next node answers", async () => {
+    const { fetchImpl, calls } = chain({ clockMs: NOW + MAX_CHAIN_LAG_MS + 60_000 });
+    const err = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW }).then(() => null, (e) => e);
+    expect(err).not.toBeNull();
+    expect(calls.some((c) => c.url !== ENV.SOLANA_RPC_URL)).toBe(true);
+  });
+  it("an answer that says a slot far ahead of its own clock never raises the floor: the next refresh reads every program", async () => {
+    let glitch = true;
+    const { fetchImpl } = chain({
+      mangle: { url: ENV.SOLANA_RPC_URL, fn: (r) => (glitch ? { ...r, context: { slot: r.context.slot + 100_000 } } : r) },
+    });
+    let t = NOW;
+    const first = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => t });
+    expect(first.programs_slot).toBe(FX.slot); // the glitching node's answer was not used
+    glitch = false;
+    t = NOW + CACHE_MS;
+    const second = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => t });
+    expect(second.programs.every((p) => p.read)).toBe(true);
+    expect(second.programs_slot).toBe(FX.slot);
+  });
+});
+
+describe("a refused refresh gives the last whole answer, dated as read (N8)", () => {
+  it("within KEEP_LAST_MS: 200, its own read time, never kept at the edge; past it: 502", async () => {
+    const { fetchImpl } = chain();
+    let t = NOW;
+    let budget = true;
+    const ask = async () => {
+      const r = respondR12();
+      await handleVaultQueue({ method: "GET", headers: {}, query: {} }, r, { fetchImpl, env: ENV, nowMs: () => t, mayRefresh: async () => budget });
+      return r;
+    };
+    const a = await ask();
+    expect(a.statusCode).toBe(200);
+    budget = false;
+    t = NOW + CACHE_MS + 1_000;
+    const b = await ask();
+    expect(b.statusCode).toBe(200);
+    expect(b.body.read_at).toBe(a.body.read_at);
+    expect(b.headers["cache-control"]).toBe("private, no-store");
+    t = NOW + KEEP_LAST_MS + 1_000;
+    const c = await ask();
+    expect(c.statusCode).toBe(502);
   });
 });

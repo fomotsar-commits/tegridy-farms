@@ -7,12 +7,22 @@
 // refused either way, and any other is admitted as before.
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from "vitest";
 
-const store = vi.hoisted(() => ({ mode: "throw", redis: "ok", sets: new Map() }));
+const store = vi.hoisted(() => ({ mode: "throw", redis: "ok", sets: new Map(), construct: "ok", configs: [], zremMs: 0 }));
 
 // The store's sorted sets, for takeGlobalToken's log: each command as Redis does it, one
-// transaction applied whole. "throw" fails the transaction; "slow" never answers.
+// transaction applied whole. "throw" fails the transaction; "slow" never answers; "late" applies
+// it at once and answers 1.5 seconds later; "notCount" answers with a count that is not a number.
+// A client given a `signal` (the budget's) gives up on a request after a second, as the real one
+// does with AbortSignal.timeout. `zremMs` is how long a removal takes to land. `construct:
+// "throw"` is a URL the client cannot be made from (the real constructor throws on an invalid
+// URL); each client's config is kept.
 vi.mock("@upstash/redis", () => ({
   Redis: class FakeRedis {
+    constructor(config) {
+      if (store.construct === "throw") throw new TypeError("Failed to parse URL from not a url");
+      store.configs.push(config);
+      this.config = config;
+    }
     multi() {
       const ops = [];
       const set = (k) => store.sets.get(k) ?? store.sets.set(k, new Map()).get(k);
@@ -23,13 +33,21 @@ vi.mock("@upstash/redis", () => ({
         pexpire: () => (ops.push(() => 1), tx),
         exec: async () => {
           if (store.redis === "throw") throw new Error("upstash unreachable");
-          if (store.redis === "slow") return new Promise(() => {});
-          return ops.map((op) => op());
+          const cut = (p) => (this.config?.signal ? Promise.race([p, new Promise((_, no) => setTimeout(() => no(new DOMException("This operation was aborted", "AbortError")), 1_000))]) : p);
+          if (store.redis === "slow") return cut(new Promise(() => {}));
+          if (store.redis === "late") {
+            const out = ops.map((op) => op());
+            return cut(new Promise((ok) => setTimeout(() => ok(out), 1_500)));
+          }
+          const out = ops.map((op) => op());
+          if (store.redis === "notCount") out[2] = String(out[2]);
+          return out;
         },
       };
       return tx;
     }
     async zrem(k, m) {
+      if (store.zremMs) await new Promise((ok) => setTimeout(ok, store.zremMs));
       return store.sets.get(k)?.delete(m) ? 1 : 0;
     }
   },
@@ -132,6 +150,7 @@ describe("takeGlobalToken, against the shared store", () => {
   afterEach(() => {
     vi.useRealTimers();
     store.redis = "ok";
+    store.zremMs = 0;
     store.sets.clear();
   });
   const take = async (identifier, n, limit = 6) => {
@@ -145,8 +164,77 @@ describe("takeGlobalToken, against the shared store", () => {
     expect(await take("edge", 7)).toEqual([true, true, true, true, true, true, false]);
     vi.setSystemTime(T0 + 115_000);
     expect(await take("edge", 6)).toEqual([false, false, false, false, false, false]);
-    vi.setSystemTime(T0 + 119_901); // the first six are now more than 60 seconds old
+    vi.setSystemTime(T0 + 120_901); // the first six are now more than 61 seconds old (the window, and the second a reply may take)
     expect(await take("edge", 7)).toEqual([true, true, true, true, true, true, false]);
+  });
+
+  it("the limit counts the refreshes started: six asked at 0 whose answers come near the second's end leave none at 60.001 seconds, and free the budget after 61", async () => {
+    // CodeRabbit (2026-12-10): scored when asked, a refresh starts when the answer comes, up to a
+    // second later. Scores held only 60 seconds let six more start 60.001 seconds after the first
+    // six were asked: twelve starts in 59 seconds.
+    vi.setSystemTime(T0);
+    expect(await take("starts", 6)).toEqual([true, true, true, true, true, true]);
+    vi.setSystemTime(T0 + 60_001);
+    expect(await take("starts", 6)).toEqual([false, false, false, false, false, false]);
+    vi.setSystemTime(T0 + 61_001);
+    expect(await take("starts", 7)).toEqual([true, true, true, true, true, true, false]);
+  });
+
+  it("a store that writes an admission but answers after the second: refused, and the admission taken out before the refusal is given", async () => {
+    // CodeRabbit (2026-12-10): six such writes held the budget with no refresh run. The removal is
+    // awaited (the independent read, N7): a function frozen as soon as it answers cannot lose it.
+    store.redis = "late";
+    store.zremMs = 200;
+    vi.setSystemTime(T0);
+    const key = "tegridy:late-budget-budget:log";
+    let got = "pending";
+    let heldWhenRefused = null;
+    const p = rl.takeGlobalToken({ limit: 6, windowSec: 60, identifier: "late-budget" }).then((v) => {
+      got = v;
+      heldWhenRefused = store.sets.get(key).size;
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(store.sets.get(key).size).toBe(1); // written all the same, and the client gave up
+    await vi.advanceTimersByTimeAsync(200); // the removal lands
+    await p;
+    expect(got).toBe(false);
+    expect(heldWhenRefused).toBe(0);
+    store.redis = "ok";
+    store.zremMs = 0;
+    expect(await take("late", 7)).toEqual([true, true, true, true, true, true, false]);
+  });
+
+  it("over the limit: the admission is taken back before the refusal is given (awaited, inside the second)", async () => {
+    // The independent read, N6: a take-back left running could be lost, and each lost one counts
+    // against the next minute: six in the first minute, then none for four.
+    vi.setSystemTime(T0);
+    const key = "tegridy:over-budget:log";
+    expect(await take("over", 6)).toEqual([true, true, true, true, true, true]);
+    store.zremMs = 200;
+    let heldWhenRefused = null;
+    const p = rl.takeGlobalToken({ limit: 6, windowSec: 60, identifier: "over" }).then((v) => {
+      heldWhenRefused = store.sets.get(key).size;
+      return v;
+    });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await p).toBe(false);
+    expect(heldWhenRefused).toBe(6);
+  });
+
+  it("an answer whose count is not a number is refused, and its admission taken back", async () => {
+    // The independent read, M26: the isSafeInteger guard had no test.
+    store.redis = "notCount";
+    vi.setSystemTime(T0);
+    expect(await rl.takeGlobalToken({ limit: 6, windowSec: 60, identifier: "odd" })).toBe(false);
+    expect(store.sets.get("tegridy:odd-budget:log").size).toBe(0);
+  });
+
+  it("the budget asks once, cut off at the second: no retries running on after it has answered", async () => {
+    await take("bounded", 1);
+    const budget = store.configs.filter((c) => c.signal);
+    expect(budget).toHaveLength(1);
+    expect(budget[0].retry).toEqual({ retries: 0 });
+    expect(typeof budget[0].signal).toBe("function");
   });
 
   it("keeps only what it admitted: a refused take is taken out of the log again", async () => {
@@ -173,5 +261,26 @@ describe("takeGlobalToken, against the shared store", () => {
     await vi.advanceTimersByTimeAsync(1);
     await p;
     expect(got).toBe(false);
+  });
+});
+
+// A URL the Upstash client cannot be made from: its constructor throws. The request limiters keep
+// their degraded path and a budget only the store may hold refuses: never an error out of either.
+describe("a shared store whose client cannot be made", () => {
+  it("the refresh budget refuses, a shared-only bucket refuses, and a request limiter takes its degraded path", async () => {
+    // CodeRabbit (2026-12-10): getRedis() ran before the try, so the budget threw.
+    store.construct = "throw";
+    vi.resetModules();
+    try {
+      const fresh = await import("../_lib/ratelimit.js");
+      await expect(fresh.takeGlobalToken({ limit: 6, windowSec: 60, identifier: "unmade-budget" })).resolves.toBe(false);
+      const shared = makeRes();
+      await expect(fresh.checkGlobalLimit(shared.res, { limit: 5, windowSec: 60, identifier: "unmade-shared", sharedOnly: true })).resolves.toBe(false);
+      expect(shared.state.statusCode).toBe(503);
+      const route = makeRes();
+      await expect(fresh.checkRateLimit(req, route.res, { limit: 5, windowSec: 60, identifier: "unmade-route" })).resolves.toBe(true);
+    } finally {
+      store.construct = "ok";
+    }
   });
 });
