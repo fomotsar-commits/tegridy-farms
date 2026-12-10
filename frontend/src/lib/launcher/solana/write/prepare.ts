@@ -128,7 +128,8 @@ function b64ToBytes(s: string): Uint8Array {
 /** Every account watched for its SOL alone, in the order the reads return them: the wallets, then those a step may open. */
 const solWatched = (watch: WatchList): PublicKey[] => [...(watch.solAccounts ?? []), ...(watch.mayOpen ?? [])];
 
-async function readPreState(rpc: WriteRpc, watch: WatchList): Promise<PreState> {
+/** The watched accounts as they are now: the baseline a simulation's post-state is measured from. */
+export async function readPreState(rpc: WriteRpc, watch: WatchList): Promise<PreState> {
   const sols = solWatched(watch);
   const keys = [watch.signer, ...watch.tokenAccounts.map((t) => t.account), ...sols];
   const infos = await rpc.getMultipleAccountsInfo(keys, 'confirmed');

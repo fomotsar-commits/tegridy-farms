@@ -47,6 +47,14 @@
 // is tested once more just before it is sent, against the chain as it is then, and held to
 // the same limits as before signing (the deposits pinned to what the review showed). Between
 // that test and the network running it, only each part's floor still holds; the review says so.
+//
+// EVERY TEST AFTER SIGNING STARTS FROM THE WALLET AS IT IS THEN. Its post-state is measured
+// against the watched accounts read again just before it, as preparing reads them: SOL the
+// wallet spent or received while it was signing belongs to no transaction of ours, and
+// counting it would block a good one or hide part of a bad one. The limits stay the ones
+// the review showed. They were worked out from the accounts as they were (which existed,
+// what wrapped SOL each held above its balance), so if any of that changed, nothing is
+// tested against them and nothing is sent: it is built again (`sameFooting`).
 
 import { signThrowCopy } from '../../../solana/walletThrow';
 import { blockhashGone, type NoteBlockhash } from '../../../solana/blockhashWindow';
@@ -56,9 +64,9 @@ import { Transaction, type Connection } from '@solana/web3.js';
 import { clipDetail } from '../curve/read';
 import { explainFailure } from './errors';
 import { computeUnitLimit, decodeIntent } from './intent';
-import { baseFeeOf, checkEffect, serializeBody, simulate, simulatedEffect } from './prepare';
+import { baseFeeOf, checkEffect, readPreState, serializeBody, simulate, simulatedEffect } from './prepare';
 import { LAMPORTS_PER_SIGNATURE, priorityLamports } from './budget';
-import type { NotSent, PreparedCheck, PreparedTx, SolanaChain, SolanaCluster, SubmitDeps, TxConfig, TxKind, TxOutcome, TxSigner, TxVersion, WriteRpc } from './types';
+import type { NotSent, PreState, PreToken, PreparedCheck, PreparedTx, SolanaChain, SolanaCluster, SubmitDeps, TxConfig, TxKind, TxOutcome, TxSigner, TxVersion, WriteRpc } from './types';
 import { decodeV1, signV1WithKeypairs, verifyV1Signatures, type V1Wire } from './v1';
 
 const notSent = (stage: NotSent['stage'], message: string, logs?: string[]): NotSent => ({
@@ -92,6 +100,25 @@ function bodyIntact(want: PreparedCheck['body'], got: PreparedCheck['body']): bo
   return j === want.length;
 }
 
+/**
+ * Did nothing the limits were worked out from change? Each watched token account must still
+ * exist (or not), and hold, for wrapped SOL, the same SOL above its balance (`syncCredit`; its
+ * reserve is fixed when it is opened); for any other token account, or an address that is no
+ * account yet, the same SOL. Balances alone may move, and so may the wallet's own SOL: those
+ * are measured.
+ */
+function sameFooting(was: PreState, now: PreState): boolean {
+  const footing = (t: PreToken) => `${t.exists}:${t.nativeReserve === null ? t.lamports : t.lamports - t.amount}`;
+  for (const [k, t] of was.tokens) {
+    const n = now.tokens.get(k);
+    if (!n || footing(n) !== footing(t)) return false;
+  }
+  return true;
+}
+
+const FOOTING_MOVED =
+  'An account this uses changed after the review (it was opened, closed or topped up), so it cannot be held to what the review showed. Nothing was sent. Start over to build it again.';
+
 /** The words for a test run again after signing: on what a wallet changed, or on a split it did not. */
 interface AgainCopy {
   fails: (why: string) => string;
@@ -122,18 +149,21 @@ const BEFORE_SENDING: AgainCopy = {
 };
 
 /**
- * Simulate the signed transaction against the chain as it is now and hold its effect to the
- * limits it was prepared under. Returns a reason to refuse, or null. `fees` is counted inside,
- * so a fee that cannot be counted is a refusal too.
+ * Simulate the signed transaction against the chain as it is now, measured from the watched
+ * accounts read just before (the header above), and hold its effect to the limits it was
+ * prepared under. Returns a reason to refuse, or null. `fees` is counted inside, so a fee that
+ * cannot be counted is a refusal too.
  */
 async function testAgain(rpc: WriteRpc, p: PreparedTx, tx: Transaction | Uint8Array, fees: () => bigint, copy: AgainCopy): Promise<string | null> {
   try {
+    const now = await readPreState(rpc, p.check.watch);
+    if (!sameFooting(p.check.pre, now)) return FOOTING_MOVED;
     const sim = await simulate(rpc, tx, p.check.watch);
     if (!sim.ok) {
       if (copy.gone && sim.err === 'BlockhashNotFound') return copy.gone;
       return copy.fails(explainFailure(sim.err, sim.logs, p.check.intent.cfg, p.kind).message);
     }
-    const effect = simulatedEffect(p.check.watch, p.check.pre, sim.accounts);
+    const effect = simulatedEffect(p.check.watch, now, sim.accounts);
     if (typeof effect === 'string') return copy.unread(effect);
     const mismatch = checkEffect(effect, p.check.expect, fees());
     if (mismatch) return copy.blocked(mismatch);

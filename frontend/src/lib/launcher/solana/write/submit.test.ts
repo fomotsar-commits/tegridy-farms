@@ -809,6 +809,14 @@ describe('version 1 (SIMD-0385)', () => {
     expect(chain.calls).toContain('sendRawTransaction');
   });
 
+  it('a guarded transaction is re-simulated from the wallet as it is now: SOL it spent while signing is not counted as this one’s', async () => {
+    const { chain, p } = await preparedBuyV1();
+    chain.fund(ME, 10_000_000_000 - 50_000_000);
+    const guard = { programAddress: address(LIGHTHOUSE_PROGRAM_ID.toBase58()), accounts: [], data: new Uint8Array([1]) };
+    const o = await submitPrepared(W(chain), v1Wallet((m) => ({ ...m, instructions: [...m.instructions, guard] })), p, deps);
+    expect(o).toMatchObject({ status: 'confirmed' });
+  });
+
   it('a Lighthouse guard whose re-simulation takes more SOL than the review is blocked, in the words for a wallet’s change', async () => {
     const { chain, p } = await preparedBuyV1();
     takesMore(chain, 1_000_000);

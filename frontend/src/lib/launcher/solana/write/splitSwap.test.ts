@@ -471,6 +471,115 @@ describe('signed as it was built, a split is tested once more just before it is 
   });
 });
 
+// CodeRabbit, 10th review: the test just before sending measured the run against the wallet
+// as it was read for the review. SOL the wallet spent or received while it was signing is not
+// the split's, so the wallet is read again just before that test; and when something the
+// limits were worked out from has changed (an account opened, closed or topped up), the split
+// is not sent and has to be built again.
+describe('the test just before sending starts from the wallet as it is then', () => {
+  const wallet: TxSigner = {
+    publicKey: ME,
+    signTransaction: async () => {
+      throw new Error('a split is version 1 only');
+    },
+    signV1: async (bytes) => signV1WithKeypairs(bytes, [WALLET]),
+  };
+  const deps = { sleep: async () => {}, intervalMs: 1 };
+  const prepared = async (w: World) => {
+    const p = ok(await prepareSplitSwap(W(w.chain), OPEN, splitBuy(w, 6n * SOL)));
+    w.chain.calls = [];
+    return p;
+  };
+  /** From now on the run takes `lamports` more SOL from the wallet than it did for the review. */
+  const takesMore = (w: World, lamports: number) => {
+    const before = w.chain.simulate;
+    w.chain.simulate = (v, config, c) => {
+      const r = before(v, config, c);
+      const [me, ...rest] = r.accounts ?? [];
+      return me ? { ...r, accounts: [{ ...me, lamports: me.lamports - lamports }, ...rest] } : r;
+    };
+  };
+  const MOVED = 'An account this uses changed after the review (it was opened, closed or topped up), so it cannot be held to what the review showed. Nothing was sent. Start over to build it again.';
+
+  it('SOL the wallet spent elsewhere while signing is not counted as the split’s: it is sent', async () => {
+    const w = world();
+    const p = await prepared(w);
+    w.chain.fund(ME, Number(20n * SOL - SOL / 10n));
+    expect(await submitPrepared(W(w.chain), wallet, p, deps)).toMatchObject({ status: 'confirmed' });
+  });
+
+  it('SOL the wallet received while signing does not hide SOL the split would now take: nothing is sent', async () => {
+    const w = world();
+    const p = await prepared(w);
+    w.chain.fund(ME, Number(21n * SOL));
+    takesMore(w, Number(SOL / 2n));
+    expect(await submitPrepared(W(w.chain), wallet, p, deps)).toEqual({
+      status: 'not-sent',
+      stage: 'sign',
+      message: 'Blocked just before sending: the simulation shows more SOL leaving your wallet than this screen says. Nothing was sent.',
+    });
+    expect(w.chain.calls).not.toContain('sendRawTransaction');
+  });
+
+  it('tokens that arrived while signing are only a balance: it is sent', async () => {
+    const w = world();
+    const p = await prepared(w);
+    w.chain.tokenAccount(w.tokenAta, w.mint, ME, 2_500_000n * TOK);
+    expect(await submitPrepared(W(w.chain), wallet, p, deps)).toMatchObject({ status: 'confirmed' });
+    // Wrapped SOL that arrived in an account the wallet already had: its SOL rises with its
+    // balance, so the SOL above the balance, which the limits count, is as it was.
+    const held = world();
+    const reserve = { native: { reserve: BigInt(rent(165)) } };
+    held.chain.tokenAccount(held.wsolAta, WSOL_MINT, ME, SOL, reserve);
+    const q = await prepared(held);
+    held.chain.tokenAccount(held.wsolAta, WSOL_MINT, ME, 2n * SOL, reserve);
+    expect(await submitPrepared(W(held.chain), wallet, q, deps)).toMatchObject({ status: 'confirmed' });
+  });
+
+  it('an account opened, closed or topped up since the review: not tested against the old limits, not sent', async () => {
+    // The wallet's token account closed.
+    const closed = world();
+    const p = await prepared(closed);
+    closed.chain.accounts.delete(closed.tokenAta.toBase58());
+    expect(await submitPrepared(W(closed.chain), wallet, p, deps)).toEqual({ status: 'not-sent', stage: 'sign', message: MOVED });
+    expect(closed.chain.calls).not.toContain('simulateTransaction');
+    expect(closed.chain.calls).not.toContain('sendRawTransaction');
+    // Its wrapped-SOL account opened.
+    const opened = world();
+    const q = await prepared(opened);
+    opened.chain.tokenAccount(opened.wsolAta, WSOL_MINT, ME, 0n, { native: { reserve: BigInt(rent(165)) } });
+    expect(await submitPrepared(W(opened.chain), wallet, q, deps)).toEqual({ status: 'not-sent', stage: 'sign', message: MOVED });
+    expect(opened.chain.calls).not.toContain('sendRawTransaction');
+    // SOL someone sent to its address, where no account is yet: opening it there now costs less.
+    const topped = world();
+    const r = await prepared(topped);
+    topped.chain.fund(topped.wsolAta, 1_000_000);
+    expect(await submitPrepared(W(topped.chain), wallet, r, deps)).toEqual({ status: 'not-sent', stage: 'sign', message: MOVED });
+    expect(topped.chain.calls).not.toContain('sendRawTransaction');
+    // An account opened where only SOL sat, holding that same SOL: an account now, where the review opened one.
+    const bare = world();
+    bare.chain.fund(bare.tokenAta, rent(165));
+    const t = await prepared(bare);
+    bare.chain.tokenAccount(bare.tokenAta, bare.mint, ME, 0n);
+    expect(await submitPrepared(W(bare.chain), wallet, t, deps)).toEqual({ status: 'not-sent', stage: 'sign', message: MOVED });
+    expect(bare.chain.calls).not.toContain('sendRawTransaction');
+  });
+
+  it('a wallet that cannot be read again is not sent either', async () => {
+    const w = world();
+    const p = await prepared(w);
+    w.chain.getMultipleAccountsInfo = async () => {
+      throw new Error('503');
+    };
+    expect(await submitPrepared(W(w.chain), wallet, p, deps)).toEqual({
+      status: 'not-sent',
+      stage: 'sign',
+      message: 'Could not test this again just before sending (503), so nothing was sent.',
+    });
+    expect(w.chain.calls).not.toContain('sendRawTransaction');
+  });
+});
+
 describe('a sell for SOL, cut between our pool and the aggregator', () => {
   it('pays both legs into the wrapped-SOL account and unwraps it once', async () => {
     const w = world({ venue: OUTSIDE_SELL });
