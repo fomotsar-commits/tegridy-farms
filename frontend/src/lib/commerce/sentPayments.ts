@@ -15,6 +15,17 @@ export const sentPaymentKey = (inv: Invoice): string =>
 const memory = new Map<string, `0x${string}` | null>();
 const listeners = new Set<() => void>();
 
+/** Keys the wallet is being asked to pay now, in this page: a button drawn again must not ask twice. */
+const asking = new Set<string>();
+
+export const isAsking = (key: string): boolean => asking.has(key);
+
+export function setAsking(key: string, on: boolean): void {
+  if (on) asking.add(key);
+  else asking.delete(key);
+  listeners.forEach((l) => l());
+}
+
 export function readSentPayment(key: string): `0x${string}` | null {
   const held = memory.get(key);
   if (held !== undefined) return held;

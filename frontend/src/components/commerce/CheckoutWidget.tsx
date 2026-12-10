@@ -21,7 +21,15 @@ import { recordSettlement } from '../../lib/commerce/store';
 import { canSign, settlementStandingText, type SettlementAttestation } from '../../lib/commerce/settlement';
 import { judgeReceipt } from '../../lib/commerce/receiptProof';
 import { paymentLinkUrl } from '../../lib/commerce/paymentLink';
-import { forgetSentPayment, readSentPayment, recordSentPayment, sentPaymentKey, subscribeSentPayments } from '../../lib/commerce/sentPayments';
+import {
+  forgetSentPayment,
+  isAsking,
+  readSentPayment,
+  recordSentPayment,
+  sentPaymentKey,
+  setAsking,
+  subscribeSentPayments,
+} from '../../lib/commerce/sentPayments';
 import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome, shortHash, STILL_PENDING_ADVICE } from '../../lib/txErrors';
 import { getTxUrl } from '../../lib/explorer';
 import { SettlementDisclosure } from './SettlementDisclosure';
@@ -175,6 +183,7 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
   // reload, from another tab, and when the wallet answered after the page was left.
   const sentKey = invoice ? sentPaymentKey(invoice) : null;
   const noted = useSyncExternalStore(subscribeSentPayments, () => (sentKey ? readSentPayment(sentKey) : null), () => null);
+  const asked = useSyncExternalStore(subscribeSentPayments, () => (sentKey ? isAsking(sentKey) : false), () => false);
   const [pressedKey, setPressedKey] = useState<string | null>(null);
 
   const { writeContractAsync, data: txHash, isPending, reset } = useWriteContract();
@@ -215,7 +224,7 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
   // No money moved on a revert or a cancel. Anything else sent may have paid, so Pay stays off.
   const noMoneyMoved = isReverted || replacementReason === 'cancelled';
   const spent = hash !== undefined && !noMoneyMoved;
-  const waiting = isPending || (hash !== undefined && isConfirming);
+  const waiting = isPending || asked || (hash !== undefined && isConfirming);
   const { data: block } = useBlock({
     blockNumber: receipt?.blockNumber,
     chainId: invoice?.chainId,
@@ -255,13 +264,14 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
   const knownShort = invoice !== null && balance.kind === 'read' && balance.value < invoice.settleAmount;
 
   function payNow() {
-    if (!invoice || !address || !sentKey) return;
+    if (!invoice || !address || !sentKey || isAsking(sentKey)) return;
     // Asked again right here: another tab may have paid since this button was drawn.
     const out = readSentPayment(sentKey);
     if (out !== null && !(out === hash && noMoneyMoved)) return;
     letGo();
     setPressedKey(sentKey);
     // Noted from the promise, which still answers when the page has been left. A refusal sends nothing.
+    setAsking(sentKey, true);
     writeContractAsync({
       address: invoice.settleToken,
       abi: ERC20_ABI,
@@ -269,7 +279,9 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
       // The INVOICE amount. Never a balance, never a quote output.
       args: [invoice.merchant, invoice.settleAmount],
       chainId: invoice.chainId,
-    }).then((sentHash) => recordSentPayment(sentKey, sentHash), () => {});
+    })
+      .then((sentHash) => recordSentPayment(sentKey, sentHash), () => {})
+      .finally(() => setAsking(sentKey, false));
   }
 
   /** Stop judging the payment that was out. */
@@ -280,9 +292,11 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
   }
 
   async function reportPayment() {
-    if (!invoice || !address || !paidHash) return;
+    // Who sent it, from the receipt: after a reload another account, or none, may be connected.
+    const payer = receipt?.from ?? address;
+    if (!invoice || !payer || !paidHash) return;
     try {
-      const res = await recordSettlement({ invoiceId: invoice.id, txHash: paidHash, payer: address }, { fetchImpl });
+      const res = await recordSettlement({ invoiceId: invoice.id, txHash: paidHash, payer }, { fetchImpl });
       setPosted({
         kind: 'sent',
         detail:
@@ -609,7 +623,7 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
                 disabled={waiting}
                 className="btn-primary mt-3 min-h-11 px-5 py-2 text-[13px]"
               >
-                {isPending
+                {isPending || asked
                   ? 'Confirm in your wallet…'
                   : waiting
                     ? 'Waiting for the chain…'
