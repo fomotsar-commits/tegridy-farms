@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
+import { toast } from 'sonner';
 import {
   useAccount,
   useBlock,
@@ -22,6 +23,9 @@ import { canSign, settlementStandingText, type SettlementAttestation } from '../
 import { judgeReceipt } from '../../lib/commerce/receiptProof';
 import { paymentLinkUrl } from '../../lib/commerce/paymentLink';
 import { forgetSentPayment, readSentPayment, recordSentPayment, sentPaymentKey, subscribeSentPayments } from '../../lib/commerce/sentPayments';
+import { dropPendingSwap, pendingSwapKey } from '../../lib/evm/pendingSwap';
+import { useSwapHold } from '../../hooks/useSwapHold';
+import { PendingSwapNotice } from '../swap/PendingSwapNotice';
 import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome, shortHash, STILL_PENDING_ADVICE } from '../../lib/txErrors';
 import { getTxUrl } from '../../lib/explorer';
 import { SettlementDisclosure } from './SettlementDisclosure';
@@ -216,6 +220,18 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
   const noMoneyMoved = isReverted || replacementReason === 'cancelled';
   const spent = hash !== undefined && !noMoneyMoved;
   const waiting = isPending || (hash !== undefined && isConfirming);
+  // The hold every trade button shares: one unanswered transaction per wallet and chain.
+  const hold = useSwapHold({
+    chainId: invoice?.chainId ?? 1,
+    wallet: address,
+    waitingOn: hash !== undefined && isConfirming ? hash : null,
+  });
+  // An answer read here ends this payment's hold, also after a reload.
+  const answered = isReceiptFetched || isReverted || isReplaced;
+  const holdChain = invoice?.chainId;
+  useEffect(() => {
+    if (answered && hash && address && holdChain !== undefined) dropPendingSwap(pendingSwapKey(holdChain, address), hash);
+  }, [answered, hash, address, holdChain]);
   const { data: block } = useBlock({
     blockNumber: receipt?.blockNumber,
     chainId: invoice?.chainId,
@@ -259,8 +275,13 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
     // Asked again right here: another tab may have paid since this button was drawn.
     const out = readSentPayment(sentKey);
     if (out !== null && !(out === hash && noMoneyMoved)) return;
+    if (hold.holdsNow()) {
+      toast.error(hold.notSent());
+      return;
+    }
     letGo();
     setPressedKey(sentKey);
+    const noteSent = hold.sender(`Pay ${formatScaled(invoice.settleAmount, invoice.settleDecimals)} ${invoice.settleSymbol}`, { other: true });
     // Noted from the promise, which still answers when the page has been left. A refusal sends nothing.
     writeContractAsync({
       address: invoice.settleToken,
@@ -269,12 +290,19 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
       // The INVOICE amount. Never a balance, never a quote output.
       args: [invoice.merchant, invoice.settleAmount],
       chainId: invoice.chainId,
-    }).then((sentHash) => recordSentPayment(sentKey, sentHash), () => {});
+    }).then(
+      (sentHash) => {
+        recordSentPayment(sentKey, sentHash);
+        noteSent(sentHash);
+      },
+      () => {},
+    );
   }
 
   /** Stop judging the payment that was out. */
   function letGo() {
     if (sentKey) forgetSentPayment(sentKey);
+    if (hash && address && invoice) dropPendingSwap(pendingSwapKey(invoice.chainId, address), hash);
     reset();
     setPosted({ kind: 'idle' });
   }
@@ -598,6 +626,9 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
             </>
           ) : null}
 
+          {/* This invoice's own payment is waited on here, so the notice does not list it. */}
+          {offerPay ? <PendingSwapNotice hold={hold} chainId={invoice.chainId} act="pay" className="mb-3" /> : null}
+
           {offerPay && holdsEnough ? (
             <>
               <p className="text-[13px] leading-relaxed text-white/75">
@@ -606,14 +637,16 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
               <button
                 type="button"
                 onClick={payNow}
-                disabled={waiting}
+                disabled={waiting || hold.held}
                 className="btn-primary mt-3 min-h-11 px-5 py-2 text-[13px]"
               >
                 {isPending
                   ? 'Confirm in your wallet…'
                   : waiting
                     ? 'Waiting for the chain…'
-                    : 'Pay the exact amount'}
+                    : hold.held
+                      ? `Waiting for your earlier ${hold.noun}`
+                      : 'Pay the exact amount'}
               </button>
             </>
           ) : null}

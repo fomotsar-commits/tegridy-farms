@@ -9,6 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-10
 
+- Checkout's Pay, Stake on a room's lock ladder and the deposit button on Yield Routing now wait while a transaction your wallet sent on that network is unanswered, as Swap does: after you leave the page, after a reload and in another tab. "I checked my wallet" turns the button back on. Approvals and claims are not held.
 - Checkout: once you have paid an invoice, the page no longer offers to pay it again. It remembers the payment in your browser, so after a reload, or in another tab, it shows what became of it instead. Pay comes back if the transaction reverted or you cancelled it, or when you say you checked your wallet. A proof link no longer offers to pay.
 
 ### 2026-12-09

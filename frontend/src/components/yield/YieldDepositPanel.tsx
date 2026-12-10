@@ -4,6 +4,7 @@ import { formatUnits } from 'viem';
 import { useSwitchChain } from 'wagmi';
 import { ArtCard } from '../ui/ArtCard';
 import { FinePrint } from '../ui/FinePrint';
+import { PendingSwapNotice } from '../swap/PendingSwapNotice';
 import { getAddressUrl } from '../../lib/explorer';
 import { useYieldDeposit } from '../../hooks/useYieldDeposit';
 import { YIELD_CHAIN_ID, YIELD_NO_FEE_NOTE, YIELD_THIRD_PARTY_NOTE } from '../../lib/yield/deposit';
@@ -53,6 +54,9 @@ export function YieldDepositPanel({ venue, rocket, depositFee1e18, block }: Yiel
   const heldRaw = route.kind === 'erc20-supply' ? deposit.assetBalance : deposit.nativeBalance;
   const steps = plan.state === 'ready' || plan.state === 'needs-approval' ? plan.steps : [];
   const busy = deposit.phase === 'submitting' || deposit.phase === 'confirming';
+  const next = steps[deposit.stepIndex];
+  // An approval moves nothing, so the hold never takes it away.
+  const heldNoun = deposit.hold.held && next && next.functionName !== 'approve' ? deposit.hold.noun : null;
 
   const setMax = () => {
     if (heldRaw === null || route.kind !== 'erc20-supply') return;
@@ -132,7 +136,9 @@ export function YieldDepositPanel({ venue, rocket, depositFee1e18, block }: Yiel
         </ol>
       )}
 
-      <PlanControl plan={plan} venue={venue} busy={busy} sent={deposit.phase === 'confirming'} onSubmit={deposit.submit} onSwitch={() => switchChain({ chainId: YIELD_CHAIN_ID })} />
+      <PendingSwapNotice hold={deposit.hold} chainId={YIELD_CHAIN_ID} act="deposit" className="mb-3" />
+
+      <PlanControl plan={plan} venue={venue} busy={busy} heldNoun={heldNoun} sent={deposit.phase === 'confirming'} onSubmit={deposit.submit} onSwitch={() => switchChain({ chainId: YIELD_CHAIN_ID })} />
 
       {deposit.receiptBalances !== null && (
         <p className="text-[11px] text-text-secondary mt-2 leading-relaxed">
@@ -203,6 +209,7 @@ function PlanControl({
   plan,
   venue,
   busy,
+  heldNoun,
   sent,
   onSubmit,
   onSwitch,
@@ -210,6 +217,8 @@ function PlanControl({
   plan: ReturnType<typeof useYieldDeposit>['plan'];
   venue: YieldVenue;
   busy: boolean;
+  /** What an unanswered transaction is called, while it holds this step. */
+  heldNoun: string | null;
   /** The wallet has answered: the step is on the chain, and the wallet has nothing left to do. */
   sent: boolean;
   onSubmit: () => void;
@@ -278,8 +287,8 @@ function PlanControl({
     case 'needs-approval':
       return (
         <>
-          <button type="button" onClick={onSubmit} disabled={busy} className="btn-primary w-full min-h-11 text-[13px] disabled:opacity-70">
-            {busy ? (sent ? 'Waiting for confirmation…' : 'Waiting for your wallet…') : `Step 1 of 2 — approve ${formatUnits(plan.amount, plan.asset.decimals)} ${plan.asset.symbol}`}
+          <button type="button" onClick={onSubmit} disabled={busy || heldNoun !== null} className="btn-primary w-full min-h-11 text-[13px] disabled:opacity-70">
+            {busy ? (sent ? 'Waiting for confirmation…' : 'Waiting for your wallet…') : heldNoun ? `Waiting for your earlier ${heldNoun}` : `Step 1 of 2 — approve ${formatUnits(plan.amount, plan.asset.decimals)} ${plan.asset.symbol}`}
           </button>
           <p className="text-[11px] text-text-muted mt-1.5 leading-snug">
             Lets {plan.spender} move exactly this amount, no more. The deposit is the second signature.
@@ -289,8 +298,8 @@ function PlanControl({
     case 'ready':
       return (
         <>
-          <button type="button" onClick={onSubmit} disabled={busy} className="btn-primary w-full min-h-11 text-[13px] disabled:opacity-70">
-            {busy ? 'Waiting for confirmation…' : (venue.route.kind === 'none' ? 'Deposit' : venue.route.cta)}
+          <button type="button" onClick={onSubmit} disabled={busy || heldNoun !== null} className="btn-primary w-full min-h-11 text-[13px] disabled:opacity-70">
+            {busy ? 'Waiting for confirmation…' : heldNoun ? `Waiting for your earlier ${heldNoun}` : (venue.route.kind === 'none' ? 'Deposit' : venue.route.cta)}
           </button>
           <p className="text-[11px] text-text-muted mt-1.5 leading-snug">
             No amount is quoted before you sign. Your balance is read afterwards.
