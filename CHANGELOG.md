@@ -7,9 +7,12 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
-### 2026-12-09
+### 2026-12-10
 
 - Queued vault changes: the Security, Contracts and Treasury pages, and the Risks of the swap and range pools, now show what the team's Solana vault has queued, read from chain every few minutes. Each proposal says in plain words what it does and from when it can be carried out; an instruction the page cannot name is shown as its raw bytes. The same pages read the four Solana programs live, and a row is green only when the chain agrees with the venue's address record.
+
+### 2026-12-09
+
 - The transaction receipt card shows its chain and status (Confirming, Confirmed, Unconfirmed and the rest) whole, on their own line under the venue's name. Before, the status ran off the card's right edge, nearly all of it on a phone.
 - The receipt card now reads Confirming, not Pending, for the few seconds after a transaction goes through, and pressing Share then asks you to wait a few seconds.
 - Pop-up notices now sit below the header and the wrong-network banner on every screen, so they no longer cover the wallet button or the banner's Switch now. On phones and iPads a notice's button, such as Check on Explorer, is tall enough for a thumb.
