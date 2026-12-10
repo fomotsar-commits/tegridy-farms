@@ -390,6 +390,12 @@ describe("a queued change to the vault's keys or rules is called out, in amber, 
       return JSON.parse(JSON.stringify(rest));
     };
     const SOMEONE = 'CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg';
+    const NO_NAME = '3mBhyZQnvSWtKx6kCqTZGXoBUjyUeySPiRsKdfLEnk4Q';
+    const FEE_ACCOUNT = '2sa31zceMSTAAbSu5wfSnNA6sBYzS7r97nvZYaQouEXa';
+    const TIER = 'CapqvAA9HvERTwzmE26xrtFhMaNcaXXoQUADpBWqWjKy';
+    const [SYSTEM, TOKEN] = ['11111111111111111111111111111111', 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'];
+    const u64 = (n: number) => [...new Uint8Array(new BigUint64Array([BigInt(n)]).buffer)];
+    const le32 = (n: number) => [...new Uint8Array(Uint32Array.of(n).buffer)];
     SHAPES = {
       'the wait cut to zero': { type: 'config', actions: [strip(describeConfigAction({ tag: 3, newTimeLock: 0 }))] },
       'one key of two, with a member added': { type: 'config', actions: [describeConfigAction({ tag: 2, newThreshold: 1 }), describeConfigAction({ tag: 0, newMember: SOMEONE, permissions: 7 })].map(strip) },
@@ -401,6 +407,16 @@ describe("a queued change to the vault's keys or rules is called out, in amber, 
         type: 'vault',
         actions: [strip(describeInstruction({ programId: P[0].program, accounts: [VAULT, 'CapqvAA9HvERTwzmE26xrtFhMaNcaXXoQUADpBWqWjKy', SOMEONE], data: Uint8Array.from([...disc('update_amm_config'), 3, 0, 0, 0, 0, 0, 0, 0, 0]) }))],
       },
+      // The owner's call, 2026-12-10: fee changes, and money to an address with no name here, are loud too.
+      'a trade fee changed': { type: 'vault', actions: [strip(describeInstruction({ programId: P[0].program, accounts: [VAULT, TIER], data: Uint8Array.from([...disc('update_amm_config'), 0, ...u64(3_000)]) }))] },
+      "the venue's share of the fee changed": { type: 'vault', actions: [strip(describeInstruction({ programId: P[0].program, accounts: [VAULT, TIER], data: Uint8Array.from([...disc('update_amm_config'), 1, ...u64(500_000)]) }))] },
+      "a range tier's trade fee changed": { type: 'vault', actions: [strip(describeInstruction({ programId: P[1].program, accounts: [VAULT, '9makve2QUjz3FpwqHzqioY2DLmiQ73VVtcuYYHnm9kvR'], data: Uint8Array.from([...disc('update_amm_config'), 0, ...le32(2_500)]) }))] },
+      'SOL sent to an address with no name here': { type: 'vault', actions: [strip(describeInstruction({ programId: SYSTEM, accounts: [VAULT, NO_NAME], data: Uint8Array.from([...le32(2), ...u64(5_000_000_000)]) }))] },
+      'a token sent to an account with no name here': { type: 'vault', actions: [strip(describeInstruction({ programId: TOKEN, accounts: [FEE_ACCOUNT, 'So11111111111111111111111111111111111111112', NO_NAME, VAULT], data: Uint8Array.from([12, ...u64(5_000_000_000), 9]) }))] },
+      "the venue's share collected into an account with no name here": { type: 'vault', actions: [strip(describeInstruction({ programId: P[0].program, accounts: [VAULT, SOMEONE, SOMEONE, TIER, SOMEONE, SOMEONE, SOMEONE, SOMEONE, FEE_ACCOUNT, NO_NAME], data: Uint8Array.from([...disc('collect_protocol_fee'), ...u64(1), ...u64(1)]) }))] },
+      'the rent of finished proposals sent to an address with no name here': { type: 'config', actions: [strip(describeConfigAction({ tag: 6, newRentCollector: NO_NAME }))] },
+      'SOL sent to the vault\'s own fee account': { type: 'vault', actions: [strip(describeInstruction({ programId: SYSTEM, accounts: [VAULT, FEE_ACCOUNT], data: Uint8Array.from([...le32(2), ...u64(5_000_000_000)]) }))] },
+      'a spending limit': { type: 'config', actions: [strip(describeConfigAction({ tag: 4, createKey: NO_NAME, vaultIndex: 0, mint: SYSTEM, amount: 1_000_000_000n, period: 1, members: [SOMEONE], destinations: [] }))] },
     };
   });
   const KEYS_WORDS = "a change to the vault's keys or rules, or to who holds a key or collects a fee";
@@ -418,7 +434,7 @@ describe("a queued change to the vault's keys or rules is called out, in amber, 
       if (q.state !== 'ok') return;
       expect(q.queued[0].actions.every((a) => a.kind === 'keys')).toBe(true);
       expect(queueSummary(q, NOW / 1000)).toMatchObject({ loud: `Includes ${KEYS_WORDS}.`, tone: 'amber' });
-      expect(loudNotice(q, NOW / 1000)).toEqual({ line: `A change to the vault's keys or rules, or to who holds a key or collects a fee is queued in the team's vault. It can run from ${utc(NOW / 1000 + 3_600)}.`, tone: 'amber' });
+      expect(loudNotice(q, NOW / 1000)).toEqual({ line: `Queued in the team's vault: ${KEYS_WORDS}. It can run from ${utc(NOW / 1000 + 3_600)}.`, tone: 'amber' });
     });
   }
 
@@ -428,8 +444,50 @@ describe("a queued change to the vault's keys or rules is called out, in amber, 
     expect(loudNotice(q, NOW / 1000)).toBeNull();
   });
 
+  const FEES_WORDS = 'a change to a fee or to how it is shared';
+  const UNNAMED_WORDS = 'money sent to an address this site has no name for';
+  const shapes: [string, string, string][] = [
+    ['a trade fee changed', 'fees', FEES_WORDS],
+    ["the venue's share of the fee changed", 'fees', FEES_WORDS],
+    ["a range tier's trade fee changed", 'fees', FEES_WORDS],
+    ['SOL sent to an address with no name here', 'money', UNNAMED_WORDS],
+    ['a token sent to an account with no name here', 'money', UNNAMED_WORDS],
+    ["the venue's share collected into an account with no name here", 'money', UNNAMED_WORDS],
+    ['the rent of finished proposals sent to an address with no name here', 'other', UNNAMED_WORDS],
+    ['a spending limit', 'keys', KEYS_WORDS],
+  ];
+  for (const [name, kind, words] of shapes) {
+    it(`${name}: loud and amber on the line, and on a pool's warning with when it can run`, () => {
+      const q = queuedOne(SHAPES[name]);
+      expect(q.state).toBe('ok');
+      if (q.state !== 'ok') return;
+      expect(q.queued[0].actions.map((a) => a.kind)).toEqual([kind]);
+      expect(queueSummary(q, NOW / 1000)).toMatchObject({ loud: `Includes ${words}.`, tone: 'amber' });
+      expect(loudNotice(q, NOW / 1000)).toEqual({ line: `Queued in the team's vault: ${words}. It can run from ${utc(NOW / 1000 + 3_600)}.`, tone: 'amber' });
+    });
+  }
+
+  it("SOL sent to the vault's own fee account is a calm count, as #18 and #39 are", () => {
+    const q = queuedOne(SHAPES["SOL sent to the vault's own fee account"]);
+    expect(q.state).toBe('ok');
+    expect(queueSummary(q, NOW / 1000)).toMatchObject({ loud: null, tone: 'calm' });
+    expect(loudNotice(q, NOW / 1000)).toBeNull();
+  });
+
+  it('two reasons are set apart, each said once, in a fixed order', () => {
+    const q = queuedOne({ type: 'vault', actions: [...SHAPES['SOL sent to an address with no name here'].actions, ...SHAPES['a trade fee changed'].actions, ...SHAPES['a token sent to an account with no name here'].actions] });
+    expect(queueSummary(q, NOW / 1000)).toMatchObject({ loud: `Includes ${FEES_WORDS}; ${UNNAMED_WORDS}.`, tone: 'amber' });
+    expect(loudNotice(q, NOW / 1000)?.line).toBe(`Queued in the team's vault: ${FEES_WORDS}; ${UNNAMED_WORDS}. It can run from ${utc(NOW / 1000 + 3_600)}.`);
+  });
+
+  it('a decoded action that does not say whom it pays is not read: a payout is never judged from silence', () => {
+    const { paysTo: _p, ...silent } = SHAPES['SOL sent to an address with no name here'].actions[0];
+    expect(queuedOne({ type: 'vault', actions: [silent] }).state).toBe('unread');
+    expect(queuedOne({ type: 'vault', actions: [{ ...silent, paysTo: [{ address: 'not an address' }] }] }).state).toBe('unread');
+  });
+
   it('a pool switch is loud and amber (C1)', () => {
-    const q = queuedOne({ type: 'vault', actions: [{ ...LOOKUP, programId: VENUE_PROGRAMS[0].program, kind: 'switches', decoded: true, say: 'Switch withdrawals off on a pool.', program: 'Swap pool program', name: 'update_pool_status', accounts: [] }] });
+    const q = queuedOne({ type: 'vault', actions: [{ ...LOOKUP, programId: VENUE_PROGRAMS[0].program, kind: 'switches', decoded: true, say: 'Switch withdrawals off on a pool.', program: 'Swap pool program', name: 'update_pool_status', accounts: [], paysTo: [] }] });
     expect(q.state).toBe('ok');
     expect(queueSummary(q, NOW / 1000)).toMatchObject({ loud: 'Includes a switch on a pool or fee tier.', tone: 'amber' });
   });
@@ -437,7 +495,7 @@ describe("a queued change to the vault's keys or rules is called out, in amber, 
   it('a transaction that could not be read is red (C6), on the line and on the warning, with its time', () => {
     const q = queuedOne({ type: 'unreadable', actions: [] }, { why_unreadable: 'it holds no instruction' });
     expect(queueSummary(q, NOW / 1000)).toMatchObject({ loud: 'Includes an instruction this page cannot name.', tone: 'red' });
-    expect(loudNotice(q, NOW / 1000)).toEqual({ tone: 'red', line: `An instruction this page cannot name is queued in the team's vault. It can run from ${utc(NOW / 1000 + 3_600)}.` });
+    expect(loudNotice(q, NOW / 1000)).toEqual({ tone: 'red', line: `Queued in the team's vault: an instruction this page cannot name. It can run from ${utc(NOW / 1000 + 3_600)}.` });
   });
 
   it('a proposal whose own state could not be read: treat it as able to run at any time', () => {

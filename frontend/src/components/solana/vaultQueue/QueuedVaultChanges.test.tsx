@@ -482,3 +482,45 @@ describe('round 12: what the panel and the card say', () => {
     expect(li).toHaveClass('[overflow-wrap:anywhere]');
   });
 });
+
+describe('money to an address with no name here (the owner, 2026-12-10)', () => {
+  const NO_NAME = '3mBhyZQnvSWtKx6kCqTZGXoBUjyUeySPiRsKdfLEnk4Q';
+
+  it('the list says it under the action, in amber, with the whole address; payouts to named addresses say nothing more', async () => {
+    const b = JSON.parse(JSON.stringify(ANSWER));
+    // #39's 0.1 SOL goes to an address this site has no name for instead of the vault's fee account.
+    const send = b.queued[2].actions.find((a: { name: string }) => a.name === 'transfer');
+    send.say = send.say.replace(/2sa31zceMSTAAbSu5wfSnNA6sBYzS7r97nvZYaQouEXa \([^)]*\)/, NO_NAME);
+    send.paysTo = [{ address: NO_NAME }];
+    serve(b);
+    const { container } = render(<QueuedVaultChanges />);
+    expect(await screen.findByTestId('vault-queue-loud')).toHaveTextContent('Includes money sent to an address this site has no name for.');
+    const lines = container.querySelectorAll('[data-testid="vault-action-unnamed"]');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toHaveTextContent(`This site has no name for the address it pays: ${NO_NAME}`);
+    expect(lines[0]).toHaveClass('text-amber-300');
+  });
+
+  it('the live queue (#18, #39 paying named addresses) has no such line', async () => {
+    serve(ANSWER);
+    const { container } = render(<QueuedVaultChanges />);
+    await screen.findByTestId('vault-queue-line');
+    expect(container.querySelectorAll('[data-testid="vault-action"]').length).toBeGreaterThan(0);
+    expect(container.querySelectorAll('[data-testid="vault-action-unnamed"]')).toHaveLength(0);
+  });
+
+  it('a fee change is marked in amber in the list, as the other loud kinds are', async () => {
+    const { describeInstruction, VENUE_PROGRAMS, VAULT } = await import('../../../../api/_lib/vault-queue.js');
+    const { createHash } = await import('node:crypto');
+    const disc = [...createHash('sha256').update('global:update_amm_config').digest().subarray(0, 8)];
+    const { targets: _t, ...fee } = describeInstruction({ programId: VENUE_PROGRAMS[0].program, accounts: [VAULT, 'CapqvAA9HvERTwzmE26xrtFhMaNcaXXoQUADpBWqWjKy'], data: Uint8Array.from([...disc, 0, 184, 11, 0, 0, 0, 0, 0, 0]) });
+    const b = JSON.parse(JSON.stringify(ANSWER));
+    b.queued[2].actions = [JSON.parse(JSON.stringify(fee))];
+    serve(b);
+    const { container } = render(<QueuedVaultChanges />);
+    expect(await screen.findByTestId('vault-queue-loud')).toHaveTextContent('Includes a change to a fee or to how it is shared.');
+    const badge = container.querySelector('[data-testid="vault-action"][data-kind="fees"] span') as HTMLElement;
+    expect(badge).toHaveTextContent('Fees');
+    expect(badge).toHaveClass('text-amber-300');
+  });
+});

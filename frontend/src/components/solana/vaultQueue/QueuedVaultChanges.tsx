@@ -5,6 +5,7 @@ import {
   queueSummary,
   readAge,
   standing,
+  unnamedPayees,
   useNowSecs,
   useVaultQueue,
   waitWords,
@@ -35,7 +36,7 @@ const KIND_WORDS: Record<ActionKind, string> = {
 const KIND_STYLE: Record<ActionKind, string> = {
   upgrade: 'border-amber-500/50 bg-amber-500/10 text-amber-300',
   switches: 'border-amber-500/50 bg-amber-500/10 text-amber-300',
-  fees: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
+  fees: 'border-amber-500/50 bg-amber-500/10 text-amber-300',
   money: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
   keys: 'border-amber-500/50 bg-amber-500/10 text-amber-300',
   other: 'border-white/20 bg-white/5 text-white/70',
@@ -64,6 +65,7 @@ const Mono = ({ children }: { children: string }) => (
 );
 
 function ActionRow({ a }: { a: QueuedAction }) {
+  const unnamed = unnamedPayees(a);
   return (
     <li className="space-y-1" data-testid="vault-action" data-kind={a.kind}>
       <div className="flex items-start gap-2">
@@ -72,6 +74,11 @@ function ActionRow({ a }: { a: QueuedAction }) {
         </span>
         <span className="[overflow-wrap:anywhere]">{a.say}</span>
       </div>
+      {unnamed.length > 0 && (
+        <p className="text-amber-300 pl-1" data-testid="vault-action-unnamed">
+          This site has no name for {unnamed.length === 1 ? 'the address it pays' : 'the addresses it pays'}: <Mono>{unnamed.join(', ')}</Mono>
+        </p>
+      )}
       {a.missing.length > 0 && (
         <p className="text-white/60 pl-1">
           At the read, {a.missing.length === 1 ? 'this account did' : 'these accounts did'} not exist: <Mono>{a.missing.join(', ')}</Mono>

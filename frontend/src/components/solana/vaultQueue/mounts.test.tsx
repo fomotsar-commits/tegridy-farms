@@ -67,7 +67,7 @@ describe.each(Object.entries(MOUNTS))('%s', (_name, draw) => {
     const warning = await screen.findByTestId('vault-queue-warning');
     expect(warning.closest('details')).toBeNull();
     expect(warning).toHaveAttribute('data-tone', 'amber');
-    expect(warning).toHaveTextContent(`A change to the vault's keys or rules, or to who holds a key or collects a fee is queued in the team's vault. It can run from ${utc(NOW / 1000 + 3_600)}.`);
+    expect(warning).toHaveTextContent(`Queued in the team's vault: a change to the vault's keys or rules, or to who holds a key or collects a fee. It can run from ${utc(NOW / 1000 + 3_600)}.`);
     expect(container.querySelectorAll('[data-testid="vault-queue-warning"]')).toHaveLength(1);
   });
 });

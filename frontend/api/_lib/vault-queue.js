@@ -348,15 +348,15 @@ const PERIOD = ["once", "a day", "a week", "a month"];
 
 /** One config action in words. */
 export function describeConfigAction(a) {
-  const acts = (name, kind, say, accounts = []) => ({ program: PROGRAM_NAMES[SQUADS_PROGRAM], programId: SQUADS_PROGRAM, name, kind, say, accounts: accounts.map(named), dataHex: null, decoded: true, targets: [] });
+  const acts = (name, kind, say, accounts = [], paysTo = []) => ({ program: PROGRAM_NAMES[SQUADS_PROGRAM], programId: SQUADS_PROGRAM, name, kind, say, accounts: accounts.map(named), paysTo: paysTo.map(named), dataHex: null, decoded: true, targets: [] });
   switch (a.tag) {
     case 0: return acts("add_member", "keys", `Add ${a.newMember} as a member of the vault's multisig, who can ${permissionWords(a.permissions)}.`, [a.newMember]);
     case 1: return acts("remove_member", "keys", `Remove ${a.oldMember} from the vault's multisig.`, [a.oldMember]);
     case 2: return acts("change_threshold", "keys", `Change how many keys must approve a vault action to ${a.newThreshold} of the members.`);
     case 3: return acts("set_time_lock", "keys", a.newTimeLock === 0 ? "Remove the wait after approval: a change could then run as soon as it is approved." : `Change the wait after approval to ${waitWords(a.newTimeLock)}.`);
-    case 4: return acts("add_spending_limit", "money", `Let ${a.members.join(", ")} spend up to ${a.mint === SYSTEM ? `${sol(a.amount)} SOL` : `${a.amount.toLocaleString("en-US")} base units of token ${coin(a.mint)}`} from vault ${a.vaultIndex} ${PERIOD[a.period] ?? `per period ${a.period}`} without a vote${a.destinations.length ? `, only to ${a.destinations.join(", ")}` : ", to any account"}.`, [...a.members, a.mint, ...a.destinations]);
+    case 4: return acts("add_spending_limit", "keys", `Let ${a.members.join(", ")} spend up to ${a.mint === SYSTEM ? `${sol(a.amount)} SOL` : `${a.amount.toLocaleString("en-US")} base units of token ${coin(a.mint)}`} from vault ${a.vaultIndex} ${PERIOD[a.period] ?? `per period ${a.period}`} without a vote${a.destinations.length ? `, only to ${a.destinations.join(", ")}` : ", to any account"}.`, [...a.members, a.mint, ...a.destinations]);
     case 5: return acts("remove_spending_limit", "money", `Remove the spending limit ${a.spendingLimit}.`, [a.spendingLimit]);
-    case 6: return acts("set_rent_collector", "other", a.newRentCollector ? `Send the rent of finished proposals to ${a.newRentCollector}${label(a.newRentCollector)}.` : "Stop collecting the rent of finished proposals.", a.newRentCollector ? [a.newRentCollector] : []);
+    case 6: return acts("set_rent_collector", "other", a.newRentCollector ? `Send the rent of finished proposals to ${a.newRentCollector}${label(a.newRentCollector)}.` : "Stop collecting the rent of finished proposals.", a.newRentCollector ? [a.newRentCollector] : [], a.newRentCollector ? [a.newRentCollector] : []);
     default: return raw({ programId: SQUADS_PROGRAM, accounts: [], data: new Uint8Array() }, `a vault rule change this page does not know (kind ${a.tag})`);
   }
 }
@@ -404,12 +404,14 @@ function raw({ programId, accounts, data }, why) {
     accounts: accounts.map((a) => (typeof a === "string" && a.startsWith("lookup") ? { address: a } : named(a))),
     dataHex: hex(data),
     decoded: false,
+    paysTo: [],
     targets: [],
   };
 }
 
-function done(ix, name, kind, words, targets = []) {
-  return { program: PROGRAM_NAMES[ix.programId] ?? null, programId: ix.programId, name, kind, say: words, accounts: ix.accounts.map(named), dataHex: hex(ix.data), decoded: true, targets };
+/** One decoded action. `paysTo`: the accounts it would send money or SOL to, each with its name when this site has one. */
+function done(ix, name, kind, words, targets = [], paysTo = []) {
+  return { program: PROGRAM_NAMES[ix.programId] ?? null, programId: ix.programId, name, kind, say: words, accounts: ix.accounts.map(named), paysTo: paysTo.map(named), dataHex: hex(ix.data), decoded: true, targets };
 }
 
 const programName = (address) => VENUE_PROGRAMS.find((p) => p.program === address)?.name.toLowerCase() ?? null;
@@ -421,7 +423,7 @@ function loader(ix) {
   if (tag === 3 && a.length >= 7 && r.left === 0) {
     // Upgrade: programdata, program, buffer, spill, rent, clock, authority.
     const name = programName(a[1]);
-    return done(ix, "upgrade", "upgrade", `Replace the code of ${name ? `the ${name}, ` : "program "}${a[1]}, with the code in buffer ${a[2]}. The buffer's SOL goes to ${say(a[3])}.`, [a[2]]);
+    return done(ix, "upgrade", "upgrade", `Replace the code of ${name ? `the ${name}, ` : "program "}${a[1]}, with the code in buffer ${a[2]}. The buffer's SOL goes to ${say(a[3])}.`, [a[2]], [a[3]]);
   }
   if ((tag === 4 || tag === 7) && a.length >= 2 && r.left === 0) {
     // SetAuthority (new authority optional as the third account) / SetAuthorityChecked (new authority signs).
@@ -432,8 +434,8 @@ function loader(ix) {
   }
   if (tag === 5 && a.length >= 2 && r.left === 0) {
     // Close: the account, the recipient of its SOL, the authority, and the program when closing one.
-    if (a.length >= 4) return done(ix, "close_program", "upgrade", `Close program ${say(a[3])}, deleting its code, and send its SOL to ${say(a[1])}.`, [a[0]]);
-    return done(ix, "close", "money", `Close ${a[0]} and send its SOL to ${say(a[1])}.`, [a[0]]);
+    if (a.length >= 4) return done(ix, "close_program", "upgrade", `Close program ${say(a[3])}, deleting its code, and send its SOL to ${say(a[1])}.`, [a[0]], [a[1]]);
+    return done(ix, "close", "money", `Close ${a[0]} and send its SOL to ${say(a[1])}.`, [a[0]], [a[1]]);
   }
   if (tag === 6 && r.left === 4 && a.length >= 2) {
     // ExtendProgram: programdata, program, then the system program and payer when it pays.
@@ -448,7 +450,7 @@ function system(ix) {
   const tag = r.u32();
   if (tag === 2 && r.left === 8 && ix.accounts.length >= 2) {
     const lamports = r.u64();
-    return done(ix, "transfer", "money", `Send ${sol(lamports)} SOL from ${say(ix.accounts[0])} to ${say(ix.accounts[1])}.`);
+    return done(ix, "transfer", "money", `Send ${sol(lamports)} SOL from ${say(ix.accounts[0])} to ${say(ix.accounts[1])}.`, [], [ix.accounts[1]]);
   }
   return null;
 }
@@ -457,13 +459,13 @@ function token(ix) {
   const r = new Reader(ix.data);
   const tag = r.u8();
   const a = ix.accounts;
-  if (tag === 3 && r.left === 8 && a.length >= 3) return done(ix, "transfer", "money", `Send ${r.u64().toLocaleString("en-US")} base units from token account ${say(a[0])} to ${say(a[1])}.`);
+  if (tag === 3 && r.left === 8 && a.length >= 3) return done(ix, "transfer", "money", `Send ${r.u64().toLocaleString("en-US")} base units from token account ${say(a[0])} to ${say(a[1])}.`, [], [a[1]]);
   if (tag === 12 && r.left === 9 && a.length >= 4) {
     const amount = r.u64();
     const decimals = r.u8();
-    return done(ix, "transfer_checked", "money", `Send ${units(amount, decimals)} of token ${coin(a[1])} from ${say(a[0])} to ${say(a[2])}.`);
+    return done(ix, "transfer_checked", "money", `Send ${units(amount, decimals)} of token ${coin(a[1])} from ${say(a[0])} to ${say(a[2])}.`, [], [a[2]]);
   }
-  if (tag === 9 && r.left === 0 && a.length >= 3) return done(ix, "close_account", "money", `Close token account ${say(a[0])} and send what it holds in SOL to ${say(a[1])}.`, [a[0]]);
+  if (tag === 9 && r.left === 0 && a.length >= 3) return done(ix, "close_account", "money", `Close token account ${say(a[0])} and send what it holds in SOL to ${say(a[1])}.`, [a[0]], [a[1]]);
   if (tag === 17 && r.left === 0 && a.length >= 1) return done(ix, "sync_native", "other", `Count the SOL sent to wrapped-SOL account ${say(a[0])}.`);
   if (tag === 6 && a.length >= 2) {
     const kind = r.u8();
@@ -556,7 +558,7 @@ function cpSwap(ix) {
   }
   if ((d === CP.collect_protocol_fee || d === CP.collect_fund_fee) && ix.data.length === 24 && a.length >= 10) {
     const who = d === CP.collect_protocol_fee ? "venue's" : "island's";
-    return done(ix, d === CP.collect_protocol_fee ? "collect_protocol_fee" : "collect_fund_fee", "money", `Collect the ${who} share of fees from pool ${a[2]} into ${say(a[8])} and ${say(a[9])}.`);
+    return done(ix, d === CP.collect_protocol_fee ? "collect_protocol_fee" : "collect_fund_fee", "money", `Collect the ${who} share of fees from pool ${a[2]} into ${say(a[8])} and ${say(a[9])}.`, [], [a[8], a[9]]);
   }
   if (d === CP.sweep_fees && ix.data.length === 9 && a.length >= 2) {
     // The program's authority, then the pool (SweepFees in lib.rs).
@@ -637,11 +639,12 @@ function clmm(ix) {
   }
   if (d === CL.collect_remaining_rewards && ix.data.length === 9 && a.length >= 3) {
     // reward_funder, funder_token_account, pool_state (collect_remaining_rewards.rs).
-    return done(ix, "collect_remaining_rewards", "money", `Take back the unearned rewards of range pool ${a[2]}.`);
+    return done(ix, "collect_remaining_rewards", "money", `Take back the unearned rewards of range pool ${a[2]} into ${say(a[1])}.`, [], [a[1]]);
   }
-  if ((d === CL.collect_protocol_fee || d === CL.collect_fund_fee) && ix.data.length === 24 && a.length >= 2) {
-    // owner, pool_state (collect_protocol_fee.rs, collect_fund_fee.rs).
-    return done(ix, d === CL.collect_protocol_fee ? "collect_protocol_fee" : "collect_fund_fee", "money", `Collect the ${d === CL.collect_protocol_fee ? "venue's" : "island's"} share of fees from range pool ${a[1]}.`);
+  if ((d === CL.collect_protocol_fee || d === CL.collect_fund_fee) && ix.data.length === 24 && a.length >= 9) {
+    // owner, pool_state, amm_config, the two vaults, the two mints, then the two recipient accounts
+    // (collect_protocol_fee.rs, collect_fund_fee.rs).
+    return done(ix, d === CL.collect_protocol_fee ? "collect_protocol_fee" : "collect_fund_fee", "money", `Collect the ${d === CL.collect_protocol_fee ? "venue's" : "island's"} share of fees from range pool ${a[1]} into ${say(a[7])} and ${say(a[8])}.`, [], [a[7], a[8]]);
   }
   if ((d === CL.create_support_mint_associated || d === CL.close_support_mint_associated) && ix.data.length === 8 && a.length >= 3) {
     // owner, token_mint, the support record (create/close_support_mint_associated.rs).
@@ -684,7 +687,7 @@ function ladder(ix) {
   if (d === LD.declare_degraded && len === 8) return done(ix, "declare_degraded", "switches", `Declare lock ladder ${pool} degraded: locks may leave early without the usual cost.`);
   if (d === LD.notify_reward && len === 24) {
     const [amount, fromBudget] = [r.u64(), r.u64()];
-    return done(ix, "notify_reward", "money", `Pay ${amount.toLocaleString("en-US")} base units of rewards into lock ladder ${pool} (${fromBudget.toLocaleString("en-US")} from its budget).`);
+    return done(ix, "notify_reward", "money", `Pay ${amount.toLocaleString("en-US")} base units of rewards into lock ladder ${say(pool)} (${fromBudget.toLocaleString("en-US")} from its budget).`, [], [pool]);
   }
   if (d === LD.initialize_pool && len === 8 + 1 + 24) return done(ix, "initialize_pool", "other", `Open a new lock ladder ${pool}.`);
   if (d === LD.sweep_orphaned_penalty && len === 8) return done(ix, "sweep_orphaned_penalty", "money", `Move lock ladder ${pool}'s unclaimed early-exit penalties to its rewards.`);

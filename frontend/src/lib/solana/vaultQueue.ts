@@ -32,6 +32,8 @@ export interface QueuedAction {
   kind: ActionKind;
   say: string;
   accounts: { address: string; label?: string }[];
+  /** The accounts it would send money or SOL to, each with its name when this site has one. */
+  paysTo: { address: string; label?: string }[];
   dataHex: string | null;
   decoded: boolean;
   /** Accounts it would close or upgrade from that did not exist at the read. */
@@ -145,10 +147,19 @@ function action(raw: unknown): QueuedAction {
   if (!isAddress(a.programId) && !(lookup && kind === 'unknown' && a.decoded === false)) throw new Bad();
   if (!a.decoded && kind !== 'unknown') throw new Bad(); // never draw an undecoded action as anything but unknown
   if (!Array.isArray(a.accounts)) throw new Bad();
-  const accounts = a.accounts.map((x) => {
+  const account = (x: unknown) => {
     const r = x as Record<string, unknown>;
     if (!r || typeof r.address !== 'string') throw new Bad();
     return r.label === undefined ? { address: r.address } : { address: r.address, label: need(isText(r.label) ? r.label : undefined) };
+  };
+  const accounts = a.accounts.map(account);
+  // Whom it pays: a decoded action always says (an empty list when it pays no one), so a payout is
+  // never judged from silence. A raw one is loud as it is.
+  if (a.decoded ? !Array.isArray(a.paysTo) : a.paysTo !== undefined && !Array.isArray(a.paysTo)) throw new Bad();
+  const paysTo = ((a.paysTo as unknown[] | undefined) ?? []).map((x) => {
+    const t = account(x);
+    if (!isAddress(t.address)) throw new Bad();
+    return t;
   });
   const missing = a.missing === undefined ? [] : need(Array.isArray(a.missing) && a.missing.every(isAddress) ? (a.missing as string[]) : undefined);
   return {
@@ -158,6 +169,7 @@ function action(raw: unknown): QueuedAction {
     kind,
     say: a.say as string,
     accounts,
+    paysTo,
     dataHex: need(orNull(a.dataHex, (v): v is string => typeof v === 'string' && /^[0-9a-f]*$/.test(v))),
     decoded: a.decoded as boolean,
     missing,
@@ -525,21 +537,36 @@ export function standing(p: QueuedProposal, threshold: number, nowSecs: number):
  * The kinds an LP should see before opening the list. `keys` is the vault's own keys and rules
  * (who must approve, how long an approved change waits) and who holds a program's upgrade key or
  * collects the venue's share: a queued cut of the wait shortens every wait queued with it, since
- * Squads applies the wait as it stands when a change is carried out. Fee changes and money moves
- * are not called out here (the owner's call, 2026-12-10).
+ * Squads applies the wait as it stands when a change is carried out. `fees` is any change to a fee
+ * or to how one is shared: what a trade costs and what LPs earn. Money is loud only when it would go
+ * to an address this site has no name for (`unnamed`); money to a named one, like #18 and #39, is a
+ * calm count in the list (the owner's call, 2026-12-10).
  */
-export const LOUD: readonly ActionKind[] = ['upgrade', 'switches', 'keys', 'unknown'];
+export const LOUD: readonly ActionKind[] = ['upgrade', 'switches', 'keys', 'fees', 'unknown'];
 
-const LOUD_WORDS: Partial<Record<ActionKind, string>> = {
+/** Why a proposal is loud, in the order it is said. */
+type LoudWhy = 'upgrade' | 'switches' | 'keys' | 'fees' | 'unnamed' | 'unknown';
+const LOUD_ORDER: readonly LoudWhy[] = ['upgrade', 'switches', 'keys', 'fees', 'unnamed', 'unknown'];
+
+const LOUD_WORDS: Record<LoudWhy, string> = {
   upgrade: 'a program code change',
   switches: 'a switch on a pool or fee tier',
   keys: "a change to the vault's keys or rules, or to who holds a key or collects a fee",
+  fees: 'a change to a fee or to how it is shared',
+  unnamed: 'money sent to an address this site has no name for',
   unknown: 'an instruction this page cannot name',
 };
 
 /** What a proposal holds, by kind: one that could not be read, or a batch, is "unknown". */
 const kindsOf = (p: QueuedProposal): ActionKind[] => (p.type === 'unreadable' || p.type === 'batch' ? ['unknown'] : p.actions.map((a) => a.kind));
-const sayList = (xs: string[]): string => (xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+/** The addresses an action would pay that this site has no name for. */
+export const unnamedPayees = (a: QueuedAction): string[] => [...new Set(a.paysTo.filter((t) => !t.label).map((t) => t.address))];
+/** Why a proposal is loud: its loud kinds, and money it would send to an address with no name here. */
+const loudOf = (p: QueuedProposal): LoudWhy[] => {
+  const why = new Set<LoudWhy>(kindsOf(p).filter((k): k is LoudWhy & ActionKind => LOUD.includes(k)));
+  if (p.actions.some((a) => unnamedPayees(a).length > 0)) why.add('unnamed');
+  return LOUD_ORDER.filter((w) => why.has(w));
+};
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -592,9 +619,9 @@ export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: str
     drafts ? plural(drafts, 'draft not yet open for votes', 'drafts not yet open for votes') : '',
     live.length - approved.length - voting - drafts > 0 ? `${live.length - approved.length - voting - drafts} other` : '',
   ].filter(Boolean);
-  const kinds = new Set<ActionKind>(live.flatMap(kindsOf));
-  const loudKinds = LOUD.filter((k) => kinds.has(k));
-  const loud = loudKinds.length ? `Includes ${loudKinds.map((k) => LOUD_WORDS[k]).join(', ')}.` : null;
+  const why = new Set<LoudWhy>(live.flatMap(loudOf));
+  const loudKinds = LOUD_ORDER.filter((w) => why.has(w));
+  const loud = loudKinds.length ? `Includes ${loudKinds.map((k) => LOUD_WORDS[k]).join('; ')}.` : null;
   return {
     line: `${plural(live.length, 'change', 'changes')} queued in the vault: ${parts.join(', ')}.${unscanned} ${read}`,
     loud,
@@ -609,12 +636,12 @@ export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: str
  */
 export function loudNotice(q: VaultQueue | null, nowSecs: number): { line: string; tone: 'amber' | 'red' } | null {
   if (q?.state !== 'ok') return null;
-  const loud = q.queued.filter((p) => p.canStillRun && kindsOf(p).some((k) => LOUD.includes(k)));
+  const loud = q.queued.filter((p) => p.canStillRun && loudOf(p).length > 0);
   if (loud.length === 0) return null;
-  const kinds = LOUD.filter((k) => loud.some((p) => kindsOf(p).includes(k)));
-  const what = sayList(kinds.map((k) => LOUD_WORDS[k] as string));
+  const kinds = LOUD_ORDER.filter((k) => loud.some((p) => loudOf(p).includes(k)));
+  const what = kinds.map((k) => LOUD_WORDS[k]).join('; ');
   const one = loud.length === 1;
-  const lead = `${what.charAt(0).toUpperCase()}${what.slice(1)} ${one ? 'is' : 'are'} queued in the team's vault.`;
+  const lead = `Queued in the team's vault: ${what}.`;
   const wait = waitWords(q.multisig.timeLockSecs);
   let when: string;
   if (loud.some((p) => p.status === 'unreadable')) {

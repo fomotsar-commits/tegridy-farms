@@ -495,8 +495,9 @@ describe("each instruction names the account at its own place (the programs' acc
     ["close_support_mint_associated", "the coin", CP_SWAP, [SIGNER, NAMED, OTHER, MORE], []],
     ["create_support_mint_associated", "the coin", CLMM, [SIGNER, NAMED, OTHER, MORE], []],
     ["close_support_mint_associated", "the coin", CLMM, [SIGNER, NAMED, OTHER, MORE], []],
-    // range collect_remaining_rewards.rs: reward_funder, funder_token_account, pool_state, ...
-    ["collect_remaining_rewards", "the pool", CLMM, [SIGNER, OTHER, NAMED, MORE], [0]],
+    // range collect_remaining_rewards.rs: reward_funder, funder_token_account, pool_state, reward_token_vault, ...
+    // (the funder's token account is named too, as where the rewards go back to)
+    ["collect_remaining_rewards", "the pool", CLMM, [SIGNER, MORE, NAMED, OTHER], [0]],
     // range set_reward_params.rs: authority, amm_config, pool_state, operation_state, ...
     ["set_reward_params", "the pool", CLMM, [SIGNER, OTHER, NAMED, MORE], [0, ...u64(1), ...u64(0), ...u64(1_765_000_000), ...u64(1_766_000_000)]],
     // The lock ladder (idl/bayla_ladder.json): the pool is second, after the key that signs...
@@ -1520,5 +1521,84 @@ describe("a spending limit in SOL is said in SOL", () => {
     const a = describeConfigAction({ tag: 4, createKey: K(1), vaultIndex: 0, mint: "11111111111111111111111111111111", amount: 500_000_000_000n, period: 1, members: [K(2)], destinations: [] });
     expect(a.say).toContain("spend up to 500 SOL from vault 0 a day");
     expect(a.say).not.toMatch(/base units/);
+  });
+});
+
+// ── The owner's call, 2026-12-10: money sent to an address this site has no name for is loud ────
+// Every decoder that moves money says whom it pays, each payee with the name this site has for it;
+// one that pays no one says so with an empty list. The page judges a payout from that list alone.
+
+describe("each action says whom it pays, with the name this site has for it", () => {
+  const SYSTEM = "11111111111111111111111111111111";
+  const TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+  const [PAYEE, PAYEE_2, X] = [K(41), K(42), K(43)];
+  const le32 = (n) => [...Buffer.from(Uint32Array.of(n).buffer)];
+  const [P0, P1] = [VENUE_PROGRAMS[0], VENUE_PROGRAMS[1]];
+  // [shape, the instruction, whom it pays]
+  const cases = [
+    ["an account closed by the loader", { programId: LOADER, accounts: [X, PAYEE, VAULT], data: Uint8Array.from(le32(5)) }, [PAYEE]],
+    ["a program closed", { programId: LOADER, accounts: [P0.programData, PAYEE, VAULT, P0.program], data: Uint8Array.from(le32(5)) }, [PAYEE]],
+    ["an upgrade, whose buffer's SOL goes to its spill account", { programId: LOADER, accounts: [P0.programData, P0.program, X, PAYEE, K(44), K(45), VAULT], data: Uint8Array.from(le32(3)) }, [PAYEE]],
+    ["a SOL transfer", { programId: SYSTEM, accounts: [VAULT, PAYEE], data: Uint8Array.from([...le32(2), ...u64(1_000_000_000)]) }, [PAYEE]],
+    ["a token transfer", { programId: TOKEN, accounts: [X, PAYEE, VAULT], data: Uint8Array.from([3, ...u64(5)]) }, [PAYEE]],
+    ["a checked token transfer", { programId: TOKEN, accounts: [X, K(44), PAYEE, VAULT], data: Uint8Array.from([12, ...u64(5), 6]) }, [PAYEE]],
+    ["a token account closed", { programId: TOKEN, accounts: [X, PAYEE, VAULT], data: Uint8Array.of(9) }, [PAYEE]],
+    // cp-swap collect_protocol_fee.rs: owner, authority, pool, config, two vaults, two mints, then the two recipients.
+    ["the venue's share collected from a swap pool", { programId: P0.program, accounts: [VAULT, K(44), X, K(45), K(46), K(47), K(48), K(49), PAYEE, PAYEE_2], data: Uint8Array.from([...ixDisc("collect_protocol_fee"), ...u64(1), ...u64(1)]) }, [PAYEE, PAYEE_2]],
+    // range collect_protocol_fee.rs: owner, pool, config, two vaults, two mints, then the two recipients.
+    ["the venue's share collected from a range pool", { programId: P1.program, accounts: [VAULT, X, K(44), K(45), K(46), K(47), K(48), PAYEE, PAYEE_2], data: Uint8Array.from([...ixDisc("collect_protocol_fee"), ...u64(1), ...u64(1)]) }, [PAYEE, PAYEE_2]],
+    ["the island's share collected from a range pool", { programId: P1.program, accounts: [VAULT, X, K(44), K(45), K(46), K(47), K(48), PAYEE, PAYEE_2], data: Uint8Array.from([...ixDisc("collect_fund_fee"), ...u64(1), ...u64(1)]) }, [PAYEE, PAYEE_2]],
+    // range collect_remaining_rewards.rs: reward_funder, funder_token_account (where they go back to), pool.
+    ["a range pool's unearned rewards taken back", { programId: P1.program, accounts: [VAULT, PAYEE, X, K(44)], data: Uint8Array.from([...ixDisc("collect_remaining_rewards"), 0]) }, [PAYEE]],
+    ["rewards paid into a lock ladder", { programId: LADDER, accounts: [VAULT, PAYEE, K(44), K(45)], data: Uint8Array.from([...ixDisc("notify_reward"), ...u64(5), ...u64(1)]) }, [PAYEE]],
+  ];
+
+  it.each(cases)("%s: says whom it pays, and that address is in its words", (_shape, ix, payees) => {
+    const a = describeInstruction(ix);
+    expect(a.decoded, a.say).toBe(true);
+    expect(a.paysTo).toEqual(payees.map((address) => ({ address })));
+    for (const p of payees) expect(a.say).toContain(p);
+  });
+
+  it("a payee this site has a name for is said with that name", () => {
+    const fee = "2sa31zceMSTAAbSu5wfSnNA6sBYzS7r97nvZYaQouEXa";
+    const a = describeInstruction({ programId: SYSTEM, accounts: [VAULT, fee], data: Uint8Array.from([...le32(2), ...u64(5)]) });
+    expect(a.paysTo).toEqual([{ address: fee, label: "the vault's wrapped-SOL fee account" }]);
+  });
+
+  it("a range pool's fee collect without its two recipients is raw, never a payout to no one", () => {
+    const a = describeInstruction({ programId: P1.program, accounts: [VAULT, X], data: Uint8Array.from([...ixDisc("collect_protocol_fee"), ...u64(1), ...u64(1)]) });
+    expect(a).toMatchObject({ decoded: false, kind: "unknown", paysTo: [] });
+  });
+
+  it("an action that pays no one says so: an empty list", () => {
+    const none = [
+      describeInstruction({ programId: P0.program, accounts: [VAULT, "CapqvAA9HvERTwzmE26xrtFhMaNcaXXoQUADpBWqWjKy"], data: Uint8Array.from([...ixDisc("update_amm_config"), 0, ...u64(3000)]) }),
+      describeInstruction({ programId: P0.program, accounts: [VAULT, X], data: Uint8Array.from([...ixDisc("sweep_fees"), 0]) }),
+      describeInstruction({ programId: LOADER, accounts: [P0.programData, VAULT, PAYEE], data: Uint8Array.from(le32(4)) }),
+      describeConfigAction({ tag: 2, newThreshold: 1 }),
+      describeInstruction({ programId: "Stake11111111111111111111111111111111111111", accounts: [VAULT], data: Uint8Array.of(9) }),
+    ];
+    for (const a of none) expect(a.paysTo, a.say).toEqual([]);
+  });
+
+  it("the rent of finished proposals: its new collector is whom it pays", () => {
+    expect(describeConfigAction({ tag: 6, newRentCollector: PAYEE }).paysTo).toEqual([{ address: PAYEE }]);
+    expect(describeConfigAction({ tag: 6, newRentCollector: VAULT }).paysTo).toEqual([{ address: VAULT, label: "the team's vault" }]);
+    expect(describeConfigAction({ tag: 6, newRentCollector: null }).paysTo).toEqual([]);
+  });
+
+  it("a spending limit lets its members move money without a vote or the wait: a change to the vault's rules", () => {
+    const a = describeConfigAction({ tag: 4, createKey: K(1), vaultIndex: 0, mint: SYSTEM, amount: 1_000_000_000n, period: 1, members: [PAYEE], destinations: [] });
+    expect(a.kind).toBe("keys");
+  });
+
+  it("the live queue: #18 pays the team's deploy key and #39 the vault's own fee account, both by name", async () => {
+    __resetVaultQueue();
+    const answer = JSON.parse(JSON.stringify(await readVaultQueue({ fetchImpl: serveChain().fetchImpl, env: ENV })));
+    const pays = Object.fromEntries(answer.queued.map((p) => [p.index, p.actions.flatMap((a) => a.paysTo)]));
+    expect(pays[18]).toEqual([{ address: "CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg", label: "the team's deploy key" }]);
+    expect(pays[37]).toEqual([{ address: VAULT, label: "the team's vault" }]);
+    expect(pays[39]).toEqual([{ address: "2sa31zceMSTAAbSu5wfSnNA6sBYzS7r97nvZYaQouEXa", label: "the vault's wrapped-SOL fee account" }]);
   });
 });
