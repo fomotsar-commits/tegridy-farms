@@ -64,6 +64,8 @@ const URL_ONLY: Record<string, string> = {
   '/yield': "off Earn's strip since 2026-11-11; the swap's TWAP and DCA panels still link it",
   '/copy-trading': "off Earn's strip since 2026-11-11",
   '/checkout': "off Earn's strip since 2026-11-11; a merchant's payment link opens it",
+  // 2026-12-09: built unlisted, because the owner's 11-11 ruling sets Earn's strip; listing it is the owner's call.
+  '/rewards': "the reward funds, unlisted until the owner says whether they join Earn's strip",
 };
 
 /** Where a visitor can start: the four words, the drawer and the footer's own links. */

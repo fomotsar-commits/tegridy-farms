@@ -715,7 +715,15 @@ describe("the menu's index", () => {
       expect(litWord(p)?.label, p).toBe('Earn');
       expect(routed, `${p} is off the strip but no route draws it`).toContain(p);
     }
-    expect(ALL_NAV.filter((n) => n.unlisted).map((n) => n.to), 'only Earn has unlisted tabs').toEqual(['/yield', '/copy-trading', '/checkout']);
+    // /rewards (2026-12-09) is unlisted too, until the owner says whether it joins the strip.
+    expect(ALL_NAV.filter((n) => n.unlisted).map((n) => n.to), 'only Earn has unlisted tabs').toEqual(['/rewards', '/yield', '/copy-trading', '/checkout']);
+  });
+
+  it('opens the reward funds by their address, as an Earn tab lit on its own page', () => {
+    const routed = new Set(ROUTES.map((r) => r.path));
+    expect(EARN_SECTION.items.find((i) => i.to === '/rewards')?.unlisted).toBe(true);
+    expect(litWord('/rewards')?.label).toBe('Earn');
+    expect(routed).toContain('/rewards');
   });
 
   it('keeps every parked page routed, so it still opens by its address', () => {

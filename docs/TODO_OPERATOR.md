@@ -52,6 +52,59 @@ GROYPER's fee authority `5KXDF6QnqhBj72hDtJNkkpFaQVUfbFXNybMsp3DiK6tD`, which ca
 **Later, not now:** phase 2 adds up to three outside coins as pairing coins, each only with its own
 ruling from you.
 
+## 🔴 2026-12-09: the public reward funds (four steps once, then one sitting a month; nothing sent)
+
+On 2026-12-09 you asked for the reward pool's address to be public so anyone can fund it with any
+coin, for a second public address for LP rewards, and for both to actually reach stakers and LPs.
+Your rulings that day are in `REWARD-FUNDS-2026-12-09.md` (OneDrive checkout, not in git).
+
+**What it is.** Two vaults of the team multisig `EVGSnRZFWqjCaWR7z2xKbSXnuddY8upevEQK5HFmj6NK`,
+the same two signers and 48-hour lock as the treasury (vault 0):
+
+- Staker fund, vault 1: `DJzJnSdybNQEBmrKJC17zJ4RJ7rHbXoznyrxwrhwDHqk`
+- LP fund, vault 2: `9bxWHLtNnfXDU6c6yeGfrgrBwh2jWxFe8tpLpVUqBsMk`
+
+The site's /rewards page shows both. Every hour a GitHub job records who holds what in every pool
+(table `reward_fund_snapshots`). Each month you build that month's claim lists from the records and
+what the funds hold, and pay them through Jito's claim program, which nobody can change. Agents
+never send any of it.
+
+**Once, before the pull request merges:**
+
+1. From Phantom, send 0.01 SOL to each fund address above. Paste each one from this page and
+   compare every character. Until then neither address exists on chain, the registry's daily chain
+   read is red on both, and the funds cannot pay SOL out (each must keep 0.00089 SOL).
+2. In the Supabase SQL editor, run `frontend/supabase/migrations/035_reward_fund_snapshots.sql`. It
+   is safe to run twice.
+3. Merge. Then Actions > "Reward Funds Record" > Run workflow, once: it must go green and say
+   "recorded". It runs by itself every hour from then on.
+4. Tell the island before BAYLA stakers are told about the staker fund.
+
+**Each month, from the 1st (about 30 minutes, plus the 48-hour lock):**
+
+1. `node frontend/scripts/reward-funds-build.mjs --period YYYY-MM` (last month). It sends nothing:
+   it writes the lists under `frontend/public/reward-funds/` and prints every coin, what it pays and
+   to how many wallets, or why it waits.
+2. `node frontend/scripts/reward-funds-payout.mjs create --period YYYY-MM --keypair <wallet file>`.
+   It only tests. Add `--broadcast` to create the lists. The wallet pays about 0.005 SOL a list, kept
+   in the list's own accounts, and hands each list to its fund in the same transaction.
+3. Commit the month's files and merge them, so the site shows the claims.
+4. `... propose --period YYYY-MM --keypair <member's wallet file>`, then with `--broadcast`. It
+   prints each proposal's number and what it does. In the Squads app, read back "proposal #N" before
+   every press; both members approve; each can run after 48 hours. BAYLA goes in two proposals: run
+   step 1 before step 2. If it says BAYLA is NOT proposed, the staking pool's rules would refuse it
+   that day; it stays in the fund for next month.
+5. `... status --period YYYY-MM` shows each list funded. Then `... confirm --period YYYY-MM`
+   (with `--ladder-signature <step 2's transaction>` when BAYLA was paid), and commit the ledger it
+   writes. The next month cannot be built until this is done.
+
+A list unclaimed after 182 days can be sent back to its fund by anyone:
+`... clawback --period YYYY-MM --keypair <any wallet file>`.
+
+**Still open.** `propose` needs a member's wallet as a key file. If both members sign only in
+Phantom or a Ledger, a session can turn the proposals into a pack the way earlier vault batches were
+made.
+
 ## 🔴 2026-11-28: our two Solana programs' names on Solscan (one sitting, about 10 minutes; the pack is ready, nothing sent)
 
 On 2026-11-27 you asked for our pool swaps to stop showing up with no name on Solscan. On
