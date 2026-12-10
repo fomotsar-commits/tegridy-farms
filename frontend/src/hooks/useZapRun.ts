@@ -125,7 +125,9 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
   const runRef = useRef<ZapRunState | null>(null);
   // A trade this wallet sent that is not answered holds a zap, and a zap's trade legs hold the
   // rest. An approval is not a trade, so it is neither noted nor held.
-  const hold = useSwapHold({ chainId: CHAIN_ID, wallet: address });
+  /** The leg this page's own wait is on: not shown as an earlier trade meanwhile. */
+  const [waitingOn, setWaitingOn] = useState<string | null>(null);
+  const hold = useSwapHold({ chainId: CHAIN_ID, wallet: address, waitingOn });
   const { holdsNow, notSent, sender, answered } = hold;
   /** Set from a press until its run has gone as far as it will: a second press starts nothing. */
   const pressedRef = useRef(false);
@@ -377,10 +379,12 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
       // polling answers for it when the wallet says how it ended; any other ending is left to the hold.
       noteSent?.(batchId);
       const stopWaiting = noteSent ? waitOnSwap(batchId) : () => {};
+      if (noteSent) setWaitingOn(batchId);
       try {
         return await settleBatch(provider, batchId, bound, indexes);
       } finally {
         stopWaiting();
+        setWaitingOn(null);
       }
     },
     [emit, holdsNow, notSent, sender, settleBatch],
@@ -432,11 +436,13 @@ export function useZapRun(plan: ZapPlan | null): UseZapRun {
           return false;
         }
         const stopWaiting = noteSent ? waitOnSwap(hash) : () => {};
+        if (noteSent) setWaitingOn(hash);
         let outcome;
         try {
           outcome = await waitForReceiptOutcome(publicClient, hash);
         } finally {
           stopWaiting();
+          setWaitingOn(null);
         }
         if (outcome.kind === 'unreadable') {
           // The hash is out there and the receipt did not arrive. This is the case the

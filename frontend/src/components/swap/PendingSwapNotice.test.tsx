@@ -5,7 +5,7 @@ import type { SwapHold } from '../../hooks/useSwapHold';
 import { PendingSwapNotice } from './PendingSwapNotice';
 
 const note = (i: number, agoMs = 0) => ({ hash: `0x${String(i).repeat(64)}`, nonce: i, what: `${i} ETH for TOWELI`, sentAt: Date.now() - agoMs });
-const hold = (over: Partial<SwapHold>): SwapHold => ({ held: true, shown: [note(1, 12 * 60_000)], look: null, holdsNow: () => true, noun: 'swap', nounNow: () => 'swap', notSent: () => '', sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
+const hold = (over: Partial<SwapHold>): SwapHold => ({ held: true, shown: [note(1, 12 * 60_000)], look: null, holdsNow: () => true, noun: 'swap', nounNow: () => 'swap', notSent: () => '', tellOnce: () => false, sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
 const text = () => screen.getByTestId('swap-pending').textContent ?? '';
 
 describe('the pending-swap notice', () => {
@@ -42,7 +42,7 @@ describe('the pending-swap notice', () => {
 
   it('on a surface that is not a swap, says transaction and names what the button will do', () => {
     const other = hold({ noun: 'transaction', shown: [{ ...note(1), what: 'Stake 1000 TOWELI', other: true }] });
-    for (const [act, verb, off] of [['stake', 'stake', 'Staking'], ['zap', 'zap', 'Zapping'], ['trade', 'trade', 'Trading'], ['order', 'send my orders', 'Sending orders']] as const) {
+    for (const [act, verb, off] of [['stake', 'stake', 'Staking'], ['zap', 'zap', 'Zapping'], ['trade', 'trade', 'Trading']] as const) {
       const { unmount } = render(<PendingSwapNotice hold={other} chainId={1} act={act} />);
       expect(screen.getByRole('status')).toHaveTextContent('Your earlier transaction is not confirmed yet');
       expect(text()).toContain(`${off} stays off until that transaction confirms or fails.`);
@@ -59,5 +59,47 @@ describe('the pending-swap notice', () => {
     expect(text()).toContain('Zap 1 ETH, sent');
     expect(screen.queryByRole('link')).toBeNull();
     expect(text()).toContain('Check your wallet for it');
+  });
+});
+
+// The read of #1466 (2026-12-10).
+describe('the notice once every trade button shares the hold', () => {
+  const batch = { hash: 'batch-id-1', nonce: null, what: 'Zap 1 ETH', sentAt: Date.now(), batch: true as const, other: true as const };
+  const queued = { ...note(1), nonce: null, what: 'TWAP registration, 2 parts', other: true as const, queue: true as const };
+
+  it('never says "again" about the risk: the earlier thing may have been something else', () => {
+    for (const act of ['swap', 'buy', 'stake', 'zap', 'trade', 'order'] as const) {
+      const { unmount } = render(<PendingSwapNotice hold={hold({})} chainId={1} act={act} />);
+      expect(text(), act).not.toMatch(/again now/i);
+      unmount();
+    }
+  });
+
+  it('tells an order surface its orders wait, and the button lets them send', () => {
+    render(<PendingSwapNotice hold={hold({ noun: 'transaction' })} chainId={1} act="order" />);
+    expect(text()).toContain('Your orders wait until that transaction confirms or fails.');
+    expect(screen.getByRole('button', { name: 'I checked my wallet, let my orders send' })).toBeInTheDocument();
+  });
+
+  it('offers no explorer link for a queue hash the chain has never shown, and says where to look', () => {
+    const { rerender } = render(<PendingSwapNotice hold={hold({ noun: 'transaction', shown: [queued] })} chainId={1} act="trade" />);
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(text()).toContain("Check your Safe's queue for it");
+    expect(text()).toContain("If it is still waiting in your Safe's queue, sign it or reject it there first.");
+    expect(text()).not.toContain('speed it up');
+    // Nothing here can see that queue, so the hold does not end by itself and does not say it will.
+    expect(text()).toContain("Trading stays off until you press the button below: this page cannot see a Safe's queue.");
+    expect(text()).not.toContain('confirms or fails');
+    // A wallet whose hash the chain does know gets the link and the usual words.
+    rerender(<PendingSwapNotice hold={hold({ noun: 'transaction', shown: [{ ...queued, nonce: 4 }] })} chainId={1} act="trade" />);
+    expect(screen.getByRole('link', { name: 'View on Explorer' })).toBeInTheDocument();
+    expect(text()).toContain('speed it up or cancel it there first');
+    expect(text()).toContain('Trading stays off until that transaction confirms or fails.');
+  });
+
+  it('does not blame the network when the wallet gave no answer for a batch', () => {
+    render(<PendingSwapNotice hold={hold({ noun: 'transaction', look: 'unread', shown: [batch] })} chainId={1} act="zap" />);
+    expect(text()).toContain('Your wallet did not answer for it. Check your wallet.');
+    expect(text()).not.toContain('reach the network');
   });
 });

@@ -94,7 +94,7 @@ describe.each([
     await submit();
     expect(writeContractAsync).toHaveBeenCalledTimes(1);
     expect(notes()).toHaveLength(1);
-    expect(notes()[0]).toMatchObject({ hash: HASH, other: true, what });
+    expect(notes()[0]).toMatchObject({ hash: HASH, other: true, queue: true, what });
   });
 
   it('is not sent again while the first is unanswered: the second press sends nothing', async () => {
@@ -138,9 +138,32 @@ describe.each([
     expect(notes()).toEqual([]);
   });
 
+  it('does not show its own registration as an earlier one while it is still waiting for it', async () => {
+    client.waitForTransactionReceipt.mockReturnValue(new Promise(() => {}));
+    const hook = await make();
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        const r = hook.result.current as { submitTwap?: (d: unknown) => unknown; submit?: (p: unknown, c: unknown) => unknown };
+        void (r.submitTwap ? r.submitTwap(twapData) : r.submit!(plan, ctx));
+        await vi.advanceTimersByTimeAsync(4_000);
+      });
+      expect(hook.result.current.hold.held).toBe(true);
+      expect(hook.result.current.hold.shown).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is kept by an unreadable receipt, for the hold to go on looking at', async () => {
     const { submit } = await make();
     await submit();
     expect(notes().map((n) => n.hash)).toEqual([HASH]);
+  });
+
+  it('shows it, with the way out, once its own wait has given up', async () => {
+    const hook = await make();
+    await hook.submit();
+    await waitFor(() => expect(hook.result.current.hold.shown.map((n) => n.hash)).toEqual([HASH]));
   });
 });

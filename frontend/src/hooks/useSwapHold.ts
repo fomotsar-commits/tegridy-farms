@@ -39,9 +39,11 @@ export interface SwapHold {
   /**
    * Taken at the press, for the wallet and chain pressed with: give it the hash when there is one.
    * `other`: not a swap (the page says "transaction"). `batch`: what it is given is a wallet's
-   * batch id, not a hash.
+   * batch id, not a hash. `queue`: from a contract wallet, whose hash may be on no chain.
    */
-  sender(what: string, how?: { other?: boolean; batch?: boolean }): (hash: string) => void;
+  sender(what: string, how?: { other?: boolean; batch?: boolean; queue?: boolean }): (hash: string) => void;
+  /** True the first time it is asked about a hold: for a poller that would else say it every tick. */
+  tellOnce(): boolean;
   /** "swap" while every unanswered note is a swap, else "transaction". */
   noun: 'swap' | 'transaction';
   /** `noun`, read at the moment of asking: for words said after a prompt, when another tab may have sent. */
@@ -198,6 +200,12 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
   );
 
   const holdsNow = useCallback(() => !!key && readPendingSwaps(key).length > 0, [key]);
+  const told = useRef(new Set<string>());
+  const tellOnce = useCallback(() => {
+    const fresh = (key ? readPendingSwaps(key) : NO_SWAPS).filter((n) => !told.current.has(n.hash));
+    for (const n of fresh) told.current.add(n.hash);
+    return fresh.length > 0;
+  }, [key]);
   const nounNow = useCallback(() => nounOf(key ? readPendingSwaps(key) : NO_SWAPS), [key]);
   const notSent = useCallback(() => `Your earlier ${nounNow()} is not confirmed yet, so this one was not sent.`, [nounNow]);
 
@@ -210,6 +218,7 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
     nounNow,
     notSent,
     sender,
+    tellOnce,
     answered: settlePendingSwap,
     release: () => {
       if (!key) return;

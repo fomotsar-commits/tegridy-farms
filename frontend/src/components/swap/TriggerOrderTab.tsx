@@ -453,7 +453,7 @@ export function TriggerOrderTab() {
           <p className="text-white/60 text-[11px] text-center py-2">Checking wallet type…</p>
         ) : (
           <>
-          <PendingSwapNotice hold={trigger.hold} chainId={CHAIN_ID} act="trade" className="mb-2" />
+          {trigger.arm.armed && <PendingSwapNotice hold={trigger.hold} chainId={CHAIN_ID} act="trade" className="mb-2" />}
           <button
             type="button"
             onClick={handleSubmit}
@@ -463,11 +463,11 @@ export function TriggerOrderTab() {
           >
             {trigger.isSubmitting
               ? 'Registering…'
-              : trigger.hold.held
-                ? `Waiting for your earlier ${trigger.hold.noun}`
-                : trigger.arm.armed
-                  ? `Arm ${TRIGGER_KIND_LABELS[kind].toLowerCase()}`
-                  : 'Not armed yet: see what it needs above'}
+              : !trigger.arm.armed
+                ? 'Not armed yet: see what it needs above'
+                : trigger.hold.held
+                  ? `Waiting for your earlier ${trigger.hold.noun}`
+                  : `Arm ${TRIGGER_KIND_LABELS[kind].toLowerCase()}`}
           </button>
           </>
         )}

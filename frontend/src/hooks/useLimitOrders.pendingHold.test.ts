@@ -2,7 +2,7 @@
 // this wallet sent is unanswered it must not send a second one, and the one it sends holds the rest.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { TransactionReceiptNotFoundError } from 'viem';
+import { TransactionReceiptNotFoundError, WaitForTransactionReceiptTimeoutError } from 'viem';
 
 const { toast, writeContract, client, w } = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
@@ -110,7 +110,7 @@ describe('useLimitOrders — the hold', () => {
     expect(writeContract).not.toHaveBeenCalled();
     expect(status()).toBe('active');
     expect(result.current.orders[0]?.status).toBe('active');
-    expect(toast.info).toHaveBeenCalledWith('A limit order is waiting for your earlier transaction', expect.objectContaining({ id: 'limit-order-held' }));
+    expect(toast.info).toHaveBeenCalledWith('A limit order is waiting for your earlier swap', expect.objectContaining({ id: 'limit-order-held' }));
   });
 
   it('asks again right before the wallet: a trade another tab sent during the price reads stops it', async () => {
@@ -142,5 +142,41 @@ describe('useLimitOrders — the hold', () => {
     expect(notes()).toEqual([]);
     expect(toast.success).toHaveBeenCalledTimes(1);
     expect(toast.success).toHaveBeenCalledWith('Limit order confirmed on-chain!');
+  });
+});
+
+// The read of #1466 (2026-12-10).
+describe('useLimitOrders — what a waiting order says', () => {
+  it('says it is waiting once for a hold, not on every poll', async () => {
+    localStorage.setItem(NOTES, earlier());
+    renderHook(() => useLimitOrders());
+    await firstPoll();
+    await flush(POLL_MS);
+    await flush(POLL_MS);
+    expect(toast.info).toHaveBeenCalledTimes(1);
+  });
+
+  it('names what it waits for as the notice does', async () => {
+    localStorage.setItem(NOTES, JSON.stringify([{ hash: OTHER, nonce: 4, what: 'Zap: stake', sentAt: Date.now(), other: true }]));
+    renderHook(() => useLimitOrders());
+    await firstPoll();
+    expect(toast.info).toHaveBeenCalledWith('A limit order is waiting for your earlier transaction', expect.anything());
+  });
+
+  it('does not show its own send as an earlier one while it is still waiting for it', async () => {
+    const { result } = renderHook(() => useLimitOrders());
+    await firstPoll();
+    await flush(4_000);
+    expect(writeContract).toHaveBeenCalledTimes(1);
+    expect(result.current.hold.held).toBe(true);
+    expect(result.current.hold.shown).toEqual([]);
+  });
+
+  it('shows it once its own wait has given up', async () => {
+    client.waitForTransactionReceipt.mockRejectedValue(new WaitForTransactionReceiptTimeoutError({ hash: HASH }));
+    const { result } = renderHook(() => useLimitOrders());
+    await firstPoll();
+    await flush(4_000);
+    expect(result.current.hold.shown.map((n) => n.hash)).toEqual([HASH]);
   });
 });

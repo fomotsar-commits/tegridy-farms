@@ -17,14 +17,14 @@ vi.mock('../../hooks/useDCA', async (importOriginal) => ({
 
 import { DCATab } from './DCATab';
 
-const hold = (over: Partial<SwapHold>): SwapHold => ({ held: false, shown: [], look: null, holdsNow: () => false, noun: 'transaction', nounNow: () => 'transaction', notSent: () => '', sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
+const hold = (over: Partial<SwapHold>): SwapHold => ({ held: false, shown: [], look: null, holdsNow: () => false, noun: 'transaction', nounNow: () => 'transaction', notSent: () => '', tellOnce: () => false, sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
 
 describe('the DCA tab while a trade is unanswered', () => {
   it('says why, and the way out', () => {
     dca.hold = hold({ held: true, shown: [{ hash: `0x${'ee'.repeat(32)}`, nonce: 4, what: 'Limit order: 0.01 ETH for TOWELI', sentAt: Date.now(), other: true }] });
     render(<DCATab />);
     expect(screen.getByRole('status')).toHaveTextContent('Your earlier transaction is not confirmed yet');
-    expect(screen.getByRole('button', { name: 'I checked my wallet, let me send my orders again' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'I checked my wallet, let my orders send' })).toBeInTheDocument();
   });
 
   it('is plain when nothing is held', () => {

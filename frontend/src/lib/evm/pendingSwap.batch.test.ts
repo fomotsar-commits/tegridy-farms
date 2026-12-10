@@ -28,7 +28,7 @@ describe('a batch note', () => {
   });
 
   it('is not written for an id that is empty, has spaces or control characters, or is very long', () => {
-    for (const id of ['', 'two words', 'tab\there', 'line\nbreak', 'x'.repeat(257)]) {
+    for (const id of ['', 'two words', 'tab\there', 'line\nbreak', 'x'.repeat(8195)]) {
       recordPendingSwap(undefined, 1, wallet, id, 'x', { batch: true });
     }
     expect(readPendingSwaps(key)).toHaveLength(0);
@@ -70,5 +70,21 @@ describe('looking at a batch', () => {
     expect(await lookAtBatch(null, 1, note)).toEqual({ look: 'unread' });
     expect(await lookAtBatch(vi.fn().mockRejectedValue(new Error('provider gone')), 1, note)).toEqual({ look: 'unread' });
     expect(await lookAtBatch(vi.fn().mockResolvedValue({ status: 'WHO KNOWS' }), 1, note)).toEqual({ look: 'unread' });
+  });
+});
+
+// EIP-5792 allows an id up to 4096 bytes: 8194 characters as hex. A refused id is a batch held by nothing.
+describe('a long batch id', () => {
+  it('is noted and read back at the longest the standard allows', () => {
+    const long = `0x${'a'.repeat(8192)}`;
+    recordPendingSwap(undefined, 1, wallet, long, 'Zap', { batch: true, other: true });
+    expect(readPendingSwaps(key).map((n) => n.hash)).toEqual([long]);
+  });
+});
+
+describe('a note from a contract wallet', () => {
+  it('is still marked as one after it is read back from storage', () => {
+    recordPendingSwap(undefined, 1, wallet, `0x${'d'.repeat(64)}`, 'TWAP registration', { other: true, queue: true });
+    expect(readPendingSwaps(key)[0]!.queue).toBe(true);
   });
 });

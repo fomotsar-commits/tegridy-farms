@@ -58,7 +58,9 @@ export function useCowTwap() {
   const { writeContractAsync } = useWriteContract();
   // A registration sent and not answered holds every trade this wallet could send next, and a
   // trade it sent holds this one: a second TWAP sells the same total again.
-  const hold = useSwapHold({ chainId: CHAIN_ID, wallet: address });
+  /** The registration this page's own wait is on: not shown as an earlier one meanwhile. */
+  const [waitingOn, setWaitingOn] = useState<string | null>(null);
+  const hold = useSwapHold({ chainId: CHAIN_ID, wallet: address, waitingOn });
   const { holdsNow, notSent, sender } = hold;
 
   const [walletKind, setWalletKind] = useState<TwapWalletKind>('unknown');
@@ -178,7 +180,7 @@ export function useCowTwap() {
         //    picks it up and starts posting each part on schedule.
         const salt = randomSalt();
         const staticInput = encodeTwapStaticInput(data);
-        const noteSent = sender(`TWAP registration, ${data.n} parts`, { other: true });
+        const noteSent = sender(`TWAP registration, ${data.n} parts`, { other: true, queue: true });
         const txHash = await writeContractAsync({
           chainId: CHAIN_ID,
           address: COMPOSABLE_COW_ADDRESS,
@@ -190,11 +192,13 @@ export function useCowTwap() {
         // it when it reads a receipt; an unread one is left to the hold, which keeps looking.
         noteSent(txHash);
         const stopWaiting = waitOnSwap(txHash);
+        setWaitingOn(txHash);
         let created;
         try {
           created = await waitForReceiptOutcome(publicClient, txHash);
         } finally {
           stopWaiting();
+          setWaitingOn(null);
         }
         if (created.kind !== 'unreadable') settlePendingSwap(txHash);
         if (created.kind === 'reverted') {

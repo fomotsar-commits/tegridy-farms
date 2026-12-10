@@ -10,7 +10,7 @@ import { isValidAddress as isValidTokenAddress } from '../lib/tokenList';
 import { resolveLimitFill } from '../lib/limitOrderMath';
 import { readReceiptOutcome, surfaceReceiptNotice, waitForReceiptOutcome, type DirectReceiptOutcome } from '../lib/txErrors';
 import { settlePendingSwap, waitOnSwap } from '../lib/evm/pendingSwap';
-import { useSwapHold } from './useSwapHold';
+import { useSwapHold, type SwapHold } from './useSwapHold';
 
 export interface LimitOrder {
   id: string;
@@ -144,9 +144,12 @@ function loadOrders(address: string): LimitOrder[] {
 }
 
 /** What to say about sending an order's swap again, if the one we could not read landed. */
-const HELD_NOTICE = 'A limit order is waiting for your earlier transaction';
 /** One line, however many polls find it held. */
 const HELD_OPTIONS = { id: 'limit-order-held', description: 'It sends once that one is confirmed or failed.' } as const;
+/** Once per hold, not on every poll, in the same word the notice uses. */
+function sayHeld(hold: SwapHold): void {
+  if (hold.tellOnce()) toast.info(`A limit order is waiting for your earlier ${hold.nounNow()}`, HELD_OPTIONS);
+}
 const REPEAT_COST = 'placing the order again swaps a second time. This order waits until it can read the result.';
 
 /** False when the write did not land (storage full or blocked). */
@@ -205,7 +208,9 @@ export function useLimitOrders() {
   const storageHoldsListRef = useRef(true);
   // A swap this wallet sent that is not answered holds every trade it could send next, orders
   // included: a poller must not send a second one beside it, and the one it sends holds the rest.
-  const hold = useSwapHold({ chainId: CHAIN_ID, wallet: address });
+  /** The swap this hook's own wait is on: not shown as an earlier one meanwhile. */
+  const [waitingOn, setWaitingOn] = useState<string | null>(null);
+  const hold = useSwapHold({ chainId: CHAIN_ID, wallet: address, waitingOn });
   const holdRef = useRef(hold);
   useEffect(() => { holdRef.current = hold; });
   /** Set right before a swap goes to the wallet (useSwapHold's `sender`): notes the hash it returns. */
@@ -217,6 +222,7 @@ export function useLimitOrders() {
   const endWait = useCallback((hash: string) => {
     waitsRef.current.get(hash)?.();
     waitsRef.current.delete(hash);
+    setWaitingOn((on) => (on === hash ? null : on));
   }, []);
 
   /** Returns true if a non-stale execution record exists for this orderId. */
@@ -377,7 +383,7 @@ export function useLimitOrders() {
     if (chainId !== CHAIN_ID) { toast.error('Please switch to Ethereum Mainnet'); return; }
     if (isExecuting(order.id)) return;
     // Another trade this wallet sent is not answered: the order stays active and goes on a later poll.
-    if (holdRef.current.holdsNow()) { toast.info(HELD_NOTICE, HELD_OPTIONS); return; }
+    if (holdRef.current.holdsNow()) { sayHeld(holdRef.current); return; }
     // This tab's copy can be stale: another tab may have sent, filled or
     // cancelled the order since, and the lock only covers the moment of sending
     // (it is released on every outcome, and goes stale after 60s in a wallet
@@ -505,7 +511,7 @@ export function useLimitOrders() {
     // The price reads and the wallet prompt take their time: asked again right before it.
     if (holdRef.current.holdsNow()) {
       revertOrderStatus(order.id);
-      toast.info(HELD_NOTICE, HELD_OPTIONS);
+      sayHeld(holdRef.current);
       return;
     }
     noteSentRef.current = holdRef.current.sender(`Limit order: ${order.amount} ${order.fromToken.symbol} for ${order.toToken.symbol}`, { other: true });
@@ -513,6 +519,7 @@ export function useLimitOrders() {
     const onTxSubmitted = (hash: `0x${string}`) => {
       endWait(hash);
       waitsRef.current.set(hash, waitOnSwap(hash));
+      setWaitingOn(hash);
       // R042 HIGH-5: back-fill the txHash on the execution record.
       const rec = executingRef.current.get(order.id);
       if (rec) rec.txHash = hash;
