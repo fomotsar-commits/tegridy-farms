@@ -47,7 +47,7 @@ describe("the server's real answer", () => {
       ['Launch program', true],
     ]);
     expect(q.multisig).toMatchObject({ threshold: 2, members: 2, timeLockSecs: 172_800, matchesRegistry: true, checkedAtEnd: true, readSlot: ANSWER.slot });
-    expect(q.proposalsSlot).toBe(ANSWER.proposals_slot);
+    expect(q.proposalsSlots).toEqual(ANSWER.proposals_slots);
     expect(q.queued[0].actions[0].missing).toEqual(['7ZSMwH3NXcJE2Am2Xui2TnziDUz56orwqBKcHeVevHuD']);
   });
 });
@@ -71,7 +71,8 @@ describe('fails closed', () => {
     ['a program row without its key read state', (b) => { delete b.programs[0].upgrade_authority_read; }],
     ['a key said to be unread that carries a key', (b) => { b.programs[0].upgrade_authority_read = false; }],
     ['a proposal without what it waits on', (b) => { delete b.queued[0].blocked_by; }],
-    ['a list without the slot its proposals were read at', (b) => { delete b.proposals_slot; }],
+    ['a list without the slots its proposals were read at', (b) => { delete b.proposals_slots; }],
+    ['a list whose proposal reads end before they start', (b) => { b.proposals_slots = { from: b.proposals_slots.to + 1, to: b.proposals_slots.to }; }],
     ['a list whose rules were not read again at the end', (b) => { b.multisig.checked_at_end = false; }],
     ['rules without the slot they were read at', (b) => { delete b.multisig.read_slot; }],
   ];

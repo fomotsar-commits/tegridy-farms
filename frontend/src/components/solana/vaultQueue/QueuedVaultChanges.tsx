@@ -142,11 +142,18 @@ export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'tru
           {s.loud}
         </p>
       )}
-      {waitDiffers && (
+      {waitDiffers && rules && (
         <p className="text-amber-300" data-testid="vault-queue-wait">
-          {wait
-            ? `The vault's wait, read now, is ${wait} after approval, not the ${timeLeft(STANDARD_WAIT_SECS)} this site states.`
-            : `The vault has no wait now: an approved change can run at once, not after the ${timeLeft(STANDARD_WAIT_SECS)} this site states.`}
+          {rules.checkedAtEnd
+            ? wait
+              ? `The vault's wait, read now, is ${wait} after approval, not the ${timeLeft(STANDARD_WAIT_SECS)} this site states.`
+              : `The vault has no wait now: an approved change can run at once, not after the ${timeLeft(STANDARD_WAIT_SECS)} this site states.`
+            : // Read at the start of the check, not again at its end: said as of its slot, never as now.
+              `${
+                wait
+                  ? `The vault's wait was ${wait} after approval when read at slot ${rules.readSlot.toLocaleString('en-US')}, not the ${timeLeft(STANDARD_WAIT_SECS)} this site states.`
+                  : `When read at slot ${rules.readSlot.toLocaleString('en-US')}, the vault had no wait: an approved change could run at once, not after the ${timeLeft(STANDARD_WAIT_SECS)} this site states.`
+              } It could not be read again at the end of this check.`}
         </p>
       )}
       {q?.state === 'ok' && (
@@ -173,7 +180,9 @@ export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'tru
             approved or carried out, decoded from the instructions it holds.{' '}
             {wait ? `Each one waits ${wait} after its approval before it can run` : 'Each one can run as soon as it is approved: there is no wait'}, and
             the keys can still cancel it, so a queued change may never happen. An instruction this page cannot name is shown as its raw bytes.
-            Proposals as they stood at slot {q.proposalsSlot.toLocaleString('en-US')}
+            {q.proposalsSlots.from === q.proposalsSlots.to
+              ? `Proposals as they stood at slot ${q.proposalsSlots.to.toLocaleString('en-US')}`
+              : `Proposals were read in batches from slot ${q.proposalsSlots.from.toLocaleString('en-US')} to slot ${q.proposalsSlots.to.toLocaleString('en-US')}, so one opened in between may only show at the next read`}
             {q.scanned.from && q.scanned.from > 1 ? `; proposals before #${q.scanned.from} were not read` : ''}. The vault&apos;s rules were read
             again at slot {q.multisig.readSlot.toLocaleString('en-US')}, after the list, and had not changed.
           </p>

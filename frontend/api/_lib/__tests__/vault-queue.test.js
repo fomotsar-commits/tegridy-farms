@@ -1000,8 +1000,35 @@ describe("when each part was read, and what the read leaves behind", () => {
     const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
     expect(q.state).toBe("ok");
     expect(q.slot).toBe(S + 4);
-    expect(q.proposals_slot).toBe(S + 1); // the list is as the proposals stood here: one opened later is not in it
+    expect(q.proposals_slots).toEqual({ from: S + 1, to: S + 1 }); // one batch: the list is as the proposals stood here
     expect(q.multisig).toMatchObject({ read_slot: S + 4, checked_at_end: true, matches_registry: true });
+  });
+
+  it("proposals read in batches that answer at different slots: the answer says the range, not one slot", async () => {
+    // 150 transactions: two proposal batches, the second answered a slot later than the first.
+    const b = Buffer.from(FX.multisig.data, "base64");
+    b.writeBigUInt64LE(150n, 78);
+    const { fetchImpl } = serveChain({
+      override: { [MULTISIG]: { ...FX.multisig, data: b.toString("base64") } },
+      slotOf: ({ keys }) => (READS.multisig(keys) && !later ? ((later = true), S) : keys.includes(proposalAddress(101)) ? S + 2 : READS.proposals(keys) ? S + 1 : S + 2),
+    });
+    let later = false;
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.state).toBe("ok");
+    expect(q.scanned).toEqual({ from: 1, to: 150 });
+    expect(q.proposals_slots).toEqual({ from: S + 1, to: S + 2 });
+    expect(q.slot).toBe(S + 2);
+  });
+
+  it("a vault with no transaction yet: no proposal to read, and the list stands at the multisig's own slot", async () => {
+    const b = Buffer.from(FX.multisig.data, "base64");
+    b.writeBigUInt64LE(0n, 78);
+    b.writeBigUInt64LE(0n, 86);
+    const { fetchImpl } = serveChain({ override: { [MULTISIG]: { ...FX.multisig, data: b.toString("base64") } } });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.state).toBe("ok");
+    expect(q.queued).toEqual([]);
+    expect(q.proposals_slots).toEqual({ from: S, to: S });
   });
 
   it("the rules could not be read again at the end: the 502 says them as read at the start, and not checked again", async () => {

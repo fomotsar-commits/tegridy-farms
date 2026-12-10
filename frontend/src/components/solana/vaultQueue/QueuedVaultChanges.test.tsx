@@ -120,13 +120,22 @@ describe('QueuedVaultChanges', () => {
   });
 
   it('the list says the slot its proposals stood at, and the slot the rules were read again at', async () => {
-    const b = { ...ANSWER, proposals_slot: 400_000_001, multisig: { ...ANSWER.multisig, read_slot: 400_000_004 }, slot: 400_000_004 };
+    const b = { ...ANSWER, proposals_slots: { from: 400_000_001, to: 400_000_001 }, multisig: { ...ANSWER.multisig, read_slot: 400_000_004 }, slot: 400_000_004 };
     serve(b);
     const { container } = render(<QueuedVaultChanges />);
     await screen.findByText(/changes queued in the vault/);
     const list = container.querySelector('[data-testid="vault-queue-list"]');
     expect(list).toHaveTextContent("Proposals as they stood at slot 400,000,001. The vault's rules were read again at slot 400,000,004, after the list, and had not changed.");
     expect(list).not.toHaveTextContent('Read up to slot');
+  });
+
+  it('proposals read in batches at different slots are said as a range, never as one slot', async () => {
+    serve({ ...ANSWER, proposals_slots: { from: 400_000_001, to: 400_000_003 }, multisig: { ...ANSWER.multisig, read_slot: 400_000_004 }, slot: 400_000_004 });
+    const { container } = render(<QueuedVaultChanges />);
+    await screen.findByText(/changes queued in the vault/);
+    const list = container.querySelector('[data-testid="vault-queue-list"]');
+    expect(list).toHaveTextContent('Proposals were read in batches from slot 400,000,001 to slot 400,000,003, so one opened in between may only show at the next read.');
+    expect(list).not.toHaveTextContent('as they stood');
   });
 
   it('a wait read live that is not the one the site states is said on screen', async () => {
@@ -300,10 +309,13 @@ describe("the vault's rules stay on screen when only the queue was not read", ()
     expect(vault).toHaveTextContent('could not be read again at the end of this check');
   });
 
-  it('the pool disclosure still says the cut wait on screen', async () => {
+  it('the pool disclosure still says the cut wait on screen, as read at its slot and not checked again', async () => {
     serve(cut502(), 502);
     const { container } = render(<QueuedVaultChanges />);
-    expect(await screen.findByTestId('vault-queue-wait')).toHaveTextContent("The vault's wait, read now, is 1 hour after approval, not the 2 days this site states.");
+    const at = ANSWER.multisig.read_slot.toLocaleString('en-US');
+    const wait = await screen.findByTestId('vault-queue-wait');
+    expect(wait).toHaveTextContent(`The vault's wait was 1 hour after approval when read at slot ${at}, not the 2 days this site states. It could not be read again at the end of this check.`);
+    expect(wait).not.toHaveTextContent('read now');
     expect(container.textContent).not.toMatch(/Nothing is queued/);
     expect(container.querySelector('[data-testid="vault-queue-list"]')).toBeNull();
   });
@@ -313,7 +325,10 @@ describe("the vault's rules stay on screen when only the queue was not read", ()
     b.multisig = { ...b.multisig, time_lock_secs: 0, problems: ['timeLock is 0, the registry says 172800'] };
     serve(b, 502);
     render(<QueuedVaultChanges />);
-    expect(await screen.findByTestId('vault-queue-wait')).toHaveTextContent('The vault has no wait now: an approved change can run at once, not after the 2 days this site states.');
+    const at = ANSWER.multisig.read_slot.toLocaleString('en-US');
+    const wait = await screen.findByTestId('vault-queue-wait');
+    expect(wait).toHaveTextContent(`When read at slot ${at}, the vault had no wait: an approved change could run at once, not after the 2 days this site states. It could not be read again at the end of this check.`);
+    expect(wait).not.toHaveTextContent('no wait now');
   });
 
   it('the multisig was not read either: the vault row is not read, and no wait is said', async () => {

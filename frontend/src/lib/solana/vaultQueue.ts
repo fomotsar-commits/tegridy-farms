@@ -98,8 +98,11 @@ export type VaultQueue =
       state: 'ok';
       readAt: Date;
       slot: number;
-      /** The slot the proposals were read at: the list is as they stood there. */
-      proposalsSlot: number;
+      /**
+       * The slots the proposals were read at, earliest and latest. Past 100 they are read in
+       * batches, each at its own slot: the same slot twice only when every batch shared it.
+       */
+      proposalsSlots: { from: number; to: number };
       multisig: VaultMultisig;
       queued: QueuedProposal[];
       scanned: { from: number | null; to: number | null };
@@ -281,15 +284,17 @@ export function parseVaultQueue(body: unknown): VaultQueue {
     if (!b || b.state !== 'ok' || !isCount(b.read_at) || !isCount(b.slot)) return unread(b);
     const m = multisig(b.multisig);
     const programs = programRows(b.programs);
-    // A list is said only beside rules read again after it, and with the slot it stood at.
-    if (!Array.isArray(b.queued) || !programs || !m.checkedAtEnd || !isCount(b.proposals_slot)) return unread(b);
+    // A list is said only beside rules read again after it, and with the slots it was read at.
+    const ps = b.proposals_slots as Record<string, unknown> | null | undefined;
+    if (!Array.isArray(b.queued) || !programs || !m.checkedAtEnd) return unread(b);
+    if (!ps || !isCount(ps.from) || !isCount(ps.to) || ps.from > ps.to) return unread(b);
     const s = b.scanned as Record<string, unknown>;
     const scanned = { from: need(orNull(s?.from, isCount)), to: need(orNull(s?.to, isCount)) };
     return {
       state: 'ok',
       readAt: new Date(b.read_at),
       slot: b.slot,
-      proposalsSlot: b.proposals_slot,
+      proposalsSlots: { from: ps.from, to: ps.to },
       multisig: m,
       queued: b.queued.map(proposal),
       scanned,

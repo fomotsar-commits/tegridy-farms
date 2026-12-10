@@ -817,7 +817,9 @@ async function accounts(keys, deps, extra = {}) {
   const failed = settled.find((x) => x.status === "rejected");
   if (failed) throw failed.reason;
   const answers = settled.map((x) => x.value);
-  return { value: answers.flatMap((r) => r.value), slot: Math.max(0, ...answers.map((r) => r.context.slot)) };
+  const slots = answers.map((r) => r.context.slot);
+  // Each call answers at its own slot: `firstSlot` and `slot` are the earliest and the latest.
+  return { value: answers.flatMap((r) => r.value), slot: Math.max(0, ...slots), firstSlot: slots.length ? Math.min(...slots) : 0 };
 }
 
 const u64le = (n) => {
@@ -981,12 +983,12 @@ async function readOnce({ fetchImpl, env, nowMs }) {
     err.multisig = seen.multisig ?? notReadMultisig();
     throw err;
   }
-  const { slot, proposalsSlot, multisig, queued, scanned } = queueSettled.value;
+  const { slot, proposalsSlots, multisig, queued, scanned } = queueSettled.value;
   return {
     state: "ok",
     read_at: nowMs(),
     slot: Math.max(slot, progRead?.slot ?? 0),
-    proposals_slot: proposalsSlot,
+    proposals_slots: proposalsSlots,
     multisig,
     queued,
     scanned,
@@ -1077,7 +1079,9 @@ async function readQueue(deps, seen) {
   // newer rules are (through `seen`). Its indexes only move forward, so the same bytes mean no
   // transaction was added and none made stale in between. They do not mean no proposal was
   // opened: one can be opened later for a transaction already there, without touching the
-  // multisig. So the list is said as the proposals stood at their own read (`proposals_slot`).
+  // multisig. So the list is said as the proposals stood at their own reads (`proposals_slots`):
+  // past 100 they are read in batches, each answered at its own slot, so that is a range, from
+  // the earliest batch's slot to the latest's, and the page says it as one.
   const again = await accounts([MULTISIG], deps, after(lastSlot));
   const now = again.value[0];
   if (!now || now.owner !== msRead.value[0].owner || now.data[0] !== msRead.value[0].data[0]) {
@@ -1135,7 +1139,8 @@ async function readQueue(deps, seen) {
 
   return {
     slot: Math.max(lastSlot, again.slot),
-    proposalsSlot: propRead.slot,
+    // No proposal to read: the multisig's own read said so, at its slot.
+    proposalsSlots: indexes.length ? { from: propRead.firstSlot, to: propRead.slot } : { from: msRead.slot, to: msRead.slot },
     multisig,
     queued,
     scanned: { from: indexes[0] ?? null, to: indexes.at(-1) ?? null },
