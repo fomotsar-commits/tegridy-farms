@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { fetchVaultQueue, notReadRows, parseVaultQueue, queueSummary, readAge, standing, timeLeft, utc, waitWords, type QueuedProposal } from './vaultQueue';
 import { VENUE_PROGRAMS } from '../../../api/_lib/vault-queue.js';
 
-vi.mock('../../../api/_lib/ratelimit.js', () => ({ checkRateLimit: vi.fn(async () => true), checkGlobalLimit: vi.fn(async () => true) }));
+vi.mock('../../../api/_lib/ratelimit.js', () => ({ checkRateLimit: vi.fn(async () => true), checkGlobalLimit: vi.fn(async () => true), takeGlobalToken: vi.fn(async () => true) }));
 
 const NOW = Date.parse('2026-12-07T21:00:00Z');
 let ANSWER: Record<string, unknown>;

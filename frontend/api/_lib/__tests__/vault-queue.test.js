@@ -21,7 +21,9 @@ import { FX, chain as serveChain } from "../../__tests__/__fixtures__/vault-queu
 vi.mock("../ratelimit.js", () => ({
   checkRateLimit: vi.fn(async () => true),
   checkGlobalLimit: vi.fn(async () => true),
+  takeGlobalToken: vi.fn(async () => true),
 }));
+const { takeGlobalToken } = await import("../ratelimit.js");
 
 const {
   handleVaultQueue,
@@ -42,6 +44,8 @@ const {
   CACHE_MS,
   READ_DEADLINE_MS,
   MAX_TRIES,
+  RETRY_AFTER_MS,
+  REFRESHES_PER_MIN,
   proposalAddress,
 } = await import("../vault-queue.js");
 
@@ -791,7 +795,7 @@ describe("the programs and the queue are read side by side: one failing never ta
     expect(r.body.multisig).toEqual(read === "multisig" ? NOT_READ_MULTISIG : { ...right.multisig, checked_at_end: false });
   });
 
-  it("the chain answers the programs read with an error: the queue is still answered, each program row says not read, and nothing keeps it", async () => {
+  it("the chain answers the programs read with an error: the queue is still answered, each program row says not read, and nothing keeps it past the half-minute back-off", async () => {
     const { fetchImpl, calls } = down("programs", "rpc error");
     const r = respond();
     await handleVaultQueue(GET, r, { fetchImpl, env: ENV, nowMs: () => NOW });
@@ -800,8 +804,8 @@ describe("the programs and the queue are read side by side: one failing never ta
     expect(r.body.programs).toEqual(VENUE_PROGRAMS.map(NOT_READ));
     expect(r.headers["cache-control"]).toBe("private, no-store"); // the edge does not keep a half read
     const before = calls.length;
-    await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW + 1_000 });
-    expect(calls.length).toBeGreaterThan(before); // nor does this instance: the next visitor reads again
+    await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW + RETRY_AFTER_MS });
+    expect(calls.length).toBeGreaterThan(before); // nor does this instance past RETRY_AFTER_MS: the next visitor then reads again
   });
 
   it("every upstream answers 503 to the programs read: that read alone fails, and the queue is still read from the same upstreams", async () => {
@@ -896,7 +900,7 @@ describe("the vault's rules are read again after the scan: a queue is judged onl
     ["every proposal so far is made stale", (b) => b.writeBigUInt64LE(b.readBigUInt64LE(78), 86)],
   ];
 
-  it.each(changes)("the multisig changes while the queue is read (%s): the queue is not said, the newer rules are, and nothing keeps it", async (_name, edit) => {
+  it.each(changes)("the multisig changes while the queue is read (%s): the queue is not said, the newer rules are, and nothing keeps it past the half-minute back-off", async (_name, edit) => {
     const override = { [MULTISIG]: msWith(edit) };
     const right = JSON.parse(JSON.stringify(await readVaultQueue({ fetchImpl: serveChain({ override }).fetchImpl, env: ENV, nowMs: () => NOW })));
     __resetVaultQueue();
@@ -913,8 +917,8 @@ describe("the vault's rules are read again after the scan: a queue is judged onl
     expect(r.body.queued).toBeUndefined();
     expect(r.body.multisig).toEqual(right.multisig);
     const before = calls.length;
-    await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW + 1_000 });
-    expect(calls.length).toBeGreaterThan(before); // the next visitor reads again
+    await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW + RETRY_AFTER_MS });
+    expect(calls.length).toBeGreaterThan(before); // past RETRY_AFTER_MS the next visitor reads again
   });
 
   it("the rules are read again from the slot of the last read on, and when they have not changed the queue is said", async () => {
@@ -1114,5 +1118,92 @@ describe("when each part was read, and what the read leaves behind", () => {
     } finally {
       server.close();
     }
+  });
+});
+
+describe("the reader's share of the chain: a failed read is not tried again at once, and refreshes keep to one budget", () => {
+  const GET = { method: "GET", headers: {}, query: {} };
+  const respond = () => {
+    const r = { headers: {}, statusCode: 0, body: null };
+    r.setHeader = (k, v) => { r.headers[k.toLowerCase()] = v; };
+    r.status = (s) => { r.statusCode = s; return r; };
+    r.json = (b) => { r.body = JSON.parse(JSON.stringify(b)); return r; };
+    return r;
+  };
+  const ask = async (deps) => {
+    const r = respond();
+    await handleVaultQueue(GET, r, { env: ENV, ...deps });
+    return r;
+  };
+
+  it("a failed read is the answer for half a minute: a request inside it makes no chain call, and says the first read's time", async () => {
+    expect(RETRY_AFTER_MS).toBe(30_000);
+    const { fetchImpl } = chain({ fail: true });
+    let t = NOW;
+    const first = await ask({ fetchImpl, nowMs: () => t });
+    expect(first.statusCode).toBe(502);
+    const n = fetchImpl.mock.calls.length;
+    expect(n).toBeGreaterThan(0);
+    t = NOW + RETRY_AFTER_MS - 1;
+    const again = await ask({ fetchImpl, nowMs: () => t });
+    expect(again.statusCode).toBe(502);
+    expect(again.headers["cache-control"]).toBe("private, no-store");
+    expect(fetchImpl.mock.calls.length).toBe(n);
+    expect(again.body.read_at).toBe(first.body.read_at);
+    t = NOW + RETRY_AFTER_MS;
+    await ask({ fetchImpl, nowMs: () => t });
+    expect(fetchImpl.mock.calls.length).toBeGreaterThan(n);
+  });
+
+  it("a half read is kept for the same half minute, not for the minutes a whole one is", async () => {
+    const { fetchImpl } = serveChain({
+      fn: (impl) => vi.fn(async (url, init) => (READS.programs(JSON.parse(init.body).params[0]) ? new Response("upstream down", { status: 503 }) : impl(url, init))),
+    });
+    let t = NOW;
+    const first = await ask({ fetchImpl, nowMs: () => t });
+    expect(first.statusCode).toBe(200);
+    expect(first.body.programs.every((p) => !p.read)).toBe(true);
+    const n = fetchImpl.mock.calls.length;
+    t = NOW + RETRY_AFTER_MS - 1;
+    const again = await ask({ fetchImpl, nowMs: () => t });
+    expect(fetchImpl.mock.calls.length).toBe(n);
+    expect(again.body).toEqual(first.body);
+    expect(again.headers["cache-control"]).toBe("private, no-store");
+    t = NOW + RETRY_AFTER_MS;
+    await ask({ fetchImpl, nowMs: () => t });
+    expect(fetchImpl.mock.calls.length).toBeGreaterThan(n);
+  });
+
+  it("a refresh takes one token from the budget every instance shares; a request that finds an answer, or joins a read already running, takes none", async () => {
+    const mayRefresh = vi.fn(async () => true);
+    const { fetchImpl } = chain();
+    let t = NOW;
+    await Promise.all([ask({ fetchImpl, nowMs: () => t, mayRefresh }), ask({ fetchImpl, nowMs: () => t, mayRefresh })]);
+    t = NOW + CACHE_MS - 1;
+    await ask({ fetchImpl, nowMs: () => t, mayRefresh });
+    expect(mayRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("with no token left, no chain call is made, nothing is said as read, and that answer is kept for the half minute too", async () => {
+    const mayRefresh = vi.fn(async () => false);
+    const { fetchImpl } = chain();
+    const r = await ask({ fetchImpl, nowMs: () => NOW, mayRefresh });
+    expect(r.statusCode).toBe(502);
+    expect(r.headers["cache-control"]).toBe("private, no-store");
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(r.body.programs.every((p) => !p.read)).toBe(true);
+    expect(r.body.multisig.read).toBe(false);
+    expect(r.body.read_at).toBe(NOW);
+    await ask({ fetchImpl, nowMs: () => NOW + RETRY_AFTER_MS - 1, mayRefresh });
+    expect(mayRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("the budget: a few refreshes a minute, every instance together, in a bucket of its own", async () => {
+    takeGlobalToken.mockClear();
+    await ask({ fetchImpl: chain().fetchImpl, nowMs: () => NOW });
+    expect(takeGlobalToken).toHaveBeenCalledTimes(1);
+    expect(takeGlobalToken).toHaveBeenCalledWith({ limit: REFRESHES_PER_MIN, windowSec: 60, identifier: "vault-queue-refresh" });
+    // A refresh makes at most MAX_TRIES calls: this reader's most, a minute, of the upstreams /api/solrpc shares.
+    expect(REFRESHES_PER_MIN * MAX_TRIES).toBeLessThanOrEqual(180);
   });
 });

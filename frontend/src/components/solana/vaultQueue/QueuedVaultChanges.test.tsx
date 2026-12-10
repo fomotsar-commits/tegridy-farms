@@ -9,7 +9,7 @@ import { QueuedVaultChanges } from './QueuedVaultChanges';
 import { SolanaVenueLive } from './SolanaVenueLive';
 import { __resetVaultQueueStore } from '../../../lib/solana/vaultQueue';
 
-vi.mock('../../../../api/_lib/ratelimit.js', () => ({ checkRateLimit: vi.fn(async () => true), checkGlobalLimit: vi.fn(async () => true) }));
+vi.mock('../../../../api/_lib/ratelimit.js', () => ({ checkRateLimit: vi.fn(async () => true), checkGlobalLimit: vi.fn(async () => true), takeGlobalToken: vi.fn(async () => true) }));
 vi.mock('../../ArtImg', () => ({ ArtImg: () => null }));
 
 const NOW = Date.parse('2026-12-07T21:00:00Z');

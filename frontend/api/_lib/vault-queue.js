@@ -24,10 +24,16 @@
 // MAX_TRIES; past it the queue is said as not read, never read at any cost. All
 // getMultipleAccounts, no program scan; cached CACHE_MS in the instance and s-maxage at the edge. The whole read keeps to READ_DEADLINE_MS, so the handler answers its own
 // 502 well inside the function's limit (vercel.json) and before the browser gives up.
+//
+// This reader shares its upstreams with /api/solrpc, and so with every swap. A read that failed,
+// or was not whole, is the answer for RETRY_AFTER_MS, so a degraded chain is not asked again by
+// every visitor; and every refresh, in every instance, takes a token from one budget of
+// REFRESHES_PER_MIN a minute, so this reader can never use more than REFRESHES_PER_MIN x
+// MAX_TRIES calls a minute of them, whatever its traffic.
 
 import { createHash } from "node:crypto";
 import { base58 } from "@scure/base";
-import { checkRateLimit, checkGlobalLimit } from "./ratelimit.js";
+import { checkRateLimit, checkGlobalLimit, takeGlobalToken } from "./ratelimit.js";
 import { isOriginAllowed, isRequestOriginAllowed } from "./aggregator-proxy.js";
 import { readBoundedText } from "./bodycap.js";
 import { logSafe } from "./logSafe.js";
@@ -121,8 +127,16 @@ const MIN_TRY_MS = 500;
  */
 export const MAX_TRIES = 30;
 const CAP_BYTES = 2_000_000;
+/** After a read that failed or was not whole, how long this instance answers with it before reading again. */
+export const RETRY_AFTER_MS = 30_000;
+/**
+ * The most refreshes a minute, every instance together: at most REFRESHES_PER_MIN x MAX_TRIES
+ * calls a minute of the upstreams /api/solrpc shares, so swaps keep the rest.
+ */
+export const REFRESHES_PER_MIN = 6;
+const REFRESH_BUDGET = { limit: REFRESHES_PER_MIN, windowSec: 60, identifier: "vault-queue-refresh" };
 
-let cache = null; // { at, answer }
+let cache = null; // { at, ms, answer } or { at, ms, error }
 let inflight = null;
 export function __resetVaultQueue() {
   cache = null;
@@ -1150,18 +1164,42 @@ async function readQueue(deps, seen) {
 /** Every part was read: only such an answer is kept, here or at the edge. */
 const isWhole = (answer) => answer.programs.every((p) => p.read);
 
-/** The answer, from this instance's cache when it is fresh. One read at a time per instance. */
-export async function readVaultQueue({ fetchImpl = globalThis.fetch, env = process.env, nowMs = () => Date.now() } = {}) {
-  if (cache && nowMs() - cache.at < CACHE_MS) return cache.answer;
+/**
+ * One refresh: a token from the budget every instance shares, then the read. Whatever it gives is
+ * kept: a whole answer for CACHE_MS, a half one or a failure (its error, and when) for RETRY_AFTER_MS.
+ */
+async function refresh({ fetchImpl, env, nowMs, mayRefresh }) {
+  try {
+    if (!(await mayRefresh())) throw new Error(`this reader's ${REFRESHES_PER_MIN} reads a minute are used`);
+    const answer = await readOnce({ fetchImpl, env, nowMs });
+    cache = { at: nowMs(), ms: isWhole(answer) ? CACHE_MS : RETRY_AFTER_MS, answer };
+    return answer;
+  } catch (e) {
+    const err = e instanceof Error ? e : new Error(String(e));
+    err.readAt ??= nowMs();
+    cache = { at: nowMs(), ms: RETRY_AFTER_MS, error: err };
+    throw err;
+  }
+}
+
+/**
+ * The answer, from this instance's cache while it is kept. One read at a time per instance: a
+ * request that finds an answer, or joins a read already running, costs the chain nothing.
+ */
+export async function readVaultQueue({
+  fetchImpl = globalThis.fetch,
+  env = process.env,
+  nowMs = () => Date.now(),
+  mayRefresh = () => takeGlobalToken(REFRESH_BUDGET),
+} = {}) {
+  if (cache && nowMs() - cache.at < cache.ms) {
+    if (cache.error) throw cache.error;
+    return cache.answer;
+  }
   if (!inflight) {
-    inflight = readOnce({ fetchImpl, env, nowMs })
-      .then((answer) => {
-        if (isWhole(answer)) cache = { at: nowMs(), answer }; // a half read is read again by the next visitor
-        return answer;
-      })
-      .finally(() => {
-        inflight = null;
-      });
+    inflight = refresh({ fetchImpl, env, nowMs, mayRefresh }).finally(() => {
+      inflight = null;
+    });
   }
   return inflight;
 }
@@ -1174,7 +1212,7 @@ function setCors(req, res) {
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
 }
 
-export async function handleVaultQueue(req, res, { fetchImpl = globalThis.fetch, env = process.env, nowMs = () => Date.now() } = {}) {
+export async function handleVaultQueue(req, res, { fetchImpl = globalThis.fetch, env = process.env, nowMs = () => Date.now(), mayRefresh } = {}) {
   setCors(req, res);
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
@@ -1182,16 +1220,17 @@ export async function handleVaultQueue(req, res, { fetchImpl = globalThis.fetch,
   if (!(await checkRateLimit(req, res, { limit: 60, windowSec: 60, identifier: "vault-queue" }))) return;
   if (!(await checkGlobalLimit(res, { limit: 600, windowSec: 60, identifier: "vault-queue" }))) return;
   try {
-    const answer = await readVaultQueue({ fetchImpl, env, nowMs });
+    const answer = await readVaultQueue({ fetchImpl, env, nowMs, ...(mayRefresh ? { mayRefresh } : {}) });
     res.setHeader("Cache-Control", isWhole(answer) ? `s-maxage=${EDGE_MAX_AGE_SEC}, stale-while-revalidate=${SWR_SECS}` : "private, no-store");
     return res.status(200).json(answer);
   } catch (e) {
     // The queue was not read. The vault's rules and the program rows go with the answer, each as
     // read or "not read", and when they were read: the page says a match as of then, never as now.
+    // A failure kept for RETRY_AFTER_MS keeps its own time.
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(502).json({
       state: "unread",
-      read_at: nowMs(),
+      read_at: e?.readAt ?? nowMs(),
       detail: logSafe(e?.message ?? String(e)),
       multisig: e?.multisig ?? notReadMultisig(),
       programs: e?.programs ?? VENUE_PROGRAMS.map(notReadRow),

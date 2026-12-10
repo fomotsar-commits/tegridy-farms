@@ -14,7 +14,7 @@
 //   The fix: only ever read `request.ip`, then `x-real-ip`, then XFF[last].
 
 import { describe, it, expect } from "vitest";
-import { extractIp, buildRateLimitKey, ipBucket, memoryRateLimit, checkRateLimit } from "../ratelimit.js";
+import { extractIp, buildRateLimitKey, ipBucket, memoryRateLimit, checkRateLimit, checkGlobalLimit, takeGlobalToken } from "../ratelimit.js";
 
 function makeReq({ ip, headers = {} } = {}) {
   return { ip, headers };
@@ -225,5 +225,22 @@ describe("checkRateLimit — no Upstash configured (degraded mode)", () => {
     expect(res.statusCode).toBe(429);
     expect(res.body).toEqual({ error: "Too many requests" });
     expect(res.headers["Retry-After"]).toBeTruthy();
+  });
+});
+
+describe("takeGlobalToken — a budget shared by every instance, for a handler's own upstream work", () => {
+  it("allows `limit` takes a window, then refuses, and answers no one", async () => {
+    const identifier = `t-token-${Math.random()}`;
+    const takes = [];
+    for (let i = 0; i < 3; i++) takes.push(await takeGlobalToken({ limit: 2, windowSec: 60, identifier }));
+    expect(takes).toEqual([true, true, false]);
+  });
+
+  it("keeps a bucket of its own: the request breaker of the same name never spends it", async () => {
+    const identifier = `t-token-own-${Math.random()}`;
+    const res = { setHeader() {}, status() { return this; }, json() { return this; } };
+    await checkGlobalLimit(res, { limit: 1, windowSec: 60, identifier });
+    expect(await checkGlobalLimit(res, { limit: 1, windowSec: 60, identifier })).toBe(false);
+    expect(await takeGlobalToken({ limit: 1, windowSec: 60, identifier })).toBe(true);
   });
 });

@@ -358,6 +358,33 @@ export async function checkGlobalLimit(res, opts) {
 }
 
 /**
+ * Takes one token from a budget shared by every caller and every instance, keyed only by
+ * `identifier`, and answers no one: for upstream work a handler does on its own account (a cache
+ * refresh), which no per-request limit counts. Its bucket is its own (`-budget`), so a request
+ * breaker of the same name never spends it. Same Upstash-with-in-memory-fallback as
+ * checkGlobalLimit: a Redis blip falls back to this instance's own count, never to no limit.
+ *
+ * @param {{ limit: number, windowSec: number, identifier: string }} opts
+ * @returns {Promise<boolean>} true = allowed
+ */
+export async function takeGlobalToken({ limit, windowSec, identifier }) {
+  const budgetOpts = { limit, windowSec, identifier: `${identifier}-budget` };
+  const limiter = getLimiter(budgetOpts);
+  const local = () => memoryRateLimit(`${budgetOpts.identifier}:global`, limit, windowSec).success;
+  if (!limiter) {
+    warnDegraded('not configured');
+    return local();
+  }
+  try {
+    return (await limiter.limit('global')).success;
+  } catch (err) {
+    console.error('[ratelimit] upstash error (budget):', err?.message ?? err);
+    warnDegraded('erroring');
+    return local();
+  }
+}
+
+/**
  * Wrap an existing handler with rate limiting as the first step.
  *
  * @param {{ limit: number, windowSec: number, identifier: string }} opts
