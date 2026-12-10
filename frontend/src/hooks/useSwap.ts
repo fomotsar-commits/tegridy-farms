@@ -16,7 +16,7 @@ import { buyWithEth, sellForEth, permit2Domain, PERMIT2, PERMIT2_ALLOWANCE_ABI, 
 import { useReplacedTxNotice } from './useReceiptOutcome';
 import { useSwapQuote, QUOTE_MAX_AGE_MS as _QUOTE_MAX_AGE_MS } from './useSwapQuote';
 import { useSwapAllowance } from './useSwapAllowance';
-import { HELD_SWAP_NOT_SENT, useSwapHold } from './useSwapHold';
+import { useSwapHold } from './useSwapHold';
 
 // re-export so external consumers can read the constant.
 export const QUOTE_MAX_AGE_MS = _QUOTE_MAX_AGE_MS;
@@ -348,7 +348,7 @@ export function useSwap(opts?: { chainId?: number }) {
       refetchCoinBalance();
     },
   });
-  const { held: swapHeld, answered, holdsNow, sender } = pendingSwap;
+  const { held: swapHeld, answered, holdsNow, notSent, sender } = pendingSwap;
   // Turning the pair round mid-swap drops this page's wait, so nothing below frees the latch.
   // It goes once no note holds Swap, whoever ended it: this page, another tab or the button.
   useEffect(() => {
@@ -654,7 +654,7 @@ export function useSwap(opts?: { chainId?: number }) {
           // The signature can take its time: asked again before the sale goes to the wallet.
           if (holdsNow()) {
             unsent();
-            toast.error(HELD_SWAP_NOT_SENT);
+            toast.error(notSent());
             return;
           }
           writeContract({ chainId: swapChain, address: leg.router, abi: UNIVERSAL_ROUTER_ABI, functionName: 'execute', args: [call.commands, call.inputs, deadlineTs] });

@@ -19,7 +19,7 @@ vi.mock('../../hooks/useZapRun', () => ({
 
 import { ZapPanel } from './ZapPanel';
 
-const hold = (over: Partial<SwapHold>): SwapHold => ({ held: false, shown: [], look: null, holdsNow: () => false, noun: 'transaction', notSent: () => '', sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
+const hold = (over: Partial<SwapHold>): SwapHold => ({ held: false, shown: [], look: null, holdsNow: () => false, noun: 'transaction', nounNow: () => 'transaction', notSent: () => '', sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
 
 describe('the zap panel while a trade is unanswered', () => {
   it('says why, offers the way out, and keeps the button off', () => {

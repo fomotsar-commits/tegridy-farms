@@ -26,7 +26,7 @@ const buyOneClick = vi.fn(async (): Promise<string> => {
   if (state.refuse) throw new HoldRefusal('Your earlier swap is not confirmed yet, so this one was not sent.');
   return '0xbatch';
 });
-const hold = (over: Partial<SwapHold>): SwapHold => ({ held: false, shown: [], look: null, holdsNow: () => false, noun: 'swap', notSent: () => '', sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
+const hold = (over: Partial<SwapHold>): SwapHold => ({ held: false, shown: [], look: null, holdsNow: () => false, noun: 'swap', nounNow: () => 'transaction', notSent: () => '', sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
 const hookState = { canBatch: true, buyOneClick, hold: hold({}) };
 vi.mock('../../hooks/useOneClickLaunchBuy', () => ({ useOneClickLaunchBuy: () => hookState }));
 

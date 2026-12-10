@@ -15,7 +15,7 @@ vi.mock('../../hooks/useCowLimitOrder', () => ({ useCowLimitOrder: () => ({ reco
 
 import { LimitOrderTab } from './LimitOrderTab';
 
-const hold = (over: Partial<SwapHold>): SwapHold => ({ held: false, shown: [], look: null, holdsNow: () => false, noun: 'transaction', notSent: () => '', sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
+const hold = (over: Partial<SwapHold>): SwapHold => ({ held: false, shown: [], look: null, holdsNow: () => false, noun: 'transaction', nounNow: () => 'transaction', notSent: () => '', sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
 
 describe('the limit order tab while a trade is unanswered', () => {
   it('says why, and turns the place button off', () => {

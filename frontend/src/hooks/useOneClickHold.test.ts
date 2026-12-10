@@ -13,6 +13,7 @@ const notes = () => JSON.parse(localStorage.getItem(NOTES) ?? '[]') as { hash: s
 const state = vi.hoisted(() => ({
   request: null as null | ((args: { method: string; params?: unknown[] }) => Promise<unknown>),
   sent: [] as string[],
+  gate: null as null | Promise<void>,
 }));
 
 vi.mock('wagmi', () => ({

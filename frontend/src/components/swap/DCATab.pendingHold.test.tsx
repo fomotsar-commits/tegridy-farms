@@ -17,7 +17,7 @@ vi.mock('../../hooks/useDCA', async (importOriginal) => ({
 
 import { DCATab } from './DCATab';
 
-const hold = (over: Partial<SwapHold>): SwapHold => ({ held: false, shown: [], look: null, holdsNow: () => false, noun: 'transaction', notSent: () => '', sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
+const hold = (over: Partial<SwapHold>): SwapHold => ({ held: false, shown: [], look: null, holdsNow: () => false, noun: 'transaction', nounNow: () => 'transaction', notSent: () => '', sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
 
 describe('the DCA tab while a trade is unanswered', () => {
   it('says why, and the way out', () => {

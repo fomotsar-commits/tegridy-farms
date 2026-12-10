@@ -5,7 +5,7 @@ import type { SwapHold } from '../../hooks/useSwapHold';
 import { PendingSwapNotice } from './PendingSwapNotice';
 
 const note = (i: number, agoMs = 0) => ({ hash: `0x${String(i).repeat(64)}`, nonce: i, what: `${i} ETH for TOWELI`, sentAt: Date.now() - agoMs });
-const hold = (over: Partial<SwapHold>): SwapHold => ({ held: true, shown: [note(1, 12 * 60_000)], look: null, holdsNow: () => true, noun: 'swap', notSent: () => '', sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
+const hold = (over: Partial<SwapHold>): SwapHold => ({ held: true, shown: [note(1, 12 * 60_000)], look: null, holdsNow: () => true, noun: 'swap', nounNow: () => 'swap', notSent: () => '', sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
 const text = () => screen.getByTestId('swap-pending').textContent ?? '';
 
 describe('the pending-swap notice', () => {

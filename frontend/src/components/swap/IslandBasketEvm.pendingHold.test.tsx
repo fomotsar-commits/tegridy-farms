@@ -108,3 +108,13 @@ describe('the island order and a pending transaction', () => {
     expect(buy()).not.toBeDisabled();
   });
 });
+
+describe('the island order behind a transaction that is not a swap', () => {
+  it('says transaction on the button, as the notice does', async () => {
+    localStorage.setItem(`tegridy:swap-pending:v1:8453:${h.account.address}`, JSON.stringify([{ hash: HASH, nonce: 3, what: 'Zap: Stake', sentAt: Date.now(), other: true }]));
+    renderWithProviders(<IslandBasketEvm chainId={8453} slippagePct={1} />);
+    fireEvent.click(screen.getByTestId('island-basket-open'));
+    await waitFor(() => expect(buy()).toHaveTextContent('Waiting for your earlier transaction'));
+    expect(screen.getByText('Your earlier transaction is not confirmed yet')).toBeInTheDocument();
+  });
+});

@@ -206,7 +206,7 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
         // Asked before every prompt: a swap sent elsewhere since the press holds what is left.
         if (hold.holdsNow()) {
           mark(order.slice(k).flatMap((t) => t.legs), { tone: 'muted', text: 'Not sent' });
-          setNotice({ tone: 'warn', text: `Your earlier swap is not confirmed yet, so ${k === 0 ? 'this order' : 'the rest of this order'} was not sent.` });
+          setNotice({ tone: 'warn', text: `Your earlier ${hold.nounNow()} is not confirmed yet, so ${k === 0 ? 'this order' : 'the rest of this order'} was not sent.` });
           return;
         }
         mark(tx.legs, { tone: 'busy', text: 'At your wallet…' });
@@ -290,7 +290,7 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
   let disabled = false;
   if (running) [label, disabled] = ['Buying…', true];
   else if (!isConnected) [label, disabled] = ['Connect a wallet to buy', true];
-  else if (hold.held) [label, disabled] = ['Waiting for your earlier swap', true];
+  else if (hold.held) [label, disabled] = [`Waiting for your earlier ${hold.noun}`, true];
   else if (!dollars) [label, disabled] = ['Enter an amount', true];
   else if (tooSmall) [label, disabled] = [`Enter at least ${usdText(least)}`, true];
   else if (ethUsd <= 0) [label, disabled] = ['ETH price unavailable', true];

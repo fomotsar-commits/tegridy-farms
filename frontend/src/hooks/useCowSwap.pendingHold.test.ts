@@ -74,3 +74,12 @@ describe('CoW placement while a swap is unanswered', () => {
     expect(uid).toBe('0xuid');
   });
 });
+
+describe('CoW placement while a transaction that is not a swap is unanswered', () => {
+  it('says transaction when it refuses', async () => {
+    const { result } = renderHook(() => useCowSwap());
+    await act(async () => { await result.current.placeSwap({ ...params(() => true), heldNoun: 'transaction' }); });
+    expect(h.sign).not.toHaveBeenCalled();
+    expect(h.toast.error.mock.calls.map(([t]) => t)).toContain('Your earlier transaction is not confirmed yet, so nothing was sent to CoW');
+  });
+});

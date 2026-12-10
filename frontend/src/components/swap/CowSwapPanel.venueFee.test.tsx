@@ -94,3 +94,10 @@ describe('the signing surface discloses the venue fee', () => {
     expect(screen.queryByText(/0\.40?%/)).toBeNull();
   });
 });
+
+describe('CowSwapPanel held by a transaction that is not a swap', () => {
+  it('says transaction on its button', async () => {
+    render(<CowSwapPanel fromToken={USDC as never} toToken={TOWELI as never} inputAmount="100" slippage={0.5} held heldNoun="transaction" />);
+    expect(await screen.findByRole('button', { name: 'Waiting for your earlier transaction' })).toBeDisabled();
+  });
+});

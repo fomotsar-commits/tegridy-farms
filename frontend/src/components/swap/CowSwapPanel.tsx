@@ -21,6 +21,8 @@ interface Props {
   held?: boolean;
   /** The same, read at the moment of signing: another tab can send one after the press. */
   holdsNow?: () => boolean;
+  /** What is unanswered, in the hold's own word. */
+  heldNoun?: 'swap' | 'transaction';
 }
 
 const QUOTE_DEBOUNCE_MS = 700;
@@ -31,7 +33,7 @@ const QUOTE_DEBOUNCE_MS = 700;
  * nothing). Shows a CoW quote only when one comes back, sells ERC-20s only, and sits
  * next to the on-chain quote so the choice is visible.
  */
-export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChainOutputFormatted, held = false, holdsNow }: Props) {
+export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChainOutputFormatted, held = false, holdsNow, heldNoun = 'swap' }: Props) {
   const { isConnected } = useAccount();
   const chainId = useChainId();
   const cow = useCowSwap();
@@ -109,6 +111,7 @@ export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChai
       sellAmount: parsedSellAmount,
       slippagePct: slippage,
       held: holdsNow,
+      heldNoun,
     });
   };
 
@@ -179,7 +182,7 @@ export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChai
             className="mt-2 w-full py-2.5 min-h-[40px] rounded-lg text-[12px] font-semibold text-white transition-all disabled:opacity-50"
             style={{ background: 'var(--color-stan)', border: '1px solid var(--color-stan)' }}
           >
-            {held ? 'Waiting for your earlier swap' : cow.isPlacing ? 'Placing on CoW…' : 'Swap via CoW'}
+            {held ? `Waiting for your earlier ${heldNoun}` : cow.isPlacing ? 'Placing on CoW…' : 'Swap via CoW'}
           </button>
         </>
       )}

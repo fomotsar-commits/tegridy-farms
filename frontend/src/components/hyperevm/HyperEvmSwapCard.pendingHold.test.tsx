@@ -112,3 +112,11 @@ describe('a HyperEVM swap that was not answered', () => {
     expect(h.send).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('a HyperEVM swap behind a transaction that is not a swap', () => {
+  it('says transaction on the button, as the notice does', async () => {
+    localStorage.setItem(`tegridy:swap-pending:v1:999:${h.account.address}`, JSON.stringify([{ hash: `0x${'f'.repeat(64)}`, nonce: 9, what: 'Zap: Stake', sentAt: Date.now(), other: true }]));
+    renderWithProviders(<HyperEvmSwapCard />);
+    expect(await screen.findByRole('button', { name: 'Waiting for your earlier transaction' })).toBeDisabled();
+  });
+});

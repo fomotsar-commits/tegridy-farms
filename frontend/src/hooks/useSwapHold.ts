@@ -24,11 +24,8 @@ import {
 export const PENDING_SWAP_RECHECK_MS = 8_000;
 /** Between a hash reaching us and this surface's own wait taking it up. */
 const HANDOVER_MS = 3_000;
-/** Said by a surface that asked again just before the wallet and found a swap unanswered. */
 /** Thrown by a send that asked the hold and was refused: nothing was sent, and the wallet is not at fault. */
 export class HoldRefusal extends Error {}
-
-export const HELD_SWAP_NOT_SENT = 'Your earlier swap is not confirmed yet, so this one was not sent.';
 
 export interface SwapHold {
   /** A swap this wallet sent on this chain is unanswered: no new one is offered. */
@@ -47,10 +44,12 @@ export interface SwapHold {
   sender(what: string, how?: { other?: boolean; batch?: boolean }): (hash: string) => void;
   /** "swap" while every unanswered note is a swap, else "transaction". */
   noun: 'swap' | 'transaction';
+  /** `noun`, read at the moment of asking: for words said after a prompt, when another tab may have sent. */
+  nounNow(): 'swap' | 'transaction';
   /** What to say when a surface asked again right before the wallet and found the hold. */
   notSent(): string;
   /** This surface's own wait read an answer for it. */
-  answered(hash: `0x${string}`): void;
+  answered(hash: string): void;
   /** "I checked my wallet": drop the shown notes. */
   release(): void;
 }
@@ -199,7 +198,8 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
   );
 
   const holdsNow = useCallback(() => !!key && readPendingSwaps(key).length > 0, [key]);
-  const notSent = useCallback(() => `Your earlier ${nounOf(key ? readPendingSwaps(key) : NO_SWAPS)} is not confirmed yet, so this one was not sent.`, [key]);
+  const nounNow = useCallback(() => nounOf(key ? readPendingSwaps(key) : NO_SWAPS), [key]);
+  const notSent = useCallback(() => `Your earlier ${nounNow()} is not confirmed yet, so this one was not sent.`, [nounNow]);
 
   return {
     held: holding,
@@ -207,6 +207,7 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
     look: seen && seen.key === key ? seen.look : null,
     holdsNow,
     noun: nounOf(notes),
+    nounNow,
     notSent,
     sender,
     answered: settlePendingSwap,
