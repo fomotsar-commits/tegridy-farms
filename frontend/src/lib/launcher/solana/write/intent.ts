@@ -27,6 +27,11 @@
 // it wraps SOL only when SOL is what is paid in, and the only accounts it opens are the
 // signer's wrapped-SOL account and the signer's account for what is paid out.
 //
+// A split (`SwapIntent`, kind `split-swap`) is that swap and ONE more: the aggregator's
+// swap instruction for the rest of the order, after ours, held to the quote it was built
+// from (jupiterTxGuard.ts `jupiterSwapIxRefusal`): it spends from and pays into the
+// signer's own accounts for the same two coins, at that quote's amount, price and fee.
+//
 // This runs twice: on the transaction before any wallet sees it, and again on
 // whatever the wallet hands back. The review screen is built from the steps it
 // returns, so what a person reads is what the bytes say.
@@ -102,6 +107,7 @@ import {
 } from './plant';
 import type { CurveIntent, IntentContext, IntentStep, LpKind, PoolIntent, PoolPins, RangeIntent, SwapIntent, TxConfig, TxKind } from './types';
 import { SOL_QUOTE, canPair, quoteCoin, type QuoteCoin } from '../../../solana/lp/quotes';
+import { JUPITER_SWAP_PROGRAM, jupiterSwapIxRefusal } from '../../../solana/swap/jupiterTxGuard';
 
 /** Phantom's Lighthouse guard program: assertion-only instructions a wallet may append. */
 export const LIGHTHOUSE_PROGRAM_ID = new PublicKey('L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95');
@@ -122,10 +128,13 @@ export function isPoolIntent(c: IntentContext): c is PoolIntent {
   return isLpKind(c.kind);
 }
 
-/** A swap in one of our pools from the swap page, as opposed to a launch pool's swap (a `CurveIntent`). */
+/** A swap in one of our pools from the swap page (alone, or split with the aggregator), as opposed to a launch pool's swap (a `CurveIntent`). */
 export function isSwapIntent(c: IntentContext): c is SwapIntent {
-  return c.kind === 'venue-swap';
+  return c.kind === 'venue-swap' || c.kind === 'split-swap';
 }
+
+/** The aggregator's program, the one program a split adds. */
+const AGGREGATOR_PROGRAM_ID = new PublicKey(JUPITER_SWAP_PROGRAM);
 
 /** Opening, changing or closing a range position. */
 export function isRangeIntent(c: IntentContext): c is RangeIntent {
@@ -449,6 +458,36 @@ function venueSwap(ix: TransactionInstruction, ctx: SwapIntent): IntentStep {
   if (amountIn === 0n) refuse('the swap amount is zero');
   if (minimumAmountOut === 0n) refuse('the swap accepts any price (no minimum)');
   return { kind: 'pool-swap', pool: p.address, inputMint: input.mint, outputMint: output.mint, amountIn, minimumAmountOut };
+}
+
+/**
+ * The aggregator's part of a split: its one swap instruction, held to the leg as quoted
+ * (`ctx.aggregator`). Same two coins as the pool's swap, in the same direction; the signer's
+ * own accounts at both ends; the quoted amount, price, slippage and venue fee exactly. Its
+ * floor is the quote less its slippage, which the aggregator's program enforces.
+ */
+function aggregatorSwap(ix: TransactionInstruction, ctx: IntentContext): IntentStep {
+  if (!isSwapIntent(ctx) || ctx.kind !== 'split-swap' || !ctx.aggregator) return refuse('it reaches the aggregator, and only a split swap does');
+  notWithdrawOnly(pinnedQuote(ctx));
+  const { input, output } = swapSides(ctx);
+  const leg = ctx.aggregator;
+  if (leg.quote.inputMint !== input.mint.toBase58() || leg.quote.outputMint !== output.mint.toBase58()) {
+    refuse('the aggregator’s part trades different coins than the pool’s');
+  }
+  const why = jupiterSwapIxRefusal(
+    ix.keys.map((k) => k.pubkey.toBase58()),
+    ix.data,
+    { kind: 'swap', user: ctx.signer.toBase58(), quote: leg.quote, feeBps: leg.feeBps, feeAccount: leg.feeAccount },
+  );
+  if (why) refuse(`the aggregator’s part fails its check: ${why}`);
+  // The instruction carries exactly these (checked just above).
+  const amountIn = BigInt(leg.quote.inAmount);
+  const quotedOut = BigInt(leg.quote.outAmount);
+  const slippageBps = leg.quote.slippageBps;
+  if (amountIn === 0n) refuse('the aggregator’s part sells nothing');
+  if (quotedOut === 0n || !Number.isInteger(slippageBps) || slippageBps < 0 || slippageBps >= 10_000) refuse('the aggregator’s part accepts any price (no minimum)');
+  const minimumAmountOut = (quotedOut * BigInt(10_000 - slippageBps)) / 10_000n;
+  return { kind: 'aggregator-swap', inputMint: input.mint, outputMint: output.mint, amountIn, quotedOut, slippageBps, feeBps: leg.feeBps, minimumAmountOut };
 }
 
 /**
@@ -1032,7 +1071,7 @@ function range(ix: TransactionInstruction, c: IntentContext): IntentStep {
 
 // ── the whole transaction ────────────────────────────────────────────────────
 
-type ProgramFamily = 'compute' | 'system' | 'token' | 't22' | 'ata' | 'metadata' | 'launch' | 'pool' | 'range';
+type ProgramFamily = 'compute' | 'system' | 'token' | 't22' | 'ata' | 'metadata' | 'launch' | 'pool' | 'range' | 'aggregator';
 
 /**
  * The programs each kind of transaction may call at the top level, and nothing else.
@@ -1049,6 +1088,8 @@ export const PROGRAMS_BY_KIND: Readonly<Record<TxKind, ReadonlySet<ProgramFamily
   'pool-sell': new Set<ProgramFamily>(['compute', 'system', 'token', 'ata', 'pool']),
   // The swap page's swap: wraps SOL when SOL is paid in, unwraps when SOL is paid out.
   'venue-swap': new Set<ProgramFamily>(['compute', 'system', 'token', 'ata', 'pool']),
+  // The same swap with the rest of the order through the aggregator: one more program.
+  'split-swap': new Set<ProgramFamily>(['compute', 'system', 'token', 'ata', 'pool', 'aggregator']),
   // Adding liquidity wraps SOL (System transfer, Token sync and close); taking it out
   // only unwraps, so it never reaches the System program.
   'lp-deposit': new Set<ProgramFamily>(['compute', 'system', 'token', 'ata', 'pool']),
@@ -1097,6 +1138,8 @@ function familyOf(p: PublicKey, ctx: IntentContext): ProgramFamily | null {
   if (p.equals(ctx.cfg.programId)) return 'launch';
   if (p.equals(ctx.cfg.cpSwapProgram)) return 'pool';
   if (isRangeIntent(ctx) && p.equals(ctx.pins.program)) return 'range';
+  // Only a split reaches the aggregator; to every other kind it is a program this page never uses.
+  if (ctx.kind === 'split-swap' && p.equals(AGGREGATOR_PROGRAM_ID)) return 'aggregator';
   return null;
 }
 
@@ -1146,6 +1189,7 @@ export function decodeIntent(
       else if (family === 'metadata') steps.push(metaplex(ix, asCurve(ctx)));
       else if (family === 'launch') steps.push(launch(ix, asCurve(ctx)));
       else if (family === 'range') steps.push(range(ix, ctx));
+      else if (family === 'aggregator') steps.push(aggregatorSwap(ix, ctx));
       else steps.push(cpswap(ix, ctx));
     }
     if (isPoolIntent(ctx)) {
@@ -1164,6 +1208,12 @@ export function decodeIntent(
     }
     // One swap per transaction, for the same reasons.
     if (isSwapIntent(ctx) && steps.filter((s) => s.kind === 'pool-swap').length !== 1) refuse('it does not hold exactly one swap in the pool');
+    // A split holds one more: the aggregator's, after ours, in the order the review says them.
+    if (ctx.kind === 'split-swap') {
+      const legs = steps.flatMap((s, i) => (s.kind === 'aggregator-swap' ? [i] : []));
+      if (legs.length !== 1) refuse('it does not hold exactly one swap through the aggregator');
+      if (legs[0]! < steps.findIndex((s) => s.kind === 'pool-swap')) refuse('it swaps through the aggregator before our pool');
+    }
     // A range transaction holds its own steps once each, and nothing of the others'.
     if (isRangeIntent(ctx)) {
       const count = (k: IntentStep['kind']) => steps.filter((s) => s.kind === k).length;

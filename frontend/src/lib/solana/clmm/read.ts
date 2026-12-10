@@ -195,6 +195,13 @@ export interface WalletPositionsRead {
   unread: { position: string; detail: string }[];
 }
 
+/** A token account holding exactly one of its coin: a position's NFT, or another coin a wallet holds one of. */
+export interface HeldOne {
+  address: string;
+  mint: string;
+  nftProgram: WalletPosition['nftProgram'];
+}
+
 /** Every range position the wallet holds, with its pool, status, amounts and fees. */
 export function readWalletPositions(rpc: SolanaRpc, programId: PublicKey, owner: PublicKey): Promise<Read<WalletPositionsRead>> {
   return guard(async () => {
@@ -205,129 +212,141 @@ export function readWalletPositions(rpc: SolanaRpc, programId: PublicKey, owner:
       { program: TOKEN_PROGRAM_ID, nftProgram: 'token' as const },
     ];
     const lists = await Promise.all(kinds.map((k) => getTokenAccountsByOwner(rpc, owner.toBase58(), k.program.toBase58(), toBase58)));
-    const held = lists.flatMap((l, i) => l.filter((t) => t.amount === 1n).map((t) => ({ ...t, nftProgram: kinds[i]!.nftProgram })));
-    if (held.length === 0) return { positions: [], unread: [] };
-    const records = held.map((t) => derivePersonalPosition(programId, new PublicKey(t.mint)).toBase58());
-    const recAccounts = await getMultipleAccounts(rpc, records);
-    const found: { position: PersonalPositionView; nftAccount: string; nftProgram: WalletPosition['nftProgram'] }[] = [];
-    recAccounts.forEach((a, i) => {
-      // Most coins a wallet holds one of are not positions: no record at that address.
-      if (a === null || !owned(a, programId)) return;
-      const position = decodePersonalPosition(records[i]!, a.data);
-      if (!position || position.nftMint !== held[i]!.mint) unreadable('a position record did not decode');
-      found.push({ position: position!, nftAccount: held[i]!.address, nftProgram: held[i]!.nftProgram });
-    });
-    if (found.length === 0) return { positions: [], unread: [] };
-
-    // The pools first, for each one's spacing, tier and reward coins. Then each position's
-    // record, pool, tier, two bands and reward mints are read in one call with the Clock, so
-    // what it is owed is worked out from one slot's accounts. Past 100 keys, more calls.
-    const poolIds = [...new Set(found.map((f) => f.position.poolId))];
-    const first = new Map<string, PoolStateView>();
-    (await getMultipleAccounts(rpc, poolIds)).forEach((a, i) => {
-      if (!owned(a, programId)) return;
-      const p = decodePoolState(poolIds[i]!, a!.data);
-      if (p) first.set(p.address, p);
-    });
-    const unread: WalletPositionsRead['unread'] = [];
-    const POOL_UNREAD = 'its pool or the pool’s fee tier did not read';
-    const bandAddresses = new Map<string, string>();
-    const bandOf = (pool: PoolStateView, t: number) => {
-      const start = getArrayStartIndex(t, pool.tickSpacing);
-      const id = `${pool.address}:${start}`;
-      if (!bandAddresses.has(id)) bandAddresses.set(id, deriveTickArray(programId, new PublicKey(pool.address), start).toBase58());
-      return bandAddresses.get(id)!;
-    };
-    const calls: { keys: string[]; members: typeof found }[] = [];
-    for (const f of found) {
-      const pool = first.get(f.position.poolId);
-      if (!pool) {
-        unread.push({ position: f.position.address, detail: POOL_UNREAD });
-        continue;
-      }
-      const mints = pool.rewardInfos.filter((r) => r.initialized).map((r) => r.tokenMint);
-      const keys = [pool.address, pool.ammConfig, ...mints, f.position.address, bandOf(pool, f.position.tickLowerIndex), bandOf(pool, f.position.tickUpperIndex)];
-      let call = calls[calls.length - 1];
-      const adds = (c: { keys: string[] }) => [...new Set(keys)].filter((k) => !c.keys.includes(k));
-      if (!call || call.keys.length + adds(call).length > MAX_ACCOUNTS_PER_CALL) calls.push((call = { keys: [CLOCK_SYSVAR], members: [] }));
-      call.keys.push(...adds(call));
-      call.members.push(f);
-    }
-    const readIn = new Map<string, Map<string, RawAccount | null>>();
-    for (const call of calls) {
-      const got = await getMultipleAccounts(rpc, call.keys);
-      const byKey = new Map(call.keys.map((k, i) => [k, got[i] ?? null]));
-      for (const f of call.members) readIn.set(f.position.address, byKey);
-    }
-
-    const positions: WalletPosition[] = [];
-    for (const { position: foundRecord, nftAccount, nftProgram } of found) {
-      const acc = readIn.get(foundRecord.address);
-      if (!acc) continue;
-      const at = (k: string) => acc.get(k) ?? null;
-      const chainTime = chainTimeOf(at(CLOCK_SYSVAR));
-      const rec = at(foundRecord.address);
-      if (!owned(rec, programId)) {
-        unread.push({ position: foundRecord.address, detail: 'its record did not read again with its pool' });
-        continue;
-      }
-      const position = decodePersonalPosition(foundRecord.address, rec!.data);
-      if (!position || position.nftMint !== foundRecord.nftMint) unreadable('a position record did not decode');
-      const poolA = at(position.poolId);
-      const pool = owned(poolA, programId) ? decodePoolState(position.poolId, poolA!.data) : null;
-      const configA = pool ? at(pool.ammConfig) : null;
-      const config = pool && owned(configA, programId) ? decodeAmmConfig(pool.ammConfig, configA!.data) : null;
-      if (!pool || !config) {
-        unread.push({ position: position.address, detail: POOL_UNREAD });
-        continue;
-      }
-      const tickOf = (t: number) => {
-        const address = bandOf(pool, t);
-        const a = at(address);
-        const band = owned(a, programId) ? decodeTickArray(address, a!.data) : null;
-        return band?.ticks[(t - band.startTickIndex) / pool.tickSpacing] ?? null;
-      };
-      let amounts: WalletPosition['amounts'] = null;
-      let fees: WalletPosition['fees'] = null;
-      const lower = tickOf(position.tickLowerIndex);
-      const upper = tickOf(position.tickUpperIndex);
-      try {
-        const [a0, a1] = position.liquidity > 0n ? getDeltaAmountsSigned(pool.tickCurrent, pool.sqrtPriceX64, position.tickLowerIndex, position.tickUpperIndex, -position.liquidity) : [0n, 0n];
-        amounts = { amount0: a0, amount1: a1 };
-        if (position.liquidity === 0n) {
-          fees = { fee0: position.tokenFeesOwed0, fee1: position.tokenFeesOwed1 };
-        } else {
-          if (lower && upper && lower.tick === position.tickLowerIndex && upper.tick === position.tickUpperIndex) {
-            const [g0, g1] = getFeeGrowthInside(lower, upper, pool.tickCurrent, pool.feeGrowthGlobal0X64, pool.feeGrowthGlobal1X64);
-            fees = {
-              fee0: calculateLatestTokenFees(position.tokenFeesOwed0, position.feeGrowthInside0LastX64, g0, position.liquidity),
-              fee1: calculateLatestTokenFees(position.tokenFeesOwed1, position.feeGrowthInside1LastX64, g1, position.liquidity),
-            };
-          }
-        }
-      } catch (e) {
-        if (!(e instanceof ClmmMathError)) throw e;
-      }
-      const mintFacts = (m: string) => {
-        const a = at(m);
-        const d = a ? decodeMintAccount(a.owner, a.data) : null;
-        return d?.ok ? { decimals: d.value.decimals, feeOnTransfer: d.value.extensions.includes(EXTENSION.TransferFeeConfig) } : { decimals: null, feeOnTransfer: null };
-      };
-      positions.push({
-        position,
-        nftAccount,
-        nftProgram,
-        pool,
-        config,
-        status: rangeStatus(pool, position),
-        amounts,
-        fees,
-        rewards: positionRewardsAt(pool, position, lower, upper, chainTime)?.map((r) => ({ ...r, ...mintFacts(r.mint) })) ?? null,
-        chainTime,
-      });
-    }
-    return { positions, unread };
+    return positionsOf(rpc, programId, lists.flatMap((l, i) => l.filter((t) => t.amount === 1n).map((t) => ({ ...t, nftProgram: kinds[i]!.nftProgram }))));
   });
+}
+
+/**
+ * The same, from the wallet's token accounts already read: the dashboard's board scans the wallet
+ * once for every part it draws (readSolanaWallet.ts) and passes the accounts holding one of their
+ * coin, so only the position records, pools and bands are read here.
+ */
+export function readHeldPositions(rpc: SolanaRpc, programId: PublicKey, held: HeldOne[]): Promise<Read<WalletPositionsRead>> {
+  return guard(() => positionsOf(rpc, programId, held));
+}
+
+async function positionsOf(rpc: SolanaRpc, programId: PublicKey, held: HeldOne[]): Promise<WalletPositionsRead> {
+  if (held.length === 0) return { positions: [], unread: [] };
+  const records = held.map((t) => derivePersonalPosition(programId, new PublicKey(t.mint)).toBase58());
+  const recAccounts = await getMultipleAccounts(rpc, records);
+  const found: { position: PersonalPositionView; nftAccount: string; nftProgram: WalletPosition['nftProgram'] }[] = [];
+  recAccounts.forEach((a, i) => {
+    // Most coins a wallet holds one of are not positions: no record at that address.
+    if (a === null || !owned(a, programId)) return;
+    const position = decodePersonalPosition(records[i]!, a.data);
+    if (!position || position.nftMint !== held[i]!.mint) unreadable('a position record did not decode');
+    found.push({ position: position!, nftAccount: held[i]!.address, nftProgram: held[i]!.nftProgram });
+  });
+  if (found.length === 0) return { positions: [], unread: [] };
+
+  // The pools first, for each one's spacing, tier and reward coins. Then each position's
+  // record, pool, tier, two bands and reward mints are read in one call with the Clock, so
+  // what it is owed is worked out from one slot's accounts. Past 100 keys, more calls.
+  const poolIds = [...new Set(found.map((f) => f.position.poolId))];
+  const first = new Map<string, PoolStateView>();
+  (await getMultipleAccounts(rpc, poolIds)).forEach((a, i) => {
+    if (!owned(a, programId)) return;
+    const p = decodePoolState(poolIds[i]!, a!.data);
+    if (p) first.set(p.address, p);
+  });
+  const unread: WalletPositionsRead['unread'] = [];
+  const POOL_UNREAD = 'its pool or the pool’s fee tier did not read';
+  const bandAddresses = new Map<string, string>();
+  const bandOf = (pool: PoolStateView, t: number) => {
+    const start = getArrayStartIndex(t, pool.tickSpacing);
+    const id = `${pool.address}:${start}`;
+    if (!bandAddresses.has(id)) bandAddresses.set(id, deriveTickArray(programId, new PublicKey(pool.address), start).toBase58());
+    return bandAddresses.get(id)!;
+  };
+  const calls: { keys: string[]; members: typeof found }[] = [];
+  for (const f of found) {
+    const pool = first.get(f.position.poolId);
+    if (!pool) {
+      unread.push({ position: f.position.address, detail: POOL_UNREAD });
+      continue;
+    }
+    const mints = pool.rewardInfos.filter((r) => r.initialized).map((r) => r.tokenMint);
+    const keys = [pool.address, pool.ammConfig, ...mints, f.position.address, bandOf(pool, f.position.tickLowerIndex), bandOf(pool, f.position.tickUpperIndex)];
+    let call = calls[calls.length - 1];
+    const adds = (c: { keys: string[] }) => [...new Set(keys)].filter((k) => !c.keys.includes(k));
+    if (!call || call.keys.length + adds(call).length > MAX_ACCOUNTS_PER_CALL) calls.push((call = { keys: [CLOCK_SYSVAR], members: [] }));
+    call.keys.push(...adds(call));
+    call.members.push(f);
+  }
+  const readIn = new Map<string, Map<string, RawAccount | null>>();
+  for (const call of calls) {
+    const got = await getMultipleAccounts(rpc, call.keys);
+    const byKey = new Map(call.keys.map((k, i) => [k, got[i] ?? null]));
+    for (const f of call.members) readIn.set(f.position.address, byKey);
+  }
+
+  const positions: WalletPosition[] = [];
+  for (const { position: foundRecord, nftAccount, nftProgram } of found) {
+    const acc = readIn.get(foundRecord.address);
+    if (!acc) continue;
+    const at = (k: string) => acc.get(k) ?? null;
+    const chainTime = chainTimeOf(at(CLOCK_SYSVAR));
+    const rec = at(foundRecord.address);
+    if (!owned(rec, programId)) {
+      unread.push({ position: foundRecord.address, detail: 'its record did not read again with its pool' });
+      continue;
+    }
+    const position = decodePersonalPosition(foundRecord.address, rec!.data);
+    if (!position || position.nftMint !== foundRecord.nftMint) unreadable('a position record did not decode');
+    const poolA = at(position.poolId);
+    const pool = owned(poolA, programId) ? decodePoolState(position.poolId, poolA!.data) : null;
+    const configA = pool ? at(pool.ammConfig) : null;
+    const config = pool && owned(configA, programId) ? decodeAmmConfig(pool.ammConfig, configA!.data) : null;
+    if (!pool || !config) {
+      unread.push({ position: position.address, detail: POOL_UNREAD });
+      continue;
+    }
+    const tickOf = (t: number) => {
+      const address = bandOf(pool, t);
+      const a = at(address);
+      const band = owned(a, programId) ? decodeTickArray(address, a!.data) : null;
+      return band?.ticks[(t - band.startTickIndex) / pool.tickSpacing] ?? null;
+    };
+    let amounts: WalletPosition['amounts'] = null;
+    let fees: WalletPosition['fees'] = null;
+    const lower = tickOf(position.tickLowerIndex);
+    const upper = tickOf(position.tickUpperIndex);
+    try {
+      const [a0, a1] = position.liquidity > 0n ? getDeltaAmountsSigned(pool.tickCurrent, pool.sqrtPriceX64, position.tickLowerIndex, position.tickUpperIndex, -position.liquidity) : [0n, 0n];
+      amounts = { amount0: a0, amount1: a1 };
+      if (position.liquidity === 0n) {
+        fees = { fee0: position.tokenFeesOwed0, fee1: position.tokenFeesOwed1 };
+      } else {
+        if (lower && upper && lower.tick === position.tickLowerIndex && upper.tick === position.tickUpperIndex) {
+          const [g0, g1] = getFeeGrowthInside(lower, upper, pool.tickCurrent, pool.feeGrowthGlobal0X64, pool.feeGrowthGlobal1X64);
+          fees = {
+            fee0: calculateLatestTokenFees(position.tokenFeesOwed0, position.feeGrowthInside0LastX64, g0, position.liquidity),
+            fee1: calculateLatestTokenFees(position.tokenFeesOwed1, position.feeGrowthInside1LastX64, g1, position.liquidity),
+          };
+        }
+      }
+    } catch (e) {
+      if (!(e instanceof ClmmMathError)) throw e;
+    }
+    const mintFacts = (m: string) => {
+      const a = at(m);
+      const d = a ? decodeMintAccount(a.owner, a.data) : null;
+      return d?.ok ? { decimals: d.value.decimals, feeOnTransfer: d.value.extensions.includes(EXTENSION.TransferFeeConfig) } : { decimals: null, feeOnTransfer: null };
+    };
+    positions.push({
+      position,
+      nftAccount,
+      nftProgram,
+      pool,
+      config,
+      status: rangeStatus(pool, position),
+      amounts,
+      fees,
+      rewards: positionRewardsAt(pool, position, lower, upper, chainTime)?.map((r) => ({ ...r, ...mintFacts(r.mint) })) ?? null,
+      chainTime,
+    });
+  }
+  return { positions, unread };
 }
 
 /** A mint's freeze authority (null for none) and decimals, or why the address is not a token mint at all. */
