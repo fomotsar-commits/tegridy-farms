@@ -15,11 +15,13 @@ import { QueuedVaultChanges } from './QueuedVaultChanges';
 /** Before the first answer: the four rows, each not read. */
 const NOT_READ_ROWS = notReadRows();
 
-type Tone = 'ok' | 'differs' | 'unread';
+type Tone = 'ok' | 'differs' | 'unread' | 'earlier';
 const TONE: Record<Tone, { mark: string; words: string; cls: string }> = {
   ok: { mark: '✓', words: 'Matches our record', cls: 'text-[#22c55e]' },
   differs: { mark: '!', words: 'Differs from our record', cls: 'text-amber-300' },
   unread: { mark: '–', words: 'Not read', cls: 'text-white/60' },
+  // Read at the start of the check and matched, but not read again at its end: never green.
+  earlier: { mark: '–', words: 'Not checked again', cls: 'text-white/60' },
 };
 
 function Mark({ tone }: { tone: Tone }) {
@@ -77,7 +79,8 @@ function VaultLine({ q }: { q: VaultQueue | null }) {
       </li>
     );
   }
-  const tone: Tone = m.matchesRegistry ? 'ok' : 'differs';
+  // A difference is said whenever it was read; a match only when the rules were read again at the end.
+  const tone: Tone = !m.matchesRegistry ? 'differs' : m.checkedAtEnd ? 'ok' : 'earlier';
   const wait = waitWords(m.timeLockSecs);
   return (
     <li className="py-2.5 space-y-1" data-testid="venue-vault" data-tone={tone}>
@@ -89,6 +92,11 @@ function VaultLine({ q }: { q: VaultQueue | null }) {
       <p className="text-white/75 text-[12px]">
         {m.threshold} of its {m.members} keys must approve an action, then {wait ? `it waits ${wait} before it can run` : 'it can run at once: there is no wait'}.
       </p>
+      {!m.checkedAtEnd && (
+        <p className="text-white/60 text-[12px]">
+          Read at slot {m.readSlot.toLocaleString('en-US')}, but it could not be read again at the end of this check.
+        </p>
+      )}
       {!m.matchesRegistry && (
         <ul className="text-amber-300 text-[12px] list-disc pl-5">
           {m.problems.map((x) => (

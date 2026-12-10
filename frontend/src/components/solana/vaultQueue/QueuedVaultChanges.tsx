@@ -173,8 +173,9 @@ export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'tru
             approved or carried out, decoded from the instructions it holds.{' '}
             {wait ? `Each one waits ${wait} after its approval before it can run` : 'Each one can run as soon as it is approved: there is no wait'}, and
             the keys can still cancel it, so a queued change may never happen. An instruction this page cannot name is shown as its raw bytes.
-            Read up to slot {q.slot.toLocaleString('en-US')}
-            {q.scanned.from && q.scanned.from > 1 ? `; proposals before #${q.scanned.from} were not read` : ''}.
+            Proposals as they stood at slot {q.proposalsSlot.toLocaleString('en-US')}
+            {q.scanned.from && q.scanned.from > 1 ? `; proposals before #${q.scanned.from} were not read` : ''}. The vault&apos;s rules were read
+            again at slot {q.multisig.readSlot.toLocaleString('en-US')}, after the list, and had not changed.
           </p>
         </FinePrint>
       )}

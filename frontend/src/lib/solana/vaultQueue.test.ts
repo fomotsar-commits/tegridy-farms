@@ -46,7 +46,8 @@ describe("the server's real answer", () => {
       ['Lock ladder program', true],
       ['Launch program', true],
     ]);
-    expect(q.multisig).toMatchObject({ threshold: 2, members: 2, timeLockSecs: 172_800, matchesRegistry: true });
+    expect(q.multisig).toMatchObject({ threshold: 2, members: 2, timeLockSecs: 172_800, matchesRegistry: true, checkedAtEnd: true, readSlot: ANSWER.slot });
+    expect(q.proposalsSlot).toBe(ANSWER.proposals_slot);
     expect(q.queued[0].actions[0].missing).toEqual(['7ZSMwH3NXcJE2Am2Xui2TnziDUz56orwqBKcHeVevHuD']);
   });
 });
@@ -70,6 +71,9 @@ describe('fails closed', () => {
     ['a program row without its key read state', (b) => { delete b.programs[0].upgrade_authority_read; }],
     ['a key said to be unread that carries a key', (b) => { b.programs[0].upgrade_authority_read = false; }],
     ['a proposal without what it waits on', (b) => { delete b.queued[0].blocked_by; }],
+    ['a list without the slot its proposals were read at', (b) => { delete b.proposals_slot; }],
+    ['a list whose rules were not read again at the end', (b) => { b.multisig.checked_at_end = false; }],
+    ['rules without the slot they were read at', (b) => { delete b.multisig.read_slot; }],
   ];
   it.each(cases)('%s is unread, and the four program rows are still there', (_name, spoil) => {
     const b = clone();
@@ -260,7 +264,7 @@ describe('the four program rows are always on the card: what was read, and "not 
 describe("the vault's own rules are their own read: a queue that was not read never hides them", () => {
   /** The live multisig with its wait cut from 2 days to 1 hour, as the server says it. */
   const cut = () => ({ ...clone().multisig, time_lock_secs: 3_600, matches_registry: false, problems: ['timeLock is 3600, the registry says 172800'] });
-  const NOT_READ_MULTISIG = { address: 'EVGSnRZFWqjCaWR7z2xKbSXnuddY8upevEQK5HFmj6NK', vault: 'GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd', read: false, threshold: null, members: null, time_lock_secs: null, config_authority: null, transaction_index: null, stale_transaction_index: null, matches_registry: false, problems: [] };
+  const NOT_READ_MULTISIG = { address: 'EVGSnRZFWqjCaWR7z2xKbSXnuddY8upevEQK5HFmj6NK', vault: 'GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd', read: false, threshold: null, members: null, time_lock_secs: null, config_authority: null, transaction_index: null, stale_transaction_index: null, matches_registry: false, problems: [], read_slot: null, checked_at_end: false };
 
   it('the queue was not read but the multisig was: its rules are kept, a cut wait and all', () => {
     const q = parseVaultQueue({ state: 'unread', detail: 'the chain answered HTTP 503', multisig: cut(), programs: clone().programs });
@@ -300,5 +304,13 @@ describe("the vault's own rules are their own read: a queue that was not read ne
   it("the line says the queue was not read, not that the vault did not answer, when the vault's rules were read", () => {
     const q = parseVaultQueue({ state: 'unread', detail: 'x', multisig: clone().multisig, programs: clone().programs });
     expect(queueSummary(q, NOW / 1000)).toEqual({ line: "Not read: the vault's queue could not be read just now. That does not mean nothing is queued.", loud: null, tone: 'amber' });
+  });
+});
+
+describe('rules read at the start of a check, and not read again at its end, are said as such', () => {
+  it('a queue not read beside rules read once: the rules are kept, marked as not checked again', () => {
+    const q = parseVaultQueue({ state: 'unread', detail: 'x', multisig: { ...clone().multisig, checked_at_end: false }, programs: clone().programs });
+    expect(q.state).toBe('unread');
+    expect(q.multisig).toMatchObject({ matchesRegistry: true, checkedAtEnd: false, readSlot: ANSWER.slot });
   });
 });

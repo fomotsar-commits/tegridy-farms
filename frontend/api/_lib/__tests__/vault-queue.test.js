@@ -764,6 +764,8 @@ describe("the programs and the queue are read side by side: one failing never ta
     stale_transaction_index: null,
     matches_registry: false,
     problems: [],
+    read_slot: null,
+    checked_at_end: false,
   };
 
   it.each(["multisig", "proposals", "transactions", "targets"])("the %s read fails: the queue is unread, and the four program rows are the ones read", async (read) => {
@@ -776,8 +778,9 @@ describe("the programs and the queue are read side by side: one failing never ta
     expect(r.body.state).toBe("unread");
     expect(r.body.programs).toEqual(right.programs);
     expect(r.body.programs.every((p) => p.read && p.matches_registry)).toBe(true);
-    // The vault's own rules are their own read: kept when the multisig was read, not read when it was not.
-    expect(r.body.multisig).toEqual(read === "multisig" ? NOT_READ_MULTISIG : right.multisig);
+    // The vault's own rules are their own read: kept when the multisig was read (as read at the
+    // start, not checked again at the end), not read when it was not.
+    expect(r.body.multisig).toEqual(read === "multisig" ? NOT_READ_MULTISIG : { ...right.multisig, checked_at_end: false });
   });
 
   it("the chain answers the programs read with an error: the queue is still answered, each program row says not read, and nothing keeps it", async () => {
@@ -845,7 +848,7 @@ describe("the programs and the queue are read side by side: one failing never ta
     await handleVaultQueue(GET, r, { fetchImpl: down("proposals", "503", { override }).fetchImpl, env: ENV, nowMs: () => NOW });
     expect(r.statusCode).toBe(502);
     expect(r.body.state).toBe("unread");
-    expect(r.body.multisig).toEqual(right.multisig);
+    expect(r.body.multisig).toEqual({ ...right.multisig, checked_at_end: false });
   });
 
   it("a multisig account that is not a Squads multisig is not read: none of its rules are said", async () => {
@@ -973,5 +976,107 @@ describe("a refresh is bounded: a budget of tries, retries included, and nothing
     await new Promise((ok) => setTimeout(ok, 20)); // a batch still running would try its next upstream now
     expect(openWhenSettled).toBe(0);
     expect(lastTries).toBe(1);
+  });
+});
+
+describe("when each part was read, and what the read leaves behind", () => {
+  const S = FX.slot;
+  const GET = { method: "GET", headers: {}, query: {} };
+  const respond = () => {
+    const r = { headers: {}, statusCode: 0, body: null };
+    r.setHeader = (k, v) => { r.headers[k.toLowerCase()] = v; };
+    r.status = (s) => { r.statusCode = s; return r; };
+    r.json = (b) => { r.body = JSON.parse(JSON.stringify(b)); return r; };
+    return r;
+  };
+
+  it("the answer's slot is its last read's; the proposals' slot and the rules' second read are said apart", async () => {
+    // Each read answered at its own slot, as a live chain moves on between them.
+    let rules = 0;
+    const { fetchImpl } = serveChain({
+      slotOf: ({ keys }) =>
+        READS.multisig(keys) ? (++rules === 1 ? S : S + 4) : READS.proposals(keys) ? S + 1 : READS.transactions(keys) ? S + 2 : READS.targets(keys) ? S + 3 : S,
+    });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.state).toBe("ok");
+    expect(q.slot).toBe(S + 4);
+    expect(q.proposals_slot).toBe(S + 1); // the list is as the proposals stood here: one opened later is not in it
+    expect(q.multisig).toMatchObject({ read_slot: S + 4, checked_at_end: true, matches_registry: true });
+  });
+
+  it("the rules could not be read again at the end: the 502 says them as read at the start, and not checked again", async () => {
+    let rules = 0;
+    const { fetchImpl } = serveChain({
+      fn: (impl) => async (url, init) => (READS.multisig(JSON.parse(init.body).params[0]) && ++rules > 1 ? new Response("upstream down", { status: 503 }) : impl(url, init)),
+    });
+    const r = respond();
+    await handleVaultQueue(GET, r, { fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(r.statusCode).toBe(502);
+    expect(r.body.queued).toBeUndefined();
+    expect(r.body.multisig).toMatchObject({ read: true, matches_registry: true, read_slot: S, checked_at_end: false });
+  });
+
+  it("a 503's body is let go before the refresh settles: letting it go is part of the read", async () => {
+    let release;
+    const gate = new Promise((ok) => { release = ok; });
+    let letGo = false;
+    const { fetchImpl } = serveChain({
+      fn: (impl) => async (url, init) =>
+        url === ENV.SOLANA_RPC_URL && READS.programs(JSON.parse(init.body).params[0])
+          ? new Response(new ReadableStream({ cancel: () => gate.then(() => { letGo = true; }) }), { status: 503 })
+          : impl(url, init),
+    });
+    let settled = false;
+    const read = readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW }).finally(() => { settled = true; });
+    await new Promise((ok) => setTimeout(ok, 20));
+    expect(settled).toBe(false);
+    release();
+    const q = await read;
+    expect(letGo).toBe(true);
+    expect(q.state).toBe("ok");
+    expect(q.programs.every((p) => p.read)).toBe(true);
+  });
+
+  it("a body that is never let go does not hold the read past its deadline", async () => {
+    let t = NOW;
+    let rules = 0;
+    const { fetchImpl } = serveChain({
+      fn: (impl) => async (url, init) => {
+        const keys = JSON.parse(init.body).params[0];
+        if (url === ENV.SOLANA_RPC_URL && READS.programs(keys)) return new Response(new ReadableStream({ cancel: () => new Promise(() => {}) }), { status: 503 });
+        const res = await impl(url, init);
+        if (READS.multisig(keys) && ++rules === 2) t = NOW + READ_DEADLINE_MS; // the queue's last read answers as the deadline comes
+        return res;
+      },
+    });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => t });
+    expect(q.state).toBe("ok");
+  });
+
+  it("an upstream that answers with a redirect is that upstream failing: the read never follows it", async () => {
+    const { createServer } = await import("node:http");
+    const { fetchImpl: answer } = serveChain();
+    let followed = 0;
+    const server = createServer(async (req, res) => {
+      let body = "";
+      for await (const c of req) body += c;
+      if (req.url === "/moved") {
+        res.writeHead(307, { Location: "/elsewhere" });
+        return res.end();
+      }
+      if (req.url === "/elsewhere") followed += 1;
+      const a = await answer("https://rpc.test", { method: "POST", body });
+      res.writeHead(a.status, { "Content-Type": "application/json" });
+      res.end(await a.text());
+    });
+    await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+      const q = await readVaultQueue({ fetchImpl: globalThis.fetch, env: { SOLANA_RPC_URL: `${base}/moved`, SOLANA_RPC_URL_FALLBACK: `${base}/ok` }, nowMs: () => NOW });
+      expect(q.state).toBe("ok");
+      expect(followed).toBe(0);
+    } finally {
+      server.close();
+    }
   });
 });

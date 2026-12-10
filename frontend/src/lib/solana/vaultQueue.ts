@@ -82,6 +82,13 @@ export interface VaultMultisig {
   timeLockSecs: number;
   matchesRegistry: boolean;
   problems: string[];
+  /** The slot these rules were read at. */
+  readSlot: number;
+  /**
+   * True when they were read at the end of the check, after the queue. False when they are an
+   * earlier read that could not be read again: never drawn as a match.
+   */
+  checkedAtEnd: boolean;
 }
 
 export type VaultQueue =
@@ -91,6 +98,8 @@ export type VaultQueue =
       state: 'ok';
       readAt: Date;
       slot: number;
+      /** The slot the proposals were read at: the list is as they stood there. */
+      proposalsSlot: number;
       multisig: VaultMultisig;
       queued: QueuedProposal[];
       scanned: { from: number | null; to: number | null };
@@ -232,6 +241,7 @@ function multisig(raw: unknown): VaultMultisig {
   const m = raw as Record<string, unknown>;
   if (!m || m.read !== true || !isAddress(m.address) || !isAddress(m.vault) || !isCount(m.threshold) || !isCount(m.members) || !isCount(m.time_lock_secs)) throw new Bad();
   if (typeof m.matches_registry !== 'boolean' || !isTexts(m.problems)) throw new Bad();
+  if (!isCount(m.read_slot) || typeof m.checked_at_end !== 'boolean') throw new Bad();
   return {
     address: m.address,
     vault: m.vault,
@@ -240,6 +250,8 @@ function multisig(raw: unknown): VaultMultisig {
     timeLockSecs: m.time_lock_secs,
     matchesRegistry: m.matches_registry && m.problems.length === 0,
     problems: m.problems,
+    readSlot: m.read_slot,
+    checkedAtEnd: m.checked_at_end,
   };
 }
 
@@ -269,13 +281,15 @@ export function parseVaultQueue(body: unknown): VaultQueue {
     if (!b || b.state !== 'ok' || !isCount(b.read_at) || !isCount(b.slot)) return unread(b);
     const m = multisig(b.multisig);
     const programs = programRows(b.programs);
-    if (!Array.isArray(b.queued) || !programs) return unread(b);
+    // A list is said only beside rules read again after it, and with the slot it stood at.
+    if (!Array.isArray(b.queued) || !programs || !m.checkedAtEnd || !isCount(b.proposals_slot)) return unread(b);
     const s = b.scanned as Record<string, unknown>;
     const scanned = { from: need(orNull(s?.from, isCount)), to: need(orNull(s?.to, isCount)) };
     return {
       state: 'ok',
       readAt: new Date(b.read_at),
       slot: b.slot,
+      proposalsSlot: b.proposals_slot,
       multisig: m,
       queued: b.queued.map(proposal),
       scanned,

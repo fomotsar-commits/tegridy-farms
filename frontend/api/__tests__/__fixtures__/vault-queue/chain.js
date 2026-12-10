@@ -7,6 +7,8 @@
 // answers from an older slot where those accounts do not exist yet. `onCall` runs first on each call.
 // `mangle: { url, fn }` lets that upstream answer a 200 the read did not ask for: `fn(result, call)`
 // gets the right answer (`call` = { keys, minContextSlot }) and returns what the node sends instead.
+// `slotOf({ keys })` sets the slot a call is answered at (FX.slot when it says nothing): a read
+// that asks for a later slot than that is told the node is behind.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -15,7 +17,7 @@ export const FX = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta
 
 const rpcError = (code, message) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code, message } }), { status: 200 });
 
-export function chain({ override = {}, fail = false, fn = (impl) => impl, hang = null, garble = null, lag = null, onCall = null, mangle = null } = {}) {
+export function chain({ override = {}, fail = false, fn = (impl) => impl, hang = null, garble = null, lag = null, onCall = null, mangle = null, slotOf = null } = {}) {
   const accounts = new Map();
   const put = (address, v) => v && accounts.set(address, v);
   put(FX.multisig.address, FX.multisig);
@@ -37,7 +39,7 @@ export function chain({ override = {}, fail = false, fn = (impl) => impl, hang =
     if (garble && url === garble) return new Response("<html>bad gateway</html>", { status: 200 });
     if (method !== "getMultipleAccounts") throw new Error(`unexpected ${method}`);
     const behind = lag && url === lag.url && keys.some((k) => lag.hide.includes(k));
-    const slot = behind ? FX.slot - 50 : FX.slot;
+    const slot = behind ? FX.slot - 50 : (slotOf?.({ keys }) ?? FX.slot);
     const min = params[1]?.minContextSlot;
     if (min !== undefined && slot < min) return rpcError(-32016, "Minimum context slot has not been reached");
     const slice = params[1]?.dataSlice;

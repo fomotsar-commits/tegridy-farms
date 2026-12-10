@@ -747,6 +747,8 @@ async function rpc(method, params, deps, misfit) {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        // A redirect is that upstream failing: followed, it would send this POST on without a try.
+        redirect: "manual",
       },
       { fetchImpl: deps.fetchImpl, urls, timeoutMs: Math.min(RPC_TIMEOUT_MS, left), budgetMs: left, now: deps.now, onSkip: (i) => deps.failed.add(urls[i - 1]) },
     );
@@ -916,6 +918,8 @@ export function notReadMultisig() {
     stale_transaction_index: null,
     matches_registry: false,
     problems: [],
+    read_slot: null,
+    checked_at_end: false,
   };
 }
 
@@ -931,22 +935,43 @@ export function notReadMultisig() {
 async function readOnce({ fetchImpl, env, nowMs }) {
   const deadline = nowMs() + READ_DEADLINE_MS;
   let tries = MAX_TRIES;
+  const letGo = new Set(); // bodies being let go (a skipped upstream's, a failed try's)
   const part = () => {
     const deps = { env, now: nowMs, deadline, failed: new Set(), stop: null };
     // Every try of this refresh comes out of one budget, and a part that failed starts no new one.
-    deps.fetchImpl = (url, init) => {
-      if (deps.stop) return Promise.reject(deps.stop);
-      if (tries <= 0) return Promise.reject(new Error(`the read made all ${MAX_TRIES} tries it is allowed`));
+    deps.fetchImpl = async (url, init) => {
+      if (deps.stop) throw deps.stop;
+      if (tries <= 0) throw new Error(`the read made all ${MAX_TRIES} tries it is allowed`);
       tries -= 1;
-      return fetchImpl(url, init);
+      const res = await fetchImpl(url, init);
+      // Letting a body go is part of this refresh's work: it is waited for before the read settles.
+      const body = res.body;
+      if (body && typeof body.cancel === "function") {
+        const cancel = body.cancel.bind(body);
+        body.cancel = (reason) => {
+          const done = Promise.resolve().then(() => cancel(reason)).catch(() => {});
+          letGo.add(done);
+          return done;
+        };
+      }
+      return res;
     };
     return deps;
+  };
+  /** Waits for every body still being let go, never past the read's deadline. */
+  const settle = async () => {
+    if (!letGo.size) return;
+    let timer;
+    const late = new Promise((ok) => { timer = setTimeout(ok, Math.max(0, deadline - nowMs())); });
+    await Promise.race([Promise.allSettled([...letGo]), late]);
+    clearTimeout(timer);
   };
   const seen = { multisig: null };
   const [queueSettled, progSettled] = await Promise.allSettled([
     readQueue(part(), seen),
     accounts(VENUE_PROGRAMS.flatMap((p) => [p.program, p.programData]), part(), { dataSlice: { offset: 0, length: 45 } }),
   ]);
+  await settle();
   const progRead = progSettled.status === "fulfilled" ? progSettled.value : null;
   const programs = progRead ? VENUE_PROGRAMS.map((p, i) => programRow(p, progRead.value[2 * i], progRead.value[2 * i + 1])) : VENUE_PROGRAMS.map(notReadRow);
   if (queueSettled.status === "rejected") {
@@ -956,12 +981,25 @@ async function readOnce({ fetchImpl, env, nowMs }) {
     err.multisig = seen.multisig ?? notReadMultisig();
     throw err;
   }
-  const { slot, multisig, queued, scanned } = queueSettled.value;
-  return { state: "ok", read_at: nowMs(), slot: Math.max(slot, progRead?.slot ?? 0), multisig, queued, scanned, programs };
+  const { slot, proposalsSlot, multisig, queued, scanned } = queueSettled.value;
+  return {
+    state: "ok",
+    read_at: nowMs(),
+    slot: Math.max(slot, progRead?.slot ?? 0),
+    proposals_slot: proposalsSlot,
+    multisig,
+    queued,
+    scanned,
+    programs,
+  };
 }
 
-/** A decoded multisig as the answer says it: its rules, beside the registry's. */
-function rulesOf(ms) {
+/**
+ * A decoded multisig as the answer says it: its rules beside the registry's, the slot they were
+ * read at, and whether that read is the one at the end of the refresh (`checked_at_end`), or an
+ * earlier one that could not be read again.
+ */
+function rulesOf(ms, slot, checkedAtEnd) {
   const problems = [];
   for (const k of ["threshold", "timeLock", "configAuthority"]) if (ms[k] !== REGISTRY_MULTISIG[k]) problems.push(`${k} is ${ms[k]}, the registry says ${REGISTRY_MULTISIG[k]}`);
   if (ms.members.length !== REGISTRY_MULTISIG.members) problems.push(`it has ${ms.members.length} members, the registry says ${REGISTRY_MULTISIG.members}`);
@@ -977,6 +1015,8 @@ function rulesOf(ms) {
     stale_transaction_index: ms.staleTransactionIndex,
     matches_registry: problems.length === 0,
     problems,
+    read_slot: slot,
+    checked_at_end: checkedAtEnd,
   };
 }
 
@@ -992,8 +1032,7 @@ async function readQueue(deps, seen) {
   const ms = decodeMultisig(msBody);
   if (!ms) throw new Error("the multisig did not decode");
 
-  const multisig = rulesOf(ms);
-  seen.multisig = multisig;
+  seen.multisig = rulesOf(ms, msRead.slot, false);
 
   const to = ms.transactionIndex;
   const from = Math.max(1, to - MAX_SCAN + 1);
@@ -1035,16 +1074,20 @@ async function readQueue(deps, seen) {
   // The rules the queue is judged by (its wait, which proposals are stale, how far the scan
   // went) must be the ones every read above saw. The multisig is read again from the last of
   // those reads' slots on: the same bytes, and the queue is said; changed, and it is not, and the
-  // newer rules are (through `seen`). Its indexes only move forward, so the same bytes also mean
-  // no proposal was made or made stale in between.
+  // newer rules are (through `seen`). Its indexes only move forward, so the same bytes mean no
+  // transaction was added and none made stale in between. They do not mean no proposal was
+  // opened: one can be opened later for a transaction already there, without touching the
+  // multisig. So the list is said as the proposals stood at their own read (`proposals_slot`).
   const again = await accounts([MULTISIG], deps, after(lastSlot));
   const now = again.value[0];
   if (!now || now.owner !== msRead.value[0].owner || now.data[0] !== msRead.value[0].data[0]) {
     const b = now && now.owner === SQUADS_PROGRAM ? bodyOf(now) : null;
     const newer = b ? decodeMultisig(b) : null;
-    seen.multisig = newer ? rulesOf(newer) : null;
+    seen.multisig = newer ? rulesOf(newer, again.slot, true) : null;
     throw new Error("the vault's rules changed while its queue was read");
   }
+  const multisig = rulesOf(ms, again.slot, true);
+  seen.multisig = multisig;
 
   const queued = open.map((o, k) => {
     const t = decoded[k];
@@ -1090,7 +1133,13 @@ async function readQueue(deps, seen) {
     };
   });
 
-  return { slot: Math.max(msRead.slot, propRead.slot), multisig, queued, scanned: { from: indexes[0] ?? null, to: indexes.at(-1) ?? null } };
+  return {
+    slot: Math.max(lastSlot, again.slot),
+    proposalsSlot: propRead.slot,
+    multisig,
+    queued,
+    scanned: { from: indexes[0] ?? null, to: indexes.at(-1) ?? null },
+  };
 }
 
 /** Every part was read: only such an answer is kept, here or at the edge. */

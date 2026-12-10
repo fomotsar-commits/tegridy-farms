@@ -119,6 +119,16 @@ describe('QueuedVaultChanges', () => {
     expect(screen.getByTestId('vault-queue-line')).toHaveTextContent('Nothing is queued in the vault. Read from chain 2 minutes ago.');
   });
 
+  it('the list says the slot its proposals stood at, and the slot the rules were read again at', async () => {
+    const b = { ...ANSWER, proposals_slot: 400_000_001, multisig: { ...ANSWER.multisig, read_slot: 400_000_004 }, slot: 400_000_004 };
+    serve(b);
+    const { container } = render(<QueuedVaultChanges />);
+    await screen.findByText(/changes queued in the vault/);
+    const list = container.querySelector('[data-testid="vault-queue-list"]');
+    expect(list).toHaveTextContent("Proposals as they stood at slot 400,000,001. The vault's rules were read again at slot 400,000,004, after the list, and had not changed.");
+    expect(list).not.toHaveTextContent('Read up to slot');
+  });
+
   it('a wait read live that is not the one the site states is said on screen', async () => {
     const b = JSON.parse(JSON.stringify(ANSWER));
     b.multisig.time_lock_secs = 3_600;
@@ -260,7 +270,8 @@ describe("the vault's rules stay on screen when only the queue was not read", ()
   const cut502 = () => ({
     state: 'unread',
     detail: 'the chain answered HTTP 503',
-    multisig: { ...ANSWER.multisig, time_lock_secs: 3_600, matches_registry: false, problems: ['timeLock is 3600, the registry says 172800'] },
+    // As the server sends it when the scan failed: read at the start, not read again at the end.
+    multisig: { ...ANSWER.multisig, time_lock_secs: 3_600, matches_registry: false, problems: ['timeLock is 3600, the registry says 172800'], checked_at_end: false },
     programs: ANSWER.programs,
   });
 
@@ -273,7 +284,20 @@ describe("the vault's rules stay on screen when only the queue was not read", ()
     expect(vault).toHaveTextContent('2 of its 2 keys must approve an action, then it waits 1 hour before it can run.');
     expect(vault).toHaveTextContent('timeLock is 3600, the registry says 172800');
     expect(vault).toHaveTextContent('GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd');
+    expect(vault).toHaveTextContent(`Read at slot ${ANSWER.multisig.read_slot.toLocaleString('en-US')}, but it could not be read again at the end of this check.`);
     expect(container.querySelector('[data-testid="vault-queue-list"]')).toBeNull();
+  });
+
+  it('rules that matched when first read, and could not be read again, are never drawn green', async () => {
+    serve({ ...cut502(), multisig: { ...ANSWER.multisig, checked_at_end: false } }, 502);
+    const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
+    await screen.findByText("Not read: the vault's queue could not be read just now. That does not mean nothing is queued.");
+    const vault = container.querySelector('[data-testid="venue-vault"]');
+    expect(vault).toHaveAttribute('data-tone', 'earlier');
+    expect(vault).toHaveTextContent('Not checked again');
+    expect(vault).not.toHaveTextContent('Matches our record');
+    expect(vault).toHaveTextContent('2 of its 2 keys must approve an action, then it waits 2 days before it can run.');
+    expect(vault).toHaveTextContent('could not be read again at the end of this check');
   });
 
   it('the pool disclosure still says the cut wait on screen', async () => {
