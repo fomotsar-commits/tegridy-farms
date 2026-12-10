@@ -30,6 +30,7 @@ async function build(): Promise<VenueSwapApi> {
     swapWriteConfig: () => config.swapWriteConfig(),
     readSwapGate: (rpc, cfg) => config.readSwapGate(rpc, cfg),
     prepareVenueSwap: venueSwap.prepareVenueSwap,
+    prepareSplitSwap: venueSwap.prepareSplitSwap,
     // Fetched only on a press that a range pool takes: no other swap downloads the range builder.
     prepareRangeSwap: async (rpc, gate, a) => {
       const [rangeSwap, clmm] = await Promise.all([import('../../lib/launcher/solana/write/rangeSwap'), import('../../lib/solana/clmm/program')]);

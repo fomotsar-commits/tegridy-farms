@@ -23,6 +23,7 @@ export function Card({
   title,
   children,
   testId,
+  id,
   headingRef,
   art,
   className,
@@ -30,6 +31,8 @@ export function Card({
   title: string;
   children: ReactNode;
   testId?: string;
+  /** For a `#section` link to land on the card (useSectionLink). */
+  id?: string;
   /** Appended to the card's box, for a state the card wears (the position ring). */
   className?: string;
   /** Set when focus may be sent to the heading (a flow ending with no button to return to). */
@@ -38,7 +41,7 @@ export function Card({
   art?: ReactNode;
 }) {
   return (
-    <section className={`${art ? `${CARD} isolate` : CARD}${className ? ` ${className}` : ''}`} style={CARD_STYLE} data-testid={testId} data-ui-card="">
+    <section id={id} className={`${art ? `${CARD} isolate` : CARD}${className ? ` ${className}` : ''}`} style={CARD_STYLE} data-testid={testId} data-ui-card="">
       {art}
       <h2
         ref={headingRef}
