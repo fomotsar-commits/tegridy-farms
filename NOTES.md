@@ -15,6 +15,17 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-10: a test that reads one storage key keeps passing after the data moves, when it asserts there is nothing there
+
+**Believed:** the tests that read the pending-swap key would go red when notes moved to one key
+each (`<key>:<hash>`, so no tab's write can drop another's).
+
+**Measured:** only the three expecting something went red. A removal in a `beforeEach` still
+passes (it removes nothing), and so would `expect(localStorage.getItem(key)).toBeNull()`.
+
+**Do:** assert over every key under the prefix, or read through the store's own reader. Where a
+test removes a seeded entry, first assert that it was there.
+
 ## 2026-12-09: a failed contract write that viem calls "reverted" may be a wallet timeout, and the swap may still be sent
 
 **Believed:** a `ContractFunctionRevertedError` from `writeContract` means the chain refused the

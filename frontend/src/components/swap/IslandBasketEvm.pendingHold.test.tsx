@@ -77,7 +77,7 @@ describe('the island order and a pending transaction', () => {
   });
 
   it('a swap pending from the form on this chain holds the order', async () => {
-    localStorage.setItem(`tegridy:swap-pending:v1:8453:${h.account.address}`, JSON.stringify([{ hash: HASH, nonce: 3, what: '0.01 ETH for BNKR', sentAt: Date.now() }]));
+    localStorage.setItem(`tegridy:swap-pending:v1:8453:${h.account.address}:${HASH}`, JSON.stringify({ hash: HASH, nonce: 3, what: '0.01 ETH for BNKR', sentAt: Date.now() }));
     await open();
     expect(buy()).toBeDisabled();
     fireEvent.click(buy());
@@ -88,7 +88,7 @@ describe('the island order and a pending transaction', () => {
   it('a swap another tab sends during the test run stops the order before the wallet', async () => {
     await open();
     h.client.estimateGas.mockImplementationOnce(async () => {
-      localStorage.setItem(`tegridy:swap-pending:v1:8453:${h.account.address}`, JSON.stringify([{ hash: HASH, nonce: 3, what: '0.01 ETH for BNKR', sentAt: Date.now() }]));
+      localStorage.setItem(`tegridy:swap-pending:v1:8453:${h.account.address}:${HASH}`, JSON.stringify({ hash: HASH, nonce: 3, what: '0.01 ETH for BNKR', sentAt: Date.now() }));
       return 100_000n;
     });
     fireEvent.click(buy());

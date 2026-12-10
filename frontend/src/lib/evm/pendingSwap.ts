@@ -1,7 +1,8 @@
 // A note of an EVM swap this browser sent and the chain has not answered for, so that a
 // reload, or leaving the page and coming back, does not hand back a live Swap while the
 // first one can still land (owner, 2026-12-03). Kept per wallet and chain in localStorage,
-// so every tab holds. Storage can be empty, blocked or throw: the chain is the truth.
+// so every tab holds: one entry per note, so no write drops another's, in this tab or another.
+// Storage can be empty, blocked or throw: the chain is the truth.
 
 export interface PendingSwap {
   hash: `0x${string}`;
@@ -16,8 +17,9 @@ import { readReceiptOutcome } from '../txErrors';
 
 const PREFIX = 'tegridy:swap-pending:v1:';
 export const pendingSwapKey = (chainId: number, wallet: string): string => `${PREFIX}${chainId}:${wallet.toLowerCase()}`;
+/** `<pendingSwapKey>:<hash>`. The bare key held one list for all of them: still read, and let go. */
+const entryKey = (key: string, hash: string): string => `${key}:${hash}`;
 export const NO_SWAPS: readonly PendingSwap[] = Object.freeze([]);
-const MAX_NOTES = 12;
 const WHAT_MAX = 80;
 const HASH = /^0x[0-9a-fA-F]{64}$/;
 /** Control and direction-override characters, which could redraw the line a note is shown on. */
@@ -33,38 +35,71 @@ function parse(x: unknown): PendingSwap | null {
   return { hash: v.hash as `0x${string}`, nonce, what: v.what.replace(UNDRAWABLE, ''), sentAt: v.sentAt };
 }
 
-/** Whole lists this tab holds for a key storage would not take. */
-const memory = new Map<string, readonly PendingSwap[]>();
+/** Entries storage would not take, which this tab holds itself. */
+const memory = new Map<string, string>();
 /** The last list parsed for a key, so an unchanged note keeps its identity between reads. */
 const parsed = new Map<string, { raw: string; notes: readonly PendingSwap[] }>();
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((l) => l());
 
-export function readPendingSwaps(key: string): readonly PendingSwap[] {
-  const held = memory.get(key);
-  if (held) return held;
+/** Every stored text for a wallet and chain, by its key: the bare key's list sorts first. */
+function storedFor(key: string): [string, string][] {
+  const ours = (k: string) => k === key || k.startsWith(`${key}:`);
+  const found = new Map<string, string>();
   try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return NO_SWAPS;
-    const hit = parsed.get(key);
-    if (hit?.raw === raw) return hit.notes;
-    const list: unknown = JSON.parse(raw);
-    const found = Array.isArray(list) ? list.map(parse).filter((n): n is PendingSwap => n !== null).slice(0, MAX_NOTES) : [];
-    const notes = found.length ? found : NO_SWAPS;
-    parsed.set(key, { raw, notes });
-    return notes;
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (!k || !ours(k)) continue;
+      const raw = localStorage.getItem(k);
+      if (raw) found.set(k, raw);
+    }
   } catch {
-    return NO_SWAPS;
+    // Storage is shut: this tab's own are below.
+  }
+  memory.forEach((raw, k) => {
+    if (ours(k)) found.set(k, raw);
+  });
+  return [...found].sort(([a], [b]) => (a < b ? -1 : 1));
+}
+
+/** The note an entry holds, or each of a list's. Rubbish gives none. */
+function notesIn(raw: string): PendingSwap[] {
+  try {
+    const v: unknown = JSON.parse(raw);
+    return (Array.isArray(v) ? v : [v]).map(parse).filter((n): n is PendingSwap => n !== null);
+  } catch {
+    return [];
   }
 }
 
-function write(key: string, notes: readonly PendingSwap[]): void {
+/** All of them, newest first: none is dropped to make room. */
+export function readPendingSwaps(key: string): readonly PendingSwap[] {
+  const found = storedFor(key);
+  const raw = found.map(([k, v]) => `${k}=${v}`).join('\n');
+  const hit = parsed.get(key);
+  if (hit?.raw === raw) return hit.notes;
+  // A hash counts once, and its own entry (read after the list) is the one believed.
+  const byHash = new Map<string, PendingSwap>();
+  for (const [k, v] of found) {
+    for (const note of notesIn(v)) {
+      // Never one under another note's name: what is drawn must be able to be let go.
+      if (k === key || k === entryKey(key, note.hash)) byHash.set(note.hash, note);
+    }
+  }
+  const all = [...byHash.values()].sort((a, b) => b.sentAt - a.sentAt || b.hash.localeCompare(a.hash));
+  const notes = all.length ? all : NO_SWAPS;
+  parsed.set(key, { raw, notes });
+  return notes;
+}
+
+function put(key: string, note: PendingSwap): void {
+  const entry = entryKey(key, note.hash);
+  const raw = JSON.stringify(note);
   try {
-    if (notes.length === 0) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(notes));
-    memory.delete(key);
+    localStorage.setItem(entry, raw);
+    memory.delete(entry);
   } catch {
-    memory.set(key, notes.length ? notes : NO_SWAPS);
+    memory.set(entry, raw);
   }
   changed();
 }
@@ -84,17 +119,32 @@ export function subscribePendingSwaps(listener: () => void): () => void {
 
 /** True when there was a note to drop. */
 export function dropPendingSwap(key: string, hash: string): boolean {
-  const all = readPendingSwaps(key);
-  const rest = all.filter((n) => n.hash !== hash);
-  if (rest.length === all.length) return false;
-  write(key, rest);
-  return true;
+  const entry = entryKey(key, hash);
+  let had = memory.delete(entry);
+  try {
+    if (localStorage.getItem(entry) !== null) {
+      localStorage.removeItem(entry);
+      had = true;
+    }
+    // The bare key's list is rewritten only when it holds this one.
+    const list = notesIn(localStorage.getItem(key) ?? '[]');
+    const rest = list.filter((n) => n.hash !== hash);
+    if (rest.length < list.length) {
+      if (rest.length) localStorage.setItem(key, JSON.stringify(rest));
+      else localStorage.removeItem(key);
+      had = true;
+    }
+  } catch {
+    // Storage is shut: memory was all there was.
+  }
+  if (had) changed();
+  return had;
 }
 
+/** A note from the old list gets an entry of its own here: the list is not rewritten for it. */
 export function notePendingNonce(key: string, hash: string, nonce: number): void {
-  const all = readPendingSwaps(key);
-  if (!all.some((n) => n.hash === hash && n.nonce === null)) return;
-  write(key, all.map((n) => (n.hash === hash ? { ...n, nonce } : n)));
+  const note = readPendingSwaps(key).find((n) => n.hash === hash && n.nonce === null);
+  if (note) put(key, { ...note, nonce });
 }
 
 /** Where each swap sent during this visit was noted, whatever the wallet shows by the time it is answered. */
@@ -149,7 +199,7 @@ export function recordPendingSwap(reader: SwapChainReader | undefined, chainId: 
   const key = pendingSwapKey(chainId, wallet);
   const note: PendingSwap = { hash, nonce: null, what: what.replace(UNDRAWABLE, '').slice(0, WHAT_MAX), sentAt: Date.now() };
   notedAt.set(hash, key);
-  write(key, [note, ...readPendingSwaps(key).filter((n) => n.hash !== hash)].slice(0, MAX_NOTES));
+  put(key, note);
   if (reader) void learnNonce(reader, key, hash);
 }
 
