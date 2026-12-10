@@ -30,7 +30,7 @@ import { CardArt } from '../ui/CardArt';
 import { LoanTimeline } from './LoanTimeline';
 import { FinePrint } from '../ui/FinePrint';
 import { useCountdown } from '../../hooks/useCountdown';
-import { useReceiptOutcome } from '../../hooks/useReceiptOutcome';
+import { useReceiptOutcome, useRereadOnReturn } from '../../hooks/useReceiptOutcome';
 import { surfaceTxError, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 import {
   CARD_BG,
@@ -46,6 +46,7 @@ import {
   formatDue,
   formatDuration,
   nowSeconds,
+  shortenAddress,
 } from './nftLendingShared';
 
 const ZERO_HASH = `0x${'0'.repeat(64)}` as Hex;
@@ -274,6 +275,13 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
   // The last step sent: the unread warning prices a repeat of that step.
   const [sent, setSent] = useState<LoanStep>('repay');
   const closing = sent === 'repay' || sent === 'claim';
+  // And the wallet that sent it. A loan lists under its borrower and its lender, so the card
+  // stays through a switch between them: only the sender's WETH proves its wrap or approval,
+  // only its wait holds a button, and a notice names it to the other wallet.
+  const [sentBy, setSentBy] = useState<Address>();
+  const sentHere = !!sentBy && sameAddress(sentBy, userAddress);
+  const sentFrom = sentBy && !sentHere ? shortenAddress(sentBy) : null;
+  const back = useRereadOnReturn(userAddress, () => Promise.allSettled([refetchWeth(), refetchAllowance()]));
   // An unread step may have landed, so the card reads again before it warns: the WETH for a
   // wrap or an approval, the book (which reads that transaction itself) for a repayment or a
   // claim. Never the WETH for those: a repayment that landed spent the allowance. A step then
@@ -283,7 +291,7 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
     chainId: CHAIN_ID,
     repeatCost: REPEAT_COST[sent],
     reread: () => (closing ? askBook(tx.data!, row.loanId).then(setClosedAs) : Promise.allSettled([refetchWeth(), refetchAllowance()])),
-    landed: closing ? view === CLOSING_PROOF[sent] : repayStepPast(sent, repayStep),
+    landed: closing ? view === CLOSING_PROOF[sent] : sentHere && repayStepPast(sent, repayStep),
   });
   // A closing step the book shows done ends as a confirmed one does.
   const closedUnread = txUnread && closing && view === CLOSING_PROOF[sent];
@@ -295,13 +303,18 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
     const step = pending.current;
     if (!(txOk || closedUnread) || !tx.data || !step) return;
     if (step === 'wrap') {
-      toast.success('ETH wrapped to WETH.');
+      toast.success(sentFrom ? `ETH wrapped to WETH in wallet ${sentFrom}.` : 'ETH wrapped to WETH.');
       void refetchWeth();
     } else if (step === 'approve') {
-      toast.success('WETH approved. Now repay.');
+      toast.success(sentFrom ? `WETH approved in wallet ${sentFrom}.` : 'WETH approved. Now repay.');
       void refetchAllowance();
     } else {
-      toast.success(step === 'repay' ? 'Loan repaid. Your NFT is back in your wallet.' : 'The NFT is yours: it is in your wallet now.');
+      // A repayment returns the NFT to the borrower who sent it; a claim sends it to the lender who did.
+      toast.success(
+        step === 'repay'
+          ? sentFrom ? `Loan repaid. The NFT is back in wallet ${sentFrom}.` : 'Loan repaid. Your NFT is back in your wallet.'
+          : sentFrom ? `NFT claimed. It is in wallet ${sentFrom} now.` : 'The NFT is yours: it is in your wallet now.',
+      );
       // An unread one the book shows done is in the book already.
       if (txOk) void recordLoanTx(tx.data).catch(() => undefined).finally(refreshBook);
     }
@@ -311,9 +324,10 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
   }, [txOk, closedUnread]);
   useEffect(() => {
     if (txReverted) {
-      toast.error('The transaction reverted on-chain. The loan is unchanged.');
+      toast.error(sentFrom ? `The transaction from wallet ${sentFrom} reverted on-chain. The loan is unchanged.` : 'The transaction reverted on-chain. The loan is unchanged.');
       pending.current = null;
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per reverted tx, not again on a wallet switch
   }, [txReverted]);
 
   const preflight = () => {
@@ -332,6 +346,8 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
     if (!preflight() || !repayStep) return;
     pending.current = repayStep;
     setSent(repayStep);
+    setSentBy(userAddress);
+    if (repayStep !== 'repay') back.noteSender(userAddress);
     if (repayStep === 'wrap') {
       tx.writeContract({ chainId: CHAIN_ID, address: WETH_ADDRESS, abi: WETH_DEPOSIT_ABI, functionName: 'deposit', value: wethShort! }, onError('NFTLendingLoans.wrap'));
     } else if (repayStep === 'approve') {
@@ -354,6 +370,7 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
     if (!preflight()) return;
     pending.current = 'claim';
     setSent('claim');
+    setSentBy(userAddress);
     tx.writeContract(
       { chainId: CHAIN_ID, address: GONDI_LOAN_ADDRESS, abi: GONDI_LOAN_ABI, functionName: 'liquidateLoan', args: [BigInt(row.loanId), loan] },
       onError('NFTLendingLoans.claim'),
@@ -376,9 +393,10 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
     if (!ok) toast.error(`Could not build the calendar file. The loan is due ${formatDue(end)}.`);
   };
 
-  const busy = tx.isPending || txQuery.isLoading || txRereading;
+  const waitsHere = !sentFrom && (txQuery.isLoading || txRereading);
+  const busy = tx.isPending || waitsHere || back.rereading;
   // Once it is sent the wallet has nothing left to confirm: the wait is on the chain.
-  const busyLabel = tx.isPending ? 'Confirm in Wallet...' : 'Confirming...';
+  const busyLabel = tx.isPending ? 'Confirm in Wallet...' : waitsHere ? 'Confirming...' : 'Reading your WETH...';
   const deadlineStr = (() => {
     if (!open) return '--';
     if (countdown.isExpired) return 'Expired';

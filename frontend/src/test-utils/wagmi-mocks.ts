@@ -95,6 +95,8 @@ interface WagmiMockState {
   signTypedDataMock: ReturnType<typeof vi.fn>;
   /** The functionName of every useReadContract answer whose refetch() was called. */
   refetched: string[];
+  /** The same refetches with the arguments each read was made with: whose balance was read again. */
+  refetchedWith: { functionName: string; args?: readonly unknown[] }[];
   /** When set, refetch() waits on it: a re-read the test settles itself. `only` holds one functionName's. */
   refetchHold: { until: Promise<void>; only?: string } | null;
 }
@@ -115,6 +117,7 @@ function defaultState(): WagmiMockState {
     nativeBalance: undefined,
     signTypedDataMock: vi.fn(),
     refetched: [],
+    refetchedWith: [],
     refetchHold: null,
   };
 }
@@ -134,10 +137,13 @@ export const wagmiMock = {
     state.nativeBalance = next.nativeBalance;
     state.signTypedDataMock.mockReset();
     state.refetched = next.refetched;
+    state.refetchedWith = next.refetchedWith;
     state.refetchHold = next.refetchHold;
   },
   /** Which reads were asked for again, by functionName. */
   refetched: () => state.refetched,
+  /** Which reads were asked for again, with their arguments. */
+  refetchedWith: () => state.refetchedWith,
   /** Makes refetch() wait until the returned function is called: every read's, or only `functionName`'s. */
   holdRefetches(functionName?: string): () => void {
     let release = () => {};
@@ -243,6 +249,7 @@ vi.mock('wagmi', () => {
     const refetch = vi.fn(() => {
       const name = opts?.functionName ?? '';
       state.refetched.push(name);
+      state.refetchedWith.push({ functionName: name, args: opts?.args });
       const hold = state.refetchHold;
       return hold && (!hold.only || hold.only === name) ? hold.until : Promise.resolve();
     });

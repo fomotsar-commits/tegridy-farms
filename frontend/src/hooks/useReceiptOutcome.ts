@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { getTxUrl } from '../lib/explorer';
 import {
@@ -84,6 +84,56 @@ export function useUnreadStep(
   if (reread && readFor !== hash) return 'reading';
   if (landed && landedFor !== hash) setLandedFor(hash);
   return landed || landedFor === hash ? 'landed' : 'unseen';
+}
+
+/**
+ * A wallet that sent a step, back on screen after another: `reread` runs again, and
+ * `rereading` holds the button until it is back (REREAD_HOLD_MS at most). The app keeps each
+ * wallet's reads for 30 s (App.tsx), so a sender back within that showed its WETH from before
+ * its step landed, and was offered the step again. `noteSender` when a step is sent.
+ */
+export function useRereadOnReturn(
+  address: string | undefined,
+  reread: () => unknown,
+): { noteSender: (sender: string) => void; rereading: boolean } {
+  const latest = useRef(reread);
+  useEffect(() => {
+    latest.current = reread;
+  });
+  const now = address?.toLowerCase();
+  const [senders, setSenders] = useState<readonly string[]>([]);
+  const [onScreen, setOnScreen] = useState(now);
+  const [owed, setOwed] = useState<string>();
+  if (now !== onScreen) {
+    setOnScreen(now);
+    setOwed(now !== undefined && senders.includes(now) ? now : undefined);
+  }
+  useEffect(() => {
+    if (!owed) return;
+    let current = true;
+    const settle = () => {
+      if (current) setOwed(undefined);
+    };
+    const cap = setTimeout(settle, REREAD_HOLD_MS);
+    void (async () => {
+      try {
+        await latest.current();
+      } catch {
+        // A read that failed leaves what the page holds; the hold ends.
+      }
+      clearTimeout(cap);
+      settle();
+    })();
+    return () => {
+      current = false;
+      clearTimeout(cap);
+    };
+  }, [owed]);
+  const noteSender = useCallback((sender: string) => {
+    const s = sender.toLowerCase();
+    setSenders((all) => (all.includes(s) ? all : [...all, s]));
+  }, []);
+  return { noteSender, rereading: owed !== undefined && owed === now };
 }
 
 /**
