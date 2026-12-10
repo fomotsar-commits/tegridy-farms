@@ -128,11 +128,24 @@ function b64ToBytes(s: string): Uint8Array {
 /** Every account watched for its SOL alone, in the order the reads return them: the wallets, then those a step may open. */
 const solWatched = (watch: WatchList): PublicKey[] => [...(watch.solAccounts ?? []), ...(watch.mayOpen ?? [])];
 
+/** A read of the watched accounts, and the confirmed block the node read them on (null when it did not say). */
+export interface BlockRead {
+  pre: PreState;
+  slot: number | null;
+}
+
+/** The node's block for an answer, or null when it named none. */
+function slotOf(r: unknown): number | null {
+  const slot = (r as { context?: { slot?: unknown } } | null)?.context?.slot;
+  return typeof slot === 'number' ? slot : null;
+}
+
 /** The watched accounts as they are now: the baseline a simulation's post-state is measured from. */
-export async function readPreState(rpc: WriteRpc, watch: WatchList): Promise<PreState> {
+export async function readPreState(rpc: WriteRpc, watch: WatchList): Promise<BlockRead> {
   const sols = solWatched(watch);
   const keys = [watch.signer, ...watch.tokenAccounts.map((t) => t.account), ...sols];
-  const infos = await rpc.getMultipleAccountsInfo(keys, 'confirmed');
+  const read = await rpc.getMultipleAccountsInfoAndContext(keys, 'confirmed');
+  const infos = read?.value;
   if (!Array.isArray(infos) || infos.length !== keys.length) {
     throw new Error('the balance read returned the wrong number of accounts');
   }
@@ -150,7 +163,7 @@ export async function readPreState(rpc: WriteRpc, watch: WatchList): Promise<Pre
     tokens.set(t.account.toBase58(), { exists: true, amount: amt, lamports: BigInt(info.lamports), nativeReserve: nativeReserve(info.data) });
   });
   const sol = new Map(sols.map((k, i) => [k.toBase58(), BigInt(infos[1 + watch.tokenAccounts.length + i]?.lamports ?? 0)]));
-  return { signerLamports: BigInt(infos[0]?.lamports ?? 0), tokens, ...(sols.length ? { sol } : {}) };
+  return { pre: { signerLamports: BigInt(infos[0]?.lamports ?? 0), tokens, ...(sols.length ? { sol } : {}) }, slot: slotOf(read) };
 }
 
 interface SimOutcome {
@@ -162,6 +175,8 @@ interface SimOutcome {
   loadedAccountsDataSize: number | undefined;
   /** Each asked-for account after the run; `owner` is its program, as the node reports it. */
   accounts: Array<{ lamports: number; data: string[]; owner?: string } | null> | null;
+  /** The confirmed block the run started from, or null when the node did not say. */
+  slot: number | null;
 }
 
 /**
@@ -197,7 +212,35 @@ export async function simulate(rpc: WriteRpc, tx: Transaction | Uint8Array, watc
     unitsConsumed: typeof v.unitsConsumed === 'number' ? v.unitsConsumed : undefined,
     loadedAccountsDataSize: typeof loaded === 'number' ? loaded : undefined,
     accounts: Array.isArray(v.accounts) ? (v.accounts as SimOutcome['accounts']) : null,
+    slot: slotOf(r),
   };
+}
+
+/** How many runs a read is matched against before giving up on one block. */
+const ONE_BLOCK_TRIES = 4;
+
+/** Why a run was not measured: no read and run ever came from the same block. */
+export const NEVER_ONE_BLOCK = 'the network kept moving between reading your wallet and testing this';
+
+/**
+ * Run `tx` and measure it against the watched accounts AS THE RUN FOUND THEM. The read and the
+ * run are two calls, and the chain can move on between them: SOL that reached the wallet in
+ * between would count as the transaction's. Each answer names the confirmed block it came from,
+ * and a confirmed block's state no longer changes, so a read and a run on the same block saw the
+ * same wallet. When they differ, whichever is older is done again, until a pair meets or the
+ * tries run out: then there is no measurement (a string). A run that fails needs none.
+ */
+export async function simulateOnOneBlock(rpc: WriteRpc, tx: Transaction | Uint8Array, watch: WatchList, first: BlockRead): Promise<{ sim: SimOutcome; pre: PreState } | string> {
+  const same = (a: number | null, b: number | null) => a !== null && a === b;
+  let read = first;
+  let sim = await simulate(rpc, tx, watch);
+  for (let tries = 1; ; tries++) {
+    if (!sim.ok || same(read.slot, sim.slot)) return { sim, pre: read.pre };
+    if (tries === ONE_BLOCK_TRIES) return NEVER_ONE_BLOCK;
+    read = await readPreState(rpc, watch);
+    if (same(read.slot, sim.slot)) return { sim, pre: read.pre };
+    sim = await simulate(rpc, tx, watch);
+  }
 }
 
 /** The signer's balance changes, from pre-state and simulated post-state. */
@@ -378,7 +421,7 @@ export async function buildAndSimulate(rpc: WriteRpc, spec: BuildSpec): Promise<
 
   let blockhash: string;
   let lastValidBlockHeight: number;
-  let pre: PreState;
+  let early: BlockRead;
   let rents: Rents;
   try {
     const [bh, preState, tokenRent] = await Promise.all([
@@ -388,7 +431,7 @@ export async function buildAndSimulate(rpc: WriteRpc, spec: BuildSpec): Promise<
     ]);
     blockhash = bh.blockhash;
     lastValidBlockHeight = bh.lastValidBlockHeight;
-    pre = preState;
+    early = preState;
     rents = { tokenAccount: BigInt(tokenRent) };
   } catch (e) {
     return notRead('build', `Could not read the network to prepare this: ${clipDetail(e)}`);
@@ -448,13 +491,15 @@ export async function buildAndSimulate(rpc: WriteRpc, spec: BuildSpec): Promise<
     return notSent('build', `This transaction is too large for Solana (${sizeBytes} of ${sizeLimit} bytes). Try a shorter name or link.`);
   }
 
-  // Pass 2: the FINAL bytes, with the balance read-back.
-  let second: SimOutcome;
+  // Pass 2: the FINAL bytes, with the balance read-back, measured against the wallet on the block it ran on.
+  let measured: { sim: SimOutcome; pre: PreState } | string;
   try {
-    second = await simulate(rpc, wire.version === 1 ? wire.bytes : wire.tx, spec.watch);
+    measured = await simulateOnOneBlock(rpc, wire.version === 1 ? wire.bytes : wire.tx, spec.watch, early);
   } catch (e) {
     return notRead('simulate', `Could not run the safety check: ${clipDetail(e)}`);
   }
+  if (typeof measured === 'string') return notRead('simulate', `The safety check could not confirm this: ${measured}.`);
+  const { sim: second, pre } = measured;
   if (!second.ok) {
     const why = explainFailure(second.err, second.logs, spec.intent.cfg, spec.kind);
     return lagged(second) ? notRead('simulate', why.message) : notSent('simulate', why.message, second.logs);

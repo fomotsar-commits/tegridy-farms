@@ -1131,6 +1131,7 @@ export type WriteRpc = Pick<
   | 'getAccountInfo'
   | 'getMinimumBalanceForRentExemption'
   | 'getMultipleAccountsInfo'
+  | 'getMultipleAccountsInfoAndContext'
   | 'getBlockHeight'
   | 'getSlot'
 >;

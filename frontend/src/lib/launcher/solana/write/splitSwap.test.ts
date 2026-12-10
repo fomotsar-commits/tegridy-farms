@@ -578,6 +578,117 @@ describe('the test just before sending starts from the wallet as it is then', ()
     });
     expect(w.chain.calls).not.toContain('sendRawTransaction');
   });
+
+  // CodeRabbit, 11th review: the wallet was read in one call and the run made in another, so
+  // SOL that reached the wallet between the two still counted as the split's. A run is now
+  // measured only against a read from the block it ran on.
+  it('SOL that reaches the wallet between its read and the run does not hide SOL the split would now take: read again on the run’s block, it is not sent', async () => {
+    const w = world();
+    const p = await prepared(w);
+    takesMore(w, Number(SOL / 2n));
+    betweenReadAndRun(w.chain, () => w.chain.fund(ME, Number(20n * SOL + SOL / 2n)));
+    expect(await submitPrepared(W(w.chain), wallet, p, deps)).toEqual({
+      status: 'not-sent',
+      stage: 'sign',
+      message: 'Blocked just before sending: the simulation shows more SOL leaving your wallet than this screen says. Nothing was sent.',
+    });
+    expect(w.chain.calls).not.toContain('sendRawTransaction');
+  });
+
+  it('with the run as reviewed, SOL arriving between the read and the run is only a balance: it is sent', async () => {
+    const w = world();
+    const p = await prepared(w);
+    betweenReadAndRun(w.chain, () => w.chain.fund(ME, Number(20n * SOL + SOL / 2n)));
+    expect(await submitPrepared(W(w.chain), wallet, p, deps)).toMatchObject({ status: 'confirmed' });
+  });
+
+  it('a read and a run that never come from one block are not measured: not sent', async () => {
+    const w = world();
+    const p = await prepared(w);
+    everyCallANewBlock(w.chain);
+    expect(await submitPrepared(W(w.chain), wallet, p, deps)).toEqual({ status: 'not-sent', stage: 'sign', message: `The test just before sending could not confirm this: ${NEVER_ONE_BLOCK}. Nothing was sent.` });
+    expect(w.chain.calls.filter((c) => c === 'simulateTransaction')).toHaveLength(4);
+    expect(w.chain.calls).not.toContain('sendRawTransaction');
+  });
+
+  it('answers that name no block cannot be put on one: not sent', async () => {
+    const w = world();
+    const p = await prepared(w);
+    namesNoBlock(w.chain);
+    expect(await submitPrepared(W(w.chain), wallet, p, deps)).toEqual({ status: 'not-sent', stage: 'sign', message: `The test just before sending could not confirm this: ${NEVER_ONE_BLOCK}. Nothing was sent.` });
+    expect(w.chain.calls).not.toContain('sendRawTransaction');
+  });
+
+  it('an account topped up between the read and the run: the read taken again is held to the review too, not sent', async () => {
+    const w = world();
+    const p = await prepared(w);
+    betweenReadAndRun(w.chain, () => w.chain.fund(w.wsolAta, 1_000_000));
+    expect(await submitPrepared(W(w.chain), wallet, p, deps)).toEqual({ status: 'not-sent', stage: 'sign', message: MOVED });
+    expect(w.chain.calls).not.toContain('sendRawTransaction');
+  });
+});
+
+/** Just before the first run that reads balances back, `then` happens and the chain moves on a block: the read before it saw neither. */
+function betweenReadAndRun(c: FakeChain, then: () => void) {
+  const run = c.simulateTransaction;
+  let first = true;
+  c.simulateTransaction = async (...a: Parameters<FakeChain['simulateTransaction']>) => {
+    if (first && a[1]?.accounts) {
+      first = false;
+      then();
+      c.slot += 1;
+    }
+    return run(...a);
+  };
+}
+
+/** Every read and every run lands on a block of its own. */
+function everyCallANewBlock(c: FakeChain) {
+  const read = c.getMultipleAccountsInfoAndContext;
+  const run = c.simulateTransaction;
+  c.getMultipleAccountsInfoAndContext = async (...a: Parameters<FakeChain['getMultipleAccountsInfoAndContext']>) => {
+    c.slot += 1;
+    return read(...a);
+  };
+  c.simulateTransaction = async (...a: Parameters<FakeChain['simulateTransaction']>) => {
+    c.slot += 1;
+    return run(...a);
+  };
+}
+
+/** The node answers without saying which block it read or ran on. */
+function namesNoBlock(c: FakeChain) {
+  const read = c.getMultipleAccountsInfoAndContext;
+  const run = c.simulateTransaction;
+  c.getMultipleAccountsInfoAndContext = async (...a: Parameters<FakeChain['getMultipleAccountsInfoAndContext']>) =>
+    ({ value: (await read(...a)).value }) as unknown as Awaited<ReturnType<typeof read>>;
+  c.simulateTransaction = async (...a: Parameters<FakeChain['simulateTransaction']>) =>
+    ({ value: (await run(...a)).value }) as unknown as Awaited<ReturnType<typeof run>>;
+}
+
+const NEVER_ONE_BLOCK = 'the network kept moving between reading your wallet and testing this';
+
+describe('the review measures its run against the wallet as it was on the block the run used', () => {
+  it('SOL that reaches the wallet while the review is prepared is not counted as the split’s', async () => {
+    const clean = world();
+    const q = ok(await prepareSplitSwap(W(clean.chain), OPEN, splitBuy(clean, 6n * SOL)));
+    const w = world();
+    betweenReadAndRun(w.chain, () => w.chain.fund(ME, Number(20n * SOL + SOL / 2n)));
+    const p = ok(await prepareSplitSwap(W(w.chain), OPEN, splitBuy(w, 6n * SOL)));
+    expect(p.simulated.signerLamportsDelta).toBe(q.simulated.signerLamportsDelta);
+    expect(p.check.pre.signerLamports).toBe(20n * SOL + SOL / 2n);
+  });
+
+  it('a read and a run that never come from one block: no review, ask again', async () => {
+    const w = world();
+    everyCallANewBlock(w.chain);
+    expect(await refusal(w, splitBuy(w, 6n * SOL))).toEqual({
+      status: 'not-sent',
+      stage: 'simulate',
+      message: `The safety check could not confirm this: ${NEVER_ONE_BLOCK}.`,
+      retry: true,
+    });
+  });
 });
 
 describe('a sell for SOL, cut between our pool and the aggregator', () => {

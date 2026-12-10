@@ -585,6 +585,8 @@ export class FakeChain {
   fees: number[] | Error = [0, 0, 10_000, 20_000];
   simulate: SimHandler = () => ({ err: null, logs: [], unitsConsumed: 50_000 });
   simulateCalls: Array<{ vtx: VersionedTransaction; config: unknown }> = [];
+  /** The confirmed block every answer says it came from. A test moves it to put two calls on different blocks. */
+  slot = 1;
 
   set(address: PublicKey, a: FakeAccount): this {
     this.accounts.set(address.toBase58(), a);
@@ -696,6 +698,11 @@ export class FakeChain {
     this.calls.push('getMultipleAccountsInfo');
     return keys.map((k) => this.info(k));
   };
+  /** The plain read with the block it came from: through `getMultipleAccountsInfo`, so a test that replaces that read replaces this one. */
+  getMultipleAccountsInfoAndContext = async (keys: PublicKey[], _config?: unknown) => {
+    const slot = this.slot;
+    return { context: { slot }, value: await this.getMultipleAccountsInfo(keys) };
+  };
   getMinimumBalanceForRentExemption = async (n: number) => {
     this.calls.push('getMinimumBalanceForRentExemption');
     return rent(n);
@@ -712,7 +719,7 @@ export class FakeChain {
   simulateTransaction = async (vtx: VersionedTransaction, config?: { accounts?: { addresses: string[] } }) => {
     this.calls.push('simulateTransaction');
     this.simulateCalls.push({ vtx, config });
-    return { context: { slot: 1 }, value: this.simulate(vtx, config, this) };
+    return { context: { slot: this.slot }, value: this.simulate(vtx, config, this) };
   };
   // Submit-side calls are replaced per test.
   sendRawTransaction = async (_raw: Uint8Array, _opts?: unknown): Promise<string> => {

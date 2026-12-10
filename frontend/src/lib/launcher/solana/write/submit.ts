@@ -54,7 +54,10 @@
 // counting it would block a good one or hide part of a bad one. The limits stay the ones
 // the review showed. They were worked out from the accounts as they were (which existed,
 // what wrapped SOL each held above its balance), so if any of that changed, nothing is
-// tested against them and nothing is sent: it is built again (`sameFooting`).
+// tested against them and nothing is sent: it is built again (`sameFooting`). The read and the
+// run must come from the same block (`simulateOnOneBlock`): SOL that reached the wallet between
+// two separate calls is not the transaction's either, and when no read and run meet on one
+// block there is no measurement, so nothing is sent.
 
 import { signThrowCopy } from '../../../solana/walletThrow';
 import { blockhashGone, type NoteBlockhash } from '../../../solana/blockhashWindow';
@@ -64,7 +67,7 @@ import { Transaction, type Connection } from '@solana/web3.js';
 import { clipDetail } from '../curve/read';
 import { explainFailure } from './errors';
 import { computeUnitLimit, decodeIntent } from './intent';
-import { baseFeeOf, checkEffect, readPreState, serializeBody, simulate, simulatedEffect } from './prepare';
+import { baseFeeOf, checkEffect, readPreState, serializeBody, simulateOnOneBlock, simulatedEffect } from './prepare';
 import { LAMPORTS_PER_SIGNATURE, priorityLamports } from './budget';
 import type { NotSent, PreState, PreToken, PreparedCheck, PreparedTx, SolanaChain, SolanaCluster, SubmitDeps, TxConfig, TxKind, TxOutcome, TxSigner, TxVersion, WriteRpc } from './types';
 import { decodeV1, signV1WithKeypairs, verifyV1Signatures, type V1Wire } from './v1';
@@ -150,15 +153,19 @@ const BEFORE_SENDING: AgainCopy = {
 
 /**
  * Simulate the signed transaction against the chain as it is now, measured from the watched
- * accounts read just before (the header above), and hold its effect to the limits it was
- * prepared under. Returns a reason to refuse, or null. `fees` is counted inside, so a fee that
- * cannot be counted is a refusal too.
+ * accounts as the run found them (the header above, and simulateOnOneBlock), and hold its effect
+ * to the limits it was prepared under. Returns a reason to refuse, or null. `fees` is counted
+ * inside, so a fee that cannot be counted is a refusal too.
  */
 async function testAgain(rpc: WriteRpc, p: PreparedTx, tx: Transaction | Uint8Array, fees: () => bigint, copy: AgainCopy): Promise<string | null> {
   try {
-    const now = await readPreState(rpc, p.check.watch);
-    if (!sameFooting(p.check.pre, now)) return FOOTING_MOVED;
-    const sim = await simulate(rpc, tx, p.check.watch);
+    const first = await readPreState(rpc, p.check.watch);
+    if (!sameFooting(p.check.pre, first.pre)) return FOOTING_MOVED;
+    const run = await simulateOnOneBlock(rpc, tx, p.check.watch, first);
+    if (typeof run === 'string') return copy.unread(run);
+    // A read taken again for the run's block is held to the review's footing too.
+    if (!sameFooting(p.check.pre, run.pre)) return FOOTING_MOVED;
+    const { sim, pre: now } = run;
     if (!sim.ok) {
       if (copy.gone && sim.err === 'BlockhashNotFound') return copy.gone;
       return copy.fails(explainFailure(sim.err, sim.logs, p.check.intent.cfg, p.kind).message);
