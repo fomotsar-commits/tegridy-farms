@@ -11,6 +11,8 @@ const WORDS = {
   zap: { risk: 'Zapping now could send the money twice.', stays: 'Zapping stays off', back: 'zapping', verb: 'zap', release: 'let me zap again' },
   trade: { risk: 'Trading now could trade twice.', stays: 'Trading stays off', back: 'trading', verb: 'trade', release: 'let me trade again' },
   order: { risk: 'Sending an order now could trade twice.', stays: 'Your orders wait', back: 'sending orders', verb: 'send an order', release: 'let my orders send' },
+  pay: { risk: 'Paying now could pay twice.', stays: 'Paying stays off', back: 'paying', verb: 'pay', release: 'let me pay again' },
+  deposit: { risk: 'Depositing now could deposit twice.', stays: 'Depositing stays off', back: 'depositing', verb: 'deposit', release: 'let me deposit again' },
 } as const;
 /** Newest first; more than these are counted, and the button answers for them all. */
 const ROWS = 3;

@@ -23,6 +23,8 @@ import { rewardsEndedLine, rewardsHaveEnded, rewardsZeroLine } from '../../lib/r
 
 import { PositionMark, positionHost } from '../ui/PositionMark';
 import { RoomTorches } from '../RoomTorches';
+import { useSwapHold } from '../../hooks/useSwapHold';
+import { PendingSwapNotice } from '../swap/PendingSwapNotice';
 /**
  * The island's LOCKED EVM lighthouse card (LighthouseLadder.sol).
  *
@@ -188,6 +190,19 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
     useWaitForTransactionReceipt({ hash: lastHash, chainId: poolChainId, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS }),
     lastHash,
   );
+  // A stake sent and not answered holds Stake: here, after leaving and coming back, and in
+  // other tabs. An approval or a claim is never noted, so this card's wait on one is harmless.
+  const lastAnswered = lastOutcome.isSuccess || lastOutcome.isReverted || lastOutcome.isReplaced;
+  const hold = useSwapHold({
+    chainId: poolChainId,
+    wallet: user,
+    waitingOn: lastHash && !lastAnswered && !lastOutcome.isReceiptUnreadable ? lastHash : null,
+    onCleared: () => void refetch(),
+  });
+  const { answered } = hold;
+  useEffect(() => {
+    if (lastHash && lastAnswered) answered(lastHash);
+  }, [lastHash, lastAnswered, answered]);
 
   const amountRaw = (() => {
     try { return amount.trim() ? parseUnits(amount.trim(), decimals) : 0n; } catch { return null; }
@@ -200,6 +215,8 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
   // minimum". `belowMin` is only true once an amount has actually been typed —
   // an empty field is not an error, it is an empty field.
   const belowMin = amountRaw !== null && amountRaw > 0n && amountRaw < MIN_STAKE_RAW;
+  // A stake there is to run. Any other amount keeps the button off itself, so nothing says "waiting".
+  const wouldStake = amountRaw !== null && amountRaw > 0n && !belowMin && !(walletRaw !== null && amountRaw > walletRaw);
   const projected = projectedRawPerSec(view, big(1), myBoostIfStaked);
   const soloPool = big(1) === 0n;
 
@@ -225,6 +242,20 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
   const rewardsEnded = rewardsHaveEnded(periodFinishRaw, nowSecs);
   const paysNothing = !rewardsEnded && view.payingNowRawPerSec === 0n;
   const stakeClosed = depositsFrozen || rewardsEnded || paysNothing || periodFinishRaw === null || big(3) === null;
+
+  async function stake(raw: bigint) {
+    // Asked again at the press: another tab may have sent since this card drew.
+    if (hold.holdsNow()) {
+      toast.error(hold.notSent());
+      return;
+    }
+    const noteSent = hold.sender(`Stake ${fmtRaw(raw, decimals)} ${bungalow.symbol}`, { other: true });
+    await send('stake', async () => {
+      const hash = await writeContractAsync({ ...poolC, functionName: 'stake', args: [raw, chosen.secs] });
+      noteSent(hash);
+      return hash;
+    });
+  }
 
   return (
     <div className={positionHost('relative isolate overflow-hidden rounded-2xl glass-card-animated', positions.length > 0)} data-ladder-card="evm" style={{ border: '1px solid var(--color-purple-75)' }}>
@@ -413,6 +444,8 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                   </div>
                 )}
 
+                {!stakeClosed && wouldStake && <PendingSwapNotice hold={hold} chainId={poolChainId} act="stake" className="mb-3" />}
+
                 <div className="flex flex-wrap gap-2 mb-4">
                   {stakeClosed ? null : needsApproval ? (
                     <button type="button" disabled={busy !== null || !amountRaw} className="btn-primary px-5 py-2 text-[13px] disabled:opacity-50"
@@ -420,10 +453,10 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                       {busy === 'approve' ? 'Approving…' : `Approve ${bungalow.symbol}`}
                     </button>
                   ) : (
-                    <button type="button" disabled={busy !== null || !amountRaw || amountRaw === 0n || belowMin || (walletRaw !== null && amountRaw > walletRaw)}
+                    <button type="button" disabled={busy !== null || hold.held || !amountRaw || amountRaw === 0n || belowMin || (walletRaw !== null && amountRaw > walletRaw)}
                       className="btn-primary px-5 py-2 text-[13px] disabled:opacity-50"
-                      onClick={() => send('stake', () => writeContractAsync({ ...poolC, functionName: 'stake', args: [amountRaw ?? 0n, chosen.secs] }))}>
-                      {busy === 'stake' ? 'Staking…' : belowMin ? `Minimum ${fmtRawUp(MIN_STAKE_RAW, decimals, 0)} ${bungalow.symbol}` : walletRaw !== null && amountRaw !== null && amountRaw > walletRaw ? 'More than your balance' : `Stake for ${chosen.length}`}
+                      onClick={() => void stake(amountRaw ?? 0n)}>
+                      {busy === 'stake' ? 'Staking…' : hold.held && wouldStake ? `Waiting for your earlier ${hold.noun}` : belowMin ? `Minimum ${fmtRawUp(MIN_STAKE_RAW, decimals, 0)} ${bungalow.symbol}` : walletRaw !== null && amountRaw !== null && amountRaw > walletRaw ? 'More than your balance' : `Stake for ${chosen.length}`}
                     </button>
                   )}
                   <button type="button" disabled={busy !== null || earnedRaw === null || earnedRaw === 0n} className="btn-secondary px-5 py-2 text-[13px] disabled:opacity-50"

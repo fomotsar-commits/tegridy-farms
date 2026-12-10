@@ -7,6 +7,11 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-10
+
+- Checkout's Pay, Stake on a room's lock ladder and the deposit button on Yield Routing now wait while a transaction your wallet sent on that network is unanswered, as Swap does: after you leave the page, after a reload and in another tab. "I checked my wallet" turns the button back on. Approvals and claims are not held.
+- Checkout: once your wallet has handed the page your payment, it no longer offers to pay that invoice again. It remembers the payment in your browser, so after a reload, or in another tab, it shows what became of it instead. Pay comes back if the transaction reverted or you cancelled it, or when you say you checked your wallet. A proof link no longer offers to pay.
+
 ### 2026-12-09
 
 - Curve buy, sell and create, limit orders, DCA, CoW limit orders, TWAP, stop-loss, Zap, one-click stake and launch buy now keep their button off while a trade you sent has not confirmed, also after you leave the page, reload or open another tab, the way Swap does, so a second press cannot send a second one. The notice names the trade and offers a way out, "I checked my wallet, let me ... again", which cancels nothing.

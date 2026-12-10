@@ -30,6 +30,7 @@ vi.mock('../../hooks/useYieldDeposit', () => ({
     allowance: 0n,
     submit: () => {},
     reset: () => {},
+    hold: { held: false, shown: [], noun: 'transaction' },
   }),
 }));
 

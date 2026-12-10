@@ -46,6 +46,7 @@ vi.mock('wagmi', async () => {
     useAccount: () => ({ address: USER, isConnected: true }),
     useChainId: () => w.chainId,
     useSwitchChain: () => ({ switchChain: () => {} }),
+    usePublicClient: () => undefined,
     useReadContract: ({ functionName }: { functionName: string }) => ({
       data: w.single.get(functionName),
       refetch: () => {
