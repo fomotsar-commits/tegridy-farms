@@ -333,7 +333,7 @@ describe('the shared pending hold', () => {
     draw();
     await press();
     expect(holdNotes()).toMatchObject([{ hash: HASH, other: true }]);
-    expect(holdNotes()[0]!.what).toMatch(/^Pay 1(\.0+)? WETH$/);
+    expect(holdNotes()[0]!.what).toBe('Pay 1 WETH');
   });
 
   it('notes it when the page was left while the wallet was asking', async () => {

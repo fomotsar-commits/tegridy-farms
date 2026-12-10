@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { formatUnits } from 'viem';
 import {
   useAccount,
   useBlock,
@@ -281,7 +282,7 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
     }
     letGo();
     setPressedKey(sentKey);
-    const noteSent = hold.sender(`Pay ${formatScaled(invoice.settleAmount, invoice.settleDecimals)} ${invoice.settleSymbol}`, { other: true });
+    const noteSent = hold.sender(`Pay ${formatUnits(invoice.settleAmount, invoice.settleDecimals)} ${invoice.settleSymbol}`, { other: true });
     // Noted from the promise, which still answers when the page has been left. A refusal sends nothing.
     writeContractAsync({
       address: invoice.settleToken,
