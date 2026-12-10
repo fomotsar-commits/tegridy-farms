@@ -15,6 +15,16 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-10: "the Pay button is gone" passed before the page had drawn the Pay button
+
+**Believed:** `expect(payButton()).toBeNull()` after the receipt text had appeared proved that a
+paid invoice offers nothing.
+
+**Found:** the receipt box draws before the token check answers, and the button only after it.
+Mutants that brought Pay back stayed green. Wait for something the button depends on ("what
+you will sign") before saying it is absent. And a component's own `isPending` dies on a tab
+switch: what the wallet is being asked has to live outside the component.
+
 ## 2026-12-10: a sonner toast with a fixed id is not said once, the next poll draws it again
 
 **Believed:** a fixed `id` on a poller's toast makes it one line, however many polls find the

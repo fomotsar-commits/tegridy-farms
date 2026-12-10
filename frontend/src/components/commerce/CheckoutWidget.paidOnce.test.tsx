@@ -29,6 +29,8 @@ const h = vi.hoisted(() => ({
   answers: new Map<string, unknown>(),
   replaced: new Map<string, string>(),
   balance: 0n as bigint,
+  /** The connected account; undefined is no wallet. */
+  account: undefined as string | undefined,
   /** What the wallet is asked to send; resolves with the hash. */
   send: vi.fn(),
   waits: [] as { hash?: string; chainId?: number }[],
@@ -42,7 +44,7 @@ const publicClient = {
 vi.mock('wagmi', async () => {
   const { useState } = await import('react');
   return {
-    useAccount: () => ({ address: BUYER, isConnected: true, chain: { id: 1 } }),
+    useAccount: () => ({ address: h.account, isConnected: !!h.account, chain: { id: 1 } }),
     useChainId: () => 1,
     usePublicClient: () => publicClient,
     useReadContract: () => ({ data: h.balance, isLoading: false, isError: false, refetch: vi.fn() }),
@@ -117,12 +119,12 @@ function paid(hash: string = HASH, value: bigint = 10n ** 18n): Receipt {
   return { status: 'success', logs: [log], blockNumber: 21_000_000n, transactionHash: hash };
 }
 
-const page = (link: PaymentLinkState) => (
+const page = (link: PaymentLinkState, fetchImpl?: typeof fetch) => (
   <MemoryRouter>
-    <CheckoutWidget invoiceId={null} link={link} />
+    <CheckoutWidget invoiceId={null} link={link} fetchImpl={fetchImpl} />
   </MemoryRouter>
 );
-const draw = (link: PaymentLinkState = verified()) => render(page(link));
+const draw = (link: PaymentLinkState = verified(), fetchImpl?: typeof fetch) => render(page(link, fetchImpl));
 
 const payButton = () => screen.queryByRole('button', { name: /pay the exact amount|waiting for the chain|confirm in your wallet/i });
 const release = () => screen.queryByRole('button', { name: /let me pay again/i });
@@ -153,6 +155,7 @@ beforeEach(() => {
   h.replaced.clear();
   h.waits.length = 0;
   h.balance = 10n ** 18n;
+  h.account = BUYER;
   h.send.mockReset();
   h.send.mockResolvedValue(HASH);
 });
@@ -164,6 +167,7 @@ describe('a paid invoice is not offered again', () => {
     draw();
     await press();
     expect(await screen.findByText(/the transfer to you was found in it/i)).toBeInTheDocument();
+    await screen.findByText(/what you will sign/i);
     expect(payButton()).toBeNull();
     expect(release(), 'a confirmed payment must not be releasable').toBeNull();
     expect(screen.queryByRole('button', { name: /^done$/i })).toBeNull();
@@ -175,6 +179,7 @@ describe('a paid invoice is not offered again', () => {
     draw();
     expect(await screen.findByText(/the transfer to you was found in it/i)).toBeInTheDocument();
     expect(screen.getByText('Proof of payment')).toBeInTheDocument();
+    await screen.findByText(/what you will sign/i);
     expect(payButton()).toBeNull();
   });
 
@@ -184,6 +189,7 @@ describe('a paid invoice is not offered again', () => {
     h.balance = 0n;
     draw();
     expect(await screen.findByText(/the transfer to you was found in it/i)).toBeInTheDocument();
+    await screen.findByText(/what you will sign/i);
     expect(screen.queryByText(/step 1 happens on the trade surface/i)).toBeNull();
   });
 
@@ -219,6 +225,7 @@ describe('a paid invoice is not offered again', () => {
       localStorage.setItem(key, value);
       window.dispatchEvent(new StorageEvent('storage', { key }));
     });
+    await screen.findByText(/what you will sign/i);
     expect(payButton()).toBeNull();
   });
 
@@ -243,6 +250,7 @@ describe('a paid invoice is not offered again', () => {
     // The token read has answered, so a Pay button would be up by now.
     await screen.findByText(/pay in/i);
     await act(async () => {});
+    await screen.findByText(/what you will sign/i);
     expect(payButton()).toBeNull();
   });
 
@@ -253,6 +261,60 @@ describe('a paid invoice is not offered again', () => {
     view.rerender(page(verified({ id: 'inv-zzz999yyy888' })));
     expect(await screen.findByRole('button', { name: /pay the exact amount/i })).toBeEnabled();
     expect(screen.queryByText(/the transfer to you was found in it/i)).toBeNull();
+  });
+});
+
+describe('a wallet that is still asking', () => {
+  const asking = () => screen.findByRole('button', { name: /confirm in your wallet/i });
+
+  it('is not asked again by a button drawn while it asks: tab away and back', async () => {
+    let answer!: (hash: string) => void;
+    h.send.mockReturnValue(new Promise<string>((resolve) => (answer = resolve)));
+    const first = draw();
+    await press();
+    first.unmount();
+    draw();
+    const button = await asking();
+    expect(button).toBeDisabled();
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(h.send).toHaveBeenCalledTimes(1);
+    await act(async () => answer(HASH));
+    expect(await screen.findByRole('button', { name: /waiting for the chain/i })).toBeDisabled();
+  });
+
+  it('offers Pay on that button once the wallet says no', async () => {
+    let refuse!: (e: Error) => void;
+    h.send.mockReturnValue(new Promise<string>((_, reject) => (refuse = reject)));
+    const first = draw();
+    await press();
+    first.unmount();
+    draw();
+    await asking();
+    await act(async () => refuse(new Error('User rejected the request.')));
+    expect(await screen.findByRole('button', { name: /pay the exact amount/i })).toBeEnabled();
+  });
+});
+
+describe('Tell the merchant names who paid', () => {
+  const SENDER = '0x3333333333333333333333333333333333333333' as const;
+
+  it.each([
+    ['another account is connected', '0x4444444444444444444444444444444444444444'],
+    ['no wallet is connected', undefined],
+  ])('sends the account the payment came from when %s', async (_, account) => {
+    h.answers.set(HASH, { ...paid(), from: SENDER });
+    await payAndLeave();
+    h.account = account;
+    const store = vi.fn().mockResolvedValue(new Response(JSON.stringify({ verification: 'client-reported' }), { status: 201 }));
+    draw(verified(), store as unknown as typeof fetch);
+    const tell = await screen.findByRole('button', { name: /tell the merchant/i });
+    await act(async () => {
+      fireEvent.click(tell);
+    });
+    expect(store).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(store.mock.calls[0]![1].body)).toMatchObject({ txHash: HASH, payer: SENDER });
   });
 });
 
@@ -286,6 +348,7 @@ describe('Pay comes back when no money moved, or the buyer says so', () => {
     h.answers.delete(HASH);
     draw();
     expect(await screen.findByText('Proof of payment')).toBeInTheDocument();
+    await screen.findByText(/what you will sign/i);
     expect(payButton()).toBeNull();
   });
 
@@ -294,6 +357,7 @@ describe('Pay comes back when no money moved, or the buyer says so', () => {
     await payAndLeave();
     draw();
     expect(await screen.findByText(/can.?t tell whether\s+the merchant was paid/i)).toBeInTheDocument();
+    await screen.findByText(/what you will sign/i);
     expect(payButton()).toBeNull();
     await act(async () => {
       fireEvent.click(release()!);
@@ -306,6 +370,7 @@ describe('Pay comes back when no money moved, or the buyer says so', () => {
     await payAndLeave();
     draw();
     expect(await screen.findByText(/does NOT contain the transfer to you/i)).toBeInTheDocument();
+    await screen.findByText(/what you will sign/i);
     expect(payButton()).toBeNull();
     expect(release()).not.toBeNull();
   });
