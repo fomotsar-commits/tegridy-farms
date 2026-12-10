@@ -40,14 +40,22 @@ const KIND_STYLE: Record<ActionKind, string> = {
 };
 const STANDARD_WAIT_SECS = 172_800;
 
-/** Seconds since the epoch, ticking once a minute while a countdown is on screen. */
-function useNowSecs(ticking: boolean): number {
+/**
+ * Seconds since the epoch, moved on every 30 seconds while the panel is on screen, and again as
+ * soon as a new answer arrives. Every line here is aged from it ("Read from chain 3 minutes
+ * ago"), countdown or not: a clock that stood still would say an old read was new.
+ */
+function useNowSecs(answer: unknown): number {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   useEffect(() => {
-    if (!ticking) return;
-    const id = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 60_000);
-    return () => clearInterval(id);
-  }, [ticking]);
+    const tick = () => setNow(Math.floor(Date.now() / 1000));
+    const fresh = setTimeout(tick, 0);
+    const id = setInterval(tick, 30_000);
+    return () => {
+      clearTimeout(fresh);
+      clearInterval(id);
+    };
+  }, [answer]);
   return now;
 }
 
@@ -114,8 +122,7 @@ function ProposalRow({ p, threshold, now }: { p: QueuedProposal; threshold: numb
  */
 export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'trust' }) {
   const q = useVaultQueue();
-  const ticking = q?.state === 'ok' && q.queued.some((p) => p.runnableAt !== null);
-  const now = useNowSecs(ticking);
+  const now = useNowSecs(q);
   const s = queueSummary(q, now);
   const live = q?.state === 'ok' ? q.queued.filter((p) => p.canStillRun) : [];
   const dead = q?.state === 'ok' ? q.queued.filter((p) => !p.canStillRun) : [];

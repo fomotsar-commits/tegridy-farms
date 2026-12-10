@@ -18,10 +18,11 @@
 // the words say "queued", never that a change is going to happen.
 //
 // Cost: one multisig read, one sliced read of the four programs, one read per 100 proposals
-// (sent together), one of the pending transactions, and one zero-byte read of the accounts they
-// would close or upgrade from: 4 calls plus one per 100 proposals, so 5 today and 14 at the
-// MAX_SCAN cap. All getMultipleAccounts, no program scan; cached CACHE_MS in the instance and
-// s-maxage at the edge. The whole read keeps to READ_DEADLINE_MS, so the handler answers its own
+// (sent together), one per 100 pending transactions, one zero-byte read per 100 of the accounts
+// they would close or upgrade from, and the multisig read again after them: 6 calls today, 15 at
+// the MAX_SCAN cap with few pending. Every try of a refresh, every retry included, comes out of
+// MAX_TRIES; past it the queue is said as not read, never read at any cost. All
+// getMultipleAccounts, no program scan; cached CACHE_MS in the instance and s-maxage at the edge. The whole read keeps to READ_DEADLINE_MS, so the handler answers its own
 // 502 well inside the function's limit (vercel.json) and before the browser gives up.
 
 import { createHash } from "node:crypto";
@@ -114,6 +115,11 @@ export const READ_DEADLINE_MS = 10_000;
 const RPC_TIMEOUT_MS = 5_000;
 /** A try with less time than this left is not started: it could not finish. */
 const MIN_TRY_MS = 500;
+/**
+ * The most tries one refresh makes, both parts and every retry together: twice the 15 calls of
+ * a read at the MAX_SCAN cap, so one failing upstream still fits.
+ */
+export const MAX_TRIES = 30;
 const CAP_BYTES = 2_000_000;
 
 let cache = null; // { at, answer }
@@ -731,6 +737,7 @@ async function rpc(method, params, deps, misfit) {
   const all = solanaRpcUpstreams(deps.env);
   let failure = null;
   for (;;) {
+    if (deps.stop) throw deps.stop; // another call of this part failed: the part is not read
     const left = deps.deadline - deps.now();
     if (left < MIN_TRY_MS) throw new Error(`the read ran out of time${failure ? ` (${failure.message})` : ""}`);
     const urls = all.filter((u) => !deps.failed.has(u));
@@ -789,13 +796,25 @@ function accountsMisfit(r, n, min = 0) {
   return null;
 }
 
-/** getMultipleAccounts, 100 keys a call, the calls sent together. */
+/**
+ * getMultipleAccounts, 100 keys a call, the calls sent together and settled together. A call
+ * that fails stops its part from starting another try (`deps.stop`), and this waits for the
+ * calls sent with it, so nothing a failed read started is still running when it settles.
+ */
 async function accounts(keys, deps, extra = {}) {
-  const parts = [];
-  for (let i = 0; i < keys.length; i += 100) parts.push(keys.slice(i, i + 100));
-  const answers = await Promise.all(
-    parts.map((part) => rpc("getMultipleAccounts", [part, { ...FINAL, ...extra }], deps, (r) => accountsMisfit(r, part.length, extra.minContextSlot))),
+  const batches = [];
+  for (let i = 0; i < keys.length; i += 100) batches.push(keys.slice(i, i + 100));
+  const settled = await Promise.allSettled(
+    batches.map((batch) =>
+      rpc("getMultipleAccounts", [batch, { ...FINAL, ...extra }], deps, (r) => accountsMisfit(r, batch.length, extra.minContextSlot)).catch((e) => {
+        deps.stop ??= e;
+        throw e;
+      }),
+    ),
   );
+  const failed = settled.find((x) => x.status === "rejected");
+  if (failed) throw failed.reason;
+  const answers = settled.map((x) => x.value);
   return { value: answers.flatMap((r) => r.value), slot: Math.max(0, ...answers.map((r) => r.context.slot)) };
 }
 
@@ -911,7 +930,18 @@ export function notReadMultisig() {
  */
 async function readOnce({ fetchImpl, env, nowMs }) {
   const deadline = nowMs() + READ_DEADLINE_MS;
-  const part = () => ({ fetchImpl, env, now: nowMs, deadline, failed: new Set() });
+  let tries = MAX_TRIES;
+  const part = () => {
+    const deps = { env, now: nowMs, deadline, failed: new Set(), stop: null };
+    // Every try of this refresh comes out of one budget, and a part that failed starts no new one.
+    deps.fetchImpl = (url, init) => {
+      if (deps.stop) return Promise.reject(deps.stop);
+      if (tries <= 0) return Promise.reject(new Error(`the read made all ${MAX_TRIES} tries it is allowed`));
+      tries -= 1;
+      return fetchImpl(url, init);
+    };
+    return deps;
+  };
   const seen = { multisig: null };
   const [queueSettled, progSettled] = await Promise.allSettled([
     readQueue(part(), seen),
@@ -930,6 +960,26 @@ async function readOnce({ fetchImpl, env, nowMs }) {
   return { state: "ok", read_at: nowMs(), slot: Math.max(slot, progRead?.slot ?? 0), multisig, queued, scanned, programs };
 }
 
+/** A decoded multisig as the answer says it: its rules, beside the registry's. */
+function rulesOf(ms) {
+  const problems = [];
+  for (const k of ["threshold", "timeLock", "configAuthority"]) if (ms[k] !== REGISTRY_MULTISIG[k]) problems.push(`${k} is ${ms[k]}, the registry says ${REGISTRY_MULTISIG[k]}`);
+  if (ms.members.length !== REGISTRY_MULTISIG.members) problems.push(`it has ${ms.members.length} members, the registry says ${REGISTRY_MULTISIG.members}`);
+  return {
+    address: MULTISIG,
+    vault: VAULT,
+    read: true,
+    threshold: ms.threshold,
+    members: ms.members.length,
+    time_lock_secs: ms.timeLock,
+    config_authority: ms.configAuthority,
+    transaction_index: ms.transactionIndex,
+    stale_transaction_index: ms.staleTransactionIndex,
+    matches_registry: problems.length === 0,
+    problems,
+  };
+}
+
 /**
  * The vault's multisig and its queue. The multisig's rules go into `seen` as soon as they are
  * read, so a proposals read that fails after it never hides them: a cut or removed wait is
@@ -942,22 +992,7 @@ async function readQueue(deps, seen) {
   const ms = decodeMultisig(msBody);
   if (!ms) throw new Error("the multisig did not decode");
 
-  const msProblems = [];
-  for (const k of ["threshold", "timeLock", "configAuthority"]) if (ms[k] !== REGISTRY_MULTISIG[k]) msProblems.push(`${k} is ${ms[k]}, the registry says ${REGISTRY_MULTISIG[k]}`);
-  if (ms.members.length !== REGISTRY_MULTISIG.members) msProblems.push(`it has ${ms.members.length} members, the registry says ${REGISTRY_MULTISIG.members}`);
-  const multisig = {
-    address: MULTISIG,
-    vault: VAULT,
-    read: true,
-    threshold: ms.threshold,
-    members: ms.members.length,
-    time_lock_secs: ms.timeLock,
-    config_authority: ms.configAuthority,
-    transaction_index: ms.transactionIndex,
-    stale_transaction_index: ms.staleTransactionIndex,
-    matches_registry: msProblems.length === 0,
-    problems: msProblems,
-  };
+  const multisig = rulesOf(ms);
   seen.multisig = multisig;
 
   const to = ms.transactionIndex;
@@ -990,9 +1025,25 @@ async function readQueue(deps, seen) {
   // The accounts an upgrade would take code from, or a close would close: does each exist now?
   const targets = [...new Set(decoded.flatMap((t) => t.actions.flatMap((a) => a.targets ?? [])))];
   const exists = new Map();
+  let lastSlot = Math.max(floor, txRead.slot);
   if (targets.length) {
-    const t = await accounts(targets, deps, { dataSlice: { offset: 0, length: 0 }, ...after(Math.max(floor, txRead.slot)) });
+    const t = await accounts(targets, deps, { dataSlice: { offset: 0, length: 0 }, ...after(lastSlot) });
     targets.forEach((a, k) => exists.set(a, t.value[k] !== null));
+    lastSlot = Math.max(lastSlot, t.slot);
+  }
+
+  // The rules the queue is judged by (its wait, which proposals are stale, how far the scan
+  // went) must be the ones every read above saw. The multisig is read again from the last of
+  // those reads' slots on: the same bytes, and the queue is said; changed, and it is not, and the
+  // newer rules are (through `seen`). Its indexes only move forward, so the same bytes also mean
+  // no proposal was made or made stale in between.
+  const again = await accounts([MULTISIG], deps, after(lastSlot));
+  const now = again.value[0];
+  if (!now || now.owner !== msRead.value[0].owner || now.data[0] !== msRead.value[0].data[0]) {
+    const b = now && now.owner === SQUADS_PROGRAM ? bodyOf(now) : null;
+    const newer = b ? decodeMultisig(b) : null;
+    seen.multisig = newer ? rulesOf(newer) : null;
+    throw new Error("the vault's rules changed while its queue was read");
   }
 
   const queued = open.map((o, k) => {

@@ -41,6 +41,7 @@ const {
   KNOWN_ACCOUNTS,
   CACHE_MS,
   READ_DEADLINE_MS,
+  MAX_TRIES,
   proposalAddress,
 } = await import("../vault-queue.js");
 
@@ -358,7 +359,7 @@ describe("readVaultQueue: the live read", () => {
   it("reads cheaply: a handful of calls, sliced program reads, no program scan", async () => {
     const { fetchImpl, calls } = chain();
     await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
-    expect(calls.length).toBeLessThanOrEqual(5);
+    expect(calls.length).toBeLessThanOrEqual(6); // the five reads, and the multisig read again after the scan
     expect(calls.every((c) => c.method === "getMultipleAccounts")).toBe(true);
     const programs = calls.find((c) => c.n === 8);
     expect(programs.slice).toEqual({ offset: 0, length: 45 });
@@ -632,7 +633,7 @@ describe("the read keeps to one deadline, inside the function's limit", () => {
     expect(q.queued.map((p) => p.index)).toEqual([18, 37, 39]);
   });
 
-  it("past 100 proposals the reads go out together, and the count is 4 plus one per 100", async () => {
+  it("past 100 proposals the reads go out together, and the count is 5 plus one per 100", async () => {
     const ms = Buffer.from(FX.multisig.data, "base64");
     ms.writeBigUInt64LE(101n, 78);
     let open = 0;
@@ -651,7 +652,7 @@ describe("the read keeps to one deadline, inside the function's limit", () => {
     const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
     expect(q.scanned).toEqual({ from: 1, to: 101 });
     expect(peak).toBe(2);
-    expect(calls).toHaveLength(4 + 2);
+    expect(calls).toHaveLength(5 + 2);
   });
 });
 
@@ -805,16 +806,18 @@ describe("the programs and the queue are read side by side: one failing never ta
   it("the programs read spends 9.6 s of the 10 s failing: the queue, asked at the same time, is still read", async () => {
     let t = NOW;
     let asked;
-    const targetsAsked = new Promise((ok) => { asked = ok; });
+    let rulesReads = 0;
+    const lastAsked = new Promise((ok) => { asked = ok; });
     const timers = [];
-    // Read one after the other, the targets are never asked while the programs read is out: wait 1 s at most.
+    // The queue's last read is the multisig read again after the scan. Read one after the other,
+    // it is never asked while the programs read is out: wait 1 s at most.
     const later = () => new Promise((ok) => timers.push(setTimeout(ok, 1_000)));
     const { fetchImpl } = serveChain({
       fn: (impl) => async (url, init) => {
         const keys = JSON.parse(init.body).params[0];
-        if (READS.targets(keys)) asked();
+        if (READS.multisig(keys) && ++rulesReads === 2) asked();
         if (!READS.programs(keys)) return impl(url, init);
-        await Promise.race([targetsAsked, later()]);
+        await Promise.race([lastAsked, later()]);
         t += 4_800; // each upstream times out on it
         throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
       },
@@ -860,5 +863,115 @@ describe("the programs and the queue are read side by side: one failing never ta
     expect(r.statusCode).toBe(502);
     expect(r.body.programs).toEqual(VENUE_PROGRAMS.map(NOT_READ));
     expect(r.body.multisig).toEqual(NOT_READ_MULTISIG);
+  });
+});
+
+describe("the vault's rules are read again after the scan: a queue is judged only by the rules it was read under", () => {
+  const respond = () => {
+    const r = { headers: {}, statusCode: 0, body: null };
+    r.setHeader = (k, v) => { r.headers[k.toLowerCase()] = v; };
+    r.status = (s) => { r.statusCode = s; return r; };
+    r.json = (b) => { r.body = JSON.parse(JSON.stringify(b)); return r; };
+    return r;
+  };
+  const msWith = (edit) => {
+    const b = Buffer.from(FX.multisig.data, "base64");
+    edit(b);
+    return { ...FX.multisig, data: b.toString("base64") };
+  };
+  const changes = [
+    ["its wait is cut to 1 hour", (b) => b.writeUInt32LE(3_600, 74)],
+    ["a new proposal is made", (b) => b.writeBigUInt64LE(b.readBigUInt64LE(78) + 1n, 78)],
+    ["every proposal so far is made stale", (b) => b.writeBigUInt64LE(b.readBigUInt64LE(78), 86)],
+  ];
+
+  it.each(changes)("the multisig changes while the queue is read (%s): the queue is not said, the newer rules are, and nothing keeps it", async (_name, edit) => {
+    const override = { [MULTISIG]: msWith(edit) };
+    const right = JSON.parse(JSON.stringify(await readVaultQueue({ fetchImpl: serveChain({ override }).fetchImpl, env: ENV, nowMs: () => NOW })));
+    __resetVaultQueue();
+    const later = serveChain({ override });
+    let n = 0;
+    const { fetchImpl, calls } = serveChain({
+      fn: (impl) => async (url, init) => (READS.multisig(JSON.parse(init.body).params[0]) && ++n > 1 ? later.fetchImpl(url, init) : impl(url, init)),
+    });
+    const r = respond();
+    await handleVaultQueue({ method: "GET", headers: {}, query: {} }, r, { fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(r.statusCode).toBe(502);
+    expect(r.headers["cache-control"]).toBe("private, no-store");
+    expect(r.body.detail).toMatch(/rules changed/);
+    expect(r.body.queued).toBeUndefined();
+    expect(r.body.multisig).toEqual(right.multisig);
+    const before = calls.length;
+    await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW + 1_000 });
+    expect(calls.length).toBeGreaterThan(before); // the next visitor reads again
+  });
+
+  it("the rules are read again from the slot of the last read on, and when they have not changed the queue is said", async () => {
+    const { fetchImpl, calls } = chain();
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.state).toBe("ok");
+    expect(q.queued.map((p) => p.index)).toEqual([18, 37, 39]);
+    const reads = calls.filter((c) => READS.multisig(c.keys));
+    expect(reads).toHaveLength(2);
+    expect(reads[1].minContextSlot).toBe(FX.slot);
+    expect(calls.at(-1)).toBe(reads[1]); // after every read the queue was judged from
+  });
+});
+
+describe("a refresh is bounded: a budget of tries, retries included, and nothing still running when it settles", () => {
+  const RPC_ERROR = JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32005, message: "Node is unhealthy" } });
+  const msAt = (index) => {
+    const b = Buffer.from(FX.multisig.data, "base64");
+    b.writeBigUInt64LE(BigInt(index), 78);
+    return { [MULTISIG]: { ...FX.multisig, data: b.toString("base64") } };
+  };
+
+  it("a vault at the scan cap that every upstream fails makes no more tries than the budget, retries included", async () => {
+    // Three upstreams, ten proposal batches sent together: each batch would try all three (32 tries in all).
+    const env = { SOLANA_RPC_URL: "https://rpc.test", SOLANA_RPC_URL_FALLBACK: "https://rpc2.test" };
+    let tries = 0;
+    const { fetchImpl } = serveChain({
+      override: msAt(1_000),
+      fn: (impl) => async (url, init) => {
+        tries += 1;
+        return JSON.parse(init.body).params[0].length === 100 ? new Response("upstream down", { status: 503 }) : impl(url, init);
+      },
+    });
+    await expect(readVaultQueue({ fetchImpl, env, nowMs: () => NOW })).rejects.toThrow();
+    expect(tries).toBeLessThanOrEqual(30);
+    expect(MAX_TRIES).toBe(30);
+  });
+
+  it("a batch that fails waits for the batches sent with it, and they start no new try: nothing is still running when the refresh settles", async () => {
+    const last = proposalAddress(101);
+    let open = 0;
+    let lastTries = 0;
+    let release;
+    const gate = new Promise((ok) => { release = ok; });
+    const { fetchImpl } = serveChain({
+      override: msAt(101),
+      fn: (impl) => async (url, init) => {
+        const keys = JSON.parse(init.body).params[0];
+        if (keys.length === 100) return new Response(RPC_ERROR, { status: 200 }); // the chain's own error: the read fails now
+        if (keys[0] === last) {
+          lastTries += 1;
+          open += 1;
+          await gate;
+          open -= 1;
+          return new Response("upstream down", { status: 503 }); // on its own, this would move on to the next upstream
+        }
+        return impl(url, init);
+      },
+    });
+    let openWhenSettled = null;
+    const read = readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW })
+      .then(() => "read", (e) => e.message)
+      .finally(() => { openWhenSettled = open; });
+    await new Promise((ok) => setTimeout(ok, 20));
+    release();
+    expect(await read).toMatch(/the chain answered an error/);
+    await new Promise((ok) => setTimeout(ok, 20)); // a batch still running would try its next upstream now
+    expect(openWhenSettled).toBe(0);
+    expect(lastTries).toBe(1);
   });
 });

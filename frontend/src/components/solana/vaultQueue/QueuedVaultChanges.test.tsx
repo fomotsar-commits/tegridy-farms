@@ -4,7 +4,7 @@
 // raw bytes, a row green only when the chain agrees with the record, an unread read never drawn
 // as "nothing queued" or as green, and nothing on the panel that could carry a proposal out.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within, cleanup } from '@testing-library/react';
+import { act, render, screen, within, cleanup } from '@testing-library/react';
 import { QueuedVaultChanges } from './QueuedVaultChanges';
 import { SolanaVenueLive } from './SolanaVenueLive';
 import { __resetVaultQueueStore } from '../../../lib/solana/vaultQueue';
@@ -98,6 +98,25 @@ describe('QueuedVaultChanges', () => {
     expect(await screen.findByText(/^Not read: the vault did not answer just now\. That does not mean nothing is queued\.$/)).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/Nothing is queued/);
     expect(container.querySelector('[data-testid="vault-queue-list"]')).toBeNull();
+  });
+
+  it('the age on screen moves while the panel is open, and a newer answer is aged from now, not from when the panel first drew', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+    // Nothing queued, so nothing counts down; the server's cache answers with a read 2 minutes old.
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ...ANSWER, queued: [], read_at: Date.now() - 120_000 }))));
+    render(<QueuedVaultChanges />);
+    expect(await screen.findByText('Nothing is queued in the vault. Read from chain 2 minutes ago.')).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(screen.getByTestId('vault-queue-line')).toHaveTextContent('Nothing is queued in the vault. Read from chain 3 minutes ago.');
+    // The page asks again at 3 minutes and gets a newer read, again 2 minutes old.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * 60_000 + 1_000);
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('vault-queue-line')).toHaveTextContent('Nothing is queued in the vault. Read from chain 2 minutes ago.');
   });
 
   it('a wait read live that is not the one the site states is said on screen', async () => {
