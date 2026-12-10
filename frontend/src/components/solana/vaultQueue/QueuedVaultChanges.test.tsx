@@ -95,7 +95,7 @@ describe('QueuedVaultChanges', () => {
   it('an unread queue says so, and is never drawn as empty', async () => {
     serve({ state: 'unread', detail: 'the chain answered HTTP 503' }, 502);
     const { container } = render(<QueuedVaultChanges />);
-    expect(await screen.findByText(/^Not read: the vault did not answer just now\. That does not mean nothing is queued\.$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Not read: we could not read the vault just now\. That does not mean nothing is queued\.$/)).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/Nothing is queued/);
     expect(container.querySelector('[data-testid="vault-queue-list"]')).toBeNull();
   });
@@ -156,7 +156,7 @@ describe('QueuedVaultChanges', () => {
     serve(b);
     render(<QueuedVaultChanges />);
     const wait = await screen.findByTestId('vault-queue-wait');
-    expect(wait).toHaveTextContent("The vault's wait was 1 hour after approval when read 3 minutes ago, not the 2 days this site states.");
+    expect(wait).toHaveTextContent("The vault's wait was 1 hour after approval when read 3 minutes ago, not the 48 hours this site states.");
     expect(wait).toHaveAttribute('data-tone', 'amber');
     expect(wait).not.toHaveTextContent('read now');
   });
@@ -167,7 +167,7 @@ describe('QueuedVaultChanges', () => {
     serve(b);
     const { container } = render(<QueuedVaultChanges />);
     const wait = await screen.findByTestId('vault-queue-wait');
-    expect(wait).toHaveTextContent('When read under a minute ago, the vault had no wait: an approved change could run at once, not after the 2 days this site states.');
+    expect(wait).toHaveTextContent('When read under a minute ago, the vault had no wait: an approved change could run at once, not after the 48 hours this site states.');
     expect(wait).not.toHaveTextContent('no wait now');
     expect(container.textContent).toMatch(/Each one can run as soon as it is approved: there is no wait/);
     // "Read from chain under a minute ago" is a time since; the wait itself is never said that way.
@@ -190,7 +190,7 @@ describe('SolanaVenueLive', () => {
     expect(rows[0]).toHaveTextContent('EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT');
     expect(rows[0]).toHaveTextContent("Can change its code: the team's vault");
     expect(container.querySelector('[data-testid="venue-vault"]')).toHaveAttribute('data-tone', 'ok');
-    expect(container.querySelector('[data-testid="venue-vault"]')).toHaveTextContent('2 of its 2 keys must approve an action, then it waits 2 days before it can run.');
+    expect(container.querySelector('[data-testid="venue-vault"]')).toHaveTextContent('2 of its 2 keys must approve an action, then it waits 48 hours before it can run.');
     // The venue's voice: the program ids' internal names never reach the page.
     expect(container.textContent).not.toMatch(/tegridy/i);
   });
@@ -199,7 +199,7 @@ describe('SolanaVenueLive', () => {
     const b = JSON.parse(JSON.stringify(ANSWER));
     b.programs[0].upgrade_authority = 'CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg';
     b.programs[0].matches_registry = false;
-    b.programs[0].problems = ['its upgrade key is CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg, the registry says GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd'];
+    b.programs[0].problems = ['Its upgrade key is CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg. Our record says GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd.'];
     serve(b);
     const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
     await screen.findByText(/changes queued in the vault/);
@@ -208,7 +208,7 @@ describe('SolanaVenueLive', () => {
     expect(row).toHaveTextContent('Differed from our record under a minute ago');
     expect(row).not.toHaveTextContent(/Match(es|ed) our record/);
     expect(row).toHaveTextContent('Can change its code: CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg');
-    expect(row).toHaveTextContent('the registry says GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd');
+    expect(row).toHaveTextContent('Our record says GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd.');
   });
 
   it('a key that was not read says not read, never that no one can change the code', async () => {
@@ -235,7 +235,7 @@ describe('SolanaVenueLive', () => {
   it('an unread read draws nothing green', async () => {
     serve({ state: 'unread' }, 502);
     const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
-    await screen.findByText(/^Not read: the vault did not answer just now/);
+    await screen.findByText(/^Not read: we could not read the vault just now/);
     expect(container.querySelectorAll('[data-tone="ok"]')).toHaveLength(0);
     expect(container.textContent).not.toMatch(/Match(es|ed) our record/);
     expect(container.querySelector('[data-testid="venue-vault"]')).toHaveAttribute('data-tone', 'unread');
@@ -245,9 +245,9 @@ describe('SolanaVenueLive', () => {
   });
 
   it('the queue was not read: the four program rows still say what was read', async () => {
-    serve({ state: 'unread', read_at: NOW - 120_000, detail: 'the read ran out of time', programs: ANSWER.programs }, 502);
+    serve({ state: 'unread', read_at: NOW - 120_000, detail: 'the read ran out of time', programs: ANSWER.programs, programs_slot: ANSWER.programs_slot, programs_read_at: NOW - 120_000 }, 502);
     const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
-    await screen.findByText(/^Not read: the vault did not answer just now/);
+    await screen.findByText(/^Not read: we could not read the vault just now/);
     const rows = [...container.querySelectorAll('[data-testid="venue-program"]')];
     expect(rows.map((r) => [r.getAttribute('data-id'), r.getAttribute('data-tone')])).toEqual([
       ['cp-swap-program-restart', 'ok'],
@@ -264,7 +264,7 @@ describe('SolanaVenueLive', () => {
   it('nothing reached the page: the four program rows are there, each not read, every address whole', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
     const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
-    await screen.findByText(/^Not read: the vault did not answer just now/);
+    await screen.findByText(/^Not read: we could not read the vault just now/);
     const rows = [...container.querySelectorAll('[data-testid="venue-program"]')];
     expect(rows.map((r) => [r.getAttribute('data-id'), r.getAttribute('data-tone')])).toEqual([
       ['cp-swap-program-restart', 'unread'],
@@ -294,24 +294,26 @@ describe('SolanaVenueLive', () => {
 });
 
 describe("the vault's rules stay on screen when only the queue was not read", () => {
-  /** A 502 whose multisig was read with its wait cut from 2 days to 1 hour. */
+  /** A 502 whose multisig was read with its wait cut from 48 hours to 1 hour. */
   const cut502 = () => ({
     state: 'unread',
     read_at: NOW,
     detail: 'the chain answered HTTP 503',
     // As the server sends it when the scan failed: read at the start, not read again at the end.
-    multisig: { ...ANSWER.multisig, time_lock_secs: 3_600, matches_registry: false, problems: ['timeLock is 3600, the registry says 172800'], checked_at_end: false },
+    multisig: { ...ANSWER.multisig, time_lock_secs: 3_600, matches_registry: false, problems: ['The wait is 1 hour. Our record says 48 hours.'], checked_at_end: false },
     programs: ANSWER.programs,
+    programs_slot: ANSWER.programs_slot,
+    programs_read_at: NOW,
   });
 
   it('the trust card says the vault as read: amber, its cut wait and what differs', async () => {
     serve(cut502(), 502);
     const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
-    await screen.findByText("Not read: the vault's queue could not be read just now. That does not mean nothing is queued.");
+    await screen.findByText("Not read: we could not read the vault's queue just now. That does not mean nothing is queued.");
     const vault = container.querySelector('[data-testid="venue-vault"]');
     expect(vault).toHaveAttribute('data-tone', 'differs');
     expect(vault).toHaveTextContent('2 of its 2 keys must approve an action, then it waits 1 hour before it can run.');
-    expect(vault).toHaveTextContent('timeLock is 3600, the registry says 172800');
+    expect(vault).toHaveTextContent('The wait is 1 hour. Our record says 48 hours.');
     expect(vault).toHaveTextContent('GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd');
     expect(vault).toHaveTextContent(`Read at slot ${ANSWER.multisig.read_slot.toLocaleString('en-US')}, but it could not be read again at the end of this check.`);
     expect(container.querySelector('[data-testid="vault-queue-list"]')).toBeNull();
@@ -320,12 +322,12 @@ describe("the vault's rules stay on screen when only the queue was not read", ()
   it('rules that matched when first read, and could not be read again, are never drawn green', async () => {
     serve({ ...cut502(), multisig: { ...ANSWER.multisig, checked_at_end: false } }, 502);
     const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
-    await screen.findByText("Not read: the vault's queue could not be read just now. That does not mean nothing is queued.");
+    await screen.findByText("Not read: we could not read the vault's queue just now. That does not mean nothing is queued.");
     const vault = container.querySelector('[data-testid="venue-vault"]');
     expect(vault).toHaveAttribute('data-tone', 'earlier');
     expect(vault).toHaveTextContent('Not checked again');
     expect(vault).not.toHaveTextContent(/Match(es|ed) our record/);
-    expect(vault).toHaveTextContent('2 of its 2 keys must approve an action, then it waits 2 days before it can run.');
+    expect(vault).toHaveTextContent('2 of its 2 keys must approve an action, then it waits 48 hours before it can run.');
     expect(vault).toHaveTextContent('could not be read again at the end of this check');
   });
 
@@ -334,7 +336,7 @@ describe("the vault's rules stay on screen when only the queue was not read", ()
     const { container } = render(<QueuedVaultChanges />);
     const at = ANSWER.multisig.read_slot.toLocaleString('en-US');
     const wait = await screen.findByTestId('vault-queue-wait');
-    expect(wait).toHaveTextContent(`The vault's wait was 1 hour after approval when read at slot ${at}, not the 2 days this site states. It could not be read again at the end of this check.`);
+    expect(wait).toHaveTextContent(`The vault's wait was 1 hour after approval when read at slot ${at}, not the 48 hours this site states. It could not be read again at the end of this check.`);
     expect(wait).not.toHaveTextContent('read now');
     expect(container.textContent).not.toMatch(/Nothing is queued/);
     expect(container.querySelector('[data-testid="vault-queue-list"]')).toBeNull();
@@ -342,19 +344,19 @@ describe("the vault's rules stay on screen when only the queue was not read", ()
 
   it('a wait removed altogether is said too', async () => {
     const b = cut502();
-    b.multisig = { ...b.multisig, time_lock_secs: 0, problems: ['timeLock is 0, the registry says 172800'] };
+    b.multisig = { ...b.multisig, time_lock_secs: 0, problems: ['There is no wait after approval. Our record says 48 hours.'] };
     serve(b, 502);
     render(<QueuedVaultChanges />);
     const at = ANSWER.multisig.read_slot.toLocaleString('en-US');
     const wait = await screen.findByTestId('vault-queue-wait');
-    expect(wait).toHaveTextContent(`When read at slot ${at}, the vault had no wait: an approved change could run at once, not after the 2 days this site states. It could not be read again at the end of this check.`);
+    expect(wait).toHaveTextContent(`When read at slot ${at}, the vault had no wait: an approved change could run at once, not after the 48 hours this site states. It could not be read again at the end of this check.`);
     expect(wait).not.toHaveTextContent('no wait now');
   });
 
   it('the multisig was not read either: the vault row is not read, and no wait is said', async () => {
     serve({ ...cut502(), multisig: { ...ANSWER.multisig, read: false, threshold: null, members: null, time_lock_secs: null, config_authority: null, transaction_index: null, stale_transaction_index: null, matches_registry: false, problems: [] } }, 502);
     const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
-    await screen.findByText(/^Not read: the vault did not answer just now/);
+    await screen.findByText(/^Not read: we could not read the vault just now/);
     expect(container.querySelector('[data-testid="venue-vault"]')).toHaveAttribute('data-tone', 'unread');
     expect(container.querySelector('[data-testid="vault-queue-wait"]')).toBeNull();
   });
@@ -364,7 +366,7 @@ describe('a match is said as of its read, never as a check made now', () => {
   it('on the trust card, every green row says how long ago it matched, and the age moves while the card is open', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true });
     vi.setSystemTime(NOW);
-    serve({ ...ANSWER, read_at: NOW - 180_000 });
+    serve({ ...ANSWER, read_at: NOW - 180_000, programs_read_at: NOW - 180_000 });
     const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
     await screen.findByText(/changes queued in the vault/);
     const rows = () => [...container.querySelectorAll('[data-testid="venue-vault"], [data-testid="venue-program"]')];
@@ -383,9 +385,9 @@ describe('a match is said as of its read, never as a check made now', () => {
   });
 
   it('a 502 that does not say when it was read draws nothing green, and says no wait', async () => {
-    serve({ state: 'unread', detail: 'x', multisig: ANSWER.multisig, programs: ANSWER.programs }, 502);
+    serve({ state: 'unread', detail: 'x', multisig: ANSWER.multisig, programs: ANSWER.programs, programs_slot: ANSWER.programs_slot, programs_read_at: ANSWER.programs_read_at }, 502);
     const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
-    await screen.findByText(/^Not read: the vault did not answer just now/);
+    await screen.findByText(/^Not read: we could not read the vault just now/);
     expect(container.querySelectorAll('[data-tone="ok"]')).toHaveLength(0);
     expect([...container.querySelectorAll('[data-testid="venue-program"]')].map((r) => r.getAttribute('data-tone'))).toEqual(['unread', 'unread', 'unread', 'unread']);
     expect(container.querySelector('[data-testid="venue-vault"]')).toHaveAttribute('data-tone', 'unread');
@@ -395,16 +397,16 @@ describe('a match is said as of its read, never as a check made now', () => {
     serve({ ...ANSWER, read_at: NOW - 180_000 });
     render(<QueuedVaultChanges />);
     const wait = await screen.findByTestId('vault-queue-wait');
-    expect(wait).toHaveTextContent("The vault's wait was 2 days, as this site states, when read 3 minutes ago.");
+    expect(wait).toHaveTextContent("The vault's wait was 48 hours, as this site states, when read 3 minutes ago.");
     expect(wait).toHaveAttribute('data-tone', 'calm');
   });
 
   it('a matching wait not read again at the end is said at its slot, never by age', async () => {
-    serve({ state: 'unread', read_at: NOW - 180_000, detail: 'x', multisig: { ...ANSWER.multisig, checked_at_end: false }, programs: ANSWER.programs }, 502);
+    serve({ state: 'unread', read_at: NOW - 180_000, detail: 'x', multisig: { ...ANSWER.multisig, checked_at_end: false }, programs: ANSWER.programs, programs_slot: ANSWER.programs_slot, programs_read_at: ANSWER.programs_read_at }, 502);
     render(<QueuedVaultChanges />);
     const wait = await screen.findByTestId('vault-queue-wait');
     const at = ANSWER.multisig.read_slot.toLocaleString('en-US');
-    expect(wait).toHaveTextContent(`The vault's wait was 2 days, as this site states, when read at slot ${at}. It could not be read again at the end of this check.`);
+    expect(wait).toHaveTextContent(`The vault's wait was 48 hours, as this site states, when read at slot ${at}. It could not be read again at the end of this check.`);
     expect(wait).not.toHaveTextContent(/ago/);
   });
 
@@ -413,5 +415,70 @@ describe('a match is said as of its read, never as a check made now', () => {
     const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
     await screen.findByText(/changes queued in the vault/);
     expect(container.querySelector('[data-testid="vault-queue-wait"]')).toBeNull();
+  });
+});
+
+// ── Round 12: the independent read at 390 and CodeRabbit's review of 04afaeaa4 ──────────────
+
+describe('round 12: what the panel and the card say', () => {
+  it("the small print says a queued rules change can shorten the wait, with a space before 'Proposals'", async () => {
+    serve(ANSWER);
+    const { container } = render(<QueuedVaultChanges />);
+    await screen.findByText(/changes queued in the vault/);
+    const small = container.querySelector('[data-testid="vault-queue-list"]')?.textContent ?? '';
+    expect(small).toMatch(/A queued change to the vault's own rules can shorten that wait/);
+    expect(small).toMatch(/raw bytes\. Proposals as they stood at slot/);
+    expect(small).toMatch(/Each one waits 48 hours after its approval/);
+  });
+
+  it('on the trust card, a cut wait is said in the panel too, not only in the vault row (Q1)', async () => {
+    const b = JSON.parse(JSON.stringify(ANSWER));
+    b.multisig = { ...b.multisig, time_lock_secs: 3_600, matches_registry: false, problems: ['The wait is 1 hour. Our record says 48 hours.'] };
+    serve(b);
+    const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
+    await screen.findByText(/changes queued in the vault/);
+    const wait = container.querySelector('[data-testid="vault-queue"] [data-testid="vault-queue-wait"]');
+    expect(wait).toHaveAttribute('data-tone', 'amber');
+    expect(wait).toHaveTextContent("The vault's wait was 1 hour after approval when read under a minute ago, not the 48 hours this site states.");
+  });
+
+  it("the program rows are dated by their own read, the vault row by the vault's", async () => {
+    serve({ ...ANSWER, read_at: NOW, programs_read_at: NOW - 300_000 });
+    const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
+    await screen.findByText(/changes queued in the vault/);
+    for (const r of container.querySelectorAll('[data-testid="venue-program"]')) expect(r).toHaveTextContent('Matched our record 5 minutes ago');
+    expect(container.querySelector('[data-testid="venue-vault"]')).toHaveTextContent('Matched our record under a minute ago');
+    expect([...container.querySelectorAll('details')].at(-1)?.textContent).toContain(`The programs were read at slot ${ANSWER.programs_slot.toLocaleString('en-US')}, no earlier than the vault's own read.`);
+  });
+
+  it('a read older than 20 minutes is never green: amber, with its age', async () => {
+    serve({ ...ANSWER, read_at: NOW - 21 * 60_000, programs_read_at: NOW - 21 * 60_000 });
+    const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
+    await screen.findByText(/changes queued in the vault/);
+    const rows = [...container.querySelectorAll('[data-testid="venue-vault"], [data-testid="venue-program"]')];
+    expect(rows.map((r) => r.getAttribute('data-tone'))).toEqual(['old', 'old', 'old', 'old', 'old']);
+    for (const r of rows) {
+      expect(r).toHaveTextContent('Matched our record 21 minutes ago');
+      expect(r.querySelector('[data-tone="old"]')).toHaveClass('text-amber-300');
+    }
+    expect(screen.getByTestId('vault-queue-line')).toHaveClass('text-amber-300');
+  });
+
+  it('on a pool, a matching wait read more than 20 minutes ago is amber', async () => {
+    serve({ ...ANSWER, read_at: NOW - 21 * 60_000, programs_read_at: NOW - 21 * 60_000 });
+    render(<QueuedVaultChanges />);
+    await screen.findByText(/changes queued in the vault/);
+    expect(screen.getByTestId('vault-queue-wait')).toHaveAttribute('data-tone', 'amber');
+  });
+
+  it("a long address in the vault row's differences wraps inside its box", async () => {
+    const b = JSON.parse(JSON.stringify(ANSWER));
+    b.multisig = { ...b.multisig, config_authority: 'Cs8KY3PiWrCMAytMsBRQo8EdGbticVtdvufLnb2UhXh', matches_registry: false, problems: ["One key can change the vault's rules alone: Cs8KY3PiWrCMAytMsBRQo8EdGbticVtdvufLnb2UhXh. Our record says no key can."] };
+    serve(b);
+    const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
+    await screen.findByText(/changes queued in the vault/);
+    const li = container.querySelector('[data-testid="venue-vault"] ul li');
+    expect(li).toHaveTextContent('Our record says no key can.');
+    expect(li).toHaveClass('[overflow-wrap:anywhere]');
   });
 });

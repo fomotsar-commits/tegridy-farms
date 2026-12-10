@@ -96,8 +96,8 @@ export type VaultQueue =
    * `multisig` is the vault's rules when the multisig was read, null when it was not. `readAt` is
    * when the server read them; an answer that does not say keeps no rules and no read rows.
    */
-  | { state: 'unread'; readAt: Date | null; multisig: VaultMultisig | null; programs: ProgramRow[] }
-  | {
+  | ({ state: 'unread'; readAt: Date | null; multisig: VaultMultisig | null; programs: ProgramRow[] } & ProgramsRead)
+  | ({
       state: 'ok';
       readAt: Date;
       slot: number;
@@ -110,7 +110,17 @@ export type VaultQueue =
       queued: QueuedProposal[];
       scanned: { from: number | null; to: number | null };
       programs: ProgramRow[];
-    };
+    } & ProgramsRead);
+
+/**
+ * The programs' own read: the slot the chain answered it at and when, both null when they were
+ * not read. A program row is dated by this read, never by when the whole answer was made: a node
+ * that answered the programs from an older slot cannot borrow a newer read's age.
+ */
+export interface ProgramsRead {
+  programsSlot: number | null;
+  programsReadAt: Date | null;
+}
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const isAddress = (v: unknown): v is string => typeof v === 'string' && ADDRESS.test(v);
@@ -242,6 +252,20 @@ function programRows(raw: unknown): ProgramRow[] | null {
   }
 }
 
+/**
+ * The four program rows with their own read's slot and time; null when the rows themselves are not
+ * the server's. Rows that say no time of their own are said as not read: a match is only ever said
+ * as of its own read.
+ */
+function programsPart(b: Record<string, unknown> | null | undefined): ({ programs: ProgramRow[] } & ProgramsRead) | null {
+  const rows = programRows(b?.programs);
+  if (!rows) return null;
+  const at = b?.programs_read_at;
+  const slot = b?.programs_slot;
+  if (isCount(at) && isCount(slot) && slot > 0) return { programs: rows, programsSlot: slot, programsReadAt: new Date(at) };
+  return { programs: notReadRows(), programsSlot: null, programsReadAt: null };
+}
+
 /** The server's multisig, read whole, or Bad. */
 function multisig(raw: unknown): VaultMultisig {
   const m = raw as Record<string, unknown>;
@@ -278,11 +302,14 @@ function readMultisig(raw: unknown): VaultMultisig | null {
 const unread = (b?: Record<string, unknown> | null): VaultQueue => {
   const at = b?.read_at;
   const readAt = isCount(at) ? new Date(at) : null;
+  const part = readAt ? programsPart(b) : null;
   return {
     state: 'unread',
     readAt,
     multisig: readAt ? readMultisig(b?.multisig) : null,
-    programs: (readAt ? programRows(b?.programs) : null) ?? notReadRows(),
+    programs: part?.programs ?? notReadRows(),
+    programsSlot: part?.programsSlot ?? null,
+    programsReadAt: part?.programsReadAt ?? null,
   };
 };
 
@@ -292,10 +319,10 @@ export function parseVaultQueue(body: unknown): VaultQueue {
   try {
     if (!b || b.state !== 'ok' || !isCount(b.read_at) || !isCount(b.slot)) return unread(b);
     const m = multisig(b.multisig);
-    const programs = programRows(b.programs);
+    const part = programsPart(b);
     // A list is said only beside rules read again after it, and with the slots it was read at.
     const ps = b.proposals_slots as Record<string, unknown> | null | undefined;
-    if (!Array.isArray(b.queued) || !programs || !m.checkedAtEnd) return unread(b);
+    if (!Array.isArray(b.queued) || !part || !m.checkedAtEnd) return unread(b);
     if (!ps || !isCount(ps.from) || !isCount(ps.to) || ps.from > ps.to) return unread(b);
     const s = b.scanned as Record<string, unknown>;
     const scanned = { from: need(orNull(s?.from, isCount)), to: need(orNull(s?.to, isCount)) };
@@ -307,7 +334,7 @@ export function parseVaultQueue(body: unknown): VaultQueue {
       multisig: m,
       queued: b.queued.map(proposal),
       scanned,
-      programs,
+      ...part,
     };
   } catch {
     return unread(b);
@@ -415,6 +442,20 @@ export function readAge(q: VaultQueue | null, nowSecs: number): string | null {
 }
 const ageOf = (readAt: Date, nowSecs: number): string => timeLeft(Math.max(0, nowSecs - Math.floor(readAt.getTime() / 1000)));
 
+/** How long ago the programs were read, by their own read; null when they were not. */
+export function programsAge(q: VaultQueue | null, nowSecs: number): string | null {
+  return q?.programsReadAt ? ageOf(q.programsReadAt, nowSecs) : null;
+}
+
+/**
+ * Past this a read is never calm or green: the server reads every few minutes, so a read this old
+ * means something kept it (a cache gone wrong). Said in amber, with its age.
+ */
+export const STALE_AFTER_SECS = 20 * 60;
+export function isStale(readAt: Date | null, nowSecs: number): boolean {
+  return readAt !== null && nowSecs - Math.floor(readAt.getTime() / 1000) > STALE_AFTER_SECS;
+}
+
 /** "1 day 4 hours", "3 hours 20 minutes", "12 minutes": the time left, in two parts at most. */
 export function timeLeft(secs: number): string {
   const s = Math.max(0, Math.floor(secs));
@@ -428,13 +469,18 @@ export function timeLeft(secs: number): string {
 }
 
 /**
- * The vault's set wait in words: "2 days", "45 seconds". Null when there is no wait at all, so a
- * sentence can say so plainly ("under a minute" is for a countdown that has some time left).
+ * The vault's set wait in words, in hours as the site states its own: "48 hours", "1 hour",
+ * "90 minutes", "45 seconds", never "2 days" beside "48 hours". The server says it the same way
+ * (api/_lib/vault-queue.js waitWords). Null when there is no wait at all, so a sentence can say so
+ * plainly ("under a minute" is for a countdown that has some time left).
  */
 export function waitWords(secs: number): string | null {
   const s = Math.max(0, Math.floor(secs));
   if (s === 0) return null;
-  return s < 60 ? `${s} second${s === 1 ? '' : 's'}` : timeLeft(s);
+  const part = (n: number, w: string) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
+  if (s % 3_600 === 0) return part(s / 3_600, 'hour');
+  if (s % 60 === 0) return part(s / 60, 'minute');
+  return part(s, 'second');
 }
 
 /** A UTC time as "Dec 5, 03:53 UTC". */
@@ -475,14 +521,25 @@ export function standing(p: QueuedProposal, threshold: number, nowSecs: number):
   }
 }
 
-/** The kinds an LP should see before opening the list. */
-export const LOUD: readonly ActionKind[] = ['upgrade', 'switches', 'unknown'];
+/**
+ * The kinds an LP should see before opening the list. `keys` is the vault's own keys and rules
+ * (who must approve, how long an approved change waits) and who holds a program's upgrade key or
+ * collects the venue's share: a queued cut of the wait shortens every wait queued with it, since
+ * Squads applies the wait as it stands when a change is carried out. Fee changes and money moves
+ * are not called out here (the owner's call, 2026-12-10).
+ */
+export const LOUD: readonly ActionKind[] = ['upgrade', 'switches', 'keys', 'unknown'];
 
 const LOUD_WORDS: Partial<Record<ActionKind, string>> = {
   upgrade: 'a program code change',
   switches: 'a switch on a pool or fee tier',
+  keys: "a change to the vault's keys or rules, or to who holds a key or collects a fee",
   unknown: 'an instruction this page cannot name',
 };
+
+/** What a proposal holds, by kind: one that could not be read, or a batch, is "unknown". */
+const kindsOf = (p: QueuedProposal): ActionKind[] => (p.type === 'unreadable' || p.type === 'batch' ? ['unknown'] : p.actions.map((a) => a.kind));
+const sayList = (xs: string[]): string => (xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -491,7 +548,8 @@ export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: str
   if (q === null) return { line: 'Reading what the vault has queued…', loud: null, tone: 'calm' };
   if (q.state === 'unread') {
     // When the vault's rules were read, the card says them: only the queue was not read.
-    const what = q.multisig ? "the vault's queue could not be read just now" : 'the vault did not answer just now';
+    // "We could not read" is true however it went: the vault, the node, the reader's own budget, a limit.
+    const what = q.multisig ? "we could not read the vault's queue just now" : 'we could not read the vault just now';
     return { line: `Not read: ${what}. That does not mean nothing is queued.`, loud: null, tone: 'amber' };
   }
   const live = q.queued.filter((p) => p.canStillRun);
@@ -502,20 +560,24 @@ export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: str
   // Proposals read in batches that answered at different slots are no one moment: the line says
   // so itself, and never that nothing IS queued (the drop-down has the slots).
   const batched = q.proposalsSlots.from !== q.proposalsSlots.to;
-  const read = batched
+  // A read this old is said as old, and never calm (STALE_AFTER_SECS).
+  const old = isStale(q.readAt, nowSecs);
+  const read = (batched
     ? `Read from chain in batches ${ago} ago, so a change proposed during that read may only show at the next one.`
-    : `Read from chain ${ago} ago.`;
+    : `Read from chain ${ago} ago.`) + (old ? ' That is longer ago than it should be: it is read every few minutes.' : '');
   if (live.length === 0) {
     const nothing = batched ? 'Nothing was queued' : 'Nothing is queued';
     const at = batched ? ' at the last read' : '';
     return from === null
-      ? { line: `${nothing} ${batched ? 'at the last read' : 'in the vault'}. ${read}`, loud: null, tone: 'calm' }
+      ? { line: `${nothing} ${batched ? 'at the last read' : 'in the vault'}. ${read}`, loud: null, tone: old ? 'amber' : 'calm' }
       : { line: `${nothing} among proposals #${from} to #${q.scanned.to}${at}.${unscanned} ${read}`, loud: null, tone: 'amber' };
   }
   const approved = live.filter((p) => p.status === 'approved');
   const ready = approved.filter((p) => (p.runnableAt ?? Infinity) <= nowSecs).length;
   const blocked = approved.filter((p) => p.blockedBy.length > 0).length;
-  const voting = live.filter((p) => p.status === 'active' || p.status === 'draft').length;
+  // A draft is not open for votes yet: it is counted apart, never as "being voted on".
+  const voting = live.filter((p) => p.status === 'active').length;
+  const drafts = live.filter((p) => p.status === 'draft').length;
   const its = (n: number) => (n === 1 ? 'its' : 'their');
   const parts = [
     approved.length === 0
@@ -527,14 +589,49 @@ export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: str
           : `${approved.length} approved`,
     blocked ? `${blocked} waiting on ${blocked === 1 ? 'an account that does' : 'accounts that do'} not exist now` : '',
     voting ? `${voting} being voted on` : '',
-    live.length - approved.length - voting > 0 ? `${live.length - approved.length - voting} other` : '',
+    drafts ? plural(drafts, 'draft not yet open for votes', 'drafts not yet open for votes') : '',
+    live.length - approved.length - voting - drafts > 0 ? `${live.length - approved.length - voting - drafts} other` : '',
   ].filter(Boolean);
-  const kinds = new Set<ActionKind>(live.flatMap((p) => (p.type === 'unreadable' || p.type === 'batch' ? ['unknown' as const] : p.actions.map((a) => a.kind))));
+  const kinds = new Set<ActionKind>(live.flatMap(kindsOf));
   const loudKinds = LOUD.filter((k) => kinds.has(k));
   const loud = loudKinds.length ? `Includes ${loudKinds.map((k) => LOUD_WORDS[k]).join(', ')}.` : null;
   return {
     line: `${plural(live.length, 'change', 'changes')} queued in the vault: ${parts.join(', ')}.${unscanned} ${read}`,
     loud,
-    tone: loudKinds.includes('unknown') ? 'red' : loudKinds.length || from !== null ? 'amber' : 'calm',
+    tone: loudKinds.includes('unknown') ? 'red' : loudKinds.length || from !== null || old ? 'amber' : 'calm',
   };
+}
+
+/**
+ * The one warning that stays on screen outside a drop-down (owner's rule: warnings stay visible):
+ * only when something loud is queued, with the earliest time it can run. Null when nothing loud is
+ * queued, or the queue was not read (the panel says that inside the drop-down).
+ */
+export function loudNotice(q: VaultQueue | null, nowSecs: number): { line: string; tone: 'amber' | 'red' } | null {
+  if (q?.state !== 'ok') return null;
+  const loud = q.queued.filter((p) => p.canStillRun && kindsOf(p).some((k) => LOUD.includes(k)));
+  if (loud.length === 0) return null;
+  const kinds = LOUD.filter((k) => loud.some((p) => kindsOf(p).includes(k)));
+  const what = sayList(kinds.map((k) => LOUD_WORDS[k] as string));
+  const one = loud.length === 1;
+  const lead = `${what.charAt(0).toUpperCase()}${what.slice(1)} ${one ? 'is' : 'are'} queued in the team's vault.`;
+  const wait = waitWords(q.multisig.timeLockSecs);
+  let when: string;
+  if (loud.some((p) => p.status === 'unreadable')) {
+    when = 'A proposal among them could not be read: treat it as able to run at any time.';
+  } else {
+    // Approved (or marked running): from approval plus the wait. Not approved yet: the wait from then.
+    const times = loud.filter((p) => p.status === 'approved' || p.status === 'running').map((p) => p.runnableAt ?? nowSecs);
+    if (times.length === 0) {
+      when = wait
+        ? `Not approved yet: once approved, ${one ? 'it waits' : 'each waits'} ${wait} before it can run.`
+        : 'Not approved yet: there is no wait, so once approved it can run at once.';
+    } else {
+      const first = Math.min(...times);
+      when = first <= nowSecs
+        ? `${one ? 'Its wait has ended' : 'The wait has ended for one of them'}: the vault can carry it out at any time.`
+        : `${one ? 'It' : 'The first'} can run from ${utc(first)}.`;
+    }
+  }
+  return { line: `${lead} ${when}`, tone: kinds.includes('unknown') ? 'red' : 'amber' };
 }

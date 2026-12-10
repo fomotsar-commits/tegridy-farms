@@ -28,6 +28,18 @@ describe("solanaRpcUpstreams", () => {
     expect(solanaRpcUpstreams({ SOLANA_RPC_URL: KEYED, SOLANA_RPC_URL_FALLBACK: KEYED })).toEqual([KEYED, PUBLIC_SOLANA_RPC]);
     expect(solanaRpcUpstreams({ SOLANA_RPC_URL: PUBLIC_SOLANA_RPC })).toEqual([PUBLIC_SOLANA_RPC]);
   });
+
+  it("a URL that would send its key in clear is never sent: only https, or plain http to this machine", () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(solanaRpcUpstreams({ SOLANA_RPC_URL: "http://keyed.test/?api-key=k1", SOLANA_RPC_URL_FALLBACK: SPARE })).toEqual([SPARE, PUBLIC_SOLANA_RPC]);
+      expect(solanaRpcUpstreams({ SOLANA_RPC_URL: "ws://keyed.test/?api-key=k1", SOLANA_RPC_URL_FALLBACK: "not a url" })).toEqual([PUBLIC_SOLANA_RPC]);
+      expect(solanaRpcUpstreams({ SOLANA_RPC_URL: "http://127.0.0.1:8899", SOLANA_RPC_URL_FALLBACK: "http://localhost:8899" })).toEqual(["http://127.0.0.1:8899", "http://localhost:8899", PUBLIC_SOLANA_RPC]);
+      expect(quiet.mock.calls.flat().join(" ")).not.toContain("api-key");
+    } finally {
+      quiet.mockRestore();
+    }
+  });
 });
 
 describe("solanaRpcFetch", () => {

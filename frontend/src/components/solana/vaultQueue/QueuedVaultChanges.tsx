@@ -1,9 +1,10 @@
 import { FinePrint } from '../../ui/FinePrint';
 import {
+  isStale,
+  loudNotice,
   queueSummary,
   readAge,
   standing,
-  timeLeft,
   useNowSecs,
   useVaultQueue,
   waitWords,
@@ -36,7 +37,7 @@ const KIND_STYLE: Record<ActionKind, string> = {
   switches: 'border-amber-500/50 bg-amber-500/10 text-amber-300',
   fees: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
   money: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
-  keys: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
+  keys: 'border-amber-500/50 bg-amber-500/10 text-amber-300',
   other: 'border-white/20 bg-white/5 text-white/70',
   unknown: 'border-red-500/50 bg-red-500/10 text-red-300',
 };
@@ -49,7 +50,7 @@ const STANDARD_WAIT_SECS = 172_800;
  */
 function waitLine(m: VaultMultisig, ago: string | null): string {
   const wait = waitWords(m.timeLockSecs);
-  const stated = timeLeft(STANDARD_WAIT_SECS);
+  const stated = waitWords(STANDARD_WAIT_SECS);
   const read = m.checkedAtEnd && ago !== null ? `read ${ago} ago` : `read at slot ${m.readSlot.toLocaleString('en-US')}`;
   const again = m.checkedAtEnd ? '' : ' It could not be read again at the end of this check.';
   if (m.timeLockSecs === STANDARD_WAIT_SECS) return `The vault's wait was ${wait}, as this site states, when ${read}.${again}`;
@@ -116,6 +117,23 @@ function ProposalRow({ p, threshold, now }: { p: QueuedProposal; threshold: numb
 }
 
 /**
+ * The one line a pool keeps on screen, outside its Risks drop-down (owner's rule: warnings stay
+ * visible): only when something loud is queued, with the earliest time it can run. Nothing at all
+ * otherwise: a quiet queue stays in the drop-down.
+ */
+export function QueuedVaultWarning() {
+  const q = useVaultQueue();
+  const now = useNowSecs(q);
+  const n = loudNotice(q, now);
+  if (!n) return null;
+  return (
+    <p className={`text-[12px] leading-relaxed [overflow-wrap:anywhere] ${n.tone === 'red' ? 'text-red-300' : 'text-amber-300'}`} data-testid="vault-queue-warning" data-tone={n.tone} role="status">
+      {n.line}
+    </p>
+  );
+}
+
+/**
  * The panel. `where` sets the heading level only: inside a Risks drop-down it is a small
  * heading, on a trust page a card's subheading.
  */
@@ -132,6 +150,8 @@ export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'tru
   // On a pool the wait is said even when it matches, with when it was read. On the trust card the
   // vault row above says it, dated, so only a wait that differs is said again here.
   const sayWait = rules !== null && (waitDiffers || where === 'pools');
+  // A match read long ago is not calm (STALE_AFTER_SECS).
+  const waitTone = waitDiffers || isStale(q?.readAt ?? null, now) ? 'amber' : 'calm';
   const Heading = where === 'trust' ? 'h3' : 'p';
   return (
     <div className="space-y-1.5 text-[12px] leading-relaxed" data-testid="vault-queue" id={where === 'trust' ? 'vault-queue' : undefined}>
@@ -145,7 +165,7 @@ export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'tru
         </p>
       )}
       {sayWait && rules && (
-        <p className={waitDiffers ? 'text-amber-300' : 'text-white/70'} data-testid="vault-queue-wait" data-tone={waitDiffers ? 'amber' : 'calm'}>
+        <p className={waitTone === 'amber' ? 'text-amber-300' : 'text-white/70'} data-testid="vault-queue-wait" data-tone={waitTone}>
           {waitLine(rules, readAge(q, now))}
         </p>
       )}
@@ -172,7 +192,9 @@ export function QueuedVaultChanges({ where = 'pools' }: { where?: 'pools' | 'tru
             Read from chain every few minutes: every proposal of the vault&apos;s multisig <Mono>{q.multisig.address}</Mono> that can still be
             approved or carried out, decoded from the instructions it holds.{' '}
             {wait ? `Each one waits ${wait} after its approval before it can run` : 'Each one can run as soon as it is approved: there is no wait'}, and
-            the keys can still cancel it, so a queued change may never happen. An instruction this page cannot name is shown as its raw bytes.
+            the keys can still cancel it, so a queued change may never happen. A queued change to the vault&apos;s own rules can shorten that
+            wait: the vault applies the wait as it stands when a change is carried out, so once a cut runs, changes approved before it can
+            run sooner. An instruction this page cannot name is shown as its raw bytes.{' '}
             {q.proposalsSlots.from === q.proposalsSlots.to
               ? `Proposals as they stood at slot ${q.proposalsSlots.to.toLocaleString('en-US')}`
               : `Proposals were read in batches from slot ${q.proposalsSlots.from.toLocaleString('en-US')} to slot ${q.proposalsSlots.to.toLocaleString('en-US')}, so one opened in between may only show at the next read`}

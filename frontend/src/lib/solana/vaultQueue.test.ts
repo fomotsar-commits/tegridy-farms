@@ -3,7 +3,7 @@
 // apart. Everything else here is the fail-closed rule: an answer that is not exactly the shape
 // the server sends is "unread", and unread never draws a green row or an empty queue.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { fetchVaultQueue, notReadRows, parseVaultQueue, queueSummary, readAge, standing, timeLeft, utc, waitWords, type QueuedProposal } from './vaultQueue';
+import { fetchVaultQueue, isStale, loudNotice, notReadRows, parseVaultQueue, programsAge, queueSummary, readAge, standing, timeLeft, utc, waitWords, type QueuedProposal } from './vaultQueue';
 import { VENUE_PROGRAMS } from '../../../api/_lib/vault-queue.js';
 
 vi.mock('../../../api/_lib/ratelimit.js', () => ({ checkRateLimit: vi.fn(async () => true), checkGlobalLimit: vi.fn(async () => true), takeGlobalToken: vi.fn(async () => true) }));
@@ -88,14 +88,24 @@ describe('fails closed', () => {
     const b = clone();
     b.programs[0].upgrade_authority = 'CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg';
     const q = parseVaultQueue(b);
-    expect(q.state === 'ok' && q.programs[0].matchesRegistry).toBe(false);
+    expect(q.state).toBe('ok'); // the queue is kept: only the row loses its green
+    expect(q.programs[0]).toMatchObject({ read: true, matchesRegistry: false });
   });
 
   it('a row with a problem listed is not green, whatever its flag says', () => {
     const b = clone();
     b.programs[3].problems = ['the program account is not executable'];
     const q = parseVaultQueue(b);
-    expect(q.state === 'ok' && q.programs[3].matchesRegistry).toBe(false);
+    expect(q.state).toBe('ok'); // the queue is kept: only the row loses its green
+    expect(q.programs[3]).toMatchObject({ read: true, matchesRegistry: false });
+  });
+
+  it("the vault's rules with a problem listed are not green either, whatever the flag says", () => {
+    const b = clone();
+    b.multisig.problems = ['It has 3 keys. Our record says 2.'];
+    const q = parseVaultQueue(b);
+    expect(q.state).toBe('ok');
+    expect(q.multisig).toMatchObject({ matchesRegistry: false, problems: ['It has 3 keys. Our record says 2.'] });
   });
 
   it('a well-formed lookup-table action still parses, as raw', () => {
@@ -113,7 +123,7 @@ describe('fails closed', () => {
   });
 
   it('an unread answer is never "nothing queued"', () => {
-    const s = queueSummary({ state: 'unread', readAt: null, multisig: null, programs: notReadRows() }, NOW / 1000);
+    const s = queueSummary({ state: 'unread', readAt: null, multisig: null, programs: notReadRows(), programsSlot: null, programsReadAt: null }, NOW / 1000);
     expect(s.line).toMatch(/not read/i);
     expect(s.line).toMatch(/does not mean nothing is queued/);
   });
@@ -206,7 +216,7 @@ describe('the words', () => {
   it('a wait of zero is no wait, and a short one is said in seconds', () => {
     expect(waitWords(0)).toBeNull();
     expect(waitWords(45)).toBe('45 seconds');
-    expect(waitWords(172_800)).toBe('2 days');
+    expect(waitWords(172_800)).toBe('48 hours');
   });
 
   it('never says will, never names the step that carries one out, no em dash', () => {
@@ -214,7 +224,7 @@ describe('the words', () => {
     const text = [
       ...r.queued.flatMap((p) => [standing(p, 2, NOW / 1000), standing(p, 2, 0), ...p.actions.map((a) => a.say)]),
       queueSummary(r, NOW / 1000).line,
-      queueSummary({ state: 'unread', readAt: null, multisig: null, programs: notReadRows() }, 0).line,
+      queueSummary({ state: 'unread', readAt: null, multisig: null, programs: notReadRows(), programsSlot: null, programsReadAt: null }, 0).line,
       queueSummary(null, 0).line,
     ].join(' | ');
     expect(text).not.toMatch(/\bwill\b/i);
@@ -234,13 +244,13 @@ describe('the four program rows are always on the card: what was read, and "not 
   const NOT_READ = { read: false, is_program: false, upgrade_authority: null, upgrade_authority_read: false, last_deploy_slot: null, matches_registry: false, problems: [] };
 
   it('the server could not read the queue: the program rows it did read are kept', () => {
-    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'the read ran out of time', programs: clone().programs });
+    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'the read ran out of time', programs: clone().programs, programs_slot: ANSWER.programs_slot, programs_read_at: ANSWER.programs_read_at });
     expect(q.state).toBe('unread');
     expect(q.programs.map((p) => [p.id, p.read, p.matchesRegistry])).toEqual(IDS.map((id) => [id, true, true]));
   });
 
   it("a 502 carrying the rows: the page's read keeps them", async () => {
-    const body = { state: 'unread', read_at: NOW, detail: 'the read ran out of time', programs: clone().programs };
+    const body = { state: 'unread', read_at: NOW, detail: 'the read ran out of time', programs: clone().programs, programs_slot: ANSWER.programs_slot, programs_read_at: ANSWER.programs_read_at };
     const q = await fetchVaultQueue((async () => new Response(JSON.stringify(body), { status: 502 })) as typeof fetch);
     expect(q.state).toBe('unread');
     expect(q.programs.map((p) => [p.id, p.read, p.matchesRegistry])).toEqual(IDS.map((id) => [id, true, true]));
@@ -282,31 +292,31 @@ describe('the four program rows are always on the card: what was read, and "not 
   ])('%s: the four rows are said as not read', (_name, spoil) => {
     const b = clone();
     spoil(b);
-    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', programs: b.programs });
+    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', programs: b.programs, programs_slot: ANSWER.programs_slot, programs_read_at: ANSWER.programs_read_at });
     expect(q.programs.map((p) => [p.id, p.read])).toEqual(IDS.map((id) => [id, false]));
   });
 });
 
 describe("the vault's own rules are their own read: a queue that was not read never hides them", () => {
-  /** The live multisig with its wait cut from 2 days to 1 hour, as the server says it. */
-  const cut = () => ({ ...clone().multisig, time_lock_secs: 3_600, matches_registry: false, problems: ['timeLock is 3600, the registry says 172800'] });
+  /** The live multisig with its wait cut from 48 hours to 1 hour, as the server says it. */
+  const cut = () => ({ ...clone().multisig, time_lock_secs: 3_600, matches_registry: false, problems: ['The wait is 1 hour. Our record says 48 hours.'] });
   const NOT_READ_MULTISIG = { address: 'EVGSnRZFWqjCaWR7z2xKbSXnuddY8upevEQK5HFmj6NK', vault: 'GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd', read: false, threshold: null, members: null, time_lock_secs: null, config_authority: null, transaction_index: null, stale_transaction_index: null, matches_registry: false, problems: [], read_slot: null, checked_at_end: false };
 
   it('the queue was not read but the multisig was: its rules are kept, a cut wait and all', () => {
-    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'the chain answered HTTP 503', multisig: cut(), programs: clone().programs });
+    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'the chain answered HTTP 503', multisig: cut(), programs: clone().programs, programs_slot: ANSWER.programs_slot, programs_read_at: ANSWER.programs_read_at });
     expect(q.state).toBe('unread');
-    expect(q.multisig).toMatchObject({ vault: 'GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd', threshold: 2, members: 2, timeLockSecs: 3_600, matchesRegistry: false, problems: ['timeLock is 3600, the registry says 172800'] });
+    expect(q.multisig).toMatchObject({ vault: 'GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd', threshold: 2, members: 2, timeLockSecs: 3_600, matchesRegistry: false, problems: ['The wait is 1 hour. Our record says 48 hours.'] });
   });
 
   it("a 502 carrying the vault's rules: the page's read keeps them", async () => {
-    const body = { state: 'unread', read_at: NOW, detail: 'the chain answered HTTP 503', multisig: cut(), programs: clone().programs };
+    const body = { state: 'unread', read_at: NOW, detail: 'the chain answered HTTP 503', multisig: cut(), programs: clone().programs, programs_slot: ANSWER.programs_slot, programs_read_at: ANSWER.programs_read_at };
     const q = await fetchVaultQueue((async () => new Response(JSON.stringify(body), { status: 502 })) as typeof fetch);
     expect(q.state).toBe('unread');
     expect(q.multisig).toMatchObject({ timeLockSecs: 3_600, matchesRegistry: false });
   });
 
   it('the multisig was not read: no rules are said', () => {
-    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', multisig: NOT_READ_MULTISIG, programs: clone().programs });
+    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', multisig: NOT_READ_MULTISIG, programs: clone().programs, programs_slot: ANSWER.programs_slot, programs_read_at: ANSWER.programs_read_at });
     expect(q.multisig).toBeNull();
   });
 
@@ -317,7 +327,7 @@ describe("the vault's own rules are their own read: a queue that was not read ne
     ['a read multisig whose vault is cut short', () => ({ ...clone().multisig, vault: 'GRMtSxgs…' })],
     ['no multisig at all', () => undefined],
   ])('%s: no rules are said', (_name, multisig) => {
-    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', multisig: multisig(), programs: clone().programs });
+    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', multisig: multisig(), programs: clone().programs, programs_slot: ANSWER.programs_slot, programs_read_at: ANSWER.programs_read_at });
     expect(q.state).toBe('unread');
     expect(q.multisig).toBeNull();
   });
@@ -327,15 +337,15 @@ describe("the vault's own rules are their own read: a queue that was not read ne
     expect(q.multisig).toBeNull();
   });
 
-  it("the line says the queue was not read, not that the vault did not answer, when the vault's rules were read", () => {
-    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', multisig: clone().multisig, programs: clone().programs });
-    expect(queueSummary(q, NOW / 1000)).toEqual({ line: "Not read: the vault's queue could not be read just now. That does not mean nothing is queued.", loud: null, tone: 'amber' });
+  it("the line says the queue was not read, not the vault, when the vault's rules were read", () => {
+    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', multisig: clone().multisig, programs: clone().programs, programs_slot: ANSWER.programs_slot, programs_read_at: ANSWER.programs_read_at });
+    expect(queueSummary(q, NOW / 1000)).toEqual({ line: "Not read: we could not read the vault's queue just now. That does not mean nothing is queued.", loud: null, tone: 'amber' });
   });
 });
 
 describe('every answer says when it was read: a row is a match as of then, never a check made now', () => {
   it('an unread answer keeps the time the server read it', () => {
-    const q = parseVaultQueue({ state: 'unread', read_at: NOW - 60_000, detail: 'x', multisig: clone().multisig, programs: clone().programs });
+    const q = parseVaultQueue({ state: 'unread', read_at: NOW - 60_000, detail: 'x', multisig: clone().multisig, programs: clone().programs, programs_slot: ANSWER.programs_slot, programs_read_at: ANSWER.programs_read_at });
     expect(q.state).toBe('unread');
     expect(q.readAt?.getTime()).toBe(NOW - 60_000);
     expect(q.programs.every((p) => p.read)).toBe(true);
@@ -343,7 +353,7 @@ describe('every answer says when it was read: a row is a match as of then, never
   });
 
   it('an unread answer that does not say when it was read keeps nothing that could be drawn as a match', () => {
-    const q = parseVaultQueue({ state: 'unread', detail: 'x', multisig: clone().multisig, programs: clone().programs });
+    const q = parseVaultQueue({ state: 'unread', detail: 'x', multisig: clone().multisig, programs: clone().programs, programs_slot: ANSWER.programs_slot, programs_read_at: ANSWER.programs_read_at });
     expect(q.state).toBe('unread');
     expect(q.readAt).toBeNull();
     expect(q.multisig).toBeNull();
@@ -354,14 +364,156 @@ describe('every answer says when it was read: a row is a match as of then, never
     const q = parseVaultQueue({ ...clone(), read_at: NOW - 600_000 });
     expect(readAge(q, NOW / 1000)).toBe('10 minutes');
     expect(readAge(null, NOW / 1000)).toBeNull();
-    expect(readAge({ state: 'unread', readAt: null, multisig: null, programs: notReadRows() }, NOW / 1000)).toBeNull();
+    expect(readAge({ state: 'unread', readAt: null, multisig: null, programs: notReadRows(), programsSlot: null, programsReadAt: null }, NOW / 1000)).toBeNull();
   });
 });
 
 describe('rules read at the start of a check, and not read again at its end, are said as such', () => {
   it('a queue not read beside rules read once: the rules are kept, marked as not checked again', () => {
-    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', multisig: { ...clone().multisig, checked_at_end: false }, programs: clone().programs });
+    const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', multisig: { ...clone().multisig, checked_at_end: false }, programs: clone().programs, programs_slot: ANSWER.programs_slot, programs_read_at: ANSWER.programs_read_at });
     expect(q.state).toBe('unread');
     expect(q.multisig).toMatchObject({ matchesRegistry: true, checkedAtEnd: false, readSlot: ANSWER.slot });
+  });
+});
+
+// ── Round 12: the independent read at 390 and CodeRabbit's review of 04afaeaa4 ──────────────
+
+describe("a queued change to the vault's keys or rules is called out, in amber, before the list is opened", () => {
+  // The server's own words for each shape (api/_lib/vault-queue.js), so the two cannot drift apart.
+  let SHAPES: Record<string, { type: 'vault' | 'config'; actions: Record<string, unknown>[] }>;
+  beforeAll(async () => {
+    const { describeConfigAction, describeInstruction, VENUE_PROGRAMS: P, VAULT } = await import('../../../api/_lib/vault-queue.js');
+    const { createHash } = await import('node:crypto');
+    const disc = (n: string) => [...createHash('sha256').update(`global:${n}`).digest().subarray(0, 8)];
+    const strip = (a: Record<string, unknown>) => {
+      const { targets: _t, ...rest } = a;
+      return JSON.parse(JSON.stringify(rest));
+    };
+    const SOMEONE = 'CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg';
+    SHAPES = {
+      'the wait cut to zero': { type: 'config', actions: [strip(describeConfigAction({ tag: 3, newTimeLock: 0 }))] },
+      'one key of two, with a member added': { type: 'config', actions: [describeConfigAction({ tag: 2, newThreshold: 1 }), describeConfigAction({ tag: 0, newMember: SOMEONE, permissions: 7 })].map(strip) },
+      'an upgrade key handed over': {
+        type: 'vault',
+        actions: [strip(describeInstruction({ programId: 'BPFLoaderUpgradeab1e11111111111111111111111', accounts: [P[0].programData, VAULT, SOMEONE], data: Uint8Array.of(4, 0, 0, 0) }))],
+      },
+      "a new collector of the venue's share": {
+        type: 'vault',
+        actions: [strip(describeInstruction({ programId: P[0].program, accounts: [VAULT, 'CapqvAA9HvERTwzmE26xrtFhMaNcaXXoQUADpBWqWjKy', SOMEONE], data: Uint8Array.from([...disc('update_amm_config'), 3, 0, 0, 0, 0, 0, 0, 0, 0]) }))],
+      },
+    };
+  });
+  const KEYS_WORDS = "a change to the vault's keys or rules, or to who holds a key or collects a fee";
+  /** The live answer with one approved proposal (#39's place) holding `shape`, its wait ending in an hour. */
+  const queuedOne = (shape: { type: string; actions: unknown[] }, over: Record<string, unknown> = {}) => {
+    const b = clone();
+    b.queued = [{ ...b.queued[2], type: shape.type, actions: shape.actions, blocked_by: [], runnable_at: NOW / 1000 + 3_600, can_still_run: true, why_not: null, ...over }];
+    return parseVaultQueue(b);
+  };
+
+  for (const name of ['the wait cut to zero', 'one key of two, with a member added', 'an upgrade key handed over', "a new collector of the venue's share"]) {
+    it(`${name}: loud and amber on the line, and on a pool's warning with when it can run`, () => {
+      const q = queuedOne(SHAPES[name]);
+      expect(q.state).toBe('ok');
+      if (q.state !== 'ok') return;
+      expect(q.queued[0].actions.every((a) => a.kind === 'keys')).toBe(true);
+      expect(queueSummary(q, NOW / 1000)).toMatchObject({ loud: `Includes ${KEYS_WORDS}.`, tone: 'amber' });
+      expect(loudNotice(q, NOW / 1000)).toEqual({ line: `A change to the vault's keys or rules, or to who holds a key or collects a fee is queued in the team's vault. It can run from ${utc(NOW / 1000 + 3_600)}.`, tone: 'amber' });
+    });
+  }
+
+  it('the live queue today (#18, #37, #39) holds nothing loud: calm, and no warning on a pool', () => {
+    const q = parseVaultQueue(ANSWER);
+    expect(queueSummary(q, NOW / 1000)).toMatchObject({ loud: null, tone: 'calm' });
+    expect(loudNotice(q, NOW / 1000)).toBeNull();
+  });
+
+  it('a pool switch is loud and amber (C1)', () => {
+    const q = queuedOne({ type: 'vault', actions: [{ ...LOOKUP, programId: VENUE_PROGRAMS[0].program, kind: 'switches', decoded: true, say: 'Switch withdrawals off on a pool.', program: 'Swap pool program', name: 'update_pool_status', accounts: [] }] });
+    expect(q.state).toBe('ok');
+    expect(queueSummary(q, NOW / 1000)).toMatchObject({ loud: 'Includes a switch on a pool or fee tier.', tone: 'amber' });
+  });
+
+  it('a transaction that could not be read is red (C6), on the line and on the warning, with its time', () => {
+    const q = queuedOne({ type: 'unreadable', actions: [] }, { why_unreadable: 'it holds no instruction' });
+    expect(queueSummary(q, NOW / 1000)).toMatchObject({ loud: 'Includes an instruction this page cannot name.', tone: 'red' });
+    expect(loudNotice(q, NOW / 1000)).toEqual({ tone: 'red', line: `An instruction this page cannot name is queued in the team's vault. It can run from ${utc(NOW / 1000 + 3_600)}.` });
+  });
+
+  it('a proposal whose own state could not be read: treat it as able to run at any time', () => {
+    const q = queuedOne({ type: 'unreadable', actions: [] }, { status: 'unreadable', runnable_at: null, why_unreadable: 'the transaction account does not exist' });
+    expect(q.state).toBe('ok');
+    expect(loudNotice(q, NOW / 1000)).toMatchObject({ tone: 'red', line: expect.stringMatching(/could not be read: treat it as able to run at any time\.$/) });
+  });
+
+  it('a proposal that can no longer run is not counted as queued, and is never loud (C7)', () => {
+    const q = queuedOne(SHAPES['the wait cut to zero'], { can_still_run: false, why_not: 'A later change to the vault\'s own rules made it stale: a stale rule change can no longer run.' });
+    expect(queueSummary(q, NOW / 1000)).toMatchObject({ loud: null, tone: 'calm', line: expect.stringMatching(/^Nothing is queued in the vault\./) });
+    expect(loudNotice(q, NOW / 1000)).toBeNull();
+  });
+
+  it('past its wait, the warning says it can be carried out at any time', () => {
+    const q = queuedOne(SHAPES['an upgrade key handed over'], { runnable_at: NOW / 1000 - 60 });
+    expect(loudNotice(q, NOW / 1000)?.line).toMatch(/Its wait has ended: the vault can carry it out at any time\.$/);
+  });
+
+  it('not approved yet, the warning says the wait it would then have', () => {
+    const q = queuedOne(SHAPES['an upgrade key handed over'], { status: 'active', runnable_at: null });
+    expect(loudNotice(q, NOW / 1000)?.line).toMatch(/Not approved yet: once approved, it waits 48 hours before it can run\.$/);
+  });
+
+  it('nothing read, nothing warned: an unread queue says so in its own line instead', () => {
+    expect(loudNotice(parseVaultQueue({ state: 'unread', read_at: NOW }), NOW / 1000)).toBeNull();
+    expect(loudNotice(null, NOW / 1000)).toBeNull();
+  });
+});
+
+describe('a draft is not being voted on', () => {
+  it('counted apart: not yet open for votes', () => {
+    const b = clone();
+    b.queued = [{ ...b.queued[2], status: 'draft', runnable_at: null }];
+    const q = parseVaultQueue(b);
+    const s = queueSummary(q, NOW / 1000);
+    expect(s.line).toMatch(/^1 change queued in the vault: 1 draft not yet open for votes\./);
+    expect(s.line).not.toMatch(/voted/);
+  });
+});
+
+describe('a read older than 20 minutes is never calm', () => {
+  it('20 minutes is still calm; past it, amber and said as old', () => {
+    const at20 = parseVaultQueue({ ...clone(), read_at: NOW - 20 * 60_000 });
+    expect(queueSummary(at20, NOW / 1000).tone).toBe('calm');
+    const at21 = parseVaultQueue({ ...clone(), read_at: NOW - 21 * 60_000 });
+    const s = queueSummary(at21, NOW / 1000);
+    expect(s.tone).toBe('amber');
+    expect(s.line).toMatch(/Read from chain 21 minutes ago\. That is longer ago than it should be: it is read every few minutes\.$/);
+    expect(isStale(new Date(NOW - 20 * 60_000), NOW / 1000)).toBe(false);
+    expect(isStale(new Date(NOW - 20 * 60_000 - 1_000), NOW / 1000)).toBe(true);
+    expect(isStale(null, NOW / 1000)).toBe(false);
+  });
+
+  it('an empty queue read long ago is amber too', () => {
+    const q = parseVaultQueue({ ...clone(), queued: [], read_at: NOW - 30 * 60_000 });
+    expect(queueSummary(q, NOW / 1000)).toMatchObject({ tone: 'amber', line: expect.stringMatching(/^Nothing is queued in the vault\. Read from chain 30 minutes ago\. That is longer ago/) });
+  });
+});
+
+describe("the programs are dated by their own read", () => {
+  it('their slot and time are kept, and their age is counted from that time', () => {
+    const q = parseVaultQueue({ ...clone(), read_at: NOW, programs_read_at: NOW - 300_000 });
+    expect(q).toMatchObject({ state: 'ok', programsSlot: ANSWER.programs_slot, programsReadAt: new Date(NOW - 300_000) });
+    expect(programsAge(q, NOW / 1000)).toBe('5 minutes');
+    expect(readAge(q, NOW / 1000)).toBe('under a minute');
+  });
+
+  it('rows that say no read of their own are not read; the queue is still said', () => {
+    const b = clone();
+    delete b.programs_read_at;
+    const q = parseVaultQueue(b);
+    expect(q.state).toBe('ok');
+    expect(q.programs.every((p) => !p.read && !p.matchesRegistry)).toBe(true);
+    expect(q).toMatchObject({ programsSlot: null, programsReadAt: null });
+    const no502 = parseVaultQueue({ state: 'unread', read_at: NOW, programs: clone().programs });
+    expect(no502.programs.every((p) => !p.read)).toBe(true);
   });
 });

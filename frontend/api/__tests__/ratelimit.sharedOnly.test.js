@@ -5,11 +5,35 @@
 // timeout (five seconds by default) with success: true and reason "timeout", not an error.
 // A bucket only the shared store can hold (sharedOnly, the split's asks of Jupiter) is
 // refused either way, and any other is admitted as before.
-import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from "vitest";
 
-const store = vi.hoisted(() => ({ mode: "throw" }));
+const store = vi.hoisted(() => ({ mode: "throw", redis: "ok", sets: new Map() }));
 
-vi.mock("@upstash/redis", () => ({ Redis: class FakeRedis {} }));
+// The store's sorted sets, for takeGlobalToken's log: each command as Redis does it, one
+// transaction applied whole. "throw" fails the transaction; "slow" never answers.
+vi.mock("@upstash/redis", () => ({
+  Redis: class FakeRedis {
+    multi() {
+      const ops = [];
+      const set = (k) => store.sets.get(k) ?? store.sets.set(k, new Map()).get(k);
+      const tx = {
+        zremrangebyscore: (k, min, max) => (ops.push(() => { let n = 0; for (const [m, sc] of set(k)) if (sc >= min && sc <= max) (set(k).delete(m), n++); return n; }), tx),
+        zadd: (k, { score, member }) => (ops.push(() => (set(k).set(member, score), 1)), tx),
+        zcard: (k) => (ops.push(() => set(k).size), tx),
+        pexpire: () => (ops.push(() => 1), tx),
+        exec: async () => {
+          if (store.redis === "throw") throw new Error("upstash unreachable");
+          if (store.redis === "slow") return new Promise(() => {});
+          return ops.map((op) => op());
+        },
+      };
+      return tx;
+    }
+    async zrem(k, m) {
+      return store.sets.get(k)?.delete(m) ? 1 : 0;
+    }
+  },
+}));
 vi.mock("@upstash/ratelimit", () => ({
   Ratelimit: class FakeRatelimit {
     static slidingWindow(n, window) { return { n, window }; }
@@ -95,30 +119,59 @@ describe("sharedOnly, with the shared store too slow (the SDK's timeout answers 
   });
 });
 
-// takeGlobalToken: the vault reader's refresh budget (vault-queue.js). It is never refused for an
-// unavailable store (the reader then makes no read and says so), but it never hands out a token
-// nobody counted: a store that errors or times out falls back to this instance's own count.
-describe("takeGlobalToken, with the shared store failing or slow", () => {
-  const take = async (identifier, n) => {
+// takeGlobalToken: the vault reader's refresh budget (vault-queue.js). Held by the shared store
+// only: with the store failing or slow it refuses, and no instance counts on its own. With the
+// store, it is exact: no more than `limit` admissions in any `windowSec`, across a window's edge too.
+describe("takeGlobalToken, against the shared store", () => {
+  const T0 = Date.UTC(2026, 11, 10, 12, 0, 0);
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    store.redis = "ok";
+    store.mode = "ok"; // the request limiters' store answers yes: the budget must not lean on it
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    store.redis = "ok";
+    store.sets.clear();
+  });
+  const take = async (identifier, n, limit = 6) => {
     const out = [];
-    for (let i = 0; i < n; i++) out.push(await rl.takeGlobalToken({ limit: 2, windowSec: 60, identifier }));
+    for (let i = 0; i < n; i++) out.push(await rl.takeGlobalToken({ limit, windowSec: 60, identifier }));
     return out;
   };
 
-  it("a timeout is no count: it falls back to this instance's count, never to tokens without end", async () => {
+  it("six in any 60 seconds, across a window's edge too: six just before a minute's end leave none 55 seconds later", async () => {
+    vi.setSystemTime(T0 + 59_900);
+    expect(await take("edge", 7)).toEqual([true, true, true, true, true, true, false]);
+    vi.setSystemTime(T0 + 115_000);
+    expect(await take("edge", 6)).toEqual([false, false, false, false, false, false]);
+    vi.setSystemTime(T0 + 119_901); // the first six are now more than 60 seconds old
+    expect(await take("edge", 7)).toEqual([true, true, true, true, true, true, false]);
+  });
+
+  it("keeps only what it admitted: a refused take is taken out of the log again", async () => {
+    vi.setSystemTime(T0);
+    await take("log", 10, 3);
+    expect([...store.sets.keys()]).toEqual(["tegridy:log-budget:log"]);
+    expect(store.sets.get("tegridy:log-budget:log").size).toBe(3);
+  });
+
+  it("a store that fails is a refusal, not this instance's own count", async () => {
+    store.redis = "throw";
+    vi.setSystemTime(T0);
+    expect(await take("erroring-budget", 3)).toEqual([false, false, false]);
+  });
+
+  it("a store slower than one second is a refusal, given within that second", async () => {
+    store.redis = "slow";
     store.mode = "timeout";
-    expect(await take("slow-budget", 4)).toEqual([true, true, false, false]);
-  });
-
-  it("an erroring store falls back to this instance's count too", async () => {
-    store.mode = "throw";
-    expect(await take("erroring-budget", 3)).toEqual([true, true, false]);
-  });
-
-  it("an answer the store counted is the store's answer", async () => {
-    store.mode = "ok";
-    expect(await take("counted-budget", 3)).toEqual([true, true, true]);
-    store.mode = "full";
-    expect(await take("full-budget", 1)).toEqual([false]);
+    vi.setSystemTime(T0);
+    let got = "pending";
+    const p = rl.takeGlobalToken({ limit: 6, windowSec: 60, identifier: "slow-budget" }).then((v) => (got = v));
+    await vi.advanceTimersByTimeAsync(999);
+    expect(got).toBe("pending");
+    await vi.advanceTimersByTimeAsync(1);
+    await p;
+    expect(got).toBe(false);
   });
 });

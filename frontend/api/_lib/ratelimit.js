@@ -64,6 +64,7 @@
 
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
+import { randomUUID } from 'node:crypto';
 
 let limiterCache = new Map();
 let redisClient = null;
@@ -379,35 +380,57 @@ export async function checkGlobalLimit(res, opts) {
   return true;
 }
 
+// A budget that only the shared store may hold (takeGlobalToken) is refused when the store is
+// missing, failing or slow, and nothing else stands in for it.
+const BUDGET_TIMEOUT_MS = 1_000;
+function refuseBudget(identifier, why) {
+  console.error(`[ratelimit] "${identifier}" budget: the shared store ${why}; refusing.`);
+  return false;
+}
+
 /**
  * Takes one token from a budget shared by every caller and every instance, keyed only by
  * `identifier`, and answers no one: for upstream work a handler does on its own account (a cache
- * refresh), which no per-request limit counts. Its bucket is its own (`-budget`), so a request
- * breaker of the same name never spends it. Same Upstash-with-in-memory-fallback as
- * checkGlobalLimit: a store that is missing, erroring or too slow falls back to this instance's
- * own count, never to no limit. Too slow is the SDK's "timeout" answer (see refuseUnshared): it
- * says success: true, and nothing was counted, so it is never taken as a token.
+ * refresh), which no per-request limit counts.
+ *
+ * Exact: the shared store keeps the time of every admission (a sorted set under its own key, so a
+ * request breaker of the same name never spends it), and a token is given only while fewer than
+ * `limit` admissions fall in the `windowSec` ending now. Upstash's slidingWindow is not used here:
+ * it weighs the window before by its elapsed share and rounds down, so it can admit close to twice
+ * `limit` across a window's edge. In one transaction the store drops admissions older than the
+ * window, adds this one and counts; past `limit`, this one is taken out again and refused. Two
+ * callers racing at the limit can both be refused, never both admitted past it.
+ *
+ * Shared only. With the store missing, erroring or slower than BUDGET_TIMEOUT_MS this refuses:
+ * a count held by one instance would let every instance spend the whole budget. The caller then
+ * makes no read and says so.
  *
  * @param {{ limit: number, windowSec: number, identifier: string }} opts
  * @returns {Promise<boolean>} true = allowed
  */
 export async function takeGlobalToken({ limit, windowSec, identifier }) {
-  const budgetOpts = { limit, windowSec, identifier: `${identifier}-budget` };
-  const limiter = getLimiter(budgetOpts);
-  const local = () => memoryRateLimit(`${budgetOpts.identifier}:global`, limit, windowSec).success;
-  if (!limiter) {
-    warnDegraded('not configured');
-    return local();
-  }
+  const redis = getRedis();
+  if (!redis) return refuseBudget(identifier, 'is not configured');
+  const key = `tegridy:${identifier}-budget:log`;
+  const windowMs = windowSec * 1000;
+  const now = Date.now();
+  const member = `${now}:${randomUUID()}`;
+  let timer;
   try {
-    const { success, reason } = await limiter.limit('global');
-    if (reason !== 'timeout') return success;
-    warnDegraded('timing out');
-    return local();
+    const answer = redis.multi().zremrangebyscore(key, 0, now - windowMs).zadd(key, { score: now, member }).zcard(key).pexpire(key, windowMs).exec();
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`no answer in ${BUDGET_TIMEOUT_MS} ms`)), BUDGET_TIMEOUT_MS);
+    });
+    const [, , count] = await Promise.race([answer, late]);
+    if (Number.isSafeInteger(count) && count <= limit) return true;
+    // Over the limit (or an answer that is not a count): this admission is taken back. If that
+    // fails it stays counted, which only refuses more.
+    redis.zrem(key, member).catch(() => {});
+    return false;
   } catch (err) {
-    console.error('[ratelimit] upstash error (budget):', err?.message ?? err);
-    warnDegraded('erroring');
-    return local();
+    return refuseBudget(identifier, `failed (${err?.message ?? err})`);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

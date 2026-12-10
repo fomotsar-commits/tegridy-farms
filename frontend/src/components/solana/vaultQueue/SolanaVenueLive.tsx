@@ -1,6 +1,6 @@
 import { CardArt } from '../../ui/CardArt';
 import { FinePrint } from '../../ui/FinePrint';
-import { notReadRows, readAge, useNowSecs, useVaultQueue, waitWords, type ProgramRow, type VaultQueue } from '../../../lib/solana/vaultQueue';
+import { isStale, notReadRows, programsAge, readAge, useNowSecs, useVaultQueue, waitWords, type ProgramRow, type VaultQueue } from '../../../lib/solana/vaultQueue';
 import { VAULT } from '../../../../api/_lib/venuePrograms.js';
 import { QueuedVaultChanges } from './QueuedVaultChanges';
 
@@ -17,10 +17,12 @@ import { QueuedVaultChanges } from './QueuedVaultChanges';
 /** Before the first answer: the four rows, each not read. */
 const NOT_READ_ROWS = notReadRows();
 
-type Tone = 'ok' | 'differs' | 'unread' | 'earlier';
+type Tone = 'ok' | 'old' | 'differs' | 'unread' | 'earlier';
 const TONE: Record<Tone, { mark: string; words: string; cls: string }> = {
   // Said with the read's age: "Matched our record 3 minutes ago".
   ok: { mark: '✓', words: 'Matched our record', cls: 'text-[#22c55e]' },
+  // A match read more than 20 minutes ago (STALE_AFTER_SECS): said with its age, never green.
+  old: { mark: '!', words: 'Matched our record', cls: 'text-amber-300' },
   differs: { mark: '!', words: 'Differed from our record', cls: 'text-amber-300' },
   unread: { mark: '–', words: 'Not read', cls: 'text-white/60' },
   // Read at the start of the check and matched, but not read again at its end: never green.
@@ -29,7 +31,7 @@ const TONE: Record<Tone, { mark: string; words: string; cls: string }> = {
 
 function Mark({ tone, ago }: { tone: Tone; ago: string | null }) {
   const t = TONE[tone];
-  const words = ago !== null && (tone === 'ok' || tone === 'differs') ? `${t.words} ${ago} ago` : t.words;
+  const words = ago !== null && (tone === 'ok' || tone === 'old' || tone === 'differs') ? `${t.words} ${ago} ago` : t.words;
   return (
     <span className={`text-[11px] font-semibold whitespace-nowrap ${t.cls}`} data-tone={tone}>
       <span aria-hidden="true">{t.mark}</span> {words}
@@ -41,10 +43,10 @@ const Mono = ({ children }: { children: string }) => (
   <span className="block font-mono text-[11px] tracking-tight text-white/80 [overflow-wrap:anywhere]">{children}</span>
 );
 
-function ProgramLine({ p, vault, ago }: { p: ProgramRow; vault: string; ago: string | null }) {
-  // A row is said as read only with when it was read.
+function ProgramLine({ p, vault, ago, old }: { p: ProgramRow; vault: string; ago: string | null; old: boolean }) {
+  // A row is said as read only with when it was read: the programs' own read, not the whole answer's.
   const read = p.read && ago !== null;
-  const tone: Tone = !read ? 'unread' : p.matchesRegistry ? 'ok' : 'differs';
+  const tone: Tone = !read ? 'unread' : !p.matchesRegistry ? 'differs' : old ? 'old' : 'ok';
   const key = !read || !p.upgradeAuthorityRead
     ? 'not read'
     : p.upgradeAuthority === null
@@ -75,7 +77,7 @@ function ProgramLine({ p, vault, ago }: { p: ProgramRow; vault: string; ago: str
   );
 }
 
-function VaultLine({ q, ago }: { q: VaultQueue | null; ago: string | null }) {
+function VaultLine({ q, ago, old }: { q: VaultQueue | null; ago: string | null; old: boolean }) {
   const m = q?.multisig ?? null;
   if (m === null || ago === null) {
     return (
@@ -86,7 +88,7 @@ function VaultLine({ q, ago }: { q: VaultQueue | null; ago: string | null }) {
     );
   }
   // A difference is said whenever it was read; a match only when the rules were read again at the end.
-  const tone: Tone = !m.matchesRegistry ? 'differs' : m.checkedAtEnd ? 'ok' : 'earlier';
+  const tone: Tone = !m.matchesRegistry ? 'differs' : !m.checkedAtEnd ? 'earlier' : old ? 'old' : 'ok';
   const wait = waitWords(m.timeLockSecs);
   return (
     <li className="py-2.5 space-y-1" data-testid="venue-vault" data-tone={tone}>
@@ -106,7 +108,7 @@ function VaultLine({ q, ago }: { q: VaultQueue | null; ago: string | null }) {
       {!m.matchesRegistry && (
         <ul className="text-amber-300 text-[12px] list-disc pl-5">
           {m.problems.map((x) => (
-            <li key={x}>{x}</li>
+            <li key={x} className="[overflow-wrap:anywhere]">{x}</li>
           ))}
         </ul>
       )}
@@ -117,7 +119,9 @@ function VaultLine({ q, ago }: { q: VaultQueue | null; ago: string | null }) {
 /** The card. `artPageId`/`artIdx` name its registered art surface (lib/artSurfaces.ts). */
 export function SolanaVenueLive({ artPageId, artIdx }: { artPageId: string; artIdx: number }) {
   const q = useVaultQueue();
-  const ago = readAge(q, useNowSecs(q));
+  const now = useNowSecs(q);
+  const ago = readAge(q, now);
+  const progAgo = programsAge(q, now);
   return (
     <section
       className="relative isolate rounded-2xl p-4 md:p-5"
@@ -133,9 +137,9 @@ export function SolanaVenueLive({ artPageId, artIdx }: { artPageId: string; artI
         Our four Solana programs and the vault that holds them, read from chain and checked against our address record.
       </p>
       <ul className="mb-3">
-        <VaultLine q={q} ago={ago} />
+        <VaultLine q={q} ago={ago} old={isStale(q?.readAt ?? null, now)} />
         {(q?.programs ?? NOT_READ_ROWS).map((p) => (
-          <ProgramLine key={p.id} p={p} vault={q?.multisig?.vault ?? VAULT} ago={ago} />
+          <ProgramLine key={p.id} p={p} vault={q?.multisig?.vault ?? VAULT} ago={progAgo} old={isStale(q?.programsReadAt ?? null, now)} />
         ))}
       </ul>
       <div className="pt-3" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>
@@ -148,7 +152,8 @@ export function SolanaVenueLive({ artPageId, artIdx }: { artPageId: string; artI
           (scripts/addresses.json in the source). When they differ, the row says what the chain shows and what the record says. The vault
           row reads its multisig: how many keys must approve and how long an approved action waits. Read every few minutes, for everyone at
           once, and kept in between: each row says how long ago it was read, so a green row is a match as of that read, not a check made as
-          you look.
+          you look. A read more than 20 minutes old is never green.
+          {q?.programsSlot ? ` The programs were read at slot ${q.programsSlot.toLocaleString('en-US')}, no earlier than the vault's own read.` : ''}
         </p>
       </FinePrint>
     </section>

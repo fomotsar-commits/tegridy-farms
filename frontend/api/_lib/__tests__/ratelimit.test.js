@@ -13,8 +13,8 @@
 //
 //   The fix: only ever read `request.ip`, then `x-real-ip`, then XFF[last].
 
-import { describe, it, expect } from "vitest";
-import { extractIp, buildRateLimitKey, ipBucket, memoryRateLimit, checkRateLimit, checkGlobalLimit, takeGlobalToken } from "../ratelimit.js";
+import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
+import { extractIp, buildRateLimitKey, ipBucket, memoryRateLimit, checkRateLimit } from "../ratelimit.js";
 
 function makeReq({ ip, headers = {} } = {}) {
   return { ip, headers };
@@ -228,19 +228,27 @@ describe("checkRateLimit — no Upstash configured (degraded mode)", () => {
   });
 });
 
-describe("takeGlobalToken — a budget shared by every instance, for a handler's own upstream work", () => {
-  it("allows `limit` takes a window, then refuses, and answers no one", async () => {
-    const identifier = `t-token-${Math.random()}`;
-    const takes = [];
-    for (let i = 0; i < 3; i++) takes.push(await takeGlobalToken({ limit: 2, windowSec: 60, identifier }));
-    expect(takes).toEqual([true, true, false]);
+// takeGlobalToken against a store that is not there. Isolated from a developer's own Upstash
+// settings: both are cleared and the module is loaded afresh, so no call can reach a real store.
+// What it does with a store, slow, failing or counting, is in api/__tests__/ratelimit.sharedOnly.test.js.
+describe("takeGlobalToken — with no shared store, no token", () => {
+  let fresh;
+  beforeAll(async () => {
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "");
+    vi.resetModules();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    fresh = await import("../ratelimit.js");
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
-  it("keeps a bucket of its own: the request breaker of the same name never spends it", async () => {
-    const identifier = `t-token-own-${Math.random()}`;
-    const res = { setHeader() {}, status() { return this; }, json() { return this; } };
-    await checkGlobalLimit(res, { limit: 1, windowSec: 60, identifier });
-    expect(await checkGlobalLimit(res, { limit: 1, windowSec: 60, identifier })).toBe(false);
-    expect(await takeGlobalToken({ limit: 1, windowSec: 60, identifier })).toBe(true);
+  it("refuses every take: a count held by one instance would let each instance spend the whole budget", async () => {
+    const takes = [];
+    for (let i = 0; i < 3; i++) takes.push(await fresh.takeGlobalToken({ limit: 2, windowSec: 60, identifier: "t-token-unshared" }));
+    expect(takes).toEqual([false, false, false]);
   });
 });

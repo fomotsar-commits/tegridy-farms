@@ -23,7 +23,7 @@ vi.mock("../ratelimit.js", () => ({
   checkGlobalLimit: vi.fn(async () => true),
   takeGlobalToken: vi.fn(async () => true),
 }));
-const { takeGlobalToken } = await import("../ratelimit.js");
+const { takeGlobalToken, checkRateLimit, checkGlobalLimit } = await import("../ratelimit.js");
 
 const {
   handleVaultQueue,
@@ -396,7 +396,9 @@ describe("the words", () => {
 
   it("config actions say what they change in the vault's own rules", () => {
     expect(describeConfigAction({ tag: 2, newThreshold: 1 }).say).toMatch(/1 of/);
-    expect(describeConfigAction({ tag: 3, newTimeLock: 0 }).say).toMatch(/0 seconds|no wait/i);
+    expect(describeConfigAction({ tag: 3, newTimeLock: 0 }).say).toBe("Remove the wait after approval: a change could then run as soon as it is approved.");
+    expect(describeConfigAction({ tag: 3, newTimeLock: 3_600 }).say).toBe("Change the wait after approval to 1 hour.");
+    expect(describeConfigAction({ tag: 3, newTimeLock: 172_800 }).say).toBe("Change the wait after approval to 48 hours.");
     expect(describeConfigAction({ tag: 3, newTimeLock: 0 }).kind).toBe("keys");
   });
 });
@@ -734,7 +736,7 @@ describe("the programs and the queue are read side by side: one failing never ta
    * A chain where every upstream fails one read and answers the rest. 503 marks each upstream
    * failed for the rest of the read; a JSON-RPC error is the chain's answer to that call alone.
    */
-  const RPC_ERROR = JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32005, message: "Node is unhealthy" } });
+  const RPC_ERROR = JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32602, message: "Invalid params" } }); // the chain's own answer
   const down = (read, how = "503", opts = {}) =>
     serveChain({
       ...opts,
@@ -762,6 +764,7 @@ describe("the programs and the queue are read side by side: one failing never ta
     last_deploy_slot: null,
     matches_registry: false,
     problems: [],
+    complete: false,
   });
   /** The vault's multisig when it was not read: every rule it would state is null, so it is never green. */
   const NOT_READ_MULTISIG = {
@@ -854,7 +857,7 @@ describe("the programs and the queue are read side by side: one failing never ta
     ms.writeUInt32LE(3_600, 74); // the wait after approval, cut from 2 days to 1 hour
     const override = { [FX.multisig.address]: { ...FX.multisig, data: ms.toString("base64") } };
     const right = JSON.parse(JSON.stringify(await readVaultQueue({ fetchImpl: serveChain({ override }).fetchImpl, env: ENV, nowMs: () => NOW })));
-    expect(right.multisig).toMatchObject({ read: true, time_lock_secs: 3_600, matches_registry: false, problems: ["timeLock is 3600, the registry says 172800"] });
+    expect(right.multisig).toMatchObject({ read: true, time_lock_secs: 3_600, matches_registry: false, problems: ["The wait is 1 hour. Our record says 48 hours."] });
     __resetVaultQueue();
     const r = respond();
     await handleVaultQueue(GET, r, { fetchImpl: down("proposals", "503", { override }).fetchImpl, env: ENV, nowMs: () => NOW });
@@ -913,7 +916,7 @@ describe("the vault's rules are read again after the scan: a queue is judged onl
     await handleVaultQueue({ method: "GET", headers: {}, query: {} }, r, { fetchImpl, env: ENV, nowMs: () => NOW });
     expect(r.statusCode).toBe(502);
     expect(r.headers["cache-control"]).toBe("private, no-store");
-    expect(r.body.detail).toMatch(/rules changed/);
+    expect(r.body.detail).toBe("the vault changed while its queue was read");
     expect(r.body.queued).toBeUndefined();
     expect(r.body.multisig).toEqual(right.multisig);
     const before = calls.length;
@@ -934,7 +937,7 @@ describe("the vault's rules are read again after the scan: a queue is judged onl
 });
 
 describe("a refresh is bounded: a budget of tries, retries included, and nothing still running when it settles", () => {
-  const RPC_ERROR = JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32005, message: "Node is unhealthy" } });
+  const RPC_ERROR = JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32602, message: "Invalid params" } }); // the chain's own answer
   const msAt = (index) => {
     const b = Buffer.from(FX.multisig.data, "base64");
     b.writeBigUInt64LE(BigInt(index), 78);
@@ -1205,5 +1208,317 @@ describe("the reader's share of the chain: a failed read is not tried again at o
     expect(takeGlobalToken).toHaveBeenCalledWith({ limit: REFRESHES_PER_MIN, windowSec: 60, identifier: "vault-queue-refresh" });
     // A refresh makes at most MAX_TRIES calls: this reader's most, a minute, of the upstreams /api/solrpc shares.
     expect(REFRESHES_PER_MIN * MAX_TRIES).toBeLessThanOrEqual(180);
+  });
+});
+
+// ── Round 12: the independent read at 390 and CodeRabbit's review of 04afaeaa4 ──────────────
+
+/** A vault transaction account whose message holds no instruction (and no lookup), as Squads accepts one. */
+function emptyVaultTx(data) {
+  const b = Buffer.from(data, "base64");
+  let o = 8 + 32 + 32 + 8 + 1 + 1 + 1; // discriminator, multisig, creator, index, bump, vault index, vault bump
+  o += 4 + b.readUInt32LE(o); // ephemeral signer bumps
+  o += 3; // num_signers, num_writable_signers, num_writable_non_signers
+  o += 4 + 32 * b.readUInt32LE(o); // account keys
+  return Buffer.concat([b.subarray(0, o), Buffer.alloc(8)]).toString("base64"); // no instruction, no lookup
+}
+/** The fixture's proposal `i` with its status tag set (0 draft, 1 active, 3 approved), timestamp kept. */
+function proposalWithStatus(i, tag) {
+  const p = FX.proposals[i];
+  const b = Buffer.from(p.data, "base64");
+  b[48] = tag;
+  return { [p.address]: { ...p, data: b.toString("base64") } };
+}
+/** The fixture's multisig with its wait and stale index set. */
+function multisigWith({ timeLock, stale } = {}) {
+  const b = Buffer.from(FX.multisig.data, "base64");
+  if (timeLock !== undefined) b.writeUInt32LE(timeLock, 74);
+  if (stale !== undefined) b.writeBigUInt64LE(BigInt(stale), 86);
+  return { ...FX.multisig, data: b.toString("base64") };
+}
+const respondR12 = () => {
+  const r = { headers: {}, statusCode: 0, body: null };
+  r.setHeader = (k, v) => { r.headers[k.toLowerCase()] = v; };
+  r.status = (s) => { r.statusCode = s; return r; };
+  r.json = (b) => { r.body = JSON.parse(JSON.stringify(b)); return r; };
+  r.end = () => r;
+  return r;
+};
+
+describe("an empty vault transaction is one unreadable row, never the whole queue's undoing", () => {
+  it("decodes as unreadable: it holds no instruction", () => {
+    const t = decodeTransactionAccount(b64(emptyVaultTx(FX.transactions[39].data)));
+    expect(t).toEqual({ type: "unreadable", actions: [], why: "it holds no instruction" });
+  });
+
+  it("the rest of the queue is still read and said", async () => {
+    const tx = FX.transactions[39];
+    const { fetchImpl } = chain({ override: { [tx.address]: { ...tx, data: emptyVaultTx(tx.data) } } });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.state).toBe("ok");
+    expect(q.queued.map((p) => p.index)).toEqual([18, 37, 39]);
+    expect(q.queued.find((p) => p.index === 39)).toMatchObject({ type: "unreadable", why_unreadable: "it holds no instruction", actions: [] });
+    expect(q.queued.find((p) => p.index === 18).actions.length).toBeGreaterThan(0);
+  });
+});
+
+describe("the last re-read of the vault's rules comes back as junk: the rules first read stay", () => {
+  const junk = { ...FX.multisig, data: Buffer.alloc(60, 7).toString("base64") };
+  const cut = multisigWith({ timeLock: 3_600 });
+
+  it("a cut wait already read is still said, as not checked again, and the reason never claims a change", async () => {
+    let reads = 0;
+    const { fetchImpl } = serveChain({
+      override: { [MULTISIG]: cut },
+      fn: (impl) => async (url, init) => {
+        const keys = JSON.parse(init.body).params[0];
+        if (READS.multisig(keys) && ++reads === 2) return impl(url, init).then(async (res) => {
+          const j = await res.json();
+          j.result.value[0] = { ...j.result.value[0], data: [junk.data, "base64"] };
+          return new Response(JSON.stringify(j), { status: 200 });
+        });
+        return impl(url, init);
+      },
+    });
+    const r = respondR12();
+    await handleVaultQueue({ method: "GET", headers: {}, query: {} }, r, { fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(r.statusCode).toBe(502);
+    expect(r.body.multisig).toMatchObject({ read: true, time_lock_secs: 3_600, checked_at_end: false, read_slot: FX.slot, problems: ["The wait is 1 hour. Our record says 48 hours."] });
+    expect(r.body.detail).toBe("the vault's rules could not be read again at the end of the check");
+    expect(r.body.detail).not.toMatch(/changed/);
+  });
+});
+
+describe("a program row trusts a code account only from the loader", () => {
+  it("a code account another program owns is a mismatch, and its key and slot are not read", async () => {
+    const pd = FX.programs[VENUE_PROGRAMS[0].program].programData;
+    const { fetchImpl } = chain({ override: { [pd.address]: { ...pd, owner: SQUADS_PROGRAM } } });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.programs[0]).toMatchObject({ read: true, matches_registry: false, upgrade_authority: null, upgrade_authority_read: false, last_deploy_slot: null });
+    expect(q.programs[0].problems).toEqual([`its code account is owned by ${SQUADS_PROGRAM}, not the upgradeable loader`]);
+    expect(q.programs.slice(1).every((p) => p.matches_registry)).toBe(true);
+  });
+});
+
+describe("an upgrade key that could not be decoded is not a whole answer", () => {
+  it("not kept for the long window, and never at the edge: a later read may decode it", async () => {
+    const cp = FX.programs["7ghzbbmq59QEbdweSzM1ggpeBH1Q2CyxZg4Tr2x8Aso"].programData;
+    const short = Buffer.from(cp.data, "base64").subarray(0, 20).toString("base64");
+    const { fetchImpl, calls } = chain({ override: { [cp.address]: { ...cp, data: short } } });
+    let t = NOW;
+    const r = respondR12();
+    await handleVaultQueue({ method: "GET", headers: {}, query: {} }, r, { fetchImpl, env: ENV, nowMs: () => t });
+    expect(r.statusCode).toBe(200);
+    expect(r.body.programs[1]).toMatchObject({ read: true, upgrade_authority_read: false, complete: false });
+    expect(r.headers["cache-control"]).toBe("private, no-store");
+    const before = calls.length;
+    t = NOW + RETRY_AFTER_MS;
+    await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => t });
+    expect(calls.length).toBeGreaterThan(before); // read again after the half-minute, not after CACHE_MS
+  });
+});
+
+describe("an upstream that says it is unhealthy (-32005) is that upstream failing", () => {
+  it("the next upstream is asked, and the queue is read", async () => {
+    const unhealthy = JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32005, message: "Node is unhealthy" } });
+    const { fetchImpl, calls } = serveChain({ fn: (impl) => vi.fn(async (url, init) => (url === ENV.SOLANA_RPC_URL ? new Response(unhealthy, { status: 200 }) : impl(url, init))) });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.state).toBe("ok");
+    expect(q.queued.map((p) => p.index)).toEqual([18, 37, 39]);
+    expect(new Set(fetchImpl.mock.calls.map(([u]) => u))).toEqual(new Set([ENV.SOLANA_RPC_URL, "https://api.mainnet-beta.solana.com"]));
+    expect(calls.length).toBeGreaterThan(0);
+  });
+});
+
+describe("a body cut off at the size cap is let go through its reader, and that is waited for too", () => {
+  it("the refresh does not settle while the reader's cancel is still running", async () => {
+    let release;
+    const gate = new Promise((ok) => { release = ok; });
+    let letGo = false;
+    const huge = new Uint8Array(2_000_001);
+    const { fetchImpl } = serveChain({
+      fn: (impl) => async (url, init) =>
+        url === ENV.SOLANA_RPC_URL && READS.programs(JSON.parse(init.body).params[0])
+          ? new Response(new ReadableStream({ pull: (c) => c.enqueue(huge), cancel: () => gate.then(() => { letGo = true; }) }), { status: 200 })
+          : impl(url, init),
+    });
+    let settled = false;
+    const read = readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW }).finally(() => { settled = true; });
+    await new Promise((ok) => setTimeout(ok, 20));
+    expect(settled).toBe(false);
+    release();
+    const q = await read;
+    expect(letGo).toBe(true);
+    expect(q.state).toBe("ok");
+    expect(q.programs.every((p) => p.read)).toBe(true);
+  });
+});
+
+describe("the programs are read from the vault's own slot on, and dated by their own read", () => {
+  it("a node behind the vault's first read is refused for the programs: an old upgrade key is never shown as fresh", async () => {
+    const env = { SOLANA_RPC_URL: "https://rpc.test" };
+    // The keyed node lags 50 slots on the programs, where the first program does not exist yet.
+    const { fetchImpl, calls } = chain({ lag: { url: env.SOLANA_RPC_URL, hide: [VENUE_PROGRAMS[0].program] } });
+    const q = await readVaultQueue({ fetchImpl, env, nowMs: () => NOW });
+    const programsCalls = calls.filter((c) => c.keys.includes(VENUE_PROGRAMS[0].program));
+    expect(programsCalls.every((c) => c.minContextSlot === FX.slot)).toBe(true);
+    expect(q.programs.every((p) => p.read && p.matches_registry)).toBe(true);
+    expect(q.programs_slot).toBe(FX.slot);
+  });
+
+  it("their own time, not the time the whole read ended", async () => {
+    let t = NOW;
+    let rules = 0;
+    const { fetchImpl } = chain({
+      onCall: ({ keys }) => {
+        if (READS.multisig(keys) && ++rules === 2) t = NOW + 5_000; // the end of the read, five seconds on
+      },
+    });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => t });
+    expect(q.programs_read_at).toBe(NOW);
+    expect(q.read_at).toBe(NOW + 5_000);
+  });
+
+  it("never older than the programs this instance already showed", async () => {
+    let behind = false;
+    const { fetchImpl } = chain({ slotOf: () => (behind ? FX.slot - 10 : FX.slot) });
+    let t = NOW;
+    const first = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => t });
+    expect(first.programs_slot).toBe(FX.slot);
+    behind = true; // every node now answers from ten slots back
+    t = NOW + CACHE_MS;
+    const second = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => t });
+    expect(second.programs.every((p) => !p.read)).toBe(true);
+    expect(second.programs_slot).toBeNull();
+  });
+
+  it("a 502 carries the programs' own slot and time too", async () => {
+    const { fetchImpl } = serveChain({
+      fn: (impl) => async (url, init) => (READS.proposals(JSON.parse(init.body).params[0]) ? new Response("down", { status: 503 }) : impl(url, init)),
+    });
+    const r = respondR12();
+    await handleVaultQueue({ method: "GET", headers: {}, query: {} }, r, { fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(r.statusCode).toBe(502);
+    expect(r.body).toMatchObject({ programs_slot: FX.slot, programs_read_at: NOW });
+  });
+});
+
+describe("the 502 says only the reader's own words", () => {
+  it("an upstream's own error message never reaches `detail`", async () => {
+    const fetchImpl = async () => {
+      throw new TypeError("fetch failed: connect ECONNREFUSED https://secret-host.test/?api-key=SECRETKEY123");
+    };
+    const r = respondR12();
+    await handleVaultQueue({ method: "GET", headers: {}, query: {} }, r, { fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(r.statusCode).toBe(502);
+    expect(r.body.detail).not.toMatch(/secret|ECONNREFUSED|fetch failed/i);
+  });
+});
+
+describe("the route's guards: origin gate, per-address limit, breaker; and a kept answer charges neither", () => {
+  const GET = { method: "GET", headers: {}, query: {} };
+  beforeEach(() => {
+    checkRateLimit.mockClear();
+    checkGlobalLimit.mockClear();
+  });
+
+  it("a page from another site is refused before anything is charged or read (production)", async () => {
+    vi.stubEnv("NODE_ENV", "production"); // the gate is open in development, as on every route
+    const { fetchImpl, calls } = chain();
+    const r = respondR12();
+    try {
+      await handleVaultQueue({ ...GET, headers: { origin: "https://elsewhere.example" } }, r, { fetchImpl, env: ENV, nowMs: () => NOW });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(r.statusCode).toBe(403);
+    expect(calls).toHaveLength(0);
+    expect(checkRateLimit).not.toHaveBeenCalled();
+  });
+
+  it("a cold request is charged per address (60 a minute) and to the breaker (600 a minute)", async () => {
+    const { fetchImpl } = chain();
+    await handleVaultQueue(GET, respondR12(), { fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(checkRateLimit).toHaveBeenCalledTimes(1);
+    expect(checkRateLimit.mock.calls[0][0]).toBe(GET);
+    expect(checkRateLimit.mock.calls[0][2]).toEqual({ limit: 60, windowSec: 60, identifier: "vault-queue" });
+    expect(checkGlobalLimit).toHaveBeenCalledTimes(1);
+    expect(checkGlobalLimit.mock.calls[0][1]).toEqual({ limit: 600, windowSec: 60, identifier: "vault-queue" });
+  });
+
+  it("over the per-address limit: nothing is read", async () => {
+    checkRateLimit.mockResolvedValueOnce(false);
+    const { fetchImpl, calls } = chain();
+    await handleVaultQueue(GET, respondR12(), { fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(calls).toHaveLength(0);
+    expect(checkGlobalLimit).not.toHaveBeenCalled();
+  });
+
+  it("the breaker open: nothing is read", async () => {
+    checkGlobalLimit.mockResolvedValueOnce(false);
+    const { fetchImpl, calls } = chain();
+    await handleVaultQueue(GET, respondR12(), { fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("a kept answer is given before any limit is charged: a flood that costs the chain nothing cannot spend the breaker", async () => {
+    const { fetchImpl } = chain();
+    await handleVaultQueue(GET, respondR12(), { fetchImpl, env: ENV, nowMs: () => NOW });
+    checkRateLimit.mockClear();
+    checkGlobalLimit.mockClear();
+    checkGlobalLimit.mockResolvedValue(false); // the breaker open for everyone
+    try {
+      for (let i = 0; i < 5; i++) {
+        const r = respondR12();
+        await handleVaultQueue(GET, r, { fetchImpl, env: ENV, nowMs: () => NOW + 1_000 });
+        expect(r.statusCode).toBe(200);
+      }
+    } finally {
+      checkGlobalLimit.mockResolvedValue(true);
+    }
+    expect(checkRateLimit).not.toHaveBeenCalled();
+    expect(checkGlobalLimit).not.toHaveBeenCalled();
+  });
+
+  it("a request that joins a read already running is charged per address, not to the breaker", async () => {
+    let release;
+    const gate = new Promise((ok) => { release = ok; });
+    let started;
+    const reading = new Promise((ok) => { started = ok; });
+    const { fetchImpl } = chain({ onCall: async () => { started(); await gate; } });
+    const a = handleVaultQueue(GET, respondR12(), { fetchImpl, env: ENV, nowMs: () => NOW });
+    await reading; // the first request's read is running
+    const b = handleVaultQueue(GET, respondR12(), { fetchImpl, env: ENV, nowMs: () => NOW });
+    await new Promise((ok) => setTimeout(ok, 10));
+    release();
+    await Promise.all([a, b]);
+    expect(checkRateLimit).toHaveBeenCalledTimes(2);
+    expect(checkGlobalLimit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("which proposals are listed, at the boundaries", () => {
+  it("a draft is listed: one key can open one, and it can still be voted on", async () => {
+    const { fetchImpl } = chain({ override: proposalWithStatus(39, 0) });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.queued.find((p) => p.index === 39)).toMatchObject({ status: "draft", can_still_run: true });
+  });
+
+  it("a proposal at the stale index itself is stale: it can no longer be approved", async () => {
+    const { fetchImpl } = chain({ override: { ...proposalWithStatus(39, 1), [MULTISIG]: multisigWith({ stale: 39 }) } });
+    const q = await readVaultQueue({ fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.queued.find((p) => p.index === 39)).toMatchObject({ status: "active", can_still_run: false });
+    const { fetchImpl: one } = chain({ override: { ...proposalWithStatus(39, 1), [MULTISIG]: multisigWith({ stale: 38 }) } });
+    __resetVaultQueue();
+    const q2 = await readVaultQueue({ fetchImpl: one, env: ENV, nowMs: () => NOW });
+    expect(q2.queued.find((p) => p.index === 39)).toMatchObject({ status: "active", can_still_run: true });
+  });
+});
+
+describe("a spending limit in SOL is said in SOL", () => {
+  it("500 SOL, not 500000000000 base units", () => {
+    const a = describeConfigAction({ tag: 4, createKey: K(1), vaultIndex: 0, mint: "11111111111111111111111111111111", amount: 500_000_000_000n, period: 1, members: [K(2)], destinations: [] });
+    expect(a.say).toContain("spend up to 500 SOL from vault 0 a day");
+    expect(a.say).not.toMatch(/base units/);
   });
 });

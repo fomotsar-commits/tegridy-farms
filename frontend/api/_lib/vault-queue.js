@@ -134,13 +134,25 @@ export const RETRY_AFTER_MS = 30_000;
  * calls a minute of the upstreams /api/solrpc shares, so swaps keep the rest.
  */
 export const REFRESHES_PER_MIN = 6;
+/** The route's own limits: per address, and the breaker for everyone (charged only when a read may start). */
+export const ROUTE_LIMIT = Object.freeze({ limit: 60, windowSec: 60, identifier: "vault-queue" });
+export const ROUTE_BREAKER = Object.freeze({ limit: 600, windowSec: 60, identifier: "vault-queue" });
 const REFRESH_BUDGET = { limit: REFRESHES_PER_MIN, windowSec: 60, identifier: "vault-queue-refresh" };
 
 let cache = null; // { at, ms, answer } or { at, ms, error }
 let inflight = null;
+let programsFloor = 0; // the latest slot this instance has read the programs at: never shown older
+
+/**
+ * A reason the reader gives in its own words. Only these reach the 502's `detail`: an upstream's
+ * own error (a fetch failure, a body it sent) is said as "the chain could not be read just now".
+ */
+class ReadError extends Error {}
+const own = (message) => new ReadError(message);
 export function __resetVaultQueue() {
   cache = null;
   inflight = null;
+  programsFloor = 0;
 }
 
 // ── Bytes ───────────────────────────────────────────────────────────────────────────────────
@@ -255,6 +267,9 @@ export function decodeTransactionAccount(bytes) {
       const ixs = r.vec(() => ({ programIndex: r.u8(), accountIndexes: Array.from(r.vec(() => r.u8())), data: Uint8Array.from(r.vec(() => r.u8())) }), 9);
       const lookups = r.vec(() => ({ table: r.key(), writable: r.vec(() => r.u8()), readonly: r.vec(() => r.u8()) }), 40);
       if (r.left !== 0) throw new RangeError(`${r.left} bytes after the message`);
+      // Squads accepts a message with no instruction. It is said as unreadable, as the page says
+      // any transaction it cannot account for, and the rest of the queue is read as usual.
+      if (!ixs.length) return { type: "unreadable", actions: [], why: "it holds no instruction" };
       const looked = lookups.reduce((n, l) => n + l.writable.length + l.readonly.length, 0);
       const actions = ixs.map((ix) => {
         const at = (k) => (k < keys.length ? keys[k] : null);
@@ -338,8 +353,8 @@ export function describeConfigAction(a) {
     case 0: return acts("add_member", "keys", `Add ${a.newMember} as a member of the vault's multisig, who can ${permissionWords(a.permissions)}.`, [a.newMember]);
     case 1: return acts("remove_member", "keys", `Remove ${a.oldMember} from the vault's multisig.`, [a.oldMember]);
     case 2: return acts("change_threshold", "keys", `Change how many keys must approve a vault action to ${a.newThreshold} of the members.`);
-    case 3: return acts("set_time_lock", "keys", `Change the wait after approval to ${a.newTimeLock} seconds${a.newTimeLock === 0 ? " (no wait at all)" : ` (${hours(a.newTimeLock)})`}.`);
-    case 4: return acts("add_spending_limit", "money", `Let ${a.members.join(", ")} spend up to ${a.amount} base units of ${a.mint === SYSTEM ? "SOL" : `token ${coin(a.mint)}`} from vault ${a.vaultIndex} ${PERIOD[a.period] ?? `per period ${a.period}`} without a vote${a.destinations.length ? `, only to ${a.destinations.join(", ")}` : ", to any account"}.`, [...a.members, a.mint, ...a.destinations]);
+    case 3: return acts("set_time_lock", "keys", a.newTimeLock === 0 ? "Remove the wait after approval: a change could then run as soon as it is approved." : `Change the wait after approval to ${waitWords(a.newTimeLock)}.`);
+    case 4: return acts("add_spending_limit", "money", `Let ${a.members.join(", ")} spend up to ${a.mint === SYSTEM ? `${sol(a.amount)} SOL` : `${a.amount.toLocaleString("en-US")} base units of token ${coin(a.mint)}`} from vault ${a.vaultIndex} ${PERIOD[a.period] ?? `per period ${a.period}`} without a vote${a.destinations.length ? `, only to ${a.destinations.join(", ")}` : ", to any account"}.`, [...a.members, a.mint, ...a.destinations]);
     case 5: return acts("remove_spending_limit", "money", `Remove the spending limit ${a.spendingLimit}.`, [a.spendingLimit]);
     case 6: return acts("set_rent_collector", "other", a.newRentCollector ? `Send the rent of finished proposals to ${a.newRentCollector}${label(a.newRentCollector)}.` : "Stop collecting the rent of finished proposals.", a.newRentCollector ? [a.newRentCollector] : []);
     default: return raw({ programId: SQUADS_PROGRAM, accounts: [], data: new Uint8Array() }, `a vault rule change this page does not know (kind ${a.tag})`);
@@ -354,7 +369,14 @@ function named(address) {
 }
 const label = (address) => (KNOWN_ACCOUNTS[address] ? ` (${KNOWN_ACCOUNTS[address].label})` : "");
 const say = (address) => `${address}${label(address)}`;
-const hours = (secs) => (secs % 3600 === 0 ? `${secs / 3600} hours` : `${(secs / 3600).toFixed(2)} hours`);
+/** A wait in words, said in hours as the site says its own ("48 hours"): never "2 days" beside it. */
+export function waitWords(secs) {
+  const plural = (n, unit) => `${n.toLocaleString("en-US")} ${unit}${n === 1 ? "" : "s"}`;
+  if (secs === 0) return "no wait";
+  if (secs % 3600 === 0) return plural(secs / 3600, "hour");
+  if (secs % 60 === 0) return plural(secs / 60, "minute");
+  return plural(secs, "second");
+}
 
 /** Lamports as SOL, every digit kept, trailing zeros dropped. */
 export function sol(lamports) {
@@ -731,6 +753,9 @@ export function describeInstruction(ix) {
 
 /** JSON-RPC's "minimum context slot has not been reached": this node is behind the read. */
 const BEHIND = -32016;
+// "Node is unhealthy": that node failing, not the chain's answer. The next upstream is asked.
+const UNHEALTHY = -32005;
+const NODE_FAILING = new Set([BEHIND, UNHEALTHY]);
 
 /**
  * One JSON-RPC call inside the read's one deadline (`deps.deadline` on `deps.now`'s clock).
@@ -753,9 +778,9 @@ async function rpc(method, params, deps, misfit) {
   for (;;) {
     if (deps.stop) throw deps.stop; // another call of this part failed: the part is not read
     const left = deps.deadline - deps.now();
-    if (left < MIN_TRY_MS) throw new Error(`the read ran out of time${failure ? ` (${failure.message})` : ""}`);
+    if (left < MIN_TRY_MS) throw own(`the read ran out of time${failure ? ` (${failure.message})` : ""}`);
     const urls = all.filter((u) => !deps.failed.has(u));
-    if (!urls.length) throw failure ?? new Error("no Solana RPC upstream could answer");
+    if (!urls.length) throw failure ?? own("no Solana RPC upstream could answer");
     const res = await solanaRpcFetch(
       {
         method: "POST",
@@ -777,11 +802,12 @@ async function rpc(method, params, deps, misfit) {
     } else {
       res.body?.cancel?.().catch(() => {});
     }
-    if (parsed?.error && parsed.error.code !== BEHIND) throw new Error(`the chain answered an error (${String(parsed.error.code ?? "")})`);
+    const code = parsed?.error?.code;
+    if (parsed?.error && !NODE_FAILING.has(code)) throw own(`the chain answered an error${Number.isSafeInteger(code) ? ` (${code})` : ""}`);
     const result = parsed?.result;
     const why = result && typeof result === "object" ? misfit(result) : null;
     if (result && typeof result === "object" && why === null) return result;
-    failure = new Error(!res.ok ? `the chain answered HTTP ${res.status}` : parsed?.error ? "the node was behind the read" : (why ?? "the chain's answer could not be read"));
+    failure = own(!res.ok ? `the chain answered HTTP ${res.status}` : parsed?.error ? (code === BEHIND ? "the node was behind the read" : "the node said it is unhealthy") : (why ?? "the chain's answer could not be read"));
     deps.failed.add(urls[(res.upstream ?? urls.length) - 1]);
   }
 }
@@ -866,23 +892,29 @@ function programRow(p, program, data) {
     if (!executable) problems.push("the program account is not executable");
     if (program.owner !== LOADER) problems.push(`the program is owned by ${program.owner}, not the upgradeable loader`);
     if (!b || b.length < 36 || new DataView(b.buffer, b.byteOffset).getUint32(0, true) !== 2) problems.push("the program account does not point at a code account");
-    else if (base58.encode(b.subarray(4, 36)) !== p.programData) problems.push(`its code account is ${base58.encode(b.subarray(4, 36))}, the registry says ${p.programData}`);
+    else if (base58.encode(b.subarray(4, 36)) !== p.programData) problems.push(`Its code account is ${base58.encode(b.subarray(4, 36))}. Our record says ${p.programData}.`);
     else pointsHere = program.owner === LOADER;
   }
   let upgradeAuthority = null;
   let keyRead = false;
+  let keyUnreadable = false;
   let lastDeploySlot = null;
   if (pointsHere) {
     const b = data === null ? null : bodyOf(data);
     if (data === null) problems.push(`code account ${p.programData} does not exist`);
+    // Its header is trusted only from an account the loader owns: any other could say anything.
+    else if (data.owner !== LOADER) problems.push(`its code account is owned by ${data.owner}, not the upgradeable loader`);
     else if (!b || b.length < 13 || new DataView(b.buffer, b.byteOffset).getUint32(0, true) !== 3) problems.push("the code account is not a program data account");
     else {
       lastDeploySlot = Number(new DataView(b.buffer, b.byteOffset).getBigUint64(4, true));
       if (b[12] === 1 && b.length >= 45) [upgradeAuthority, keyRead] = [base58.encode(b.subarray(13, 45)), true];
       else if (b[12] === 0) keyRead = true;
-      else problems.push("the upgrade key could not be read");
+      else {
+        problems.push("the upgrade key could not be read");
+        keyUnreadable = true;
+      }
       if (keyRead && upgradeAuthority !== p.upgradeAuthority) {
-        problems.push(upgradeAuthority ? `its upgrade key is ${upgradeAuthority}, the registry says ${p.upgradeAuthority}` : `it has no upgrade key, the registry says ${p.upgradeAuthority}`);
+        problems.push(upgradeAuthority ? `Its upgrade key is ${upgradeAuthority}. Our record says ${p.upgradeAuthority}.` : `It has no upgrade key. Our record says ${p.upgradeAuthority}.`);
       }
     }
   }
@@ -899,6 +931,9 @@ function programRow(p, program, data) {
     last_deploy_slot: lastDeploySlot,
     matches_registry: problems.length === 0,
     problems,
+    // Read, but not all of it: an upgrade key whose bytes did not decode. Shown as it is, and the
+    // answer is not kept as a whole one (isWhole): a later read may decode it.
+    complete: !keyUnreadable,
   };
 }
 
@@ -917,6 +952,7 @@ export function notReadRow(p) {
     last_deploy_slot: null,
     matches_registry: false,
     problems: [],
+    complete: false,
   };
 }
 
@@ -957,17 +993,25 @@ async function readOnce({ fetchImpl, env, nowMs }) {
     // Every try of this refresh comes out of one budget, and a part that failed starts no new one.
     deps.fetchImpl = async (url, init) => {
       if (deps.stop) throw deps.stop;
-      if (tries <= 0) throw new Error(`the read made all ${MAX_TRIES} tries it is allowed`);
+      if (tries <= 0) throw own(`the read made all ${MAX_TRIES} tries it is allowed`);
       tries -= 1;
       const res = await fetchImpl(url, init);
       // Letting a body go is part of this refresh's work: it is waited for before the read settles.
+      // A body is let go either way: cancelled whole, or through the reader the size cap reads it
+      // with (bodycap.js cancels that reader when the body runs past CAP_BYTES).
+      const track = (cancel) => (reason) => {
+        const done = Promise.resolve().then(() => cancel(reason)).catch(() => {});
+        letGo.add(done);
+        return done;
+      };
       const body = res.body;
-      if (body && typeof body.cancel === "function") {
-        const cancel = body.cancel.bind(body);
-        body.cancel = (reason) => {
-          const done = Promise.resolve().then(() => cancel(reason)).catch(() => {});
-          letGo.add(done);
-          return done;
+      if (body && typeof body.cancel === "function") body.cancel = track(body.cancel.bind(body));
+      if (body && typeof body.getReader === "function") {
+        const getReader = body.getReader.bind(body);
+        body.getReader = (...args) => {
+          const reader = getReader(...args);
+          if (reader && typeof reader.cancel === "function") reader.cancel = track(reader.cancel.bind(reader));
+          return reader;
         };
       }
       return res;
@@ -983,17 +1027,31 @@ async function readOnce({ fetchImpl, env, nowMs }) {
     clearTimeout(timer);
   };
   const seen = { multisig: null };
-  const [queueSettled, progSettled] = await Promise.allSettled([
-    readQueue(part(), seen),
-    accounts(VENUE_PROGRAMS.flatMap((p) => [p.program, p.programData]), part(), { dataSlice: { offset: 0, length: 45 } }),
-  ]);
+  const queueDeps = part();
+  const first = accounts([MULTISIG], queueDeps);
+  // The programs are read from the vault's first read's slot on, and never from before the last
+  // programs read of this instance: a node behind either is refused, and the next one asked. So a
+  // lagging node cannot show an old upgrade key as a fresh match. Their own slot and time go with
+  // them (`programs_slot`, `programs_read_at`): the page dates a match by its own read.
+  const readPrograms = async () => {
+    const msSlot = await first.then((r) => r.slot, () => 0);
+    const min = Math.max(msSlot, programsFloor);
+    const r = await accounts(VENUE_PROGRAMS.flatMap((p) => [p.program, p.programData]), part(), { dataSlice: { offset: 0, length: 45 }, ...after(min) });
+    return { ...r, at: nowMs() };
+  };
+  const [queueSettled, progSettled] = await Promise.allSettled([readQueue(queueDeps, seen, first), readPrograms()]);
   await settle();
   const progRead = progSettled.status === "fulfilled" ? progSettled.value : null;
+  if (progRead) programsFloor = Math.max(programsFloor, progRead.firstSlot);
   const programs = progRead ? VENUE_PROGRAMS.map((p, i) => programRow(p, progRead.value[2 * i], progRead.value[2 * i + 1])) : VENUE_PROGRAMS.map(notReadRow);
+  const programsSlot = progRead ? progRead.firstSlot : null;
+  const programsReadAt = progRead ? progRead.at : null;
   if (queueSettled.status === "rejected") {
     const e = queueSettled.reason;
     const err = e instanceof Error ? e : new Error(String(e));
     err.programs = programs;
+    err.programsSlot = programsSlot;
+    err.programsReadAt = programsReadAt;
     err.multisig = seen.multisig ?? notReadMultisig();
     throw err;
   }
@@ -1007,6 +1065,8 @@ async function readOnce({ fetchImpl, env, nowMs }) {
     queued,
     scanned,
     programs,
+    programs_slot: programsSlot,
+    programs_read_at: programsReadAt,
   };
 }
 
@@ -1017,8 +1077,17 @@ async function readOnce({ fetchImpl, env, nowMs }) {
  */
 function rulesOf(ms, slot, checkedAtEnd) {
   const problems = [];
-  for (const k of ["threshold", "timeLock", "configAuthority"]) if (ms[k] !== REGISTRY_MULTISIG[k]) problems.push(`${k} is ${ms[k]}, the registry says ${REGISTRY_MULTISIG[k]}`);
-  if (ms.members.length !== REGISTRY_MULTISIG.members) problems.push(`it has ${ms.members.length} members, the registry says ${REGISTRY_MULTISIG.members}`);
+  const rec = REGISTRY_MULTISIG;
+  if (ms.timeLock !== rec.timeLock) problems.push(`${ms.timeLock === 0 ? "There is no wait after approval" : `The wait is ${waitWords(ms.timeLock)}`}. Our record says ${waitWords(rec.timeLock)}.`);
+  if (ms.threshold !== rec.threshold) problems.push(`It takes ${ms.threshold} of its ${ms.members.length} keys to approve. Our record says ${rec.threshold} of ${rec.members}.`);
+  if (ms.members.length !== rec.members) problems.push(`It has ${ms.members.length} keys. Our record says ${rec.members}.`);
+  if (ms.configAuthority !== rec.configAuthority) {
+    problems.push(
+      rec.configAuthority === "none"
+        ? `One key can change the vault's rules alone: ${ms.configAuthority}. Our record says no key can.`
+        : `The key that can change the vault's rules alone is ${ms.configAuthority === "none" ? "none" : ms.configAuthority}. Our record says ${rec.configAuthority}.`,
+    );
+  }
   return {
     address: MULTISIG,
     vault: VAULT,
@@ -1041,12 +1110,12 @@ function rulesOf(ms, slot, checkedAtEnd) {
  * read, so a proposals read that fails after it never hides them: a cut or removed wait is
  * what the card exists to say.
  */
-async function readQueue(deps, seen) {
-  const msRead = await accounts([MULTISIG], deps);
+async function readQueue(deps, seen, first) {
+  const msRead = await first;
   const msBody = bodyOf(msRead.value[0]);
-  if (!msBody || msRead.value[0].owner !== SQUADS_PROGRAM) throw new Error("the multisig did not read as a Squads account");
+  if (!msBody || msRead.value[0].owner !== SQUADS_PROGRAM) throw own("the multisig did not read as a Squads account");
   const ms = decodeMultisig(msBody);
-  if (!ms) throw new Error("the multisig did not decode");
+  if (!ms) throw own("the multisig did not decode");
 
   seen.multisig = rulesOf(ms, msRead.slot, false);
 
@@ -1101,8 +1170,12 @@ async function readQueue(deps, seen) {
   if (!now || now.owner !== msRead.value[0].owner || now.data[0] !== msRead.value[0].data[0]) {
     const b = now && now.owner === SQUADS_PROGRAM ? bodyOf(now) : null;
     const newer = b ? decodeMultisig(b) : null;
-    seen.multisig = newer ? rulesOf(newer, again.slot, true) : null;
-    throw new Error("the vault's rules changed while its queue was read");
+    // Newer rules replace the first ones only when they decode. Bytes that do not are a node's
+    // junk, not a change: the rules as first read stay (`seen`), said as not checked again, so a
+    // cut wait already read is never dropped by one bad answer.
+    if (!newer) throw own("the vault's rules could not be read again at the end of the check");
+    seen.multisig = rulesOf(newer, again.slot, true);
+    throw own("the vault changed while its queue was read");
   }
   const multisig = rulesOf(ms, again.slot, true);
   seen.multisig = multisig;
@@ -1161,8 +1234,8 @@ async function readQueue(deps, seen) {
   };
 }
 
-/** Every part was read: only such an answer is kept, here or at the edge. */
-const isWhole = (answer) => answer.programs.every((p) => p.read);
+/** Every part was read, all of it: only such an answer is kept, here or at the edge. */
+const isWhole = (answer) => answer.programs.every((p) => p.read && p.complete);
 
 /**
  * One refresh: a token from the budget every instance shares, then the read. Whatever it gives is
@@ -1170,7 +1243,7 @@ const isWhole = (answer) => answer.programs.every((p) => p.read);
  */
 async function refresh({ fetchImpl, env, nowMs, mayRefresh }) {
   try {
-    if (!(await mayRefresh())) throw new Error(`this reader's ${REFRESHES_PER_MIN} reads a minute are used`);
+    if (!(await mayRefresh())) throw own(`the reader's ${REFRESHES_PER_MIN} chain reads a minute are used, or could not be counted just now`);
     const answer = await readOnce({ fetchImpl, env, nowMs });
     cache = { at: nowMs(), ms: isWhole(answer) ? CACHE_MS : RETRY_AFTER_MS, answer };
     return answer;
@@ -1180,6 +1253,11 @@ async function refresh({ fetchImpl, env, nowMs, mayRefresh }) {
     cache = { at: nowMs(), ms: RETRY_AFTER_MS, error: err };
     throw err;
   }
+}
+
+/** This instance's kept answer or failure, while it is kept; else null. */
+function kept(nowMs) {
+  return cache && nowMs() - cache.at < cache.ms ? cache : null;
 }
 
 /**
@@ -1192,9 +1270,10 @@ export async function readVaultQueue({
   nowMs = () => Date.now(),
   mayRefresh = () => takeGlobalToken(REFRESH_BUDGET),
 } = {}) {
-  if (cache && nowMs() - cache.at < cache.ms) {
-    if (cache.error) throw cache.error;
-    return cache.answer;
+  const hit = kept(nowMs);
+  if (hit) {
+    if (hit.error) throw hit.error;
+    return hit.answer;
   }
   if (!inflight) {
     inflight = refresh({ fetchImpl, env, nowMs, mayRefresh }).finally(() => {
@@ -1217,8 +1296,13 @@ export async function handleVaultQueue(req, res, { fetchImpl = globalThis.fetch,
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
   if (!isRequestOriginAllowed(req)) return res.status(403).json({ error: "Origin not allowed" });
-  if (!(await checkRateLimit(req, res, { limit: 60, windowSec: 60, identifier: "vault-queue" }))) return;
-  if (!(await checkGlobalLimit(res, { limit: 600, windowSec: 60, identifier: "vault-queue" }))) return;
+  // A kept answer costs the chain nothing, so it is given before any limit is charged, as
+  // venueTvl.js does: requests that cost nothing upstream never spend the breaker. A request
+  // that would start a read is charged per address, and the breaker when no read is running.
+  if (!kept(nowMs)) {
+    if (!(await checkRateLimit(req, res, ROUTE_LIMIT))) return;
+    if (!inflight && !(await checkGlobalLimit(res, ROUTE_BREAKER))) return;
+  }
   try {
     const answer = await readVaultQueue({ fetchImpl, env, nowMs, ...(mayRefresh ? { mayRefresh } : {}) });
     res.setHeader("Cache-Control", isWhole(answer) ? `s-maxage=${EDGE_MAX_AGE_SEC}, stale-while-revalidate=${SWR_SECS}` : "private, no-store");
@@ -1231,9 +1315,11 @@ export async function handleVaultQueue(req, res, { fetchImpl = globalThis.fetch,
     return res.status(502).json({
       state: "unread",
       read_at: e?.readAt ?? nowMs(),
-      detail: logSafe(e?.message ?? String(e)),
+      detail: e instanceof ReadError ? logSafe(e.message) : "the chain could not be read just now",
       multisig: e?.multisig ?? notReadMultisig(),
       programs: e?.programs ?? VENUE_PROGRAMS.map(notReadRow),
+      programs_slot: e?.programsSlot ?? null,
+      programs_read_at: e?.programsReadAt ?? null,
     });
   }
 }

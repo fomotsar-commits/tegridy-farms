@@ -29,7 +29,7 @@ import type { LpDoorAnchor } from './lpDoor';
 import { useSheet } from '../../sheet/sheetContext';
 import { SHEET_PRESS, sheetHref, sheetRoom } from '../../../lib/sheet';
 import { bringIntoView } from '../../../lib/bringIntoView';
-import { QueuedVaultChanges } from '../vaultQueue/QueuedVaultChanges';
+import { QueuedVaultChanges, QueuedVaultWarning } from '../vaultQueue/QueuedVaultChanges';
 
 /**
  * The Solana LP section on /pools (owner, 2026-10-14:
@@ -373,6 +373,10 @@ export function LpDisclosure({ programId, mode = 'off', programBelow = true, bar
 }) {
   // "The program" (VenueProgramCard) is the last section of every page that mounts this one.
   const risks = (
+      <>
+        {/* Outside the drop-down, and only when something loud is queued in the vault: with the earliest
+            time it can run (owner's rule: warnings stay visible; roadmap item 20). */}
+        <QueuedVaultWarning />
         <FinePrint summary="Risks">
           {/* The vault risk in one sentence, once on screen and now here (owner, 2026-10-17: "remove this warning from everywhere").
               It says the changes below have no outside audit and to add only what you can afford to lose, so they are not said twice. */}
@@ -430,6 +434,7 @@ export function LpDisclosure({ programId, mode = 'off', programBelow = true, bar
           </p>
           <p>{DISCLOSURE_NOTICE[mode]}</p>
         </FinePrint>
+      </>
   );
   // The program's address is in the drop-down's second paragraph, so the bare form loses nothing.
   if (bare) return <section data-testid="lp-disclosure" aria-label="Before you provide liquidity">{risks}</section>;

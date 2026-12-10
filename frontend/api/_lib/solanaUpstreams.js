@@ -17,11 +17,32 @@
 
 export const PUBLIC_SOLANA_RPC = "https://api.mainnet-beta.solana.com";
 
-/** The upstreams in the order tried, blanks and repeats dropped. The public one is always last. */
+// A URL is sent only over https, or as plain http to this machine (a local validator): a keyed
+// URL sent in clear hands its key to anyone on the network path. Any other is dropped, said once
+// in the log without the URL, and the next upstream answers instead.
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+let droppedSaid = false;
+function sentSafely(u) {
+  let url;
+  try {
+    url = new URL(u);
+  } catch {
+    url = null;
+  }
+  const ok = url !== null && (url.protocol === "https:" || (url.protocol === "http:" && LOOPBACK.has(url.hostname)));
+  if (!ok && !droppedSaid) {
+    droppedSaid = true;
+    console.error("[solana] a Solana RPC URL that is not https was dropped: set SOLANA_RPC_URL / SOLANA_RPC_URL_FALLBACK to https URLs");
+  }
+  return ok;
+}
+
+/** The upstreams in the order tried: blanks, repeats and any URL not sent over https dropped. The public one is always last. */
 export function solanaRpcUpstreams(env = process.env) {
   const urls = [env.SOLANA_RPC_URL, env.SOLANA_RPC_URL_FALLBACK, PUBLIC_SOLANA_RPC]
     .map((u) => (typeof u === "string" ? u.trim() : ""))
-    .filter(Boolean);
+    .filter(Boolean)
+    .filter(sentSafely);
   return [...new Set(urls)];
 }
 
