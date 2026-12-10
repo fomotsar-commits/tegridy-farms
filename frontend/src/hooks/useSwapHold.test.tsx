@@ -212,3 +212,53 @@ describe('a wallet asked and not heard from', () => {
     expect(none.result.current.held).toBe(false);
   });
 });
+
+// The third answer a surface can give: the wallet errored, and may still send (F1 of the read of #1462).
+describe('an error that does not say whether the swap was sent', () => {
+  it('keeps the mark and shows it on the surface that asked, and on every other', () => {
+    const asker = renderHook(() => useSwapHold({ chainId: 1, wallet }));
+    const other = renderHook(() => useSwapHold({ chainId: 1, wallet }));
+    const send = asker.result.current.sender('1 ETH for TOWELI');
+    act(() => send.asking());
+    act(() => send.unclear());
+    for (const surface of [asker, other]) {
+      expect(surface.result.current.held).toBe(true);
+      expect(surface.result.current.asked.map((a) => [a.what, a.unclear])).toEqual([['1 ETH for TOWELI', true]]);
+    }
+    // The press is answered: a late "no" for it changes nothing.
+    act(() => send.refused());
+    expect(readAsks(askingKey(1, wallet))).toHaveLength(1);
+  });
+
+  it('marks it again when the mark was let go while the wallet was still asking', () => {
+    const asker = renderHook(() => useSwapHold({ chainId: 1, wallet }));
+    const other = renderHook(() => useSwapHold({ chainId: 1, wallet }));
+    const send = asker.result.current.sender('x');
+    act(() => send.asking());
+    act(() => other.result.current.release());
+    expect(other.result.current.asked).toHaveLength(0);
+    act(() => send.unclear());
+    expect(other.result.current.asked).toHaveLength(1);
+    expect(asker.result.current.held).toBe(true);
+  });
+
+  it('with no question open it writes nothing', () => {
+    const asker = renderHook(() => useSwapHold({ chainId: 1, wallet }));
+    const send = asker.result.current.sender('x');
+    act(() => send.unclear());
+    expect(readAsks(askingKey(1, wallet))).toHaveLength(0);
+  });
+
+  it('"I checked my wallet" lets it go and tells the surface that asked to read again', async () => {
+    const told = vi.fn();
+    const form = renderHook(() => useSwapHold({ chainId: 1, wallet, onCleared: told }));
+    const send = form.result.current.sender('mine');
+    act(() => send.asking());
+    act(() => send.unclear());
+    await settle();
+    act(() => form.result.current.release());
+    await settle();
+    expect(readAsks(askingKey(1, wallet))).toHaveLength(0);
+    expect(told, 'Swap is live again and the allowance was not read').toHaveBeenCalled();
+  });
+});

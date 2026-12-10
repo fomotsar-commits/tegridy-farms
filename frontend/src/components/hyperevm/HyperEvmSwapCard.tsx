@@ -125,6 +125,7 @@ function SwapForm({ venue, lead, pageHeading }: { venue: HyperEvmVenue; lead?: R
       label: 'The swap',
       asking: noteSent.asking,
       refused: noteSent.refused,
+      unclear: noteSent.unclear,
       sent: noteSent,
       answered: hold.answered,
       tx: async () => {

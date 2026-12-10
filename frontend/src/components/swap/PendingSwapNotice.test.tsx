@@ -5,7 +5,7 @@ import type { SwapHold } from '../../hooks/useSwapHold';
 import { PendingSwapNotice } from './PendingSwapNotice';
 
 const note = (i: number, agoMs = 0) => ({ hash: `0x${String(i).repeat(64)}` as `0x${string}`, nonce: i, what: `${i} ETH for TOWELI`, sentAt: Date.now() - agoMs });
-const sender = () => Object.assign(() => {}, { asking: () => {}, refused: () => {} });
+const sender = () => Object.assign(() => {}, { asking: () => {}, refused: () => {}, unclear: () => {} });
 const ask = (i: number, agoMs = 0) => ({ id: `ask${i}abcdef`, what: `${i} ETH for TOWELI`, at: Date.now() - agoMs });
 const hold = (over: Partial<SwapHold>): SwapHold => ({ held: true, shown: [note(1, 12 * 60_000)], asked: [], waiting: true, look: null, holdsNow: () => true, sender, answered: () => {}, release: vi.fn(), ...over });
 const text = () => screen.getByTestId('swap-pending').textContent ?? '';
@@ -72,5 +72,33 @@ describe('the pending-swap notice', () => {
   it('draws nothing when no note and no ask is shown', () => {
     const { container } = render(<PendingSwapNotice hold={hold({ shown: [], asked: [] })} chainId={1} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('the notice after a wallet answered without saying whether it sent', () => {
+  const answered = (i: number) => ({ ...ask(i), unclear: true as const });
+  const sentence = 'Your wallet answered with an error that does not say whether the swap was sent, so it may still go through.';
+
+  it('says an answer came, and that it was not a clear one', () => {
+    render(<PendingSwapNotice hold={hold({ shown: [], asked: [answered(2)] })} chainId={1} />);
+    expect(text()).toContain(`${sentence} Swapping again now could trade twice. Swap stays off until you have checked your wallet.`);
+    expect(text()).not.toContain('have not seen the answer');
+  });
+
+  it('on a buying surface, speaks of buying', () => {
+    render(<PendingSwapNotice hold={hold({ shown: [], asked: [answered(2)] })} chainId={1} act="buy" />);
+    expect(text()).toContain(`${sentence} Buying now could trade twice. Buying stays off until you have checked your wallet.`);
+  });
+
+  it('beside one still unanswered, it claims no answer for both', () => {
+    render(<PendingSwapNotice hold={hold({ shown: [], asked: [answered(2), ask(3)] })} chainId={1} />);
+    expect(text()).toContain('We asked your wallet to confirm a swap and have not seen the answer');
+    expect(text()).not.toContain(sentence);
+  });
+
+  it('beside a sent swap, it is named after it in its own words', () => {
+    render(<PendingSwapNotice hold={hold({ asked: [answered(2)] })} chainId={1} />);
+    expect(text()).toContain('Your wallet also answered a swap with an error that does not say whether it was sent:');
+    expect(text()).not.toContain('have not seen the answer');
   });
 });

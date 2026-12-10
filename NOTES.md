@@ -15,6 +15,24 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-09: a failed contract write that viem calls "reverted" may be a wallet timeout, and the swap may still be sent
+
+**Believed:** a `ContractFunctionRevertedError` from `writeContract` means the chain refused the
+call, so an error from the wallet can be read by its viem class.
+
+**Measured** (viem 2.58.8, its real `writeContract` and `sendTransaction` over a transport that
+throws the wallet's answer): any `-32603` from a contract write comes back as
+`ContractFunctionRevertedError`, a bare "Internal JSON-RPC error." and "request timed out"
+included; the toast said the swap had reverted. A `-32000` "Request expired" is
+`InvalidInputRpcError`, and viem first asks the wallet again as `wallet_sendTransaction`.
+MetaMask puts the node's real refusal inside `data.message`, where no viem class sees it. On a
+mainnet fork a swap the page was told had expired was then sent and confirmed.
+
+**Do:** treat a send as not sent only on proof: the wallet's refusal, an error thrown before the
+wallet was asked, or the node's own words (`ExecutionRevertedError.nodeMessage`,
+`InsufficientFundsError.nodeMessage`). `lib/evm/nothingSent.ts`; its test builds every error
+through viem, never by hand.
+
 ## 2026-12-09: a swap held only from the moment the wallet gives back its hash is blind to a reload under the open prompt
 
 **Believed:** noting a swap when its hash arrives is enough to keep Swap off across a reload
@@ -32,7 +50,8 @@ because TanStack awaits a mutation's `onMutate` before it calls the wallet
 (`mutation.js`, `onMutate` then `retryer.start()`). A reloaded page holds Swap and draws its
 own notice; a forced press sent nothing. A "no" from the wallet leaves nothing behind.
 
-**Do:** mark in `onMutate`, convert in `onSuccess`, clear in `onError`: all three run even when
+**Do:** mark in `onMutate`, convert in `onSuccess`, clear in `onError` only when the error proves
+nothing was sent (the entry above): all three run even when
 the page that pressed is gone, as long as the JS context lives. When it does not, nothing can
 clear the mark but the person ("I checked my wallet"), and that is the design: the page cannot
 know whether the wallet sent anything. A hold that waits for the hash is a hold for the

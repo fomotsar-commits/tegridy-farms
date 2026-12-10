@@ -21,6 +21,11 @@ export function PendingSwapNotice({ hold, chainId, act = 'swap', className = '' 
   const rows = hold.shown.slice(0, ROWS);
   const more = hold.shown.length - rows.length;
   const asked = hold.asked.slice(0, ROWS);
+  // Every one of them answered, and none of the answers says whether it went.
+  const answered = asked.length > 0 && asked.every((a) => a.unclear);
+  const askedWhy = answered
+    ? 'Your wallet answered with an error that does not say whether the swap was sent, so it may still go through.'
+    : 'We asked your wallet to confirm a swap and have not seen the answer, so we cannot tell whether it was sent.';
   const askedRows = (
     <ul>
       {asked.map((a) => (
@@ -38,7 +43,7 @@ export function PendingSwapNotice({ hold, chainId, act = 'swap', className = '' 
       {rows.length > 0 ? (
         <p className="text-[12px] leading-snug text-white/85">{`${words.risk} ${words.off} stays off until that swap confirms or fails.`}</p>
       ) : (
-        <p className="text-[12px] leading-snug text-white/85">{`We asked your wallet to confirm a swap and have not seen the answer, so we cannot tell whether it was sent. ${words.risk} ${words.off} stays off until you have checked your wallet.`}</p>
+        <p className="text-[12px] leading-snug text-white/85">{`${askedWhy} ${words.risk} ${words.off} stays off until you have checked your wallet.`}</p>
       )}
       {hold.look === 'mined' && <p className="text-[12px] leading-snug text-white/75">{`It is on chain, but we could not read yet whether it went through. Check it on the explorer before you ${words.verb} again.`}</p>}
       {hold.look === 'unread' && <p className="text-[12px] leading-snug text-white/75">We could not reach the network just now. We will keep trying.</p>}
@@ -60,7 +65,9 @@ export function PendingSwapNotice({ hold, chainId, act = 'swap', className = '' 
         </ul>
       )}
       {more > 0 && <p className="text-[12px] text-white/75">{`and ${more} more, not listed here`}</p>}
-      {rows.length > 0 && asked.length > 0 && <p className="text-[12px] leading-snug text-white/85">We also asked your wallet to confirm a swap and have not seen the answer:</p>}
+      {rows.length > 0 && asked.length > 0 && (
+        <p className="text-[12px] leading-snug text-white/85">{answered ? 'Your wallet also answered a swap with an error that does not say whether it was sent:' : 'We also asked your wallet to confirm a swap and have not seen the answer:'}</p>
+      )}
       {asked.length > 0 && askedRows}
       <button
         type="button"

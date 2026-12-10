@@ -49,6 +49,7 @@ vi.mock('../../lib/txErrors', async (orig) => ({ ...(await orig<typeof import('.
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 
 import { HyperEvmSwapCard } from './HyperEvmSwapCard';
+import { NO_FUNDS, REQUEST_EXPIRED, walletError } from '../../test-utils/walletErrors';
 
 const HASH = `0x${'e'.repeat(64)}`;
 
@@ -136,6 +137,29 @@ describe('a HyperEVM swap while the wallet is still asking', () => {
     expect(h.send).toHaveBeenCalledTimes(1);
     cleanup();
     renderWithProviders(<HyperEvmSwapCard />);
+    await trySwap();
+    expect(h.send).toHaveBeenCalledTimes(2);
+  });
+});
+
+// F1 of the read of #1462: a request that timed out can still be sent by the wallet.
+describe('a HyperEVM swap and a wallet error that does not say whether it was sent', () => {
+  it('holds the card that asked and says so', async () => {
+    h.send.mockRejectedValueOnce(await walletError(REQUEST_EXPIRED, { via: 'sendTransaction' }));
+    renderWithProviders(<HyperEvmSwapCard />);
+    await trySwap();
+    expect(h.send).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Your wallet may have an earlier swap waiting')).toBeInTheDocument();
+    expect(screen.getByText(/Your wallet did not give a clear answer/)).toBeInTheDocument();
+    await trySwap();
+    expect(h.send, 'a second swap was sent while the first could still go through').toHaveBeenCalledTimes(1);
+  });
+
+  it('control: not enough funds leaves nothing held', async () => {
+    h.send.mockRejectedValueOnce(await walletError(NO_FUNDS, { via: 'sendTransaction' }));
+    renderWithProviders(<HyperEvmSwapCard />);
+    await trySwap();
+    expect(screen.queryByText('Your wallet may have an earlier swap waiting')).toBeNull();
     await trySwap();
     expect(h.send).toHaveBeenCalledTimes(2);
   });

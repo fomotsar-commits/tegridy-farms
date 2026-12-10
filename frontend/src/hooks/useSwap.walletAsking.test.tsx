@@ -112,6 +112,7 @@ vi.mock('../lib/analytics', () => ({ trackSwap: vi.fn() }));
 
 import { toast } from 'sonner';
 import { useSwap } from './useSwap';
+import { NO_FUNDS, REQUEST_EXPIRED, walletError } from '../test-utils/walletErrors';
 
 let wallets = 0;
 beforeEach(() => {
@@ -325,5 +326,83 @@ describe('a reload while the wallet is still asking', () => {
     localStorage.removeItem(askingKey());
     act(() => { window.dispatchEvent(new StorageEvent('storage', { key: askingKey() })); });
     expect(r.result.current.pendingSwap.held).toBe(false);
+  });
+});
+
+// F1 of the read of #1462: any error cleared the mark, and a wallet whose request timed out can
+// still send afterwards. Both swaps landed on a mainnet fork, one press apart.
+describe('a wallet error that does not say whether the swap was sent', () => {
+  const askingKey = () => `tegridy:swap-asking:v1:1:${w.wallet.toLowerCase()}`;
+  // Made by viem itself, before the clock is faked. -32603 is a wallet's bare "internal error":
+  // viem hands it back from a contract write labelled as a revert.
+  let expired: Error;
+  let internal: Error;
+  let noFunds: Error;
+  beforeAll(async () => {
+    expired = await walletError(REQUEST_EXPIRED);
+    internal = await walletError({ code: -32603, message: 'request timed out' });
+    noFunds = await walletError(NO_FUNDS);
+  });
+
+  async function pressThenHear(error: Error) {
+    w.v3 = false;
+    w.chainId = 1;
+    w.walletMode = 'ask';
+    const r = renderHook(() => useSwap());
+    act(() => r.result.current.setInputAmount('0.01'));
+    act(() => r.result.current.executeSwap());
+    expect(w.sent, 'the press never reached the wallet').toHaveLength(1);
+    act(() => w.open!.no(error));
+    await settle();
+    return r;
+  }
+
+  it.each([
+    ['a request that expired', () => expired],
+    ['a bare internal error', () => internal],
+  ])('%s keeps Swap held on the page that asked, which says which swap, and a second press sends nothing', async (_n, error) => {
+    const r = await pressThenHear(error());
+    expect(r.result.current.pendingSwap.held, 'an unclear error lifted the hold').toBe(true);
+    act(() => r.result.current.executeSwap());
+    expect(w.sent, 'a second swap went to the wallet while the first could still be sent').toHaveLength(1);
+    const { asked } = r.result.current.pendingSwap;
+    expect(asked.map((a) => a.what), 'the page that asked does not show its own mark').toEqual(['0.01 ETH for TOWELI']);
+    expect(asked[0]?.unclear).toBe(true);
+  });
+
+  it('says there was no clear answer, and never that anything reverted', async () => {
+    await pressThenHear(internal);
+    const said = vi.mocked(toast.error).mock.calls.map((c) => JSON.stringify(c));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain('Your wallet did not give a clear answer');
+    expect(said[0]).toContain('Check your wallet before you swap again.');
+    expect(said[0]).not.toMatch(/revert/i);
+  });
+
+  it('stays held on a page opened after', async () => {
+    const first = await pressThenHear(expired);
+    first.unmount();
+    const next = renderHook(() => useSwap());
+    expect(next.result.current.pendingSwap.held).toBe(true);
+    expect(next.result.current.pendingSwap.asked[0]?.unclear).toBe(true);
+  });
+
+  it('"I checked my wallet" lets the next press reach the wallet', async () => {
+    const r = await pressThenHear(expired);
+    act(() => r.result.current.pendingSwap.release());
+    expect(r.result.current.pendingSwap.held).toBe(false);
+    expect(localStorage.getItem(askingKey())).toBeNull();
+    act(() => r.result.current.setInputAmount('0.01'));
+    act(() => r.result.current.executeSwap());
+    expect(w.sent).toHaveLength(2);
+  });
+
+  it('control: an error that can only mean nothing was sent leaves nothing held', async () => {
+    const r = await pressThenHear(noFunds);
+    expect(r.result.current.pendingSwap.held, 'a failure for lack of ETH cost a press of the button').toBe(false);
+    expect(localStorage.getItem(askingKey())).toBeNull();
+    expect(JSON.stringify(vi.mocked(toast.error).mock.calls)).not.toContain('clear answer');
+    act(() => r.result.current.executeSwap());
+    expect(w.sent).toHaveLength(2);
   });
 });

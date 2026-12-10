@@ -1,6 +1,6 @@
 // The mark that the wallet is being asked about a swap (lib/evm/walletAsking.ts).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NO_ASKS, askingKey, clearAsking, markAsking, newAskId, readAsks, subscribeAsks } from './walletAsking';
+import { NO_ASKS, askingKey, clearAsking, markAsking, markUnclear, newAskId, readAsks, subscribeAsks } from './walletAsking';
 
 let n = 0;
 let key: string;
@@ -88,6 +88,26 @@ describe('a wallet-asking mark', () => {
     expect(readAsks(key)).toHaveLength(1);
     expect(clearAsking(key, id)).toBe(true);
     expect(readAsks(key)).toHaveLength(0);
+    set.mockRestore();
+  });
+
+  it('remembers an answer that did not say whether it was sent, with the time first asked', () => {
+    vi.spyOn(Date, 'now').mockReturnValueOnce(1_000);
+    markAsking(key, 'goodid12', '1 ETH for TOWELI');
+    markUnclear(key, 'goodid12', '1 ETH for TOWELI');
+    expect(readAsks(key)).toEqual([{ id: 'goodid12', what: '1 ETH for TOWELI', at: 1_000, unclear: true }]);
+    // Only a true is believed.
+    localStorage.setItem(key, JSON.stringify([{ id: 'goodid12', what: 'x', at: 1, unclear: 'yes' }]));
+    expect(readAsks(key)[0]).not.toHaveProperty('unclear');
+    vi.restoreAllMocks();
+  });
+
+  it('writes it again if the mark was already let go, and keeps it when storage will not', () => {
+    markUnclear(key, 'goodid12', 'x');
+    expect(readAsks(key)).toMatchObject([{ id: 'goodid12', unclear: true }]);
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    markUnclear(key, 'otherid34', 'y');
+    expect(readAsks(key).map((a) => a.what)).toEqual(['y', 'x']);
     set.mockRestore();
   });
 });
