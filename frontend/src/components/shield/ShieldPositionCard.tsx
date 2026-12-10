@@ -12,7 +12,7 @@ import { BAND_LABEL, type ShieldHealthBand } from '../../lib/shield/health';
 import { prepareRepay } from '../../lib/shield/preparedAction';
 import { SHIELD_COPY } from '../../lib/shield/automation';
 import type { ShieldPosition } from '../../lib/shield/positions';
-import { useUnreadStep } from '../../hooks/useReceiptOutcome';
+import { useRereadOnReturn, useUnreadStep, type useStepSenders } from '../../hooks/useReceiptOutcome';
 import { CardArt } from '../ui/CardArt';
 
 // One position, its health, and the transaction that fixes it.
@@ -52,7 +52,7 @@ function short(a: string): string {
   return `${a.slice(0, 6)}…${a.slice(-4)}`;
 }
 
-export function ShieldPositionCard({ position }: { position: ShieldPosition }) {
+export function ShieldPositionCard({ position, senders }: { position: ShieldPosition; senders?: ReturnType<typeof useStepSenders> }) {
   const { address } = useAccount();
   const chainId = useChainId();
   const { sendTransaction, data: txHash, isPending, error, reset } = useSendTransaction();
@@ -106,6 +106,10 @@ export function ShieldPositionCard({ position }: { position: ShieldPosition }) {
 
   // Which step was sent, so its confirmation names the right thing after the next is built.
   const [sentKind, setSentKind] = useState<RepayStep | null>(null);
+  // The card lists the borrower's side only, so it leaves the screen on any wallet switch. The
+  // wallet that sent a wrap or an approval from it reads its WETH again when the card is back.
+  const card = `${position.lendingContract}-${position.loanId}`;
+  const back = useRereadOnReturn(address, () => Promise.allSettled([weth.refetch(), allowance.refetch()]), (w) => senders?.sent(card, w) ?? false);
   // A wrap or approval that confirmed changes which step comes next: read again.
   useEffect(() => {
     if (!isConfirmed || sentKind === 'repay') return;
@@ -187,10 +191,14 @@ export function ShieldPositionCard({ position }: { position: ShieldPosition }) {
           <button
             data-dwg="act"
             type="button"
-            disabled={isPending || waitsOnChain}
+            disabled={isPending || waitsOnChain || back.rereading}
             onClick={() => {
               reset();
               setSentKind(prepared.action.kind);
+              if (prepared.action.kind !== 'repay' && address) {
+                back.noteSender(address);
+                senders?.note(card, address);
+              }
               sendTransaction({
                 to: prepared.action.to,
                 data: prepared.action.data,
@@ -204,7 +212,13 @@ export function ShieldPositionCard({ position }: { position: ShieldPosition }) {
             className="mt-3 w-full px-3 py-2 rounded-lg text-[12px] text-white font-semibold disabled:opacity-40"
             style={{ background: 'var(--color-purple-80)' }}
           >
-            {isPending ? 'Waiting for your wallet…' : waitsOnChain ? 'Waiting for the chain…' : SHIELD_COPY.signButton[prepared.action.kind]}
+            {isPending
+              ? 'Waiting for your wallet…'
+              : waitsOnChain
+                ? 'Waiting for the chain…'
+                : back.rereading
+                  ? 'Reading your WETH…'
+                  : SHIELD_COPY.signButton[prepared.action.kind]}
           </button>
           {error && (
             <p className="mt-2 text-[11px] leading-snug" style={{ color: '#FF9C9C' }} role="alert">

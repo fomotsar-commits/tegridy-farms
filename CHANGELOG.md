@@ -9,7 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-10
 
-- NFT lending, switching wallets while a wrap or an approval is still on its way: the other wallet's button is its own again, not held as "Wrapping..." for a step it never sent. Each notice about the step (confirmed, reverted, or not confirmed) names the wallet that sent it, and back on that wallet the form reads its WETH again instead of offering the same step twice. On My Loans, the other wallet's WETH no longer counts as proof that a wrap or an approval went through.
+- NFT lending, switching wallets while a wrap, an approval, a repayment or a loan is still on its way: each notice about it (confirmed, reverted, or not confirmed) names the wallet that sent it, only that wallet's WETH counts as proof it went through, and the other wallet's press of the same step waits, saying whose step it waits for, instead of reading "Wrapping..." or replacing it. A My Loans card with a step on its way stays through the switch, and back on the wallet that sent it the WETH is read again instead of offering the same step twice.
 
 ### 2026-12-09
 

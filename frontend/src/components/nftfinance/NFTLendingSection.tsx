@@ -54,7 +54,7 @@ import { artImgProps } from '../../lib/artSrcSet';
 import { useWalletCollectionNfts } from '../../lib/gondi/walletNfts';
 import { FLOOR_SHARES, floorShareAmount, lendLinkCollection, lenderLink, rateRank, requestAsLendForm } from '../../lib/gondi/lendDesk';
 import { useLendingMarket } from '../../lib/gondi/lenderPitch';
-import { MyLoansTab } from './NFTLendingLoans';
+import { MyLoansTab, WaitingFor } from './NFTLendingLoans';
 import { LoanTimeline } from './LoanTimeline';
 import { LenderMarketPanel } from './LenderMarketPanel';
 import { LoanWall } from '../dwg/LoanWall';
@@ -431,7 +431,11 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
 
   const wrapWaits = wrapTarget !== null && mine(wrapTarget) && (wrapQuery.isLoading || wrapRereading);
   const approveWaits = approveTarget !== null && mine(approveTarget) && (approveQuery.isLoading || approveRereading);
-  const busy = wrapping || wrapWaits || approving || approveWaits || signing || back.rereading;
+  // One wrap and one approval at a time: another wallet's press of the same step would replace
+  // the one still out, and every check on it, so that press waits and says for whom.
+  const wrapHeld = wrapFrom !== null && (wrapping || wrapQuery.isLoading || wrapRereading);
+  const approveHeld = approveFrom !== null && (approving || approveQuery.isLoading || approveRereading);
+  const busy = (wrapping && !wrapFrom) || wrapWaits || (approving && !approveFrom) || approveWaits || signing || back.rereading;
 
   const preflight = (): boolean => {
     // Wrong chain: the loan contract only exists on Ethereum mainnet.
@@ -550,8 +554,12 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
     ? { label: 'Connect Wallet', onClick: openConnectModal ?? (() => {}) }
     : back.rereading
     ? { label: 'Reading your WETH...', onClick: () => {} }
+    : step === 0 && wethShort !== null && wethShort > 0n && wrapHeld
+    ? { label: <WaitingFor step="wrap" from={wrapFrom!} />, onClick: () => {} }
     : step === 0 && wethShort !== null && wethShort > 0n
     ? { label: wrapping ? 'Confirm in Wallet...' : wrapWaits ? 'Wrapping...' : `Wrap ${fmtWethUp(wethShort)} ETH to WETH`, onClick: handleWrap }
+    : step === 1 && approveHeld
+    ? { label: <WaitingFor step="approval" from={approveFrom!} />, onClick: () => {} }
     : step === 1
     ? { label: approving ? 'Confirm in Wallet...' : approveWaits ? 'Approving...' : `Approve ${needed !== null ? fmtWethUp(needed) : ''} WETH`, onClick: handleApprove }
     : { label: signing ? 'Sign in Wallet...' : 'Sign Offer (no gas)', onClick: () => void handleSign() };
@@ -562,7 +570,7 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
     principalWei !== null && aprValue !== null && aprValue > 0n && loansN !== null &&
     (anyToken || (parsedTokenId !== null && parsedTokenId > 0n));
   const primaryDisabled = isConnected
-    ? busy || !formReady || (step < 2 && (wethShort === null || needsApproval === null))
+    ? busy || !formReady || (step < 2 && (wethShort === null || needsApproval === null)) || (step === 0 && wrapHeld) || (step === 1 && approveHeld)
     : !openConnectModal;
 
   return (
@@ -1044,12 +1052,21 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   const ownsPledged = !!address && !!owner && sameAddress(owner, address);
   const knownNotOwned = !!address && !!owner && !ownsPledged;
 
+  // The wallet that sent each step: a notice about it names that wallet to another one, and
+  // another wallet's press of the same step waits for it (one approval, one loan at a time).
+  const [approveBy, setApproveBy] = useState<Address>();
+  const [borrowBy, setBorrowBy] = useState<Address>();
+  const fromOther = (by: Address | undefined): string | null => (by && !(address && sameAddress(by, address)) ? shortenAddress(by) : null);
+  const approveFrom = fromOther(approveBy);
+  const borrowFrom = fromOther(borrowBy);
+
   const { writeContract: approveNft, data: approveTx, isPending: approving } = useWriteContract();
   const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isSuccess: approveOk, isReverted: approveReverted } = useReceiptOutcome(approveQuery, {
     hash: approveTx,
     chainId: CHAIN_ID,
     repeatCost: 'a second approval only costs gas.',
+    sender: approveFrom,
   });
   const [approvedId, setApprovedId] = useState<bigint | null>(null);
   // Already approved on chain (an earlier visit, or another site): step 1 is done.
@@ -1072,20 +1089,30 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
     hash: borrowTx,
     chainId: CHAIN_ID,
     repeatCost: 'borrowing again opens a second loan if the offer still has room, or reverts.',
+    sender: borrowFrom,
   });
 
   useEffect(() => {
-    if (approveOk) toast.success('NFT approved. Now take the loan.');
+    if (approveOk) toast.success(approveFrom ? `NFT approved in wallet ${approveFrom}.` : 'NFT approved. Now take the loan.');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per confirmed approval, not again on a wallet switch
   }, [approveOk]);
   useEffect(() => {
-    if (approveReverted) toast.error('Approval reverted on-chain. The NFT was not approved.');
+    if (approveReverted) toast.error(approveFrom ? `Approval in wallet ${approveFrom} reverted on-chain. The NFT was not approved.` : 'Approval reverted on-chain. The NFT was not approved.');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per reverted approval, not again on a wallet switch
   }, [approveReverted]);
   useEffect(() => {
-    if (borrowReverted) toast.error('The loan reverted on-chain. No loan was opened, your NFT did not move and no WETH was paid out.');
+    if (borrowReverted) {
+      toast.error(
+        borrowFrom
+          ? `The loan from wallet ${borrowFrom} reverted on-chain. No loan was opened, the NFT did not move and no WETH was paid out.`
+          : 'The loan reverted on-chain. No loan was opened, your NFT did not move and no WETH was paid out.',
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per reverted loan, not again on a wallet switch
   }, [borrowReverted]);
   useEffect(() => {
     if (!borrowOk || !borrowTx) return;
-    toast.success('Loan opened. The WETH is in your wallet.');
+    toast.success(borrowFrom ? `Loan opened. The WETH is in wallet ${borrowFrom}.` : 'Loan opened. The WETH is in your wallet.');
     // Record it so My Loans can show it (Gondi stores only the loan's hash), then close
     // the offer in the book if the chain says it is used up.
     recordLoanTx(borrowTx)
@@ -1108,8 +1135,9 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   };
 
   const handleApprove = () => {
-    if (!preflight()) return;
+    if (!preflight() || !address) return;
     setApprovedId(pledgedId);
+    setApproveBy(address);
     approveNft(
       { chainId: CHAIN_ID, address: offer.nftCollateralAddress, abi: ERC721_ABI, functionName: 'approve', args: [GONDI_LOAN_ADDRESS, pledgedId!] },
       { onError: (err) => surfaceTxError(err, toast, { component: 'NFTLendingSection.approveNft' }) },
@@ -1119,6 +1147,7 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   const handleBorrow = () => {
     if (!preflight() || !address) return;
     const message = offerToMessage(offer);
+    setBorrowBy(address);
     emitLoan(
       {
         chainId: CHAIN_ID,
@@ -1149,9 +1178,9 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
 
   const atTerm = principal + interestFor(principal, apr, duration);
   const blocked = status !== 'live';
-  const stepDisabled =
-    !isConnected || blocked || pledgedId === null || knownNotOwned ||
-    (approvedForPledged ? borrowing || borrowQuery.isLoading : approving || approveQuery.isLoading);
+  const approveOut = approving || approveQuery.isLoading;
+  const borrowOut = borrowing || borrowQuery.isLoading;
+  const stepDisabled = !isConnected || blocked || pledgedId === null || knownNotOwned || (approvedForPledged ? borrowOut : approveOut);
 
   return (
     <div
@@ -1315,8 +1344,8 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
                 style={stepDisabled ? FADED : undefined}
               >
                 {approvedForPledged
-                  ? borrowing ? 'Confirm...' : borrowQuery.isLoading ? 'Opening loan...' : 'Take Loan'
-                  : approving ? 'Confirm...' : approveQuery.isLoading ? 'Approving...' : 'Approve NFT'}
+                  ? borrowFrom && borrowOut ? <WaitingFor step="loan" from={borrowFrom} /> : borrowing ? 'Confirm...' : borrowQuery.isLoading ? 'Opening loan...' : 'Take Loan'
+                  : approveFrom && approveOut ? <WaitingFor step="approval" from={approveFrom} /> : approving ? 'Confirm...' : approveQuery.isLoading ? 'Approving...' : 'Approve NFT'}
               </button>
             </div>
           </m.div>

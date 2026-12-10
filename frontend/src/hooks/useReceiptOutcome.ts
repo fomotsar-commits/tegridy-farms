@@ -5,6 +5,7 @@ import {
   receiptOutcome,
   surfaceReplacedTx,
   surfaceUnconfirmedTx,
+  unconfirmedStillShown,
   withdrawUnconfirmedTx,
   type ReceiptQueryLike,
   type ReceiptReplacement,
@@ -16,23 +17,26 @@ import {
  * (lib/txErrors.ts); the revert's words stay with the caller.
  * A surface that can check the step on the chain passes `reread` (run when the wait ends
  * unread; the warning waits for it) and `landed` (that read shows the step done: no warning).
- * `sender`, the wallet that sent it when another is on screen, is named as the warning goes up.
+ * `sender` names the wallet that sent it while another is on screen.
  */
 export function useReceiptOutcome(
   query: ReceiptQueryLike,
   opts: { hash: `0x${string}` | undefined; chainId: number; repeatCost: string; reread?: () => unknown; landed?: boolean; sender?: string | null },
 ): ReturnType<typeof receiptOutcome> & { isRereading: boolean } {
-  const { hash, chainId, repeatCost, reread, landed } = opts;
-  // A ref: a wallet switch after the warning is up does not raise it again.
-  const sender = useRef(opts.sender);
-  useEffect(() => { sender.current = opts.sender; });
+  const { hash, chainId, repeatCost, reread, landed, sender } = opts;
   const outcome = receiptOutcome(query, hash);
   const step = useUnreadStep(outcome.isReceiptUnreadable, hash, reread, landed);
+  const before = useRef<{ hash?: string; step?: string | null }>({});
   useEffect(() => {
+    const was = before.current;
+    before.current = { hash, step };
     if (!hash || !step || step === 'reading') return;
-    if (step === 'landed') withdrawUnconfirmedTx(hash);
-    else surfaceUnconfirmedTx(toast, { hash, explorerUrl: getTxUrl(chainId, hash), repeatCost, sender: sender.current });
-  }, [step, hash, chainId, repeatCost]);
+    if (step === 'landed') return withdrawUnconfirmedTx(hash);
+    // A wallet switch re-words the warning in place (same id) while it is up; it never raises
+    // a warning the visitor closed or that timed out.
+    if (was.hash === hash && was.step === 'unseen' && !unconfirmedStillShown(hash)) return;
+    surfaceUnconfirmedTx(toast, { hash, explorerUrl: getTxUrl(chainId, hash), repeatCost, sender });
+  }, [step, hash, chainId, repeatCost, sender]);
   useWithdrawOnAnswer(outcome.isSuccess || outcome.isReverted || outcome.isReplaced, hash);
   useReplacedTxNotice(outcome, hash, chainId);
   return { ...outcome, isRereading: step === 'reading' };
@@ -91,14 +95,15 @@ export function useUnreadStep(
 }
 
 /**
- * A wallet that sent a step, back on screen after another: `reread` runs again, and
- * `rereading` holds the button until it is back (REREAD_HOLD_MS at most). The app keeps each
- * wallet's reads for 30 s (App.tsx), so a sender back within that showed its WETH from before
- * its step landed, and was offered the step again. `noteSender` when a step is sent.
+ * A wallet that sent a step, back on screen after another, or one `arrives` names (at mount
+ * too): `reread` runs again, and `rereading` holds the button until it is back
+ * (REREAD_HOLD_MS at most). The app keeps each wallet's reads for 30 s (App.tsx), so such a
+ * wallet showed its WETH from before its step landed, and was offered the step again.
  */
 export function useRereadOnReturn(
   address: string | undefined,
   reread: () => unknown,
+  arrives?: (wallet: string) => boolean,
 ): { noteSender: (sender: string) => void; rereading: boolean } {
   const latest = useRef(reread);
   useEffect(() => {
@@ -107,10 +112,10 @@ export function useRereadOnReturn(
   const now = address?.toLowerCase();
   const [senders, setSenders] = useState<readonly string[]>([]);
   const [onScreen, setOnScreen] = useState(now);
-  const [owed, setOwed] = useState<string>();
+  const [owed, setOwed] = useState<string | undefined>(() => (now !== undefined && arrives?.(now) ? now : undefined));
   if (now !== onScreen) {
     setOnScreen(now);
-    setOwed(now !== undefined && senders.includes(now) ? now : undefined);
+    setOwed(now !== undefined && (senders.includes(now) || arrives?.(now)) ? now : undefined);
   }
   useEffect(() => {
     if (!owed) return;
@@ -138,6 +143,25 @@ export function useRereadOnReturn(
     setSenders((all) => (all.includes(s) ? all : [...all, s]));
   }, []);
   return { noteSender, rereading: owed !== undefined && owed === now };
+}
+
+/**
+ * Which wallets sent a step from each card, by card. Held by the list, which outlives its cards:
+ * a card listed per wallet leaves the screen on a switch, and is new when it comes back.
+ */
+export function useStepSenders(): { note: (card: string, wallet: string) => void; sent: (card: string, wallet: string) => boolean } {
+  const [senders] = useState(() => {
+    const all = new Map<string, Set<string>>();
+    return {
+      note: (card: string, wallet: string) => {
+        const set = all.get(card) ?? new Set<string>();
+        set.add(wallet.toLowerCase());
+        all.set(card, set);
+      },
+      sent: (card: string, wallet: string) => all.get(card)?.has(wallet.toLowerCase()) ?? false,
+    };
+  });
+  return senders;
 }
 
 /**

@@ -1,4 +1,5 @@
 import { useShieldPositions } from '../../hooks/useShieldPositions';
+import { useStepSenders } from '../../hooks/useReceiptOutcome';
 import { useShieldAlerts } from '../../hooks/useShieldAlerts';
 import { SHIELD_COPY } from '../../lib/shield/automation';
 import { ShieldAutomationNotice } from './ShieldAutomationNotice';
@@ -20,6 +21,8 @@ import { CardArt } from '../ui/CardArt';
 export function ShieldPanel() {
   const snapshot = useShieldPositions();
   const alerts = useShieldAlerts(snapshot);
+  // Outlives the cards, which leave on any wallet switch.
+  const senders = useStepSenders();
 
   const gaps = alerts.evaluations.filter((e) => e.verdict === 'cannot-evaluate');
   const fired = alerts.evaluations.filter((e) => e.verdict === 'fired');
@@ -59,7 +62,7 @@ export function ShieldPanel() {
       {snapshot.status === 'ready' && snapshot.positions.length > 0 && (
         <ul className="space-y-3 m-0 p-0">
           {snapshot.positions.map((p) => (
-            <ShieldPositionCard key={`${p.lendingContract}-${p.loanId}`} position={p} />
+            <ShieldPositionCard key={`${p.lendingContract}-${p.loanId}`} position={p} senders={senders} />
           ))}
         </ul>
       )}

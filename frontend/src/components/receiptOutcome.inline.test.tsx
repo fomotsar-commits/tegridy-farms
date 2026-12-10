@@ -33,6 +33,8 @@ const w = vi.hoisted(() => ({
   single: new Map<string, unknown>(),
   /** The functionName of each of those reads that was asked for again. */
   refetched: [] as string[],
+  /** When set, those reads come back only once it resolves. */
+  refetchHold: undefined as Promise<void> | undefined,
   /** The wallet has not answered yet: no hash, the send is pending. */
   walletPending: false,
   /** Sent, and the receipt wait is still running. */
@@ -50,7 +52,7 @@ vi.mock('wagmi', async () => {
       data: w.single.get(functionName),
       refetch: () => {
         w.refetched.push(functionName);
-        return Promise.resolve();
+        return w.refetchHold ?? Promise.resolve();
       },
     }),
     useReadContracts: ({ contracts }: { contracts: { functionName: string }[] }) => ({
@@ -99,6 +101,7 @@ vi.mock('framer-motion', () => {
 });
 
 import { ShieldPositionCard } from './shield/ShieldPositionCard';
+import { useStepSenders } from '../hooks/useReceiptOutcome';
 import { Step5_Deploy } from './launchpad/wizard/Step5_Deploy';
 import { initialState } from './launchpad/wizard/wizardReducer';
 import { EvmLighthousePoolLive } from './bungalow/EvmLighthousePoolLive';
@@ -117,6 +120,7 @@ beforeEach(() => {
   w.reads = new Map();
   w.single = new Map();
   w.refetched = [];
+  w.refetchHold = undefined;
   w.walletPending = false;
   w.waiting = false;
   recordLoanTx.mockReset().mockResolvedValue({ loans: [] });
@@ -319,6 +323,37 @@ describe('ShieldPositionCard', () => {
     w.walletPending = true;
     render(<ShieldPositionCard position={position} />);
     expect((screen.getByRole('button', { name: 'Waiting for your wallet…' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  // The shield lists the borrower's side only, so its card leaves the screen on any wallet
+  // switch and is new when it comes back. The list keeps who sent a step from it: back on
+  // screen for that wallet, the card reads its WETH again, and its button waits for that read.
+  function Listed({ shown }: { shown: boolean }) {
+    const senders = useStepSenders();
+    return shown ? <ShieldPositionCard position={position} senders={senders} /> : null;
+  }
+  it('a card back on screen for the wallet that sent a wrap from it reads the WETH again first', async () => {
+    w.single = new Map<string, unknown>([['balanceOf', 0n], ['allowance', parseEther('5')]]);
+    const view = render(<Listed shown />);
+    expect(w.refetched).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Review and sign: wrap ETH to WETH' }));
+    view.rerender(<Listed shown={false} />);
+    let release = () => {};
+    w.refetchHold = new Promise<void>((r) => {
+      release = r;
+    });
+    view.rerender(<Listed shown />);
+    expect((screen.getByRole('button', { name: 'Reading your WETH…' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(w.refetched).toEqual(expect.arrayContaining(['balanceOf', 'allowance']));
+    w.single = new Map<string, unknown>([['balanceOf', parseEther('5')], ['allowance', parseEther('5')]]);
+    release();
+    expect(await screen.findByRole('button', { name: 'Review and sign repayment' })).toBeInTheDocument();
+  });
+
+  it('a card new on screen for a wallet that sent nothing from it reads nothing again', () => {
+    render(<Listed shown />);
+    expect(w.refetched).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Review and sign repayment' })).toBeInTheDocument();
   });
 
   it('a repay the wallet cancelled says it did not happen, never "Repayment confirmed"', () => {

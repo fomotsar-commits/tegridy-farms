@@ -266,6 +266,8 @@ export type UnconfirmedToastLike = {
     description?: string;
     duration?: number;
     action?: { label: string; onClick: (press?: { preventDefault: () => void }) => void };
+    onDismiss?: () => void;
+    onAutoClose?: () => void;
   }) => void;
 };
 
@@ -307,6 +309,7 @@ export function surfaceUnconfirmedTx(
   const from = opts.sender ? ` from wallet ${opts.sender}` : '';
   const id = `unconfirmed-${opts.hash}`;
   unconfirmedShown.set(opts.hash, () => toast.dismiss?.(id));
+  const gone = () => unconfirmedShown.delete(opts.hash);
   toast.warning("We couldn't confirm this transaction", {
     id,
     description:
@@ -315,11 +318,18 @@ export function surfaceUnconfirmedTx(
       `landed, ${opts.repeatCost}${pending}`,
     action: checkOnExplorer(opts.explorerUrl),
     duration: 60_000,
+    onDismiss: gone,
+    onAutoClose: gone,
   });
 }
 
-/** The unconfirmed warnings shown, by transaction: how to take each one down. */
+/** The unconfirmed warnings on screen, by transaction: how to take each one down. */
 const unconfirmedShown = new Map<string, () => void>();
+
+/** Whether the warning for `hash` is still up: not withdrawn, closed or timed out. */
+export function unconfirmedStillShown(hash: string): boolean {
+  return unconfirmedShown.has(hash);
+}
 
 /**
  * Takes down the unconfirmed warning for `hash`, if one was shown. Once the answer is known,

@@ -30,7 +30,8 @@ import { CardArt } from '../ui/CardArt';
 import { LoanTimeline } from './LoanTimeline';
 import { FinePrint } from '../ui/FinePrint';
 import { useCountdown } from '../../hooks/useCountdown';
-import { useReceiptOutcome, useRereadOnReturn } from '../../hooks/useReceiptOutcome';
+import { useReceiptOutcome, useRereadOnReturn, useStepSenders } from '../../hooks/useReceiptOutcome';
+import { useCarriedRows } from '../../hooks/useCarriedRows';
 import { surfaceTxError, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 import {
   CARD_BG,
@@ -61,6 +62,18 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; border: string }
   unknown: { bg: 'rgba(255,255,255,0.05)', text: 'text-white/80', border: 'border-white/20' },
 };
 
+/**
+ * A held press's label: whose step it waits for. One span, as a button lays its children out
+ * in a row; the address keeps its case under the button's capitals.
+ */
+export function WaitingFor({ step, from }: { step: string; from: string }) {
+  return (
+    <span>
+      Waiting for the {step} from <span className="normal-case">{from}</span>
+    </span>
+  );
+}
+
 export function MyLoansTab() {
   const { address, isConnected } = useAccount();
   const loans = useBookLoans(LENDING_LIVE ? address : undefined);
@@ -74,19 +87,24 @@ export function MyLoansTab() {
     return a.status === 'open' ? (ea < eb ? -1 : 1) : ea > eb ? -1 : 1;
   });
   const openRows = rows.filter((r) => r.status === 'open');
+  // A card with a step still out stays through a switch to a wallet the loan does not list,
+  // after this wallet's own cards; and which wallet sent a step from which card outlives both.
+  const { shown, carry } = useCarriedRows(rows, (r) => r.loanId);
+  const openShown = shown.filter((r) => r.status === 'open');
+  const senders = useStepSenders();
 
   const hashes = useReadContracts({
-    contracts: openRows.map((r) => ({
+    contracts: openShown.map((r) => ({
       address: GONDI_LOAN_ADDRESS,
       abi: GONDI_LOAN_ABI,
       functionName: 'getLoanHash',
       args: [BigInt(r.loanId)],
       chainId: CHAIN_ID,
     }) as const),
-    query: { enabled: LENDING_LIVE && openRows.length > 0, refetchInterval: 30_000 },
+    query: { enabled: LENDING_LIVE && openShown.length > 0, refetchInterval: 30_000 },
   });
   // Closed on chain but open in the book (repaid elsewhere, claimed, taken over): ask how.
-  useSyncClosedLoans(openRows, hashes.data);
+  useSyncClosedLoans(openShown, hashes.data);
 
   if (!isConnected || !address) {
     return <Notice title="Connect your wallet to view your loans." />;
@@ -101,17 +119,18 @@ export function MyLoansTab() {
       ) : rows.length === 0 ? (
         <Notice title="No loans yet." line="Take an offer in the Borrow tab, or make one in the Lend tab." />
       ) : (
-        <>
-        <LoanTotals rows={openRows} hashes={hashes.data} wallet={address} />
+        <LoanTotals rows={openRows} hashes={hashes.data?.slice(0, openRows.length)} wallet={address} />
+      )}
+      {/* Its own slot, so a carried card is the same card while the next wallet's list loads. */}
+      {shown.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" data-dwg="loans-grid">
-          {rows.map((row) => {
-            const i = openRows.indexOf(row);
+          {shown.map((row) => {
+            const i = openShown.indexOf(row);
             const read = i >= 0 ? hashes.data?.[i] : undefined;
             const chainHash = read?.status === 'success' ? (read.result as Hex) : read?.status === 'failure' || (i >= 0 && hashes.isError) ? 'unread' : undefined;
-            return <LoanCard key={row.loanId} row={row} chainHash={chainHash} userAddress={address} />;
+            return <LoanCard key={row.loanId} row={row} chainHash={chainHash} userAddress={address} carry={carry} senders={senders} />;
           })}
         </div>
-        </>
       )}
 
       <MyOffers rows={offers.data?.offers ?? []} loading={offers.isLoading} failed={offers.isError} />
@@ -206,6 +225,7 @@ type LoanView = 'active' | 'overdue' | 'repaid' | 'defaulted' | 'closed' | 'move
 const CLOSING_PROOF: Record<'repay' | 'claim', LoanView> = { repay: 'repaid', claim: 'defaulted' };
 
 type LoanStep = 'wrap' | 'approve' | 'repay' | 'claim';
+const STEP_WORD: Record<LoanStep, string> = { wrap: 'wrap', approve: 'approval', repay: 'repayment', claim: 'claim' };
 const SETTLED_COST = 'sending it again reverts if the loan is already settled.';
 /** What sending each step a second time does, for the unread-receipt warning. */
 const REPEAT_COST: Record<LoanStep, string> = {
@@ -215,7 +235,13 @@ const REPEAT_COST: Record<LoanStep, string> = {
   claim: SETTLED_COST,
 };
 
-function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: Hex | 'unread' | undefined; userAddress: Address }) {
+function LoanCard({ row, chainHash, userAddress, carry, senders }: {
+  row: BookLoan;
+  chainHash: Hex | 'unread' | undefined;
+  userAddress: Address;
+  carry: (loanId: string, row: BookLoan | null) => void;
+  senders: ReturnType<typeof useStepSenders>;
+}) {
   const chainId = useChainId();
   const refreshBook = useRefreshBook();
   const askBook = useAskBook();
@@ -275,13 +301,12 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
   // The last step sent: the unread warning prices a repeat of that step.
   const [sent, setSent] = useState<LoanStep>('repay');
   const closing = sent === 'repay' || sent === 'claim';
-  // And the wallet that sent it. A loan lists under its borrower and its lender, so the card
-  // stays through a switch between them: only the sender's WETH proves its wrap or approval,
-  // only its wait holds a button, and a notice names it to the other wallet.
+  // And the wallet that sent it. The card stays through a switch while its step is out: only
+  // the sender's WETH proves its wrap or approval, and a notice names it to another wallet.
   const [sentBy, setSentBy] = useState<Address>();
   const sentHere = !!sentBy && sameAddress(sentBy, userAddress);
   const sentFrom = sentBy && !sentHere ? shortenAddress(sentBy) : null;
-  const back = useRereadOnReturn(userAddress, () => Promise.allSettled([refetchWeth(), refetchAllowance()]));
+  const back = useRereadOnReturn(userAddress, () => Promise.allSettled([refetchWeth(), refetchAllowance()]), (w) => senders.sent(row.loanId, w));
   // An unread step may have landed, so the card reads again before it warns: the WETH for a
   // wrap or an approval, the book (which reads that transaction itself) for a repayment or a
   // claim. Never the WETH for those: a repayment that landed spent the allowance. A step then
@@ -348,7 +373,10 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
     pending.current = repayStep;
     setSent(repayStep);
     setSentBy(userAddress);
-    if (repayStep !== 'repay') back.noteSender(userAddress);
+    if (repayStep !== 'repay') {
+      back.noteSender(userAddress);
+      senders.note(row.loanId, userAddress);
+    }
     if (repayStep === 'wrap') {
       tx.writeContract({ chainId: CHAIN_ID, address: WETH_ADDRESS, abi: WETH_DEPOSIT_ABI, functionName: 'deposit', value: wethShort! }, onError('NFTLendingLoans.wrap'));
     } else if (repayStep === 'approve') {
@@ -394,10 +422,19 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
     if (!ok) toast.error(`Could not build the calendar file. The loan is due ${formatDue(end)}.`);
   };
 
+  const out = tx.isPending || txQuery.isLoading || txRereading;
+  useEffect(() => {
+    carry(row.loanId, out ? row : null);
+  }, [carry, out, row]);
   const waitsHere = !sentFrom && (txQuery.isLoading || txRereading);
-  const busy = tx.isPending || waitsHere || back.rereading;
+  // One transaction at a time per card: another wallet's press would replace the one still out,
+  // and every check on it, so any step waits and says for whom.
+  const heldFor = sentFrom && out ? sentFrom : null;
+  const busy = tx.isPending || waitsHere || !!heldFor || back.rereading;
   // Once it is sent the wallet has nothing left to confirm: the wait is on the chain.
-  const busyLabel = tx.isPending ? 'Confirm in Wallet...' : waitsHere ? 'Confirming...' : 'Reading your WETH...';
+  const busyLabel = heldFor
+    ? <WaitingFor step={STEP_WORD[sent]} from={heldFor} />
+    : tx.isPending ? 'Confirm in Wallet...' : waitsHere ? 'Confirming...' : 'Reading your WETH...';
   const deadlineStr = (() => {
     if (!open) return '--';
     if (countdown.isExpired) return 'Expired';
@@ -409,6 +446,19 @@ function LoanCard({ row, chainHash, userAddress }: { row: BookLoan; chainHash: H
     return `${hrs}h ${String(mins).padStart(2, '0')}m ${String(r % 60).padStart(2, '0')}s`;
   })();
   const label: Record<LoanView, string> = { active: 'Active', overdue: 'Overdue', repaid: 'Repaid', defaulted: 'Claimed', closed: 'Closed', moved: 'Moved', unknown: 'Checking' };
+
+  // Carried to a wallet that is no party to the loan: what it waits on, and nothing to press.
+  if (!isBorrower && !isLender) {
+    return (
+      <div className="relative isolate rounded-xl p-3 md:p-5 space-y-3" data-dwg="ticket" data-kind="loan" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }}>
+        <CardArt pageId="nft-finance" idx={20} />
+        <span data-dwg="no" className="text-white/70 text-[11px] font-mono">Loan #{row.loanId}</span>
+        <p className="text-white/80 text-[11px]" role="status">
+          {sentFrom ? `The ${STEP_WORD[sent]} from wallet ${sentFrom} is still on its way. This card stays until it is answered.` : 'Not a loan of this wallet.'}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="relative isolate rounded-xl p-3 md:p-5 space-y-3" data-dwg="ticket" data-kind="loan" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }}>
