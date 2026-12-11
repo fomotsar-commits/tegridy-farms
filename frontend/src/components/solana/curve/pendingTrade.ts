@@ -170,12 +170,21 @@ function readEntries(scope: string, now: number): PendingTrade[] {
   });
 }
 
+/** One note read from its entry and from the list: a later write may have reached only one, so both count. */
+function both(entry: PendingTrade, listed: PendingTrade): PendingTrade {
+  const [newer, older] = listed.sentAt > entry.sentAt ? [listed, entry] : [entry, listed];
+  return { ...newer, lastValidBlockHeight: newer.lastValidBlockHeight ?? older.lastValidBlockHeight, blockhash: newer.blockhash ?? older.blockhash };
+}
+
 /** Every live note in this scope, newest first. Unreadable storage = none. */
 export function readPendingTrades(scope: string, now: number = Date.now()): PendingTrade[] {
   try {
-    const own = isSharedScope(scope) ? readEntries(scope, now) : [];
-    const named = new Set(own.map(noteKey));
-    return [...own, ...readList(scope, now).filter((n) => !named.has(noteKey(n)))].sort((a, b) => b.sentAt - a.sentAt);
+    const found = new Map<string, PendingTrade>();
+    for (const n of [...(isSharedScope(scope) ? readEntries(scope, now) : []), ...readList(scope, now)]) {
+      const seen = found.get(noteKey(n));
+      found.set(noteKey(n), seen ? both(seen, n) : n);
+    }
+    return [...found.values()].sort((a, b) => b.sentAt - a.sentAt);
   } catch {
     return [];
   }
@@ -236,17 +245,32 @@ export const noteOf = (t: NewNote, now: number): PendingTrade => ({
   blockhash: t.blockhash ?? null,
 });
 
-/** True when the note is in storage: in the scope's list, or under a shared note's own entry. */
+function isStored(store: () => Storage, k: string): boolean {
+  try {
+    return store().getItem(k) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** False only when storage took the note nowhere: in a shared scope, neither the list nor its entry. */
 export function savePendingTrade(scope: string, t: NewNote, now: number = Date.now()): boolean {
   const note = noteOf(t, now);
   const others = () => readList(scope, now).filter((n) => noteKey(n) !== noteKey(note));
   const list = () => attempt(() => writeList(scope, [note, ...others()].slice(0, MAX_NOTES)));
   if (!isSharedScope(scope)) return list();
   attempt(() => sweepEntries(storeOf(scope), now));
+  const entry = entryKey(pendingStorageKey(scope), noteKey(note));
+  const entryThere = () => isStored(() => storeOf(scope), entry);
+  const was = entryThere();
   // The list first: a tab on an earlier build reads nothing else, so it gets what room there is.
   // A live entry is never removed for room: another tab can rewrite its list in the meantime.
   const listed = list();
-  const entry = entryKey(pendingStorageKey(scope), noteKey(note));
+  // Its entry went while this was writing: another tab let the note go. The list copy goes back too.
+  if (was && !entryThere()) {
+    clearPendingTrade(scope, noteKey(note));
+    return true;
+  }
   const entered = attempt(() => storeOf(scope).setItem(entry, JSON.stringify(stored(note))));
   return listed || entered;
 }

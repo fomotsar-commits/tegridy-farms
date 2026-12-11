@@ -138,6 +138,23 @@ describe('another tab writing between a write being worked out and landing', () 
     );
   });
 
+  it.each(['before', 'after'] as const)('a note let go %s a second write’s list copy lands stays let go', (when) => {
+    send(MINE);
+    const set = Storage.prototype.setItem;
+    let slipped = false;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      const here = !slipped && k === scope;
+      if (here) slipped = true;
+      if (here && when === 'before') clearPendingTrade(scope, MINE);
+      set.call(this, k, v);
+      if (here && when === 'after') clearPendingTrade(scope, MINE);
+    });
+    send(MINE);
+    expect(slipped, 'control: the other tab never let it go').toBe(true);
+    expect(held()).toEqual([]);
+    expect(earlierBuild.held()).toEqual([]);
+  });
+
   it('"start over" keeps a note this tab has not shown yet', () => {
     const { result } = renderHook(() => usePendingTrades(scope, null, vi.fn(), { live: true }));
     act(() => result.current.hold(note(MINE)));
@@ -228,6 +245,16 @@ describe('the notes of one wallet', () => {
     clearPendingTrade(scope, MINE);
     act(() => void window.dispatchEvent(new StorageEvent('storage', { key: scope })));
     expect(result.current.notes).toEqual([]);
+  });
+
+  it('are read with all that either copy knows, when only the list had room for the later write', () => {
+    const t0 = Date.now() - 5_000;
+    const sent = { kind: 'jupiter-swap' as const, signature: MINE, lastValidBlockHeight: null, sentAt: t0 };
+    savePendingTrade(scope, sent);
+    roomForOneWrite();
+    const blockhash = { hash: '9'.repeat(44), validAt: 5 };
+    savePendingTrade(scope, { ...sent, lastValidBlockHeight: 99, blockhash, sentAt: t0 + 1_000 });
+    expect(readPendingTrades(scope)).toEqual([expect.objectContaining({ lastValidBlockHeight: 99, blockhash, sentAt: t0 + 1_000 })]);
   });
 
   it('are none of another wallet’s', () => {
