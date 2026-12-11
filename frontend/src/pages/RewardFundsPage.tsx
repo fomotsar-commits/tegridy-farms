@@ -299,7 +299,7 @@ function Inner() {
         <p>Claims are paid by Jito’s merkle distributor, the program that paid the JTO airdrop. It can no longer be changed by anyone.</p>
         <p>
           BAYLA given to the staker fund goes into the BAYLA staking pool’s own rewards instead of a list. Any other coin of the newer token standard (Token-2022) waits in its fund for
-          now: the claim program cannot pay it.
+          now: the claim program pays out only coins of the older standard.
         </p>
         <p>A share worth under ${RULES.minPayoutUsd} waits for the next month and is added to it. A coin worth under ${RULES.minListUsd} in all, or with no market price, waits too.</p>
         <p>Claiming costs about 0.0014 SOL for the claim record, plus about 0.002 SOL the first time your wallet holds that coin. Anything left unclaimed for six months goes back to its fund for a later month.</p>
