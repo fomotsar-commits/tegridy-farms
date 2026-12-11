@@ -381,6 +381,8 @@ function AnimatedRoutes() {
         <Route path="admin" element={<PageSuspense fallback={<PageSkeleton />}><AdminPage /></PageSuspense>} />
         {/* An Earn tab, so the section's strip stays above it. */}
         <Route path="nft-finance" element={<PageSuspense fallback={<PageSkeleton />}><EarnPage /></PageSuspense>} />
+        {/* The public reward funds: an Earn tab too. */}
+        <Route path="rewards" element={<PageSuspense fallback={<PageSkeleton />}><EarnPage /></PageSuspense>} />
         <Route path="lending" element={<Navigate to="/nft-finance" replace />} />
         <Route path="launchpad" element={<Navigate to="/nft-finance" replace />} />
         <Route path="nft-amm" element={<Navigate to="/nft-finance" replace />} />
