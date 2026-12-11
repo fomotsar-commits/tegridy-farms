@@ -14,6 +14,7 @@ The site's Changelog tab shows both files.
 - NFT lending, a repayment or a claim that confirms closes its card at once, on My Loans and on the loan shield, instead of offering it again until the loans are read back.
 - NFT lending, a loan taken from an offer is followed until it has an answer, even after another wallet takes one from the same offer, another tab or collection is picked, or the offer leaves the list: it is saved to My Loans if it opens, and said if it reverts or is cancelled, naming the wallet that sent it.
 - NFT lending and the loan shield, a loan, a repayment or a claim sped up in the wallet is saved under the transaction that mined, so My Loans shows it, instead of under the one sent, which never mined.
+- Checkout: once your wallet has handed the page your payment, it no longer offers to pay that invoice again. It remembers the payment in your browser, so after a reload, or in another tab, it shows what became of it instead. Pay comes back if the transaction reverted or you cancelled it, or when you say you checked your wallet. A proof link no longer offers to pay.
 
 ### 2026-12-10
 
