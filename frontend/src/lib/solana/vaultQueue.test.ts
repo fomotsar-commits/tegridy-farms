@@ -857,6 +857,20 @@ describe('a warning stays until that same part is read again as of its slot (the
     expect(loudNotice(show(shown, at(clone(), 10 + 2 * spread())), S)).toBeNull();
   });
 
+  // CodeRabbit at vaultQueue.ts:404 (2026-12-11): another server reads its proposals before the slot
+  // a loud one was seen at, then ends with a later multisig read. Its newest slot is the later one,
+  // but its list says nothing of the slot shown: the warning stays.
+  it('the queue: a newer answer whose proposals were read before the slot shown does not clear it, however late its closing read', () => {
+    const shown = at(loud(), 10);
+    const late = at(clone(), 20);
+    late.proposals_slots = { from: shown.proposals_slots.to - 1, to: shown.proposals_slots.to - 1 };
+    const kept = show(shown, late);
+    expect(kept.slot).toBe(shown.slot);
+    expect(loudNotice(kept, S)?.tone).toBe('red');
+    late.proposals_slots = { from: shown.proposals_slots.to, to: shown.proposals_slots.to };
+    expect(loudNotice(show(shown, late), S)).toBeNull();
+  });
+
   it('a program: one that differs stays until it is read whole again as of its slot; a newer read that could not read its upgrade key does not clear it (CodeRabbit architecture point 2)', () => {
     const shown = at(moved(), 10);
     const keyUnread = at(clone(), 20);
