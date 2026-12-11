@@ -202,13 +202,12 @@ function writeList(scope: string, notes: PendingTrade[]): void {
   else storeOf(scope).setItem(pendingStorageKey(scope), JSON.stringify(notes.map(stored)));
 }
 
-/** Long past every note's time: nothing reads an entry this old, and no tab is still writing it. */
-const SWEEP_AFTER_MS = 24 * 60 * 60_000;
-function sweepEntries(scope: string, now: number): void {
-  const store = storeOf(scope);
-  for (const k of entryKeys(store, pendingStorageKey(scope))) {
-    const sentAt = (jsonAt(store, k) as { sentAt?: unknown } | null)?.sentAt;
-    if (typeof sentAt === 'number' && now - sentAt > SWEEP_AFTER_MS) store.removeItem(k);
+/** A note past its time still takes room, whichever wallet's it is, and nothing reads it again. */
+function sweepEntries(store: Storage, now: number): void {
+  for (const k of entryKeys(store, SWAP_PENDING_SCOPE)) {
+    if (!k.slice(SWAP_PENDING_SCOPE.length + 1).includes(':')) continue; // a wallet's list
+    const v = jsonAt(store, k) as (Pick<PendingTrade, 'signature'> & { sentAt?: unknown }) | null;
+    if (typeof v?.sentAt === 'number' && now - v.sentAt > noteTtl(v)) store.removeItem(k);
   }
 }
 
@@ -242,7 +241,7 @@ export function savePendingTrade(scope: string, t: NewNote, now: number = Date.n
   const note = noteOf(t, now);
   const listed = () => [note, ...readList(scope, now).filter((n) => noteKey(n) !== noteKey(note))];
   if (!isSharedScope(scope)) return attempt(() => writeList(scope, listed().slice(0, MAX_NOTES)));
-  attempt(() => sweepEntries(scope, now));
+  attempt(() => sweepEntries(storeOf(scope), now));
   // The list first: a tab on an earlier build reads nothing else, so it gets what room there is.
   attempt(() => writeList(scope, listed()));
   const entry = entryKey(pendingStorageKey(scope), noteKey(note));

@@ -160,14 +160,34 @@ describe('the notes of one wallet', () => {
     expect(held()).toEqual([MINE]);
   });
 
-  it('leave no entry behind for good: one a day old is cleared away at the next send', () => {
+  it('leave no entry behind: one past its time, of any wallet, is cleared away at the next send', () => {
     const now = Date.now();
-    send(OLDER, now - 25 * 60 * 60_000);
-    send(THEIRS, now - 2 * PENDING_TRADE_TTL_MS);
+    const other = swapPendingScope('8'.repeat(44));
+    savePendingTrade(other, note(THEIRS), now - PENDING_TRADE_TTL_MS - 1);
+    send(OLDER, now - PENDING_TRADE_TTL_MS / 2);
+    // A lost wallet answer's time is shorter, and its entry's name has a colon of its own.
+    savePendingTrade(scope, { kind: 'jupiter-swap', signature: null, lastValidBlockHeight: null }, now - 3 * 60_000);
     send(MINE, now);
-    const entries = Object.keys(localStorage).filter((k) => k.startsWith(`${scope}:`)).sort();
-    expect(entries).toEqual([`${scope}:${MINE}`, `${scope}:${THEIRS}`].sort());
-    expect(held(now)).toEqual([MINE]);
+    const entries = Object.keys(localStorage).filter((k) => k !== scope && k !== other).sort();
+    expect(entries).toEqual([`${scope}:${MINE}`, `${scope}:${OLDER}`].sort());
+    expect(localStorage.getItem(other), 'a list is for the tab that reads it').not.toBeNull();
+    expect(held(now)).toEqual(all(OLDER, MINE));
+  });
+
+  it('have room for a new one when only notes past their time were taking it', () => {
+    savePendingTrade(swapPendingScope('8'.repeat(44)), note(THEIRS), Date.now() - PENDING_TRADE_TTL_MS - 1);
+    const size = () => Object.keys(localStorage).reduce((n, k) => n + k.length + localStorage.getItem(k)!.length, 0);
+    const quota = size();
+    const set = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      const was = this.getItem(k);
+      const next = size() - (was === null ? 0 : k.length + was.length) + k.length + v.length;
+      if (next > quota) throw new DOMException('full', 'QuotaExceededError');
+      set.call(this, k, v);
+    });
+    send(MINE);
+    expect(held()).toEqual([MINE]);
+    expect(earlierBuild.held()).toEqual([MINE]);
   });
 
   it('are none of another wallet’s', () => {
