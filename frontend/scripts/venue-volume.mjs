@@ -11,6 +11,8 @@
 // together in one request, so a run that fails leaves the row as it was and the next run
 // reads the same swaps again. Each new swap is valued in dollars here, once, at the price
 // of the run that first sees it, and never revalued. Exit 1 when any source did not finish.
+// Our Solana pools' swaps are also kept one row each (venue_pool_swaps, migration 034), before
+// their cursor moves, for the brick's count of trades (api/_lib/brick.js).
 
 import { pathToFileURL } from "node:url";
 import { volumeSources } from "../api/_lib/venueVolumePolicy.js";
@@ -18,6 +20,7 @@ import {
   EVM_CHAINS,
   HYPEREVM_V3,
   ISLAND_COINS,
+  KEPT,
   PRICE_IDS_MAX,
   SOLANA_BOTS,
   SOL_MINT,
@@ -37,7 +40,7 @@ const REQUIRED = ["SUPABASE_URL", "SUPABASE_SERVICE_KEY"];
 
 /** Each source's reader: (cursor, deps) => { swaps, cursor, countedTo }. */
 export const READERS = {
-  "solana-pools": (cursor, d) => readSolanaPools(d.solana, cursor ?? {}),
+  "solana-pools": async (cursor, d) => keepPoolSwaps(d.db, await readSolanaPools(d.solana, cursor ?? {})),
   jupiter: (cursor, d) => readJupiter(d.solana, cursor ?? {}),
   ethereum: (cursor, d) => readEvmChain(d.evm("ethereum"), EVM_CHAINS.ethereum, cursor, d),
   base: (cursor, d) => readEvmChain(d.evm("base"), EVM_CHAINS.base, cursor, d),
@@ -47,6 +50,34 @@ export const READERS = {
   "nft-lending": (cursor, d) => readNftLoans(d.evm("ethereum"), cursor, d),
   "nft-orderbook": (cursor, d) => readOrderBookFills(d.db, cursor),
 };
+
+const KEEP_PAGE = 500;
+const missingTable = (r) => r.status === 404 || r.body?.code === "PGRST205" || r.body?.code === "42P01";
+
+/**
+ * A row for each swap in our pools, its pool, signature and time (venue_pool_swaps, migration
+ * 034), for the brick's count (api/_lib/brick.js). Kept before the cursor moves past them, and
+ * kept again harmlessly when two runs read the same swaps. Any refusal stops the source, so the
+ * cursor never moves past a swap that is not kept. Before 034 there is nowhere to keep them: the
+ * volume counts as always, and the cursor carries no marks, so the brick says its trades are
+ * not counted. With no database (the dry run) nothing is kept.
+ */
+export async function keepPoolSwaps(db, got) {
+  if (!db) return got;
+  const rows = got.swaps.filter((s) => s.pool && Number.isSafeInteger(s.at)).map((s) => ({ pool: s.pool, signature: s.id, block_time: s.at }));
+  const pages = [];
+  for (let i = 0; i < rows.length; i += KEEP_PAGE) pages.push(rows.slice(i, i + KEEP_PAGE));
+  // With no swap to keep, the table is still asked for: its marks must not outlive it.
+  const asks = pages.length
+    ? pages.map((page) => () => db("venue_pool_swaps?on_conflict=pool,signature", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(page) }))
+    : [() => db("venue_pool_swaps?select=pool&limit=1")];
+  for (const ask of asks) {
+    const r = await ask();
+    if (missingTable(r)) return { ...got, cursor: { ...got.cursor, [KEPT]: {} }, note: "venue_pool_swaps does not exist yet (migration 034): no swap kept for the brick's count" };
+    if (r.status !== (pages.length ? 201 : 200)) throw new Error(`the pool swaps could not be kept (HTTP ${r.status})`);
+  }
+  return got;
+}
 
 // Native ETH, or each chain's WETH: an order-book sale paid in either is ETH-priced.
 const ETH_CURRENCIES = new Set([
@@ -237,7 +268,7 @@ function botsOf(source) {
 // The longest one database call waits: the run's time limit leaves room for two after it.
 export const DB_TIMEOUT_MS = 30_000;
 
-function postgrest(env, fetchImpl) {
+export function postgrest(env, fetchImpl) {
   return async (path, init = {}) => {
     const r = await fetchImpl(`${env.SUPABASE_URL}/rest/v1/${path}`, {
       ...init,
@@ -389,6 +420,7 @@ export async function main({
       };
       const { got, totals } = await inTime(count(), left);
       if (got.repriced?.length) log(`${source}: ${got.repriced.length} swap(s) counted earlier with no dollars now priced`);
+      if (got.note) log(`::notice title=Volume source ${source}::${got.note}`);
       const now = new Date().toISOString();
       if (got.incomplete) {
         // Keep what was read and resume from it next run; the source stays as counted as it
