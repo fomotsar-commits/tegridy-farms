@@ -613,6 +613,12 @@ export default defineConfig(({ command, mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            // Privy's React SDK loads with /x-wallet only. Its own viem and @noble copies, and
+            // viem's Tempo chain code (only Privy uses it, and loads it lazily), stay out of the
+            // chunks below, which every page loads.
+            if (id.includes('node_modules/@privy-io/') || /node_modules\/viem\/_esm\/(tempo\/|chains\/definitions\/tempo)/.test(id)) {
+              return undefined;
+            }
             if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/') || id.includes('node_modules/react-router')) {
               return 'vendor-react';
             }

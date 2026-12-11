@@ -49,6 +49,8 @@
 //      exists, is outside the entry's static closure, and is never preloaded.
 // And one for WebKit, the engine under every iPhone browser (2026-11-11):
 //   G. No stylesheet arrives with a lazy chunk: every .css in dist/assets is one index.html links.
+// And one for the X wallet's way out (2026-12-08):
+//   H. Privy's code is in no chunk of a build without VITE_PRIVY_APP_ID, and stays lazy in one with it.
 //
 // Silent-gate discipline: this script FAILS on a missing/empty dist, on an
 // unreadable entry, and on a suspiciously tiny closure — "checked nothing"
@@ -294,10 +296,51 @@ if (lazyStyles.length) {
   );
 }
 
+// H. PRIVY ONLY WITH AN APP ID, AND ONLY LAZY (2026-12-08).
+//
+// /x-wallet loads Privy's React SDK (src/App.tsx), behind the literal
+// import.meta.env.VITE_PRIVY_APP_ID. A build without one (CI, forks, production until the owner
+// sets it) carries none of it, found by the API host Privy's builds name. With one, every chunk
+// holding it is outside the entry's static closure and never preloaded, and one must exist.
+const PRIVY_MARKER = 'auth.privy.io';
+const PRIVY_APP_ID = loadEnv('production', FRONTEND, 'VITE_').VITE_PRIVY_APP_ID ?? '';
+const privyChunks = holding(PRIVY_MARKER);
+let privyVerdict;
+if (!PRIVY_APP_ID) {
+  if (privyChunks.length) {
+    die(
+      `this build has no VITE_PRIVY_APP_ID, yet ${privyChunks.join(', ')} carries Privy ("${PRIVY_MARKER}"). ` +
+        `A build without an App ID must carry none: keep every import() of Privy's code behind the literal ` +
+        `import.meta.env.VITE_PRIVY_APP_ID, and find what else now reaches it (ANALYZE=true vite build).`,
+    );
+  }
+  privyVerdict = 'no Privy App ID: Privy in no chunk';
+} else {
+  if (!privyChunks.length) {
+    die(
+      `this build has a VITE_PRIVY_APP_ID, yet no chunk contains "${PRIVY_MARKER}", so invariant H checked ` +
+        `nothing. Either Privy's SDK moved its API host (pick the one its build names now), or nothing loads ` +
+        `Privy any more: then /x-wallet is gone, and H goes with it.`,
+    );
+  }
+  const eagerPrivy = privyChunks.filter((f) => closure.has(f));
+  if (eagerPrivy.length) {
+    die(
+      `Privy (${eagerPrivy.join(', ')}) is STATICALLY reachable from the entry chunk: every page would load ` +
+        `it. Only /x-wallet's lazy page may reach it; find the new static import chain (ANALYZE=true vite build).`,
+    );
+  }
+  const preloadedPrivy = privyChunks.filter((f) => htmlPreloads.includes(f));
+  if (preloadedPrivy.length) {
+    die(`index.html preloads ${preloadedPrivy.join(', ')}: Privy must stay lazy`);
+  }
+  privyVerdict = `Privy lazy (${privyChunks.join(', ')})`;
+}
+
 console.log(
   `✔ dist-graph gate: entry=${entryRel}, static closure ${closure.size} chunk(s), ` +
     `polyfill markers present, vendor-solana lazy (${preloads.length} preloads checked), ` +
     `${signClientVerdict}; adapter in ${adapterChunks.join(', ')}; ` +
     `Cardano library lazy (${cardanoChunks.join(', ')}); vendor-wagmi ${wagmiKb}. ` +
-    `Every stylesheet is in the first HTML (${styleFiles.join(', ')}).`,
+    `Every stylesheet is in the first HTML (${styleFiles.join(', ')}). ${privyVerdict}.`,
 );

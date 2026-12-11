@@ -6,7 +6,7 @@
 // one fails here.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { cspAllows } from '../test/csp';
@@ -56,5 +56,42 @@ describe('vercel.json CSP connect-src: the MetaMask connector', () => {
       .filter((url) => /analytics/.test(new URL(url).hostname));
     expect(endpoints.length, 'no analytics endpoint found in @metamask/analytics').toBeGreaterThan(0);
     for (const url of endpoints) expect(cspAllows('connect-src', url), `connect-src permits ${url}`).toBe(false);
+  });
+});
+
+// /x-wallet's key export (components/xwallet/XWalletPrivy.tsx, Privy's React SDK). Privy's
+// window shows the key in a frame from the SDK's API host, which the page also fetches.
+// Blocked, "Show my key" opens an empty window, in production only. Hosts are read from
+// every file of the installed SDK's own build. Not its *.rpc.privy.systems: Solana reads
+// for screens this page never opens (funding, sending).
+describe("vercel.json CSP: Privy's key export on /x-wallet", () => {
+  const esm = (() => {
+    let dir = dirname(require.resolve('@privy-io/react-auth'));
+    while (!existsSync(join(dir, 'package.json'))
+      || (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf-8')) as { name?: string }).name !== '@privy-io/react-auth') {
+      expect(dirname(dir), 'no package.json for @privy-io/react-auth').not.toBe(dir);
+      dir = dirname(dir);
+    }
+    const out = join(dir, 'dist', 'esm');
+    return readdirSync(out).filter((f) => f.endsWith('.mjs')).map((f) => readFileSync(join(out, f), 'utf-8'));
+  })();
+
+  it("builds the export window's frame on the API host", () => {
+    expect(esm.some((src) => src.includes('/embedded-wallets/export')), "no export frame path in the SDK's build: find where it shows the key now").toBe(true);
+  });
+
+  it('permits every privy.io host its build names, but the docs and the home page, in connect-src and frame-src', () => {
+    const hosts = new Set(
+      esm.flatMap((src) => urlLiterals(src, 'https'))
+        .map((url) => url.replace(/\$\{[^}]*\}/g, 'x'))
+        // A bare "https://" in the build is not a host.
+        .flatMap((url) => (URL.canParse(url) ? [new URL(url).hostname] : []))
+        .filter((host) => host.endsWith('.privy.io') && host !== 'docs.privy.io'),
+    );
+    expect([...hosts], 'the API host the SDK defaults to').toContain('auth.privy.io');
+    for (const host of hosts) {
+      expect(cspAllows('connect-src', `https://${host}/api/v1/apps/app`), `connect-src blocks ${host}`).toBe(true);
+      expect(cspAllows('frame-src', `https://${host}/apps/app/embedded-wallets/export`), `frame-src blocks ${host}: no key shown`).toBe(true);
+    }
   });
 });
