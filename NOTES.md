@@ -15,6 +15,12 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-10: Swap's wait wording is right for any button that sends
+
+It says "if you confirmed it, wait until your wallet shows it confirmed before you swap again". A swap can
+be done twice on purpose. An invoice cannot: the same line under Pay tells a buyer who paid to pay again.
+Copy the mechanism from a sibling, then read every sentence against what a second press costs on this button.
+
 ## 2026-12-10: "the Pay button is gone" passed before the page had drawn the Pay button
 
 **Believed:** `expect(payButton()).toBeNull()` after the receipt text had appeared proved that a

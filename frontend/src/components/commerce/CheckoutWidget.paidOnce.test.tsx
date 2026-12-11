@@ -83,6 +83,7 @@ vi.mock('wagmi', async () => {
 import type { Invoice } from '../../lib/commerce/invoice';
 import type { PaymentLinkState } from '../../hooks/usePaymentLink';
 import { CheckoutWidget } from './CheckoutWidget';
+import { NO_FUNDS, REFUSED, REQUEST_EXPIRED, walletError } from '../../test-utils/walletErrors';
 
 function invoice(over: Partial<Invoice> = {}): Invoice {
   return {
@@ -288,6 +289,151 @@ describe('a wallet that is still asking', () => {
     await asking();
     await act(async () => refuse(new Error('User rejected the request.')));
     expect(await screen.findByRole('button', { name: /pay the exact amount/i })).toBeEnabled();
+  });
+});
+
+describe('a wallet that never answered the page', () => {
+  /** A page of its own, as after a reload or in another tab: it shares only the browser's storage. */
+  async function freshPage(link: PaymentLinkState = verified()) {
+    vi.resetModules();
+    const { CheckoutWidget: Fresh } = await import('./CheckoutWidget');
+    return render(
+      <MemoryRouter>
+        <Fresh invoiceId={null} link={link} />
+      </MemoryRouter>,
+    );
+  }
+
+  async function askAndLeave() {
+    const first = await freshPage();
+    await press();
+    first.unmount();
+  }
+
+  /** The next send is answered by hand; any after it are never answered. */
+  function heldAnswer() {
+    const answer = {} as { resolve: (hash: string) => void; reject: (e: Error) => void };
+    h.send.mockImplementation(() => new Promise<string>(() => {}));
+    h.send.mockImplementationOnce(
+      () => new Promise<string>((resolve, reject) => Object.assign(answer, { resolve, reject })),
+    );
+    return answer;
+  }
+
+  const held = () => screen.findByText(/have not seen the answer/i);
+  const unclear = () => screen.findByText(/does not say whether the payment was sent/i);
+  const toldByStorage = () => act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: null })));
+  const clickRelease = async () => {
+    await held();
+    await act(async () => {
+      fireEvent.click(release()!);
+    });
+  };
+
+  it('holds Pay after a reload while the wallet is still asking, until the buyer says they checked', async () => {
+    heldAnswer();
+    await askAndLeave();
+    await freshPage();
+    expect(await held()).toBeInTheDocument();
+    // A buyer who finds it in their wallet has paid, and must not be told to pay again.
+    expect(screen.getByText(/you have paid: do not pay again/i)).toBeInTheDocument();
+    await screen.findByText(/what you will sign/i);
+    expect(payButton()).toBeNull();
+    await clickRelease();
+    expect(await screen.findByRole('button', { name: /pay the exact amount/i })).toBeEnabled();
+    expect(screen.queryByText(/have not seen the answer/i)).toBeNull();
+  });
+
+  it('sends nothing from a tab that has not been told another one is asking', async () => {
+    heldAnswer();
+    await askAndLeave();
+    const [key, value] = [localStorage.key(0)!, localStorage.getItem(localStorage.key(0)!)!];
+    localStorage.clear();
+    await freshPage();
+    const button = await screen.findByRole('button', { name: /pay the exact amount/i });
+    localStorage.setItem(key, value);
+    h.send.mockClear();
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it('offers Pay on the other page once the wallet says no', async () => {
+    const answer = heldAnswer();
+    await askAndLeave();
+    await freshPage();
+    await held();
+    await act(async () => answer.reject(await walletError(REFUSED)));
+    await toldByStorage();
+    expect(await screen.findByRole('button', { name: /pay the exact amount/i })).toBeEnabled();
+  });
+
+  it('shows the payment on the other page once the wallet hands back its hash', async () => {
+    const answer = heldAnswer();
+    await askAndLeave();
+    await freshPage();
+    await held();
+    await act(async () => answer.resolve(HASH));
+    await toldByStorage();
+    expect(await screen.findByRole('button', { name: /waiting for the chain/i })).toBeDisabled();
+    expect(screen.queryByText(/have not seen the answer/i)).toBeNull();
+  });
+
+  it('holds Pay when the wallet errs without saying whether it sent, also after a reload', async () => {
+    h.send.mockRejectedValueOnce(await walletError(REQUEST_EXPIRED));
+    const first = await freshPage();
+    await press();
+    expect(await unclear()).toBeInTheDocument();
+    expect(payButton()).toBeNull();
+    first.unmount();
+    await freshPage();
+    expect(await unclear()).toBeInTheDocument();
+    await screen.findByText(/what you will sign/i);
+    expect(payButton()).toBeNull();
+  });
+
+  it.each([
+    ['the wallet said no', REFUSED],
+    ['there is not enough ETH for the fee', NO_FUNDS],
+  ])('offers Pay again, also after a reload, when %s', async (_, wallet) => {
+    h.send.mockRejectedValueOnce(await walletError(wallet));
+    const first = await freshPage();
+    await press();
+    expect(await screen.findByRole('button', { name: /pay the exact amount/i })).toBeEnabled();
+    first.unmount();
+    await freshPage();
+    expect(await screen.findByRole('button', { name: /pay the exact amount/i })).toBeEnabled();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('keeps the newer ask when an older one is refused late', async () => {
+    const answer = heldAnswer();
+    await askAndLeave();
+    const second = await freshPage();
+    await clickRelease();
+    await press();
+    second.unmount();
+    await act(async () => answer.reject(await walletError(REFUSED)));
+    await freshPage();
+    expect(await held()).toBeInTheDocument();
+  });
+
+  it('does not tell a buyer whose wallet may have paid to go and get more', async () => {
+    heldAnswer();
+    await askAndLeave();
+    h.balance = 0n;
+    await freshPage();
+    await held();
+    await screen.findByText(/what you will sign/i);
+    expect(screen.queryByText(/step 1 happens on the trade surface/i)).toBeNull();
+  });
+
+  it('still says the wallet was asked once the invoice can no longer be signed', async () => {
+    heldAnswer();
+    await askAndLeave();
+    await freshPage(verified({ expiresAt: NOW - 1 }));
+    expect(await held()).toBeInTheDocument();
   });
 });
 

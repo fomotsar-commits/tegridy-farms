@@ -22,14 +22,19 @@ import { canSign, settlementStandingText, type SettlementAttestation } from '../
 import { judgeReceipt } from '../../lib/commerce/receiptProof';
 import { paymentLinkUrl } from '../../lib/commerce/paymentLink';
 import {
+  clearAsk,
   forgetSentPayment,
   isAsking,
+  markAsked,
+  markAskUnclear,
+  readAsk,
   readSentPayment,
   recordSentPayment,
   sentPaymentKey,
   setAsking,
   subscribeSentPayments,
 } from '../../lib/commerce/sentPayments';
+import { nothingWasSent } from '../../lib/evm/nothingSent';
 import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome, shortHash, STILL_PENDING_ADVICE } from '../../lib/txErrors';
 import { getTxUrl } from '../../lib/explorer';
 import { SettlementDisclosure } from './SettlementDisclosure';
@@ -184,6 +189,7 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
   const sentKey = invoice ? sentPaymentKey(invoice) : null;
   const noted = useSyncExternalStore(subscribeSentPayments, () => (sentKey ? readSentPayment(sentKey) : null), () => null);
   const asked = useSyncExternalStore(subscribeSentPayments, () => (sentKey ? isAsking(sentKey) : false), () => false);
+  const askMark = useSyncExternalStore(subscribeSentPayments, () => (sentKey ? readAsk(sentKey) : null), () => null);
   const [pressedKey, setPressedKey] = useState<string | null>(null);
 
   const { writeContractAsync, data: txHash, isPending, reset } = useWriteContract();
@@ -264,14 +270,15 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
   const knownShort = invoice !== null && balance.kind === 'read' && balance.value < invoice.settleAmount;
 
   function payNow() {
-    if (!invoice || !address || !sentKey || isAsking(sentKey)) return;
+    if (!invoice || !address || !sentKey || isAsking(sentKey) || readAsk(sentKey) !== null) return;
     // Asked again right here: another tab may have paid since this button was drawn.
     const out = readSentPayment(sentKey);
     if (out !== null && !(out === hash && noMoneyMoved)) return;
     letGo();
     setPressedKey(sentKey);
-    // Noted from the promise, which still answers when the page has been left. A refusal sends nothing.
+    // Noted from the promise, which still answers when the page has been left.
     setAsking(sentKey, true);
+    const ask = markAsked(sentKey);
     writeContractAsync({
       address: invoice.settleToken,
       abi: ERC20_ABI,
@@ -280,7 +287,13 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
       args: [invoice.merchant, invoice.settleAmount],
       chainId: invoice.chainId,
     })
-      .then((sentHash) => recordSentPayment(sentKey, sentHash), () => {})
+      .then(
+        (sentHash) => {
+          recordSentPayment(sentKey, sentHash);
+          clearAsk(sentKey, ask);
+        },
+        (e) => (nothingWasSent(e) ? clearAsk(sentKey, ask) : markAskUnclear(sentKey, ask)),
+      )
       .finally(() => setAsking(sentKey, false));
   }
 
@@ -442,8 +455,10 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
   // A proof link carries a payment's hash: it is for checking, and offers nothing to pay.
   const proofLink = link.status === 'verified' && link.tx !== null;
   const canPay = tokenCheck.verdict === 'matches' && !!quote.plan && canSign(quote.plan) && !proofLink;
+  // The wallet was asked and no page is waiting for it now: held until the buyer says they checked.
+  const unanswered = askMark !== null && !asked && !spent && !proofLink;
   // The button stays, disabled, while a payment is being answered, and goes once one is out.
-  const offerPay = canPay && (waiting || !spent);
+  const offerPay = canPay && !unanswered && (waiting || !spent);
   const release = (label: string) => (
     <button type="button" onClick={letGo} className="btn-secondary mt-2 min-h-11 px-4 py-1.5 text-[12px]">
       {label}
@@ -587,7 +602,7 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
 
       {/* ── Pay, and what became of the payment ────────────────────────── */}
 
-      {canPay || hash !== undefined ? (
+      {canPay || hash !== undefined || unanswered ? (
         <section className={`relative isolate ${CARD}`}>
           <CardArt pageId="checkout" idx={7} />
           {offerPay && balance.kind === 'reading' ? (
@@ -632,7 +647,7 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
             </>
           ) : null}
 
-          {canPay && !spent && knownShort ? (
+          {canPay && !spent && !unanswered && knownShort ? (
             <>
               <p className="text-[13px] font-medium text-white">Step 1 happens on the trade surface</p>
               <p className="mt-2 text-[13px] leading-relaxed text-white/75">
@@ -649,6 +664,22 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
                 </p>
               </FinePrint>
             </>
+          ) : null}
+
+          {unanswered ? (
+            <div className="rounded-lg border border-amber-400/30 bg-amber-400/[0.06] p-3">
+              <p role="status" className="text-[13px] leading-relaxed text-white/85">
+                {askMark.endsWith('!')
+                  ? 'Your wallet answered with an error that does not say whether the payment was sent, so it may still go through.'
+                  : 'We asked your wallet to confirm this payment and have not seen the answer, so we cannot tell whether it was sent.'}
+              </p>
+              <p className="mt-2 text-[13px] leading-relaxed text-white/75">
+                Paying again could send {due} a second time. If your wallet is still asking, answer it there first. If
+                it shows the payment went through, you have paid: do not pay again, and send your merchant the
+                transaction from your wallet.
+              </p>
+              {release(PAY_AGAIN)}
+            </div>
           ) : null}
 
           {hash !== undefined && isConfirming && hash !== txHash ? (
