@@ -143,10 +143,11 @@ export function ShieldPositionCard({
   const refreshBook = useRefreshBook();
   // A wrap or approval that confirmed changes which step comes next: read again. A repayment closed
   // the loan: the book is told at once, as My Loans does, and the list drops the card once read.
+  // The book reads the transaction that mined, a speed-up's included.
   useEffect(() => {
     if (!isConfirmed) return;
     if (sentKind === 'repay') {
-      void recordLoanTx(txHash!).catch(() => undefined).finally(refreshBook);
+      void recordLoanTx(receipt.data?.transactionHash ?? txHash!).catch(() => undefined).finally(refreshBook);
       return;
     }
     void weth.refetch();

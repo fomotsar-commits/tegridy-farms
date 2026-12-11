@@ -22,12 +22,13 @@ import {
  */
 export function useReceiptOutcome(
   query: ReceiptQueryLike,
-  opts: { hash: `0x${string}` | undefined; chainId: number; repeatCost: string; reread?: () => unknown; landed?: boolean; sender?: string | null },
+  opts: { hash: `0x${string}` | undefined; chainId: number; repeatCost: string; reread?: () => unknown; landed?: boolean; sender?: string | null; warned?: boolean },
 ): ReturnType<typeof receiptOutcome> & { isRereading: boolean; waitEnded: boolean } {
-  const { hash, chainId, repeatCost, reread, landed, sender } = opts;
+  const { hash, chainId, repeatCost, reread, landed, sender, warned } = opts;
   const outcome = receiptOutcome(query, hash);
   const step = useUnreadStep(outcome.isReceiptUnreadable, hash, reread, landed);
-  const before = useRef<{ hash?: string; step?: string | null }>({});
+  // `warned`: another wait raised this hash's warning already, so one closed stays closed here too.
+  const before = useRef<{ hash?: string; step?: string | null }>(warned ? { hash, step: 'unseen' } : {});
   useEffect(() => {
     const was = before.current;
     before.current = { hash, step };

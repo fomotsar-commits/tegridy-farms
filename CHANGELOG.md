@@ -7,11 +7,13 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
-### 2026-12-10
+### 2026-12-11
 
-- NFT lending, switching wallets while a wrap, an approval, a repayment, a loan or an offer's cancel is still on its way: each notice about it (confirmed, reverted, cancelled, replaced or not confirmed) names the wallet that sent it, a notice already up included, only that wallet's WETH counts as proof it went through, and the other wallet's press of the same step waits, saying whose step it waits for and that a reload stops the wait, instead of reading "Wrapping..." or replacing it. A My Loans card, a loan shield card or an offer row with a step on its way stays through the switch, saying whether that wallet has yet to confirm it, and back on the wallet that sent it the WETH is read again instead of offering the same step twice. A loan still unanswered when another wallet takes one is still followed, and saved to My Loans if it opens. When the offer book stops answering after My Loans has read, the cards are kept and the line over them says they are as last read.
+- NFT lending, switching wallets while a wrap, an approval, a repayment, a loan or an offer's cancel is still on its way: each notice about it (confirmed, reverted, cancelled, replaced or not confirmed) names the wallet that sent it, a notice already up included, only that wallet's WETH counts as proof it went through, and the other wallet's press of the same step waits, saying whose step it waits for and that a reload stops the wait, instead of reading "Wrapping..." or replacing it. A My Loans card, a loan shield card or an offer row with a step on its way stays through the switch, saying whether that wallet has yet to confirm it, and back on the wallet that sent it the WETH is read again instead of offering the same step twice. When the offer book stops answering after My Loans has read, the cards are kept and the line over them says they are as last read.
 - NFT lending and the loan shield follow each transaction on Ethereum, where it was sent, after the wallet moves to another network: its notice comes when it confirms, instead of nothing.
 - NFT lending, a repayment or a claim that confirms closes its card at once, on My Loans and on the loan shield, instead of offering it again until the loans are read back.
+- NFT lending, a loan taken from an offer is followed until it has an answer, even after another wallet takes one from the same offer, another tab or collection is picked, or the offer leaves the list: it is saved to My Loans if it opens, and said if it reverts or is cancelled, naming the wallet that sent it.
+- NFT lending and the loan shield, a loan, a repayment or a claim sped up in the wallet is saved under the transaction that mined, so My Loans shows it, instead of under the one sent, which never mined.
 
 ### 2026-12-09
 

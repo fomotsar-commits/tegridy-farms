@@ -526,4 +526,18 @@ describe('a step on its way through a wallet switch', () => {
     await waitFor(() => expect(state.bookReads).toBe(1));
     expect(state.sends).toBe(1);
   });
+
+  // The book reads the hash it is given: after a speed-up, the sent one is not on chain.
+  it('a repayment sped up in the wallet is recorded under the transaction that mined', () => {
+    const mined = `0x${'9d'.repeat(32)}` as const;
+    const view = mount(buildSnapshot([raw()], NOW));
+    fireEvent.click(screen.getByRole('button', { name: SHIELD_COPY.signButton.repay }));
+    noteReplacement({ reason: 'repriced', replacedTransaction: { hash: HASH } });
+    state.send.hash = HASH;
+    state.send.confirmed = true;
+    state.send.receiptHash = mined;
+    view.rerender(<ShieldPanel />);
+    expect(screen.getByText(/Repayment confirmed on-chain/)).toBeTruthy();
+    expect(state.recorded).toEqual([mined]);
+  });
 });

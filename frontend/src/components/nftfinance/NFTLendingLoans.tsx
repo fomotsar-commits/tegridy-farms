@@ -357,11 +357,12 @@ function LoanCard({ row, chainHash, userAddress, carry, senders }: {
           ? sentFrom ? `Loan repaid. The NFT is back in wallet ${sentFrom}.` : 'Loan repaid. Your NFT is back in your wallet.'
           : sentFrom ? `NFT claimed. It is in wallet ${sentFrom} now.` : 'The NFT is yours: it is in your wallet now.',
       );
-      // It closed the loan: the card says so now, not once the book is read back. An unread one
-      // the book shows done is in the book already.
+      // It closed the loan: the card says so now, not once the book is read back. The book reads
+      // the transaction that mined, a speed-up's included. An unread one the book shows done is in
+      // the book already.
       if (txOk) {
         setClosedAs(step === 'repay' ? 'repaid' : 'liquidated');
-        void recordLoanTx(tx.data).catch(() => undefined).finally(refreshBook);
+        void recordLoanTx(txQuery.data?.transactionHash ?? tx.data).catch(() => undefined).finally(refreshBook);
       }
     }
     pending.current = null;
