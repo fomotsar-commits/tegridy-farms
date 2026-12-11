@@ -7,6 +7,10 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-11
+
+- Home page: the all-time volume is counted every few minutes again. From December 10 it read "not up to date" because HyperEVM's own public RPC began refusing the counter's reads; the count now also reads HyperEVM through two other public RPCs, which gave the same records.
+
 ### 2026-12-10
 
 - Adding liquidity from a coin's room, a pool's own link, your position or the home card: the form now opens as soon as the pool has been read from the chain, a few seconds. Before, it could sit on "Reading this pool from the chain…" for close to a minute while the outside price was fetched. That price now fills in on its own row a moment later, and Review still reads it fresh before you sign.

@@ -96,11 +96,15 @@ export const EVM_CHAINS = {
 // startBlock is the factory's deploy block (52,183,228, receipt status 1). Pools are found as the
 // site finds them: our factory's getPool for every pair of these coins at each fee tier. The
 // public RPC serves 1,000 blocks of logs a call (drpc's free plan 100), and the chain makes
-// about a block a second.
+// about a block a second. From 2026-12-10 ~16:55Z the public RPC answered every log read
+// "rate limited" (-32005, HTTP 200) and drpc refused 1,000 blocks, so each count waited out
+// its time and HyperEVM held the whole volume figure "not up to date". Hypurrscan's and
+// Stakely's RPCs serve 1,000 blocks; checked 2026-12-11, they gave the same logs as drpc.
+// The first that answers wins, so Hyperliquid's own is still read whenever it answers.
 export const HYPEREVM_V3 = Object.freeze({
   factory: "0xcaDc93E96De58EA554c71ca609974625615E046D",
   startBlock: 52183228,
-  rpcs: ["https://rpc.hyperliquid.xyz/evm", "https://hyperliquid.drpc.org"],
+  rpcs: ["https://rpc.hyperliquid.xyz/evm", "https://rpc.hypurrscan.io", "https://hyperliquid-json-rpc.stakely.io", "https://hyperliquid.drpc.org"],
   coins: Object.freeze([
     Object.freeze({ address: "0x5555555555555555555555555555555555555555", symbol: "WHYPE", decimals: 18, value: "HYPE" }),
     Object.freeze({ address: "0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb", symbol: "USD₮0", decimals: 6, value: "USD6" }),
