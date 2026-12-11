@@ -36,6 +36,29 @@ const earlierBuild = {
   send: (signature: string) => earlierBuild.write([{ ...note(signature), sentAt: Date.now() }, ...earlierBuild.read()]),
 };
 
+/** Storage is full: from here nothing may take more than is stored now. */
+function storageFull(): void {
+  const size = () => Object.keys(localStorage).reduce((n, k) => n + k.length + localStorage.getItem(k)!.length, 0);
+  const quota = size();
+  const set = Storage.prototype.setItem;
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+    const was = this.getItem(k);
+    const next = size() - (was === null ? 0 : k.length + was.length) + k.length + v.length;
+    if (next > quota) throw new DOMException('full', 'QuotaExceededError');
+    set.call(this, k, v);
+  });
+}
+
+/** Storage takes one more write and no other. */
+function roomForOneWrite(): void {
+  const set = Storage.prototype.setItem;
+  let room = 1;
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+    if (room-- <= 0) throw new DOMException('full', 'QuotaExceededError');
+    set.call(this, k, v);
+  });
+}
+
 /**
  * Another tab does `theirs` after `mine` has worked out what to store and before one of its
  * writes lands. Tried before each write `mine` makes: `check` runs after every one.
@@ -136,6 +159,7 @@ describe('the notes of one wallet', () => {
     const sigs = Array.from({ length: MAX_NOTES + 6 }, (_, i) => sigOf(i + 10));
     sigs.forEach((s, i) => send(s, t0 + i));
     expect(held(t0 + sigs.length)).toEqual(all(...sigs));
+    expect(earlierBuild.read(), 'the list is no longer than that build kept it').toHaveLength(MAX_NOTES);
   });
 
   it('are shown by a tab told of one by its own entry alone', () => {
@@ -176,18 +200,33 @@ describe('the notes of one wallet', () => {
 
   it('have room for a new one when only notes past their time were taking it', () => {
     savePendingTrade(swapPendingScope('8'.repeat(44)), note(THEIRS), Date.now() - PENDING_TRADE_TTL_MS - 1);
-    const size = () => Object.keys(localStorage).reduce((n, k) => n + k.length + localStorage.getItem(k)!.length, 0);
-    const quota = size();
-    const set = Storage.prototype.setItem;
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
-      const was = this.getItem(k);
-      const next = size() - (was === null ? 0 : k.length + was.length) + k.length + v.length;
-      if (next > quota) throw new DOMException('full', 'QuotaExceededError');
-      set.call(this, k, v);
-    });
+    storageFull();
     send(MINE);
     expect(held()).toEqual([MINE]);
     expect(earlierBuild.held()).toEqual([MINE]);
+  });
+
+  it('have room for a new one when other wallets’ second copies were taking it', () => {
+    const other = swapPendingScope('8'.repeat(44));
+    savePendingTrade(other, note(OLDER));
+    savePendingTrade(other, note(THEIRS));
+    // As after two tabs wrote at once: the list lost one, so its entry is the only copy.
+    localStorage.setItem(other, JSON.stringify((JSON.parse(localStorage.getItem(other)!) as PendingTrade[]).filter((n) => n.signature !== OLDER)));
+    storageFull();
+    send(MINE);
+    expect(held()).toEqual([MINE]);
+    expect(earlierBuild.held()).toEqual([MINE]);
+    expect(readPendingTrades(other).map((n) => n.signature).sort(), 'one by its list, one by its entry').toEqual(all(OLDER, THEIRS));
+  });
+
+  it('are let go in the tab that sent one when another tab does, though only the list took it', () => {
+    const { result } = renderHook(() => usePendingTrades(scope, null, vi.fn(), { live: true }));
+    roomForOneWrite();
+    act(() => result.current.hold(note(MINE)));
+    expect(result.current.notes.map((n) => n.signature)).toEqual([MINE]);
+    clearPendingTrade(scope, MINE);
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: scope })));
+    expect(result.current.notes).toEqual([]);
   });
 
   it('are none of another wallet’s', () => {
@@ -208,12 +247,7 @@ describe('a tab still on the earlier build, which reads only the list under the 
   });
 
   it('finds a note when storage has room for one write only', () => {
-    const set = Storage.prototype.setItem;
-    let room = 1;
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
-      if (room-- <= 0) throw new DOMException('full', 'QuotaExceededError');
-      set.call(this, k, v);
-    });
+    roomForOneWrite();
     send(MINE);
     expect(earlierBuild.held()).toEqual([MINE]);
     expect(held()).toEqual([MINE]);

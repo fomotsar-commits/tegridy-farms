@@ -2,7 +2,7 @@
 // Trades (a scope per launch mint), liquidity (one for every pool) and the swap page (one per wallet
 // that signed, a lost Jupiter answer included). Launch creation has its own (pendingLaunch.ts).
 // A tab's scope is one list in sessionStorage. A swap scope is in localStorage, shared by every tab:
-// an entry per note, so no write drops another's, and the list too, for a tab on an earlier build.
+// an entry per note, so no write drops another's while there is room, and the list for an earlier build.
 // Storage can be empty, blocked or throw: the chain is the truth.
 
 import { PublicKey } from '@solana/web3.js';
@@ -38,9 +38,9 @@ export const PENDING_TRADE_TTL_MS = 10 * 60_000;
  */
 export const LOST_ANSWER_TTL_MS = 2 * 60_000;
 /**
- * Kept in a tab's own scope; past this the oldest are dropped, reopening the form one held.
- * The liquidity scope holds every pool, so this outlasts a note per pool and direction for the
- * most positions a wallet shows (2 × MAX_POSITIONS = 40). A shared scope drops none.
+ * Kept in a list; past this the oldest are dropped, reopening the form one held. The liquidity
+ * scope holds every pool, so this outlasts a note per pool and direction for the most positions
+ * a wallet shows (2 × MAX_POSITIONS = 40). A shared scope's note keeps its entry past it.
  */
 export const MAX_NOTES = 64;
 
@@ -202,12 +202,27 @@ function writeList(scope: string, notes: PendingTrade[]): void {
   else storeOf(scope).setItem(pendingStorageKey(scope), JSON.stringify(notes.map(stored)));
 }
 
+/** Every wallet's entries: the key, the key of that wallet's list, and the note's name. */
+function allEntries(store: Storage): { k: string; list: string; name: string }[] {
+  return entryKeys(store, SWAP_PENDING_SCOPE).flatMap((k) => {
+    const end = k.indexOf(':', SWAP_PENDING_SCOPE.length + 1);
+    return end < 0 ? [] : [{ k, list: k.slice(0, end), name: k.slice(end + 1) }];
+  });
+}
+
 /** A note past its time still takes room, whichever wallet's it is, and nothing reads it again. */
 function sweepEntries(store: Storage, now: number): void {
-  for (const k of entryKeys(store, SWAP_PENDING_SCOPE)) {
-    if (!k.slice(SWAP_PENDING_SCOPE.length + 1).includes(':')) continue; // a wallet's list
+  for (const { k } of allEntries(store)) {
     const v = jsonAt(store, k) as (Pick<PendingTrade, 'signature'> & { sentAt?: unknown }) | null;
     if (typeof v?.sentAt === 'number' && now - v.sentAt > noteTtl(v)) store.removeItem(k);
+  }
+}
+
+/** Gives up each entry whose note its list holds too, for room: that note stays as one list kept it. */
+function dropCopies(store: Storage): void {
+  for (const { k, list, name } of allEntries(store)) {
+    const notes = jsonAt(store, list);
+    if (Array.isArray(notes) && notes.some((n) => n && noteKey(n as PendingTrade) === name)) store.removeItem(k);
   }
 }
 
@@ -236,16 +251,18 @@ export const noteOf = (t: NewNote, now: number): PendingTrade => ({
   blockhash: t.blockhash ?? null,
 });
 
-/** True when the note is in storage: in a shared scope, under its own entry. */
+/** True when the note is in storage: in the scope's list, or under a shared note's own entry. */
 export function savePendingTrade(scope: string, t: NewNote, now: number = Date.now()): boolean {
   const note = noteOf(t, now);
-  const listed = () => [note, ...readList(scope, now).filter((n) => noteKey(n) !== noteKey(note))];
-  if (!isSharedScope(scope)) return attempt(() => writeList(scope, listed().slice(0, MAX_NOTES)));
+  const others = () => readList(scope, now).filter((n) => noteKey(n) !== noteKey(note));
+  const list = () => attempt(() => writeList(scope, [note, ...others()].slice(0, MAX_NOTES)));
+  if (!isSharedScope(scope)) return list();
   attempt(() => sweepEntries(storeOf(scope), now));
-  // The list first: a tab on an earlier build reads nothing else, so it gets what room there is.
-  attempt(() => writeList(scope, listed()));
+  // The list first: a tab on an earlier build reads nothing else. With no room, second copies make way.
+  const listed = list() || (attempt(() => dropCopies(storeOf(scope))) && list());
   const entry = entryKey(pendingStorageKey(scope), noteKey(note));
-  return attempt(() => storeOf(scope).setItem(entry, JSON.stringify(stored(note))));
+  const entered = attempt(() => storeOf(scope).setItem(entry, JSON.stringify(stored(note))));
+  return listed || entered;
 }
 
 /** Drop one note (the chain answered for it) by its key (`noteKey`, its signature when it has one), or every note in the scope. */
