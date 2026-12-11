@@ -1,10 +1,12 @@
 // @vitest-environment node
 // One month built end to end from made-up records, funds and prices: every list proves every
-// wallet, never pays more than the fund holds, and a month cannot be built twice.
+// wallet, never pays more than the fund holds, and a month cannot be built twice. The LP fund
+// has no lists since 2026-12-10: range-pool reward rounds pay it (lp-reward-round.mjs).
 import { Keypair } from "@solana/web3.js";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { buildMonth, canClaim, lastMonth, readFund, rebuildFrom } from "./reward-funds-build.mjs";
+import { LP_FUND_PAID_BY } from "../src/lib/rewardFunds/allocate.js";
 import { FUNDS, LADDER_POOLS, NATIVE_MINT, RULES, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from "../src/lib/rewardFunds/constants.js";
 import { verifyClaim } from "../src/lib/rewardFunds/merkle.js";
 
@@ -29,7 +31,6 @@ const funds = () => ({
     { mint: BAYLA.mint, raw: 500_000_000n, decimals: 6, tokenProgram: TOKEN_2022_PROGRAM },
     { mint: BOBO.mint, raw: 7n, decimals: 6, tokenProgram: TOKEN_PROGRAM }, // nobody staked BOBO
   ],
-  lps: [{ mint: NATIVE_MINT, raw: 2_000_000_000n, decimals: 9, tokenProgram: TOKEN_PROGRAM }], // 2 SOL
 });
 const prices = { [USDC_MINT]: 1, [NATIVE_MINT]: 100, [BOBO.mint]: 0.001, [BAYLA.mint]: 0.01 };
 
@@ -53,8 +54,9 @@ describe("one month", () => {
     expect(coin("stakers", BAYLA.mint)).toMatchObject({ route: "ladder", amount: "500000000" });
     expect(coin("stakers", BOBO.mint).route).toBe("wait");
 
-    const sol = coin("lps", NATIVE_MINT);
-    expect(sol).toMatchObject({ route: "claim", wallets: 1, amount: "2000000000" });
+    // The LP fund: no coins, no lists, and the manifest says what pays it instead.
+    expect(m.funds.lps).toEqual({ vault: FUNDS.lps.address, vaultIndex: 2, coins: [], paidBy: LP_FUND_PAID_BY });
+    expect(Object.keys(files).filter((f) => f.includes("/lps-"))).toEqual([]);
     expect(files["ledger.json"]).toMatchObject({ lastPeriod: "2026-12", pending: "2026-12" });
     expect(() => JSON.stringify(files)).not.toThrow();
   });
@@ -81,6 +83,8 @@ describe("one month", () => {
     await expect(buildMonth({ period: "2026-11", rows: month(), funds: funds(), prices, ledger: { ...empty, lastPeriod: "2026-12" } })).rejects.toThrow(/not after/);
     const ledger = { lastPeriod: null, pending: null, carry: { stakers: { DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263: { [W(1)]: "5" } }, lps: {} } };
     await expect(buildMonth({ period: "2026-12", rows: month(), funds: funds(), prices, ledger })).rejects.toThrow(/holds none/);
+    const owed = { lastPeriod: "2026-11", pending: null, carry: { stakers: {}, lps: { [NATIVE_MINT]: { [W(3)]: "5" } } } };
+    await expect(buildMonth({ period: "2026-12", rows: month(), funds: funds(), prices, ledger: owed })).rejects.toThrow(/LP-fund coins/);
   });
 
   it("rebuilds only the month waiting, and only before any list exists", async () => {
@@ -89,7 +93,7 @@ describe("one month", () => {
     const m = files["2026-12/manifest.json"];
     expect(rebuildFrom(ledger, "2026-12", m)).toEqual({ lastPeriod: null, pending: null, carry: empty.carry });
     expect(() => rebuildFrom(ledger, "2026-11", m)).toThrow(/only the month waiting/);
-    m.funds.lps.coins[0].distributor = "SomeList";
+    m.funds.stakers.coins[0].distributor = "SomeList";
     expect(() => rebuildFrom(ledger, "2026-12", m)).toThrow(/cannot be rebuilt/);
   });
 });

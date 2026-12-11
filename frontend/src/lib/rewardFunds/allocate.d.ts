@@ -28,14 +28,14 @@ export interface FundLine {
   toWallets: Map<string, bigint>;
 }
 export declare function shareHours(rows: readonly SnapshotRow[], canClaim?: (owner: string) => boolean): Map<string, PoolShares>;
-export declare function lpFeesUsd(rows: readonly SnapshotRow[], prices: Record<string, number>): Map<string, number>;
 export declare function recognisedMints(pools: Map<string, PoolShares>): Set<string>;
+export declare const LP_FUND_PAID_BY: string;
 export declare function splitByWeight<K>(raw: bigint, weights: Map<K, bigint>): Map<K, bigint>;
 export declare function allocateFund(args: {
+  /** 'lps' is refused: the LP fund is paid by range-pool reward rounds. */
   fund: 'stakers' | 'lps';
   coins: readonly { mint: string; raw: bigint | string; tokenProgram: string }[];
   pools: Map<string, PoolShares>;
-  feesUsd?: Map<string, number>;
 }): FundLine[];
 export declare function freeToPay(balance: bigint | string, carried: Record<string, string> | undefined): bigint;
 export declare function settle(

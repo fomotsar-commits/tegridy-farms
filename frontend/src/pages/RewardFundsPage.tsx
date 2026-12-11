@@ -50,8 +50,8 @@ const FUND_WORDS: Record<FundId, { title: string; who: string; rule: string }> =
   },
   lps: {
     title: 'LP fund',
-    who: 'Paid to people who add liquidity to our pools.',
-    rule: 'A coin goes to our pools that trade it, split by the LP fees each pool earned that month; a coin no pool trades goes to every pool the same way. Your share is your pool share × the hours you held it.',
+    who: 'Paid every second to LPs in our range pools.',
+    rule: 'The team picks a range pool, a coin and the dates. The pool then drips that coin every second to positions whose range covers the price, shared by their liquidity, and Collect pays it. Nothing to claim here.',
   },
 };
 
@@ -278,13 +278,13 @@ function Inner() {
       <h1 className="heading-luxury text-2xl md:text-4xl text-text-primary tracking-tight mb-2">Reward funds</h1>
       <p className="text-white/80 text-[14px] mb-1">Anyone can add any Solana coin. Each month it is paid out to stakers and LPs, in the coin that was given.</p>
       <p className="text-white/70 text-[13px] mb-5">
-        The venue takes no cut. {last ? `Last paid out: ${monthWords(last.period)}.` : 'Paid out monthly, starting next month.'}{' '}
+        The venue takes no cut. Stakers are paid monthly{last ? `, last for ${monthWords(last.period)}` : ', starting next month'}; LPs every second.{' '}
         <Link to="/earn" className="underline text-sky-300/90 hover:text-sky-200">
           Stake
         </Link>{' '}
         or{' '}
-        <Link to="/liquidity" className="underline text-sky-300/90 hover:text-sky-200">
-          add liquidity
+        <Link to="/range-pools" className="underline text-sky-300/90 hover:text-sky-200">
+          add liquidity to a range pool
         </Link>{' '}
         to earn a share.
       </p>
@@ -295,13 +295,18 @@ function Inner() {
       <ClaimPanel conn={conn} lists={lists} />
       <FinePrint summary="How payouts work" className="mt-4" testId="reward-funds-fine-print">
         <p>Both funds are vaults of the team’s Squads multisig: two signers, and every payout waits 48 hours before it can run. Nobody holds a key to either address.</p>
-        <p>Who holds what is recorded every hour, so a deposit made just before the month ends earns only those hours. Anyone can read the records and redo the split.</p>
-        <p>Claims are paid by Jito’s merkle distributor, the program that paid the JTO airdrop. It can no longer be changed by anyone.</p>
+        <p>Staker fund: who stakes what is recorded every hour, so a stake made just before the month ends earns only those hours. Anyone can read the records and redo the split.</p>
+        <p>Its claims are paid by Jito’s merkle distributor, the program that paid the JTO airdrop. It can no longer be changed by anyone.</p>
         <p>
-          BAYLA given to the staker fund goes into the BAYLA staking pool’s own rewards instead of a list. Any other coin of the newer token standard (Token-2022) waits in its fund for
-          now: the claim program pays out only coins of the older standard.
+          BAYLA given to the staker fund goes into the BAYLA staking pool’s own rewards instead of a list. Any other coin of the newer token standard (Token-2022) waits in the staker fund
+          for now: the claim program pays out only coins of the older standard.
         </p>
-        <p>A share worth under ${RULES.minPayoutUsd} waits for the next month and is added to it. A coin worth under ${RULES.minListUsd} in all, or with no market price, waits too.</p>
+        <p data-testid="reward-funds-lp-rounds">
+          LP fund: each reward is one proposal from the fund itself. It pays the whole round into the range pool up front, and the range program drips it every second from the start to the
+          end. A round runs 7 to 90 days and can be extended; a pool can run up to 3 coins. While no position’s range covers the price, nothing drips, and that part comes back to the fund
+          after the round. A coin that takes a fee on every transfer stays in the fund, since the range program would pay it out short.
+        </p>
+        <p>In the staker fund, a share worth under ${RULES.minPayoutUsd} waits for the next month and is added to it. A coin worth under ${RULES.minListUsd} in all, or with no market price, waits too.</p>
         <p>Claiming costs about 0.0014 SOL for the claim record, plus about 0.002 SOL the first time your wallet holds that coin. Anything left unclaimed for six months goes back to its fund for a later month.</p>
       </FinePrint>
     </div>
@@ -309,7 +314,7 @@ function Inner() {
 }
 
 export default function RewardFundsPage() {
-  usePageTitle('Reward funds', 'Two public funds anyone can add any Solana coin to, paid out monthly to stakers and LPs.');
+  usePageTitle('Reward funds', 'Two public funds anyone can add any Solana coin to: paid out monthly to stakers, and every second to range-pool LPs.');
   return (
     <SolanaProviders>
       <Inner />

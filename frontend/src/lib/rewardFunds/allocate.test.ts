@@ -1,8 +1,9 @@
 // The owner's split rules of 2026-12-09, one test per rule, plus the two that hold whatever
 // the inputs: a list never pays more than the fund has, and rounding only ever leaves coins
-// behind in the fund.
+// behind in the fund. The LP fund left the lists on 2026-12-10: it is paid by range-pool
+// reward rounds, dripped every second (scripts/lp-reward-round.mjs).
 import { describe, expect, it } from 'vitest';
-import { allocateFund, freeToPay, lpFeesUsd, recognisedMints, settle, shareHours, splitByWeight } from './allocate.js';
+import { LP_FUND_PAID_BY, allocateFund, freeToPay, recognisedMints, settle, shareHours, splitByWeight } from './allocate.js';
 import { LADDER_POOLS, NATIVE_MINT, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT } from './constants.js';
 import type { SnapshotRow } from './allocate.js';
 
@@ -20,7 +21,6 @@ const lpRow = (pool: string, mints: string[], h: number, holders: Record<string,
   decimals: [9, 6],
 });
 const total = (m: Map<string, bigint>) => [...m.values()].reduce((a, b) => a + b, 0n);
-const OTHER = 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB'; // USDT: recognised, no pool of its own
 
 describe('share × hours', () => {
   it('counts a wallet for each hour it held, once per hour', () => {
@@ -50,25 +50,6 @@ describe('share × hours', () => {
     const p = shareHours([ladderRow(BAYLA.pool, BAYLA.mint, 0, { a: '1', program: '5' })], (o: string) => o !== 'program').get(BAYLA.pool)!;
     expect([...p.byOwner.keys()]).toEqual(['a']);
     expect(p.total).toBe(1n);
-  });
-});
-
-describe('LP fees', () => {
-  it('turns protocol-fee growth into LP fees, and a collected counter into what built up since', () => {
-    // protocol 12% of the trade fee, fund 0: LPs get 88/12 of the protocol's growth.
-    const rows = [
-      lpRow('P', [NATIVE_MINT, USDC_MINT], 0, {}, ['0', '0']),
-      lpRow('P', [NATIVE_MINT, USDC_MINT], 1, {}, ['12000000000', '0']), // +12 SOL of protocol fee
-      lpRow('P', [NATIVE_MINT, USDC_MINT], 2, {}, ['3000000000', '1200000']), // collected, then +3 SOL; +1.2 USDC
-    ];
-    const usd = lpFeesUsd(rows, { [NATIVE_MINT]: 100, [USDC_MINT]: 1 }).get('P')!;
-    // (12 + 3) SOL x 88/12 x $100 + 1.2 USDC x 88/12 x $1
-    expect(usd).toBeCloseTo(15 * (88 / 12) * 100 + 1.2 * (88 / 12), 6);
-  });
-
-  it('counts nothing for a side with no price', () => {
-    const rows = [lpRow('P', [NATIVE_MINT, USDC_MINT], 0, {}, ['0', '0']), lpRow('P', [NATIVE_MINT, USDC_MINT], 1, {}, ['1000000000', '1000000'])];
-    expect(lpFeesUsd(rows, { [USDC_MINT]: 1 }).get('P')).toBeCloseTo(88 / 12, 6);
   });
 });
 
@@ -113,41 +94,19 @@ describe('the staker fund', () => {
 });
 
 describe('the LP fund', () => {
-  const rows = [
-    lpRow('SOL-BOBO', [NATIVE_MINT, BOBO.mint], 0, { a: '10' }, ['0', '0']),
-    lpRow('SOL-BOBO', [NATIVE_MINT, BOBO.mint], 1, { a: '10' }, ['3000000000', '0']),
-    lpRow('SOL-USDC', [NATIVE_MINT, USDC_MINT], 0, { b: '5', c: '5' }, ['0', '0']),
-    lpRow('SOL-USDC', [NATIVE_MINT, USDC_MINT], 1, { b: '5', c: '5' }, ['1000000000', '0']),
-    lpRow('EMPTY', [NATIVE_MINT, USDC_MINT], 0, {}, ['0', '0']),
-  ];
-  const pools = shareHours(rows);
-  const fees = lpFeesUsd(rows, { [NATIVE_MINT]: 100, [USDC_MINT]: 1, [BOBO.mint]: 0.001 });
-  const run = (mint: string, tokenProgram = TOKEN_PROGRAM) => allocateFund({ fund: 'lps', coins: [{ mint, raw: 4_000n, tokenProgram }], pools, feesUsd: fees })[0];
-
-  it('a coin goes only to our pools that trade it', () => {
-    const l = run(BOBO.mint);
-    expect([...l.toPools.keys()]).toEqual(['SOL-BOBO']);
-    expect(l.toWallets.get('a')).toBe(4_000n);
+  it('is never paid by a list: the owner directs it into range-pool reward rounds', () => {
+    const pools = shareHours([lpRow('SOL-BOBO', [NATIVE_MINT, BOBO.mint], 0, { a: '10' })]);
+    expect(() => allocateFund({ fund: 'lps', coins: [{ mint: NATIVE_MINT, raw: 4_000n, tokenProgram: TOKEN_PROGRAM }], pools })).toThrow(LP_FUND_PAID_BY);
+    expect(LP_FUND_PAID_BY).toMatch(/range-pool reward rounds/);
   });
-  it('split between those pools by the LP fees each earned (3 : 1), rounding down', () => {
-    const l = run(NATIVE_MINT);
-    // $2,200 against $733.33: 3,000 and 999.99…, and the part of a unit stays in the fund.
-    expect(l.toPools.get('SOL-BOBO')).toBe(3_000n);
-    expect(l.toPools.get('SOL-USDC')).toBe(999n);
-    expect(l.toWallets.get('b')).toBe(499n);
+  it('a fund with any other name is refused', () => {
+    expect(() => allocateFund({ fund: 'treasury' as 'stakers', coins: [], pools: new Map() })).toThrow(/no fund called treasury/);
   });
-  it('a coin no pool trades goes to every pool with LPs, the same way', () => {
-    const l = run('Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB');
-    expect(l.toPools.get('SOL-BOBO')).toBe(3_000n);
-    expect(l.toPools.has('EMPTY')).toBe(false);
-  });
-  it('with no fees at all, pools split equally', () => {
-    const l = allocateFund({ fund: 'lps', coins: [{ mint: NATIVE_MINT, raw: 4_000n, tokenProgram: TOKEN_PROGRAM }], pools, feesUsd: new Map() })[0];
-    expect(l.toPools.get('SOL-BOBO')).toBe(2_000n);
-    expect(l.toPools.get('SOL-USDC')).toBe(2_000n);
-  });
-  it('a Token-2022 coin waits', () => {
-    expect(run(BAYLA.mint, TOKEN_2022_PROGRAM).route).toBe('wait');
+  it('our standard and range pools still tell the staker fund which coins they trade', () => {
+    const pools = shareHours([ladderRow(BAYLA.pool, BAYLA.mint, 0, { s: '1' }), lpRow('SOL-X', [NATIVE_MINT, 'Mint111'], 0, { a: '1' })]);
+    const [l] = allocateFund({ fund: 'stakers', coins: [{ mint: 'Mint111', raw: 9n, tokenProgram: TOKEN_PROGRAM }], pools });
+    expect(l.route).toBe('claim');
+    expect([...l.toWallets.keys()]).toEqual(['s']);
   });
 });
 
@@ -158,9 +117,9 @@ describe('never more than the fund holds', () => {
     for (let run = 0; run < 200; run++) {
       const holders: Record<string, string> = {};
       for (let i = 0; i < 1 + Math.floor(rnd() * 30); i++) holders[`w${i}`] = String(1 + Math.floor(rnd() * 1e9));
-      const rows = [lpRow('A', [NATIVE_MINT, USDC_MINT], 0, holders, ['0', '0']), lpRow('A', [NATIVE_MINT, USDC_MINT], 1, holders, [String(Math.floor(rnd() * 1e9)), '0']), lpRow('B', [NATIVE_MINT, OTHER], 0, { z: '3' }, ['0', '0']), lpRow('B', [NATIVE_MINT, OTHER], 1, { z: '3' }, [String(Math.floor(rnd() * 1e9)), '0'])];
+      const rows = [ladderRow(BAYLA.pool, BAYLA.mint, 0, holders), ladderRow(BAYLA.pool, BAYLA.mint, 1, { ...holders, z: '3' })];
       const raw = BigInt(Math.floor(rnd() * 1e12));
-      const [l] = allocateFund({ fund: 'lps', coins: [{ mint: NATIVE_MINT, raw, tokenProgram: TOKEN_PROGRAM }], pools: shareHours(rows), feesUsd: lpFeesUsd(rows, { [NATIVE_MINT]: 100 }) });
+      const [l] = allocateFund({ fund: 'stakers', coins: [{ mint: NATIVE_MINT, raw, tokenProgram: TOKEN_PROGRAM }], pools: shareHours(rows) });
       expect(total(l.toWallets) <= raw).toBe(true);
       expect(total(l.toPools) <= raw).toBe(true);
     }

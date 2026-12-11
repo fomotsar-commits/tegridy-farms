@@ -5,9 +5,12 @@
 // reward-funds-record.mjs), what each fund holds right now, and market prices; applies the
 // rules in src/lib/rewardFunds/allocate.js; writes the month into frontend/public/reward-funds/:
 //
-//   <period>/manifest.json         every coin of both funds: paid how, how much, to how many
+//   <period>/manifest.json         every coin of the staker fund: paid how, how much, to how many
 //   <period>/<fund>-<mint>.json    one claim list: its root and each wallet's amount and proof
-//   <period>/shares.json           each pool's share x hours per wallet and its LP fees, to recheck
+//   <period>/shares.json           each pool's share x hours per wallet, to recheck
+//
+// The LP fund has no lists (owner, 2026-12-10): it is paid by reward rounds the owner starts on
+// range pools, dripped every second (scripts/lp-reward-round.mjs). Its manifest entry says so.
 //   index.json                     every month, newest first (the site reads this)
 //   ledger.json                    what is set aside for wallets still under the minimum
 //
@@ -28,7 +31,7 @@ import { PublicKey } from "@solana/web3.js";
 import { islandPrices } from "./venue-volume.mjs";
 import { solanaRpc } from "./lib/venue-volume-chain.mjs";
 import { FUNDS, LADDER_POOLS, NATIVE_MINT, RULES, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, periodBounds } from "../src/lib/rewardFunds/constants.js";
-import { allocateFund, freeToPay, lpFeesUsd, settle, shareHours } from "../src/lib/rewardFunds/allocate.js";
+import { LP_FUND_PAID_BY, allocateFund, freeToPay, settle, shareHours } from "../src/lib/rewardFunds/allocate.js";
 import { buildTree, verifyClaim } from "../src/lib/rewardFunds/merkle.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -104,12 +107,14 @@ const mapToObj = (m) => Object.fromEntries([...m].map(([k, v]) => [k, typeof v =
 export async function buildMonth({ period, rows, funds, prices, ledger, builtAt = new Date().toISOString() }) {
   if (ledger.lastPeriod && ledger.lastPeriod >= period) throw new Error(`${period} is not after the last month built, ${ledger.lastPeriod}`);
   if (ledger.pending) throw new Error(`${ledger.pending} is built but not yet marked paid out (reward-funds-payout.mjs confirm): building again would count its coins twice`);
+  // Coins an earlier month set aside for LPs would be owed to them: never dropped quietly.
+  const owedLps = Object.keys(ledger.carry?.lps ?? {});
+  if (owedLps.length) throw new Error(`the ledger sets aside LP-fund coins from an earlier month (${owedLps.join(", ")}): the LP fund has no lists any more, so pay those first`);
   const pools = shareHours(rows, canClaim);
-  const feesUsd = lpFeesUsd(rows, prices);
   const files = {};
   const carryOut = { stakers: {}, lps: {} };
   const manifest = { period, builtAt, rules: { minPayoutUsd: RULES.minPayoutUsd, minListUsd: RULES.minListUsd, clawbackDays: RULES.clawbackDays }, funds: {} };
-  for (const fund of ["stakers", "lps"]) {
+  for (const fund of ["stakers"]) {
     const carried = ledger.carry?.[fund] ?? {};
     const held = funds[fund];
     const coins = held.map((c) => ({ ...c, raw: freeToPay(c.raw, carried[c.mint]) }));
@@ -117,7 +122,7 @@ export async function buildMonth({ period, rows, funds, prices, ledger, builtAt 
     for (const mint of Object.keys(carried)) {
       if (!held.some((c) => c.mint === mint)) throw new Error(`${fund}: ${mint} is set aside for earlier months but the fund holds none`);
     }
-    const lines = allocateFund({ fund, coins, pools, feesUsd });
+    const lines = allocateFund({ fund, coins, pools });
     const out = [];
     for (const line of lines) {
       const coin = held.find((c) => c.mint === line.mint);
@@ -162,10 +167,11 @@ export async function buildMonth({ period, rows, funds, prices, ledger, builtAt 
     }
     manifest.funds[fund] = { vault: FUNDS[fund].address, vaultIndex: FUNDS[fund].vaultIndex, coins: out };
   }
+  manifest.funds.lps = { vault: FUNDS.lps.address, vaultIndex: FUNDS.lps.vaultIndex, coins: [], paidBy: LP_FUND_PAID_BY };
   // Drop empty set-asides.
   for (const fund of ["stakers", "lps"]) for (const [m, v] of Object.entries(carryOut[fund])) if (!Object.keys(v).length) delete carryOut[fund][m];
   manifest.pools = Object.fromEntries(
-    [...pools.values()].map((p) => [p.pool, { kind: p.kind, mints: p.mints, hours: p.hours, holders: p.byOwner.size, lpFeesUsd: p.kind === "ladder" ? null : Number((feesUsd.get(p.pool) ?? 0).toFixed(6)) }]),
+    [...pools.values()].map((p) => [p.pool, { kind: p.kind, mints: p.mints, hours: p.hours, holders: p.byOwner.size }]),
   );
   manifest.prices = prices;
   files[`${period}/manifest.json`] = manifest;
@@ -200,8 +206,8 @@ export async function main({ argv = process.argv.slice(2), env = process.env, fe
     const snapshots = arg("--snapshots", argv);
     const rows = snapshots ? JSON.parse(readFileSync(snapshots, "utf-8")) : await readRecords(env, fetchImpl, period);
     if (!rows.length) throw new Error(`no records for ${period}`);
-    const funds = { stakers: await readFund(call, FUNDS.stakers.address), lps: await readFund(call, FUNDS.lps.address) };
-    const mints = new Set([...funds.stakers, ...funds.lps].map((c) => c.mint));
+    const funds = { stakers: await readFund(call, FUNDS.stakers.address) };
+    const mints = new Set(funds.stakers.map((c) => c.mint));
     for (const r of rows) for (const m of r.mints) mints.add(m);
     const prices = Object.fromEntries(Object.entries(await islandPrices(fetchImpl, (env.JUPITER_API_KEY || "").trim(), [...mints].map((mint) => ({ mint })))).filter(([, v]) => v > 0));
     let ledger = readJson(join(out, "ledger.json"), { lastPeriod: null, pending: null, carry: { stakers: {}, lps: {} } });
@@ -212,10 +218,9 @@ export async function main({ argv = process.argv.slice(2), env = process.env, fe
     index.periods = [period, ...index.periods.filter((p) => p !== period)].sort().reverse();
     writeJson(join(out, "index.json"), index);
     const m = files[`${period}/manifest.json`];
-    for (const fund of ["stakers", "lps"]) {
-      log(`${fund} (${m.funds[fund].vault}):`);
-      for (const c of m.funds[fund].coins) log(`  ${(c.symbol ?? c.mint).padEnd(12)} ${c.route.padEnd(6)} ${c.amount} of ${c.held}${c.wallets ? ` to ${c.wallets} wallets` : ""}${c.why ? ` (${c.why})` : ""}`);
-    }
+    log(`stakers (${m.funds.stakers.vault}):`);
+    for (const c of m.funds.stakers.coins) log(`  ${(c.symbol ?? c.mint).padEnd(12)} ${c.route.padEnd(6)} ${c.amount} of ${c.held}${c.wallets ? ` to ${c.wallets} wallets` : ""}${c.why ? ` (${c.why})` : ""}`);
+    log(`lps (${m.funds.lps.vault}): no lists; paid by ${m.funds.lps.paidBy}`);
     log(`wrote ${Object.keys(files).length + 1} files under ${out}`);
     return 0;
   } catch (e) {

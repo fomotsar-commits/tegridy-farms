@@ -7,9 +7,13 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-10
+
+- LP rewards drip every second, like BAYLA staking. The team picks a range pool, a coin and the dates, and the LP fund pays the whole round into the pool up front; the pool then drips it every second to the positions whose range covers the price, shared by their liquidity, and Collect pays it. The range page says in plain sight what the pool you pick is dripping: the whole amount, about how much a day, and from when to when (UTC). The Rewards page says the LP fund is paid this way, with nothing to claim there. The venue takes no cut.
+
 ### 2026-12-09
 
-- Reward funds: two public addresses anyone can send any Solana coin to, one for stakers and one for LPs, on a new Rewards tab under Earn. Each month what they hold is paid out in the coin that was given, by a claim list: stakers by boosted stake × hours staked, LPs by pool share × hours, split between pools by the fees each earned. The page shows what each fund holds, read from the chain, and your own claims. The venue takes no cut.
+- Reward funds: two public addresses anyone can send any Solana coin to, one for stakers and one for LPs, on a new Rewards tab under Earn. Each month what the staker fund holds is paid out in the coin that was given, by a claim list, by boosted stake × hours staked. The page shows what each fund holds, read from the chain, and your own claims. The venue takes no cut.
 - The transaction receipt card shows its chain and status (Confirming, Confirmed, Unconfirmed and the rest) whole, on their own line under the venue's name. Before, the status ran off the card's right edge, nearly all of it on a phone.
 - The receipt card now reads Confirming, not Pending, for the few seconds after a transaction goes through, and pressing Share then asks you to wait a few seconds.
 - Pop-up notices now sit below the header and the wrong-network banner on every screen, so they no longer cover the wallet button or the banner's Switch now. On phones and iPads a notice's button, such as Check on Explorer, is tall enough for a thumb.
