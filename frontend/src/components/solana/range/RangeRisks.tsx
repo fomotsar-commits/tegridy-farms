@@ -1,6 +1,7 @@
 import { FinePrint } from '../../ui/FinePrint';
 import { LpSummary } from '../lp/LpDisclosures';
 import { Notice } from '../curve/ui';
+import { QueuedVaultChanges, QueuedVaultWarning } from '../vaultQueue/QueuedVaultChanges';
 
 /**
  * The risk in one sentence, first in every range Risks list, as the pools say theirs (RISK_SHORT).
@@ -29,17 +30,27 @@ const LINES = [
   'This browser remembers a transaction you sent until the network answers for it. Another tab does not know about it.',
 ] as const;
 
-/** Beside the deposit, one press away. `reviewing`: the review on screen says REVIEW_LINES. */
+/** Beside the deposit and on its review, one press away. `reviewing`: the review on screen says REVIEW_LINES. */
 export function RangeRisks({ reviewing = false }: { reviewing?: boolean }) {
   return (
-    <details className="rounded-lg" style={{ border: '1px solid rgba(255,255,255,0.08)' }} data-testid="range-risks">
-      <LpSummary>Risks</LpSummary>
-      <ul className="list-disc pl-7 pr-3 pb-3 space-y-1 text-white/65">
-        {[...(reviewing ? [] : REVIEW_LINES), ...LINES].map((l) => (
-          <li key={l}>{l}</li>
-        ))}
-      </ul>
-    </details>
+    <>
+      {/* Outside the drop-down: the vault's one short line, when it has one, with the full line one
+          press away (owner's rule: warnings stay visible; roadmap item 20). */}
+      <QueuedVaultWarning />
+      <details className="rounded-lg" style={{ border: '1px solid rgba(255,255,255,0.08)' }} data-testid="range-risks">
+        <LpSummary>Risks</LpSummary>
+        <ul className="list-disc pl-7 pr-3 pb-3 space-y-1 text-white/65">
+          {[...(reviewing ? [] : REVIEW_LINES), ...LINES].map((l) => (
+            <li key={l}>{l}</li>
+          ))}
+        </ul>
+        {/* What the vault's wait is holding right now, read from chain (roadmap item 20): beside the deposit,
+            and on the review, the last screen before one. */}
+        <div className="px-3 pb-3">
+          <QueuedVaultChanges />
+        </div>
+      </details>
+    </>
   );
 }
 

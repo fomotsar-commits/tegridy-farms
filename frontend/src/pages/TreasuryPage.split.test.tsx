@@ -227,3 +227,18 @@ describe('TreasuryPage — the revenue split names every contract the money pass
     expect(renderedWei(tile.textContent ?? '')).toBe(LIFETIME_FEES);
   });
 });
+
+// Roadmap item 20: the live Solana venue card is on this page too (with Security and Contracts,
+// pinned in solanaVenueMounts.test.tsx). Its read is answered "not read" here: this pins the mount.
+describe('TreasuryPage — the live Solana venue card', () => {
+  it('carries the card, on its own art surface', () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ state: 'unread' }), { status: 502 })));
+    try {
+      render(<TreasuryPage />);
+      const card = screen.getByTestId('solana-venue-live');
+      expect(card.querySelector('h2')?.id).toBe('solana-venue-treasury');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

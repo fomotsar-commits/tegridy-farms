@@ -13,7 +13,7 @@
 //
 //   The fix: only ever read `request.ip`, then `x-real-ip`, then XFF[last].
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { extractIp, buildRateLimitKey, ipBucket, memoryRateLimit, checkRateLimit } from "../ratelimit.js";
 
 function makeReq({ ip, headers = {} } = {}) {
@@ -225,5 +225,30 @@ describe("checkRateLimit — no Upstash configured (degraded mode)", () => {
     expect(res.statusCode).toBe(429);
     expect(res.body).toEqual({ error: "Too many requests" });
     expect(res.headers["Retry-After"]).toBeTruthy();
+  });
+});
+
+// takeGlobalToken against a store that is not there. Isolated from a developer's own Upstash
+// settings: both are cleared and the module is loaded afresh, so no call can reach a real store.
+// What it does with a store, slow, failing or counting, is in api/__tests__/ratelimit.sharedOnly.test.js.
+describe("takeGlobalToken — with no shared store, no token", () => {
+  let fresh;
+  beforeAll(async () => {
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "");
+    vi.resetModules();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    fresh = await import("../ratelimit.js");
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("refuses every take: a count held by one instance would let each instance spend the whole budget", async () => {
+    const takes = [];
+    for (let i = 0; i < 3; i++) takes.push(await fresh.takeGlobalToken({ limit: 2, windowSec: 60, identifier: "t-token-unshared" }));
+    expect(takes).toEqual([false, false, false]);
   });
 });

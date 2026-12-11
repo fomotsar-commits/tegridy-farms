@@ -20,6 +20,7 @@ import {
 } from '../lib/constants';
 import { GONDI_LOAN_ADDRESS } from '../lib/gondi/loanOffer.js';
 import { artImgProps } from '../lib/artSrcSet';
+import { SolanaVenueLive } from '../components/solana/vaultQueue/SolanaVenueLive';
 
 const fade = { hidden: { opacity: 0, y: 24 }, visible: { opacity: 1, y: 0 } };
 
@@ -161,6 +162,13 @@ export default function SecurityPage() {
               <li>Certification is the island&apos;s to give. The venue never declares its own.</li>
             </ul>
           </ArtCard>
+        </m.section>
+
+        {/* Roadmap item 20 (G2-1, G2-2): the live Solana rail, read from chain. The four programs the
+            venue runs, the vault that can change them, and what that vault has queued, each row green
+            only when the chain agrees with scripts/addresses.json. */}
+        <m.section initial="hidden" animate="visible" variants={fade} transition={{ duration: 0.6, delay: 0.08 }} className="mb-14" id="solana-venue">
+          <SolanaVenueLive artPageId="security" artIdx={23} />
         </m.section>
 
         {/* Honest audit-status banner: leads the page. No paid outside-firm

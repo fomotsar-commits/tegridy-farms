@@ -275,6 +275,8 @@ section[data-dwg='door'] .btn-secondary { background: transparent; color: var(--
   font: 500 11px/1.2 var(--font-family-mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--dwg-dim);
 }
 .dwg-sheet[data-sheet='P'] [data-testid='lp-earn-line']::before { content: ''; flex: none; width: 6px; height: 6px; background: var(--dwg-green); }
+/* The vault's one line, when it has one (roadmap item 20): under the kicker, inset as the bands are. */
+.dwg-sheet[data-sheet='P'] [data-testid='lp-section'] > [data-testid='vault-queue-warning'] { margin: 0; padding: 0 var(--dwg-pad) 14px; }
 .dwg-sheet[data-sheet='P'] [data-testid='lp-finder'] > * { margin-block: 0; }
 .dwg-sheet[data-sheet='P'] [data-testid='lp-finder'] > :is(p:not(.sr-only), [data-testid='lp-wish-unfound']) { padding: 12px var(--dwg-pad); }
 .dwg-sheet[data-sheet='P'] [data-testid='lp-pools'] > * { margin-block: 0; }

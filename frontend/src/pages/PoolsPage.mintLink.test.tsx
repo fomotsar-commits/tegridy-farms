@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, onTestFinished, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import type { PublicKey } from '@solana/web3.js';
 import type { LpReaders } from '../components/solana/lp/readers';
+import { __resetVaultQueueStore } from '../lib/solana/vaultQueue';
 
 // The REAL LP section on the Venue AMM tab: /pools?mint=<mint> opens the pool finder on that
 // token (an old /solana-lp?mint= link forwards here, App.tsx), and /pools opens on the finder.
@@ -105,6 +106,12 @@ describe('the ?mint= link on /pools', () => {
 // the fee tiers, where a visitor did not find it. It comes first, right under the hero.
 describe('/pools opens on the pool finder', () => {
   it('live: the earn line, the finder, the positions, the rates, the routes, the full notice, the status card, "The program"', async () => {
+    // The vault's read never answers here, so no earlier test's read can put its one line between the
+    // earn line and the finder (where it stands when it has something to say: SolanaLpSection.test.tsx).
+    __resetVaultQueueStore();
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((url: RequestInfo | URL, init?: RequestInit) => (String(url).includes('/api/vault-queue') ? new Promise<Response>(() => {}) : realFetch(url, init))));
+    onTestFinished(() => { vi.unstubAllGlobals(); });
     fakeReaders();
     await mount();
     await screen.findByTestId('lp-finder');

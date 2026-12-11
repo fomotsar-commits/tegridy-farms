@@ -11,6 +11,7 @@ import { LIVE_PROGRAM_ID, deriveAmmConfig } from '../src/lib/solana/cpswap/progr
 import { buildPool, clockAccount, configBytes, mintBytes, type FakeAccount } from '../src/lib/solana/lp/testkit.fixture';
 import { METAPLEX_TOKEN_METADATA_ID, metadataPda } from '../src/lib/launcher/solana/write/metaplex';
 import { CONNECT_ONLY_WALLET_ADDRESS, CONNECT_ONLY_WALLET_NAME, installConnectOnlySolanaWallet } from './fixtures/solanaConnectOnlyWallet';
+import { answerVaultQueueCalm, loudestVaultQueueAnswer } from './fixtures/calmVaultQueue';
 
 // The Bayla room's door, as lib/bungalows.ts names it (the spec checks the room's link says the same).
 const BAYLA = '7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump';
@@ -67,6 +68,10 @@ async function playDoor(page: Page) {
   };
   // Registered first, so asked last: anything not answered below fails, as an unreachable proxy does.
   await page.route('**/api/**', (route) => route.abort());
+  // The team's vault on a calm day, the room this walk was written for. A vault that could not be read
+  // is said in one short line in the sheet, for real visitors; a loud one coming late is walked in its
+  // own test below.
+  await answerVaultQueueCalm(page);
   await page.route('**/api/solrpc', (route) => {
     const body = route.request().postDataJSON() as unknown;
     const calls = (Array.isArray(body) ? body : [body]) as { id?: unknown; method: string; params?: unknown[] }[];
@@ -162,6 +167,8 @@ test('Add in the BAYLA room raises the sheet over the room: its button on it wit
   await expect(sheet).toBeVisible({ timeout: 30_000 });
   await expect(sheet.getByTestId('sheet-go')).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(1_500);
+  // A calm day draws no vault line: if one shows, the page did not get the calm answer.
+  await expect(sheet.getByTestId('vault-queue-warning')).toHaveCount(0);
   await shoot(page, 'sheet-844');
   const tall = await measure(page);
   if (OUT) console.log('SHEET', JSON.stringify(tall), 'unanswered rpc:', [...unknown].join(','));
@@ -242,4 +249,98 @@ test('a connected visitor: the drawn rows, her line with no button, and one gree
   await shoot(page, 'sheet-connected');
   const m = await measure(page);
   expect(m.go!.bottom).toBeLessThanOrEqual(m.innerHeight);
+});
+
+// The fourth independent read (2026-12-11): on every day that was not calm, Add started below the fold,
+// and a line that came late moved the sheet's top. The vault's answer here is loud on every count (an
+// instruction this page cannot name queued, the wait cut, a program that differs) and is held until the
+// sheet and its button are drawn: its one short line and Add are both on screen with nothing scrolled,
+// and the sheet's top moves at most 60 px when it comes.
+/** The vault's loudest day (its longest one line), held until `release` is called. */
+async function answerVaultQueueLoudLate(page: Page) {
+  const loud = await loudestVaultQueueAnswer();
+  let release: () => void = () => {};
+  const held = new Promise<void>((ok) => { release = ok; });
+  await page.route('**/api/vault-queue*', async (route) => {
+    await held;
+    const now = Date.now();
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...loud, read_at: now, programs_read_at: now }) });
+  });
+  return release;
+}
+
+async function lateLoudWalk(page: Page) {
+  await playDoor(page);
+  const release = await answerVaultQueueLoudLate(page);
+  await walkIn(page);
+  const sheet = page.getByRole('dialog', { name: 'Add SOL + BAYLA' });
+  await expect(sheet.getByTestId('sheet-go')).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(800);
+  // From the frame the button is drawn: every top the sheet takes, the first taken before the answer
+  // is let go, so the sheet's place before it is always among them (CodeRabbit, 2026-12-11).
+  const before = await page.evaluate(() => {
+    const tops: number[] = [];
+    (window as unknown as { __tops: number[] }).__tops = tops;
+    const top = () => {
+      const s = document.querySelector('[data-testid="action-sheet"]');
+      if (s) tops.push(Math.round(s.getBoundingClientRect().top));
+    };
+    top();
+    const tick = () => {
+      top();
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    return tops[0] ?? null;
+  });
+  expect(before, 'the sheet is on screen before the answer is let go').not.toBeNull();
+  release();
+  const warning = sheet.getByTestId('vault-queue-warning');
+  await expect(warning).toHaveAttribute('data-tone', 'red', { timeout: 30_000 });
+  await page.waitForTimeout(1_000);
+  const seen = await page.evaluate(() => {
+    const box = (el: Element | null) => (el ? el.getBoundingClientRect() : null);
+    const s = document.querySelector('[data-testid="action-sheet"]');
+    const scrolled = [...(s ? [s, ...s.querySelectorAll('*')] : [])].reduce((n, el) => n + (el as HTMLElement).scrollTop, 0);
+    const short = box(s?.querySelector('[data-testid="vault-queue-short"]') ?? null);
+    const go = box(s?.querySelector('[data-testid="sheet-go"]') ?? null);
+    return { innerHeight, innerWidth, scrollY, scrolled, tops: (window as unknown as { __tops: number[] }).__tops, short: short && { top: short.top, bottom: short.bottom }, go: go && { top: go.top, bottom: go.bottom } };
+  });
+  if (OUT) console.log('LATE', JSON.stringify({ ...seen, tops: [...new Set(seen.tops)] }));
+  return { sheet, warning, seen };
+}
+
+for (const height of [844, 660]) {
+  test(`a loud vault answer that comes after the sheet: its one line and Add both on screen at 390x${height}, nothing scrolled, the top moved at most 60 px`, async ({ page }) => {
+    test.skip(test.info().project.name !== 'chromium', 'one walk, at the phone size this test sets');
+    test.slow();
+    await page.setViewportSize({ width: 390, height });
+    const { warning, seen } = await lateLoudWalk(page);
+    await expect(warning.getByTestId('vault-queue-short')).toHaveText('Queued in the vault: an instruction this page cannot name, and 4 more.');
+    await expect(warning.getByTestId('vault-queue-full')).toBeHidden(); // the full line, one press away
+    await shoot(page, `sheet-loud-late-${height}`);
+    expect(seen.scrollY).toBe(0);
+    expect(seen.scrolled).toBe(0);
+    expect(seen.short!.top).toBeGreaterThanOrEqual(0);
+    expect(seen.go!.top).toBeGreaterThan(seen.short!.bottom);
+    expect(seen.go!.bottom).toBeLessThanOrEqual(seen.innerHeight);
+    expect(Math.max(...seen.tops) - Math.min(...seen.tops), `the sheet's tops: ${[...new Set(seen.tops)].join(', ')}`).toBeLessThanOrEqual(60);
+  });
+}
+
+test.describe('on a wide screen', () => {
+  test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
+  test('a loud vault answer that comes after the dialog: its one line and Add both on screen, nothing scrolled, the top moved at most 60 px', async ({ page }) => {
+    test.skip(test.info().project.name !== 'chromium', 'one walk, at the size this test sets');
+    test.slow();
+    const { warning, seen } = await lateLoudWalk(page);
+    await expect(warning.getByTestId('vault-queue-short')).toHaveText('Queued in the vault: an instruction this page cannot name, and 4 more.');
+    await shoot(page, 'sheet-loud-late-1280');
+    expect(seen.scrollY).toBe(0);
+    expect(seen.scrolled).toBe(0);
+    expect(seen.short!.top).toBeGreaterThanOrEqual(0);
+    expect(seen.go!.top).toBeGreaterThan(seen.short!.bottom);
+    expect(seen.go!.bottom).toBeLessThanOrEqual(seen.innerHeight);
+    expect(Math.max(...seen.tops) - Math.min(...seen.tops), `the dialog's tops: ${[...new Set(seen.tops)].join(', ')}`).toBeLessThanOrEqual(60);
+  });
 });

@@ -40,6 +40,7 @@ import {
 } from '../lib/constants';
 import { GONDI_LOAN_ADDRESS } from '../lib/gondi/loanOffer.js';
 import { getChainConfig } from '../lib/chains/registry';
+import { SolanaVenueLive } from '../components/solana/vaultQueue/SolanaVenueLive';
 
 // Source links come from SOURCE_URL (lib/constants.ts), never a git-host URL: the
 // host and the branch live in frontend/vercel.json (src/test/sourceLinks.test.ts).
@@ -483,6 +484,12 @@ export default function ContractsPage() {
             </p>
           </div>
         </header>
+
+        {/* Roadmap item 20 (G2-2): the live Solana rail first. The groups below are the Ethereum
+            record; these four programs are read from chain on every visit (cached a few minutes). */}
+        <div className="mb-8 md:mb-10 max-w-[860px]" id="solana-venue">
+          <SolanaVenueLive artPageId="contracts" artIdx={10} />
+        </div>
 
         {/* WAVE SEVEN, element I, ruling 1: THE REGISTRY IS A RECORD.
             Everything inside `data-record` is skipped by element I's guard, by

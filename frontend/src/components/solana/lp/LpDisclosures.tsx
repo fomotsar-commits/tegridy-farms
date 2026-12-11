@@ -1,3 +1,4 @@
+import { QueuedVaultChanges } from '../vaultQueue/QueuedVaultChanges';
 import type { ReactNode } from 'react';
 import type { AmmConfigView } from '../../../lib/solana/cpswap/program';
 import { chargedCreatorFeeRate, feeSplit } from '../../../lib/solana/cpswap/venue';
@@ -242,6 +243,8 @@ export function LpReviewDisclosure(p: { kind: 'add'; origin: 'launch-pool' | 'st
         <p>{FORK_LINE}</p>
         {p.kind === 'add' && p.origin === 'launch-pool' && <p>{LAUNCH_POOL_LINE}</p>}
         {p.kind === 'create' && <p>{MONEY_NOTE}</p>}
+        {/* What the vault's wait is holding, on the last screen before a deposit (roadmap item 20). */}
+        <QueuedVaultChanges />
       </FinePrint>
     </div>
   );

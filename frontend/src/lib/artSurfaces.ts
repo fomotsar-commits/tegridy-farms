@@ -883,6 +883,7 @@ export const SURFACES: Surface[] = [
   { group: 'Treasury', pageId: 'treasury', idx: 8, label: 'Treasury rotation pending banner (router treasury differs from the one this…)' },
   { group: 'Treasury', pageId: 'treasury', idx: 9, label: 'Fee routing paused banner (swap fee router is paused)' },
   { group: 'Treasury', pageId: 'treasury', idx: 10, label: 'Price oracle stale banner (price oracle stale)' },
+  { group: 'Treasury', pageId: 'treasury', idx: 11, label: 'The Solana venue, read from chain (programs, vault, queued vault changes)' },
 
   // Numbers · Tax
   { group: 'Numbers · Tax', pageId: 'tax', idx: 1, label: 'Period picker card' },
@@ -967,6 +968,7 @@ export const SURFACES: Surface[] = [
 
   // Security
   { group: 'Security', pageId: 'security', idx: 22, label: 'No paid audit notice' },
+  { group: 'Security', pageId: 'security', idx: 23, label: 'The Solana venue, read from chain (programs, vault, queued vault changes)' },
 
   // FAQ
   { group: 'FAQ', pageId: 'faq', idx: 1, label: 'FAQ question group 1' },
@@ -1039,6 +1041,7 @@ export const SURFACES: Surface[] = [
   // Contracts
   { group: 'Contracts', pageId: 'contracts', idx: 8, label: 'Relaunch closure notice' },
   { group: 'Contracts', pageId: 'contracts', idx: 9, label: 'App is a convenience notice' },
+  { group: 'Contracts', pageId: 'contracts', idx: 10, label: 'The Solana venue, read from chain (programs, vault, queued vault changes)' },
 
   // Home · TOWELI room
   { group: 'Home · TOWELI room', pageId: 'home', idx: 19, label: 'FAQ teaser card (TOWELI room only)' },
