@@ -31,6 +31,7 @@ export function raiseAddReceipt(
     coin: { symbol: a.ticker, mint: view.tokenMint },
     island,
     pairing: view.quote.symbol,
+    pool: view.address,
     unnamed: !a.named,
     title: null,
     under: RECEIPT_WORDS.addedTo(view.quote.symbol, a.ticker),
