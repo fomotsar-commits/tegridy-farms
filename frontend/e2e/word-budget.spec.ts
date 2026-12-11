@@ -4,7 +4,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { gotoRoute, waitForQuiescence, gotoNakamigos } from './fixtures/routes';
 import { BAYLA_LADDER_RECORDING } from './fixtures/baylaLadderPool';
 import { MAINNET_VENUE_RECORDING } from '../src/lib/solana/cpswap/mainnetVenue.fixture';
-import { answerVaultQueueCalm } from './fixtures/calmVaultQueue';
+import { answerVaultQueueCalm, loudestVaultQueueAnswer } from './fixtures/calmVaultQueue';
 
 // The words a visitor sees on a route before pressing anything: `main`'s innerText (a closed
 // details counts only its summary), Bayla skin, production build, desktop and phone width.
@@ -51,14 +51,26 @@ const BUDGET: Record<string, { desktop: number; phone: number }> = {
 
 type Call = { id?: unknown; method?: unknown; params?: unknown[] };
 
+/** The vault's loudest day (see loudestVaultQueueAnswer), dated as read when it is served. */
+async function answerVaultQueueLoudest(page: Page): Promise<void> {
+  const b = await loudestVaultQueueAnswer();
+  await page.route('**/api/vault-queue*', (route) => {
+    const now = Date.now();
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...b, read_at: now, programs_read_at: now }) });
+  });
+}
+
 /** Fixes every read the page makes; returns the Solana calls no recording held. */
-async function fixReads(page: Page): Promise<string[]> {
+async function fixReads(page: Page, vault: 'calm' | 'loudest' = 'calm'): Promise<string[]> {
   const own = new URL(test.info().project.use.baseURL!).host;
   await page.route('**/api/**', (r) => r.abort());
   await page.route((url) => url.host !== own, (r) => r.abort());
   // The team's vault on a calm day: these ceilings are the calm page's. A vault that could not be
   // read is said in a quiet line on /pools, for real visitors; it is not a calm day (CI, 2026-12-11).
-  await answerVaultQueueCalm(page);
+  // The loudest day is counted on /pools too, against the same ceiling: a ceiling holds on every
+  // day (the fifth independent read, 2026-12-11: 330 to 334 words on loud days).
+  if (vault === 'loudest') await answerVaultQueueLoudest(page);
+  else await answerVaultQueueCalm(page);
   const unanswered: string[] = [];
   // Registered last, so it runs first.
   await page.route('**/api/solrpc', async (route) => {
@@ -127,20 +139,40 @@ async function visibleWords(page: Page): Promise<{ words: number; longest: strin
   });
 }
 
+const freshVisitor = (page: Page) =>
+  page.addInitScript(() => {
+    try {
+      localStorage.setItem('tegridy-onboarding-seen', '1');
+      localStorage.setItem('tegridy_telemetry_consent', 'denied');
+      // The live resident skin: its rooms are the ones the owner walks.
+      localStorage.setItem('tegridy-bungalow', 'bayla');
+    } catch { /* private mode */ }
+  });
+
+for (const width of ['desktop', 'phone'] as const) {
+  const ceiling = BUDGET['/pools']![width];
+  test(`/pools on the vault's loudest day shows at most ${ceiling} words on ${width}: its one line fits the same ceiling`, async ({ page }) => {
+    test.skip(test.info().project.name !== 'chromium', 'one build, one browser: the desktop project measures both widths');
+    test.slow();
+    if (width === 'phone') await page.setViewportSize({ width: PHONE, height: 844 });
+    await freshVisitor(page);
+    const unanswered = await fixReads(page, 'loudest');
+    await settle(page, '/pools');
+    expect([...new Set(unanswered)]).toEqual([]);
+    await expect(page.getByTestId('vault-queue-short')).toHaveText('Queued in the vault: an instruction this page cannot name, and 4 more.');
+    const { words, longest } = await visibleWords(page);
+    console.log(`[word-budget] /pools loudest ${width} ${words}`);
+    expect(words, `/pools (${width}, the vault's loudest day) shows ${words} words, over its ceiling of ${ceiling}. Longest blocks:\n${longest.join('\n')}`).toBeLessThanOrEqual(ceiling);
+  });
+}
+
 for (const [path, ceiling] of Object.entries(BUDGET)) {
   for (const width of ['desktop', 'phone'] as const) {
     test(`${path} shows at most ${ceiling[width]} words on ${width}`, async ({ page }) => {
       test.skip(test.info().project.name !== 'chromium', 'one build, one browser: the desktop project measures both widths');
       test.slow();
       if (width === 'phone') await page.setViewportSize({ width: PHONE, height: 844 });
-      await page.addInitScript(() => {
-        try {
-          localStorage.setItem('tegridy-onboarding-seen', '1');
-          localStorage.setItem('tegridy_telemetry_consent', 'denied');
-          // The live resident skin: its rooms are the ones the owner walks.
-          localStorage.setItem('tegridy-bungalow', 'bayla');
-        } catch { /* private mode */ }
-      });
+      await freshVisitor(page);
       const unanswered = await fixReads(page);
       await settle(page, path);
       expect(

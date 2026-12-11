@@ -1989,6 +1989,34 @@ describe("nothing older is given over something newer this instance saw", () => 
     expect((await ask()).statusCode).toBe(502);
   });
 
+  // The fifth independent read (2026-12-11): a failure that saw a new proposal kept the calm answer
+  // from before it, and gave it again on a refusal.
+  it("a failed read that saw the queue move on (a proposal added) puts the older whole answer out of use", async () => {
+    expect((await ask()).statusCode).toBe(200);
+    const b = Buffer.from(FX.multisig.data, "base64");
+    b.writeBigUInt64LE(40n, 78);
+    served = chain({ override: { [FX.multisig.address]: { ...FX.multisig, data: b.toString("base64") } }, onCall: failing(proposalAddress(40)) });
+    t = NOW + CACHE_MS + 1_000;
+    const moved = await ask();
+    expect(moved.statusCode).toBe(502);
+    expect(moved.body.multisig.transaction_index).toBe(40);
+    budget = false;
+    t += RETRY_AFTER_MS + 1_000;
+    expect((await ask()).statusCode).toBe(502);
+  });
+
+  it("a failed read that saw the queue as it was keeps the older whole answer for a refusal", async () => {
+    expect((await ask()).statusCode).toBe(200);
+    served = chain({ onCall: failing(proposalAddress(39)) });
+    t = NOW + CACHE_MS + 1_000;
+    expect((await ask()).statusCode).toBe(502);
+    budget = false;
+    t += RETRY_AFTER_MS + 1_000;
+    const again = await ask();
+    expect(again.statusCode).toBe(200);
+    expect(again.body.read_at).toBe(NOW);
+  });
+
   it("a newer answer that was not whole puts the older whole answer out of use", async () => {
     expect((await ask()).statusCode).toBe(200);
     served = chain({ onCall: failing(VENUE_PROGRAMS[0].program) });
@@ -2088,23 +2116,49 @@ describe("money to a token account one of the named vaults owns is money to that
     ]);
     return { [tx.address]: { ...tx, data: Buffer.concat([b.subarray(0, o), message]).toString("base64") } };
   }
-  /** A token account on chain: coin, owner, and who may close it; Token-2022 ones carry their type (2) at 165 and an extension. */
-  function tokenAccount(mint, owner, { program = TOKEN, state = 1, size = program === TOKEN_2022 ? 170 : 165, closer = null } = {}) {
+  /**
+   * A token account on chain: coin, owner, who may close it, who may spend from it (and how much), and
+   * whether it is wrapped SOL. Token-2022 ones carry their type (2) at 165 and their extensions, by
+   * default the one the token-account program gives every account it opens (an owner that cannot change, 7).
+   */
+  function tokenAccount(mint, owner, { program = TOKEN, state = 1, closer = null, delegate = null, delegated = 0n, native = null, extensions = [[7, 0]], size } = {}) {
+    const exts = program === TOKEN_2022 ? extensions : [];
+    size ??= exts.length ? 166 + exts.reduce((n, [, len]) => n + 4 + len, 0) : 165;
     const b = Buffer.alloc(size);
     Buffer.from(base58.decode(mint)).copy(b, 0);
     Buffer.from(base58.decode(owner)).copy(b, 32);
+    if (delegate) {
+      b.writeUInt32LE(1, 72);
+      Buffer.from(base58.decode(delegate)).copy(b, 76);
+      b.writeBigUInt64LE(BigInt(delegated), 121);
+    }
     b[108] = state;
+    if (native !== null) {
+      b.writeUInt32LE(1, 109);
+      b.writeBigUInt64LE(BigInt(native), 113);
+    }
     if (closer) {
       b.writeUInt32LE(1, 129);
       Buffer.from(base58.decode(closer)).copy(b, 133);
     }
-    if (size > 165) b[165] = 2;
+    if (size > 165) {
+      b[165] = 2;
+      let i = 166;
+      for (const [type, len] of exts) {
+        if (i + 4 > size) break;
+        b.writeUInt16LE(type, i);
+        b.writeUInt16LE(len, i + 2);
+        i += 4 + len;
+      }
+    }
     return { owner: program, executable: false, lamports: 2_039_280, space: size, data: b.toString("base64") };
   }
   const openFor = (account, wallet, mint, program = TOKEN) => ({ program: ATA, accounts: [VAULT, account, wallet, mint, SYSTEM, program], data: [1] });
   const sendChecked = (from, mint, to, authority, amount, decimals, program = TOKEN) => ({ program, accounts: [from, mint, to, authority], data: [12, ...u64(amount), decimals] });
   const send = (from, to, authority, amount, program = TOKEN) => ({ program, accounts: [from, to, authority], data: [3, ...u64(amount)] });
+  // Each read from a cold reader: a test that reads more than once would get its first answer again.
   const actionsOf = async (override) => {
+    __resetVaultQueue();
     const served = chain({ override });
     const q = await readVaultQueue({ fetchImpl: served.fetchImpl, env: ENV, nowMs: () => NOW });
     expect(q.state).toBe("ok");
@@ -2164,6 +2218,85 @@ describe("money to a token account one of the named vaults owns is money to that
     expect(actions[0].paysTo).toEqual([{ address: K(86), label: "the LPs' reward fund's USDC account" }]);
   });
 
+  // The fifth independent read (2026-12-11): a delegate spends from an account without its owner, so
+  // money sent to a fund's account a stranger is the delegate of is the stranger's to take.
+  describe("named only when nothing in the account lets anyone but its owner move what is sent there", () => {
+    const STRANGER = K(90);
+    const WSOL = "So11111111111111111111111111111111111111112";
+    // The LPs' fund's wrapped-SOL account, derived with the token-account program (2026-12-11).
+    const LPS_WSOL = "DrNiDamKs68DsCbwEj4VWzKsQzLXKw7pYdz4xzjRZr7a";
+    const MAX = 18446744073709551615n;
+    const solTo = (to, lamports) => ({ program: SYSTEM, accounts: [VAULT, to], data: [2, 0, 0, 0, ...u64(lamports)] });
+
+    it("25,000 USDC to a USDC account the LPs' fund owns, a stranger its delegate: unnamed", async () => {
+      const { actions } = await actionsOf({ ...holding([sendChecked(VAULT_USDC, USDC, K(91), VAULT, 25_000_000_000, 6)]), [K(91)]: tokenAccount(USDC, LPS, { delegate: STRANGER, delegated: MAX }) });
+      expect(actions[0].paysTo).toEqual([{ address: K(91) }]);
+    });
+
+    it("the same into the fund's own derived USDC account, a stranger its delegate: unnamed", async () => {
+      const { actions } = await actionsOf({ ...holding([sendChecked(VAULT_USDC, USDC, LPS_USDC, VAULT, 25_000_000_000, 6)]), [LPS_USDC]: tokenAccount(USDC, LPS, { delegate: STRANGER, delegated: MAX }) });
+      expect(actions[0].paysTo).toEqual([{ address: LPS_USDC }]);
+    });
+
+    it("1,000 SOL to the fund's wrapped-SOL account, a stranger its delegate: unnamed (the delegate's send moves the SOL itself)", async () => {
+      const { actions } = await actionsOf({ ...holding([solTo(LPS_WSOL, 1_000_000_000_000)]), [LPS_WSOL]: tokenAccount(WSOL, LPS, { delegate: STRANGER, delegated: MAX, native: 2_039_280 }) });
+      expect(actions[0].paysTo).toEqual([{ address: LPS_WSOL }]);
+    });
+
+    it("a delegate allowed nothing is still a delegate, and a vault's own delegate too: unnamed, the safe side", async () => {
+      for (const delegate of [STRANGER, VAULT]) {
+        const { actions } = await actionsOf({ ...holding([send(VAULT_USDC, K(92), VAULT, 1)]), [K(92)]: tokenAccount(USDC, LPS, { delegate, delegated: 0n }) });
+        expect(actions[0].paysTo).toEqual([{ address: K(92) }]);
+      }
+    });
+
+    it("a plain wrapped-SOL account of the fund, and a plain USDC one, are named", async () => {
+      const { actions } = await actionsOf({
+        ...holding([solTo(LPS_WSOL, 1_000_000_000_000), send(VAULT_USDC, LPS_USDC, VAULT, 1)]),
+        [LPS_WSOL]: tokenAccount(WSOL, LPS, { native: 2_039_280 }),
+        [LPS_USDC]: tokenAccount(USDC, LPS),
+      });
+      expect(actions[0].paysTo).toEqual([{ address: LPS_WSOL, label: "the LPs' reward fund's wrapped SOL account" }]);
+      expect(actions[1].paysTo).toEqual([{ address: LPS_USDC, label: "the LPs' reward fund's USDC account" }]);
+    });
+
+    it("a frozen account, or one whose wrapped-SOL mark is not a valid one, is not named", async () => {
+      const frozen = tokenAccount(USDC, LPS, { state: 2 });
+      const odd = tokenAccount(USDC, LPS);
+      const b = Buffer.from(odd.data, "base64");
+      b.writeUInt32LE(2, 109);
+      for (const body of [frozen, { ...odd, data: b.toString("base64") }]) {
+        const { actions } = await actionsOf({ ...holding([send(VAULT_USDC, K(93), VAULT, 1)]), [K(93)]: body });
+        expect(actions[0].paysTo).toEqual([{ address: K(93) }]);
+      }
+    });
+
+    it("Token-2022: plain extensions are named; confidential balances, one the page does not know, or one past the end are not", async () => {
+      const at = (extensions, size) => ({ ...holding([send(VAULT_USDC, TREASURY_BAYLA, STAKERS, 1, TOKEN_2022)], 1), [TREASURY_BAYLA]: tokenAccount(BAYLA, VAULT, { program: TOKEN_2022, extensions, size }) });
+      const label = "the team's vault's BAYLA account";
+      expect((await actionsOf(at([[7, 0], [2, 8], [8, 1], [11, 1], [13, 0], [15, 1], [27, 1]]))).actions[0].paysTo).toEqual([{ address: TREASURY_BAYLA, label }]);
+      for (const [extensions, size] of [[[[7, 0], [5, 295]]], [[[99, 0]]], [[[7, 0], [2, 40]], 180]]) {
+        expect((await actionsOf(at(extensions, size))).actions[0].paysTo).toEqual([{ address: TREASURY_BAYLA }]);
+      }
+    });
+
+    it("1 lamport sent first to the fund's derived address: its own opening in the same transaction still names it (an empty System account is not opened yet)", async () => {
+      const { actions } = await actionsOf({
+        ...holding([openFor(LPS_USDC, LPS, USDC), sendChecked(VAULT_USDC, USDC, LPS_USDC, VAULT, 500_000_000, 6)]),
+        [LPS_USDC]: { owner: SYSTEM, executable: false, lamports: 1, space: 0, data: "" },
+      });
+      expect(actions.find((a) => a.name === "transfer_checked").paysTo).toEqual([{ address: LPS_USDC, label: "the LPs' reward fund's USDC account" }]);
+    });
+
+    it("an address holding data under the System program is not \"not opened yet\": the opening does not name it", async () => {
+      const { actions } = await actionsOf({
+        ...holding([openFor(LPS_USDC, LPS, USDC), sendChecked(VAULT_USDC, USDC, LPS_USDC, VAULT, 500_000_000, 6)]),
+        [LPS_USDC]: { owner: SYSTEM, executable: false, lamports: 1_000_000, space: 8, data: Buffer.alloc(8).toString("base64") },
+      });
+      expect(actions.find((a) => a.name === "transfer_checked").paysTo).toEqual([{ address: LPS_USDC }]);
+    });
+  });
+
   it("the payees' read failing leaves them unnamed, and the queue is still said", async () => {
     const served = chain({
       override: holding([send(VAULT_USDC, K(87), VAULT, 1)]),
@@ -2192,6 +2325,35 @@ describe("money to a token account one of the named vaults owns is money to that
     expect(q.state).toBe("ok");
     expect(q.queued.find((p) => p.index === 39).actions[0].paysTo).toEqual([{ address: K(88) }]);
     expect(served.calls.filter((c) => c.keys.includes(K(88)))).toHaveLength(2); // the third would end past the deadline
+  });
+
+  // CodeRabbit (2026-12-11): the payees' read took tries out of the same budget as the check that ends
+  // the read. A vault of 1,000 transactions read through two failing upstreams spends 29 of the 30
+  // tries before the payees: the last is the closing check's.
+  it("with one try left, the payees are not read: the closing check takes it, the queue is said, the payee unnamed", async () => {
+    __resetVaultQueue();
+    const env = { SOLANA_RPC_URL: "https://rpc.test", SOLANA_RPC_URL_FALLBACK: "https://fallback.test" };
+    const ms = Buffer.from(FX.multisig.data, "base64");
+    ms.writeBigUInt64LE(1000n, 78);
+    const props = new Set(Array.from({ length: 1000 }, (_, k) => proposalAddress(k + 1)));
+    let fallbackFailed = 0;
+    const served = chain({
+      override: {
+        ...holding([send(VAULT_USDC, K(94), VAULT, 1)]),
+        [K(94)]: tokenAccount(USDC, LPS),
+        [FX.multisig.address]: { ...FX.multisig, data: ms.toString("base64") },
+      },
+      onCall: ({ url, keys }) => {
+        if (!keys.some((k) => props.has(k))) return;
+        if (url === env.SOLANA_RPC_URL || (url === env.SOLANA_RPC_URL_FALLBACK && fallbackFailed++ < 5)) throw new TypeError("fetch failed");
+      },
+    });
+    const q = await readVaultQueue({ fetchImpl: served.fetchImpl, env, nowMs: () => NOW });
+    expect(q.state).toBe("ok");
+    expect(q.multisig.checked_at_end).toBe(true);
+    expect(q.queued.find((p) => p.index === 39).actions[0].paysTo).toEqual([{ address: K(94) }]);
+    expect(served.calls.filter((c) => c.keys.includes(K(94)))).toHaveLength(0);
+    expect(served.calls).toHaveLength(MAX_TRIES);
   });
 
   it("USDC to the LPs' fund's account already on chain: read, and named by its owner", async () => {

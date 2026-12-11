@@ -386,21 +386,47 @@ let loading: Promise<void> | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 
-/** The latest slot an answer says anything as of: its queue's, its rules', its programs'. */
-const newestSlot = (q: VaultQueue): number => Math.max(q.state === 'ok' ? q.slot : 0, q.multisig?.readSlot ?? 0, q.programsSlot ?? 0);
+/** The vault's rules warn: a wait other than the one this site states, or keys or rules not as our record. */
+const rulesWarn = (m: VaultMultisig | null): m is VaultMultisig => m !== null && (m.timeLockSecs !== STANDARD_WAIT_SECS || !m.matchesRegistry);
+/** The queue warns: something loud queued that can still run. */
+const queueWarns = (q: VaultQueue): q is VaultQueue & { state: 'ok' } => q.state === 'ok' && q.queued.some((p) => p.canStillRun && loudOf(p).length > 0);
+/** The earlier of two read times, either one when the other is missing. */
+const earlier = (a: Date | null, b: Date | null): Date | null => (a && b ? (a.getTime() <= b.getTime() ? a : b) : (a ?? b));
 
 /**
- * Whether an answer may take the place of the one on screen. Once the page shows a warning (a rule or
- * a program that differs, or something loud queued), only an answer as of that slot or later replaces
- * it: one from another server holding an older read, or a failure that read nothing, never hides it
- * (the fourth independent read and CodeRabbit, 2026-12-11). The warning shown then says its own age.
- * Over anything else, every answer is taken.
+ * What the page shows once `next` comes in over `shown`, part by part: the vault's rules, its queue,
+ * and each program row. A part that warns on screen stays until that same part is read again as of
+ * its own slot or later: the rules at their read slot, the queue at its proposals' slots, a program
+ * row read whole at the programs' slot. A read of another part says nothing about it, and a read that
+ * failed reads none, so neither clears it (the fifth independent read and CodeRabbit, 2026-12-11:
+ * a warning, then a newer read that failed, then an older calm answer from another server, and the
+ * sheet showed nothing). Every other part is next's, warning or not: a warning next brings is shown.
+ * A part kept is shown with its own age, so the page says how old it is.
  */
-export function replaces(next: VaultQueue, shown: VaultQueue | null, nowSecs: number): boolean {
-  if (shown === null) return true;
-  const warning = loudNotice(shown, nowSecs);
-  if (warning === null || warning.tone === 'quiet') return true;
-  return newestSlot(next) >= newestSlot(shown);
+export function mergeVaultQueue(next: VaultQueue, shown: VaultQueue | null): VaultQueue {
+  if (shown === null) return next;
+  const keepRules = rulesWarn(shown.multisig) && !(next.multisig && next.multisig.readSlot >= shown.multisig.readSlot);
+  const rules = keepRules ? shown.multisig : next.multisig;
+
+  const shownSlot = shown.programsSlot;
+  const held: ProgramRow[] = [];
+  const programs = next.programs.map((row) => {
+    const old = shown.programs.find((p) => p.id === row.id);
+    if (!old || !differs(old)) return row;
+    const readAgain = row.read && !partlyUnread(row) && next.programsSlot !== null && shownSlot !== null && next.programsSlot >= shownSlot;
+    if (readAgain) return row;
+    held.push(old);
+    return old;
+  });
+  // A row kept from the older read dates every row by the older read: never newer than any of them.
+  const progs: ProgramsRead & { programs: ProgramRow[] } = held.length
+    ? { programs, programsSlot: Math.min(shownSlot ?? Infinity, next.programsSlot ?? Infinity), programsReadAt: earlier(shown.programsReadAt, next.programsReadAt) }
+    : { programs, programsSlot: next.programsSlot, programsReadAt: next.programsReadAt };
+
+  if (queueWarns(shown) && !(next.state === 'ok' && next.proposalsSlots.from >= shown.proposalsSlots.to)) {
+    return { ...shown, multisig: rules ?? shown.multisig, ...progs };
+  }
+  return next.state === 'ok' ? { ...next, multisig: rules ?? next.multisig, ...progs } : { ...next, multisig: rules, ...progs };
 }
 
 function load(): void {
@@ -408,8 +434,7 @@ function load(): void {
   loading = fetchVaultQueue()
     .then((q) => {
       readAtMs = Date.now();
-      if (!replaces(q, current, Math.floor(readAtMs / 1000))) return;
-      current = q;
+      current = mergeVaultQueue(q, current);
       for (const l of listeners) l();
     })
     .finally(() => {
@@ -591,8 +616,12 @@ export const LOUD: readonly ActionKind[] = ['upgrade', 'switches', 'keys', 'fees
 /** Why a proposal is loud, in the order it is said. */
 type LoudWhy = 'upgrade' | 'switches' | 'keys' | 'fees' | 'unnamed' | 'unknown';
 const LOUD_ORDER: readonly LoudWhy[] = ['upgrade', 'switches', 'keys', 'fees', 'unnamed', 'unknown'];
-/** The worst first, for the one kind a line with several names (queuedNotice). */
-const WORST_FIRST: readonly LoudWhy[] = ['unknown', 'upgrade', 'keys', 'switches', 'fees', 'unnamed'];
+/**
+ * The worst first, for the one kind a line with several names (queuedNotice) and the one line on
+ * screen. Money to an address this site has no name for comes first: a leak is said first, never
+ * folded into "and N more" (the owner's rule; the fifth independent read, 2026-12-11).
+ */
+const WORST_FIRST: readonly LoudWhy[] = ['unnamed', 'unknown', 'upgrade', 'keys', 'switches', 'fees'];
 
 const LOUD_WORDS: Record<LoudWhy, string> = {
   upgrade: 'a program code change',
@@ -746,9 +775,6 @@ export function loudNotice(q: VaultQueue | null, nowSecs: number): VaultNotice |
   }
   const queued = q.state === 'ok' ? queuedNotice(q, nowSecs) : null;
   if (queued) said.unshift(queued.line);
-  const kinds = (queued?.kinds ?? []).map((k) => `Queued in the vault: ${LOUD_SHORT[k]}`);
-  // An instruction this page cannot name comes first; then what already differs; then the other kinds.
-  const loud = queued?.kinds[0] === 'unknown' ? [kinds[0] as string, ...differences, ...kinds.slice(1)] : [...differences, ...kinds];
 
   // What could not be read, or was read long ago: said quietly, and counted beside a warning.
   const unreadProgs = q.programs.filter((p) => programUnread(p, q));
@@ -779,12 +805,14 @@ export function loudNotice(q: VaultQueue | null, nowSecs: number): VaultNotice |
     const first = quiet[0];
     return first ? { line: quiet.map((x) => x.line).join(' '), short: `${first.short}.`, tone: 'quiet' } : null;
   }
-  const items = [...loud, ...quiet.map((x) => x.short)];
-  return {
-    line: [...said, ...quiet.map((x) => x.line)].join(' '),
-    short: `${items[0]}${items.length > 1 ? `, and ${items.length - 1} more` : ''}.`,
-    tone: queued?.tone === 'red' ? 'red' : 'amber',
-  };
+  // The one line: something loud queued, worst first, and how many other kinds are queued; else what
+  // already differs. "And N more" counts only what is queued (the fifth independent read, 2026-12-11:
+  // it counted rules and unread reads as more queued changes). The rest is in the line in full.
+  const kinds = queued?.kinds ?? [];
+  const short = kinds.length
+    ? `Queued in the vault: ${LOUD_SHORT[kinds[0] as LoudWhy]}${kinds.length > 1 ? `, and ${kinds.length - 1} more` : ''}.`
+    : `${differences[0]}.`;
+  return { line: [...said, ...quiet.map((x) => x.line)].join(' '), short, tone: queued?.tone === 'red' ? 'red' : 'amber' };
 }
 
 /** Something loud queued, with the earliest time it can run, and its kinds worst first; null when nothing loud is queued. */
@@ -794,9 +822,10 @@ function queuedNotice(q: VaultQueue & { state: 'ok' }, nowSecs: number): { line:
   const kinds = LOUD_ORDER.filter((k) => loud.some((p) => loudOf(p).includes(k)));
   // One or two kinds are named. More are said as the worst and how many others: the line stays
   // short, and the whole list is in the drop-down under it ("Includes …", queueSummary). The worst is
-  // one this page cannot name, then a code change (the independent read, 2026-12-11: 80 words in red).
+  // money to an address with no name here, then one this page cannot name, then a code change (the
+  // independent reads, 2026-12-11: 80 words in red; a leak said last).
   const worst = WORST_FIRST.find((k) => kinds.includes(k)) as LoudWhy;
-  const what = kinds.length <= 2 ? kinds.map((k) => LOUD_WORDS[k]).join('; ') : `${LOUD_WORDS[worst]}, and ${plural(kinds.length - 1, 'other kind', 'other kinds')} of change`;
+  const what = kinds.length <= 2 ? kinds.map((k) => LOUD_WORDS[k]).join('; ') : `${LOUD_SHORT[worst]}, and ${plural(kinds.length - 1, 'other kind', 'other kinds')} of change`;
   const one = loud.length === 1;
   const lead = `Queued in the team's vault: ${what}.`;
   const wait = waitWords(q.multisig.timeLockSecs);

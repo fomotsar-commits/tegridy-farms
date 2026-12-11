@@ -11,7 +11,7 @@ import { LIVE_PROGRAM_ID, deriveAmmConfig } from '../src/lib/solana/cpswap/progr
 import { buildPool, clockAccount, configBytes, mintBytes, type FakeAccount } from '../src/lib/solana/lp/testkit.fixture';
 import { METAPLEX_TOKEN_METADATA_ID, metadataPda } from '../src/lib/launcher/solana/write/metaplex';
 import { CONNECT_ONLY_WALLET_ADDRESS, CONNECT_ONLY_WALLET_NAME, installConnectOnlySolanaWallet } from './fixtures/solanaConnectOnlyWallet';
-import { answerVaultQueueCalm, calmVaultQueueAnswer } from './fixtures/calmVaultQueue';
+import { answerVaultQueueCalm, loudestVaultQueueAnswer } from './fixtures/calmVaultQueue';
 
 // The Bayla room's door, as lib/bungalows.ts names it (the spec checks the room's link says the same).
 const BAYLA = '7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump';
@@ -256,12 +256,9 @@ test('a connected visitor: the drawn rows, her line with no button, and one gree
 // instruction this page cannot name queued, the wait cut, a program that differs) and is held until the
 // sheet and its button are drawn: its one short line and Add are both on screen with nothing scrolled,
 // and the sheet's top moves at most 60 px when it comes.
+/** The vault's loudest day (its longest one line), held until `release` is called. */
 async function answerVaultQueueLoudLate(page: Page) {
-  const calm = await calmVaultQueueAnswer();
-  const loud = JSON.parse(JSON.stringify(calm)) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-  loud.multisig = { ...loud.multisig, time_lock_secs: 0, matches_registry: false, problems: ['There is no wait after approval. Our record says 48 hours.'] };
-  loud.programs[0] = { ...loud.programs[0], matches_registry: false, problems: ['Its upgrade key differs from our record.'] };
-  loud.queued = [{ ...loud.queued[2], type: 'unreadable', actions: [], why_unreadable: 'it holds no instruction', blocked_by: [], can_still_run: true, why_not: null, runnable_at: Math.floor(Date.now() / 1000) + 3_600 }];
+  const loud = await loudestVaultQueueAnswer();
   let release: () => void = () => {};
   const held = new Promise<void>((ok) => { release = ok; });
   await page.route('**/api/vault-queue*', async (route) => {
@@ -279,17 +276,24 @@ async function lateLoudWalk(page: Page) {
   const sheet = page.getByRole('dialog', { name: 'Add SOL + BAYLA' });
   await expect(sheet.getByTestId('sheet-go')).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(800);
-  // From the frame the button is drawn: every top the sheet takes.
-  await page.evaluate(() => {
+  // From the frame the button is drawn: every top the sheet takes, the first taken before the answer
+  // is let go, so the sheet's place before it is always among them (CodeRabbit, 2026-12-11).
+  const before = await page.evaluate(() => {
     const tops: number[] = [];
     (window as unknown as { __tops: number[] }).__tops = tops;
-    const tick = () => {
+    const top = () => {
       const s = document.querySelector('[data-testid="action-sheet"]');
       if (s) tops.push(Math.round(s.getBoundingClientRect().top));
+    };
+    top();
+    const tick = () => {
+      top();
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+    return tops[0] ?? null;
   });
+  expect(before, 'the sheet is on screen before the answer is let go').not.toBeNull();
   release();
   const warning = sheet.getByTestId('vault-queue-warning');
   await expect(warning).toHaveAttribute('data-tone', 'red', { timeout: 30_000 });
@@ -312,7 +316,7 @@ for (const height of [844, 660]) {
     test.slow();
     await page.setViewportSize({ width: 390, height });
     const { warning, seen } = await lateLoudWalk(page);
-    await expect(warning.getByTestId('vault-queue-short')).toHaveText('Queued in the vault: an instruction this page cannot name, and 2 more.');
+    await expect(warning.getByTestId('vault-queue-short')).toHaveText('Queued in the vault: an instruction this page cannot name, and 4 more.');
     await expect(warning.getByTestId('vault-queue-full')).toBeHidden(); // the full line, one press away
     await shoot(page, `sheet-loud-late-${height}`);
     expect(seen.scrollY).toBe(0);
@@ -330,7 +334,7 @@ test.describe('on a wide screen', () => {
     test.skip(test.info().project.name !== 'chromium', 'one walk, at the size this test sets');
     test.slow();
     const { warning, seen } = await lateLoudWalk(page);
-    await expect(warning.getByTestId('vault-queue-short')).toBeVisible();
+    await expect(warning.getByTestId('vault-queue-short')).toHaveText('Queued in the vault: an instruction this page cannot name, and 4 more.');
     await shoot(page, 'sheet-loud-late-1280');
     expect(seen.scrollY).toBe(0);
     expect(seen.scrolled).toBe(0);

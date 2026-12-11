@@ -1024,24 +1024,55 @@ const NAMED_VAULTS = Object.freeze([VAULT, ...Object.entries(KNOWN_ACCOUNTS).fil
 const tokenAccountName = (owner, mint) => `${KNOWN_ACCOUNTS[owner].label}'s ${COINS[mint] ? COINS[mint].ticker : `token ${mint}`} account`;
 
 /**
- * A token account a named vault owns and no one else can close, named; else null. SPL token account:
- * mint (0..32), owner (32..64), state at 108 (1 open, 2 frozen), close authority at 129 (a u32 tag,
- * 1 when set, then the key at 133..165), 165 bytes. A Token-2022 one can be longer, typed 2 at 165;
- * its multisig (355 bytes) is never an account. Closing an account sends its SOL wherever the closer
- * says, and a close authority set before the owner was changed stays (spl-token's SetAuthority), so a
- * vault-owned account a stranger may close holds SOL for that stranger: it is not named (the fourth
- * independent read, 2026-12-11: 1,000 SOL to one read calm).
+ * Token-2022 account extensions that hand nothing to anyone: the fees its coin withholds (2), an owner
+ * that cannot change (7), a memo asked of what comes in (8), a guard on what its owner signs (11), a
+ * coin that cannot move (13), its coin's hook mark (15) and pause mark (27). Any other, and any the
+ * page does not know, and the account is not named.
+ */
+const PLAIN_EXTENSIONS = new Set([2, 7, 8, 11, 13, 15, 27]);
+/** A Token-2022 account's extensions (type and length, two bytes each, from 166), every one plain. */
+function plainExtensions(b) {
+  for (let i = 166; i + 4 <= b.length; ) {
+    const type = b[i] | (b[i + 1] << 8);
+    if (type === 0) return true; // the rest is unused, as the program reads it
+    const end = i + 4 + (b[i + 2] | (b[i + 3] << 8));
+    if (!PLAIN_EXTENSIONS.has(type) || end > b.length) return false;
+    i = end;
+  }
+  return true;
+}
+
+/**
+ * A plain token account of a named vault, named; else null. Named only when nothing in it lets anyone
+ * but its owner move what is sent there (the fifth independent read, 2026-12-11: a list of known
+ * traps missed one, so this is a list of what is allowed). SPL token account: mint (0..32), owner
+ * (32..64), delegate at 72 (a u32 tag, 1 when set, then the key at 76..108), state at 108 (1 open),
+ * is_native at 109 (a u32 tag), close authority at 129 (a u32 tag, then the key at 133..165), 165
+ * bytes. Named only when it is open (not frozen), has no delegate (a delegate spends without the
+ * owner, and from a wrapped-SOL account it spends the SOL itself), and no one but a named vault may
+ * close it (closing sends its SOL wherever the closer says). A Token-2022 one may be longer, typed 2
+ * at 165, with plain extensions only; its multisig (355 bytes) is never an account.
  */
 export function vaultTokenAccountName(entry) {
   const b = entry && (entry.owner === TOKEN || entry.owner === TOKEN_2022) ? bodyOf(entry) : null;
   if (!b) return null;
-  const isAccount = b.length === 165 || (entry.owner === TOKEN_2022 && b.length > 165 && b.length !== 355 && b[165] === 2);
-  if (!isAccount || (b[108] !== 1 && b[108] !== 2)) return null;
-  const closer = new DataView(b.buffer, b.byteOffset + 129, 4).getUint32(0, true);
+  const longer = entry.owner === TOKEN_2022 && b.length > 165 && b.length !== 355 && b[165] === 2 && plainExtensions(b);
+  if (b.length !== 165 && !longer) return null;
+  const tag = (at) => new DataView(b.buffer, b.byteOffset + at, 4).getUint32(0, true);
+  if (b[108] !== 1 || tag(72) !== 0 || tag(109) > 1) return null;
+  const closer = tag(129);
   if (closer !== 0 && (closer !== 1 || !NAMED_VAULTS.includes(base58.encode(b.subarray(133, 165))))) return null;
   const owner = base58.encode(b.subarray(32, 64));
   return NAMED_VAULTS.includes(owner) ? tokenAccountName(owner, base58.encode(b.subarray(0, 32))) : null;
 }
+
+/**
+ * Not opened yet: no account there, or only SOL someone sent to the address (the System program's,
+ * with no data). The token-account program opens such an address as it does an empty one, so SOL sent
+ * there first changes nothing (the fifth independent read, 2026-12-11: 1 lamport read a fund's own
+ * opening as unnamed).
+ */
+const notOpened = (v) => v === null || (v.owner === SYSTEM && bodyOf(v)?.length === 0);
 
 /** The one address the token-account program opens for `wallet`'s `mint` under `tokenProgram`. */
 const associatedAccount = (wallet, tokenProgram, mint) => findProgramAddress([base58.decode(wallet), base58.decode(tokenProgram), base58.decode(mint)], ATA);
@@ -1064,19 +1095,20 @@ function openedForVaults(t) {
   return found;
 }
 
-/** Naming payees only adds names: it takes at most these tries, and leaves this much of the read's time for the check that ends it. */
-/** What the payees' read leaves of the read's deadline: the check that ends the read needs it. */
+/** What the payees' read leaves of the read's deadline, and of its tries: the check that ends the read needs them. */
 const NAMING_LEAVES_MS = 2_000;
+const NAMING_LEAVES_TRIES = 3;
 /**
  * The payees' accounts, read apart from the rest of the queue's read, with its own list of failing
  * upstreams (each upstream is asked once at most, so three tries at most), so a failure here never
- * stops the queue's part, and leaving the read's last NAMING_LEAVES_MS to the check that ends it
- * (CodeRabbit, 2026-12-11).
+ * stops the queue's part. It leaves the read's last NAMING_LEAVES_MS and its last NAMING_LEAVES_TRIES
+ * tries (one for each upstream) to the check that ends it (CodeRabbit, 2026-12-11).
  */
 function namingRead(keys, deps, slot) {
   const deadline = deps.deadline - NAMING_LEAVES_MS;
   if (deadline - deps.now() < MIN_TRY_MS) return Promise.reject(own("no time was left to name the payees"));
-  return accounts(keys, { ...deps, deadline, failed: new Set(deps.failed), stop: null }, after(slot));
+  const fetchImpl = (url, init) => (deps.triesLeft() > NAMING_LEAVES_TRIES ? deps.fetchImpl(url, init) : Promise.reject(own("the read's last tries are the closing check's")));
+  return accounts(keys, { ...deps, fetchImpl, deadline, failed: new Set(deps.failed), stop: null }, after(slot));
 }
 
 /**
@@ -1211,7 +1243,7 @@ async function readOnce({ fetchImpl, env, nowMs, answerBy = Infinity }) {
   let tries = MAX_TRIES;
   const letGo = new Set(); // bodies being let go (a skipped upstream's, a failed try's)
   const part = () => {
-    const deps = { env, now: nowMs, deadline, failed: new Set(), stop: null };
+    const deps = { env, now: nowMs, deadline, failed: new Set(), stop: null, triesLeft: () => tries };
     // Every try of this refresh comes out of one budget, and a part that failed starts no new one.
     deps.fetchImpl = async (url, init) => {
       if (deps.stop) throw deps.stop;
@@ -1400,7 +1432,7 @@ async function readQueue(deps, seen, first) {
     const r = await namingRead(unnamedPaid, deps, lastSlot).catch(() => null);
     if (r) {
       unnamedPaid.forEach((a, k) => {
-        if (r.value[k] === null) notThere.add(a);
+        if (notOpened(r.value[k])) notThere.add(a);
         const name = vaultTokenAccountName(r.value[k]);
         if (name) named.set(a, name);
       });
@@ -1504,6 +1536,11 @@ const isWhole = (answer) =>
 
 /** A failed read that still saw the vault's rules or a program differ from our record. */
 const sawDiffer = (err) => (err.multisig?.read === true && !err.multisig.matches_registry) || (err.programs ?? []).some((p) => p.read && !p.matches_registry);
+/**
+ * A failed read that saw a proposal added since the kept answer: that answer no longer says the
+ * queue (the fifth independent read, 2026-12-11).
+ */
+const queueMoved = (err, kept) => err.multisig?.read === true && err.multisig.transaction_index !== kept.multisig.transaction_index;
 
 /**
  * One refresh: a token from the budget every instance shares, then the read. Whatever it gives is
@@ -1511,8 +1548,9 @@ const sawDiffer = (err) => (err.multisig?.read === true && !err.multisig.matches
  *
  * When the budget refuses, the last whole answer is given, dated as read, but never over something
  * newer this instance saw: a later answer that was not whole, or a failed read that saw the rules or
- * a program differ, puts it out of use. Nothing older replaces a newer difference (the fourth
- * independent read and CodeRabbit, 2026-12-11). It is kept no longer than KEEP_LAST_MS from its read.
+ * a program differ, or the queue move on (queueMoved), puts it out of use. Nothing older replaces a
+ * newer difference (the fourth and fifth independent reads and CodeRabbit, 2026-12-11). It is kept
+ * no longer than KEEP_LAST_MS from its read.
  */
 async function refresh({ fetchImpl, env, nowMs, mayRefresh, answerBy }) {
   try {
@@ -1532,7 +1570,7 @@ async function refresh({ fetchImpl, env, nowMs, mayRefresh, answerBy }) {
   } catch (e) {
     const err = e instanceof Error ? e : new Error(String(e));
     err.readAt ??= nowMs();
-    if (sawDiffer(err)) lastWhole = null;
+    if (sawDiffer(err) || (lastWhole && queueMoved(err, lastWhole))) lastWhole = null;
     cache = { at: nowMs(), ms: RETRY_AFTER_MS, error: err };
     throw err;
   }

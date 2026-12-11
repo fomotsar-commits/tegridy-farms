@@ -31,3 +31,22 @@ export async function answerVaultQueueCalm(page: Page): Promise<void> {
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...body, read_at: now, programs_read_at: now }) });
   });
 }
+
+/**
+ * The loudest day the team's vault can give a page: its one line at its longest, "Queued in the
+ * vault: an instruction this page cannot name, and 4 more." (13 words), beside a wait cut to nothing
+ * and a program that differs, which its drop-down says in full. Built from the calm day, so it keeps
+ * the route's shape.
+ */
+export async function loudestVaultQueueAnswer(): Promise<Record<string, unknown>> {
+  const b = JSON.parse(JSON.stringify(await calmVaultQueueAnswer())) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const base = b.queued[2];
+  const live = { blocked_by: [], can_still_run: true, why_not: null, runnable_at: Math.floor(Date.now() / 1000) + 3_600 };
+  b.queued = [
+    { ...base, ...live, type: 'unreadable', actions: [], why_unreadable: 'it holds no instruction' },
+    { ...base, ...live, actions: ['upgrade', 'keys', 'switches', 'fees'].map((kind) => ({ ...base.actions[0], kind })) },
+  ];
+  b.multisig = { ...b.multisig, time_lock_secs: 0, matches_registry: false, problems: ['There is no wait after approval. Our record says 48 hours.'] };
+  b.programs[0] = { ...b.programs[0], matches_registry: false, problems: ['Its upgrade key differs from our record.'] };
+  return b;
+}

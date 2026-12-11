@@ -15,10 +15,10 @@ export function VenueProgramCard() {
       <p className="text-[10px] uppercase tracking-wider mb-2" style={{ color: 'var(--color-kyle)' }}>The program</p>
       {/* True of the program running since its upgrades and of the source: both carry our authority
           constants. The small print names what else the fork adds. */}
+      {/* The heading says it; the small print says it in full (a fork of raydium-cp-swap, pinned,
+          its maths Raydium's). The line that said it again under the heading went, for the vault's
+          one warning line on a loud day (/pools' word ceiling, the fifth independent read, 2026-12-11). */}
       <h2 className="heading-luxury text-lg text-white mb-3">Raydium&rsquo;s CPMM, with our keys</h2>
-      <p className="text-white/80 text-[13px] leading-relaxed mb-1">
-        A pinned fork of <strong>raydium-cp-swap</strong>; the trading maths are Raydium&rsquo;s.
-      </p>
       <FinePrint summary="The program">
         <p>
           The AMM is a fork of <strong>raydium-cp-swap</strong>. CI clones the pinned
