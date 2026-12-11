@@ -1,3 +1,4 @@
+import { useSheetKeepsItsTop } from '../../sheet/useSheetKeepsItsTop';
 import { FinePrint } from '../../ui/FinePrint';
 import {
   isStale,
@@ -162,6 +163,23 @@ export function QueuedVaultAlert() {
           <QueuedVaultChanges />
         </FinePrint>
       )}
+    </div>
+  );
+}
+
+/**
+ * That line and its list in the sheet, where they never move the sheet's top, whenever the vault's
+ * answer comes and whatever it says (useSheetKeepsItsTop; the independent read, 2026-12-11): they
+ * push the form down inside the sheet instead. It reads the vault itself, so it re-renders, and the
+ * sheet is held, in the same commit as the line. Nothing at all on a calm day.
+ */
+export function QueuedVaultSlot() {
+  const q = useVaultQueue();
+  const now = useNowSecs(q);
+  const ref = useSheetKeepsItsTop<HTMLDivElement>();
+  return (
+    <div ref={ref} className="empty:hidden" data-testid="vault-queue-slot" data-said={loudNotice(q, now)?.tone ?? 'none'}>
+      <QueuedVaultAlert />
     </div>
   );
 }

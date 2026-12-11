@@ -7,7 +7,7 @@
 // refused either way, and any other is admitted as before.
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from "vitest";
 
-const store = vi.hoisted(() => ({ mode: "throw", redis: "ok", sets: new Map(), construct: "ok", configs: [], zremMs: 0 }));
+const store = vi.hoisted(() => ({ mode: "throw", redis: "ok", sets: new Map(), construct: "ok", configs: [], zremMs: 0, prefixes: new Set() }));
 
 // The store's sorted sets, for takeGlobalToken's log: each command as Redis does it, one
 // transaction applied whole. "throw" fails the transaction; "slow" never answers; "late" applies
@@ -19,7 +19,8 @@ const store = vi.hoisted(() => ({ mode: "throw", redis: "ok", sets: new Map(), c
 vi.mock("@upstash/redis", () => ({
   Redis: class FakeRedis {
     constructor(config) {
-      if (store.construct === "throw") throw new TypeError("Failed to parse URL from not a url");
+      // As the real client says it: its message quotes the URL as received.
+      if (store.construct === "throw") throw new TypeError('Upstash Redis client was passed an invalid URL. You should pass a URL starting with https. Received: "not a url". ');
       store.configs.push(config);
       this.config = config;
     }
@@ -55,6 +56,9 @@ vi.mock("@upstash/redis", () => ({
 vi.mock("@upstash/ratelimit", () => ({
   Ratelimit: class FakeRatelimit {
     static slidingWindow(n, window) { return { n, window }; }
+    constructor(config) {
+      store.prefixes.add(config.prefix);
+    }
     async limit() {
       if (store.mode === "throw") throw new Error("upstash unreachable");
       // The SDK's own answer when the store outlasts its timeout (dist/index.js applyTimeout).
@@ -237,6 +241,22 @@ describe("takeGlobalToken, against the shared store", () => {
     expect(typeof budget[0].signal).toBe("function");
   });
 
+  it("keeps a budget of its own: a request breaker of the same name, used up, never spends it, nor it the breaker", async () => {
+    // CodeRabbit (2026-12-10): restored from the test e5762486c had, on the fake store.
+    const identifier = "same-name";
+    store.mode = "full"; // the request breaker "same-name" is used up
+    expect(await rl.checkGlobalLimit(makeRes().res, { limit: 1, windowSec: 60, identifier })).toBe(false);
+    expect(await rl.takeGlobalToken({ limit: 1, windowSec: 60, identifier })).toBe(true);
+    store.mode = "ok"; // the budget is used up now: the breaker is as it was
+    expect(await rl.takeGlobalToken({ limit: 1, windowSec: 60, identifier })).toBe(false);
+    expect(await rl.checkGlobalLimit(makeRes().res, { limit: 1, windowSec: 60, identifier })).toBe(true);
+    // Their keys never meet: the breaker's under its own prefix, the budget's beside it.
+    const budgetKeys = [...store.sets.keys()];
+    expect(budgetKeys).toEqual([`tegridy:${identifier}-budget:log`]);
+    expect(store.prefixes.has(`tegridy:${identifier}-global`)).toBe(true);
+    for (const prefix of store.prefixes) for (const k of budgetKeys) expect(k.startsWith(`${prefix}:`)).toBe(false);
+  });
+
   it("keeps only what it admitted: a refused take is taken out of the log again", async () => {
     vi.setSystemTime(T0);
     await take("log", 10, 3);
@@ -279,6 +299,29 @@ describe("a shared store whose client cannot be made", () => {
       expect(shared.state.statusCode).toBe(503);
       const route = makeRes();
       await expect(fresh.checkRateLimit(req, route.res, { limit: 5, windowSec: 60, identifier: "unmade-route" })).resolves.toBe(true);
+    } finally {
+      store.construct = "ok";
+    }
+  });
+
+  it("says the settings are invalid, once, and never the URL or the client's message that quotes it", async () => {
+    // The independent read (2026-12-11): the line printed the bad URL as received.
+    store.construct = "throw";
+    vi.resetModules();
+    const said = vi.mocked(console.error);
+    said.mockClear();
+    try {
+      const fresh = await import("../_lib/ratelimit.js");
+      await fresh.takeGlobalToken({ limit: 6, windowSec: 60, identifier: "unmade-said" });
+      await fresh.checkRateLimit(req, makeRes().res, { limit: 5, windowSec: 60, identifier: "unmade-said-route" });
+      const lines = said.mock.calls.map((c) => c.join(" "));
+      const made = lines.filter((l) => /client could not be made/.test(l));
+      expect(made).toEqual(["[ratelimit] the Upstash client could not be made: UPSTASH_REDIS_REST_URL or UPSTASH_REDIS_REST_TOKEN is invalid. The shared store is unavailable on this instance."]);
+      for (const l of lines) {
+        expect(l).not.toContain("not a url");
+        expect(l).not.toContain("upstash.example.invalid");
+        expect(l).not.toContain("Received");
+      }
     } finally {
       store.construct = "ok";
     }

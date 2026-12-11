@@ -410,6 +410,16 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+/**
+ * Starts the shared read before anything on screen asks for it: a room, the pools or the sheet
+ * calls it as it loads (AppLayout), so the vault's line is there when the Add sheet is drawn, not
+ * after it (the independent read, 2026-12-11). Once: what is on screen keeps it fresh after that.
+ * The answer is kept at the edge for minutes, so this costs the chain nothing more.
+ */
+export function startVaultQueueRead(): void {
+  if (!current) load();
+}
+
 /** The shared read: null until the first answer, then the answer (unread included). */
 export function useVaultQueue(): VaultQueue | null {
   return useSyncExternalStore(subscribe, () => current, () => null);
@@ -553,6 +563,8 @@ export const LOUD: readonly ActionKind[] = ['upgrade', 'switches', 'keys', 'fees
 /** Why a proposal is loud, in the order it is said. */
 type LoudWhy = 'upgrade' | 'switches' | 'keys' | 'fees' | 'unnamed' | 'unknown';
 const LOUD_ORDER: readonly LoudWhy[] = ['upgrade', 'switches', 'keys', 'fees', 'unnamed', 'unknown'];
+/** The worst first, for the one kind a line with several names (queuedNotice). */
+const WORST_FIRST: readonly LoudWhy[] = ['unknown', 'upgrade', 'keys', 'switches', 'fees', 'unnamed'];
 
 const LOUD_WORDS: Record<LoudWhy, string> = {
   upgrade: 'a program code change',
@@ -645,16 +657,27 @@ export function queueSummary(q: VaultQueue | null, nowSecs: number): { line: str
 /** The wait this site states (48 hours), and the multisig's record. */
 export const STANDARD_WAIT_SECS = 172_800;
 
-/** A program row read whole but not as our record says: a difference, not a read that fell short. */
-const differs = (p: ProgramRow) => p.read && !p.matchesRegistry && !p.problems.every((x) => /could not be read/i.test(x));
+/**
+ * A program row the server read, but with a part it could not read (its upgrade key, say): "not
+ * read", never "differs". It did not differ; it was not read (the independent read, 2026-12-11).
+ */
+export const partlyUnread = (p: ProgramRow): boolean =>
+  p.read && !p.matchesRegistry && p.problems.length > 0 && p.problems.every((x) => /could not be read/i.test(x));
+/** A program row read, but not as our record says: a difference, not a read that fell short. */
+export const differs = (p: ProgramRow): boolean => p.read && !p.matchesRegistry && !partlyUnread(p);
+/** A program row not read as of the programs' own read: not read at all, undated, or read in part. */
+const programUnread = (p: ProgramRow, q: VaultQueue): boolean => !p.read || q.programsReadAt === null || partlyUnread(p);
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
  * The one line that stays on screen outside a drop-down (owner's rule: warnings stay visible).
  * Amber (red for an instruction this page cannot name) when the vault's rules or a program already
  * differ from our record, or something loud is queued, with the earliest time it can run. One quiet
- * line when the vault could not be read, or its read is older than it should be: silence there
- * would look like a calm day (the independent read, 2026-12-10). Null while the first read is on
- * its way, and on a calm day.
+ * line when the vault could not be read, its read is older than it should be, or the programs could
+ * not be read: silence there would look like a calm day (the independent reads, 2026-12-10 and -11).
+ * The quiet line is short; the Risks drop-down says more (queueSummary).
+ * Null while the first read is on its way, and on a calm day.
  */
 export function loudNotice(q: VaultQueue | null, nowSecs: number): { line: string; tone: 'amber' | 'red' | 'quiet' } | null {
   if (q === null) return null;
@@ -665,13 +688,31 @@ export function loudNotice(q: VaultQueue | null, nowSecs: number): { line: strin
     said.push(`The team's vault ${w ? `waits ${w}` : 'has no wait'} after approval, not the 48 hours this site states.`);
   } else if (rules && !rules.matchesRegistry) said.push("The team's vault's keys or rules do not match our record.");
   const moved = q.programs.filter(differs).map((p) => `the ${p.name.toLowerCase()}`);
-  if (moved.length) said.push(`${moved.join(' and ').replace(/^t/, 'T')} ${moved.length === 1 ? 'does' : 'do'} not match our record.`);
+  if (moved.length) said.push(`${capital(moved.join(' and '))} ${moved.length === 1 ? 'does' : 'do'} not match our record.`);
   const queued = q.state === 'ok' ? queuedNotice(q, nowSecs) : null;
   if (queued) said.unshift(queued.line);
-  const unread = q.state === 'unread' ? `Not read: we could not read the team's vault${rules ? "'s queue" : ''} just now. That does not mean nothing is queued.` : null;
-  const old = q.state === 'ok' && isStale(q.readAt, nowSecs) ? `The team's vault was read ${ageOf(q.readAt, nowSecs)} ago, longer ago than it should be: a change queued since may not show.` : null;
-  if (said.length === 0) return unread || old ? { line: (unread ?? old) as string, tone: 'quiet' } : null;
-  if (unread) said.push(`Its queue could not be read just now.`);
+  // The programs not read: all of them in two words, else each by name.
+  const unreadProgs = q.programs.filter((p) => programUnread(p, q));
+  const all = unreadProgs.length > 0 && unreadProgs.length === q.programs.length;
+  const progs = unreadProgs.length === 0 ? null : all ? "the venue's programs" : unreadProgs.map((p) => `the ${p.name.toLowerCase()}`).join(' and ');
+  const progsLine = progs ? `${capital(progs)} could not be read just now.` : null;
+  if (said.length === 0) {
+    let line: string | null = null;
+    if (q.state === 'unread') {
+      line = rules
+        ? "The queue in the team's vault could not be read just now: something may be queued."
+        : all
+          ? "The team's vault and the venue's programs could not be read just now: something may be queued."
+          : "The team's vault could not be read just now: something may be queued.";
+      if (!rules && all) return { line, tone: 'quiet' };
+    } else if (isStale(q.readAt, nowSecs)) {
+      line = `The team's vault was last read ${ageOf(q.readAt, nowSecs)} ago: a change queued since may not show.`;
+    }
+    const quiet = [line, progsLine].filter(Boolean).join(' ');
+    return quiet ? { line: quiet, tone: 'quiet' } : null;
+  }
+  if (q.state === 'unread') said.push("The vault's queue could not be read just now.");
+  if (progsLine) said.push(progsLine);
   return { line: said.join(' '), tone: queued?.tone === 'red' ? 'red' : 'amber' };
 }
 
@@ -680,7 +721,11 @@ function queuedNotice(q: VaultQueue & { state: 'ok' }, nowSecs: number): { line:
   const loud = q.queued.filter((p) => p.canStillRun && loudOf(p).length > 0);
   if (loud.length === 0) return null;
   const kinds = LOUD_ORDER.filter((k) => loud.some((p) => loudOf(p).includes(k)));
-  const what = kinds.map((k) => LOUD_WORDS[k]).join('; ');
+  // One or two kinds are named. More are said as the worst and how many others: the line stays
+  // short, and the whole list is in the drop-down under it ("Includes …", queueSummary). The worst is
+  // one this page cannot name, then a code change (the independent read, 2026-12-11: 80 words in red).
+  const worst = WORST_FIRST.find((k) => kinds.includes(k)) as LoudWhy;
+  const what = kinds.length <= 2 ? kinds.map((k) => LOUD_WORDS[k]).join('; ') : `${LOUD_WORDS[worst]}, and ${plural(kinds.length - 1, 'other kind', 'other kinds')} of change`;
   const one = loud.length === 1;
   const lead = `Queued in the team's vault: ${what}.`;
   const wait = waitWords(q.multisig.timeLockSecs);

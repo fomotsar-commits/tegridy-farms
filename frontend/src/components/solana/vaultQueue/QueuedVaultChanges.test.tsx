@@ -218,7 +218,10 @@ describe('SolanaVenueLive', () => {
     const { container } = render(<SolanaVenueLive artPageId="security" artIdx={23} />);
     await screen.findByText(/changes queued in the vault/);
     const row = container.querySelector('[data-id="range-clmm-program"]') as HTMLElement;
-    expect(row).toHaveAttribute('data-tone', 'differs');
+    // It did not differ: it was not read (the independent read, 2026-12-11).
+    expect(row).toHaveAttribute('data-tone', 'unread');
+    expect(row).toHaveTextContent('– Not read');
+    expect(row).not.toHaveTextContent('Differed');
     expect(row).toHaveTextContent('Can change its code: not read');
     expect(row).not.toHaveTextContent(/no one can change its code/);
   });
@@ -548,7 +551,8 @@ describe('the vault could not be read: one quiet line where the sheet draws no R
     const { container } = render(<QueuedVaultAlert />);
     const line = await screen.findByTestId('vault-queue-warning');
     expect(line).toHaveAttribute('data-tone', 'quiet');
-    expect(line).toHaveTextContent("Not read: we could not read the team's vault just now. That does not mean nothing is queued.");
+    // Short; the Risks drop-down says more, and the Add review.
+    expect(line.textContent).toBe("The team's vault and the venue's programs could not be read just now: something may be queued.");
     expect(container.querySelector('details')).toBeNull();
   });
 });

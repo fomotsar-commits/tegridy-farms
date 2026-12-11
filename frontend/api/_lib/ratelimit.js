@@ -75,14 +75,16 @@ let clientBroken = false; // the client could not be made from the configured UR
  * The Upstash client, made once. A URL or token it cannot be made from (its constructor throws on
  * an invalid URL) is the store being unavailable, said once: request limiters take their degraded
  * path, and every budget only the store may hold refuses. Never a thrown error out of a limiter.
+ * The log line never says the URL or the client's own message, which quotes the URL as received
+ * (the independent read, 2026-12-11): only that the settings are invalid.
  */
 function makeClient(config) {
   try {
     return new Redis(config);
-  } catch (err) {
+  } catch {
     if (!clientBroken) {
       clientBroken = true;
-      console.error(`[ratelimit] the Upstash client could not be made (${err?.message ?? err}): the shared store is unavailable on this instance.`);
+      console.error('[ratelimit] the Upstash client could not be made: UPSTASH_REDIS_REST_URL or UPSTASH_REDIS_REST_TOKEN is invalid. The shared store is unavailable on this instance.');
     }
     return null;
   }
@@ -443,7 +445,10 @@ function refuseBudget(identifier, why) {
  * Shared only. With the store missing, erroring or slower than BUDGET_TIMEOUT_MS this refuses:
  * a count held by one instance would let every instance spend the whole budget. The caller then
  * makes no read and says so. A slow store may still write the admission it refused: when that
- * reply comes, the admission is taken out again, so a refusal never holds the budget.
+ * reply comes, the admission is taken out again. Not always: when the write itself is slow and the
+ * take-back reaches the store first, the write lands after it and that admission stays counted
+ * for `windowSec` and BUDGET_TIMEOUT_MS (61 s for the vault reader). That only refuses more, never
+ * admits more (the independent read, 2026-12-11).
  *
  * @param {{ limit: number, windowSec: number, identifier: string }} opts
  * @returns {Promise<boolean>} true = allowed

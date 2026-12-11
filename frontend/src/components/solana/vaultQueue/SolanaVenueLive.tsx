@@ -1,6 +1,6 @@
 import { CardArt } from '../../ui/CardArt';
 import { FinePrint } from '../../ui/FinePrint';
-import { isStale, notReadRows, programsAge, readAge, useNowSecs, useVaultQueue, waitWords, type ProgramRow, type VaultQueue } from '../../../lib/solana/vaultQueue';
+import { isStale, notReadRows, partlyUnread, programsAge, readAge, useNowSecs, useVaultQueue, waitWords, type ProgramRow, type VaultQueue } from '../../../lib/solana/vaultQueue';
 import { VAULT } from '../../../../api/_lib/venuePrograms.js';
 import { QueuedVaultChanges } from './QueuedVaultChanges';
 
@@ -45,7 +45,8 @@ const Mono = ({ children }: { children: string }) => (
 
 function ProgramLine({ p, vault, ago, old }: { p: ProgramRow; vault: string; ago: string | null; old: boolean }) {
   // A row is said as read only with when it was read: the programs' own read, not the whole answer's.
-  const read = p.read && ago !== null;
+  // One with a part that could not be read (its upgrade key) did not differ: it was not read.
+  const read = p.read && ago !== null && !partlyUnread(p);
   const tone: Tone = !read ? 'unread' : !p.matchesRegistry ? 'differs' : old ? 'old' : 'ok';
   const key = !read || !p.upgradeAuthorityRead
     ? 'not read'

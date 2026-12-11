@@ -29,7 +29,7 @@ import type { LpDoorAnchor } from './lpDoor';
 import { useSheet } from '../../sheet/sheetContext';
 import { SHEET_PRESS, sheetHref, sheetRoom } from '../../../lib/sheet';
 import { bringIntoView } from '../../../lib/bringIntoView';
-import { QueuedVaultAlert, QueuedVaultChanges, QueuedVaultWarning } from '../vaultQueue/QueuedVaultChanges';
+import { QueuedVaultChanges, QueuedVaultSlot, QueuedVaultWarning } from '../vaultQueue/QueuedVaultChanges';
 
 /**
  * The Solana LP section on /pools (owner, 2026-10-14:
@@ -247,12 +247,13 @@ function LpBody({ readers, mode, reloadKey, home, door, module }: { readers: LpR
 
   // The sheet draws no Risks drop-down (LpDisclosure): when something loud is queued in the vault,
   // its warning and the list sit above the forms, beside a deposit and its review (CodeRabbit,
-  // 2026-12-10). A quiet queue adds nothing to the screens the island drew.
+  // 2026-12-10). A quiet queue adds nothing to the screens the island drew. Whenever the line comes,
+  // it pushes the forms down inside the sheet and never moves the sheet's top (QueuedVaultSlot).
   if (homeMint && sheet) {
     return (
       <div className="flex flex-col gap-3" data-testid="lp-section" data-lp-mode={mode} data-lp-sheet="">
         {writesTop}
-        <QueuedVaultAlert />
+        <QueuedVaultSlot />
         {finder}
       </div>
     );
@@ -263,7 +264,7 @@ function LpBody({ readers, mode, reloadKey, home, door, module }: { readers: LpR
     return (
       <div className="flex flex-col gap-4" data-testid="lp-section" data-lp-mode={mode} data-lp-module="">
         {writesTop}
-        <QueuedVaultAlert />
+        <QueuedVaultSlot />
         {finder}
         {positions}
       </div>

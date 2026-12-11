@@ -1672,6 +1672,36 @@ describe("the route's guards: origin gate, per-address limit, breaker; and a kep
     expect(checkRateLimit).toHaveBeenCalledTimes(2);
     expect(checkGlobalLimit).toHaveBeenCalledTimes(1);
   });
+
+  it("a request whose per-address check ends just as the breaker admits another: at any moment, the breaker is charged once", async () => {
+    // CodeRabbit (2026-12-11): the charge was let go a few steps before the read it admitted was
+    // started, and a request whose own check ended in between charged the breaker again.
+    for (let steps = 0; steps < 16; steps++) {
+      __resetVaultQueue();
+      checkRateLimit.mockClear();
+      checkGlobalLimit.mockClear();
+      let open;
+      const gate = new Promise((ok) => { open = ok; });
+      checkGlobalLimit.mockImplementationOnce(async () => {
+        await gate;
+        return true;
+      });
+      checkRateLimit.mockImplementationOnce(async () => true).mockImplementationOnce(async () => {
+        await gate;
+        for (let i = 0; i < steps; i++) await Promise.resolve();
+        return true;
+      });
+      const { fetchImpl } = chain();
+      const [a, b] = [respondR12(), respondR12()];
+      const both = Promise.all([handleVaultQueue(GET, a, { fetchImpl, env: ENV, nowMs: () => NOW }), handleVaultQueue(GET, b, { fetchImpl, env: ENV, nowMs: () => NOW })]);
+      await new Promise((ok) => setTimeout(ok, 0)); // the first is asking the breaker; the second, its own check
+      open();
+      await both;
+      expect(checkGlobalLimit, `the second check ending ${steps} steps after the breaker's`).toHaveBeenCalledTimes(1);
+      expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+      expect(b.body).toEqual(a.body);
+    }
+  });
 });
 
 describe("which proposals are listed, at the boundaries", () => {
@@ -1906,5 +1936,135 @@ describe("a refused refresh gives the last whole answer, dated as read (N8)", ()
     t = NOW + KEEP_LAST_MS + 1_000;
     const c = await ask();
     expect(c.statusCode).toBe(502);
+  });
+});
+
+// ── Round 13c: token accounts the named vaults own are named, by owner (the independent read, 2026-12-11) ──
+
+describe("money to a token account one of the named vaults owns is money to that vault, by owner", () => {
+  const TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+  const TOKEN_2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+  const ATA = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
+  const SYSTEM = "11111111111111111111111111111111";
+  const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const BAYLA = "7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump";
+  const fund = (id) => Object.keys(KNOWN_ACCOUNTS).find((a) => KNOWN_ACCOUNTS[a].id === id);
+  const STAKERS = fund("squads-vault-stakers-fund");
+  const LPS = fund("squads-vault-lps-fund");
+  // Each derived with the token-account program, checked 2026-12-11: the LPs' fund's USDC account
+  // (classic token program), and the team's vault's and the stakers' fund's BAYLA accounts (Token-2022).
+  const LPS_USDC = "8P4dE7sTioDszQgKaP49RQbvo4vZTEZ8BZtf5udPStS7";
+  const TREASURY_BAYLA = "4HUXwHSie4q52eZiazheRqTHCABQZXJ4Yx3GkdBAwavy";
+  const STAKERS_BAYLA = "34Yz4Jt191HwVwvG3Nw9NtnadnhDizXRXKrDV69LehiM";
+  const VAULT_USDC = "3gGzyz6cushQWNTAYRj4qJoQJyGcqdctXh98vNwBRvZ6";
+  const VAULT_WSOL = "2sa31zceMSTAAbSu5wfSnNA6sBYzS7r97nvZYaQouEXa";
+
+  /** The fixture's transaction #39, holding these instructions instead, from vault `vaultIndex`. */
+  function holding(ixs, vaultIndex = 0) {
+    const tx = FX.transactions[39];
+    const b = Buffer.from(tx.data, "base64");
+    let o = 8 + 32 + 32 + 8 + 1; // discriminator, multisig, creator, index, bump
+    b[o] = vaultIndex;
+    o += 2; // vault index, vault bump
+    o += 4 + b.readUInt32LE(o); // ephemeral signer bumps
+    const keys = [...new Set(ixs.flatMap((ix) => [...ix.accounts, ix.program]))];
+    const u32 = (n) => {
+      const x = Buffer.alloc(4);
+      x.writeUInt32LE(n);
+      return x;
+    };
+    const message = Buffer.concat([
+      Buffer.from([1, 1, keys.length - 1]),
+      u32(keys.length),
+      ...keys.map((k) => Buffer.from(base58.decode(k))),
+      u32(ixs.length),
+      ...ixs.map((ix) => Buffer.concat([Buffer.from([keys.indexOf(ix.program)]), u32(ix.accounts.length), Buffer.from(ix.accounts.map((a) => keys.indexOf(a))), u32(ix.data.length), Buffer.from(ix.data)])),
+      u32(0),
+    ]);
+    return { [tx.address]: { ...tx, data: Buffer.concat([b.subarray(0, o), message]).toString("base64") } };
+  }
+  /** A token account on chain: coin, owner; Token-2022 ones carry their type (2) at 165 and an extension. */
+  function tokenAccount(mint, owner, { program = TOKEN, state = 1, size = program === TOKEN_2022 ? 170 : 165 } = {}) {
+    const b = Buffer.alloc(size);
+    Buffer.from(base58.decode(mint)).copy(b, 0);
+    Buffer.from(base58.decode(owner)).copy(b, 32);
+    b[108] = state;
+    if (size > 165) b[165] = 2;
+    return { owner: program, executable: false, lamports: 2_039_280, space: size, data: b.toString("base64") };
+  }
+  const openFor = (account, wallet, mint, program = TOKEN) => ({ program: ATA, accounts: [VAULT, account, wallet, mint, SYSTEM, program], data: [1] });
+  const sendChecked = (from, mint, to, authority, amount, decimals, program = TOKEN) => ({ program, accounts: [from, mint, to, authority], data: [12, ...u64(amount), decimals] });
+  const send = (from, to, authority, amount, program = TOKEN) => ({ program, accounts: [from, to, authority], data: [3, ...u64(amount)] });
+  const actionsOf = async (override) => {
+    const served = chain({ override });
+    const q = await readVaultQueue({ fetchImpl: served.fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.state).toBe("ok");
+    return { actions: q.queued.find((p) => p.index === 39).actions, calls: served.calls };
+  };
+  beforeEach(() => __resetVaultQueue());
+
+  it("USDC to the LPs' fund, into the account the same proposal opens for it: named by that opening, no read", async () => {
+    const { actions, calls } = await actionsOf(holding([openFor(LPS_USDC, LPS, USDC), sendChecked(VAULT_USDC, USDC, LPS_USDC, VAULT, 25_000_000_000, 6)]));
+    const sent = actions.find((a) => a.name === "transfer_checked");
+    expect(sent.paysTo).toEqual([{ address: LPS_USDC, label: "the LPs' reward fund's USDC account" }]);
+    expect(sent.say).toBe(`Send 25,000 USDC (token ${USDC}) from token account ${VAULT_USDC} (the vault's USDC fee account) to ${LPS_USDC} (the LPs' reward fund's USDC account).`);
+    expect(calls.some((c) => c.keys.includes(LPS_USDC))).toBe(false);
+  });
+
+  it("USDC to the LPs' fund's account already on chain: read, and named by its owner", async () => {
+    const { actions, calls } = await actionsOf({ ...holding([sendChecked(VAULT_USDC, USDC, LPS_USDC, VAULT, 25_000_000_000, 6)]), [LPS_USDC]: tokenAccount(USDC, LPS) });
+    expect(actions[0].paysTo).toEqual([{ address: LPS_USDC, label: "the LPs' reward fund's USDC account" }]);
+    expect(calls.filter((c) => c.keys.includes(LPS_USDC))).toHaveLength(1);
+  });
+
+  it("BAYLA from the stakers' fund to the team's vault's BAYLA account (Token-2022, as #1465 pays monthly): named by its owner", async () => {
+    const { actions } = await actionsOf({
+      ...holding([sendChecked(STAKERS_BAYLA, BAYLA, TREASURY_BAYLA, STAKERS, 2_000_000_000_000, 6, TOKEN_2022)], 1),
+      [TREASURY_BAYLA]: tokenAccount(BAYLA, VAULT, { program: TOKEN_2022 }),
+    });
+    expect(actions[0].paysTo).toEqual([{ address: TREASURY_BAYLA, label: "the team's vault's BAYLA account" }]);
+    expect(actions[0].say).toContain(`to ${TREASURY_BAYLA} (the team's vault's BAYLA account).`);
+  });
+
+  it("a SOL/BAYLA fee sweep into the vault's wrapped-SOL and BAYLA accounts: both named", async () => {
+    const sweep = { program: VENUE_PROGRAMS[0].program, accounts: [VAULT, K(61), K(62), K(63), K(64), K(65), K(66), VAULT_WSOL, TREASURY_BAYLA], data: [...ixDisc("sweep_fees"), 0] };
+    const { actions } = await actionsOf({ ...holding([sweep]), [TREASURY_BAYLA]: tokenAccount(BAYLA, VAULT, { program: TOKEN_2022 }) });
+    expect(actions[0].name).toBe("sweep_fees");
+    expect(actions[0].paysTo).toEqual([
+      { address: VAULT_WSOL, label: "the vault's wrapped-SOL fee account" },
+      { address: TREASURY_BAYLA, label: "the team's vault's BAYLA account" },
+    ]);
+  });
+
+  it("a plain send to a token account another wallet owns stays unnamed", async () => {
+    const { actions } = await actionsOf({ ...holding([send(VAULT_USDC, K(70), VAULT, 5_000_000)]), [K(70)]: tokenAccount(USDC, K(71)) });
+    expect(actions[0].paysTo).toEqual([{ address: K(70) }]);
+    expect(actions[0].say).toBe(`Send 5 USDC (token ${USDC}) from token account ${VAULT_USDC} (the vault's USDC fee account) to ${K(70)}.`);
+  });
+
+  it("an account opened in the same proposal for another wallet stays unnamed", async () => {
+    const { actions } = await actionsOf(holding([openFor(K(72), K(73), USDC), sendChecked(VAULT_USDC, USDC, K(72), VAULT, 1_000_000, 6)]));
+    expect(actions.find((a) => a.name === "transfer_checked").paysTo).toEqual([{ address: K(72) }]);
+  });
+
+  it("only a token account is named by its owner: not an uninitialised one, a Token-2022 multisig, a mint-sized body, or another program's", async () => {
+    const shapes = [
+      tokenAccount(USDC, LPS, { state: 0 }),
+      tokenAccount(USDC, LPS, { program: TOKEN_2022, size: 355 }),
+      tokenAccount(USDC, LPS, { size: 82 }),
+      { ...tokenAccount(USDC, LPS), owner: SYSTEM },
+    ];
+    for (const shape of shapes) {
+      __resetVaultQueue();
+      const { actions } = await actionsOf({ ...holding([send(VAULT_USDC, K(74), VAULT, 1)]), [K(74)]: shape });
+      expect(actions[0].paysTo).toEqual([{ address: K(74) }]);
+    }
+  });
+
+  it("a send says its amount one way, checked or not", async () => {
+    const { actions } = await actionsOf(holding([send(VAULT_USDC, K(75), VAULT, 12_500_000_000), sendChecked(VAULT_USDC, USDC, K(75), VAULT, 12_500_000_000, 6)]));
+    const [plain, checked] = actions;
+    expect(plain.say).toBe(`Send 12,500 USDC (token ${USDC}) from token account ${VAULT_USDC} (the vault's USDC fee account) to ${K(75)}.`);
+    expect(checked.say).toBe(plain.say);
   });
 });

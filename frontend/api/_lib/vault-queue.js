@@ -127,6 +127,17 @@ const LADDER_MINT = Object.freeze({
 const amountOf = (amount, mint) =>
   COINS[mint] ? `${units(amount, COINS[mint].decimals)} ${COINS[mint].ticker}` : `${amount.toLocaleString("en-US")} base units${mint ? ` of token ${mint}` : ""}`;
 
+/**
+ * A token send's amount, one way: in the coin's own units with its ticker and whole address when the
+ * coin is known here ("25,000 USDC (token EPjF…)"); else in the units the instruction states, or
+ * the chain's base units, with the coin's whole address when there is one.
+ */
+function tokenAmount(amount, decimals, mint) {
+  if (mint && COINS[mint]) return `${units(amount, decimals ?? COINS[mint].decimals)} ${COINS[mint].ticker} (token ${mint})`;
+  if (mint && decimals !== null) return `${units(amount, decimals)} of token ${mint}`;
+  return amountOf(amount, mint);
+}
+
 const LOADER = "BPFLoaderUpgradeab1e11111111111111111111111";
 const SYSTEM = "11111111111111111111111111111111";
 const TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
@@ -427,11 +438,28 @@ export function describeConfigAction(a) {
 
 // ── Instructions in plain words ─────────────────────────────────────────────────────────────
 
+/**
+ * Names this read found on chain (readOnce): token accounts a named vault owns. Set only while the
+ * read decodes its proposals again with them (withNames), so a decode outside a read names nothing more.
+ */
+let foundNames = null;
+const nameOf = (address) => KNOWN_ACCOUNTS[address]?.label ?? foundNames?.get(address) ?? null;
 function named(address) {
-  const k = KNOWN_ACCOUNTS[address];
-  return k ? { address, label: k.label } : { address };
+  const l = nameOf(address);
+  return l ? { address, label: l } : { address };
 }
-const label = (address) => (KNOWN_ACCOUNTS[address] ? ` (${KNOWN_ACCOUNTS[address].label})` : "");
+const label = (address) => {
+  const l = nameOf(address);
+  return l ? ` (${l})` : "";
+};
+function withNames(names, decode) {
+  foundNames = names;
+  try {
+    return decode();
+  } finally {
+    foundNames = null;
+  }
+}
 const say = (address) => `${address}${label(address)}`;
 /** A wait in words, said in hours as the site says its own ("48 hours"): never "2 days" beside it. */
 export function waitWords(secs) {
@@ -523,11 +551,13 @@ function token(ix) {
   const r = new Reader(ix.data);
   const tag = r.u8();
   const a = ix.accounts;
-  if (tag === 3 && r.left === 8 && a.length >= 3) return done(ix, "transfer", "money", `Send ${amountOf(r.u64(), ACCOUNT_MINT[a[0]])}${ACCOUNT_MINT[a[0]] ? ` (token ${ACCOUNT_MINT[a[0]]})` : ""} from token account ${say(a[0])} to ${say(a[1])}.`, [], [a[1]]);
+  // A send is said one way, checked or not (the independent read, 2026-12-11): "Send 25,000 USDC
+  // (token EPjF…) from token account … to …".
+  if (tag === 3 && r.left === 8 && a.length >= 3) return done(ix, "transfer", "money", `Send ${tokenAmount(r.u64(), null, ACCOUNT_MINT[a[0]])} from token account ${say(a[0])} to ${say(a[1])}.`, [], [a[1]]);
   if (tag === 12 && r.left === 9 && a.length >= 4) {
     const amount = r.u64();
     const decimals = r.u8();
-    return done(ix, "transfer_checked", "money", `Send ${units(amount, decimals)} of token ${coin(a[1])} from ${say(a[0])} to ${say(a[2])}.`, [], [a[2]]);
+    return done(ix, "transfer_checked", "money", `Send ${tokenAmount(amount, decimals, a[1])} from token account ${say(a[0])} to ${say(a[2])}.`, [], [a[2]]);
   }
   if (tag === 9 && r.left === 0 && a.length >= 3) return done(ix, "close_account", "money", `Close token account ${say(a[0])} and send what it holds in SOL to ${say(a[1])}.`, [a[0]], [a[1]]);
   if (tag === 17 && r.left === 0 && a.length >= 1) return done(ix, "sync_native", "other", `Count the SOL sent to wrapped-SOL account ${say(a[0])}.`);
@@ -983,6 +1013,38 @@ export const proposalAddress = (i) => findProgramAddress([enc("multisig"), base5
 
 const OPEN = new Set(["draft", "active", "approved", "executing"]);
 
+/** The vaults whose token accounts are named by owner: the team's vault (0) and the reward funds (1, 2). */
+const NAMED_VAULTS = Object.freeze([VAULT, ...Object.entries(KNOWN_ACCOUNTS).filter(([, k]) => k.id in VAULT_FUNDS).map(([a]) => a)]);
+/** "the LPs' reward fund's USDC account": a token account by its owner and its coin. */
+const tokenAccountName = (owner, mint) => `${KNOWN_ACCOUNTS[owner].label}'s ${COINS[mint] ? COINS[mint].ticker : `token ${mint}`} account`;
+
+/**
+ * A token account a named vault owns, named; else null. SPL token account: mint (0..32), owner
+ * (32..64), state at 108 (1 open, 2 frozen), 165 bytes. A Token-2022 one can be longer, typed 2 at
+ * 165; its multisig (355 bytes) is never an account.
+ */
+export function vaultTokenAccountName(entry) {
+  const b = entry && (entry.owner === TOKEN || entry.owner === TOKEN_2022) ? bodyOf(entry) : null;
+  if (!b) return null;
+  const isAccount = b.length === 165 || (entry.owner === TOKEN_2022 && b.length > 165 && b.length !== 355 && b[165] === 2);
+  if (!isAccount || (b[108] !== 1 && b[108] !== 2)) return null;
+  const owner = base58.encode(b.subarray(32, 64));
+  return NAMED_VAULTS.includes(owner) ? tokenAccountName(owner, base58.encode(b.subarray(0, 32))) : null;
+}
+
+/** Token accounts a proposal opens for a named vault (its own address for that coin, or the transaction fails), named. */
+function openedForVaults(decoded) {
+  const found = new Map();
+  for (const t of decoded) {
+    for (const a of t.actions) {
+      if (a.programId !== ATA || !/^create_token_account/.test(a.name)) continue;
+      const [, account, wallet, mint] = a.accounts.map((x) => x.address);
+      if (NAMED_VAULTS.includes(wallet)) found.set(account, tokenAccountName(wallet, mint));
+    }
+  }
+  return found;
+}
+
 /**
  * One venue program's row: the live read beside the registry's, green only when they agree.
  *
@@ -1273,12 +1335,14 @@ async function readQueue(deps, seen, first) {
 
   const floor = Math.max(msRead.slot, propRead.slot);
   const txRead = open.length ? await accounts(open.map((o) => transactionAddress(o.index)), deps, after(floor)) : { value: [], slot: 0 };
-  const decoded = open.map((o, k) => {
-    const v = txRead.value[k];
-    const b = bodyOf(v);
-    if (!b || v.owner !== SQUADS_PROGRAM) return { type: "unreadable", actions: [], why: b ? "the transaction account is not the Squads program's" : "the transaction account does not exist" };
-    return decodeTransactionAccount(b);
-  });
+  const decodeAll = () =>
+    open.map((o, k) => {
+      const v = txRead.value[k];
+      const b = bodyOf(v);
+      if (!b || v.owner !== SQUADS_PROGRAM) return { type: "unreadable", actions: [], why: b ? "the transaction account is not the Squads program's" : "the transaction account does not exist" };
+      return decodeTransactionAccount(b);
+    });
+  let decoded = decodeAll();
 
   // The accounts an upgrade would take code from, or a close would close: does each exist now?
   const targets = [...new Set(decoded.flatMap((t) => t.actions.flatMap((a) => a.targets ?? [])))];
@@ -1289,6 +1353,23 @@ async function readQueue(deps, seen, first) {
     targets.forEach((a, k) => exists.set(a, t.value[k] !== null));
     lastSlot = Math.max(lastSlot, t.slot);
   }
+
+  // Money to a token account one of the named vaults owns is money to that vault, by owner, not by a
+  // list (the independent read, 2026-12-11: a coin top-up to a reward fund read as money to an
+  // unknown address). One the same transaction opens for a named vault is named by that opening: the
+  // token-account program opens only the vault's own address, or the whole transaction fails. Every
+  // other unnamed account an action would pay is read, and named when a named vault owns it.
+  const found = openedForVaults(decoded);
+  const unnamedPaid = [...new Set(decoded.flatMap((t) => t.actions.flatMap((a) => (a.paysTo ?? []).filter((x) => !x.label && !found.has(x.address)).map((x) => x.address))))];
+  if (unnamedPaid.length) {
+    const r = await accounts(unnamedPaid, deps, after(lastSlot));
+    unnamedPaid.forEach((a, k) => {
+      const name = vaultTokenAccountName(r.value[k]);
+      if (name) found.set(a, name);
+    });
+    lastSlot = Math.max(lastSlot, r.slot);
+  }
+  if (found.size) decoded = withNames(found, decodeAll);
 
   // The rules the queue is judged by (its wait, which proposals are stale, how far the scan
   // went) must be the ones every read above saw. The multisig is read again from the last of
@@ -1428,13 +1509,16 @@ export async function readVaultQueue({
  * The breaker, charged once for the read about to start. A request that comes while that charge is
  * asked waits on it and shares its answer; one that comes while the read runs joins the read, not
  * charged. The charge is asked with a reply that only records, and a refusal is written to each
- * request's own reply.
+ * request's own reply. Admitted, the read is started (`startRead`) before the charge is let go, in
+ * the same step: no request can find neither a charge being asked nor a read running in between,
+ * and charge the breaker again for the same read (CodeRabbit, 2026-12-11).
  */
-async function breakerAdmits(res) {
+async function breakerAdmits(res, startRead) {
   if (inflight) return true;
   admission ??= (async () => {
     const said = recordingReply();
     const ok = await checkGlobalLimit(said, ROUTE_BREAKER);
+    if (ok) startRead().catch(() => { /* each request awaits the same read, and answers its failure */ });
     return { ok, said };
   })().finally(() => {
     admission = null;
@@ -1487,12 +1571,13 @@ export async function handleVaultQueue(req, res, { fetchImpl = globalThis.fetch,
   // venueTvl.js does: requests that cost nothing upstream never spend the breaker. A request
   // that would start a read is charged per address, then looks again (a read may have ended
   // meanwhile), and the breaker is charged once for the read that starts (breakerAdmits).
+  const read = () => readVaultQueue({ fetchImpl, env, nowMs, ...(mayRefresh ? { mayRefresh } : {}) });
   if (!kept(nowMs)) {
     if (!(await checkRateLimit(req, res, ROUTE_LIMIT))) return;
-    if (!kept(nowMs) && !(await breakerAdmits(res))) return;
+    if (!kept(nowMs) && !(await breakerAdmits(res, read))) return;
   }
   try {
-    const answer = await readVaultQueue({ fetchImpl, env, nowMs, ...(mayRefresh ? { mayRefresh } : {}) });
+    const answer = await read();
     // An answer older than its cache time (the last whole one, given when the budget refused) is
     // this instance's to give, dated as read: the edge never keeps it as if just read.
     const edge = isWhole(answer) && nowMs() - answer.read_at < CACHE_MS;

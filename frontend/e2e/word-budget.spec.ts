@@ -4,6 +4,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { gotoRoute, waitForQuiescence, gotoNakamigos } from './fixtures/routes';
 import { BAYLA_LADDER_RECORDING } from './fixtures/baylaLadderPool';
 import { MAINNET_VENUE_RECORDING } from '../src/lib/solana/cpswap/mainnetVenue.fixture';
+import { answerVaultQueueCalm } from './fixtures/calmVaultQueue';
 
 // The words a visitor sees on a route before pressing anything: `main`'s innerText (a closed
 // details counts only its summary), Bayla skin, production build, desktop and phone width.
@@ -55,6 +56,9 @@ async function fixReads(page: Page): Promise<string[]> {
   const own = new URL(test.info().project.use.baseURL!).host;
   await page.route('**/api/**', (r) => r.abort());
   await page.route((url) => url.host !== own, (r) => r.abort());
+  // The team's vault on a calm day: these ceilings are the calm page's. A vault that could not be
+  // read is said in a quiet line on /pools, for real visitors; it is not a calm day (CI, 2026-12-11).
+  await answerVaultQueueCalm(page);
   const unanswered: string[] = [];
   // Registered last, so it runs first.
   await page.route('**/api/solrpc', async (route) => {
@@ -143,6 +147,8 @@ for (const [path, ceiling] of Object.entries(BUDGET)) {
         [...new Set(unanswered)],
         `${path} asked Solana for something no recording holds, so a card read nothing: record it (see the top of this file)`,
       ).toEqual([]);
+      // A calm day draws no vault line: if one shows, the page did not get the calm answer.
+      await expect(page.getByTestId('vault-queue-warning')).toHaveCount(0);
       const { words, longest } = await visibleWords(page);
       console.log(`[word-budget] ${path} ${width} ${words}`);
       expect(

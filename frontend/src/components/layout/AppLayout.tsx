@@ -45,6 +45,7 @@ import { OnboardingModal } from '../ui/OnboardingModal';
 import { BungalowPicker } from '../BungalowPicker';
 import { BungalowOnboarding } from '../bungalow/BungalowOnboarding';
 import { BUNGALOWS, getBungalowIdentity, OPEN_BUNGALOWS_EVENT, OPEN_BUNGALOW_ABOUT_EVENT } from '../../lib/bungalows';
+import { readsVaultEarly } from '../../lib/solana/vaultQueueEarly';
 import { WalletConnectWatchdog } from '../ui/WalletConnectWatchdog';
 import { isToweliVoice, OPEN_VENUE_WELCOME_EVENT } from '../../lib/arrival';
 import { useActiveBungalowId } from '../../hooks/useActiveBungalowId';
@@ -104,6 +105,13 @@ export function AppLayout() {
   useEffect(() => {
     if (isConnected && connector?.name) trackWalletConnect(connector.name);
   }, [isConnected, connector?.name]);
+
+  // The team's vault is read as a room, the pools or the sheet loads, before the Add sheet's line
+  // asks for it (readsVaultEarly). The reader is its own chunk.
+  const readsVault = readsVaultEarly(location.pathname, location.search);
+  useEffect(() => {
+    if (readsVault) void import('../../lib/solana/vaultQueue').then((m) => m.startVaultQueueRead()).catch(() => { /* the line's own read tries again */ });
+  }, [readsVault]);
 
   // ANSWER TEN, RULING 1: THE VENUE OPENS STRAIGHT TO THE PAGE. The layout used to
   // wrap everything in the arrival curtain, and three things rode on it: a

@@ -100,6 +100,80 @@ describe.each(Object.entries(SHEETS))('the sheet: %s', (_name, draw) => {
     expect(screen.queryByTestId('vault-queue-alert')).toBeNull();
     expect(screen.queryByTestId('vault-queue')).toBeNull();
   });
+
+  // The independent read (2026-12-11): the sheet stands on the screen's bottom and fits what it holds, so a line
+  // drawn after it lifted its top (51 px quiet, 99 amber, 177 red at 390, against door-lands' 60). The sheet is
+  // held at its height without the line, in the same commit as the line, whatever the line says and whenever it
+  // comes, and measured again when anything else in it is drawn. jsdom draws no layout: heights are given here as
+  // a browser measures them, and the real sheet's top is walked in e2e/door-lands.spec.ts and at 390, late.
+  describe('the sheet keeps its top', () => {
+    let FORM = 400; // the sheet's height without the line
+    const LINE = 100; // the line's own height, and the gap under it
+    let heights: PropertyDescriptor | undefined;
+    beforeEach(() => {
+      FORM = 400;
+      heights = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+        configurable: true,
+        get(this: HTMLElement) {
+          const slot = document.querySelector<HTMLElement>('[data-testid="vault-queue-slot"]');
+          const lineShown = !!slot && slot.childElementCount > 0 && slot.style.display !== 'none';
+          if (this === slot) return lineShown ? LINE : 0;
+          if (this.dataset.testid === 'action-sheet') return FORM + (lineShown ? LINE + 12 : 0);
+          return 0;
+        },
+      });
+    });
+    afterEach(() => {
+      if (heights) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', heights);
+    });
+    const inSheet = () => render(<MemoryRouter><div data-testid="action-sheet">{draw()}</div></MemoryRouter>);
+
+    it.each([
+      ['something loud', () => LOUD, 'amber'],
+      ['the vault not read', () => ({ state: 'unread', read_at: NOW }), 'quiet'],
+    ])('%s, answered after the sheet is drawn: the line comes, and the sheet is held at its height without it', async (_what, body, tone) => {
+      let answer: (r: Response) => void = () => {};
+      vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((ok) => { answer = ok; })));
+      const { unmount } = inSheet();
+      const sheet = screen.getByTestId('action-sheet');
+      const slot = await screen.findByTestId('vault-queue-slot');
+      expect(slot).toHaveClass('empty:hidden');
+      expect(slot).toBeEmptyDOMElement();
+      expect(slot.compareDocumentPosition(screen.getByTestId('the-forms')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(sheet.style.height).toBe('');
+      answer(new Response(JSON.stringify(body()), { status: 200 }));
+      await vi.waitFor(() => expect(slot).toHaveAttribute('data-said', tone));
+      // Held in the commit that drew the line: never a frame at its height with the line.
+      expect(screen.getByTestId('vault-queue-warning')).toBeInTheDocument();
+      expect(sheet.style.height).toBe(`${FORM}px`);
+      // Something else drawn in the sheet later (the form, its waiting line): measured again before its frame.
+      FORM = 460;
+      sheet.appendChild(document.createElement('p'));
+      await Promise.resolve();
+      expect(sheet.style.height).toBe('460px');
+      unmount();
+      expect(sheet.style.height).toBe('');
+    });
+
+    it('a calm day: no line, the sheet left to its own height', async () => {
+      serve(QUIET);
+      inSheet();
+      const slot = await screen.findByTestId('vault-queue-slot');
+      await vi.waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
+      await new Promise((ok) => setTimeout(ok, 20));
+      expect(slot).toHaveAttribute('data-said', 'none');
+      expect(slot).toBeEmptyDOMElement();
+      expect(screen.getByTestId('action-sheet').style.height).toBe('');
+    });
+  });
+});
+
+it('outside a sheet the line holds nothing: no sheet to hold, no error', async () => {
+  serve(LOUD);
+  render(<MemoryRouter>{SHEETS["the room's own pool (Add)"]()}</MemoryRouter>);
+  await screen.findByTestId('vault-queue-warning');
+  expect(document.querySelector('[style*="height"]')).toBeNull();
 });
 
 const PAGES = {

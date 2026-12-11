@@ -11,6 +11,7 @@ import { LIVE_PROGRAM_ID, deriveAmmConfig } from '../src/lib/solana/cpswap/progr
 import { buildPool, clockAccount, configBytes, mintBytes, type FakeAccount } from '../src/lib/solana/lp/testkit.fixture';
 import { METAPLEX_TOKEN_METADATA_ID, metadataPda } from '../src/lib/launcher/solana/write/metaplex';
 import { CONNECT_ONLY_WALLET_ADDRESS, CONNECT_ONLY_WALLET_NAME, installConnectOnlySolanaWallet } from './fixtures/solanaConnectOnlyWallet';
+import { answerVaultQueueCalm } from './fixtures/calmVaultQueue';
 
 // The Bayla room's door, as lib/bungalows.ts names it (the spec checks the room's link says the same).
 const BAYLA = '7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump';
@@ -67,6 +68,10 @@ async function playDoor(page: Page) {
   };
   // Registered first, so asked last: anything not answered below fails, as an unreachable proxy does.
   await page.route('**/api/**', (route) => route.abort());
+  // The team's vault on a calm day, the room this walk was written for. A vault that could not be read
+  // is said in a quiet line in the sheet, for real visitors, and the sheet keeps its top whatever that
+  // line says (useSheetKeepsItsTop; walked late at 390 apart from this spec).
+  await answerVaultQueueCalm(page);
   await page.route('**/api/solrpc', (route) => {
     const body = route.request().postDataJSON() as unknown;
     const calls = (Array.isArray(body) ? body : [body]) as { id?: unknown; method: string; params?: unknown[] }[];
@@ -162,6 +167,8 @@ test('Add in the BAYLA room raises the sheet over the room: its button on it wit
   await expect(sheet).toBeVisible({ timeout: 30_000 });
   await expect(sheet.getByTestId('sheet-go')).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(1_500);
+  // A calm day draws no vault line: if one shows, the page did not get the calm answer.
+  await expect(sheet.getByTestId('vault-queue-warning')).toHaveCount(0);
   await shoot(page, 'sheet-844');
   const tall = await measure(page);
   if (OUT) console.log('SHEET', JSON.stringify(tall), 'unanswered rpc:', [...unknown].join(','));
