@@ -102,6 +102,19 @@ describe('another tab writing between a write being worked out and landing', () 
     );
   });
 
+  it('a late read of a note being let go does not write it back', () => {
+    // What a send path does when a block height arrives late: look for the note, then write it again.
+    const late = () => {
+      if (held().includes(MINE)) send(MINE);
+    };
+    interleaved(
+      () => send(MINE),
+      () => clearPendingTrade(scope, MINE),
+      late,
+      () => expect(held()).toEqual([]),
+    );
+  });
+
   it('"start over" keeps a note this tab has not shown yet', () => {
     const { result } = renderHook(() => usePendingTrades(scope, null, vi.fn(), { live: true }));
     act(() => result.current.hold(note(MINE)));
@@ -172,6 +185,18 @@ describe('a tab still on the earlier build, which reads only the list under the 
     expect(earlierBuild.held()).toEqual([THEIRS]);
     clearPendingTrade(scope);
     expect(earlierBuild.held()).toEqual([]);
+  });
+
+  it('finds a note when storage has room for one write only', () => {
+    const set = Storage.prototype.setItem;
+    let room = 1;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      if (room-- <= 0) throw new DOMException('full', 'QuotaExceededError');
+      set.call(this, k, v);
+    });
+    send(MINE);
+    expect(earlierBuild.held()).toEqual([MINE]);
+    expect(held()).toEqual([MINE]);
   });
 
   it('writes a note this build reads, and can let go', () => {

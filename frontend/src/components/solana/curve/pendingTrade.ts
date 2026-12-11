@@ -243,26 +243,28 @@ export function savePendingTrade(scope: string, t: NewNote, now: number = Date.n
   const listed = () => [note, ...readList(scope, now).filter((n) => noteKey(n) !== noteKey(note))];
   if (!isSharedScope(scope)) return attempt(() => writeList(scope, listed().slice(0, MAX_NOTES)));
   attempt(() => sweepEntries(scope, now));
-  const entry = entryKey(pendingStorageKey(scope), noteKey(note));
-  const entered = attempt(() => storeOf(scope).setItem(entry, JSON.stringify(stored(note))));
-  // Copied to the list as well: a tab on an earlier build reads nothing else.
+  // The list first: a tab on an earlier build reads nothing else, so it gets what room there is.
   attempt(() => writeList(scope, listed()));
-  return entered;
+  const entry = entryKey(pendingStorageKey(scope), noteKey(note));
+  return attempt(() => storeOf(scope).setItem(entry, JSON.stringify(stored(note))));
 }
 
 /** Drop one note (the chain answered for it) by its key (`noteKey`, its signature when it has one), or every note in the scope. */
 export function clearPendingTrade(scope: string, key?: string): void {
-  if (isSharedScope(scope)) {
-    attempt(() => {
-      const at = pendingStorageKey(scope);
-      const gone = key === undefined ? entryKeys(storeOf(scope), at) : [entryKey(at, key)];
-      gone.forEach((k) => storeOf(scope).removeItem(k));
-    });
-  }
+  let gone: string[] = [];
+  attempt(() => {
+    if (!isSharedScope(scope)) return;
+    const at = pendingStorageKey(scope);
+    gone = key === undefined ? entryKeys(storeOf(scope), at) : [entryKey(at, key)];
+  });
+  const dropEntries = () => attempt(() => gone.forEach((k) => storeOf(scope).removeItem(k)));
+  dropEntries();
   attempt(() => {
     if (key === undefined) return writeList(scope, []);
     const all = readList(scope, Date.now());
     const rest = all.filter((n) => noteKey(n) !== key);
     if (rest.length !== all.length) writeList(scope, rest);
   });
+  // Again: another tab's late read may have found the note in the list and written its entry back.
+  dropEntries();
 }
