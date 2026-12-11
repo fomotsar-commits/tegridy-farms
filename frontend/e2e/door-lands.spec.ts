@@ -302,6 +302,7 @@ async function lateLoudWalk(page: Page) {
     const go = box(s?.querySelector('[data-testid="sheet-go"]') ?? null);
     return { innerHeight, innerWidth, scrollY, scrolled, tops: (window as unknown as { __tops: number[] }).__tops, short: short && { top: short.top, bottom: short.bottom }, go: go && { top: go.top, bottom: go.bottom } };
   });
+  if (OUT) console.log('LATE', JSON.stringify({ ...seen, tops: [...new Set(seen.tops)] }));
   return { sheet, warning, seen };
 }
 
