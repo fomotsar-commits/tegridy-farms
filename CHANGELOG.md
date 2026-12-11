@@ -7,6 +7,14 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-11
+
+- Checkout: once your wallet has handed the page your payment, it no longer offers to pay that invoice again. It remembers the payment in your browser, so after a reload, or in another tab, it shows what became of it instead. Pay comes back if the transaction reverted or you cancelled it, or when you say you checked your wallet. A proof link no longer offers to pay.
+
+### 2026-12-10
+
+- Adding liquidity from a coin's room, a pool's own link, your position or the home card: the form now opens as soon as the pool has been read from the chain, a few seconds. Before, it could sit on "Reading this pool from the chain…" for close to a minute while the outside price was fetched. That price now fills in on its own row a moment later, and Review still reads it fresh before you sign.
+
 ### 2026-12-09
 
 - The transaction receipt card shows its chain and status (Confirming, Confirmed, Unconfirmed and the rest) whole, on their own line under the venue's name. Before, the status ran off the card's right edge, nearly all of it on a phone.
@@ -17,6 +25,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-07
 
+- Swap (Solana): when cutting an order between our own pool and Jupiter pays you more than either alone, Buy sends both parts in one transaction, and both fill or neither does. The route line says the cut (for example 60% in our pool, 40% through Jupiter) and how much more it pays, and the review shows each part. Each part pays what it would alone: our pool's fee (to its LPs, the venue and the island) on our part, the site fee on Jupiter's. When a venue on Jupiter's route opens an account for your wallet (Pump.fun does on your first buy there), the review shows its one-time deposit, which stays in that account. For wallets that sign Solana's newer transaction format, such as Phantom.
 - Transactions: a screen now waits up to 30 minutes for a pending transaction to confirm. If the venue has read no receipt by then, it says it could not confirm the transaction, not that it failed. Check it on the explorer before you send it again. A screen that could not confirm a transaction now also says what to do if it is still pending: don't send it again, speed it up or cancel it in your wallet. After that warning, the loan screens read your WETH again and say what sending that step twice would do, and a deposit on the Yield Routing page that is read as confirmed later now says so. On My Loans, the loan shield and a Yield Routing approval, a step you have sent now reads as waiting on the chain, not on your wallet. The "couldn't confirm" warning now comes down once the venue has the answer: when the transaction is read later and the screen says what happened, or when the screen's own read of the chain shows that step done. The button waits while that read is made. A loan repayment or claim your browser could not read is read by the venue's loan book instead: when the book confirms it, the screen says so and no warning shows.
 - Sharing a Solana trade: a link that opens a swap (the swap page's "Trade link copied", a room's Trade button, a buy's post for a coin with no room) now shows that coin's own card on X, Telegram and Discord, with its ticker and its whole address, instead of the site's front-page card. A coin whose ticker copies a known coin's reads "fake BOBO", and its card offers no buy.
 
