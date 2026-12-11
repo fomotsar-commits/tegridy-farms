@@ -18,6 +18,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { parseEther, TransactionReceiptNotFoundError, type Address } from 'viem';
 import type { Loan } from '../../lib/gondi/loanMath';
 import { noteReplacement } from '../../lib/txErrors';
@@ -65,6 +66,8 @@ const state = vi.hoisted(() => ({
   bookReads: 0,
   /** The functionName of each read asked for again. */
   refetched: [] as string[],
+  /** Every read asked for again fails to come back (TanStack's `isError`). */
+  refetchFails: false,
   alerts: {
     rules: [] as unknown[],
     evaluations: [] as unknown[],
@@ -105,7 +108,7 @@ vi.mock('wagmi', async () => {
       data: state.reads[functionName],
       refetch: () => {
         state.refetched.push(functionName);
-        return Promise.resolve();
+        return Promise.resolve({ isError: state.refetchFails });
       },
     }),
     useSendTransaction: () => {
@@ -168,7 +171,9 @@ function raw(dueIn?: number): RawLoanRead {
 
 function mount(snapshot: ShieldPositionsSnapshot) {
   state.snapshot = snapshot;
-  return render(<ShieldPanel />);
+  // The app's query client: one per page load.
+  const client = new QueryClient();
+  return render(<ShieldPanel />, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
 }
 
 beforeEach(() => {
@@ -180,6 +185,7 @@ beforeEach(() => {
   state.recorded = [];
   state.bookReads = 0;
   state.refetched = [];
+  state.refetchFails = false;
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.info).mockClear();
   vi.mocked(toast.warning).mockClear();
@@ -436,6 +442,24 @@ describe('a step on its way through a wallet switch', () => {
     expect(state.refetched).toContain('balanceOf');
   });
 
+  // The WETH on screen is from before the wrap: a read that did not come back proves nothing.
+  it('back on the borrower, a WETH read that fails offers to read it again, never the wrap', async () => {
+    const { view, switchTo } = wrapSent();
+    switchTo(STRANGER);
+    state.send.waiting = false;
+    state.send.confirmed = true;
+    view.rerender(<ShieldPanel />);
+    state.refetchFails = true;
+    switchTo(undefined);
+    const again = await screen.findByRole('button', { name: 'Read your WETH again' });
+    expect(screen.queryByRole('button', { name: SHIELD_COPY.signButton.wrap })).toBeNull();
+    state.refetchFails = false;
+    state.refetched = [];
+    fireEvent.click(again);
+    expect(state.refetched).toContain('balanceOf');
+    expect(state.sends).toBe(1);
+  });
+
   // A tab back in front waits for a receipt that was never read again, for up to 30 minutes. That
   // wait is over: the card is not kept for it.
   it('a wrap whose wait ended unread is not kept on screen when the tab waits for its receipt again', async () => {
@@ -563,6 +587,35 @@ describe('a step on its way through a wallet switch', () => {
     expect(screen.queryByRole('button', { name: SHIELD_COPY.signButton.repay })).toBeNull();
     expect(screen.getByText('Repayment confirmed on-chain. The collateral returns to this wallet in the same transaction.')).toBeTruthy();
     expect(state.sends).toBe(1);
+  });
+
+  // A receipt is the chain's word when it was read, and a reorg can take its transaction back: a
+  // read of the loans a minute later that still lists the loan outweighs the kept repayment.
+  it('a repayment kept for a card that comes back gives way to a read a minute later that still lists the loan', () => {
+    const view = mount(buildSnapshot([raw()], NOW));
+    fireEvent.click(screen.getByRole('button', { name: SHIELD_COPY.signButton.repay }));
+    state.send.hash = HASH;
+    state.send.waiting = true;
+    view.rerender(<ShieldPanel />);
+    const switchTo = (address: string | undefined) => {
+      state.address = address;
+      state.snapshot = buildSnapshot(address === STRANGER ? [] : [raw()], NOW);
+      view.rerender(<ShieldPanel />);
+    };
+    switchTo(STRANGER);
+    state.send.waiting = false;
+    state.send.confirmed = true;
+    view.rerender(<ShieldPanel />);
+    switchTo(undefined);
+    expect(screen.queryByRole('button', { name: SHIELD_COPY.signButton.repay })).toBeNull();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000);
+    try {
+      state.snapshot = { ...buildSnapshot([raw()], NOW), readAt: Date.now() };
+      view.rerender(<ShieldPanel />);
+      expect(screen.getByRole('button', { name: SHIELD_COPY.signButton.repay })).toBeTruthy();
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   // The book reads the hash it is given: after a speed-up, the sent one is not on chain.

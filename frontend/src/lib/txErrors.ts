@@ -21,6 +21,7 @@
  */
 import { UserRejectedRequestError, type ReplacementReason } from 'viem';
 import { getTxUrl } from './explorer';
+import { shortenAddress } from './formatting';
 
 // R080: exported so test mocks can be typed against the same shape. Tests
 // pass vitest mocks (a callable + constructor intersection) which match
@@ -81,7 +82,16 @@ export function extractErrorMessage(err: unknown, fallback = 'Transaction failed
   if (!err) return fallback;
   if (typeof err === 'string') return err;
   const e = err as { shortMessage?: string; message?: string };
-  return e.shortMessage?.trim() || e.message?.trim() || fallback;
+  const said = e.shortMessage?.trim() || e.message?.trim() || fallback;
+  // A send names its wallet, and fails if that wallet left. wagmi's words name it in full, with
+  // the wallet's internal connector name.
+  if ((err as { name?: string }).name === 'ConnectorAccountNotFoundError') {
+    const wallet = /Account "(0x[0-9a-fA-F]{40})"/.exec(said)?.[1];
+    return wallet
+      ? `This was for wallet ${shortenAddress(wallet)}, which is no longer connected. Nothing was sent.`
+      : 'This was for a wallet that is no longer connected. Nothing was sent.';
+  }
+  return said;
 }
 
 /**

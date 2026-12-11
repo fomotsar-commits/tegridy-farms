@@ -107,8 +107,12 @@ interface WagmiMockState {
   receiptChain: number | undefined;
   /** Receipts set for one transaction, apart from the write's. */
   receipts: Map<string, Partial<WriteStatus>>;
-  /** What the next `writeContractAsync` returns; unset, a promise that never settles. */
+  /** What the next `writeContractAsync` returns; unset, a promise its wallet settles (`writeSends`). */
   writeHold: Promise<Address> | null;
+  /** The unheld `writeContractAsync` still open: the wallet sends it when a test gives the write its hash. */
+  writeSends: ((hash: Address) => void) | null;
+  /** When set, refetch() answers that its read did not come back. */
+  refetchFails: boolean;
 }
 
 function defaultWriteStatus(): WriteStatus {
@@ -134,6 +138,8 @@ function defaultState(): WagmiMockState {
     receiptChain: undefined,
     receipts: new Map(),
     writeHold: null,
+    writeSends: null,
+    refetchFails: false,
   };
 }
 
@@ -159,6 +165,8 @@ export const wagmiMock = {
     state.receiptChain = next.receiptChain;
     state.receipts = next.receipts;
     state.writeHold = next.writeHold;
+    state.writeSends = next.writeSends;
+    state.refetchFails = next.refetchFails;
   },
   /** Receipts are found on `chainId` alone. A wait that names no chain asks the wallet's, as in wagmi. */
   onlyReceiptsOn(chainId: number) {
@@ -233,8 +241,18 @@ export const wagmiMock = {
   addReadPredicate(predicate: ReadStub) {
     state.reads.push(predicate);
   },
+  /** A hash is the wallet sending: an open `writeContractAsync` resolves with it, as wagmi's does with its `data`. */
   setWriteStatus(partial: Partial<WriteStatus>) {
     state.writeStatus = { ...state.writeStatus, ...partial };
+    const sends = state.writeSends;
+    if (partial.hash && sends) {
+      state.writeSends = null;
+      sends(partial.hash);
+    }
+  },
+  /** Every refetch() answers that its read did not come back (TanStack's `isError`), until set back. */
+  failRefetches(on: boolean) {
+    state.refetchFails = on;
   },
   /** What useBalance() reports (wei); undefined reads as not loaded. */
   setNativeBalance(wei: bigint | undefined) {
@@ -293,15 +311,16 @@ vi.mock('wagmi', () => {
       state.refetched.push(name);
       state.refetchedWith.push({ functionName: name, args: opts?.args });
       const hold = state.refetchHold;
-      return hold && (!hold.only || hold.only === name) ? hold.until : Promise.resolve();
+      const answer = () => ({ isError: state.refetchFails });
+      return hold && (!hold.only || hold.only === name) ? hold.until.then(answer) : Promise.resolve(answer());
     });
     if (!stub) {
-      return { data: undefined, error: undefined, isLoading: false, isError: false, refetch };
+      return { data: undefined, error: undefined, isLoading: false, isError: false, refetch, dataUpdatedAt: Date.now() };
     }
     if (stub.status === 'failure') {
       return { data: undefined, error: new Error('read failed'), isLoading: false, isError: true, refetch };
     }
-    return { data: stub.result, error: undefined, isLoading: false, isError: false, refetch };
+    return { data: stub.result, error: undefined, isLoading: false, isError: false, refetch, dataUpdatedAt: Date.now() };
   };
 
   const useReadContracts = (opts: { contracts?: Array<{ address?: string; functionName?: string }>; query?: { enabled?: boolean } }) => {
@@ -314,7 +333,8 @@ vi.mock('wagmi', () => {
       if (stub.status === 'failure') return { status: 'failure' as const, error: new Error('read failed') };
       return { status: 'success' as const, result: stub.result };
     });
-    return { data: arr, error: undefined, isLoading: false, isError: false, refetch: vi.fn() };
+    // Read when drawn: `dataUpdatedAt` is now, as for a read that just came back.
+    return { data: arr, error: undefined, isLoading: false, isError: false, refetch: vi.fn(), dataUpdatedAt: Date.now() };
   };
 
   const useWriteContract = () => {
@@ -333,12 +353,18 @@ vi.mock('wagmi', () => {
     const writeContract = state.pendingPerHook ? self.current.write : state.writeContractMock;
     return {
       writeContract,
-      // The same press, as a promise of its hash: one the test holds, or one that never settles.
+      // The same press, as a promise of its hash: one the test holds, or one its wallet sends
+      // when the test gives the write its hash (setWriteStatus).
       writeContractAsync: (...args: unknown[]) => {
         (writeContract as (...a: unknown[]) => unknown)(...args);
         const hold = state.writeHold;
         state.writeHold = null;
-        return hold ?? new Promise<Address>(() => {});
+        return (
+          hold ??
+          new Promise<Address>((resolve) => {
+            state.writeSends = resolve;
+          })
+        );
       },
       data: mine ? state.writeStatus.hash : undefined,
       isPending: state.writeStatus.isPending && mine,
@@ -355,7 +381,14 @@ vi.mock('wagmi', () => {
       return { data: undefined, isLoading: !!opts?.hash, isSuccess: false, isError: false, error: null };
     }
     const own = opts?.hash ? state.receipts.get(opts.hash.toLowerCase()) : undefined;
-    const ws: WriteStatus = own ? { ...defaultWriteStatus(), hash: opts!.hash as Address, ...own } : state.writeStatus;
+    // Per hook, a wait reads the write's receipt only for the write's own hash: any other hash
+    // with no receipt set is still waiting, never another transaction's answer.
+    const others = state.pendingPerHook && !!opts?.hash && state.writeStatus.hash?.toLowerCase() !== opts.hash.toLowerCase();
+    const ws: WriteStatus = own
+      ? { ...defaultWriteStatus(), hash: opts!.hash as Address, ...own }
+      : others
+        ? { ...defaultWriteStatus(), hash: opts!.hash as Address, isConfirming: true }
+        : state.writeStatus;
     return {
       // AUDIT FIX 2026-08-24 — model REAL wagmi, not a fiction: the receipt
       // lives on `data` (`data.status`, `data.blockNumber`) and the error is an

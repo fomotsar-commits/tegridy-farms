@@ -5,7 +5,7 @@
 // the chain still backs and sends the borrower's own token to emitLoan; My Loans offers a
 // repay only for a loan whose record matches the contract's stored hash.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { CallExecutionError, ExecutionRevertedError, parseEther, TransactionReceiptNotFoundError, UserRejectedRequestError } from 'viem';
 import { StrictMode } from 'react';
 import { toast } from 'sonner';
@@ -48,6 +48,8 @@ let book: {
   byLender?: boolean;
   loansFail?: boolean;
 };
+/** When set, the book's offers are read only once it settles. */
+let offersHeld: Promise<void> | null = null;
 /** What a POST does to the book before it answers: nothing, unless a test says so. */
 let onPost: (body: Record<string, unknown>) => Response | Promise<Response | void> | void;
 const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -61,6 +63,7 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const listed = !book.listedFor || book.listedFor.some((w) => w.toLowerCase() === wallet);
     return new Response(JSON.stringify({ loans: listed ? book.loans : [], live: true }));
   }
+  if (offersHeld) await offersHeld;
   const lender = new URLSearchParams(url.split('?')[1]).get('lender')?.toLowerCase();
   const offers = book.byLender && lender ? book.offers.filter((o) => o.offer.lender.toLowerCase() === lender) : book.offers;
   return new Response(JSON.stringify({ offers, count: offers.length, live: true }));
@@ -122,6 +125,18 @@ function heldUntilRead(owner: string, fn: 'balanceOf' | 'allowance', was: bigint
   wagmiMock.addReadPredicate({ match: (s) => mine(s) && readAgain(), result: now });
 }
 
+/** `owner`'s `fn` reads `was` until a read of it comes back (the returned call), then `now`. */
+function oldUntilBack(owner: string, fn: 'balanceOf' | 'allowance', was: bigint, now: bigint) {
+  let back = false;
+  const isOwner = isOwnerArg(owner);
+  const mine = (s: { address?: string; functionName?: string; args?: readonly unknown[] }) => onWeth(s) && s.functionName === fn && isOwner(s.args);
+  wagmiMock.addReadPredicate({ match: (s) => mine(s) && !back, result: was });
+  wagmiMock.addReadPredicate({ match: (s) => mine(s) && back, result: now });
+  return () => {
+    back = true;
+  };
+}
+
 function offerChecks(over: { cancelled?: boolean; used?: bigint; failure?: boolean } = {}) {
   wagmiMock.setReadResult({ functionName: 'isOfferCancelled', address: LOAN, result: over.cancelled ?? false, status: over.failure ? 'failure' : 'success' });
   wagmiMock.setReadResult({ functionName: 'getUsedCapacity', address: LOAN, result: over.used ?? 0n });
@@ -151,6 +166,7 @@ beforeEach(() => {
   fetchMock.mockClear();
   book = { offers: [], loans: [] };
   onPost = () => undefined;
+  offersHeld = null;
 });
 
 function fillLend(amount = '1', apr = '10') {
@@ -394,7 +410,7 @@ describe('borrow: taking an offer', () => {
     const { pick, switchTo } = await pressedOnTheOffer(button);
     wagmiMock.setWriteStatus({ hash: `0x${'e'.repeat(64)}`, isConfirming: true });
     switchTo(WALLET);
-    expect(screen.getByRole('button', { name: waiting })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: waiting })).toBeTruthy();
     switchTo(OTHER);
     pick('78');
     expect(screen.getByText('You own NAKA #78.')).toBeTruthy();
@@ -478,7 +494,7 @@ describe('borrow: taking an offer', () => {
     const { switchTo } = await pressedOnTheOffer(button);
     wagmiMock.setWriteStatus({ hash, isConfirming: true });
     switchTo(WALLET);
-    expect((screen.getByRole('button', { name: waiting }) as HTMLButtonElement).disabled).toBe(true);
+    expect(((await screen.findByRole('button', { name: waiting })) as HTMLButtonElement).disabled).toBe(true);
     wagmiMock.setWriteStatus({ isConfirming: false, receiptError: new TransactionReceiptNotFoundError({ hash }) });
     switchTo(WALLET);
     await waitFor(() => expect((screen.getByRole('button', { name: button }) as HTMLButtonElement).disabled).toBe(false));
@@ -764,9 +780,8 @@ describe('borrow: taking an offer', () => {
     expect(writes()[0]).toMatchObject({ account: WALLET });
   });
 
-  // The card is new after a tab or a filter, and it held nothing: another wallet could take a
-  // second loan from a one-loan offer while the first was still out.
-  it.each([
+  /** What takes the offer card off screen and brings it back. */
+  const AWAY = [
     [
       'a filter takes its card off screen and back',
       async () => {
@@ -784,7 +799,11 @@ describe('borrow: taking an offer', () => {
         fireEvent.click(screen.getByRole('tab', { name: 'Borrow' }));
       },
     ],
-  ] as const)("a loan still out holds another wallet's Take Loan on its offer when %s, until its wait ends", async (_, away) => {
+  ] as const;
+
+  // The card is new after a tab or a filter, and it held nothing: another wallet could take a
+  // second loan from a one-loan offer while the first was still out.
+  it.each(AWAY)("a loan still out holds another wallet's Take Loan on its offer when %s, until its wait ends", async (_, away) => {
     const first = `0x${'e4'.repeat(32)}` as const;
     wagmiMock.pendingPerHook(); // the card that comes back sent nothing
     const { pick, switchTo } = await pressedOnTheOffer('Take Loan');
@@ -821,6 +840,65 @@ describe('borrow: taking an offer', () => {
     await waitFor(() => expect(recordedTx()).toEqual([first]));
     expect(toast.success).toHaveBeenCalledWith('Loan opened. The WETH is in your wallet.');
     await waitFor(() => expect(posts()).toContainEqual({ action: 'loan-request-sync', collection: NAKA, tokenId: '77' }));
+  }, 15_000);
+
+  // The hold starts at the press: the wallet's prompt was open when the card left, so the card
+  // that came back held nothing, and another wallet could take a second loan from the offer.
+  it.each(AWAY)("a loan whose wallet prompt is still open holds its offer's Take Loan when %s, for every wallet", async (_, away) => {
+    wagmiMock.pendingPerHook(); // the card that comes back sent nothing
+    const wallet = wagmiMock.holdWrite();
+    const { pick, switchTo } = await pressedOnTheOffer('Take Loan');
+    await away();
+    const offer = await screen.findByText('NAKA · any NFT');
+    if (!screen.queryByRole('spinbutton', { name: /Your NAKA to lock/ })) fireEvent.click(offer);
+    pick('77');
+    expect((screen.getByRole('button', { name: 'Confirm...' }) as HTMLButtonElement).disabled).toBe(true);
+    switchTo(OTHER);
+    pick('78');
+    const held = screen.getByRole('button', { name: `Waiting for the loan from ${SENDER}` }) as HTMLButtonElement;
+    expect(held.disabled).toBe(true);
+    fireEvent.click(held);
+    expect(writes()).toHaveLength(1);
+    // The wallet refuses it: the offer is free again.
+    await act(async () => wallet.refuse(new UserRejectedRequestError(new Error('User rejected the request.'))));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Take Loan' }) as HTMLButtonElement).disabled).toBe(false));
+  }, 15_000);
+
+  // The wallet sent it while the card was on screen, and the card left before the page drew the
+  // send: the card had no hash to hand on, and the loan was never saved to My Loans.
+  it('a loan sent while its card was on screen is saved when it opens, though the card left before the send was drawn', async () => {
+    const first = `0x${'e7'.repeat(32)}` as const;
+    wagmiMock.pendingPerHook();
+    const wallet = wagmiMock.holdWrite();
+    const { switchTo } = await pressedOnTheOffer('Take Loan');
+    await act(async () => wallet.send(first));
+    book.offers = []; // what the book holds for GNSS Art
+    fireEvent.click(screen.getByRole('button', { name: /GNSS Art/ }));
+    await waitFor(() => expect(screen.queryByText('NAKA · any NFT')).toBeNull());
+    wagmiMock.setReceiptFor(first, { isSuccess: true });
+    switchTo(WALLET);
+    await waitFor(() => expect(recordedTx()).toEqual([first]));
+  }, 15_000);
+
+  // A loan that opened took room on its offer: the card offered Take Loan again before the book
+  // was read back, and a second loan on a full offer only reverts.
+  it('a loan that opens holds its offer until the book is read again', async () => {
+    const first = `0x${'e8'.repeat(32)}` as const;
+    const { switchTo } = await pressedOnTheOffer('Take Loan');
+    wagmiMock.setWriteStatus({ hash: first, isConfirming: true });
+    switchTo(WALLET);
+    expect(await screen.findByRole('button', { name: 'Opening loan...' })).toBeTruthy();
+    let release = () => {};
+    offersHeld = new Promise<void>((r) => {
+      release = r;
+    });
+    wagmiMock.setWriteStatus({ isConfirming: false, isSuccess: true });
+    switchTo(WALLET);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Loan opened. The WETH is in your wallet.'));
+    await new Promise((r) => setTimeout(r, 100));
+    expect((screen.getByRole('button', { name: 'Opening loan...' }) as HTMLButtonElement).disabled).toBe(true);
+    release();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Take Loan' }) as HTMLButtonElement).disabled).toBe(false));
   }, 15_000);
 
   it('a loan the wallet refuses while its card is on screen is said', async () => {
@@ -1250,6 +1328,32 @@ describe('lend: what the offer means and where it stands', () => {
     release();
     expect(await screen.findByRole('button', { name: next })).toBeTruthy();
   });
+
+  // A read that does not come back, or fails, is not the WETH: the button stopped waiting at six
+  // seconds, or at once, and offered the step again from the WETH kept from before it landed.
+  it.each(['does not come back', 'fails'] as const)('back on the wallet that sent the wrap, a read that %s offers to read the WETH again, never the wrap', async (how) => {
+    wethOf(WALLET, parseEther('0.5'), 0n);
+    wethOf(OTHER, 0n, 0n);
+    renderWithProviders(<NFTLendingSection />);
+    fillLend();
+    fireEvent.click(screen.getByRole('button', { name: 'Wrap 0.5000 ETH to WETH' }));
+    wagmiMock.setAccount({ address: OTHER });
+    touch('12');
+    const landed = oldUntilBack(WALLET, 'balanceOf', parseEther('0.5'), parseEther('1'));
+    const release = how === 'does not come back' ? wagmiMock.holdRefetches('balanceOf') : () => {};
+    wagmiMock.failRefetches(how === 'fails');
+    wagmiMock.setAccount({ address: WALLET });
+    touch('13');
+    const again = await screen.findByRole('button', { name: 'Read your WETH again' }, { timeout: 8_000 });
+    expect(screen.queryByRole('button', { name: 'Wrap 0.5000 ETH to WETH' })).toBeNull();
+    // This time it comes back.
+    wagmiMock.failRefetches(false);
+    landed();
+    release();
+    fireEvent.click(again);
+    expect(await screen.findByRole('button', { name: 'Approve 1.0000 WETH' })).toBeTruthy();
+    expect(writes()).toHaveLength(1);
+  }, 15_000);
 
   // A warning still up says whose step it was as the wallet on screen changes, in place: one id
   // per transaction, so it never stacks. One the visitor closed stays closed.
@@ -1897,6 +2001,44 @@ describe('my loans: only a loan the chain confirms gets a button', () => {
     expect(within(card()).queryByRole('button', { name: button })).toBeNull();
   });
 
+  /** The borrower repays loan #3 on its own screen; the book and the chain still read it open. */
+  async function repaidOnScreen(card: () => HTMLElement) {
+    fireEvent.click(within(card()).getByRole('button', { name: 'Repay Loan' }));
+    wagmiMock.setWriteStatus({ hash: `0x${'2'.repeat(64)}`, isConfirming: true });
+    await waitFor(() => expect(within(card()).getByRole('button', { name: 'Confirming...' })).toBeTruthy(), TICK);
+    wagmiMock.setWriteStatus({ isConfirming: false, isSuccess: true });
+    await waitFor(() => expect(within(card()).getByText('Repaid')).toBeTruthy(), TICK);
+    // The card let the answered wait go (tx.reset).
+    wagmiMock.setWriteStatus({ hash: undefined, isSuccess: false });
+  }
+
+  // My Loans is drawn only while its tab is open: what it kept of a closing step went with it, and
+  // the book and the chain still read the loan open until they are read again.
+  it('a repayment that confirmed is still said when the visitor comes back to My Loans from another tab', async () => {
+    const { card } = await twoWallets(WALLET, WALLET);
+    await repaidOnScreen(card);
+    fireEvent.click(screen.getByRole('tab', { name: 'Borrow' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'My Loans' }));
+    await screen.findByText('Loan #3');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(within(card()).queryByRole('button', { name: 'Repay Loan' })).toBeNull();
+    expect(within(card()).getByText('Repaid')).toBeTruthy();
+  });
+
+  // A receipt is the chain's word when it was read, and a reorg can take its transaction back: a
+  // chain read a minute later that still shows the loan open outweighs it.
+  it('a repayment that confirmed gives way to a chain read a minute later that still shows the loan open', async () => {
+    const { card, switchTo } = await twoWallets(WALLET, WALLET);
+    await repaidOnScreen(card);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000);
+    try {
+      switchTo(WALLET);
+      await waitFor(() => expect((within(card()).getByRole('button', { name: 'Repay Loan' }) as HTMLButtonElement).disabled).toBe(false), TICK);
+    } finally {
+      clock.mockRestore();
+    }
+  }, 15_000);
+
   // Kept while its wallet's prompt is open, it said the step was on its way before it was sent.
   it("a borrower's wrap still waiting for its wallet's confirmation says so on the card kept for a wallet the loan does not list", async () => {
     book.listedFor = [WALLET, LENDER];
@@ -1930,6 +2072,25 @@ describe('my loans: only a loan the chain confirms gets a button', () => {
     release();
     await waitFor(() => expect((within(card()).getByRole('button', { name: 'Repay Loan' }) as HTMLButtonElement).disabled).toBe(false), TICK);
     expect(within(card()).queryByRole('button', { name: button })).toBeNull();
+  });
+
+  // A read that fails is not the WETH: the card offered the wrap again from the WETH it kept.
+  it('back on the borrower, a WETH read that fails offers to read it again, never the wrap', async () => {
+    book.listedFor = [WALLET, LENDER];
+    const { card, switchTo } = await twoWallets(WALLET, WALLET, loanJson, 0n, parseEther('5'));
+    fireEvent.click(within(card()).getByRole('button', { name: /^Wrap .* ETH to WETH$/ }));
+    switchTo(STRANGER);
+    await screen.findByText('No loans yet.');
+    const landed = oldUntilBack(WALLET, 'balanceOf', 0n, parseEther('5'));
+    wagmiMock.failRefetches(true);
+    switchTo(WALLET);
+    const again = await waitFor(() => within(card()).getByRole('button', { name: 'Read your WETH again' }), TICK);
+    expect(within(card()).queryByRole('button', { name: /^Wrap / })).toBeNull();
+    wagmiMock.failRefetches(false);
+    landed();
+    fireEvent.click(again);
+    await waitFor(() => expect((within(card()).getByRole('button', { name: 'Repay Loan' }) as HTMLButtonElement).disabled).toBe(false), TICK);
+    expect(writes()).toHaveLength(1);
   });
 
   // A card that came back new asks the list on every switch whether the wallet now on screen

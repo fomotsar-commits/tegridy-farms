@@ -6,7 +6,7 @@
 // keeps the protocol fee (5% at deploy) of the interest, the lender the rest. Unpaid at the
 // deadline, the lender takes the NFT. Offers live in the offer book (lib/gondi/offerBook.ts);
 // every screen re-checks them on chain before it offers a button.
-import { useState, useMemo, useEffect, useId, useRef } from 'react';
+import { useState, useMemo, useEffect, useId } from 'react';
 import { m, AnimatePresence } from 'framer-motion';
 import {
   useAccount,
@@ -48,9 +48,9 @@ import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
 import { useTabListKeys } from '../../hooks/useTabListKeys';
 import { useSafeConnectModal } from '../../hooks/useSafeConnectModal';
-import { useReceiptOutcome, useRereadOnReturn } from '../../hooks/useReceiptOutcome';
+import { readAgain, useReceiptOutcome, useRereadOnReturn } from '../../hooks/useReceiptOutcome';
 import { surfaceTxError, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
-import { useLeftLoans, type LeftLoan } from '../../lib/gondi/leftLoans';
+import { useLoansOut, type LoanOut } from '../../lib/gondi/leftLoans';
 import { artImgProps } from '../../lib/artSrcSet';
 import { useWalletCollectionNfts } from '../../lib/gondi/walletNfts';
 import { FLOOR_SHARES, floorShareAmount, lendLinkCollection, lenderLink, rateRank, requestAsLendForm } from '../../lib/gondi/lendDesk';
@@ -143,13 +143,11 @@ export function NFTLendingSection() {
   const feeBps = protocolFee && typeof protocolFee.fraction === 'bigint' ? Number(protocolFee.fraction) : null;
   const feeUnread = LENDING_LIVE && !protocolFeeLoading && feeBps === null;
   const offerCount = book.data ? book.data.count : null;
-  const left = useLeftLoans();
+  const { loans: loansOut } = useLoansOut();
 
   return (
     <div className="space-y-6" data-dwg="lending">
-      {left.loans.map((loan) => (
-        <LeftLoanWatch key={loan.hash} loan={loan} onAnswered={left.forget} onEnded={left.end} />
-      ))}
+      {loansOut.map((loan) => (loan.hash && !loan.opened ? <LoanWatch key={loan.key} loan={loan} hash={loan.hash} /> : null))}
       <m.div data-dwg="head" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ ease: EASE }}>
         <h2 className="dwg-h2">NFT Lending</h2>
         <p className="text-white/70 text-[13px]">Borrow WETH against your NFT, or lend WETH and earn the interest.</p>
@@ -381,7 +379,7 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
   const reached = (target: StepTarget | null, read: unknown): boolean =>
     target !== null && mine(target) && typeof read === 'bigint' && read >= target.amount;
   const sentFrom = (target: StepTarget | null): string | null => (target !== null && !mine(target) ? shortenAddress(target.owner) : null);
-  const back = useRereadOnReturn(address, () => Promise.allSettled([refetchWeth(), refetchAllowance()]));
+  const back = useRereadOnReturn(address, readAgain(refetchWeth, refetchAllowance));
 
   const { writeContract: wrap, data: wrapTx, isPending: wrapping, reset: resetWrap } = useWriteContract();
   const wrapQuery = useWaitForTransactionReceipt({ hash: wrapTx, chainId: CHAIN_ID, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
@@ -561,6 +559,8 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
     ? { label: 'Connect Wallet', onClick: openConnectModal ?? (() => {}) }
     : back.rereading
     ? { label: 'Reading your WETH...', onClick: () => {} }
+    : back.unread
+    ? { label: 'Read your WETH again', onClick: back.retry }
     : step === 0 && wethShort !== null && wethShort > 0n && wrapHeld
     ? { label: <WaitingFor step="wrap" from={wrapFrom!} />, onClick: () => {} }
     : step === 0 && wethShort !== null && wethShort > 0n
@@ -577,7 +577,7 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
     principalWei !== null && aprValue !== null && aprValue > 0n && loansN !== null &&
     (anyToken || (parsedTokenId !== null && parsedTokenId > 0n));
   const primaryDisabled = isConnected
-    ? busy || !formReady || (step < 2 && (wethShort === null || needsApproval === null)) || (step === 0 && wrapHeld) || (step === 1 && approveHeld)
+    ? !back.unread && (busy || !formReady || (step < 2 && (wethShort === null || needsApproval === null)) || (step === 0 && wrapHeld) || (step === 1 && approveHeld))
     : !openConnectModal;
 
   return (
@@ -845,7 +845,7 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
       >
         {primary.label}
       </button>
-      {isConnected && !back.rereading && ((step === 0 && wethShort !== null && wethShort > 0n && wrapHeld) || (step === 1 && approveHeld)) && <HeldNote />}
+      {isConnected && !back.rereading && !back.unread && ((step === 0 && wethShort !== null && wethShort > 0n && wrapHeld) || (step === 1 && approveHeld)) && <HeldNote />}
       {/* A card like the ones above it, so the small print reads over the page's art. It reads as one
           press, so its summary takes the card's whole width (FinePrint's own is inline). */}
       <div className="relative isolate rounded-xl px-3 [&_summary]:flex [&_summary]:w-full" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }} data-testid="lend-about-offers">
@@ -1034,43 +1034,49 @@ const loanReverted = (from: string | null) =>
 /**
  * A loan that opened is said, and recorded so My Loans can show it (Gondi stores only the loan's
  * hash): `mined`, the transaction that mined, which a speed-up changes. Then the offer is closed
- * in the book if the chain says it is used up, and a request on the NFT the loan locked.
+ * in the book if the chain says it is used up, and a request on the NFT the loan locked. Resolves
+ * once the book on screen has been read again.
  */
-function loanOpened(mined: Hex, loan: Pick<LeftLoan, 'tokenId' | 'offer'>, from: string | null, refreshBook: () => void) {
+function loanOpened(mined: Hex, loan: Pick<LoanOut, 'tokenId' | 'offer'>, from: string | null, refreshBook: () => Promise<unknown>) {
   toast.success(from ? `Loan opened. The WETH is in wallet ${from}.` : 'Loan opened. The WETH is in your wallet.');
-  recordLoanTx(mined)
+  return recordLoanTx(mined)
     .catch(() => toast.error('Loan opened, but it could not be saved to My Loans. Add it there under "A loan is missing?" with the transaction hash.'))
-    .finally(() => {
-      void syncOffer(loan.offer.lender, loan.offer.offerId).catch(() => undefined);
+    .then(() => {
       if (loan.tokenId !== null) void syncRequest(loan.offer.nftCollateralAddress, loan.tokenId.toString()).catch(() => undefined);
-      refreshBook();
-    });
+      return syncOffer(loan.offer.lender, loan.offer.offerId).catch(() => undefined);
+    })
+    .then(refreshBook);
 }
 
 /**
- * A loan no offer card follows any more (lib/gondi/leftLoans), watched on Ethereum until it is
- * answered. Each answer is said as on the card, naming the wallet that sent it, and takes its
- * warning down; one that opens is recorded. A wait that ends unread is warned, once, and frees
- * its offer's Take Loan (`onEnded`). Renders nothing.
+ * A loan sent from an offer card (lib/gondi/leftLoans), watched on Ethereum until it is answered,
+ * whether its card is on screen or not. Each answer is said naming the wallet that sent it to
+ * another, and takes its warning down; one that opens is recorded, and holds its offer until the
+ * book is read again. A wait that ends unread is warned, once, and frees the offer. Renders nothing.
  */
-function LeftLoanWatch({ loan, onAnswered, onEnded }: { loan: LeftLoan; onAnswered: (hash: Hex) => void; onEnded: (hash: Hex) => void }) {
+function LoanWatch({ loan, hash }: { loan: LoanOut; hash: Hex }) {
   const { address } = useAccount();
   const refreshBook = useRefreshBook();
-  const from = loan.by && !(address && sameAddress(loan.by, address)) ? shortenAddress(loan.by) : null;
-  const query = useWaitForTransactionReceipt({ hash: loan.hash, chainId: CHAIN_ID, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
+  const { end, open, forget } = useLoansOut();
+  const from = !(address && sameAddress(loan.by, address)) ? shortenAddress(loan.by) : null;
+  const query = useWaitForTransactionReceipt({ hash, chainId: CHAIN_ID, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isSuccess, isReverted, isReplaced, waitEnded } = useReceiptOutcome(query, {
-    hash: loan.hash,
+    hash,
     chainId: CHAIN_ID,
     repeatCost: LOAN_REPEAT_COST,
     sender: from,
   });
   useEffect(() => {
-    if (waitEnded) onEnded(loan.hash);
-  }, [waitEnded, onEnded, loan.hash]);
+    if (waitEnded) end(loan.key);
+  }, [waitEnded, end, loan.key]);
   useEffect(() => {
-    if (isSuccess) loanOpened(query.data?.transactionHash ?? loan.hash, loan, from, refreshBook);
-    if (isReverted) toast.error(loanReverted(from));
-    if (isSuccess || isReverted || isReplaced) onAnswered(loan.hash);
+    if (isSuccess) {
+      open(loan.key);
+      void loanOpened(query.data?.transactionHash ?? hash, loan, from, refreshBook).finally(() => forget(loan.key));
+    } else if (isReverted || isReplaced) {
+      if (isReverted) toast.error(loanReverted(from));
+      forget(loan.key);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on its answer
   }, [isSuccess, isReverted, isReplaced]);
   return null;
@@ -1080,7 +1086,6 @@ function LeftLoanWatch({ loan, onAnswered, onEnded }: { loan: LeftLoan; onAnswer
 function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; status: OfferStatus; isExpanded: boolean; onToggle: () => void }) {
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
-  const refreshBook = useRefreshBook();
   const offer = row.offer;
   const symbol = collectionSymbol(offer.nftCollateralAddress);
   const anyToken = isWholeCollectionOffer(offer);
@@ -1115,13 +1120,13 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   // The wallet that sent each step: a notice about it names that wallet to another one, and
   // another wallet's press of the same step waits for it (one approval, one loan at a time).
   const [approveBy, setApproveBy] = useState<Address>();
-  const [borrowBy, setBorrowBy] = useState<Address>();
-  // The NFT the loan was sent with: a request on it is over once the loan opens.
-  const [borrowedId, setBorrowedId] = useState<bigint | null>(null);
-  const { loans: handedOn, leave } = useLeftLoans();
   const fromOther = (by: Address | undefined): string | null => (by && !(address && sameAddress(by, address)) ? shortenAddress(by) : null);
   const approveFrom = fromOther(approveBy);
-  const borrowFrom = fromOther(borrowBy);
+  // This offer's loan, from the wallet's prompt until the book has read its answer, whichever
+  // wallet pressed it and whether this card was on screen (lib/gondi/leftLoans).
+  const { loans: loansOut, press, sent, forget } = useLoansOut();
+  const loanOut = loansOut.find((l) => !l.ended && sameAddress(l.offer.lender, offer.lender) && l.offer.offerId === offer.offerId);
+  const loanFrom = loanOut ? fromOther(loanOut.by) : null;
 
   const { writeContract: approveNft, data: approveTx, isPending: approving } = useWriteContract();
   const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, chainId: CHAIN_ID, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
@@ -1146,14 +1151,7 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   // The borrower's own NFTs from this collection, to tap instead of typing an ID.
   const owned = useWalletCollectionNfts(address, offer.nftCollateralAddress, isExpanded && anyToken && LENDING_LIVE);
 
-  const { writeContractAsync: emitLoan, data: borrowTx, isPending: borrowing } = useWriteContract();
-  const borrowQuery = useWaitForTransactionReceipt({ hash: borrowTx, chainId: CHAIN_ID, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
-  const { isSuccess: borrowOk, isReverted: borrowReverted, isReplaced: borrowReplaced, waitEnded: borrowEnded } = useReceiptOutcome(borrowQuery, {
-    hash: borrowTx,
-    chainId: CHAIN_ID,
-    repeatCost: LOAN_REPEAT_COST,
-    sender: borrowFrom,
-  });
+  const { writeContractAsync: emitLoan } = useWriteContract();
 
   useEffect(() => {
     if (approveOk) toast.success(approveFrom ? `NFT approved in wallet ${approveFrom}.` : 'NFT approved. Now take the loan.');
@@ -1163,31 +1161,6 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
     if (approveReverted) toast.error(approveFrom ? `Approval in wallet ${approveFrom} reverted on-chain. The NFT was not approved.` : 'Approval reverted on-chain. The NFT was not approved.');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per reverted approval, not again on a wallet switch
   }, [approveReverted]);
-  useEffect(() => {
-    if (borrowReverted) toast.error(loanReverted(borrowFrom));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per reverted loan, not again on a wallet switch
-  }, [borrowReverted]);
-  useEffect(() => {
-    if (borrowOk && borrowTx) loanOpened(borrowQuery.data?.transactionHash ?? borrowTx, { tokenId: borrowedId, offer }, borrowFrom, refreshBook);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once per confirmed tx
-  }, [borrowOk, borrowTx]);
-  // The loan in the slot with no answer yet: the next press, or the card leaving the screen,
-  // hands it to the section to watch (LeftLoanWatch).
-  const outLoan: LeftLoan | null =
-    borrowTx && !(borrowOk || borrowReverted || borrowReplaced) ? { hash: borrowTx, by: borrowBy, tokenId: borrowedId, offer, ended: borrowEnded } : null;
-  // `gone`: the card left with the wallet's prompt still open; the loan is handed on once sent.
-  const slotRef = useRef<{ loan: LeftLoan | null; gone: boolean }>({ loan: null, gone: false });
-  useEffect(() => {
-    slotRef.current.loan = outLoan;
-  });
-  useEffect(() => {
-    const slot = slotRef.current;
-    slot.gone = false;
-    return () => {
-      slot.gone = true;
-      if (slot.loan) leave(slot.loan);
-    };
-  }, [leave]);
 
   const preflight = (): boolean => {
     if (chainId !== CHAIN_ID) { toast.error('Please switch to Ethereum Mainnet'); return false; }
@@ -1210,10 +1183,7 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   const handleBorrow = () => {
     if (!preflight() || !address) return;
     const message = offerToMessage(offer);
-    if (outLoan) leave(outLoan);
-    setBorrowBy(address);
-    setBorrowedId(pledgedId);
-    const sent = { by: address, tokenId: pledgedId };
+    const key = press({ by: address, tokenId: pledgedId, offer });
     // A promise, not callbacks: those stop with the card, and the wallet may send after it left.
     emitLoan({
       account: address,
@@ -1239,11 +1209,10 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
         },
       ],
     }).then(
-      (hash) => {
-        if (slotRef.current.gone) leave({ hash, ...sent, offer, ended: false });
-      },
+      (hash) => sent(key, hash),
       (err) => {
-        if (!slotRef.current.gone) surfaceTxError(err, toast, { component: 'NFTLendingSection.emitLoan' });
+        forget(key);
+        surfaceTxError(err, toast, { component: 'NFTLendingSection.emitLoan' });
       },
     );
   };
@@ -1253,18 +1222,10 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   // A step is out until answered: a tab back in front waits for an answered one's receipt again,
   // and that holds nothing. Another wallet's step out holds this one, and says for whom.
   const approveWaits = approveQuery.isLoading && !approveEnded;
-  const ownWaits = borrowQuery.isLoading && !borrowEnded;
-  // A loan of this offer the card handed on holds it too while its first wait is out: the card is
-  // new after a tab or a filter, and its own slot is empty.
-  const handed = handedOn.find((l) => !l.ended && sameAddress(l.offer.lender, offer.lender) && l.offer.offerId === offer.offerId);
-  const borrowWaits = ownWaits || !!handed;
   const approveOut = approving || approveWaits;
-  const borrowOut = borrowing || borrowWaits;
-  const holdFrom = handed && !(borrowing || ownWaits) ? fromOther(handed.by) : borrowFrom;
   const approveHeld = !!approveFrom && approveOut;
-  const borrowHeld = !!holdFrom && borrowOut;
-  const held = approvedForPledged ? borrowHeld : approveHeld;
-  const stepDisabled = !isConnected || blocked || pledgedId === null || knownNotOwned || (approvedForPledged ? borrowOut : approveOut);
+  const held = approvedForPledged ? !!loanFrom : approveHeld;
+  const stepDisabled = !isConnected || blocked || pledgedId === null || knownNotOwned || (approvedForPledged ? !!loanOut : approveOut);
 
   return (
     <div
@@ -1428,7 +1389,7 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
                 style={stepDisabled ? FADED : undefined}
               >
                 {approvedForPledged
-                  ? borrowHeld ? <WaitingFor step="loan" from={holdFrom!} /> : holdFrom ? 'Take Loan' : borrowing ? 'Confirm...' : borrowWaits ? 'Opening loan...' : 'Take Loan'
+                  ? loanFrom ? <WaitingFor step="loan" from={loanFrom} /> : loanOut ? (loanOut.hash ? 'Opening loan...' : 'Confirm...') : 'Take Loan'
                   : approveHeld ? <WaitingFor step="approval" from={approveFrom!} /> : approveFrom ? 'Approve NFT' : approving ? 'Confirm...' : approveWaits ? 'Approving...' : 'Approve NFT'}
               </button>
               {held && <HeldNote loan={approvedForPledged} />}

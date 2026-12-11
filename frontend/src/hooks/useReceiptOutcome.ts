@@ -105,17 +105,26 @@ export function useUnreadStep(
   return landed || landedFor === hash ? 'landed' : 'unseen';
 }
 
+/** For useRereadOnReturn: reads again, and fails unless every read came back. */
+export function readAgain(...reads: Array<() => Promise<{ isError?: boolean } | void>>): () => Promise<void> {
+  return async () => {
+    const back = await Promise.all(reads.map((read) => read()));
+    if (back.some((r) => r?.isError)) throw new Error('A read did not come back');
+  };
+}
+
 /**
  * A wallet that sent a step, back on screen after another, or one `arrives` names (at mount
- * too): `reread` runs again, and `rereading` holds the button until it is back
- * (REREAD_HOLD_MS at most). The app keeps each wallet's reads for 30 s (App.tsx), so such a
- * wallet showed its WETH from before its step landed, and was offered the step again.
+ * too): `reread` runs again, and `rereading` holds the button until it is back. The app keeps
+ * each wallet's reads for 30 s (App.tsx), so such a wallet was offered its step again from its
+ * WETH before the step landed. A read that fails, or is not back in REREAD_HOLD_MS, leaves
+ * `unread`: the button offers `retry`, never the step.
  */
 export function useRereadOnReturn(
   address: string | undefined,
   reread: () => unknown,
   arrives?: (wallet: string) => boolean,
-): { noteSender: (sender: string) => void; rereading: boolean } {
+): { noteSender: (sender: string) => void; rereading: boolean; unread: boolean; retry: () => void } {
   const latest = useRef(reread);
   useEffect(() => {
     latest.current = reread;
@@ -124,6 +133,8 @@ export function useRereadOnReturn(
   const [senders, setSenders] = useState<readonly string[]>([]);
   const [onScreen, setOnScreen] = useState(now);
   const [owed, setOwed] = useState<string | undefined>(() => (now !== undefined && arrives?.(now) ? now : undefined));
+  // The wallet whose read did not come back: what the page holds for it is from before its step.
+  const [unread, setUnread] = useState<string>();
   if (now !== onScreen) {
     setOnScreen(now);
     setOwed(now !== undefined && (senders.includes(now) || arrives?.(now)) ? now : undefined);
@@ -131,29 +142,34 @@ export function useRereadOnReturn(
   useEffect(() => {
     if (!owed) return;
     let current = true;
-    const settle = () => {
-      if (current) setOwed(undefined);
+    const settle = (back: boolean) => {
+      if (!current) return;
+      current = false;
+      setUnread(back ? undefined : owed);
+      setOwed(undefined);
     };
-    const cap = setTimeout(settle, REREAD_HOLD_MS);
+    const cap = setTimeout(() => settle(false), REREAD_HOLD_MS);
     void (async () => {
+      let back = true;
       try {
         await latest.current();
       } catch {
-        // A read that failed leaves what the page holds; the hold ends.
+        back = false;
       }
       clearTimeout(cap);
-      settle();
+      settle(back);
     })();
     return () => {
       current = false;
       clearTimeout(cap);
     };
   }, [owed]);
+  const retry = useCallback(() => setOwed(now), [now]);
   const noteSender = useCallback((sender: string) => {
     const s = sender.toLowerCase();
     setSenders((all) => (all.includes(s) ? all : [...all, s]));
   }, []);
-  return { noteSender, rereading: owed !== undefined && owed === now };
+  return { noteSender, rereading: owed !== undefined && owed === now, unread: !owed && unread !== undefined && unread === now, retry };
 }
 
 /**
@@ -173,27 +189,6 @@ export function useStepSenders(): { note: (card: string, wallet: string) => void
     };
   });
   return senders;
-}
-
-/** How each card's closing step ended, by card: see useClosedCards. */
-export type ClosedCards<S extends string> = { note: (card: string, how: S) => void; how: (card: string) => S | undefined };
-
-/**
- * How each card's closing step (a repayment, a claim) ended once it confirmed, by card. Held by
- * the list: the card that comes back after a switch is new, and the book and the chain read the
- * loan open until they are read again, so it offered the step a second time, which only reverts.
- */
-export function useClosedCards<S extends string>(): ClosedCards<S> {
-  const [closed] = useState(() => {
-    const all = new Map<string, S>();
-    return {
-      note: (card: string, how: S) => {
-        all.set(card, how);
-      },
-      how: (card: string) => all.get(card),
-    };
-  });
-  return closed;
 }
 
 /**

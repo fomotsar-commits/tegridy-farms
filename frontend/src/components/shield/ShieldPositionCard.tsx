@@ -21,7 +21,7 @@ import { BAND_LABEL, type ShieldHealthBand } from '../../lib/shield/health';
 import { prepareRepay } from '../../lib/shield/preparedAction';
 import { SHIELD_COPY } from '../../lib/shield/automation';
 import type { ShieldPosition } from '../../lib/shield/positions';
-import { useRereadOnReturn, useUnreadStep, useWaitEnded, type useStepSenders, type ClosedCards } from '../../hooks/useReceiptOutcome';
+import { readAgain, useRereadOnReturn, useUnreadStep, useWaitEnded, type useStepSenders } from '../../hooks/useReceiptOutcome';
 import { CardArt } from '../ui/CardArt';
 
 // One position, its health, and the transaction that fixes it.
@@ -74,12 +74,15 @@ export function ShieldPositionCard({
   position,
   senders,
   carry,
-  closed,
+  kept,
+  onRepaid,
 }: {
   position: ShieldPosition;
   senders?: ReturnType<typeof useStepSenders>;
   carry?: (key: string, position: ShieldPosition | null) => void;
-  closed?: ClosedCards<'repaid'>;
+  /** The page keeps a repayment of this loan that confirmed (ShieldPanel). */
+  kept?: boolean;
+  onRepaid?: () => void;
 }) {
   const { address } = useAccount();
   const chainId = useChainId();
@@ -141,7 +144,7 @@ export function ShieldPositionCard({
   // out. A card that left is new when it comes back: the wallet that sent a wrap or an approval
   // from it reads its WETH again.
   const card = `${position.lendingContract}-${position.loanId}`;
-  const back = useRereadOnReturn(address, () => Promise.allSettled([weth.refetch(), allowance.refetch()]), (w) => senders?.sent(card, w) ?? false);
+  const back = useRereadOnReturn(address, readAgain(weth.refetch, allowance.refetch), (w) => senders?.sent(card, w) ?? false);
   const refreshBook = useRefreshBook();
   // A wrap or approval that confirmed changes which step comes next: read again. A repayment closed
   // the loan: the book is told at once, as My Loans does, and the list drops the card once read.
@@ -185,10 +188,12 @@ export function ShieldPositionCard({
   const landedOnce = useWaitEnded(unreadStep === 'landed', txHash);
   const unseen = unseenOnce && !landedOnce && !answered;
   // The panel keeps a repayment that confirmed for the card that comes back after a switch.
-  const repaid = (sentKind === 'repay' && (isConfirmed || repaidUnread)) || closed?.how(card) === 'repaid';
+  const repaid = (sentKind === 'repay' && (isConfirmed || repaidUnread)) || !!kept;
   useEffect(() => {
-    if (repaid) closed?.note(card, 'repaid');
-  }, [repaid, closed, card]);
+    if (repaid) onRepaid?.();
+  }, [repaid, onRepaid]);
+  // The WETH read back on this wallet did not come back: the step is not known, the read is offered.
+  const readFailed = back.unread && !out;
   useEffect(() => {
     carry?.(card, out ? position : null);
   }, [carry, card, out, position]);
@@ -283,8 +288,12 @@ export function ShieldPositionCard({
           <button
             data-dwg="act"
             type="button"
-            disabled={out || back.rereading}
+            disabled={!readFailed && (out || back.rereading)}
             onClick={() => {
+              if (readFailed) {
+                back.retry();
+                return;
+              }
               reset();
               setSentKind(prepared.action.kind);
               setSentBy(address);
@@ -312,7 +321,9 @@ export function ShieldPositionCard({
                 ? 'Waiting for the chain…'
                 : back.rereading
                   ? 'Reading your WETH…'
-                  : SHIELD_COPY.signButton[prepared.action.kind]}
+                  : readFailed
+                    ? 'Read your WETH again'
+                    : SHIELD_COPY.signButton[prepared.action.kind]}
           </button>
           )}
           {error && (

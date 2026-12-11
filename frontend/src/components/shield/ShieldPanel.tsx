@@ -1,5 +1,6 @@
 import { useShieldPositions } from '../../hooks/useShieldPositions';
-import { useClosedCards, useStepSenders } from '../../hooks/useReceiptOutcome';
+import { useStepSenders } from '../../hooks/useReceiptOutcome';
+import { useClosedLoans } from '../../lib/gondi/leftLoans';
 import { useCarriedRows } from '../../hooks/useCarriedRows';
 import type { ShieldPosition } from '../../lib/shield/positions';
 import { useShieldAlerts } from '../../hooks/useShieldAlerts';
@@ -29,7 +30,10 @@ export function ShieldPanel() {
   // and who sent a step from which card outlives the cards.
   const { shown, carry } = useCarriedRows(snapshot.status === 'ready' ? snapshot.positions : [], positionKey);
   const senders = useStepSenders();
-  const closed = useClosedCards<'repaid'>();
+  // A repayment that confirmed is kept for the page load, for the card that comes back, until a
+  // read that came back a minute after it still lists the loan (lib/gondi/leftLoans).
+  const closed = useClosedLoans();
+  const listed = new Set(snapshot.positions.map(positionKey));
 
   const gaps = alerts.evaluations.filter((e) => e.verdict === 'cannot-evaluate');
   const fired = alerts.evaluations.filter((e) => e.verdict === 'fired');
@@ -70,7 +74,14 @@ export function ShieldPanel() {
       {shown.length > 0 && (
         <ul className="space-y-3 m-0 p-0">
           {shown.map((p) => (
-            <ShieldPositionCard key={positionKey(p)} position={p} senders={senders} carry={carry} closed={closed} />
+            <ShieldPositionCard
+              key={positionKey(p)}
+              position={p}
+              senders={senders}
+              carry={carry}
+              kept={closed.how(p.lendingContract, String(p.loanId), listed.has(positionKey(p)) ? snapshot.readAt : undefined) === 'repaid'}
+              onRepaid={() => closed.note(p.lendingContract, String(p.loanId), 'repaid')}
+            />
           ))}
         </ul>
       )}

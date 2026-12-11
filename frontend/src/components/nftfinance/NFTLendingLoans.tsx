@@ -30,7 +30,8 @@ import { CardArt } from '../ui/CardArt';
 import { LoanTimeline } from './LoanTimeline';
 import { FinePrint } from '../ui/FinePrint';
 import { useCountdown } from '../../hooks/useCountdown';
-import { useClosedCards, useReceiptOutcome, useRereadOnReturn, useStepSenders, type ClosedCards } from '../../hooks/useReceiptOutcome';
+import { readAgain, useReceiptOutcome, useRereadOnReturn, useStepSenders } from '../../hooks/useReceiptOutcome';
+import { useClosedLoans } from '../../lib/gondi/leftLoans';
 import { useCarriedRows } from '../../hooks/useCarriedRows';
 import { surfaceTxError, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 import {
@@ -106,7 +107,6 @@ export function MyLoansTab() {
   const { shown, carry } = useCarriedRows(rows, (r) => r.loanId);
   const openShown = shown.filter((r) => r.status === 'open');
   const senders = useStepSenders();
-  const closed = useClosedCards<BookLoan['status']>();
 
   const hashes = useReadContracts({
     contracts: openShown.map((r) => ({
@@ -145,7 +145,7 @@ export function MyLoansTab() {
             const i = openShown.indexOf(row);
             const read = i >= 0 ? hashes.data?.[i] : undefined;
             const chainHash = read?.status === 'success' ? (read.result as Hex) : read?.status === 'failure' || (i >= 0 && hashes.isError) ? 'unread' : undefined;
-            return <LoanCard key={row.loanId} row={row} chainHash={chainHash} userAddress={address} carry={carry} senders={senders} closed={closed} />;
+            return <LoanCard key={row.loanId} row={row} chainHash={chainHash} chainReadAt={hashes.dataUpdatedAt} userAddress={address} carry={carry} senders={senders} />;
           })}
         </div>
       )}
@@ -252,13 +252,14 @@ const REPEAT_COST: Record<LoanStep, string> = {
   claim: SETTLED_COST,
 };
 
-function LoanCard({ row, chainHash, userAddress, carry, senders, closed }: {
+function LoanCard({ row, chainHash, chainReadAt, userAddress, carry, senders }: {
   row: BookLoan;
   chainHash: Hex | 'unread' | undefined;
+  /** When the chain read behind `chainHash` came back. */
+  chainReadAt: number;
   userAddress: Address;
   carry: (loanId: string, row: BookLoan | null) => void;
   senders: ReturnType<typeof useStepSenders>;
-  closed: ClosedCards<BookLoan['status']>;
 }) {
   const chainId = useChainId();
   const refreshBook = useRefreshBook();
@@ -270,14 +271,15 @@ function LoanCard({ row, chainHash, userAddress, carry, senders, closed }: {
   const end = loanEnd(loan);
   const countdown = useCountdown(end);
 
-  // What the book answered about this card's own closing step, ahead of the list it rewrites;
-  // the list keeps it for the card that comes back after a switch.
-  const [closedAs, setClosedHere] = useState<BookLoan['status'] | undefined>(() => closed.how(row.loanId));
+  // How this card's closing step ended, ahead of the book it rewrites: kept for the page load,
+  // for the card that comes back after a switch or a tab, until a chain read a minute after it
+  // still shows the loan open (lib/gondi/leftLoans).
+  const closed = useClosedLoans();
   const setClosedAs = (how: BookLoan['status'] | undefined) => {
-    setClosedHere(how);
-    if (how) closed.note(row.loanId, how);
+    if (how) closed.note(GONDI_LOAN_ADDRESS, row.loanId, how);
   };
-  const status = closedAs ?? row.status;
+  const stillOpen = typeof chainHash === 'string' && chainHash.toLowerCase() === loanHash(loan).toLowerCase();
+  const status = closed.how(GONDI_LOAN_ADDRESS, row.loanId, stillOpen ? chainReadAt : undefined) ?? row.status;
   // The record says open; the chain decides. Same hash: open. Zero: closed since the
   // record (repaid, claimed or refinanced). Anything else or no read: no button.
   let view: LoanView;
@@ -329,7 +331,7 @@ function LoanCard({ row, chainHash, userAddress, carry, senders, closed }: {
   const [sentBy, setSentBy] = useState<Address>();
   const sentHere = !!sentBy && sameAddress(sentBy, userAddress);
   const sentFrom = sentBy && !sentHere ? shortenAddress(sentBy) : null;
-  const back = useRereadOnReturn(userAddress, () => Promise.allSettled([refetchWeth(), refetchAllowance()]), (w) => senders.sent(row.loanId, w));
+  const back = useRereadOnReturn(userAddress, readAgain(refetchWeth, refetchAllowance), (w) => senders.sent(row.loanId, w));
   // An unread step may have landed, so the card reads again before it warns: the WETH for a
   // wrap or an approval, the book (which reads that transaction itself) for a repayment or a
   // claim. Never the WETH for those: a repayment that landed spent the allowance. A step then
@@ -463,6 +465,8 @@ function LoanCard({ row, chainHash, userAddress, carry, senders, closed }: {
   // and every check on it, so any step waits and says for whom.
   const heldFor = sentFrom && out ? sentFrom : null;
   const busy = tx.isPending || waitsHere || !!heldFor || back.rereading;
+  // The WETH read back on this wallet did not come back: the step is not known, the read is offered.
+  const readFailed = back.unread && !busy;
   // Once it is sent the wallet has nothing left to confirm: the wait is on the chain.
   const busyLabel = heldFor
     ? <WaitingFor step={STEP_WORD[sent]} from={heldFor} />
@@ -603,12 +607,14 @@ function LoanCard({ row, chainHash, userAddress, carry, senders, closed }: {
       {isBorrower && view === 'active' && (
         <button
           data-dwg="act"
-          onClick={handleRepayStep}
-          disabled={busy || repayStep === null}
+          onClick={readFailed ? back.retry : handleRepayStep}
+          disabled={!readFailed && (busy || repayStep === null)}
           className="btn-primary w-full min-h-[44px] rounded-xl transition-all disabled:cursor-not-allowed"
-          style={busy || repayStep === null ? FADED : undefined}
+          style={!readFailed && (busy || repayStep === null) ? FADED : undefined}
         >
-          {busy
+          {readFailed
+            ? 'Read your WETH again'
+            : busy
             ? busyLabel
             : repayStep === 'wrap'
             ? `Wrap ${fmtWethUp(wethShort!)} ETH to WETH`
