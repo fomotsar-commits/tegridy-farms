@@ -437,7 +437,10 @@ async function openPosition(key, owner, [lower, upper], { bayla, solMax, baseBay
   const o = await openPosition('erin-nometa', erin, range(S / 2, S * 2), { bayla: 10_000n, solMax: 1, withMetadata: mut('L6') });
   const bare = (await conn.getAccountInfo(positions['erin-nometa'].nft)).data.length;
   await measure('position NFT mint without the name record', positions['erin-nometa'].nft, 'LP');
-  check('L6', 'open_position_with_token22_nft', 'without the name record the NFT mint is smaller (a choice the client makes)', o.r.ok && bare < meta, `${bare} vs ${meta} bytes`);
+  // The record's link holds a 43- or 44-character address, so size alone can mislead by a byte.
+  const named = async (k) => spl.getExtensionTypes(spl.unpackMint(k, await conn.getAccountInfo(k), spl.TOKEN_2022_PROGRAM_ID).tlvData).includes(spl.ExtensionType.TokenMetadata);
+  check('L6', 'open_position_with_token22_nft', 'without the name record the NFT mint is smaller (a choice the client makes)',
+    o.r.ok && bare < meta && (await named(positions.alice.nft)) && !(await named(positions['erin-nometa'].nft)), `${bare} vs ${meta} bytes`);
 }
 
 const liqIx = (name, key, args, remaining = []) => {

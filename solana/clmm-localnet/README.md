@@ -27,7 +27,12 @@ It never deploys, never makes a program key and never signs on mainnet: mainnet 
 | `suite.mjs` | The checks, phase by phase (`suite-phases.mjs`, `suite-more.mjs`). |
 | `run.mjs` | setup, a fresh validator, the suite: one run from nothing. |
 | `run-mutants.mjs` | Each broken input in `mutants.mjs` must turn its check red; then a clean run must pass all. |
+| `verdict.mjs` | Exits 1 unless the clean run passed every check and every check has a broken input (`suite.mjs` itself exits 0). |
 | `report.mjs` | Writes RESULTS.md. |
+
+CI runs the clean suite and every broken input on Linux, on pull requests that touch the program or
+this folder, nightly and by hand: `.github/workflows/clmm-localnet.yml`. A stand-in for `wsl` there
+runs each `wsl -e bash -lc` script on the runner itself.
 
 `CLMM_WORK` moves the work folder (default `.work/`, ignored by git: it holds fresh keys and
 mainnet copies). `CLMM_TIME_LOCK` sets the local stand-in for the vault's 172,800 s lock (default 10).
