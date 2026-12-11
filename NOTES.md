@@ -15,6 +15,27 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-10: "the Pay button is gone" passed before the page had drawn the Pay button
+
+**Believed:** `expect(payButton()).toBeNull()` after the receipt text had appeared proved that a
+paid invoice offers nothing.
+
+**Found:** the receipt box draws before the token check answers, and the button only after it.
+Mutants that brought Pay back stayed green. Wait for something the button depends on ("what
+you will sign") before saying it is absent. And a component's own `isPending` dies on a tab
+switch: what the wallet is being asked has to live outside the component.
+
+## 2026-12-10: a checkout that shows the confirmed receipt can still be offering the same payment right above it
+
+**Believed:** the checkout was done with a payment once its receipt box said confirmed, so its
+tests only read the box.
+
+**Found:** Pay was off only while `isPending || isConfirming`, so it came back enabled the
+moment the receipt landed, and after a reload nothing remembered the payment at all. A test of
+a send has to say what the send button does after the answer, after an unmount and after a
+remount. `writeContractAsync().then()` still runs once the component is gone; a per-call
+`mutate` callback does not.
+
 ## 2026-12-07: a Jupiter swap instruction can open an account with the wallet's SOL, so a strict "SOL out" check refuses a good trade
 
 **Believed:** once the site opens the wallet's own token accounts itself, the only SOL a Jupiter

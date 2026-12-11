@@ -10,6 +10,7 @@ The site's Changelog tab shows both files.
 ### 2026-12-11
 
 - Home page: the all-time volume is counted every few minutes again. From December 10 it read "not up to date" because HyperEVM's own public RPC began refusing the counter's reads; the count now also reads HyperEVM through two other public RPCs, which gave the same records.
+- Checkout: once your wallet has handed the page your payment, it no longer offers to pay that invoice again. It remembers the payment in your browser, so after a reload, or in another tab, it shows what became of it instead. Pay comes back if the transaction reverted or you cancelled it, or when you say you checked your wallet. A proof link no longer offers to pay.
 
 ### 2026-12-10
 
