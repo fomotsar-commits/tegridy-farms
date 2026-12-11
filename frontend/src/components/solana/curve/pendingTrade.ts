@@ -139,6 +139,11 @@ function parse(raw: unknown, now: number): PendingTrade | null {
 const entryKey = (key: string, name: string): string => `${key}:${name}`;
 const entryKeys = (store: Storage, key: string): string[] => Object.keys(store).filter((k) => k.startsWith(`${key}:`));
 
+/** When a shared scope's note was let go: beside the scope's keys, not among them. */
+const releasedKey = (key: string, name: string): string => `released:${key}:${name}`;
+/** Let go at or after it was sent: whatever copy is left came from a late write. A later send is not. */
+const wasReleased = (store: Storage, key: string, n: PendingTrade): boolean => Number(store.getItem(releasedKey(key, noteKey(n)))) >= n.sentAt;
+
 /** Whether a storage event names a note of this scope; a null key means all of storage was cleared. */
 export function isNoteStorageKey(scope: string, storageKey: string | null): boolean {
   const key = pendingStorageKey(scope);
@@ -184,7 +189,8 @@ export function readPendingTrades(scope: string, now: number = Date.now()): Pend
       const seen = found.get(noteKey(n));
       found.set(noteKey(n), seen ? both(seen, n) : n);
     }
-    return [...found.values()].sort((a, b) => b.sentAt - a.sentAt);
+    const all = [...found.values()].sort((a, b) => b.sentAt - a.sentAt);
+    return isSharedScope(scope) ? all.filter((n) => !wasReleased(storeOf(scope), pendingStorageKey(scope), n)) : all;
   } catch {
     return [];
   }
@@ -218,6 +224,10 @@ function sweepEntries(store: Storage, now: number): void {
     const v = jsonAt(store, k) as (Pick<PendingTrade, 'signature'> & { sentAt?: unknown }) | null;
     if (typeof v?.sentAt === 'number' && now - v.sentAt > noteTtl(v)) store.removeItem(k);
   }
+  // A release outlives every copy it hides: past the longest time, none of them can hold.
+  for (const k of entryKeys(store, `released:${SWAP_PENDING_SCOPE}`)) {
+    if (now - Number(store.getItem(k)) > PENDING_TRADE_TTL_MS) store.removeItem(k);
+  }
 }
 
 /** What a note is written from. `sentAt`: a note written again keeps its first time. */
@@ -245,14 +255,6 @@ export const noteOf = (t: NewNote, now: number): PendingTrade => ({
   blockhash: t.blockhash ?? null,
 });
 
-function isStored(store: () => Storage, k: string): boolean {
-  try {
-    return store().getItem(k) !== null;
-  } catch {
-    return false;
-  }
-}
-
 /** False only when storage took the note nowhere: in a shared scope, neither the list nor its entry. */
 export function savePendingTrade(scope: string, t: NewNote, now: number = Date.now()): boolean {
   const note = noteOf(t, now);
@@ -260,37 +262,43 @@ export function savePendingTrade(scope: string, t: NewNote, now: number = Date.n
   const list = () => attempt(() => writeList(scope, [note, ...others()].slice(0, MAX_NOTES)));
   if (!isSharedScope(scope)) return list();
   attempt(() => sweepEntries(storeOf(scope), now));
-  const entry = entryKey(pendingStorageKey(scope), noteKey(note));
-  const entryThere = () => isStored(() => storeOf(scope), entry);
-  const was = entryThere();
+  const key = pendingStorageKey(scope);
+  const released = (): boolean => {
+    try {
+      return wasReleased(storeOf(scope), key, note);
+    } catch {
+      return false;
+    }
+  };
+  if (released()) return true; // a late write of a note already let go
   // The list first: a tab on an earlier build reads nothing else, so it gets what room there is.
   // A live entry is never removed for room: another tab can rewrite its list in the meantime.
   const listed = list();
-  // Its entry went while this was writing: another tab let the note go. The list copy goes back too.
-  if (was && !entryThere()) {
-    clearPendingTrade(scope, noteKey(note));
+  // Let go while the list was being written: the copy goes back, and no entry follows it.
+  if (released()) {
+    attempt(() => writeList(scope, others()));
     return true;
   }
-  const entered = attempt(() => storeOf(scope).setItem(entry, JSON.stringify(stored(note))));
+  const entered = attempt(() => storeOf(scope).setItem(entryKey(key, noteKey(note)), JSON.stringify(stored(note))));
   return listed || entered;
 }
 
 /** Drop one note (the chain answered for it) by its key (`noteKey`, its signature when it has one), or every note in the scope. */
 export function clearPendingTrade(scope: string, key?: string): void {
-  let gone: string[] = [];
+  let names: string[] = []; // the shared notes being let go
   attempt(() => {
     if (!isSharedScope(scope)) return;
     const at = pendingStorageKey(scope);
-    gone = key === undefined ? entryKeys(storeOf(scope), at) : [entryKey(at, key)];
+    const listed = () => [...entryKeys(storeOf(scope), at).map((k) => k.slice(at.length + 1)), ...readList(scope, Date.now()).map(noteKey)];
+    names = key === undefined ? listed() : [key];
+    names.forEach((n) => storeOf(scope).removeItem(entryKey(at, n)));
   });
-  const dropEntries = () => attempt(() => gone.forEach((k) => storeOf(scope).removeItem(k)));
-  dropEntries();
   attempt(() => {
     if (key === undefined) return writeList(scope, []);
     const all = readList(scope, Date.now());
     const rest = all.filter((n) => noteKey(n) !== key);
     if (rest.length !== all.length) writeList(scope, rest);
   });
-  // Again: another tab's late read may have found the note in the list and written its entry back.
-  dropEntries();
+  // Recorded last, when the removals have made room: a copy another tab writes late is not read.
+  attempt(() => names.forEach((n) => storeOf(scope).setItem(releasedKey(pendingStorageKey(scope), n), String(Date.now()))));
 }

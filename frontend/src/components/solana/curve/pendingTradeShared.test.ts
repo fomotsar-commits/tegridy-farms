@@ -138,19 +138,32 @@ describe('another tab writing between a write being worked out and landing', () 
     );
   });
 
-  it.each(['before', 'after'] as const)('a note let go %s a second write’s list copy lands stays let go', (when) => {
-    send(MINE);
-    const set = Storage.prototype.setItem;
-    let slipped = false;
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
-      const here = !slipped && k === scope;
-      if (here) slipped = true;
-      if (here && when === 'before') clearPendingTrade(scope, MINE);
-      set.call(this, k, v);
-      if (here && when === 'after') clearPendingTrade(scope, MINE);
-    });
-    send(MINE);
-    expect(slipped, 'control: the other tab never let it go').toBe(true);
+  it.each(['before the list copy lands', 'after the list copy lands', 'before the entry lands'] as const)(
+    'a note let go %s of a late write stays let go',
+    (when) => {
+      const sent = { ...note(MINE), sentAt: Date.now() - 5_000 };
+      savePendingTrade(scope, sent);
+      const set = Storage.prototype.setItem;
+      let slipped = false;
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+        const here = !slipped && k === (when === 'before the entry lands' ? `${scope}:${MINE}` : scope);
+        if (here) slipped = true;
+        if (here && when !== 'after the list copy lands') clearPendingTrade(scope, MINE);
+        set.call(this, k, v);
+        if (here && when === 'after the list copy lands') clearPendingTrade(scope, MINE);
+      });
+      savePendingTrade(scope, { ...sent, lastValidBlockHeight: 11 });
+      expect(slipped, 'control: the other tab never let it go').toBe(true);
+      expect(held()).toEqual([]);
+      expect(earlierBuild.held()).toEqual([]);
+    },
+  );
+
+  it('a late write that starts after the note was let go writes nothing back', () => {
+    const sent = { ...note(MINE), sentAt: Date.now() - 5_000 };
+    savePendingTrade(scope, sent);
+    clearPendingTrade(scope, MINE);
+    savePendingTrade(scope, { ...sent, lastValidBlockHeight: 11 });
     expect(held()).toEqual([]);
     expect(earlierBuild.held()).toEqual([]);
   });
@@ -255,6 +268,24 @@ describe('the notes of one wallet', () => {
     const blockhash = { hash: '9'.repeat(44), validAt: 5 };
     savePendingTrade(scope, { ...sent, lastValidBlockHeight: 99, blockhash, sentAt: t0 + 1_000 });
     expect(readPendingTrades(scope)).toEqual([expect.objectContaining({ lastValidBlockHeight: 99, blockhash, sentAt: t0 + 1_000 })]);
+  });
+
+  it('hold again when the same swap is sent after it was let go, whatever arrives late for the first', () => {
+    const first = { ...note(MINE), sentAt: Date.now() - 5_000 };
+    savePendingTrade(scope, first);
+    clearPendingTrade(scope, MINE);
+    send(MINE, Date.now() + 5);
+    savePendingTrade(scope, first);
+    expect(held()).toEqual([MINE]);
+    expect(earlierBuild.held()).toEqual([MINE]);
+  });
+
+  it('leave nothing of a let-go note behind once it could no longer hold', () => {
+    const t0 = Date.now();
+    send(MINE, t0);
+    clearPendingTrade(scope, MINE);
+    send(THEIRS, t0 + PENDING_TRADE_TTL_MS + 1_000);
+    expect(Object.keys(localStorage).filter((k) => k.includes(MINE))).toEqual([]);
   });
 
   it('are none of another wallet’s', () => {
