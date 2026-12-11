@@ -206,17 +206,18 @@ describe('the notes of one wallet', () => {
     expect(earlierBuild.held()).toEqual([MINE]);
   });
 
-  it('have room for a new one when other wallets’ second copies were taking it', () => {
+  it('never lose one to make room: a list can change between being read and an entry going', () => {
     const other = swapPendingScope('8'.repeat(44));
-    savePendingTrade(other, note(OLDER));
     savePendingTrade(other, note(THEIRS));
-    // As after two tabs wrote at once: the list lost one, so its entry is the only copy.
-    localStorage.setItem(other, JSON.stringify((JSON.parse(localStorage.getItem(other)!) as PendingTrade[]).filter((n) => n.signature !== OLDER)));
     storageFull();
+    // Another tab rewrites that wallet's list, from a read older than the note, just as an entry would go.
+    const remove = Storage.prototype.removeItem;
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, k: string) {
+      if (k.startsWith(`${other}:`)) remove.call(this, other);
+      remove.call(this, k);
+    });
     send(MINE);
-    expect(held()).toEqual([MINE]);
-    expect(earlierBuild.held()).toEqual([MINE]);
-    expect(readPendingTrades(other).map((n) => n.signature).sort(), 'one by its list, one by its entry').toEqual(all(OLDER, THEIRS));
+    expect(readPendingTrades(other).map((n) => n.signature)).toEqual([THEIRS]);
   });
 
   it('are let go in the tab that sent one when another tab does, though only the list took it', () => {

@@ -2,7 +2,7 @@
 // Trades (a scope per launch mint), liquidity (one for every pool) and the swap page (one per wallet
 // that signed, a lost Jupiter answer included). Launch creation has its own (pendingLaunch.ts).
 // A tab's scope is one list in sessionStorage. A swap scope is in localStorage, shared by every tab:
-// an entry per note, so no write drops another's while there is room, and the list for an earlier build.
+// an entry per note, so no write drops another's, and the list too, for a tab on an earlier build.
 // Storage can be empty, blocked or throw: the chain is the truth.
 
 import { PublicKey } from '@solana/web3.js';
@@ -202,27 +202,12 @@ function writeList(scope: string, notes: PendingTrade[]): void {
   else storeOf(scope).setItem(pendingStorageKey(scope), JSON.stringify(notes.map(stored)));
 }
 
-/** Every wallet's entries: the key, the key of that wallet's list, and the note's name. */
-function allEntries(store: Storage): { k: string; list: string; name: string }[] {
-  return entryKeys(store, SWAP_PENDING_SCOPE).flatMap((k) => {
-    const end = k.indexOf(':', SWAP_PENDING_SCOPE.length + 1);
-    return end < 0 ? [] : [{ k, list: k.slice(0, end), name: k.slice(end + 1) }];
-  });
-}
-
 /** A note past its time still takes room, whichever wallet's it is, and nothing reads it again. */
 function sweepEntries(store: Storage, now: number): void {
-  for (const { k } of allEntries(store)) {
+  for (const k of entryKeys(store, SWAP_PENDING_SCOPE)) {
+    if (!k.slice(SWAP_PENDING_SCOPE.length + 1).includes(':')) continue; // a wallet's list
     const v = jsonAt(store, k) as (Pick<PendingTrade, 'signature'> & { sentAt?: unknown }) | null;
     if (typeof v?.sentAt === 'number' && now - v.sentAt > noteTtl(v)) store.removeItem(k);
-  }
-}
-
-/** Gives up each entry whose note its list holds too, for room: that note stays as one list kept it. */
-function dropCopies(store: Storage): void {
-  for (const { k, list, name } of allEntries(store)) {
-    const notes = jsonAt(store, list);
-    if (Array.isArray(notes) && notes.some((n) => n && noteKey(n as PendingTrade) === name)) store.removeItem(k);
   }
 }
 
@@ -258,8 +243,9 @@ export function savePendingTrade(scope: string, t: NewNote, now: number = Date.n
   const list = () => attempt(() => writeList(scope, [note, ...others()].slice(0, MAX_NOTES)));
   if (!isSharedScope(scope)) return list();
   attempt(() => sweepEntries(storeOf(scope), now));
-  // The list first: a tab on an earlier build reads nothing else. With no room, second copies make way.
-  const listed = list() || (attempt(() => dropCopies(storeOf(scope))) && list());
+  // The list first: a tab on an earlier build reads nothing else, so it gets what room there is.
+  // A live entry is never removed for room: another tab can rewrite its list in the meantime.
+  const listed = list();
   const entry = entryKey(pendingStorageKey(scope), noteKey(note));
   const entered = attempt(() => storeOf(scope).setItem(entry, JSON.stringify(stored(note))));
   return listed || entered;
