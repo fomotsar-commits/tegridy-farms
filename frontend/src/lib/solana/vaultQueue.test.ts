@@ -578,6 +578,18 @@ describe("a queued change to the vault's keys or rules is called out, in amber, 
     const named = queuedOne({ type: 'vault', actions: [...shapes('an upgrade key handed over', 'a trade fee changed'), ...code] });
     expect(loudNotice(named, NOW / 1000)?.short).toBe('Queued in the vault: a program code change, and 3 more.');
   });
+
+  // The fifth independent read (2026-12-11): "and N more" counted the rules and a program that
+  // differ as more queued changes. They are in the line in full; the count is of queued kinds only.
+  it('"and N more" counts only queued kinds: a cut wait and a program that differs are in the line, not the count', () => {
+    const q = queuedOne({ type: 'vault', actions: [...SHAPES['SOL sent to an address with no name here'].actions, ...SHAPES['a trade fee changed'].actions] });
+    const rules = q.multisig as NonNullable<VaultQueue['multisig']>;
+    const loud: VaultQueue = { ...q, multisig: { ...rules, timeLockSecs: 3_600, matchesRegistry: false }, programs: q.programs.map((p, i) => (i === 0 ? { ...p, matchesRegistry: false } : p)) };
+    const n = loudNotice(loud, NOW / 1000);
+    expect(n?.short).toBe('Queued in the vault: money to an unnamed address, and 1 more.');
+    expect(n?.line).toContain('waits 1 hour after approval, not the 48 hours this site states.');
+    expect(n?.line).toContain('The swap pool program does not match our record.');
+  });
 });
 
 describe('a draft is not being voted on', () => {
