@@ -7,7 +7,7 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
-### 2026-12-10
+### 2026-12-11
 
 - A new public read says whether a wallet's brick on one of our Solana pool floors is lit, since when, and what the floor keeps of each trade (/brick/<pool>-<wallet>.json). The island draws its brick pictures from it. Nothing on a screen changes yet: sharing an add on X hands the same GIF as before.
 - Adding liquidity from a coin's room, a pool's own link, your position or the home card: the form now opens as soon as the pool has been read from the chain, a few seconds. Before, it could sit on "Reading this pool from the chain…" for close to a minute while the outside price was fetched. That price now fills in on its own row a moment later, and Review still reads it fresh before you sign.
