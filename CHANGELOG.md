@@ -7,9 +7,11 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
-### 2026-12-10
+### 2026-12-11
 
 - Swapping on Solana with two tabs open: if both noted a sent swap at nearly the same moment, one note could be lost and Buy came back on while that swap could still land. Each swap now has its own note, and "I checked my wallet: start over" lets go only of the swaps it has shown you.
+- A new public read says whether a wallet's brick on one of our Solana pool floors is lit, since when, and what the floor keeps of each trade (/brick/<pool>-<wallet>.json). The island draws its brick pictures from it. Nothing on a screen changes yet: sharing an add on X hands the same GIF as before.
+- Checkout: once your wallet has handed the page your payment, it no longer offers to pay that invoice again. It remembers the payment in your browser, so after a reload, or in another tab, it shows what became of it instead. Pay comes back if the transaction reverted or you cancelled it, or when you say you checked your wallet. A proof link no longer offers to pay.
 - Adding liquidity from a coin's room, a pool's own link, your position or the home card: the form now opens as soon as the pool has been read from the chain, a few seconds. Before, it could sit on "Reading this pool from the chain…" for close to a minute while the outside price was fetched. That price now fills in on its own row a moment later, and Review still reads it fresh before you sign.
 
 ### 2026-12-09
