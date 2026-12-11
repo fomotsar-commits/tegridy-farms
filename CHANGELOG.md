@@ -9,6 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-10
 
+- Swapping on Solana with two tabs open: if both noted a sent swap at nearly the same moment, one note could be lost and Buy came back on while that swap could still land. Each swap now has its own note, and "I checked my wallet: start over" lets go only of the swaps it has shown you.
 - Adding liquidity from a coin's room, a pool's own link, your position or the home card: the form now opens as soon as the pool has been read from the chain, a few seconds. Before, it could sit on "Reading this pool from the chain…" for close to a minute while the outside price was fetched. That price now fills in on its own row a moment later, and Review still reads it fresh before you sign.
 
 ### 2026-12-09

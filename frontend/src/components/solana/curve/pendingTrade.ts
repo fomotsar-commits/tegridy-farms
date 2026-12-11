@@ -1,17 +1,9 @@
-// A per-viewer note of "I sent a transaction here and could not confirm it",
-// kept so that a reload, or leaving the page and coming back, does not hand the
-// person a fresh, unlocked form while the first transaction may still land. That
-// is how someone pays twice.
-//
-// It covers buy, sell, graduation and pool swaps (one scope per launch mint), adding
-// and removing liquidity and opening a pool (one scope for every pool, each note
-// naming its pool), and the swap page's swaps by either route (one scope per wallet
-// that signed), including a Jupiter swap whose wallet answer was lost before a
-// signature came back. The launch create flow has its own note (pendingLaunch.ts).
-//
-// sessionStorage (localStorage for the swap page's, so every tab of the site holds
-// them), and only as a convenience: it can be empty, blocked or throw, and the page
-// must still be right without it. The chain is the truth.
+// Notes of sent, unconfirmed transactions, so a reload does not hand back a form that can pay twice.
+// Trades (a scope per launch mint), liquidity (one for every pool) and the swap page (one per wallet
+// that signed, a lost Jupiter answer included). Launch creation has its own (pendingLaunch.ts).
+// A tab's scope is one list in sessionStorage. A swap scope is in localStorage, shared by every tab:
+// an entry per note, so no write drops another's, and the list too, for a tab on an earlier build.
+// Storage can be empty, blocked or throw: the chain is the truth.
 
 import { PublicKey } from '@solana/web3.js';
 import type { NoteBlockhash } from '../../../lib/solana/blockhashWindow';
@@ -46,11 +38,9 @@ export const PENDING_TRADE_TTL_MS = 10 * 60_000;
  */
 export const LOST_ANSWER_TTL_MS = 2 * 60_000;
 /**
- * Kept per scope; past this the oldest are dropped, and dropping a live note reopens
- * the form it held while its transaction can still land. The liquidity scope holds
- * every pool, so it must outlast one note per pool and direction for the most
- * positions a wallet shows (2 × MAX_POSITIONS = 40) and more. Each note is a separate
- * signed send inside a ten-minute window, so 64 at once is not a real situation.
+ * Kept in a tab's own scope; past this the oldest are dropped, reopening the form one held.
+ * The liquidity scope holds every pool, so this outlasts a note per pool and direction for the
+ * most positions a wallet shows (2 × MAX_POSITIONS = 40). A shared scope drops none.
  */
 export const MAX_NOTES = 64;
 
@@ -145,17 +135,47 @@ function parse(raw: unknown, now: number): PendingTrade | null {
   return { kind, signature, lastValidBlockHeight: lvbh, sentAt: v.sentAt, pool: isLpKind(kind) ? poolOf(v.pool) : null, blockhash: blockhashOf(v.blockhash) };
 }
 
+/** A shared scope's note has an entry of its own, `<scope>:<noteKey>`. */
+const entryKey = (key: string, name: string): string => `${key}:${name}`;
+const entryKeys = (store: Storage, key: string): string[] => Object.keys(store).filter((k) => k.startsWith(`${key}:`));
+
+/** Whether a storage event names a note of this scope; a null key means all of storage was cleared. */
+export function isNoteStorageKey(scope: string, storageKey: string | null): boolean {
+  const key = pendingStorageKey(scope);
+  return storageKey === null || storageKey === key || storageKey.startsWith(`${key}:`);
+}
+
+/** The JSON under a key; null when there is none, or it cannot be read. */
+function jsonAt(store: Storage, k: string): unknown {
+  try {
+    return JSON.parse(store.getItem(k) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+/** The list under the scope's own key: all of a tab's scope; of a shared one, what an earlier build reads. */
+function readList(scope: string, now: number): PendingTrade[] {
+  const list = jsonAt(storeOf(scope), pendingStorageKey(scope));
+  return Array.isArray(list) ? list.map((x) => parse(x, now)).filter((x): x is PendingTrade => x !== null) : [];
+}
+
+/** A shared scope's entries. One under another note's name is left out: it could not be let go. */
+function readEntries(scope: string, now: number): PendingTrade[] {
+  const store = storeOf(scope);
+  const key = pendingStorageKey(scope);
+  return entryKeys(store, key).flatMap((k) => {
+    const n = parse(jsonAt(store, k), now);
+    return n && k === entryKey(key, noteKey(n)) ? [n] : [];
+  });
+}
+
 /** Every live note in this scope, newest first. Unreadable storage = none. */
 export function readPendingTrades(scope: string, now: number = Date.now()): PendingTrade[] {
   try {
-    const raw = storeOf(scope).getItem(pendingStorageKey(scope));
-    if (!raw) return [];
-    const list: unknown = JSON.parse(raw);
-    if (!Array.isArray(list)) return [];
-    return list
-      .map((x) => parse(x, now))
-      .filter((x): x is PendingTrade => x !== null)
-      .sort((a, b) => b.sentAt - a.sentAt);
+    const own = isSharedScope(scope) ? readEntries(scope, now) : [];
+    const named = new Set(own.map(noteKey));
+    return [...own, ...readList(scope, now).filter((n) => !named.has(noteKey(n)))].sort((a, b) => b.sentAt - a.sentAt);
   } catch {
     return [];
   }
@@ -168,13 +188,27 @@ function stored(n: PendingTrade): object {
 }
 
 /** False when storage threw: the page still works, it just cannot remember across a reload. */
-function write(scope: string, notes: PendingTrade[]): boolean {
+function attempt(write: () => void): boolean {
   try {
-    if (notes.length === 0) storeOf(scope).removeItem(pendingStorageKey(scope));
-    else storeOf(scope).setItem(pendingStorageKey(scope), JSON.stringify(notes.slice(0, MAX_NOTES).map(stored)));
+    write();
     return true;
   } catch {
     return false;
+  }
+}
+
+function writeList(scope: string, notes: PendingTrade[]): void {
+  if (notes.length === 0) storeOf(scope).removeItem(pendingStorageKey(scope));
+  else storeOf(scope).setItem(pendingStorageKey(scope), JSON.stringify(notes.map(stored)));
+}
+
+/** Long past every note's time: nothing reads an entry this old, and no tab is still writing it. */
+const SWEEP_AFTER_MS = 24 * 60 * 60_000;
+function sweepEntries(scope: string, now: number): void {
+  const store = storeOf(scope);
+  for (const k of entryKeys(store, pendingStorageKey(scope))) {
+    const sentAt = (jsonAt(store, k) as { sentAt?: unknown } | null)?.sentAt;
+    if (typeof sentAt === 'number' && now - sentAt > SWEEP_AFTER_MS) store.removeItem(k);
   }
 }
 
@@ -203,20 +237,32 @@ export const noteOf = (t: NewNote, now: number): PendingTrade => ({
   blockhash: t.blockhash ?? null,
 });
 
-/** True when the note is in storage. */
+/** True when the note is in storage: in a shared scope, under its own entry. */
 export function savePendingTrade(scope: string, t: NewNote, now: number = Date.now()): boolean {
   const note = noteOf(t, now);
-  const rest = readPendingTrades(scope, now).filter((n) => noteKey(n) !== noteKey(note));
-  return write(scope, [note, ...rest]);
+  const listed = () => [note, ...readList(scope, now).filter((n) => noteKey(n) !== noteKey(note))];
+  if (!isSharedScope(scope)) return attempt(() => writeList(scope, listed().slice(0, MAX_NOTES)));
+  attempt(() => sweepEntries(scope, now));
+  const entry = entryKey(pendingStorageKey(scope), noteKey(note));
+  const entered = attempt(() => storeOf(scope).setItem(entry, JSON.stringify(stored(note))));
+  // Copied to the list as well: a tab on an earlier build reads nothing else.
+  attempt(() => writeList(scope, listed()));
+  return entered;
 }
 
 /** Drop one note (the chain answered for it) by its key (`noteKey`, its signature when it has one), or every note in the scope. */
 export function clearPendingTrade(scope: string, key?: string): void {
-  if (key === undefined) {
-    write(scope, []);
-    return;
+  if (isSharedScope(scope)) {
+    attempt(() => {
+      const at = pendingStorageKey(scope);
+      const gone = key === undefined ? entryKeys(storeOf(scope), at) : [entryKey(at, key)];
+      gone.forEach((k) => storeOf(scope).removeItem(k));
+    });
   }
-  const all = readPendingTrades(scope);
-  const rest = all.filter((n) => noteKey(n) !== key);
-  if (rest.length !== all.length) write(scope, rest);
+  attempt(() => {
+    if (key === undefined) return writeList(scope, []);
+    const all = readList(scope, Date.now());
+    const rest = all.filter((n) => noteKey(n) !== key);
+    if (rest.length !== all.length) writeList(scope, rest);
+  });
 }
