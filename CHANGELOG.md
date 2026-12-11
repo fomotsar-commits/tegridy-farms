@@ -22,10 +22,8 @@ The site's Changelog tab shows both files.
 - NFT lending and the loan shield, a loan, a repayment or a claim sped up in the wallet is saved under the transaction that mined, so My Loans shows it, instead of under the one sent, which never mined.
 - NFT lending and the loan shield, a request goes to the wallet that pressed it, and fails if that wallet is no longer connected, instead of going to whichever wallet is on screen when it goes on (after a dropped connection, say).
 - NFT lending, a "We couldn't confirm this transaction" warning you closed stays closed when the page waits for that transaction again, after its tab comes back to the front or its card leaves the screen.
+- A new public read says whether a wallet's brick on one of our Solana pool floors is lit, since when, and what the floor keeps of each trade (/brick/<pool>-<wallet>.json). The island draws its brick pictures from it. Nothing on a screen changes yet: sharing an add on X hands the same GIF as before.
 - Checkout: once your wallet has handed the page your payment, it no longer offers to pay that invoice again. It remembers the payment in your browser, so after a reload, or in another tab, it shows what became of it instead. Pay comes back if the transaction reverted or you cancelled it, or when you say you checked your wallet. A proof link no longer offers to pay.
-
-### 2026-12-10
-
 - Adding liquidity from a coin's room, a pool's own link, your position or the home card: the form now opens as soon as the pool has been read from the chain, a few seconds. Before, it could sit on "Reading this pool from the chain…" for close to a minute while the outside price was fetched. That price now fills in on its own row a moment later, and Review still reads it fresh before you sign.
 
 ### 2026-12-09
