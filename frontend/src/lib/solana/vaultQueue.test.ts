@@ -865,6 +865,7 @@ describe('a warning stays until that same part is read again as of its slot (the
     const late = at(clone(), 20);
     late.proposals_slots = { from: shown.proposals_slots.to - 1, to: shown.proposals_slots.to - 1 };
     const kept = show(shown, late);
+    if (kept.state !== 'ok') throw new Error('unread');
     expect(kept.slot).toBe(shown.slot);
     expect(loudNotice(kept, S)?.tone).toBe('red');
     late.proposals_slots = { from: shown.proposals_slots.to, to: shown.proposals_slots.to };
