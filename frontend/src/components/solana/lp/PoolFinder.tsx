@@ -157,6 +157,14 @@ type SearchState =
       coins: CoinPrices;
       outsideAt: number | null;
       refreshing?: boolean;
+      /**
+       * The chain has answered and the outside price has not yet (island, answer forty-four): the
+       * first answer of a search that names its pool (`also`), so that pool's form opens on the
+       * chain's reads. The price follows in a second answer under the same key. Until then its
+       * row reads "not read yet", a wish that names no pool waits (SearchResults), and the Open
+       * a pool card is not drawn.
+       */
+      outsidePending?: true;
     };
 
 /** Each pairing coin's own outside price in SOL, by its mint. */
@@ -196,6 +204,17 @@ function usePoolSearch(readers: LpReaders, mint: string | null, nonce: number, r
       // pool here. (An opening priced in a coin reads that coin's price in its own panel.)
       const paired = new Set(pools.kind === 'ok' ? pools.search.pools.flatMap((p) => (p.kind === 'pool' ? [p.view.quote.mint] : [])) : []);
       const wanted = ask ? quotesFor(mint).filter((q) => !q.native && paired.has(q.mint)) : [];
+      // A search that names its pool (`also`: the LP door, a position's Add more, the home card)
+      // answers as soon as the chain has, when that pool was read. The shared price list is one
+      // paced loop for everyone, and the first visitor of a quiet ten minutes waits for all of it:
+      // 54 s on 2026-12-09, with every chain read in by 3.5 s. The price is a row and no gate
+      // (answer twenty-seven), and Review reads it fresh (write/liquidity.ts). Only on a first
+      // read: a re-read keeps the answer on screen, price and all, until the whole new one lands.
+      const namedRead = also !== null && pools.kind === 'ok' && pools.search.pools.some((p) => p.kind === 'pool' && p.view.address === also);
+      if (ask && namedRead && live) {
+        const early: Done = { status: 'done', mint, safety, pools, outside: null, coins: {}, outsideAt: null, outsidePending: true };
+        setAnswer((last) => (last?.value.mint === mint ? last : { key, value: early }));
+      }
       // A visitor's own Read again (`freshRead`) asks Jupiter itself; every other look, a link's
       // wish and a retry included, takes the shared list (outsidePrice.ts; answer twenty-four).
       const price = (m: string, d: number) => (freshRead ? readers.outsidePrice(m, d, { fresh: true }) : readers.outsidePrice(m, d));
@@ -746,8 +765,13 @@ function SearchResults({
   const mode = writes?.mode ?? 'off';
   const notes = writes?.pending.notes;
   const named = wish?.task === 'add' ? wish.pool ?? null : null;
+  // An early answer (`outsidePending`): the chain's reads without the outside price.
+  const early = state.outsidePending === true;
   const addTo = useMemo(() => {
     if (wish?.task !== 'add' || pools.kind !== 'ok' || !notes) return null;
+    // A wish that names no pool is placed by each pool's price check (`priceWarned` below),
+    // so on an early answer it waits for the price, as it always did.
+    if (early && named === null) return null;
     let warned: string | null = null;
     const quote = named === null ? wish.quote ?? null : null;
     for (const p of pools.search.pools) {
@@ -762,10 +786,12 @@ function SearchResults({
     }
     // A wish that names its pool looked at that pool alone, so it gets it whatever its price.
     return warned;
-  }, [wish, named, pools, healths, mode, gate, notes]);
+  }, [wish, named, pools, healths, mode, gate, notes, early]);
   // Waits for the gate: until it has answered, no pool can say whether it offers adding.
   const gateAnswered = writes !== null && writes.status !== 'loading' && gate !== null;
-  const due = wish && gateAnswered ? wish.n : 0;
+  // On an early answer only the pool the wish named opens, and only its form: a named pool
+  // that cannot offer adding as read (its card, `showNamed`) waits for the whole answer too.
+  const due = wish && gateAnswered && (!early || addTo !== null) ? wish.n : 0;
   const openCreate = wish && named === null && (wish.task === 'create' || addTo === null) ? due : 0;
   // The named pool cannot open its form: its card is shown instead, once.
   const showNamed = named !== null && addTo === null ? due : 0;
@@ -884,7 +910,7 @@ function SearchResults({
           )}
         </div>
       )}
-      {!only && <CreatePoolCard
+      {!only && !state.outsidePending && <CreatePoolCard
         mint={mint}
         safety={safety}
         decimals={decimals}

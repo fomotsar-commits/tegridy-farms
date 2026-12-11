@@ -7,9 +7,13 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
-### 2026-12-10
+### 2026-12-11
 
 - Checkout: once your wallet has handed the page your payment, it no longer offers to pay that invoice again. It remembers the payment in your browser, so after a reload, or in another tab, it shows what became of it instead. Pay comes back if the transaction reverted or you cancelled it, or when you say you checked your wallet. A proof link no longer offers to pay.
+
+### 2026-12-10
+
+- Adding liquidity from a coin's room, a pool's own link, your position or the home card: the form now opens as soon as the pool has been read from the chain, a few seconds. Before, it could sit on "Reading this pool from the chain…" for close to a minute while the outside price was fetched. That price now fills in on its own row a moment later, and Review still reads it fresh before you sign.
 
 ### 2026-12-09
 
