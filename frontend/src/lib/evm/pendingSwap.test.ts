@@ -8,6 +8,7 @@ import {
   readPendingSwaps,
   recordPendingSwap,
   settlePendingSwap,
+  subscribePendingSwaps,
 } from './pendingSwap';
 
 let n = 0;
@@ -28,6 +29,13 @@ const held = () => readPendingSwaps(key).map((s) => s.what).sort();
 const stored = () => Object.keys(localStorage).filter((k) => k.startsWith(key));
 const throwOnWrite = () =>
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
+const throwOnRemove = () =>
+  vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('SecurityError'); });
+/** What a later visit of this browser would read: a store that remembers nothing of this one. */
+async function nextVisit() {
+  vi.resetModules();
+  return (await import('./pendingSwap')).readPendingSwaps(key);
+}
 
 /** Another tab sends a swap after `write` has worked out what to store and before it lands. */
 function whileWriting(write: () => void) {
@@ -134,6 +142,31 @@ describe('when storage will not take a write', () => {
     expect(readPendingSwaps(key)).toHaveLength(0);
     expect(stored()).toEqual([]);
   });
+
+  it('a removal it refused still lets the note go here, and tells whoever is watching', () => {
+    send(1, 'mine');
+    send(2, 'other');
+    expect(held()).toEqual(['mine', 'other']);
+    throwOnRemove();
+    const told = vi.fn();
+    const off = subscribePendingSwaps(told);
+    expect(dropPendingSwap(key, hashOf(1))).toBe(true);
+    off();
+    expect(told).toHaveBeenCalled();
+    expect(held()).toEqual(['other']);
+    expect(dropPendingSwap(key, hashOf(1))).toBe(false);
+  });
+
+  it('a swap noted again after that is held again, even word for word', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    send(1, 'mine');
+    const refusing = throwOnRemove();
+    dropPendingSwap(key, hashOf(1));
+    refusing.mockRestore();
+    expect(held()).toEqual([]);
+    send(1, 'mine');
+    expect(held()).toEqual(['mine']);
+  });
 });
 
 describe('a list left by the page before this one', () => {
@@ -158,6 +191,25 @@ describe('a list left by the page before this one', () => {
     expect(dropPendingSwap(key, hashOf(3))).toBe(true);
     expect(readPendingSwaps(key)).toBe(NO_SWAPS);
     expect(stored()).toEqual([]);
+  });
+
+  it('can be let go one by one when storage will not rewrite it', () => {
+    old();
+    expect(held()).toEqual(['old', 'older']);
+    throwOnWrite();
+    expect(dropPendingSwap(key, hashOf(1))).toBe(true);
+    expect(held()).toEqual(['old']);
+    expect(dropPendingSwap(key, hashOf(2))).toBe(true);
+    expect(readPendingSwaps(key)).toBe(NO_SWAPS);
+  });
+
+  it('keeps a learned nonce when a release could not rewrite the list', async () => {
+    old();
+    notePendingNonce(key, hashOf(1), 7);
+    throwOnWrite();
+    dropPendingSwap(key, hashOf(1));
+    const later = await nextVisit();
+    expect(later.find((s) => s.hash === hashOf(1))?.nonce).toBe(7);
   });
 
   it('letting one of its notes go keeps what another tab writes', () => {

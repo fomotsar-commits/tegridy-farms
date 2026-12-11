@@ -15,6 +15,17 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-10: splitting one storage write into one per item kept the fallback for saving and lost it for removing
+
+**Believed:** the per-entry store handled a browser that refuses storage as the single list
+had: its test made `setItem` throw, and held, learned and let go all passed.
+
+**Measured:** that note lived only in memory. For a note already stored, a refused `setItem`
+or `removeItem` left it there and Release did nothing. The one `write` it replaced had caught
+both and kept the shorter list in memory (found in review).
+
+**Do:** when one write becomes several, test each operation refusing AFTER the data is stored.
+
 ## 2026-12-10: a test that reads one storage key keeps passing after the data moves, when it asserts there is nothing there
 
 **Believed:** the tests that read the pending-swap key would go red when notes moved to one key

@@ -37,6 +37,8 @@ function parse(x: unknown): PendingSwap | null {
 
 /** Entries storage would not take, which this tab holds itself. */
 const memory = new Map<string, string>();
+/** Notes let go here that storage would not remove, by entry key: not held in this tab again. */
+const letGo = new Set<string>();
 /** The last list parsed for a key, so an unchanged note keeps its identity between reads. */
 const parsed = new Map<string, { raw: string; notes: readonly PendingSwap[] }>();
 const listeners = new Set<() => void>();
@@ -83,7 +85,8 @@ export function readPendingSwaps(key: string): readonly PendingSwap[] {
   for (const [k, v] of found) {
     for (const note of notesIn(v)) {
       // Never one under another note's name: what is drawn must be able to be let go.
-      if (k === key || k === entryKey(key, note.hash)) byHash.set(note.hash, note);
+      if (k !== key && k !== entryKey(key, note.hash)) continue;
+      if (!letGo.has(entryKey(key, note.hash))) byHash.set(note.hash, note);
     }
   }
   const all = [...byHash.values()].sort((a, b) => b.sentAt - a.sentAt || b.hash.localeCompare(a.hash));
@@ -95,6 +98,7 @@ export function readPendingSwaps(key: string): readonly PendingSwap[] {
 function put(key: string, note: PendingSwap): void {
   const entry = entryKey(key, note.hash);
   const raw = JSON.stringify(note);
+  if (letGo.delete(entry)) parsed.delete(key);
   try {
     localStorage.setItem(entry, raw);
     memory.delete(entry);
@@ -119,26 +123,25 @@ export function subscribePendingSwaps(listener: () => void): () => void {
 
 /** True when there was a note to drop. */
 export function dropPendingSwap(key: string, hash: string): boolean {
+  if (!readPendingSwaps(key).some((n) => n.hash === hash)) return false;
   const entry = entryKey(key, hash);
-  let had = memory.delete(entry);
+  memory.delete(entry);
   try {
-    if (localStorage.getItem(entry) !== null) {
-      localStorage.removeItem(entry);
-      had = true;
-    }
-    // The bare key's list is rewritten only when it holds this one.
+    // The list first: its copy may lack the nonce, so the entry goes only once that copy has.
     const list = notesIn(localStorage.getItem(key) ?? '[]');
     const rest = list.filter((n) => n.hash !== hash);
     if (rest.length < list.length) {
       if (rest.length) localStorage.setItem(key, JSON.stringify(rest));
       else localStorage.removeItem(key);
-      had = true;
     }
+    localStorage.removeItem(entry);
   } catch {
-    // Storage is shut: memory was all there was.
+    // Storage would not take it: this tab stops holding the note all the same.
+    letGo.add(entry);
+    parsed.delete(key);
   }
-  if (had) changed();
-  return had;
+  changed();
+  return true;
 }
 
 /** A note from the old list gets an entry of its own here: the list is not rewritten for it. */

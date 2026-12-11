@@ -42,6 +42,8 @@ function parse(x: unknown): WalletAsk | null {
 
 /** Entries storage would not take, which this tab holds itself. */
 const memory = new Map<string, string>();
+/** Marks let go here that storage would not remove, by entry key: not held in this tab again. */
+const letGo = new Set<string>();
 /** The last list parsed for a key, so an unchanged mark keeps its identity between reads. */
 const parsed = new Map<string, { raw: string; asks: readonly WalletAsk[] }>();
 const listeners = new Set<() => void>();
@@ -82,7 +84,7 @@ export function readAsks(key: string): readonly WalletAsk[] {
   const raw = raws.join('\n');
   const hit = parsed.get(key);
   if (hit?.raw === raw) return hit.asks;
-  const found = raws.flatMap(asksIn).sort((a, b) => b.at - a.at || b.id.localeCompare(a.id)).slice(0, MAX_ASKS);
+  const found = raws.flatMap(asksIn).filter((a) => !letGo.has(entryKey(key, a.id))).sort((a, b) => b.at - a.at || b.id.localeCompare(a.id)).slice(0, MAX_ASKS);
   const asks = found.length ? found : NO_ASKS;
   parsed.set(key, { raw, asks });
   return asks;
@@ -106,6 +108,7 @@ const drawable = (what: string): string => what.replace(UNDRAWABLE, '').slice(0,
 function put(key: string, ask: WalletAsk): void {
   const entry = entryKey(key, ask.id);
   const raw = JSON.stringify(ask);
+  if (letGo.delete(entry)) parsed.delete(key);
   try {
     localStorage.setItem(entry, raw);
     memory.delete(entry);
@@ -145,7 +148,12 @@ export function clearAsking(key: string, id: string): boolean {
       had = true;
     }
   } catch {
-    // Storage is shut: memory was all there was.
+    // Storage would not take it: this tab stops holding the mark all the same.
+    if (!letGo.has(entry) && rawAsks(key).flatMap(asksIn).some((a) => a.id === id)) {
+      letGo.add(entry);
+      parsed.delete(key);
+      had = true;
+    }
   }
   if (had) changed();
   return had;
