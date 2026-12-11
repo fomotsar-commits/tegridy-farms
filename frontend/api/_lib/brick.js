@@ -2,8 +2,10 @@
 //
 // The island draws a wallet's brick on a floor from this answer alone, and takes no figure from
 // the ask. Made from the chain on each ask, like the position link: lit, the day it went in, what
-// the floor keeps and the coin, each by the rule the page uses in the browser. A failed read is a
-// 503, never a 200 with a guess and never a partial document. brick.test.js holds each copy here.
+// the floor keeps and the coin, each by the rule the page uses in the browser. The trades since
+// the day are the volume counter's rows for the pool (countTrades), or null when it has not kept
+// them all. A failed read is a 503, never a 200 with a guess and never a partial document.
+// brick.test.js holds each copy here.
 
 import { checkGlobalLimit, checkRateLimit } from "./ratelimit.js";
 import { logSafe } from "./logSafe.js";
@@ -322,6 +324,53 @@ async function readLitSince(rpc, share, held, chainNow) {
   return null;
 }
 
+// ── the trades: the volume counter's row for each swap (migration 034) ────────────────────
+
+/** The counter runs every five minutes: a count whose last finished run is older than this is not given. */
+export const TRADES_FRESH_S = 15 * 60;
+/** One try of the two database reads. */
+export const DB_TRY_MS = 1500;
+
+/**
+ * The swaps through the pool after `since` (the second the shares went in: a swap in that same
+ * second may have come before them, so it is not counted), from the volume counter's rows
+ * (scripts/venue-volume.mjs keepPoolSwaps). Null, never a guess, unless every swap since then is
+ * a row: no database, a pool the counter's marks do not cover since then, a counter with no
+ * finished run in TRADES_FRESH_S, or a read that fails. A null is "not counted": the island
+ * waits, and the add's picture does not need it.
+ */
+export async function countTrades(pool, since, chainNow, { deadline = Date.now() + READ_BUDGET_MS, fetchImpl = globalThis.fetch } = {}) {
+  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_KEY;
+  const left = deadline - Date.now();
+  if (!url || !key || left < 250) return null;
+  const get = (path, headers = {}) =>
+    fetchImpl(`${url}/rest/v1/${path}`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: "application/json", ...headers },
+      signal: AbortSignal.timeout(Math.min(left, DB_TRY_MS)),
+    });
+  try {
+    const p = encodeURIComponent(pool);
+    const [counter, swaps] = await Promise.all([
+      get("venue_volume?source=eq.solana-pools&select=counted_to,cursor"),
+      get(`venue_pool_swaps?pool=eq.${p}&block_time=gt.${since}&select=signature&limit=1`, { Prefer: "count=exact" }),
+    ]);
+    if (counter.status !== 200 || (swaps.status !== 200 && swaps.status !== 206)) return null;
+    const rows = await counter.json();
+    const row = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+    const countedTo = Math.floor(Date.parse(row?.counted_to ?? "") / 1000);
+    if (!Number.isSafeInteger(countedTo) || chainNow - countedTo > TRADES_FRESH_S) return null;
+    // The mark must be this pool's, still at its cursor entry, and from no later than the shares.
+    const mark = row.cursor?.kept?.[pool];
+    if (!mark || typeof mark.at !== "string" || mark.at !== row.cursor[pool] || !Number.isSafeInteger(mark.from) || mark.from < 0 || mark.from > since) return null;
+    const total = /\/(\d+)$/.exec(swaps.headers.get("content-range") ?? "")?.[1];
+    return total === undefined ? null : Number(total);
+  } catch (err) {
+    console.error("brick trades:", logSafe(err));
+    return null;
+  }
+}
+
 /** The answer for one pool and wallet, every field, or a throw. `{ notPool }` when the pool is not one of the program's. */
 export async function readFloor(pool, wallet, { programId = CP_SWAP_PROGRAM, deadline = Date.now() + READ_BUDGET_MS } = {}) {
   const rpc = rpcWithin(deadline);
@@ -344,7 +393,8 @@ export async function readFloor(pool, wallet, { programId = CP_SWAP_PROGRAM, dea
     const share = { pool, vault0: p.token0Vault, vault1: p.token1Vault, lpAccount: holding[0].address, lpMint: p.lpMint, owner: wallet, programId };
     since = await readLitSince(rpc, share, holding[0].amount, chainNow);
   }
-  return { pool, wallet, coin, lit, lit_since_unix: since, trades: null, floor_keeps_pct: keeps, as_of_unix: chainNow };
+  const trades = since === null ? null : await countTrades(pool, since, chainNow, { deadline });
+  return { pool, wallet, coin, lit, lit_since_unix: since, trades, floor_keeps_pct: keeps, as_of_unix: chainNow };
 }
 
 function setBrickHeaders(res) {
@@ -369,7 +419,8 @@ export async function handleBrick(req, res, { programId = CP_SWAP_PROGRAM } = {}
   // A malformed link costs nothing: it is refused before any limiter is charged.
   const asked = resolveBrick(req.query);
   if (!asked) return res.status(400).json({ error: "Malformed brick link" });
-  // A read costs at most 24 chain calls (a lit brick: 4, and one page of 20 transactions), a position's 3, so
+  // A read costs at most 24 chain calls (a lit brick: 4, and one page of 20 transactions) and, with a day, two
+  // database reads; a position's 3 calls, so
   // the caps are lower than the position's. Both are knobs: BRICK_IP_RPM (30) and BRICK_GLOBAL_RPM (120).
   // A start older than one page is read on for (readLitSince): 21 more chain calls a page, 108 at the most in a
   // read. BRICK_PAGES (5) is that knob; at 1 the read is one page, as the line above counts it.
