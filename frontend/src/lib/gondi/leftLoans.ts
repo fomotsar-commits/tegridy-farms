@@ -11,8 +11,8 @@ export type LeftLoan = {
   /** The NFT it was sent with: a request on it is over once the loan opens. */
   tokenId: bigint | null;
   offer: Pick<LoanOfferJson, 'lender' | 'offerId' | 'nftCollateralAddress'>;
-  /** Its wait had ended unread, so its warning was raised already. */
-  warned: boolean;
+  /** Its first wait has ended, answered or unread: it holds no press of its offer. */
+  ended: boolean;
 };
 
 type Store = {
@@ -20,6 +20,7 @@ type Store = {
   subscribe: (listener: () => void) => () => void;
   leave: (loan: LeftLoan) => void;
   forget: (hash: Hex) => void;
+  end: (hash: Hex) => void;
 };
 
 function createStore(): Store {
@@ -43,6 +44,9 @@ function createStore(): Store {
     forget: (hash) => {
       if (loans.some((l) => l.hash === hash)) set(loans.filter((l) => l.hash !== hash));
     },
+    end: (hash) => {
+      if (loans.some((l) => l.hash === hash && !l.ended)) set(loans.map((l) => (l.hash === hash ? { ...l, ended: true } : l)));
+    },
   };
 }
 
@@ -55,7 +59,7 @@ const stores = new WeakMap<QueryClient, Store>();
  * section watches them whenever it is on screen; a reload ends them. Nothing else finds a new
  * loan for My Loans.
  */
-export function useLeftLoans(): { loans: readonly LeftLoan[]; leave: Store['leave']; forget: Store['forget'] } {
+export function useLeftLoans(): Omit<Store, 'get' | 'subscribe'> & { loans: readonly LeftLoan[] } {
   const qc = useQueryClient();
   let store = stores.get(qc);
   if (!store) {
@@ -63,5 +67,5 @@ export function useLeftLoans(): { loans: readonly LeftLoan[]; leave: Store['leav
     stores.set(qc, store);
   }
   const loans = useSyncExternalStore(store.subscribe, store.get);
-  return { loans, leave: store.leave, forget: store.forget };
+  return { loans, leave: store.leave, forget: store.forget, end: store.end };
 }

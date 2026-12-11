@@ -21,7 +21,7 @@ import { BAND_LABEL, type ShieldHealthBand } from '../../lib/shield/health';
 import { prepareRepay } from '../../lib/shield/preparedAction';
 import { SHIELD_COPY } from '../../lib/shield/automation';
 import type { ShieldPosition } from '../../lib/shield/positions';
-import { useRereadOnReturn, useUnreadStep, useWaitEnded, type useStepSenders } from '../../hooks/useReceiptOutcome';
+import { useRereadOnReturn, useUnreadStep, useWaitEnded, type useStepSenders, type ClosedCards } from '../../hooks/useReceiptOutcome';
 import { CardArt } from '../ui/CardArt';
 
 // One position, its health, and the transaction that fixes it.
@@ -74,10 +74,12 @@ export function ShieldPositionCard({
   position,
   senders,
   carry,
+  closed,
 }: {
   position: ShieldPosition;
   senders?: ReturnType<typeof useStepSenders>;
   carry?: (key: string, position: ShieldPosition | null) => void;
+  closed?: ClosedCards<'repaid'>;
 }) {
   const { address } = useAccount();
   const chainId = useChainId();
@@ -182,7 +184,11 @@ export function ShieldPositionCard({
   const unseenOnce = useWaitEnded(unreadStep === 'unseen', txHash);
   const landedOnce = useWaitEnded(unreadStep === 'landed', txHash);
   const unseen = unseenOnce && !landedOnce && !answered;
-  const repaid = sentKind === 'repay' && (isConfirmed || repaidUnread);
+  // The panel keeps a repayment that confirmed for the card that comes back after a switch.
+  const repaid = (sentKind === 'repay' && (isConfirmed || repaidUnread)) || closed?.how(card) === 'repaid';
+  useEffect(() => {
+    if (repaid) closed?.note(card, 'repaid');
+  }, [repaid, closed, card]);
   useEffect(() => {
     carry?.(card, out ? position : null);
   }, [carry, card, out, position]);
@@ -287,6 +293,7 @@ export function ShieldPositionCard({
                 senders?.note(card, address);
               }
               sendTransaction({
+                account: address,
                 to: prepared.action.to,
                 data: prepared.action.data,
                 value: prepared.action.value,
@@ -342,11 +349,12 @@ export function ShieldPositionCard({
               before you send it again.
             </p>
           )}
-          {(isConfirmed || repaidUnread) && sentKind && (
+          {/* A card that comes back after a switch sent nothing itself: the panel's record says it. */}
+          {((isConfirmed || repaidUnread) && sentKind) || repaid ? (
             <p className="mt-2 text-[11px] leading-snug" style={{ color: '#22c55e' }} role="status">
-              {STEP_CONFIRMED[sentKind]}
+              {STEP_CONFIRMED[(isConfirmed || repaidUnread) && sentKind ? sentKind : 'repay']}
             </p>
-          )}
+          ) : null}
         </div>
       ) : (
         <p className="mt-3 text-[11px] leading-snug" style={{ color: '#FFD37C' }} role="status">

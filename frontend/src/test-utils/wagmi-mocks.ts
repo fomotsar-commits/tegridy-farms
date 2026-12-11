@@ -107,6 +107,8 @@ interface WagmiMockState {
   receiptChain: number | undefined;
   /** Receipts set for one transaction, apart from the write's. */
   receipts: Map<string, Partial<WriteStatus>>;
+  /** What the next `writeContractAsync` returns; unset, a promise that never settles. */
+  writeHold: Promise<Address> | null;
 }
 
 function defaultWriteStatus(): WriteStatus {
@@ -131,6 +133,7 @@ function defaultState(): WagmiMockState {
     lastWriter: null,
     receiptChain: undefined,
     receipts: new Map(),
+    writeHold: null,
   };
 }
 
@@ -155,6 +158,7 @@ export const wagmiMock = {
     state.lastWriter = next.lastWriter;
     state.receiptChain = next.receiptChain;
     state.receipts = next.receipts;
+    state.writeHold = next.writeHold;
   },
   /** Receipts are found on `chainId` alone. A wait that names no chain asks the wallet's, as in wagmi. */
   onlyReceiptsOn(chainId: number) {
@@ -163,6 +167,16 @@ export const wagmiMock = {
   /** The receipt of `hash` alone, apart from the write's: a wait for that hash reads it. */
   setReceiptFor(hash: Address, partial: Partial<WriteStatus>) {
     state.receipts.set(hash.toLowerCase(), partial);
+  },
+  /** The next `writeContractAsync` settles when the test says: its wallet sends (`send`) or refuses. */
+  holdWrite(): { send: (hash: Address) => void; refuse: (error: unknown) => void } {
+    let send: (hash: Address) => void = () => {};
+    let refuse: (error: unknown) => void = () => {};
+    state.writeHold = new Promise<Address>((resolve, reject) => {
+      send = resolve;
+      refuse = reject;
+    });
+    return { send, refuse };
   },
   /** `isPending` and `data` follow the write hook last pressed, not every write hook on the page. */
   pendingPerHook() {
@@ -316,8 +330,16 @@ vi.mock('wagmi', () => {
       self.current = me;
     }
     const mine = !state.pendingPerHook || state.lastWriter === self.current;
+    const writeContract = state.pendingPerHook ? self.current.write : state.writeContractMock;
     return {
-      writeContract: state.pendingPerHook ? self.current.write : state.writeContractMock,
+      writeContract,
+      // The same press, as a promise of its hash: one the test holds, or one that never settles.
+      writeContractAsync: (...args: unknown[]) => {
+        (writeContract as (...a: unknown[]) => unknown)(...args);
+        const hold = state.writeHold;
+        state.writeHold = null;
+        return hold ?? new Promise<Address>(() => {});
+      },
       data: mine ? state.writeStatus.hash : undefined,
       isPending: state.writeStatus.isPending && mine,
       error: state.writeStatus.isTxError ? new Error('write failed') : undefined,
@@ -326,6 +348,8 @@ vi.mock('wagmi', () => {
   };
 
   const useWaitForTransactionReceipt = (opts?: { hash?: string; chainId?: number }) => {
+    // A hook that sent nothing waits for nothing, as in wagmi (its query is disabled).
+    if (state.pendingPerHook && !opts?.hash) return { data: undefined, isLoading: false, isSuccess: false, isError: false, error: null };
     // Asked on a chain that does not hold it: no receipt, ever. Still waiting while there is a hash.
     if (state.receiptChain !== undefined && (opts?.chainId ?? state.chainId) !== state.receiptChain) {
       return { data: undefined, isLoading: !!opts?.hash, isSuccess: false, isError: false, error: null };

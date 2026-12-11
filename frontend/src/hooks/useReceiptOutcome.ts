@@ -6,7 +6,7 @@ import {
   replacedStillShown,
   surfaceReplacedTx,
   surfaceUnconfirmedTx,
-  unconfirmedStillShown,
+  unconfirmedClosed,
   withdrawUnconfirmedTx,
   type ReceiptQueryLike,
   type ReceiptReplacement,
@@ -22,21 +22,17 @@ import {
  */
 export function useReceiptOutcome(
   query: ReceiptQueryLike,
-  opts: { hash: `0x${string}` | undefined; chainId: number; repeatCost: string; reread?: () => unknown; landed?: boolean; sender?: string | null; warned?: boolean },
+  opts: { hash: `0x${string}` | undefined; chainId: number; repeatCost: string; reread?: () => unknown; landed?: boolean; sender?: string | null },
 ): ReturnType<typeof receiptOutcome> & { isRereading: boolean; waitEnded: boolean } {
-  const { hash, chainId, repeatCost, reread, landed, sender, warned } = opts;
+  const { hash, chainId, repeatCost, reread, landed, sender } = opts;
   const outcome = receiptOutcome(query, hash);
   const step = useUnreadStep(outcome.isReceiptUnreadable, hash, reread, landed);
-  // `warned`: another wait raised this hash's warning already, so one closed stays closed here too.
-  const before = useRef<{ hash?: string; step?: string | null }>(warned ? { hash, step: 'unseen' } : {});
   useEffect(() => {
-    const was = before.current;
-    before.current = { hash, step };
     if (!hash || !step || step === 'reading') return;
     if (step === 'landed') return withdrawUnconfirmedTx(hash);
-    // A wallet switch re-words the warning in place (same id) while it is up; it never raises
-    // a warning the visitor closed or that timed out.
-    if (was.hash === hash && was.step === 'unseen' && !unconfirmedStillShown(hash)) return;
+    // A wallet switch re-words the warning in place (same id) while it is up. One the visitor
+    // closed, or that timed out, stays down: through a wait begun again and another wait for it.
+    if (unconfirmedClosed(hash)) return;
     surfaceUnconfirmedTx(toast, { hash, explorerUrl: getTxUrl(chainId, hash), repeatCost, sender });
   }, [step, hash, chainId, repeatCost, sender]);
   const answered = outcome.isSuccess || outcome.isReverted || outcome.isReplaced;
@@ -177,6 +173,27 @@ export function useStepSenders(): { note: (card: string, wallet: string) => void
     };
   });
   return senders;
+}
+
+/** How each card's closing step ended, by card: see useClosedCards. */
+export type ClosedCards<S extends string> = { note: (card: string, how: S) => void; how: (card: string) => S | undefined };
+
+/**
+ * How each card's closing step (a repayment, a claim) ended once it confirmed, by card. Held by
+ * the list: the card that comes back after a switch is new, and the book and the chain read the
+ * loan open until they are read again, so it offered the step a second time, which only reverts.
+ */
+export function useClosedCards<S extends string>(): ClosedCards<S> {
+  const [closed] = useState(() => {
+    const all = new Map<string, S>();
+    return {
+      note: (card: string, how: S) => {
+        all.set(card, how);
+      },
+      how: (card: string) => all.get(card),
+    };
+  });
+  return closed;
 }
 
 /**

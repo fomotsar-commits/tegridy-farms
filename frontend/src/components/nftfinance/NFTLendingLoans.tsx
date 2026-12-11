@@ -30,7 +30,7 @@ import { CardArt } from '../ui/CardArt';
 import { LoanTimeline } from './LoanTimeline';
 import { FinePrint } from '../ui/FinePrint';
 import { useCountdown } from '../../hooks/useCountdown';
-import { useReceiptOutcome, useRereadOnReturn, useStepSenders } from '../../hooks/useReceiptOutcome';
+import { useClosedCards, useReceiptOutcome, useRereadOnReturn, useStepSenders, type ClosedCards } from '../../hooks/useReceiptOutcome';
 import { useCarriedRows } from '../../hooks/useCarriedRows';
 import { surfaceTxError, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 import {
@@ -106,6 +106,7 @@ export function MyLoansTab() {
   const { shown, carry } = useCarriedRows(rows, (r) => r.loanId);
   const openShown = shown.filter((r) => r.status === 'open');
   const senders = useStepSenders();
+  const closed = useClosedCards<BookLoan['status']>();
 
   const hashes = useReadContracts({
     contracts: openShown.map((r) => ({
@@ -144,7 +145,7 @@ export function MyLoansTab() {
             const i = openShown.indexOf(row);
             const read = i >= 0 ? hashes.data?.[i] : undefined;
             const chainHash = read?.status === 'success' ? (read.result as Hex) : read?.status === 'failure' || (i >= 0 && hashes.isError) ? 'unread' : undefined;
-            return <LoanCard key={row.loanId} row={row} chainHash={chainHash} userAddress={address} carry={carry} senders={senders} />;
+            return <LoanCard key={row.loanId} row={row} chainHash={chainHash} userAddress={address} carry={carry} senders={senders} closed={closed} />;
           })}
         </div>
       )}
@@ -251,12 +252,13 @@ const REPEAT_COST: Record<LoanStep, string> = {
   claim: SETTLED_COST,
 };
 
-function LoanCard({ row, chainHash, userAddress, carry, senders }: {
+function LoanCard({ row, chainHash, userAddress, carry, senders, closed }: {
   row: BookLoan;
   chainHash: Hex | 'unread' | undefined;
   userAddress: Address;
   carry: (loanId: string, row: BookLoan | null) => void;
   senders: ReturnType<typeof useStepSenders>;
+  closed: ClosedCards<BookLoan['status']>;
 }) {
   const chainId = useChainId();
   const refreshBook = useRefreshBook();
@@ -268,8 +270,13 @@ function LoanCard({ row, chainHash, userAddress, carry, senders }: {
   const end = loanEnd(loan);
   const countdown = useCountdown(end);
 
-  // What the book answered about this card's own closing step, ahead of the list it rewrites.
-  const [closedAs, setClosedAs] = useState<BookLoan['status']>();
+  // What the book answered about this card's own closing step, ahead of the list it rewrites;
+  // the list keeps it for the card that comes back after a switch.
+  const [closedAs, setClosedHere] = useState<BookLoan['status'] | undefined>(() => closed.how(row.loanId));
+  const setClosedAs = (how: BookLoan['status'] | undefined) => {
+    setClosedHere(how);
+    if (how) closed.note(row.loanId, how);
+  };
   const status = closedAs ?? row.status;
   // The record says open; the chain decides. Same hash: open. Zero: closed since the
   // record (repaid, claimed or refinanced). Anything else or no read: no button.
@@ -399,12 +406,13 @@ function LoanCard({ row, chainHash, userAddress, carry, senders }: {
       senders.note(row.loanId, userAddress);
     }
     if (repayStep === 'wrap') {
-      tx.writeContract({ chainId: CHAIN_ID, address: WETH_ADDRESS, abi: WETH_DEPOSIT_ABI, functionName: 'deposit', value: wethShort! }, onError('NFTLendingLoans.wrap'));
+      tx.writeContract({ account: userAddress, chainId: CHAIN_ID, address: WETH_ADDRESS, abi: WETH_DEPOSIT_ABI, functionName: 'deposit', value: wethShort! }, onError('NFTLendingLoans.wrap'));
     } else if (repayStep === 'approve') {
-      tx.writeContract({ chainId: CHAIN_ID, address: WETH_ADDRESS, abi: ERC20_ABI, functionName: 'approve', args: [GONDI_LOAN_ADDRESS, owedPadded] }, onError('NFTLendingLoans.approve'));
+      tx.writeContract({ account: userAddress, chainId: CHAIN_ID, address: WETH_ADDRESS, abi: ERC20_ABI, functionName: 'approve', args: [GONDI_LOAN_ADDRESS, owedPadded] }, onError('NFTLendingLoans.approve'));
     } else {
       tx.writeContract(
         {
+          account: userAddress,
           chainId: CHAIN_ID,
           address: GONDI_LOAN_ADDRESS,
           abi: GONDI_LOAN_ABI,
@@ -422,7 +430,7 @@ function LoanCard({ row, chainHash, userAddress, carry, senders }: {
     setSent('claim');
     setSentBy(userAddress);
     tx.writeContract(
-      { chainId: CHAIN_ID, address: GONDI_LOAN_ADDRESS, abi: GONDI_LOAN_ABI, functionName: 'liquidateLoan', args: [BigInt(row.loanId), loan] },
+      { account: userAddress, chainId: CHAIN_ID, address: GONDI_LOAN_ADDRESS, abi: GONDI_LOAN_ABI, functionName: 'liquidateLoan', args: [BigInt(row.loanId), loan] },
       onError('NFTLendingLoans.claim'),
     );
   };
@@ -710,7 +718,7 @@ function MyOfferRow({ row, carry }: { row: BookOffer; carry: (key: string, row: 
     if (chainId !== CHAIN_ID) { toast.error('Please switch to Ethereum Mainnet'); return; }
     setSentBy(address);
     cancel.writeContract(
-      { chainId: CHAIN_ID, address: GONDI_LOAN_ADDRESS, abi: GONDI_LOAN_ABI, functionName: 'cancelOffer', args: [BigInt(o.offerId)] },
+      { account: address, chainId: CHAIN_ID, address: GONDI_LOAN_ADDRESS, abi: GONDI_LOAN_ABI, functionName: 'cancelOffer', args: [BigInt(o.offerId)] },
       { onError: (err) => surfaceTxError(err, toast, { component: 'NFTLendingLoans.cancelOffer' }) },
     );
   };

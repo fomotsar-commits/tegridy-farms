@@ -6,10 +6,11 @@
 // repay only for a loan whose record matches the contract's stored hash.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { CallExecutionError, ExecutionRevertedError, parseEther, TransactionReceiptNotFoundError } from 'viem';
+import { CallExecutionError, ExecutionRevertedError, parseEther, TransactionReceiptNotFoundError, UserRejectedRequestError } from 'viem';
+import { StrictMode } from 'react';
 import { toast } from 'sonner';
 import { wagmiMock } from '../../test-utils/wagmi-mocks';
-import { noteReplacement } from '../../lib/txErrors';
+import { __resetUnconfirmedForTests, noteReplacement } from '../../lib/txErrors';
 import { renderWithProviders } from '../../test-utils/render';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(), dismiss: vi.fn() } }));
@@ -141,6 +142,7 @@ const posts = () =>
   fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init!.body)) as Record<string, unknown>);
 
 beforeEach(() => {
+  __resetUnconfirmedForTests();
   wagmiMock.reset();
   wagmiMock.setChainId(1);
   wagmiMock.setAccount({ address: WALLET, isConnected: true });
@@ -224,6 +226,19 @@ describe('lend: signing Gondi offers', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve 1.0000 WETH' }));
     expect(writes()[0]).toMatchObject({ address: WETH_ADDRESS, functionName: 'approve', args: [LOAN, parseEther('1')] });
     expect(wagmiMock.signTypedData()).not.toHaveBeenCalled();
+  });
+
+  // A request paused before the wallet saw it (offline, say) went to whichever wallet was on
+  // screen when it went on, while its notices named the one that pressed. It asks that one.
+  it.each([
+    ['wrap', parseEther('0.4'), 0n, 'Wrap 0.6000 ETH to WETH'],
+    ['approval', parseEther('5'), parseEther('0.5'), 'Approve 1.0000 WETH'],
+  ] as const)("the offer form's %s asks the wallet that pressed it, and no other", (_, held, approved, button) => {
+    weth(held, approved);
+    renderWithProviders(<NFTLendingSection />);
+    fillLend();
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    expect(writes()[0]).toMatchObject({ account: WALLET });
   });
 
   // Owner, 2026-11-08: "the green button stays faded throughout the whole process". It was a
@@ -744,6 +759,169 @@ describe('borrow: taking an offer', () => {
     await waitFor(() => expect(recordedTx()).toEqual([mined]));
   }, 15_000);
 
+  it.each(['Approve NFT', 'Take Loan'] as const)('%s asks the wallet that pressed it, and no other', async (button) => {
+    await pressedOnTheOffer(button);
+    expect(writes()[0]).toMatchObject({ account: WALLET });
+  });
+
+  // The card is new after a tab or a filter, and it held nothing: another wallet could take a
+  // second loan from a one-loan offer while the first was still out.
+  it.each([
+    [
+      'a filter takes its card off screen and back',
+      async () => {
+        book.offers = []; // what the book holds for GNSS Art
+        fireEvent.click(screen.getByRole('button', { name: /GNSS Art/ }));
+        await waitFor(() => expect(screen.queryByText('NAKA · any NFT')).toBeNull());
+        book.offers = [{ offer: bookOffer(), signature: SIG, createdAt: '' }];
+        fireEvent.click(screen.getByRole('button', { name: /Nakamigos/ }));
+      },
+    ],
+    [
+      'the visitor opens My Loans and comes back',
+      async () => {
+        fireEvent.click(screen.getByRole('tab', { name: 'My Loans' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Borrow' }));
+      },
+    ],
+  ] as const)("a loan still out holds another wallet's Take Loan on its offer when %s, until its wait ends", async (_, away) => {
+    const first = `0x${'e4'.repeat(32)}` as const;
+    wagmiMock.pendingPerHook(); // the card that comes back sent nothing
+    const { pick, switchTo } = await pressedOnTheOffer('Take Loan');
+    wagmiMock.setWriteStatus({ hash: first, isConfirming: true });
+    switchTo(WALLET);
+    await away();
+    // A filter keeps the section's open card open; a tab change closes it.
+    const offer = await screen.findByText('NAKA · any NFT');
+    if (!screen.queryByRole('spinbutton', { name: /Your NAKA to lock/ })) fireEvent.click(offer);
+    switchTo(OTHER);
+    pick('78');
+    const held = screen.getByRole('button', { name: `Waiting for the loan from ${SENDER}` }) as HTMLButtonElement;
+    expect(held.disabled).toBe(true);
+    expect(screen.getByText(LOAN_RELOAD_LINE)).toBeTruthy();
+    // Its wait ends unread: the offer is free again.
+    wagmiMock.setReceiptFor(first, { receiptError: new TransactionReceiptNotFoundError({ hash: first }) });
+    switchTo(OTHER);
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Take Loan' }) as HTMLButtonElement).disabled).toBe(false));
+  }, 15_000);
+
+  // The card had nothing to hand on while the wallet's prompt was open: the loan has no hash
+  // until the wallet sends it, and the card that would have followed it was gone by then.
+  it('a loan whose wallet prompt is still open when the visitor opens My Loans is saved when it opens', async () => {
+    const first = `0x${'e5'.repeat(32)}` as const;
+    wagmiMock.pendingPerHook(); // My Loans' own buttons sent nothing
+    const wallet = wagmiMock.holdWrite();
+    const { switchTo } = await pressedOnTheOffer('Take Loan');
+    wagmiMock.setWriteStatus({ isPending: true });
+    switchTo(WALLET);
+    fireEvent.click(screen.getByRole('tab', { name: 'My Loans' }));
+    vi.mocked(toast.success).mockClear();
+    wagmiMock.setReceiptFor(first, { isSuccess: true });
+    wallet.send(first);
+    await waitFor(() => expect(recordedTx()).toEqual([first]));
+    expect(toast.success).toHaveBeenCalledWith('Loan opened. The WETH is in your wallet.');
+    await waitFor(() => expect(posts()).toContainEqual({ action: 'loan-request-sync', collection: NAKA, tokenId: '77' }));
+  }, 15_000);
+
+  it('a loan the wallet refuses while its card is on screen is said', async () => {
+    const wallet = wagmiMock.holdWrite();
+    await pressedOnTheOffer('Take Loan');
+    vi.mocked(toast.info).mockClear();
+    wallet.refuse(new UserRejectedRequestError(new Error('User rejected the request.')));
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith('Cancelled'));
+  });
+
+  // React mounts a card twice in development: the card follows the loan it sent, and the section
+  // does not follow it too, which said and saved it twice.
+  it('a loan sent while its card is on screen is followed by the card alone', async () => {
+    const first = `0x${'e6'.repeat(32)}` as const;
+    wagmiMock.pendingPerHook();
+    book.offers = [{ offer: bookOffer(), signature: SIG, createdAt: '' }];
+    weth(parseEther('5'), parseEther('5'));
+    offerChecks();
+    wagmiMock.setReadResult({ functionName: 'ownerOf', address: NAKA, result: WALLET });
+    wagmiMock.setReadResult({ functionName: 'getApproved', address: NAKA, result: LOAN });
+    // A new element each time: React draws nothing again for the same one.
+    const page = () => (
+      <StrictMode>
+        <NFTLendingSection />
+      </StrictMode>
+    );
+    const view = renderWithProviders(page());
+    fireEvent.click(screen.getByRole('tab', { name: 'Borrow' }));
+    fireEvent.click(await screen.findByText('NAKA · any NFT'));
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Your NAKA to lock/ }), { target: { value: '77' } });
+    const wallet = wagmiMock.holdWrite();
+    fireEvent.click(screen.getByRole('button', { name: 'Take Loan' }));
+    wallet.send(first);
+    await new Promise((r) => setTimeout(r, 50));
+    wagmiMock.setWriteStatus({ hash: first, isSuccess: true });
+    view.rerender(page());
+    await waitFor(() => expect(recordedTx()).toEqual([first]));
+    await new Promise((r) => setTimeout(r, 150));
+    expect(recordedTx()).toEqual([first]);
+  }, 15_000);
+
+  // One warning per transaction on the page. A tab back in front waits for the receipt again,
+  // and a wait begun again, or a second wait for it, raised the warning the visitor closed.
+  const unconfirmedOf = (hash: string) =>
+    vi.mocked(toast.warning).mock.calls.filter(([, o]) => (o as { id: string }).id === `unconfirmed-${hash}`).map(([, o]) => o as { onDismiss?: () => void });
+
+  it('a loan warning the visitor closed is not raised again when its wait begins again and ends unread', async () => {
+    const first = `0x${'e1'.repeat(32)}` as const;
+    wagmiMock.pendingPerHook(); // the approval sent nothing
+    const { switchTo } = await pressedOnTheOffer('Take Loan');
+    wagmiMock.setWriteStatus({ hash: first, receiptError: new TransactionReceiptNotFoundError({ hash: first }) });
+    switchTo(WALLET);
+    await waitFor(() => expect(unconfirmedOf(first)).toHaveLength(1));
+    unconfirmedOf(first)[0]!.onDismiss?.();
+    // The tab is back in front: the same receipt is waited for again, and again not read.
+    wagmiMock.setWriteStatus({ receiptError: undefined, isConfirming: true });
+    switchTo(WALLET);
+    wagmiMock.setWriteStatus({ isConfirming: false, receiptError: new TransactionReceiptNotFoundError({ hash: first }) });
+    switchTo(WALLET);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(unconfirmedOf(first)).toHaveLength(1);
+  });
+
+  it('a loan warning the visitor closed is not raised again when the next press takes the slot and the wait begins again', async () => {
+    const first = `0x${'e2'.repeat(32)}` as const;
+    const { pick, switchTo } = await pressedOnTheOffer('Take Loan');
+    wagmiMock.setWriteStatus({ hash: first, isConfirming: true });
+    switchTo(OTHER);
+    pick('78');
+    wagmiMock.setWriteStatus({ isConfirming: false, receiptError: new TransactionReceiptNotFoundError({ hash: first }) });
+    switchTo(OTHER);
+    await waitFor(() => expect(unconfirmedOf(first).length).toBeGreaterThan(0));
+    unconfirmedOf(first).at(-1)!.onDismiss?.();
+    const raised = unconfirmedOf(first).length;
+    wagmiMock.setReceiptFor(first, { isConfirming: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Take Loan' }));
+    wagmiMock.setWriteStatus({ hash: `0x${'c2'.repeat(32)}`, isConfirming: true, receiptError: undefined });
+    switchTo(OTHER);
+    wagmiMock.setReceiptFor(first, { receiptError: new TransactionReceiptNotFoundError({ hash: first }) });
+    switchTo(OTHER);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(unconfirmedOf(first)).toHaveLength(raised);
+  }, 15_000);
+
+  it('a loan warning raised off screen and closed is not raised again when the visitor comes back to the lending page', async () => {
+    const first = `0x${'e3'.repeat(32)}` as const;
+    wagmiMock.pendingPerHook(); // My Loans' own buttons sent nothing
+    const { switchTo, view } = await pressedOnTheOffer('Take Loan');
+    wagmiMock.setWriteStatus({ hash: first, isConfirming: true });
+    switchTo(WALLET);
+    fireEvent.click(screen.getByRole('tab', { name: 'My Loans' }));
+    wagmiMock.setReceiptFor(first, { receiptError: new TransactionReceiptNotFoundError({ hash: first }) });
+    switchTo(WALLET);
+    await waitFor(() => expect(unconfirmedOf(first)).toHaveLength(1));
+    unconfirmedOf(first)[0]!.onDismiss?.();
+    view.rerender(<div />);
+    view.rerender(<NFTLendingSection />);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(unconfirmedOf(first)).toHaveLength(1);
+  }, 15_000);
+
   // A request on the NFT a loan locked is over: the NFT the loan was sent with, not the one picked since.
   it("a loan that opens after another wallet picked its own NFT closes the request on the loan's NFT", async () => {
     const { pick, switchTo } = await pressedOnTheOffer('Take Loan');
@@ -1029,7 +1207,7 @@ describe('lend: what the offer means and where it stands', () => {
     wagmiMock.setWriteStatus({ hash: undefined, isConfirming: false });
     touch('13');
     await waitFor(() => expect((screen.getByRole('button', { name: otherStep }) as HTMLButtonElement).disabled).toBe(false));
-  });
+  }, 15_000);
 
   it.each([
     ['wrap', parseEther('0.5'), 0n, 'Wrap 0.5000 ETH to WETH', parseEther('5'), 0n, 'Approve 1.0000 WETH'],
@@ -1484,6 +1662,20 @@ describe('my loans: only a loan the chain confirms gets a button', () => {
     expect(arg.loan).toEqual(loanFromJson(loanJson));
   });
 
+  it.each([
+    ['wrap', WALLET, 0n, parseEther('5'), /^Wrap .* ETH to WETH$/, false],
+    ['approval', WALLET, parseEther('5'), 0n, /^Approve WETH to repay$/, false],
+    ['repayment', WALLET, parseEther('5'), parseEther('5'), /^Repay Loan$/, false],
+    ['claim', LENDER, parseEther('5'), parseEther('5'), /^Claim the NFT$/, true],
+  ] as const)('the %s asks the wallet that pressed it, and no other', async (_, who, held, approved, button, late) => {
+    const start = String(NOW - 31 * 86400);
+    const loan: LoanJson = late ? { ...loanJson, startTime: start, tranche: [{ ...loanJson.tranche[0]!, startTime: start }] } : loanJson;
+    wagmiMock.setAccount({ address: who });
+    const card = (await openMyLoans(loanHash(loanFromJson(loan)), loan, held, approved)).closest('div.relative') as HTMLElement;
+    fireEvent.click(await within(card).findByRole('button', { name: button }));
+    expect(writes()[0]).toMatchObject({ account: who });
+  });
+
   // An unread step may have landed. The warning prices a repeat of THAT step, and the card
   // reads the WETH again, or its button still offers the step.
   it.each([
@@ -1679,6 +1871,32 @@ describe('my loans: only a loan the chain confirms gets a button', () => {
     expect(screen.getByText('No loans yet.')).toBeTruthy();
   });
 
+  // The card that comes back is new, and the book and the chain still read the loan open until
+  // they are read again: it offered the step that closed it a second time, which only reverts.
+  it.each([
+    ['repayment', WALLET, 'Repay Loan', `Loan repaid. The NFT is back in wallet ${BORROWER}.`, false],
+    ['claim', LENDER, 'Claim the NFT', 'NFT claimed. It is in wallet 0x4444...4444 now.', true],
+  ] as const)('a %s that confirmed while a wallet the loan does not list was on screen is not offered again back on its sender', async (_, who, button, said, late) => {
+    const start = String(NOW - 31 * 86400);
+    const loan: LoanJson = late ? { ...loanJson, startTime: start, tranche: [{ ...loanJson.tranche[0]!, startTime: start }] } : loanJson;
+    book.listedFor = [WALLET, LENDER];
+    const { card, switchTo } = await twoWallets(who, who, loan);
+    fireEvent.click(within(card()).getByRole('button', { name: button }));
+    wagmiMock.setWriteStatus({ hash: `0x${'2'.repeat(64)}`, isConfirming: true });
+    await waitFor(() => expect(within(card()).getByRole('button', { name: 'Confirming...' })).toBeTruthy(), TICK);
+    switchTo(STRANGER);
+    vi.mocked(toast.success).mockClear();
+    wagmiMock.setWriteStatus({ isConfirming: false, isSuccess: true });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(said), TICK);
+    await waitFor(() => expect(screen.queryByText('Loan #3')).toBeNull(), TICK);
+    // The card let the answered wait go (tx.reset); the book still lists the loan open.
+    wagmiMock.setWriteStatus({ hash: undefined, isSuccess: false });
+    switchTo(who);
+    await screen.findByText('Loan #3');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(within(card()).queryByRole('button', { name: button })).toBeNull();
+  });
+
   // Kept while its wallet's prompt is open, it said the step was on its way before it was sent.
   it("a borrower's wrap still waiting for its wallet's confirmation says so on the card kept for a wallet the loan does not list", async () => {
     book.listedFor = [WALLET, LENDER];
@@ -1787,6 +2005,7 @@ describe('my loans: only a loan the chain confirms gets a button', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'My Loans' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
     expect(writes()[0]).toMatchObject({ functionName: 'cancelOffer', args: [5n] });
+    expect(writes()[0]).toMatchObject({ account: WALLET });
     wagmiMock.setWriteStatus({ hash: `0x${'5'.repeat(64)}`, isConfirming: true });
     view.rerender(<NFTLendingSection />);
     await screen.findByRole('button', { name: 'Cancelling...' });

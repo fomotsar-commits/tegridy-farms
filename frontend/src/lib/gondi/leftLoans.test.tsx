@@ -7,7 +7,7 @@ import { useLeftLoans, type LeftLoan } from './leftLoans';
 const H1 = `0x${'e'.repeat(64)}` as const;
 const H2 = `0x${'c'.repeat(64)}` as const;
 const offer = { lender: '0x4444444444444444444444444444444444444444', offerId: '5', nftCollateralAddress: '0xd774557b647330C91Bf44cfEAB205095f7E6c367' } as LeftLoan['offer'];
-const loan = (hash: `0x${string}`): LeftLoan => ({ hash, by: undefined, tokenId: 77n, offer, warned: false });
+const loan = (hash: `0x${string}`): LeftLoan => ({ hash, by: undefined, tokenId: 77n, offer, ended: false });
 const within = (client: QueryClient) =>
   function Wrapper({ children }: { children: ReactNode }) {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -34,6 +34,20 @@ describe('the loans no offer card follows', () => {
     });
     act(() => result.current.forget(H1));
     expect(hashes(result.current.loans)).toEqual([H2]);
+  });
+
+  // A card new after a tab or a filter holds its offer while a loan it handed on still waits.
+  it("marks one loan's first wait ended, and only that one", () => {
+    const { result } = renderHook(() => useLeftLoans(), { wrapper: within(new QueryClient()) });
+    act(() => {
+      result.current.leave(loan(H1));
+      result.current.leave(loan(H2));
+    });
+    act(() => result.current.end(H1));
+    expect(result.current.loans.map((l) => [l.hash, l.ended])).toEqual([
+      [H1, true],
+      [H2, false],
+    ]);
   });
 
   it('is one list per query client, which the app makes once per page load', () => {

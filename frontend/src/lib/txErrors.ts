@@ -309,6 +309,7 @@ export function surfaceUnconfirmedTx(
   const from = opts.sender ? ` from wallet ${opts.sender}` : '';
   const id = `unconfirmed-${opts.hash}`;
   unconfirmedShown.set(opts.hash, () => toast.dismiss?.(id));
+  unconfirmedRaised.add(opts.hash);
   const gone = () => unconfirmedShown.delete(opts.hash);
   toast.warning("We couldn't confirm this transaction", {
     id,
@@ -331,6 +332,23 @@ export function unconfirmedStillShown(hash: string): boolean {
   return unconfirmedShown.has(hash);
 }
 
+/** Each transaction warned about on this page load, until its answer is known. */
+const unconfirmedRaised = new Set<string>();
+
+/**
+ * Whether the warning for `hash` was raised and then closed or timed out. A wait begun again (a
+ * tab back in front) or another wait for the same transaction never raises it again.
+ */
+export function unconfirmedClosed(hash: string): boolean {
+  return unconfirmedRaised.has(hash) && !unconfirmedShown.has(hash);
+}
+
+/** Tests share this module: each starts with no warning raised. */
+export function __resetUnconfirmedForTests(): void {
+  unconfirmedShown.clear();
+  unconfirmedRaised.clear();
+}
+
 /**
  * Takes down the unconfirmed warning for `hash`, if one was shown. Once the answer is known,
  * "we can't tell whether it went through" is false. Only for a surface that goes on to say what
@@ -340,6 +358,7 @@ export function unconfirmedStillShown(hash: string): boolean {
 export function withdrawUnconfirmedTx(hash: string): void {
   unconfirmedShown.get(hash)?.();
   unconfirmedShown.delete(hash);
+  unconfirmedRaised.delete(hash);
 }
 
 /**

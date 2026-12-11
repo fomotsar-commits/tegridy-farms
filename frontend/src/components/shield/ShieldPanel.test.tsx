@@ -58,6 +58,8 @@ const state = vi.hoisted(() => ({
     receiptHash: undefined as `0x${string}` | undefined,
   },
   sends: 0,
+  /** What the last press asked the wallet to send. */
+  sent: null as Record<string, unknown> | null,
   /** The transactions the book was asked to record, and how often it was read again. */
   recorded: [] as string[],
   bookReads: 0,
@@ -110,9 +112,10 @@ vi.mock('wagmi', async () => {
       const me = useRef({}).current;
       const mine = state.send.by === me;
       return {
-        sendTransaction: () => {
+        sendTransaction: (request: Record<string, unknown>) => {
           state.send.by = me;
           state.sends += 1;
+          state.sent = request;
         },
         data: mine ? state.send.hash : undefined,
         isPending: mine && state.send.pending,
@@ -173,6 +176,7 @@ beforeEach(() => {
   state.address = undefined;
   state.send = { by: null, hash: undefined, pending: false, refused: false, waiting: false, confirmed: false, unread: false, receiptHash: undefined };
   state.sends = 0;
+  state.sent = null;
   state.recorded = [];
   state.bookReads = 0;
   state.refetched = [];
@@ -524,6 +528,40 @@ describe('a step on its way through a wallet switch', () => {
     expect(screen.queryByRole('button', { name: SHIELD_COPY.signButton.repay })).toBeNull();
     expect(state.recorded).toEqual([HASH]);
     await waitFor(() => expect(state.bookReads).toBe(1));
+    expect(state.sends).toBe(1);
+  });
+
+  // A request paused before the wallet saw it (offline, say) went to whichever wallet was on
+  // screen when it went on, while its notices named the one that pressed. It asks that one.
+  it('a step asks the wallet that pressed it, and no other', () => {
+    mount(buildSnapshot([raw()], NOW));
+    fireEvent.click(screen.getByRole('button', { name: SHIELD_COPY.signButton.repay }));
+    expect(state.sent).toMatchObject({ account: BORROWER });
+  });
+
+  // The card that comes back is new, and the loans still read open until they are read again: it
+  // offered "Review and sign repayment" a second time, which only reverts. It says it is done.
+  it('a repayment that confirmed while another wallet was on screen is not offered again back on the borrower', () => {
+    const view = mount(buildSnapshot([raw()], NOW));
+    fireEvent.click(screen.getByRole('button', { name: SHIELD_COPY.signButton.repay }));
+    state.send.hash = HASH;
+    state.send.waiting = true;
+    view.rerender(<ShieldPanel />);
+    const switchTo = (address: string | undefined) => {
+      state.address = address;
+      state.snapshot = buildSnapshot(address === STRANGER ? [] : [raw()], NOW);
+      view.rerender(<ShieldPanel />);
+    };
+    switchTo(STRANGER);
+    state.send.waiting = false;
+    state.send.confirmed = true;
+    view.rerender(<ShieldPanel />);
+    expect(toast.success).toHaveBeenCalledWith(`Repayment confirmed on-chain. The collateral is back in wallet ${SENDER}.`);
+    expect(screen.queryByText('Loan #4')).toBeNull();
+    switchTo(undefined);
+    expect(screen.getByText(/Loan #4/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: SHIELD_COPY.signButton.repay })).toBeNull();
+    expect(screen.getByText('Repayment confirmed on-chain. The collateral returns to this wallet in the same transaction.')).toBeTruthy();
     expect(state.sends).toBe(1);
   });
 

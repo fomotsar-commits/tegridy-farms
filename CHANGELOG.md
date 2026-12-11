@@ -9,11 +9,19 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-11
 
-- NFT lending, switching wallets while a wrap, an approval, a repayment, a loan or an offer's cancel is still on its way: each notice about it (confirmed, reverted, cancelled, replaced or not confirmed) names the wallet that sent it, a notice already up included, only that wallet's WETH counts as proof it went through, and the other wallet's press of the same step waits, saying whose step it waits for and that a reload stops the wait, instead of reading "Wrapping..." or replacing it. A My Loans card, a loan shield card or an offer row with a step on its way stays through the switch, saying whether that wallet has yet to confirm it, and back on the wallet that sent it the WETH is read again instead of offering the same step twice. When the offer book stops answering after My Loans has read, the cards are kept and the line over them says they are as last read.
+- NFT lending, switching wallets while a wrap, an approval, a repayment, a loan or an offer's cancel is still on its way: each notice about it names the wallet that sent it, a notice already up included.
+- NFT lending, while one wallet's step is on its way, another wallet's press of the same step waits, saying whose step it waits for and that a reload stops the wait, instead of reading "Wrapping..." or replacing it.
+- NFT lending, only the WETH of the wallet that sent a wrap or an approval counts as proof that it went through.
+- NFT lending and the loan shield, a My Loans card, a shield card or an offer row with a step on its way stays through a wallet switch, saying whether that wallet has yet to confirm it.
+- NFT lending and the loan shield, back on the wallet that sent a wrap or an approval, its WETH is read again instead of offering the same step twice.
+- NFT lending, when the offer book stops answering after My Loans has read, the cards are kept and the line over them says they are as last read.
 - NFT lending and the loan shield follow each transaction on Ethereum, where it was sent, after the wallet moves to another network: its notice comes when it confirms, instead of nothing.
-- NFT lending, a repayment or a claim that confirms closes its card at once, on My Loans and on the loan shield, instead of offering it again until the loans are read back.
-- NFT lending, a loan taken from an offer is followed until it has an answer, even after another wallet takes one from the same offer, another tab or collection is picked, or the offer leaves the list: it is saved to My Loans if it opens, and said if it reverts or is cancelled, naming the wallet that sent it.
+- NFT lending and the loan shield, a repayment or a claim that confirms closes its card at once, and the card stays closed when its wallet is back on screen, instead of offering it again until the loans are read back.
+- NFT lending, a loan taken from an offer is followed from the press until it has an answer, even if the visitor opens another tab or collection, another wallet takes one from the same offer, or the offer leaves the list: it is saved to My Loans if it opens, and said if it reverts or is cancelled, naming the wallet that sent it.
+- NFT lending, while a loan is on its way, its offer's Take Loan waits for it after another tab or a filter brings the offer back, instead of letting another wallet take a second one.
 - NFT lending and the loan shield, a loan, a repayment or a claim sped up in the wallet is saved under the transaction that mined, so My Loans shows it, instead of under the one sent, which never mined.
+- NFT lending and the loan shield, a request goes to the wallet that pressed it, and fails if that wallet is no longer connected, instead of going to whichever wallet is on screen when it goes on (after a dropped connection, say).
+- NFT lending, a "We couldn't confirm this transaction" warning you closed stays closed when the page waits for that transaction again, after its tab comes back to the front or its card leaves the screen.
 - Checkout: once your wallet has handed the page your payment, it no longer offers to pay that invoice again. It remembers the payment in your browser, so after a reload, or in another tab, it shows what became of it instead. Pay comes back if the transaction reverted or you cancelled it, or when you say you checked your wallet. A proof link no longer offers to pay.
 
 ### 2026-12-10
