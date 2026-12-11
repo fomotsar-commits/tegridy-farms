@@ -578,12 +578,26 @@ describe("the run is the cron's alone, one at a time", () => {
     expect(redis.data.has(LOCK_KEY)).toBe(false);
   });
 
+  it("the cron calls the run every three to four minutes, 17 times an hour (the owner's 3.5-minute dial, 2026-12-10)", () => {
+    const vercel = JSON.parse(readFileSync(join(API, "..", "vercel.json"), "utf-8"));
+    const runs = vercel.crons.filter((c) => c.path === "/api/outside-prices-run");
+    expect(runs).toEqual([{ path: "/api/outside-prices-run", schedule: "0,3,7,10,14,17,21,24,28,31,35,38,42,45,49,52,56 * * * *" }]);
+    const [minute, ...rest] = runs[0].schedule.split(" ");
+    expect(rest).toEqual(["*", "*", "*", "*"]);
+    const at = minute.split(",").map(Number);
+    const gaps = at.map((m, i) => (at[(i + 1) % at.length] - m + 60) % 60);
+    expect(Math.min(...gaps)).toBe(3);
+    expect(Math.max(...gaps)).toBe(4);
+    expect(at.length).toBe(17);
+  });
+
   it("the lock outlives the longest run and is gone before the next cron call; the visitor's function has no loop's time", () => {
     const vercel = JSON.parse(readFileSync(join(API, "..", "vercel.json"), "utf-8"));
     const run = vercel.functions["api/outside-prices-run.js"].maxDuration * 1000;
-    expect(vercel.crons).toContainEqual({ path: "/api/outside-prices-run", schedule: "*/2 * * * *" });
+    const at = vercel.crons.find((c) => c.path === "/api/outside-prices-run").schedule.split(" ")[0].split(",").map(Number);
+    const shortestGapMs = Math.min(...at.map((m, i) => (at[(i + 1) % at.length] - m + 60) % 60)) * 60_000;
     expect(LOCK_TTL_MS).toBeGreaterThan(run);
-    expect(LOCK_TTL_MS).toBeLessThan(2 * 60_000);
+    expect(LOCK_TTL_MS).toBeLessThan(shortestGapMs);
     // The loop's budget, a slow last token after it and the store's calls all end inside the run.
     expect(LOOP_BUDGET_MS + 30_000).toBeLessThan(run);
     expect(vercel.functions["api/outside-prices.js"].maxDuration).toBeLessThanOrEqual(15);

@@ -4,7 +4,7 @@ import type { OutsidePrice } from './outsidePrice';
 
 /**
  * ONE READ FOR EVERYONE (island answer twenty-four, build 1b). api/outside-prices-run.js prices
- * every listed pool's token every two minutes, paced to the key's plan, and stores the list;
+ * every listed pool's token every three to four minutes, paced to the key's plan, and stores the list;
  * api/outside-prices.js answers it at once. A page reads that list and never asks Jupiter for a
  * listed token itself (`readListedOrOutsidePrice`). A price up to ten minutes old is compared
  * with the pool's; an older one, or none, is one row and never a gate (answer twenty-seven

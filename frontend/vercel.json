@@ -30,7 +30,7 @@
   "crons": [
     { "path": "/api/launch-upload?sweep=1", "schedule": "*/15 * * * *" },
     { "path": "/api/venue-volume-count", "schedule": "*/5 * * * *" },
-    { "path": "/api/outside-prices-run", "schedule": "*/2 * * * *" }
+    { "path": "/api/outside-prices-run", "schedule": "0,3,7,10,14,17,21,24,28,31,35,38,42,45,49,52,56 * * * *" }
   ],
   "headers": [
     {

@@ -12,7 +12,7 @@ import { logSafe } from "./logSafe.js";
 
 export const LIST_KEY = "tegridy:outside-prices:list:v1";
 export const LOCK_KEY = "tegridy:outside-prices:lock";
-/** Longer than the run's function may live (vercel.json maxDuration), shorter than the cron's two minutes: a killed run's lock is gone before the next. */
+/** Longer than the run's function may live (vercel.json maxDuration), shorter than the cron's shortest gap (three minutes): a killed run's lock is gone before the next. */
 export const LOCK_TTL_MS = 100_000;
 /** A list nobody has replaced for a day is dropped, and pages read their own prices again. */
 export const LIST_TTL_SEC = 24 * 3600;

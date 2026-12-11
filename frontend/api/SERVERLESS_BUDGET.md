@@ -56,7 +56,7 @@ change. The 17:
 14. `api/cardano.js` (the Cardano chain reader: named Koios reads only, the key server-side, 2026-10-24)
 15. `api/venue-volume-count.js` (the all-time volume count every five minutes, Vercel cron only; its own function for its 120-second limit, 2026-10-25)
 16. `api/outside-prices.js` (every listed pool's outside price, answered from the stored list; it prices nothing itself since 2026-12-10, island answer twenty-four, 2026-11-01)
-17. `api/outside-prices-run.js` (the paced Jupiter loop that fills that list every two minutes, Vercel cron only, one run at a time; its own function for its 90-second limit, 2026-12-10)
+17. `api/outside-prices-run.js` (the paced Jupiter loop that fills that list every three to four minutes, Vercel cron only, one run at a time; its own function for its 90-second limit, 2026-12-10)
 
 ## The catchall is load-bearing — do not split it
 
