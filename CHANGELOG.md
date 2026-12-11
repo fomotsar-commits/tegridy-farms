@@ -35,6 +35,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-04
 
+- Marketplace: trait offers show again. OpenSea moved where a bid names its trait, so every trait panel said "No trait offers" while Nakamigos had live bids on Ghosts and Crowns. Your own bids on the Bids tab now say what each buys (any NFT, one trait, or one NFT) at its price per NFT; a collection bid read as "#0" and a trait bid as a 78-digit number.
 - Add sheet: the form opens sooner. The pool's checks start the moment the sheet rises instead of after the venue's own check, and that check asks its three accounts at once. Same checks, fewer waits in a row.
 - Bayla's line and the heat card: with a Solana wallet saved, they wait for it and never read an empty Ethereum account beside it as "0° today" meanwhile, a page change included.
 - Moving between pages: the page you are on stays until the next one is ready, and the next one arrives whole, with no empty screen or loading ring between. The word you pressed in the bar lights at once.
