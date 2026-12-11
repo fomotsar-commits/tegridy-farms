@@ -4,9 +4,10 @@
 -- .github/workflows/reward-funds-record.yml (frontend/scripts/reward-funds-record.mjs)
 -- writes one row per pool per hour: who holds what in each staking pool (boosted weight),
 -- standard pool (LP tokens) and range pool (in-range liquidity), plus each pool's
--- protocol-fee counters. Each month frontend/scripts/reward-funds-build.mjs sums them
--- into share x hours and the LP fees each pool earned, and turns the two funds' coins
--- into claim lists.
+-- protocol-fee counters. Each month frontend/scripts/reward-funds-build.mjs sums the
+-- staking rows into share x hours and turns the staker fund's coins into claim lists; the
+-- standard and range rows tell it which coins our pools trade. (The LP fund has no lists
+-- since 2026-12-10: range-pool reward rounds pay it, frontend/scripts/lp-reward-round.mjs.)
 --
 --   hour      the hour recorded, on the hour (UTC)
 --   pool      the pool's address

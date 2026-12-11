@@ -52,6 +52,61 @@ GROYPER's fee authority `5KXDF6QnqhBj72hDtJNkkpFaQVUfbFXNybMsp3DiK6tD`, which ca
 **Later, not now:** phase 2 adds up to three outside coins as pairing coins, each only with its own
 ruling from you.
 
+## 🔴 2026-12-10: LP rewards drip every second on range pools, from the LP fund (the range repair first; nothing sent)
+
+On 2026-12-10 you asked for LP rewards to drip the way BAYLA staking does, from a public address
+anyone can fund, with you choosing which pool gets them. You picked range pools: the range program
+already drips a reward every second to the positions whose range covers the price. Solana's clock
+counts whole seconds, so every second is as fine as it goes; BAYLA staking drips the same way.
+
+**How the money moves.** Anyone sends coins to the LP fund, vault 2:
+`9bxWHLtNnfXDU6c6yeGfrgrBwh2jWxFe8tpLpVUqBsMk`. You pick a range pool, a coin, an amount and 7 to 90
+days. One vault proposal pays the whole round from the LP fund into that pool's own reward account.
+From the start hour the pool drips it every second, split by in-range liquidity, and each LP takes
+theirs with Collect. The venue takes no cut. While nobody's range covers the price, nothing drips,
+and that part goes back to the LP fund after the round. The LP fund has no monthly claim lists any
+more; the staker fund keeps them.
+
+**Before the first round: the range repair.** The range program on mainnet is still the build of
+2026-11-04, so nobody can start a reward yet. The refreshed pack is
+`C:\Users\jimbo\solana-launch-release-2026-09-26\range-pools-fix-upgrade-2026-12` (it replaces the
+November pack below). It upgrades the program, makes the operation account with the LP fund named
+as its one operator, and switches pool `4J7NdmixFWodSnjGvE6yUrnV5PkP5bdWpbBggvDnKQpr` (SOL/BAYLA)
+to the setting the audit asked for. Its `START-HERE.md` is the paper; every proposal waits 48 hours.
+
+> **⛔ STOP: the repair cannot run yet. Send no SOL for it.** Since 2026-12-10 21:33 UTC (slot
+> 479,952,000) Solana refuses to install or upgrade a program built in the older format (rule
+> SIMD-0500). Every program file we have prepared is in that format: this repair, the fee sweep and
+> the ladder's add-and-combine. Programs already live keep running. The range program must first be
+> built again in the newer format, checked, and its fingerprint put in the pack. Until then no
+> reward round can start.
+
+**Each round (about 15 minutes, plus the 48-hour lock):**
+
+1. Send the coin to the LP fund, and once, 0.01 SOL: each new reward coin on a pool needs about
+   0.00077 SOL of rent for its reward account (at the rent of 2026-12-11), paid by the fund. Paste the address from the Rewards
+   page and compare every character.
+2. `node frontend/scripts/lp-reward-round.mjs status --pool <pool>` shows what the pool drips now.
+3. `node frontend/scripts/lp-reward-round.mjs start --pool <pool> --mint <coin> --amount <whole coins> --days <7 to 90> --keypair <member's wallet file>`.
+   It only tests, as the LP fund, and prints the round: the amount, a day's drip, the start and end.
+   The start is 72 hours out by default (`--from 2026-12-20T13:00:00Z` to choose a whole UTC hour).
+   If the coin already drips on that pool, it adds the days at the same speed instead.
+4. Tell the island before the proposal opens: LPs will see the round on the range page.
+5. The same command with `--broadcast` opens the proposal and prints its number. In the Squads app,
+   read back "proposal #N" before every press; both members approve. It can run 48 hours later,
+   and must run before the start hour, or the chain refuses it; then open a new one.
+6. After the round ends: `node frontend/scripts/lp-reward-round.mjs reclaim --pool <pool> --mint <coin> --keypair <member's wallet file>`,
+   then with `--broadcast`, sends what nobody earned back to the LP fund.
+
+**What it refuses, and why.** A round shorter than 7 days or longer than 90 (the program's limits);
+a start too soon to clear the lock; a coin that takes a fee on every transfer; a fourth coin on one
+pool (a pool holds 3, and a coin's place never frees up); changing a round before it has started
+(the program would charge the whole round twice); and any reward someone other than the LP fund
+started.
+
+**The 22 BAYLA/SOL LPs** are in the standard pool, which has no drip. To earn a round on the
+SOL/BAYLA range pool they open a range position there.
+
 ## 🔴 2026-12-09: the public reward funds (four steps once, then one sitting a month; nothing sent)
 
 On 2026-12-09 you asked for the reward pool's address to be public so anyone can fund it with any
@@ -65,9 +120,10 @@ the same two signers and 48-hour lock as the treasury (vault 0):
 - LP fund, vault 2: `9bxWHLtNnfXDU6c6yeGfrgrBwh2jWxFe8tpLpVUqBsMk`
 
 The site's Rewards tab under Earn (/rewards) shows both. Every hour a GitHub job records who holds what in every pool
-(table `reward_fund_snapshots`). Each month you build that month's claim lists from the records and
-what the funds hold, and pay them through Jito's claim program, which nobody can change. Agents
-never send any of it.
+(table `reward_fund_snapshots`). Each month you build the staker fund's claim lists from the
+records and what it holds, and pay them through Jito's claim program, which nobody can change. The
+LP fund is paid by range-pool reward rounds instead (the 2026-12-10 section above). Agents never
+send any of it.
 
 **Once, before the pull request merges:**
 
@@ -229,7 +285,10 @@ After the execute a session fills the four rows of `MAINNET_RUNBOOK.md` section 
 line under that day, and asks you to merge. Once #35 has executed, trunk's own chain check is
 red until this merges.
 
-## 🔴 2026-11-14: the range program's fixes, and the operation account rewards need (two sittings; the pack is ready)
+## ⛔ 2026-11-14: the range program's fixes, and the operation account rewards need (REPLACED 2026-12-10: use the refreshed pack above)
+
+This pack is out of date: it expects no range pool and proposal #36, and it names no operator. The
+2026-12-10 section's pack replaces it. Kept below for the record.
 
 Nothing has been sent on mainnet. Your paper is `START-HERE.md` in
 `C:\Users\jimbo\solana-launch-release-2026-09-26\range-pools-fix-upgrade-2026-11`.

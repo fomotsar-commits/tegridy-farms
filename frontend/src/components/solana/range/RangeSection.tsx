@@ -40,7 +40,7 @@ import { RangeCreateCard } from './RangeCreateCard';
 import { RangeOpenCard } from './RangeOpenCard';
 import { RangePositionsCard } from './RangePositionsCard';
 import { loadRangeWriteApi } from './rangeWriteApi';
-import { priceText, tokenWord, withTokenLabel, type NamedPair } from './rangeText';
+import { priceText, rewardRoundLines, tokenWord, withTokenLabel, type NamedPair } from './rangeText';
 import { useChainRead, useRangeWrites } from './useRangeData';
 
 // The Liquidity Room (a prototype): fetched, with three.js, only when `?room=1` asks for it.
@@ -467,6 +467,9 @@ function TokenFreezeNotice({ mint, read }: { mint: string; read: Read<MintFreeze
  * card says it: the agreed split in the fine print, any other wallet in bold in plain sight.
  */
 function HowItPays({ pool, pair }: { pool: RangePool | null; pair: NamedPair | null }) {
+  // The clock is read once, when the card first draws: a round's line changes only at its start and end.
+  const [openedAtMs] = useState(() => Date.now());
+  const rounds = pool ? rewardRoundLines(pool.pool, BigInt(Math.floor(openedAtMs / 1000))) : [];
   const ceiling = pool ? poolFeeCeiling(pool.pool, pool.config.tradeFeeRate) : null;
   const s = pool ? feeSplit(pool.config, ceiling) : null;
   const venue = pool ? rangeVenueEarns(pool.config, ceiling) : null;
@@ -488,6 +491,12 @@ function HowItPays({ pool, pair }: { pool: RangePool | null; pair: NamedPair | n
           Each swap through your range pays the pool’s fee. Positions in range share most of it, and the venue keeps a part; pick a pool to see both, read from its fee tier on the chain.
         </p>
       )}
+      {/* A reward the pool runs is how its LPs earn too: said in plain sight, beside the fee (owner, 2026-12-10). */}
+      {rounds.map((line) => (
+        <p key={line} data-testid="range-reward-round" className="text-emerald-300/90">
+          {line}
+        </p>
+      ))}
       <p className="text-white/85">{RANGE_OPENING_FEE_TEXT}</p>
       {/* Venue money going anywhere but the agreed split is said in plain sight, in bold (owner, 2026-10-10). */}
       {venue?.elsewhere && (
@@ -513,6 +522,7 @@ function HowItPays({ pool, pair }: { pool: RangePool | null; pair: NamedPair | n
             <p>{`Fees in this pool are paid ${feePaidIn(pool.pool.feeOn, pair.tokenIsToken0 ? tokenWord(pair) : pair.quote.symbol, pair.tokenIsToken0 ? pair.quote.symbol : tokenWord(pair))}, and stay with your position until you collect them.`}</p>
           )}
           <p>If a pool runs a reward, positions in range share it by their liquidity. Whoever starts a reward pays for all of it up front, and the venue takes no cut of it.</p>
+          <p>The venue’s own LP rewards come from the LP fund, a public address anyone can send coins to (see Rewards under Earn). The team picks the pool, the coin and the dates; while no position’s range covers the price, nothing drips, and that part goes back to the fund after the round.</p>
           <p>Your position is an NFT in your wallet. Whoever holds the NFT can take the position out, so keep it as you would the coins.</p>
           <p>Opening a position pays deposits for its record and its NFT, which come back when you close it. A band of prices nobody has used yet also takes a deposit that never comes back, about 0.072 SOL each at today’s rent.</p>
           <p>Your coins sit in accounts the pool owns, which only the range program moves. The team’s vault can switch that program’s pools off or replace it: see Risks beside the deposit.</p>

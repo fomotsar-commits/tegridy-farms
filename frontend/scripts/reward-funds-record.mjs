@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // The public reward funds' hourly record (.github/workflows/reward-funds-record.yml): who
 // holds what in every staking pool, standard pool and range pool this hour, one row per pool
-// in reward_fund_snapshots (migration 034). The monthly list builder sums these rows into
-// share × hours (scripts/reward-funds-build.mjs). Anyone can read the rows back and redo
+// in reward_fund_snapshots (migration 035). The monthly list builder sums the staking rows
+// into share × hours (scripts/reward-funds-build.mjs); the standard and range rows tell it
+// which coins our pools trade. The LP fund is paid by range-pool reward rounds instead
+// (scripts/lp-reward-round.mjs, owner 2026-12-10). Anyone can read the rows back and redo
 // the sums: the table is readable with the site's public key.
 //
 // All-or-nothing: an hour whose reads did not all finish writes nothing (a missing hour costs

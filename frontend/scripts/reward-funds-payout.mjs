@@ -163,7 +163,7 @@ function arg(name, argv) {
   const i = argv.indexOf(name);
   return i >= 0 ? argv[i + 1] : undefined;
 }
-const loadKeypair = (path) => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path, "utf-8"))));
+export const loadKeypair = (path) => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path, "utf-8"))));
 const manifestPath = (out, period) => join(out, period, "manifest.json");
 function loadManifest(out, period) {
   const p = manifestPath(out, period);
@@ -180,7 +180,7 @@ async function tokenBalance(conn, address) {
 }
 
 /** Sign with `signers`, then simulate (default) or send and confirm (--broadcast). */
-async function run(conn, label, ixs, signers, broadcast, log) {
+export async function run(conn, label, ixs, signers, broadcast, log) {
   const tx = new Transaction().add(...ixs);
   tx.feePayer = signers[0].publicKey;
   const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
