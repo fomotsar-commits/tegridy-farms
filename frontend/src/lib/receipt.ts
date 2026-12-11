@@ -13,8 +13,12 @@ import type { HeatReading } from './heat/heatOracle';
  */
 export type ReceiptFee =
   | { kind: 'reading' }
-  /** A swap in the venue's own pool: its trade fee and that fee's split, from the swap's own event. */
-  | { kind: 'pool'; unit: string; fee: string; lps: string; venue: string; creator: string | null }
+  /**
+   * A swap in the venue's own pool: its trade fee and that fee's split, from the swap's own event.
+   * `site` only on a split (our pool and Jupiter in one transaction): what the venue's fee account
+   * received from Jupiter's part, null when nothing.
+   */
+  | { kind: 'pool'; unit: string; fee: string; lps: string; venue: string; creator: string | null; site?: string | null }
   /** A swap through Jupiter: what the venue's fee account received in this transaction; null when nothing. */
   | { kind: 'site'; venue: string | null }
   /** An add of both coins pays the pool no fee: the network's cost instead. */
@@ -69,6 +73,14 @@ export interface Receipt {
 
 let current: Receipt | null = null;
 let open = false;
+// One card per signature in this tab (this page load): whichever path hears a trade land first
+// raises it (the form that sent it, the kept receipts' check of any form on the page: the page,
+// the home card and the quick card each mount one), and a later raise of it is refused, so a
+// card the visitor closed is never opened again by another. The last RAISED_KEPT are known.
+const raised = new Set<string>();
+const RAISED_KEPT = 64;
+// The signatures whose figures are being read now: one read of a card at a time.
+const reading = new Set<string>();
 let snapshot: { receipt: Receipt | null; open: boolean } = { receipt: null, open: false };
 const listeners = new Set<() => void>();
 
@@ -82,12 +94,30 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** The chain confirmed it: the card rises, and Bayla's line says Done for a minute. */
-export function raiseReceipt(r: Receipt): void {
+/**
+ * The chain confirmed it: the card rises, and Bayla's line says Done for a minute. False, and
+ * nothing changes, when this signature's card rose in this tab already.
+ */
+export function raiseReceipt(r: Receipt): boolean {
+  if (raised.has(r.signature)) return false;
+  raised.add(r.signature);
+  if (raised.size > RAISED_KEPT) raised.delete(raised.values().next().value as string);
   current = r;
   open = true;
   markLanded(r.action === 'added' ? 'add' : 'trade');
   emit();
+  return true;
+}
+
+/** A read of this signature's figures begins: false when one is under way in this tab already. */
+export function beginReceiptRead(signature: string): boolean {
+  if (reading.has(signature)) return false;
+  reading.add(signature);
+  return true;
+}
+
+export function endReceiptRead(signature: string): void {
+  reading.delete(signature);
 }
 
 /** What the transaction was read to have done, for the receipt it belongs to (a later receipt is not touched). */
@@ -120,10 +150,12 @@ export function useReceipt(): { receipt: Receipt | null; open: boolean } {
   return useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
 }
 
-/** Tests only. */
+/** Tests only: the tab's receipts as a reload leaves them, none. */
 export function clearReceipt(): void {
   current = null;
   open = false;
+  raised.clear();
+  reading.clear();
   emit();
 }
 
