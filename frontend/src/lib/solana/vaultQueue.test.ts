@@ -4,7 +4,7 @@
 // the server sends is "unread", and unread never draws a green row or an empty queue.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
-import { __resetVaultQueueStore, fetchVaultQueue, isStale, loudNotice, notReadRows, parseVaultQueue, programsAge, queueSummary, readAge, standing, startVaultQueueRead, timeLeft, useVaultQueue, utc, waitWords, type QueuedProposal } from './vaultQueue';
+import { __resetVaultQueueStore, fetchVaultQueue, isStale, loudNotice, notReadRows, parseVaultQueue, programsAge, queueSummary, readAge, replaces, standing, startVaultQueueRead, timeLeft, useVaultQueue, utc, waitWords, type QueuedProposal } from './vaultQueue';
 import { readsVaultEarly } from './vaultQueueEarly';
 import { VENUE_PROGRAMS } from '../../../api/_lib/vault-queue.js';
 
@@ -450,7 +450,7 @@ describe("a queued change to the vault's keys or rules is called out, in amber, 
       if (q.state !== 'ok') return;
       expect(q.queued[0].actions.every((a) => a.kind === 'keys')).toBe(true);
       expect(queueSummary(q, NOW / 1000)).toMatchObject({ loud: `Includes ${KEYS_WORDS}.`, tone: 'amber' });
-      expect(loudNotice(q, NOW / 1000)).toEqual({ line: `Queued in the team's vault: ${KEYS_WORDS}. It can run from ${utc(NOW / 1000 + 3_600)}.`, tone: 'amber' });
+      expect(loudNotice(q, NOW / 1000)).toEqual({ line: `Queued in the team's vault: ${KEYS_WORDS}. It can run from ${utc(NOW / 1000 + 3_600)}.`, short: 'Queued in the vault: a key or rule change.', tone: 'amber' });
     });
   }
 
@@ -462,29 +462,31 @@ describe("a queued change to the vault's keys or rules is called out, in amber, 
 
   const FEES_WORDS = 'a change to a fee or to how it is shared';
   const UNNAMED_WORDS = 'money sent to an address this site has no name for';
-  const shapes: [string, string, string][] = [
-    ['a trade fee changed', 'fees', FEES_WORDS],
-    ["the venue's share of the fee changed", 'fees', FEES_WORDS],
-    ["a range tier's trade fee changed", 'fees', FEES_WORDS],
-    ["a range tier's venue share changed", 'fees', FEES_WORDS],
-    ["a swap tier's island share changed", 'fees', FEES_WORDS],
-    ['the fee to open a pool changed', 'fees', FEES_WORDS],
-    ['a new swap fee tier', 'fees', FEES_WORDS],
-    ["a launch setting that changes its trade fee", 'fees', FEES_WORDS],
-    ['SOL sent to an address with no name here', 'money', UNNAMED_WORDS],
-    ['a token sent to an account with no name here', 'money', UNNAMED_WORDS],
-    ["the venue's share collected into an account with no name here", 'money', UNNAMED_WORDS],
-    ['the rent of finished proposals sent to an address with no name here', 'other', UNNAMED_WORDS],
-    ['a spending limit', 'keys', KEYS_WORDS],
+  const FEES_SHORT = 'Queued in the vault: a fee change.';
+  const UNNAMED_SHORT = 'Queued in the vault: money to an unnamed address.';
+  const shapes: [string, string, string, string][] = [
+    ['a trade fee changed', 'fees', FEES_WORDS, FEES_SHORT],
+    ["the venue's share of the fee changed", 'fees', FEES_WORDS, FEES_SHORT],
+    ["a range tier's trade fee changed", 'fees', FEES_WORDS, FEES_SHORT],
+    ["a range tier's venue share changed", 'fees', FEES_WORDS, FEES_SHORT],
+    ["a swap tier's island share changed", 'fees', FEES_WORDS, FEES_SHORT],
+    ['the fee to open a pool changed', 'fees', FEES_WORDS, FEES_SHORT],
+    ['a new swap fee tier', 'fees', FEES_WORDS, FEES_SHORT],
+    ["a launch setting that changes its trade fee", 'fees', FEES_WORDS, FEES_SHORT],
+    ['SOL sent to an address with no name here', 'money', UNNAMED_WORDS, UNNAMED_SHORT],
+    ['a token sent to an account with no name here', 'money', UNNAMED_WORDS, UNNAMED_SHORT],
+    ["the venue's share collected into an account with no name here", 'money', UNNAMED_WORDS, UNNAMED_SHORT],
+    ['the rent of finished proposals sent to an address with no name here', 'other', UNNAMED_WORDS, UNNAMED_SHORT],
+    ['a spending limit', 'keys', KEYS_WORDS, 'Queued in the vault: a key or rule change.'],
   ];
-  for (const [name, kind, words] of shapes) {
+  for (const [name, kind, words, short] of shapes) {
     it(`${name}: loud and amber on the line, and on a pool's warning with when it can run`, () => {
       const q = queuedOne(SHAPES[name]);
       expect(q.state).toBe('ok');
       if (q.state !== 'ok') return;
       expect(q.queued[0].actions.map((a) => a.kind)).toEqual([kind]);
       expect(queueSummary(q, NOW / 1000)).toMatchObject({ loud: `Includes ${words}.`, tone: 'amber' });
-      expect(loudNotice(q, NOW / 1000)).toEqual({ line: `Queued in the team's vault: ${words}. It can run from ${utc(NOW / 1000 + 3_600)}.`, tone: 'amber' });
+      expect(loudNotice(q, NOW / 1000)).toEqual({ line: `Queued in the team's vault: ${words}. It can run from ${utc(NOW / 1000 + 3_600)}.`, short, tone: 'amber' });
     });
   }
 
@@ -516,7 +518,7 @@ describe("a queued change to the vault's keys or rules is called out, in amber, 
   it('a transaction that could not be read is red (C6), on the line and on the warning, with its time', () => {
     const q = queuedOne({ type: 'unreadable', actions: [] }, { why_unreadable: 'it holds no instruction' });
     expect(queueSummary(q, NOW / 1000)).toMatchObject({ loud: 'Includes an instruction this page cannot name.', tone: 'red' });
-    expect(loudNotice(q, NOW / 1000)).toEqual({ tone: 'red', line: `Queued in the team's vault: an instruction this page cannot name. It can run from ${utc(NOW / 1000 + 3_600)}.` });
+    expect(loudNotice(q, NOW / 1000)).toEqual({ tone: 'red', line: `Queued in the team's vault: an instruction this page cannot name. It can run from ${utc(NOW / 1000 + 3_600)}.`, short: 'Queued in the vault: an instruction this page cannot name.' });
   });
 
   it('a proposal whose own state could not be read: treat it as able to run at any time', () => {
@@ -537,6 +539,11 @@ describe("a queued change to the vault's keys or rules is called out, in amber, 
     expect(loudNotice(q, NOW / 1000)?.line).toMatch(/Its wait has ended: the vault can carry it out at any time\.$/);
   });
 
+  it('one waiting on an account that does not exist now is never the one that "can run" from a time (CodeRabbit, 2026-12-11)', () => {
+    const q = queuedOne(SHAPES['an upgrade key handed over'], { runnable_at: NOW / 1000 - 60, blocked_by: ['CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg'] });
+    expect(loudNotice(q, NOW / 1000)?.line).toMatch(/\. It needs an account that does not exist now: as the chain stands, it would fail\.$/);
+  });
+
   it('not approved yet, the warning says the wait it would then have', () => {
     const q = queuedOne(SHAPES['an upgrade key handed over'], { status: 'active', runnable_at: null });
     expect(loudNotice(q, NOW / 1000)?.line).toMatch(/Not approved yet: once approved, it waits 48 hours before it can run\.$/);
@@ -545,7 +552,7 @@ describe("a queued change to the vault's keys or rules is called out, in amber, 
   it('nothing read: one quiet line outside the drop-down, never a warning; nothing while the first read is on its way', () => {
     // The independent reads (2026-12-10, -11): silence there looked like a calm day; the line is short.
     const q = parseVaultQueue({ state: 'unread', read_at: NOW });
-    expect(loudNotice(q, NOW / 1000)).toEqual({ line: "The team's vault and the venue's programs could not be read just now: something may be queued.", tone: 'quiet' });
+    expect(loudNotice(q, NOW / 1000)).toEqual({ line: "The team's vault and the venue's programs could not be read just now: something may be queued.", short: 'Vault not read.', tone: 'quiet' });
     expect(queueSummary(q, NOW / 1000).line).toMatch(/That does not mean nothing is queued\.$/);
     expect(loudNotice(null, NOW / 1000)).toBeNull();
   });
@@ -553,7 +560,7 @@ describe("a queued change to the vault's keys or rules is called out, in amber, 
   it('three kinds or more: the worst named, the others counted, the list in the drop-down (80 words in red before)', () => {
     const q = queuedOne({ type: 'vault', actions: [...SHAPES['an upgrade key handed over'].actions, ...SHAPES['a trade fee changed'].actions, ...SHAPES['SOL sent to an address with no name here'].actions, { ...LOOKUP, kind: 'unknown' }] });
     const n = loudNotice(q, NOW / 1000);
-    expect(n).toEqual({ tone: 'red', line: `Queued in the team's vault: an instruction this page cannot name, and 3 other kinds of change. It can run from ${utc(NOW / 1000 + 3_600)}.` });
+    expect(n).toEqual({ tone: 'red', line: `Queued in the team's vault: an instruction this page cannot name, and 3 other kinds of change. It can run from ${utc(NOW / 1000 + 3_600)}.`, short: 'Queued in the vault: an instruction this page cannot name, and 3 more.' });
     expect(queueSummary(q, NOW / 1000).loud).toBe(`Includes ${KEYS_WORDS}; ${FEES_WORDS}; ${UNNAMED_WORDS}; an instruction this page cannot name.`);
   });
 
@@ -634,25 +641,27 @@ describe("outside the drop-down, silence means a calm day only (N5)", () => {
   const withRules = (m: Record<string, unknown>, b = clone()) => ((b.multisig = { ...b.multisig, matches_registry: false, ...m }), b);
   const notice = (b: Record<string, unknown>) => loudNotice(parseVaultQueue(b), NOW / 1000);
   it.each([
-    ['the wait cut to nothing on chain', { time_lock_secs: 0, problems: ['There is no wait after approval. Our record says 48 hours.'] }, "The team's vault has no wait after approval, not the 48 hours this site states."],
-    ['the wait cut to an hour on chain', { time_lock_secs: 3_600, problems: ['The wait is 1 hour. Our record says 48 hours.'] }, "The team's vault waits 1 hour after approval, not the 48 hours this site states."],
-    // Rules not read again at the end make the queue unread (the page's parse): the cut is still said.
-    ['the wait cut, from a first read not confirmed at the end', { time_lock_secs: 3_600, checked_at_end: false, problems: ['The wait is 1 hour. Our record says 48 hours.'] }, "The team's vault waits 1 hour after approval, not the 48 hours this site states. The vault's queue could not be read just now."],
-    ['one key of two', { threshold: 1, problems: ['It takes 1 of its 2 keys to approve. Our record says 2 of 2.'] }, "The team's vault's keys or rules do not match our record."],
-  ])('%s: amber', (_name, m, line) => {
-    expect(notice(withRules(m))).toEqual({ line, tone: 'amber' });
+    ['the wait cut to nothing on chain', { time_lock_secs: 0, problems: ['There is no wait after approval. Our record says 48 hours.'] }, "The team's vault has no wait after approval, not the 48 hours this site states.", 'The vault has no wait, not 48 hours.'],
+    ['the wait cut to an hour on chain', { time_lock_secs: 3_600, problems: ['The wait is 1 hour. Our record says 48 hours.'] }, "The team's vault waits 1 hour after approval, not the 48 hours this site states.", 'The vault waits 1 hour, not 48 hours.'],
+    // Rules not read again at the end make the queue unread (the page's parse): the cut is still said,
+    // with the slot it was read at (CodeRabbit, 2026-12-11).
+    ['the wait cut, from a first read not confirmed at the end', { time_lock_secs: 3_600, checked_at_end: false, problems: ['The wait is 1 hour. Our record says 48 hours.'] }, "The team's vault waits 1 hour after approval, not the 48 hours this site states. That was read at slot SLOT and could not be checked again. The vault's queue could not be read just now.", 'The vault waits 1 hour, not 48 hours, and 1 more.'],
+    ['one key of two', { threshold: 1, problems: ['It takes 1 of its 2 keys to approve. Our record says 2 of 2.'] }, "The team's vault's keys or rules do not match our record.", "The vault's keys or rules differ from our record."],
+  ])('%s: amber', (_name, m, line, short) => {
+    const slot = (clone().multisig.read_slot as number).toLocaleString('en-US');
+    expect(notice(withRules(m))).toEqual({ line: line.replace('SLOT', slot), short, tone: 'amber' });
   });
 
   it("a program's upgrade key already moved: amber, the program named", () => {
     const b = clone();
     b.programs[0] = { ...b.programs[0], upgrade_authority: SOMEONE, matches_registry: false, problems: [`Its upgrade key is ${SOMEONE}. Our record says ${b.programs[0].registry_upgrade_authority}.`] };
-    expect(notice(b)).toEqual({ line: 'The swap pool program does not match our record.', tone: 'amber' });
+    expect(notice(b)).toEqual({ line: 'The swap pool program does not match our record.', short: 'The swap pool program differs from our record.', tone: 'amber' });
   });
 
   it('a program read short is not a difference, and not silence: a quiet line names it', () => {
     const b = clone();
     b.programs[0] = { ...b.programs[0], matches_registry: false, complete: false, problems: ['The code account could not be read whole.'] };
-    expect(notice(b)).toEqual({ line: 'The swap pool program could not be read just now.', tone: 'quiet' });
+    expect(notice(b)).toEqual({ line: 'The swap pool program could not be read just now.', short: 'Swap pool program not read.', tone: 'quiet' });
   });
 
   // The independent read (2026-12-11): the pools were silent in these three, where Security says "Not read".
@@ -661,32 +670,32 @@ describe("outside the drop-down, silence means a calm day only (N5)", () => {
       b.programs = b.programs.map((p: Record<string, unknown>) => ({ ...p, read: false, complete: false, upgrade_authority: null, upgrade_authority_read: false, last_deploy_slot: null, matches_registry: false, problems: [] }));
       b.programs_read_at = null;
       b.programs_slot = null;
-    }, "The venue's programs could not be read just now."],
+    }, "The venue's programs could not be read just now.", 'Programs not read.'],
     ["one program's upgrade key not read", (b: Record<string, any>) => { // eslint-disable-line @typescript-eslint/no-explicit-any
       b.programs[1] = { ...b.programs[1], upgrade_authority: null, upgrade_authority_read: false, matches_registry: false, complete: false, problems: ['The upgrade key could not be read.'] };
-    }, 'The range pool program could not be read just now.'],
+    }, 'The range pool program could not be read just now.', 'Range pool program not read.'],
     ['the programs read, but not dated (behind the vault)', (b: Record<string, any>) => { // eslint-disable-line @typescript-eslint/no-explicit-any
       b.programs_read_at = null;
       b.programs_slot = null;
-    }, "The venue's programs could not be read just now."],
-  ])('%s: one quiet line, never silence', (_name, change, line) => {
+    }, "The venue's programs could not be read just now.", 'Programs not read.'],
+  ])('%s: one quiet line, never silence', (_name, change, line, short) => {
     const b = clone();
     change(b);
-    expect(notice(b)).toEqual({ line, tone: 'quiet' });
+    expect(notice(b)).toEqual({ line, short, tone: 'quiet' });
   });
 
   it('the programs not read beside something amber: said after it, in the same line', () => {
     const b = withRules({ time_lock_secs: 3_600, problems: ['The wait is 1 hour. Our record says 48 hours.'] });
     b.programs_read_at = null;
     b.programs_slot = null;
-    expect(notice(b)).toEqual({ line: "The team's vault waits 1 hour after approval, not the 48 hours this site states. The venue's programs could not be read just now.", tone: 'amber' });
+    expect(notice(b)).toEqual({ line: "The team's vault waits 1 hour after approval, not the 48 hours this site states. The venue's programs could not be read just now.", short: 'The vault waits 1 hour, not 48 hours, and 1 more.', tone: 'amber' });
   });
 
   it('a read older than it should be: one quiet line', () => {
     const b = clone();
     b.read_at = NOW - 21 * 60_000;
     b.programs_read_at = NOW - 21 * 60_000;
-    expect(notice(b)).toEqual({ line: "The team's vault was last read 21 minutes ago: a change queued since may not show.", tone: 'quiet' });
+    expect(notice(b)).toEqual({ line: "The team's vault was last read 21 minutes ago: a change queued since may not show.", short: 'Vault not read recently.', tone: 'quiet' });
     // The drop-down says more.
     expect(queueSummary(parseVaultQueue(b), NOW / 1000).line).toMatch(/That is longer ago than it should be/);
   });
@@ -694,13 +703,13 @@ describe("outside the drop-down, silence means a calm day only (N5)", () => {
   it("the queue not read, the vault's rules read and as recorded: one quiet line about the queue", () => {
     const b = clone();
     const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', multisig: b.multisig, programs: b.programs, programs_slot: b.programs_slot, programs_read_at: b.programs_read_at });
-    expect(loudNotice(q, NOW / 1000)).toEqual({ line: "The queue in the team's vault could not be read just now: something may be queued.", tone: 'quiet' });
+    expect(loudNotice(q, NOW / 1000)).toEqual({ line: "The queue in the team's vault could not be read just now: something may be queued.", short: 'Vault queue not read.', tone: 'quiet' });
   });
 
   it('the queue not read, the rules read and cut: amber, and the queue said as not read', () => {
     const b = withRules({ time_lock_secs: 3_600, problems: ['The wait is 1 hour. Our record says 48 hours.'] });
     const q = parseVaultQueue({ state: 'unread', read_at: NOW, detail: 'x', multisig: b.multisig, programs: b.programs, programs_slot: b.programs_slot, programs_read_at: b.programs_read_at });
-    expect(loudNotice(q, NOW / 1000)).toEqual({ line: "The team's vault waits 1 hour after approval, not the 48 hours this site states. The vault's queue could not be read just now.", tone: 'amber' });
+    expect(loudNotice(q, NOW / 1000)).toEqual({ line: "The team's vault waits 1 hour after approval, not the 48 hours this site states. The vault's queue could not be read just now.", short: 'The vault waits 1 hour, not 48 hours, and 1 more.', tone: 'amber' });
   });
 
   it('something loud queued and a program already moved: the queue first, then the program', async () => {
@@ -722,6 +731,8 @@ describe('the read starts as a room, the pools or the sheet loads, before the li
     ['/pools', '', true],
     ['/swap', '?sheet=add', true],
     ['/', '', false],
+    ['/swap', '?sheet=nonsense', false],
+    ['/swap', '?sheet=', false],
     ['/swap', '', false],
     ['/security', '', false],
     ['/poolside', '', false],
@@ -746,5 +757,109 @@ describe('the read starts as a room, the pools or the sheet loads, before the li
       vi.unstubAllGlobals();
       __resetVaultQueueStore();
     }
+  });
+
+  it('an answer older than a panel would keep is read again when the next page starts the read (CodeRabbit, 2026-12-11)', async () => {
+    __resetVaultQueueStore();
+    const f = vi.fn(async () => new Response(JSON.stringify(ANSWER), { status: 200 }));
+    vi.stubGlobal('fetch', f);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      startVaultQueueRead();
+      const { result, unmount } = renderHook(() => useVaultQueue());
+      await vi.waitFor(() => expect(result.current?.state).toBe('ok'));
+      unmount();
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      startVaultQueueRead();
+      expect(f).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      __resetVaultQueueStore();
+    }
+  });
+});
+
+// The fourth independent read and CodeRabbit (2026-12-11): a warning on screen is never hidden by an
+// older answer, from another server holding an older read, or by a failure that read nothing.
+describe('a warning on screen is replaced only by an answer as of its slot or later', () => {
+  const cut = () => {
+    const b = clone();
+    b.multisig = { ...b.multisig, time_lock_secs: 3_600, matches_registry: false, problems: ['The wait is 1 hour. Our record says 48 hours.'] };
+    return b;
+  };
+  const at = (b: Record<string, any>, d: number) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    b.slot += d;
+    b.multisig.read_slot += d;
+    b.programs_slot += d;
+    return b;
+  };
+  const S = NOW / 1000;
+
+  it('an older calm answer, or a failure, does not replace the cut wait; a calm answer as of later does', () => {
+    const shown = parseVaultQueue(at(cut(), 10));
+    expect(replaces(parseVaultQueue(clone()), shown, S)).toBe(false);
+    expect(replaces(parseVaultQueue({ state: 'unread', read_at: NOW }), shown, S)).toBe(false);
+    expect(replaces(parseVaultQueue(at(clone(), 10)), shown, S)).toBe(true);
+    expect(replaces(parseVaultQueue(at(clone(), 11)), shown, S)).toBe(true);
+  });
+
+  it('over a calm or quiet answer, every answer is taken', () => {
+    expect(replaces(parseVaultQueue(at(clone(), -10)), parseVaultQueue(clone()), S)).toBe(true);
+    expect(replaces(parseVaultQueue(clone()), parseVaultQueue({ state: 'unread', read_at: NOW }), S)).toBe(true);
+    expect(replaces(parseVaultQueue(clone()), null, S)).toBe(true);
+  });
+
+  it('in the store: the older calm answer that comes next is not shown', async () => {
+    __resetVaultQueueStore();
+    const answers = [at(cut(), 10), clone()];
+    const f = vi.fn(async () => new Response(JSON.stringify(answers.shift()), { status: 200 }));
+    vi.stubGlobal('fetch', f);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      startVaultQueueRead();
+      const { result, unmount } = renderHook(() => useVaultQueue());
+      await vi.waitFor(() => expect(result.current?.multisig?.timeLockSecs).toBe(3_600));
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      startVaultQueueRead();
+      await vi.waitFor(() => expect(f).toHaveBeenCalledTimes(2));
+      await new Promise((ok) => setTimeout(ok, 0));
+      expect(result.current?.multisig?.timeLockSecs).toBe(3_600);
+      unmount();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      __resetVaultQueueStore();
+    }
+  });
+});
+
+describe('the smaller points (CodeRabbit, 2026-12-11)', () => {
+  const S = NOW / 1000;
+  it('a read time past what a date can hold is no read time: the answer is not read', () => {
+    const b = clone();
+    b.read_at = 9_000_000_000_000_000;
+    expect(parseVaultQueue(b).state).toBe('unread');
+    const p = clone();
+    p.programs_read_at = 9_000_000_000_000_000;
+    expect(parseVaultQueue(p).programsReadAt).toBeNull();
+  });
+
+  it('programs read longer ago than they should be, the queue read now: a quiet line says so', () => {
+    const b = clone();
+    b.programs_read_at = NOW - 25 * 60_000;
+    expect(loudNotice(parseVaultQueue(b), S)).toEqual({ line: "The venue's programs were last read 25 minutes ago.", short: 'Programs not read recently.', tone: 'quiet' });
+  });
+
+  it('a warning from a read older than it should be says its age beside it', () => {
+    const b = clone();
+    b.multisig = { ...b.multisig, time_lock_secs: 3_600, matches_registry: false, problems: ['The wait is 1 hour. Our record says 48 hours.'] };
+    b.read_at = NOW - 21 * 60_000;
+    b.programs_read_at = NOW - 21 * 60_000;
+    expect(loudNotice(parseVaultQueue(b), S)).toEqual({
+      line: "The team's vault waits 1 hour after approval, not the 48 hours this site states. The team's vault was last read 21 minutes ago: a change queued since may not show.",
+      short: 'The vault waits 1 hour, not 48 hours, and 1 more.',
+      tone: 'amber',
+    });
   });
 });

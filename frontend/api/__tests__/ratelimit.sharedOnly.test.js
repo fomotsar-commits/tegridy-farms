@@ -36,6 +36,12 @@ vi.mock("@upstash/redis", () => ({
           if (store.redis === "throw") throw new Error("upstash unreachable");
           const cut = (p) => (this.config?.signal ? Promise.race([p, new Promise((_, no) => setTimeout(() => no(new DOMException("This operation was aborted", "AbortError")), 1_000))]) : p);
           if (store.redis === "slow") return cut(new Promise(() => {}));
+          if (store.redis === "pastDeadline") {
+            // Answers at once, but only after the clock has passed the deadline: the timer's turn has not come.
+            const out = ops.map((op) => op());
+            vi.setSystemTime(Date.now() + 1_500);
+            return out;
+          }
           if (store.redis === "late") {
             const out = ops.map((op) => op());
             return cut(new Promise((ok) => setTimeout(() => ok(out), 1_500)));
@@ -206,6 +212,15 @@ describe("takeGlobalToken, against the shared store", () => {
     store.redis = "ok";
     store.zremMs = 0;
     expect(await take("late", 7)).toEqual([true, true, true, true, true, true, false]);
+  });
+
+  it("a count that arrives after the deadline, before the timer's turn: refused, and its admission taken back", async () => {
+    // CodeRabbit (2026-12-11): the answer can win the race after the deadline when the event loop is busy.
+    store.redis = "pastDeadline";
+    vi.setSystemTime(T0);
+    const key = "tegridy:past-deadline-budget:log";
+    expect(await rl.takeGlobalToken({ limit: 6, windowSec: 60, identifier: "past-deadline" })).toBe(false);
+    expect(store.sets.get(key).size).toBe(0);
   });
 
   it("over the limit: the admission is taken back before the refusal is given (awaited, inside the second)", async () => {

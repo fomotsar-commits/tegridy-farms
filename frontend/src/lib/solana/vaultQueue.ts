@@ -127,6 +127,15 @@ export interface ProgramsRead {
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const isAddress = (v: unknown): v is string => typeof v === 'string' && ADDRESS.test(v);
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+/**
+ * A time the server sent (ms since the epoch) as a date, or null: a count past what a Date can hold
+ * makes an Invalid Date, which would read as just now (CodeRabbit, 2026-12-11).
+ */
+const dateOf = (v: unknown): Date | null => {
+  if (!isCount(v)) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length < 2_000;
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every(isText);
 const orNull = <T>(v: unknown, ok: (x: unknown) => x is T): T | null | undefined => (v === null ? null : ok(v) ? v : undefined);
@@ -272,9 +281,9 @@ function programRows(raw: unknown): ProgramRow[] | null {
 function programsPart(b: Record<string, unknown> | null | undefined): ({ programs: ProgramRow[] } & ProgramsRead) | null {
   const rows = programRows(b?.programs);
   if (!rows) return null;
-  const at = b?.programs_read_at;
+  const at = dateOf(b?.programs_read_at);
   const slot = b?.programs_slot;
-  if (isCount(at) && isCount(slot) && slot > 0) return { programs: rows, programsSlot: slot, programsReadAt: new Date(at) };
+  if (at && isCount(slot) && slot > 0) return { programs: rows, programsSlot: slot, programsReadAt: at };
   return { programs: notReadRows(), programsSlot: null, programsReadAt: null };
 }
 
@@ -312,8 +321,7 @@ function readMultisig(raw: unknown): VaultMultisig | null {
  * match is said as of its read, so an answer that does not say when keeps none of it.
  */
 const unread = (b?: Record<string, unknown> | null): VaultQueue => {
-  const at = b?.read_at;
-  const readAt = isCount(at) ? new Date(at) : null;
+  const readAt = dateOf(b?.read_at);
   const part = readAt ? programsPart(b) : null;
   return {
     state: 'unread',
@@ -329,7 +337,8 @@ const unread = (b?: Record<string, unknown> | null): VaultQueue => {
 export function parseVaultQueue(body: unknown): VaultQueue {
   const b = (body && typeof body === 'object' ? body : null) as Record<string, unknown> | null;
   try {
-    if (!b || b.state !== 'ok' || !isCount(b.read_at) || !isCount(b.slot)) return unread(b);
+    const readAt = dateOf(b?.read_at);
+    if (!b || b.state !== 'ok' || !readAt || !isCount(b.slot)) return unread(b);
     const m = multisig(b.multisig);
     const part = programsPart(b);
     // A list is said only beside rules read again after it, and with the slots it was read at.
@@ -340,7 +349,7 @@ export function parseVaultQueue(body: unknown): VaultQueue {
     const scanned = { from: need(orNull(s?.from, isCount)), to: need(orNull(s?.to, isCount)) };
     return {
       state: 'ok',
-      readAt: new Date(b.read_at),
+      readAt,
       slot: b.slot,
       proposalsSlots: { from: ps.from, to: ps.to },
       multisig: m,
@@ -377,12 +386,30 @@ let loading: Promise<void> | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 
+/** The latest slot an answer says anything as of: its queue's, its rules', its programs'. */
+const newestSlot = (q: VaultQueue): number => Math.max(q.state === 'ok' ? q.slot : 0, q.multisig?.readSlot ?? 0, q.programsSlot ?? 0);
+
+/**
+ * Whether an answer may take the place of the one on screen. Once the page shows a warning (a rule or
+ * a program that differs, or something loud queued), only an answer as of that slot or later replaces
+ * it: one from another server holding an older read, or a failure that read nothing, never hides it
+ * (the fourth independent read and CodeRabbit, 2026-12-11). The warning shown then says its own age.
+ * Over anything else, every answer is taken.
+ */
+export function replaces(next: VaultQueue, shown: VaultQueue | null, nowSecs: number): boolean {
+  if (shown === null) return true;
+  const warning = loudNotice(shown, nowSecs);
+  if (warning === null || warning.tone === 'quiet') return true;
+  return newestSlot(next) >= newestSlot(shown);
+}
+
 function load(): void {
   if (loading) return;
   loading = fetchVaultQueue()
     .then((q) => {
-      current = q;
       readAtMs = Date.now();
+      if (!replaces(q, current, Math.floor(readAtMs / 1000))) return;
+      current = q;
       for (const l of listeners) l();
     })
     .finally(() => {
@@ -413,11 +440,12 @@ function subscribe(listener: () => void): () => void {
 /**
  * Starts the shared read before anything on screen asks for it: a room, the pools or the sheet
  * calls it as it loads (AppLayout), so the vault's line is there when the Add sheet is drawn, not
- * after it (the independent read, 2026-12-11). Once: what is on screen keeps it fresh after that.
- * The answer is kept at the edge for minutes, so this costs the chain nothing more.
+ * after it (the independent read, 2026-12-11). An answer still fresh is used as it is; an older one
+ * is read again, as when a panel asks (CodeRabbit, 2026-12-11). The answer is kept at the edge for
+ * minutes, so this costs the chain nothing more.
  */
 export function startVaultQueueRead(): void {
-  if (!current) load();
+  if (!current || Date.now() - readAtMs >= VAULT_QUEUE_REFRESH_MS) load();
 }
 
 /** The shared read: null until the first answer, then the answer (unread included). */
@@ -670,54 +698,97 @@ const programUnread = (p: ProgramRow, q: VaultQueue): boolean => !p.read || q.pr
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** Each loud kind queued, as the one line on screen says it: the drop-down says it in full (LOUD_WORDS). */
+const LOUD_SHORT: Record<LoudWhy, string> = {
+  upgrade: 'a program code change',
+  switches: 'a pool switch',
+  keys: 'a key or rule change',
+  fees: 'a fee change',
+  unnamed: 'money to an unnamed address',
+  unknown: 'an instruction this page cannot name',
+};
+
+export type VaultNotice = { line: string; short: string; tone: 'amber' | 'red' | 'quiet' };
+
 /**
- * The one line that stays on screen outside a drop-down (owner's rule: warnings stay visible).
- * Amber (red for an instruction this page cannot name) when the vault's rules or a program already
- * differ from our record, or something loud is queued, with the earliest time it can run. One quiet
- * line when the vault could not be read, its read is older than it should be, or the programs could
- * not be read: silence there would look like a calm day (the independent reads, 2026-12-10 and -11).
- * The quiet line is short; the Risks drop-down says more (queueSummary).
+ * What stays on screen outside a drop-down (owner's rule: warnings stay visible; a heading and one
+ * line, the rest in a drop-down). Amber (red for an instruction this page cannot name) when the
+ * vault's rules or a program already differ from our record, or something loud is queued. Quiet when
+ * the vault or the programs could not be read, or were read longer ago than they should be: silence
+ * there would look like a calm day (the independent reads, 2026-12-10 and -11).
+ *
+ * `short` is the one line on screen: the worst thing and how many more ("Queued in the vault: a fee
+ * change, and 2 more."), or on a quiet day its one fact in a few words ("Vault not read."). `line`
+ * says everything in full, with the earliest time a queued change can run, in the drop-down under it
+ * (the fourth independent read, 2026-12-11: the whole line on screen pushed Add below the fold).
  * Null while the first read is on its way, and on a calm day.
  */
-export function loudNotice(q: VaultQueue | null, nowSecs: number): { line: string; tone: 'amber' | 'red' | 'quiet' } | null {
+export function loudNotice(q: VaultQueue | null, nowSecs: number): VaultNotice | null {
   if (q === null) return null;
   const said: string[] = [];
+  const differences: string[] = [];
   const rules = q.multisig;
+  // Rules read early in a check that could not read them again are said with their slot (CodeRabbit, 2026-12-11).
+  const unchecked = rules && !rules.checkedAtEnd ? ` That was read at slot ${rules.readSlot.toLocaleString('en-US')} and could not be checked again.` : '';
   if (rules && rules.timeLockSecs !== STANDARD_WAIT_SECS) {
     const w = waitWords(rules.timeLockSecs);
-    said.push(`The team's vault ${w ? `waits ${w}` : 'has no wait'} after approval, not the 48 hours this site states.`);
-  } else if (rules && !rules.matchesRegistry) said.push("The team's vault's keys or rules do not match our record.");
-  const moved = q.programs.filter(differs).map((p) => `the ${p.name.toLowerCase()}`);
-  if (moved.length) said.push(`${capital(moved.join(' and '))} ${moved.length === 1 ? 'does' : 'do'} not match our record.`);
+    said.push(`The team's vault ${w ? `waits ${w}` : 'has no wait'} after approval, not the 48 hours this site states.${unchecked}`);
+    differences.push(w ? `The vault waits ${w}, not 48 hours` : 'The vault has no wait, not 48 hours');
+  } else if (rules && !rules.matchesRegistry) {
+    said.push(`The team's vault's keys or rules do not match our record.${unchecked}`);
+    differences.push("The vault's keys or rules differ from our record");
+  }
+  const moved = q.programs.filter(differs);
+  if (moved.length) {
+    const names = moved.map((p) => `the ${p.name.toLowerCase()}`);
+    said.push(`${capital(names.join(' and '))} ${moved.length === 1 ? 'does' : 'do'} not match our record.`);
+    differences.push(moved.length === 1 ? `${capital(names[0] as string)} differs from our record` : `${moved.length} programs differ from our record`);
+  }
   const queued = q.state === 'ok' ? queuedNotice(q, nowSecs) : null;
   if (queued) said.unshift(queued.line);
-  // The programs not read: all of them in two words, else each by name.
+  const kinds = (queued?.kinds ?? []).map((k) => `Queued in the vault: ${LOUD_SHORT[k]}`);
+  // An instruction this page cannot name comes first; then what already differs; then the other kinds.
+  const loud = queued?.kinds[0] === 'unknown' ? [kinds[0] as string, ...differences, ...kinds.slice(1)] : [...differences, ...kinds];
+
+  // What could not be read, or was read long ago: said quietly, and counted beside a warning.
   const unreadProgs = q.programs.filter((p) => programUnread(p, q));
   const all = unreadProgs.length > 0 && unreadProgs.length === q.programs.length;
   const progs = unreadProgs.length === 0 ? null : all ? "the venue's programs" : unreadProgs.map((p) => `the ${p.name.toLowerCase()}`).join(' and ');
-  const progsLine = progs ? `${capital(progs)} could not be read just now.` : null;
-  if (said.length === 0) {
-    let line: string | null = null;
-    if (q.state === 'unread') {
-      line = rules
-        ? "The queue in the team's vault could not be read just now: something may be queued."
-        : all
-          ? "The team's vault and the venue's programs could not be read just now: something may be queued."
-          : "The team's vault could not be read just now: something may be queued.";
-      if (!rules && all) return { line, tone: 'quiet' };
-    } else if (isStale(q.readAt, nowSecs)) {
-      line = `The team's vault was last read ${ageOf(q.readAt, nowSecs)} ago: a change queued since may not show.`;
-    }
-    const quiet = [line, progsLine].filter(Boolean).join(' ');
-    return quiet ? { line: quiet, tone: 'quiet' } : null;
+  const quiet: { line: string; short: string }[] = [];
+  if (q.state === 'unread') {
+    if (said.length) quiet.push({ line: "The vault's queue could not be read just now.", short: 'Vault queue not read' });
+    else if (rules) quiet.push({ line: "The queue in the team's vault could not be read just now: something may be queued.", short: 'Vault queue not read' });
+    else if (all) return { line: "The team's vault and the venue's programs could not be read just now: something may be queued.", short: 'Vault not read.', tone: 'quiet' };
+    else quiet.push({ line: "The team's vault could not be read just now: something may be queued.", short: 'Vault not read' });
+  } else if (isStale(q.readAt, nowSecs) && q.readAt) {
+    // Beside a warning too: the warning is as of then (CodeRabbit, 2026-12-11).
+    quiet.push({ line: `The team's vault was last read ${ageOf(q.readAt, nowSecs)} ago: a change queued since may not show.`, short: 'Vault not read recently' });
   }
-  if (q.state === 'unread') said.push("The vault's queue could not be read just now.");
-  if (progsLine) said.push(progsLine);
-  return { line: said.join(' '), tone: queued?.tone === 'red' ? 'red' : 'amber' };
+  if (progs) {
+    const one = unreadProgs.length === 1 ? (unreadProgs[0] as ProgramRow).name : null;
+    quiet.push({ line: `${capital(progs)} could not be read just now.`, short: all ? 'Programs not read' : one ? `${one} not read` : `${unreadProgs.length} programs not read` });
+  }
+  // Programs read, but longer ago than they should be: their own read, apart from the queue's
+  // (CodeRabbit, 2026-12-11). Read with a queue as old, the line about the vault says it already.
+  const vaultAsOld = q.state === 'ok' && isStale(q.readAt, nowSecs) && q.programsReadAt !== null && q.programsReadAt.getTime() >= q.readAt.getTime();
+  if (!all && q.programsReadAt && isStale(q.programsReadAt, nowSecs) && !vaultAsOld) {
+    quiet.push({ line: `The venue's programs were last read ${ageOf(q.programsReadAt, nowSecs)} ago.`, short: 'Programs not read recently' });
+  }
+
+  if (said.length === 0) {
+    const first = quiet[0];
+    return first ? { line: quiet.map((x) => x.line).join(' '), short: `${first.short}.`, tone: 'quiet' } : null;
+  }
+  const items = [...loud, ...quiet.map((x) => x.short)];
+  return {
+    line: [...said, ...quiet.map((x) => x.line)].join(' '),
+    short: `${items[0]}${items.length > 1 ? `, and ${items.length - 1} more` : ''}.`,
+    tone: queued?.tone === 'red' ? 'red' : 'amber',
+  };
 }
 
-/** Something loud queued, with the earliest time it can run; null when nothing loud is queued. */
-function queuedNotice(q: VaultQueue & { state: 'ok' }, nowSecs: number): { line: string; tone: 'amber' | 'red' } | null {
+/** Something loud queued, with the earliest time it can run, and its kinds worst first; null when nothing loud is queued. */
+function queuedNotice(q: VaultQueue & { state: 'ok' }, nowSecs: number): { line: string; tone: 'amber' | 'red'; kinds: LoudWhy[] } | null {
   const loud = q.queued.filter((p) => p.canStillRun && loudOf(p).length > 0);
   if (loud.length === 0) return null;
   const kinds = LOUD_ORDER.filter((k) => loud.some((p) => loudOf(p).includes(k)));
@@ -734,11 +805,16 @@ function queuedNotice(q: VaultQueue & { state: 'ok' }, nowSecs: number): { line:
     when = `${one ? 'It' : 'A proposal among them'} could not be read: treat it as able to run at any time.`;
   } else {
     // Approved (or marked running): from approval plus the wait. Not approved yet: the wait from then.
-    const times = loud.filter((p) => p.status === 'approved' || p.status === 'running').map((p) => p.runnableAt ?? nowSecs);
-    if (times.length === 0) {
+    const runs = loud.filter((p) => p.status === 'approved' || p.status === 'running');
+    // One waiting on an account that does not exist now would fail as the chain stands: it is never
+    // the one that "can run" from a time (CodeRabbit, 2026-12-11). It stays in the list.
+    const times = runs.filter((p) => p.blockedBy.length === 0).map((p) => p.runnableAt ?? nowSecs);
+    if (runs.length === 0) {
       when = wait
         ? `Not approved yet: once approved, ${one ? 'it waits' : 'each waits'} ${wait} before it can run.`
         : 'Not approved yet: there is no wait, so once approved it can run at once.';
+    } else if (times.length === 0) {
+      when = `${runs.length === 1 ? 'It needs an account that does' : 'Each needs an account that does'} not exist now: as the chain stands, it would fail.`;
     } else {
       const first = Math.min(...times);
       when = first <= nowSecs
@@ -746,5 +822,5 @@ function queuedNotice(q: VaultQueue & { state: 'ok' }, nowSecs: number): { line:
         : `${one ? 'It' : 'The first'} can run from ${utc(first)}.`;
     }
   }
-  return { line: `${lead} ${when}`, tone: kinds.includes('unknown') ? 'red' : 'amber' };
+  return { line: `${lead} ${when}`, tone: kinds.includes('unknown') ? 'red' : 'amber', kinds: WORST_FIRST.filter((k) => kinds.includes(k)) };
 }

@@ -5,7 +5,7 @@
 // as "nothing queued" or as green, and nothing on the panel that could carry a proposal out.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, within, cleanup, waitFor } from '@testing-library/react';
-import { QueuedVaultAlert, QueuedVaultChanges } from './QueuedVaultChanges';
+import { QueuedVaultChanges, QueuedVaultWarning } from './QueuedVaultChanges';
 import { SolanaVenueLive } from './SolanaVenueLive';
 import { __resetVaultQueueStore } from '../../../lib/solana/vaultQueue';
 
@@ -189,6 +189,8 @@ describe('SolanaVenueLive', () => {
     ]);
     expect(rows[0]).toHaveTextContent('EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT');
     expect(rows[0]).toHaveTextContent("Can change its code: the team's vault");
+    // On the row: a green row is a match as of the slot read, not now (CodeRabbit, 2026-12-11).
+    for (const r of rows) expect(r).toHaveTextContent(`Read at slot ${(ANSWER.programs_slot as number).toLocaleString('en-US')}.`);
     expect(container.querySelector('[data-testid="venue-vault"]')).toHaveAttribute('data-tone', 'ok');
     expect(container.querySelector('[data-testid="venue-vault"]')).toHaveTextContent('2 of its 2 keys must approve an action, then it waits 48 hours before it can run.');
     // The venue's voice: the program ids' internal names never reach the page.
@@ -548,12 +550,13 @@ describe('money to an address with no name here (the owner, 2026-12-10)', () => 
 describe('the vault could not be read: one quiet line where the sheet draws no Risks (the independent read, N5)', () => {
   it('quiet in tone, no warning colour, and no list to open', async () => {
     serve({ state: 'unread', read_at: NOW, detail: 'the chain could not be read just now' }, 502);
-    const { container } = render(<QueuedVaultAlert />);
+    render(<QueuedVaultWarning list />);
     const line = await screen.findByTestId('vault-queue-warning');
     expect(line).toHaveAttribute('data-tone', 'quiet');
-    // Short; the Risks drop-down says more, and the Add review.
-    expect(line.textContent).toBe("The team's vault and the venue's programs could not be read just now: something may be queued.");
-    expect(container.querySelector('details')).toBeNull();
+    // A few words on screen; the line in full one press away, and no list: nothing was read.
+    expect(screen.getByTestId('vault-queue-short').textContent).toBe('Vault not read.');
+    expect(screen.getByTestId('vault-queue-full').textContent).toBe("The team's vault and the venue's programs could not be read just now: something may be queued.");
+    expect(screen.queryByTestId('vault-queue')).toBeNull();
   });
 });
 

@@ -1,5 +1,4 @@
-import { useSheetKeepsItsTop } from '../../sheet/useSheetKeepsItsTop';
-import { FinePrint } from '../../ui/FinePrint';
+import { DisclosureArrow, FinePrint } from '../../ui/FinePrint';
 import {
   isStale,
   loudNotice,
@@ -125,61 +124,38 @@ function ProposalRow({ p, threshold, now, waitSecs }: { p: QueuedProposal; thres
 }
 
 /**
- * The one line a pool keeps on screen, outside its Risks drop-down (owner's rule: warnings stay
- * visible): amber or red when the vault's rules or a program differ from our record, or something
- * loud is queued (with the earliest time it can run); quiet when the vault could not be read, or
- * was read too long ago (loudNotice). Nothing at all on a calm day: a quiet queue stays in the
- * drop-down.
+ * The one line a pool, and the sheet's Add forms, keep on screen (owner's rule: warnings stay
+ * visible; a heading and one line, the rest in a drop-down). Amber or red when the vault's rules or
+ * a program differ from our record, or something loud is queued; quiet when the vault could not be
+ * read, or was read too long ago (loudNotice). Nothing at all on a calm day.
+ *
+ * On screen, the worst thing and how many more, in a line or two at 390: the full explanation, with
+ * the earliest time a queued change can run, is one press away under it, and so is the list where no
+ * Risks drop-down holds it (`list`: the sheet's Add forms). Short, so Add stays on screen with it:
+ * the whole line pushed Add below the fold on every day that was not calm, and the sheet's top moved
+ * when it came late (the fourth independent read, 2026-12-11).
  */
 const TONE_TEXT = { red: 'text-red-300', amber: 'text-amber-300', quiet: 'text-white/60' } as const;
 
-export function QueuedVaultWarning() {
+export function QueuedVaultWarning({ list = false }: { list?: boolean }) {
   const q = useVaultQueue();
   const now = useNowSecs(q);
   const n = loudNotice(q, now);
   if (!n) return null;
   return (
-    <p className={`text-[12px] leading-relaxed [overflow-wrap:anywhere] ${TONE_TEXT[n.tone]}`} data-testid="vault-queue-warning" data-tone={n.tone} role="status">
-      {n.line}
-    </p>
-  );
-}
-
-/**
- * Where no Risks drop-down is drawn (the sheet's Add forms, CodeRabbit 2026-12-10): the same line,
- * and, when it is a warning, the list in a drop-down under it. A quiet queue adds nothing to a
- * screen drawn without it; a vault that could not be read is said in its one quiet line.
- */
-export function QueuedVaultAlert() {
-  const q = useVaultQueue();
-  const now = useNowSecs(q);
-  const n = loudNotice(q, now);
-  if (!n) return null;
-  return (
-    <div className="flex flex-col gap-1" data-testid="vault-queue-alert">
-      <QueuedVaultWarning />
-      {n.tone !== 'quiet' && (
-        <FinePrint summary="What is queued">
-          <QueuedVaultChanges />
-        </FinePrint>
-      )}
-    </div>
-  );
-}
-
-/**
- * That line and its list in the sheet, where they never move the sheet's top, whenever the vault's
- * answer comes and whatever it says (useSheetKeepsItsTop; the independent read, 2026-12-11): they
- * push the form down inside the sheet instead. It reads the vault itself, so it re-renders, and the
- * sheet is held, in the same commit as the line. Nothing at all on a calm day.
- */
-export function QueuedVaultSlot() {
-  const q = useVaultQueue();
-  const now = useNowSecs(q);
-  const ref = useSheetKeepsItsTop<HTMLDivElement>();
-  return (
-    <div ref={ref} className="empty:hidden" data-testid="vault-queue-slot" data-said={loudNotice(q, now)?.tone ?? 'none'}>
-      <QueuedVaultAlert />
+    <div role="status" data-testid="vault-queue-warning" data-tone={n.tone}>
+      <details className="group">
+        <summary className={`flex min-h-[44px] cursor-pointer select-none list-none items-center gap-1.5 text-[12px] font-medium leading-snug [overflow-wrap:anywhere] [&::-webkit-details-marker]:hidden ${TONE_TEXT[n.tone]}`}>
+          <DisclosureArrow />
+          <span data-testid="vault-queue-short">{n.short}</span>
+        </summary>
+        <div className="space-y-2 pb-2 text-[12px] leading-relaxed text-white/75">
+          <p className={TONE_TEXT[n.tone]} data-testid="vault-queue-full">
+            {n.line}
+          </p>
+          {list && n.tone !== 'quiet' && <QueuedVaultChanges />}
+        </div>
+      </details>
     </div>
   );
 }

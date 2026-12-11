@@ -1,7 +1,7 @@
 // The sheet's Add forms (the room's own pool, and Every pool) draw no Risks drop-down, so the
 // queued-vault warning the pool pages keep outside theirs was never drawn there (CodeRabbit,
 // 2026-12-10). These mount the section's own sheet branches, as SheetBody does: when something
-// loud is queued, its warning and the list sit above the forms, beside a deposit and its review.
+// loud is queued, its one short line sits above the forms, the full line and the list one press away.
 // A quiet queue adds nothing to the screens the island drew. On the Pools page and the home
 // page's pool card the same line sits above the Add form too: it was the page's last section,
 // 2,896 px down at 390 (the independent read, 2026-12-10).
@@ -76,18 +76,22 @@ const SHEETS = {
 };
 
 describe.each(Object.entries(SHEETS))('the sheet: %s', (_name, draw) => {
-  it('something loud queued: its warning, with when it can run, and the list, above the forms', async () => {
+  it('something loud queued: its one short line above the forms; when it can run, and the list, one press away', async () => {
+    // The fourth independent read (2026-12-11): the whole line on screen pushed Add below the fold.
     serve(LOUD);
     render(<MemoryRouter>{draw()}</MemoryRouter>);
-    const alert = await screen.findByTestId('vault-queue-alert');
-    expect(screen.getByTestId('lp-section')).toContainElement(alert);
-    expect(alert.compareDocumentPosition(screen.getByTestId('the-forms')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const warning = screen.getByTestId('vault-queue-warning');
-    expect(warning).toHaveTextContent(/^Queued in the team's vault: a change to the vault's keys or rules/);
-    expect(warning).toHaveTextContent('It can run from Dec 7, 2026, 22:00 UTC.');
+    const warning = await screen.findByTestId('vault-queue-warning');
+    expect(screen.getByTestId('lp-section')).toContainElement(warning);
+    expect(warning.compareDocumentPosition(screen.getByTestId('the-forms')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(warning.closest('details')).toBeNull(); // outside any drop-down
+    const short = screen.getByTestId('vault-queue-short');
+    expect(short).toHaveTextContent(/^Queued in the vault: a key or rule change\.$/);
+    expect(short.closest('summary')).not.toBeNull(); // on screen, as the drop-down's own line
+    const full = screen.getByTestId('vault-queue-full');
+    expect(full).toHaveTextContent('It can run from Dec 7, 2026, 22:00 UTC.');
+    expect(full.closest('details')).toBe(warning.querySelector('details'));
     const panel = screen.getByTestId('vault-queue');
-    expect(panel.closest('details')).not.toBeNull(); // the list, one press away
+    expect(panel.closest('details')).toBe(warning.querySelector('details')); // the list, one press away
     expect(panel).toHaveTextContent('Proposal #39');
   });
 
@@ -97,83 +101,9 @@ describe.each(Object.entries(SHEETS))('the sheet: %s', (_name, draw) => {
     await screen.findByTestId('the-forms');
     await vi.waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
     await new Promise((ok) => setTimeout(ok, 20));
-    expect(screen.queryByTestId('vault-queue-alert')).toBeNull();
+    expect(screen.queryByTestId('vault-queue-warning')).toBeNull();
     expect(screen.queryByTestId('vault-queue')).toBeNull();
   });
-
-  // The independent read (2026-12-11): the sheet stands on the screen's bottom and fits what it holds, so a line
-  // drawn after it lifted its top (51 px quiet, 99 amber, 177 red at 390, against door-lands' 60). The sheet is
-  // held at its height without the line, in the same commit as the line, whatever the line says and whenever it
-  // comes, and measured again when anything else in it is drawn. jsdom draws no layout: heights are given here as
-  // a browser measures them, and the real sheet's top is walked in e2e/door-lands.spec.ts and at 390, late.
-  describe('the sheet keeps its top', () => {
-    let FORM = 400; // the sheet's height without the line
-    const LINE = 100; // the line's own height, and the gap under it
-    let heights: PropertyDescriptor | undefined;
-    beforeEach(() => {
-      FORM = 400;
-      heights = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
-      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
-        configurable: true,
-        get(this: HTMLElement) {
-          const slot = document.querySelector<HTMLElement>('[data-testid="vault-queue-slot"]');
-          const lineShown = !!slot && slot.childElementCount > 0 && slot.style.display !== 'none';
-          if (this === slot) return lineShown ? LINE : 0;
-          if (this.dataset.testid === 'action-sheet') return FORM + (lineShown ? LINE + 12 : 0);
-          return 0;
-        },
-      });
-    });
-    afterEach(() => {
-      if (heights) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', heights);
-    });
-    const inSheet = () => render(<MemoryRouter><div data-testid="action-sheet">{draw()}</div></MemoryRouter>);
-
-    it.each([
-      ['something loud', () => LOUD, 'amber'],
-      ['the vault not read', () => ({ state: 'unread', read_at: NOW }), 'quiet'],
-    ])('%s, answered after the sheet is drawn: the line comes, and the sheet is held at its height without it', async (_what, body, tone) => {
-      let answer: (r: Response) => void = () => {};
-      vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((ok) => { answer = ok; })));
-      const { unmount } = inSheet();
-      const sheet = screen.getByTestId('action-sheet');
-      const slot = await screen.findByTestId('vault-queue-slot');
-      expect(slot).toHaveClass('empty:hidden');
-      expect(slot).toBeEmptyDOMElement();
-      expect(slot.compareDocumentPosition(screen.getByTestId('the-forms')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(sheet.style.height).toBe('');
-      answer(new Response(JSON.stringify(body()), { status: 200 }));
-      await vi.waitFor(() => expect(slot).toHaveAttribute('data-said', tone));
-      // Held in the commit that drew the line: never a frame at its height with the line.
-      expect(screen.getByTestId('vault-queue-warning')).toBeInTheDocument();
-      expect(sheet.style.height).toBe(`${FORM}px`);
-      // Something else drawn in the sheet later (the form, its waiting line): measured again before its frame.
-      FORM = 460;
-      sheet.appendChild(document.createElement('p'));
-      await Promise.resolve();
-      expect(sheet.style.height).toBe('460px');
-      unmount();
-      expect(sheet.style.height).toBe('');
-    });
-
-    it('a calm day: no line, the sheet left to its own height', async () => {
-      serve(QUIET);
-      inSheet();
-      const slot = await screen.findByTestId('vault-queue-slot');
-      await vi.waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
-      await new Promise((ok) => setTimeout(ok, 20));
-      expect(slot).toHaveAttribute('data-said', 'none');
-      expect(slot).toBeEmptyDOMElement();
-      expect(screen.getByTestId('action-sheet').style.height).toBe('');
-    });
-  });
-});
-
-it('outside a sheet the line holds nothing: no sheet to hold, no error', async () => {
-  serve(LOUD);
-  render(<MemoryRouter>{SHEETS["the room's own pool (Add)"]()}</MemoryRouter>);
-  await screen.findByTestId('vault-queue-warning');
-  expect(document.querySelector('[style*="height"]')).toBeNull();
 });
 
 const PAGES = {
@@ -189,7 +119,10 @@ describe.each(Object.entries(PAGES))('%s', (_name, draw) => {
     expect(screen.getAllByTestId('vault-queue-warning')).toHaveLength(1);
     expect(warning.closest('details')).toBeNull();
     expect(warning.compareDocumentPosition(screen.getByTestId('the-forms')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(warning).toHaveTextContent('It can run from Dec 7, 2026, 22:00 UTC.');
+    expect(screen.getByTestId('vault-queue-short')).toHaveTextContent('Queued in the vault: a key or rule change.');
+    expect(screen.getByTestId('vault-queue-full')).toHaveTextContent('It can run from Dec 7, 2026, 22:00 UTC.');
+    // The list is in the Risks drop-down at the end, not again under the line.
+    expect(warning.querySelector('[data-testid="vault-queue"]')).toBeNull();
   });
 
   it('a quiet queue: no line', async () => {

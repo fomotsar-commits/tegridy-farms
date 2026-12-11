@@ -174,6 +174,11 @@ export const MAX_SCAN = 1000;
  * browser stops waiting (VAULT_QUEUE_TIMEOUT_MS in src/lib/solana/vaultQueue.ts, 15 s).
  */
 export const READ_DEADLINE_MS = 10_000;
+/**
+ * From a request's arrival to its reply, at most: the page gives up at 15 seconds
+ * (VAULT_QUEUE_TIMEOUT_MS), so this leaves it three to hear the reply.
+ */
+export const ANSWER_WITHIN_MS = 12_000;
 /** One try at one upstream. A getMultipleAccounts of 100 small accounts answers in well under a second. */
 const RPC_TIMEOUT_MS = 5_000;
 /** A try with less time than this left is not started: it could not finish. */
@@ -1019,30 +1024,59 @@ const NAMED_VAULTS = Object.freeze([VAULT, ...Object.entries(KNOWN_ACCOUNTS).fil
 const tokenAccountName = (owner, mint) => `${KNOWN_ACCOUNTS[owner].label}'s ${COINS[mint] ? COINS[mint].ticker : `token ${mint}`} account`;
 
 /**
- * A token account a named vault owns, named; else null. SPL token account: mint (0..32), owner
- * (32..64), state at 108 (1 open, 2 frozen), 165 bytes. A Token-2022 one can be longer, typed 2 at
- * 165; its multisig (355 bytes) is never an account.
+ * A token account a named vault owns and no one else can close, named; else null. SPL token account:
+ * mint (0..32), owner (32..64), state at 108 (1 open, 2 frozen), close authority at 129 (a u32 tag,
+ * 1 when set, then the key at 133..165), 165 bytes. A Token-2022 one can be longer, typed 2 at 165;
+ * its multisig (355 bytes) is never an account. Closing an account sends its SOL wherever the closer
+ * says, and a close authority set before the owner was changed stays (spl-token's SetAuthority), so a
+ * vault-owned account a stranger may close holds SOL for that stranger: it is not named (the fourth
+ * independent read, 2026-12-11: 1,000 SOL to one read calm).
  */
 export function vaultTokenAccountName(entry) {
   const b = entry && (entry.owner === TOKEN || entry.owner === TOKEN_2022) ? bodyOf(entry) : null;
   if (!b) return null;
   const isAccount = b.length === 165 || (entry.owner === TOKEN_2022 && b.length > 165 && b.length !== 355 && b[165] === 2);
   if (!isAccount || (b[108] !== 1 && b[108] !== 2)) return null;
+  const closer = new DataView(b.buffer, b.byteOffset + 129, 4).getUint32(0, true);
+  if (closer !== 0 && (closer !== 1 || !NAMED_VAULTS.includes(base58.encode(b.subarray(133, 165))))) return null;
   const owner = base58.encode(b.subarray(32, 64));
   return NAMED_VAULTS.includes(owner) ? tokenAccountName(owner, base58.encode(b.subarray(0, 32))) : null;
 }
 
-/** Token accounts a proposal opens for a named vault (its own address for that coin, or the transaction fails), named. */
-function openedForVaults(decoded) {
+/** The one address the token-account program opens for `wallet`'s `mint` under `tokenProgram`. */
+const associatedAccount = (wallet, tokenProgram, mint) => findProgramAddress([base58.decode(wallet), base58.decode(tokenProgram), base58.decode(mint)], ATA);
+
+/**
+ * Token accounts one transaction opens for a named vault, named, for that transaction's own payments
+ * only: there the opening runs first or the whole transaction fails. An opening is believed only for
+ * the address the token-account program would derive for that vault and coin, the rule the program
+ * itself enforces. An opening in one proposal never names a payment in another: it may never run,
+ * while the payment does (the fourth independent read and CodeRabbit, 2026-12-11).
+ */
+function openedForVaults(t) {
   const found = new Map();
-  for (const t of decoded) {
-    for (const a of t.actions) {
-      if (a.programId !== ATA || !/^create_token_account/.test(a.name)) continue;
-      const [, account, wallet, mint] = a.accounts.map((x) => x.address);
-      if (NAMED_VAULTS.includes(wallet)) found.set(account, tokenAccountName(wallet, mint));
-    }
+  for (const a of t.actions) {
+    if (a.programId !== ATA || !/^create_token_account/.test(a.name)) continue;
+    const [, account, wallet, mint, , tokenProgram] = a.accounts.map((x) => x.address);
+    if (!NAMED_VAULTS.includes(wallet) || (tokenProgram !== TOKEN && tokenProgram !== TOKEN_2022) || !mint) continue;
+    if (associatedAccount(wallet, tokenProgram, mint) === account) found.set(account, tokenAccountName(wallet, mint));
   }
   return found;
+}
+
+/** Naming payees only adds names: it takes at most these tries, and leaves this much of the read's time for the check that ends it. */
+/** What the payees' read leaves of the read's deadline: the check that ends the read needs it. */
+const NAMING_LEAVES_MS = 2_000;
+/**
+ * The payees' accounts, read apart from the rest of the queue's read, with its own list of failing
+ * upstreams (each upstream is asked once at most, so three tries at most), so a failure here never
+ * stops the queue's part, and leaving the read's last NAMING_LEAVES_MS to the check that ends it
+ * (CodeRabbit, 2026-12-11).
+ */
+function namingRead(keys, deps, slot) {
+  const deadline = deps.deadline - NAMING_LEAVES_MS;
+  if (deadline - deps.now() < MIN_TRY_MS) return Promise.reject(own("no time was left to name the payees"));
+  return accounts(keys, { ...deps, deadline, failed: new Set(deps.failed), stop: null }, after(slot));
 }
 
 /**
@@ -1172,8 +1206,8 @@ export function notReadMultisig() {
  * each "not read" when it was not. A programs read that fails leaves each row "not read"
  * beside the queue.
  */
-async function readOnce({ fetchImpl, env, nowMs }) {
-  const deadline = nowMs() + READ_DEADLINE_MS;
+async function readOnce({ fetchImpl, env, nowMs, answerBy = Infinity }) {
+  const deadline = Math.min(nowMs() + READ_DEADLINE_MS, answerBy);
   let tries = MAX_TRIES;
   const letGo = new Set(); // bodies being let go (a skipped upstream's, a failed try's)
   const part = () => {
@@ -1214,7 +1248,7 @@ async function readOnce({ fetchImpl, env, nowMs }) {
     await Promise.race([Promise.allSettled([...letGo]), late]);
     clearTimeout(timer);
   };
-  const seen = { multisig: null };
+  const seen = { multisig: null, endSlot: 0 };
   const queueDeps = part();
   // The vault's rules, with the chain's clock as evidence the node answering is current.
   // From no earlier than this instance's floor: a node behind what was already shown is not used.
@@ -1238,7 +1272,7 @@ async function readOnce({ fetchImpl, env, nowMs }) {
   await settle();
   const progRead = progSettled.status === "fulfilled" ? progSettled.value : null;
   // The floor rises only from answers that passed the clock check: never to a slot no node has reached.
-  slotFloor = Math.max(slotFloor, progRead?.firstSlot ?? 0, await first.then((x) => x.slot, () => 0));
+  slotFloor = Math.max(slotFloor, progRead?.firstSlot ?? 0, await first.then((x) => x.slot, () => 0), seen.endSlot);
   const programs = progRead ? VENUE_PROGRAMS.map((p, i) => programRow(p, progRead.value[2 * i], progRead.value[2 * i + 1])) : VENUE_PROGRAMS.map(notReadRow);
   const programsSlot = progRead ? progRead.firstSlot : null;
   const programsReadAt = progRead ? progRead.at : null;
@@ -1335,14 +1369,13 @@ async function readQueue(deps, seen, first) {
 
   const floor = Math.max(msRead.slot, propRead.slot);
   const txRead = open.length ? await accounts(open.map((o) => transactionAddress(o.index)), deps, after(floor)) : { value: [], slot: 0 };
-  const decodeAll = () =>
-    open.map((o, k) => {
-      const v = txRead.value[k];
-      const b = bodyOf(v);
-      if (!b || v.owner !== SQUADS_PROGRAM) return { type: "unreadable", actions: [], why: b ? "the transaction account is not the Squads program's" : "the transaction account does not exist" };
-      return decodeTransactionAccount(b);
-    });
-  let decoded = decodeAll();
+  const decodeOne = (k) => {
+    const v = txRead.value[k];
+    const b = bodyOf(v);
+    if (!b || v.owner !== SQUADS_PROGRAM) return { type: "unreadable", actions: [], why: b ? "the transaction account is not the Squads program's" : "the transaction account does not exist" };
+    return decodeTransactionAccount(b);
+  };
+  let decoded = open.map((_, k) => decodeOne(k));
 
   // The accounts an upgrade would take code from, or a close would close: does each exist now?
   const targets = [...new Set(decoded.flatMap((t) => t.actions.flatMap((a) => a.targets ?? [])))];
@@ -1354,22 +1387,31 @@ async function readQueue(deps, seen, first) {
     lastSlot = Math.max(lastSlot, t.slot);
   }
 
-  // Money to a token account one of the named vaults owns is money to that vault, by owner, not by a
-  // list (the independent read, 2026-12-11: a coin top-up to a reward fund read as money to an
-  // unknown address). One the same transaction opens for a named vault is named by that opening: the
-  // token-account program opens only the vault's own address, or the whole transaction fails. Every
-  // other unnamed account an action would pay is read, and named when a named vault owns it.
-  const found = openedForVaults(decoded);
-  const unnamedPaid = [...new Set(decoded.flatMap((t) => t.actions.flatMap((a) => (a.paysTo ?? []).filter((x) => !x.label && !found.has(x.address)).map((x) => x.address))))];
+  // Money to a token account one of the named vaults owns, and no one else can close, is money to
+  // that vault, by what the chain says (the independent read, 2026-12-11: a coin top-up to a reward
+  // fund read as money to an unknown address). Every unnamed account an action would pay is read.
+  // One not on chain yet is named only by an opening in its own transaction, for the address the
+  // token-account program derives (openedForVaults). When the payees cannot be read, they stay
+  // unnamed and the queue is still said: naming only ever adds a name.
+  const unnamedPaid = [...new Set(decoded.flatMap((t) => t.actions.flatMap((a) => (a.paysTo ?? []).filter((x) => !x.label).map((x) => x.address))))];
+  const named = new Map();
+  const notThere = new Set();
   if (unnamedPaid.length) {
-    const r = await accounts(unnamedPaid, deps, after(lastSlot));
-    unnamedPaid.forEach((a, k) => {
-      const name = vaultTokenAccountName(r.value[k]);
-      if (name) found.set(a, name);
-    });
-    lastSlot = Math.max(lastSlot, r.slot);
+    const r = await namingRead(unnamedPaid, deps, lastSlot).catch(() => null);
+    if (r) {
+      unnamedPaid.forEach((a, k) => {
+        if (r.value[k] === null) notThere.add(a);
+        const name = vaultTokenAccountName(r.value[k]);
+        if (name) named.set(a, name);
+      });
+      lastSlot = Math.max(lastSlot, r.slot);
+    }
   }
-  if (found.size) decoded = withNames(found, decodeAll);
+  decoded = decoded.map((t, k) => {
+    const names = new Map(named);
+    for (const [a, name] of openedForVaults(t)) if (notThere.has(a)) names.set(a, name);
+    return names.size ? withNames(names, () => decodeOne(k)) : t;
+  });
 
   // The rules the queue is judged by (its wait, which proposals are stale, how far the scan
   // went) must be the ones every read above saw. The multisig is read again from the last of
@@ -1380,7 +1422,10 @@ async function readQueue(deps, seen, first) {
   // multisig. So the list is said as the proposals stood at their own reads (`proposals_slots`):
   // past 100 they are read in batches, each answered at its own slot, so that is a range, from
   // the earliest batch's slot to the latest's, and the page says it as one.
-  const again = await accounts([MULTISIG], deps, after(lastSlot));
+  // With the chain's clock, as the first read: its slot then raises this instance's floor, whatever
+  // it finds, so a node from before rules it saw is never used again (CodeRabbit, 2026-12-11).
+  const again = await accounts([MULTISIG, CLOCK], deps, after(lastSlot));
+  seen.endSlot = again.slot;
   const now = again.value[0];
   if (!now || now.owner !== msRead.value[0].owner || now.data[0] !== msRead.value[0].data[0]) {
     const b = now && now.owner === SQUADS_PROGRAM ? bodyOf(now) : null;
@@ -1449,29 +1494,45 @@ async function readQueue(deps, seen, first) {
   };
 }
 
-/** Every part was read, all of it: only such an answer is kept, here or at the edge. */
-const isWhole = (answer) => answer.programs.every((p) => p.read && p.complete);
+/**
+ * Every part was read, all of it: only such an answer is kept, here or at the edge. A proposal or
+ * transaction account that did not read as one is shown as unreadable, and read again soon: a node's
+ * bad answer is never kept for minutes (CodeRabbit, 2026-12-11).
+ */
+const isWhole = (answer) =>
+  answer.programs.every((p) => p.read && p.complete) && answer.queued.every((p) => p.status !== "unreadable" && p.type !== "unreadable");
+
+/** A failed read that still saw the vault's rules or a program differ from our record. */
+const sawDiffer = (err) => (err.multisig?.read === true && !err.multisig.matches_registry) || (err.programs ?? []).some((p) => p.read && !p.matches_registry);
 
 /**
  * One refresh: a token from the budget every instance shares, then the read. Whatever it gives is
  * kept: a whole answer for CACHE_MS, a half one or a failure (its error, and when) for RETRY_AFTER_MS.
+ *
+ * When the budget refuses, the last whole answer is given, dated as read, but never over something
+ * newer this instance saw: a later answer that was not whole, or a failed read that saw the rules or
+ * a program differ, puts it out of use. Nothing older replaces a newer difference (the fourth
+ * independent read and CodeRabbit, 2026-12-11). It is kept no longer than KEEP_LAST_MS from its read.
  */
-async function refresh({ fetchImpl, env, nowMs, mayRefresh }) {
+async function refresh({ fetchImpl, env, nowMs, mayRefresh, answerBy }) {
   try {
     if (!(await mayRefresh())) {
-      if (lastWhole && nowMs() - lastWhole.read_at < KEEP_LAST_MS) {
-        cache = { at: nowMs(), ms: RETRY_AFTER_MS, answer: lastWhole };
+      const left = lastWhole ? lastWhole.read_at + KEEP_LAST_MS - nowMs() : 0;
+      if (left > 0) {
+        cache = { at: nowMs(), ms: Math.min(RETRY_AFTER_MS, left), answer: lastWhole };
         return lastWhole;
       }
       throw own(`the reader's ${REFRESHES_PER_MIN} chain reads a minute are used, or could not be counted just now`);
     }
-    const answer = await readOnce({ fetchImpl, env, nowMs });
-    cache = { at: nowMs(), ms: isWhole(answer) ? CACHE_MS : RETRY_AFTER_MS, answer };
-    if (isWhole(answer)) lastWhole = answer;
+    const answer = await readOnce({ fetchImpl, env, nowMs, answerBy });
+    const whole = isWhole(answer);
+    cache = { at: nowMs(), ms: whole ? CACHE_MS : RETRY_AFTER_MS, answer };
+    lastWhole = whole ? answer : null;
     return answer;
   } catch (e) {
     const err = e instanceof Error ? e : new Error(String(e));
     err.readAt ??= nowMs();
+    if (sawDiffer(err)) lastWhole = null;
     cache = { at: nowMs(), ms: RETRY_AFTER_MS, error: err };
     throw err;
   }
@@ -1491,6 +1552,7 @@ export async function readVaultQueue({
   env = process.env,
   nowMs = () => Date.now(),
   mayRefresh = () => takeGlobalToken(REFRESH_BUDGET),
+  answerBy = Infinity,
 } = {}) {
   const hit = kept(nowMs);
   if (hit) {
@@ -1498,7 +1560,7 @@ export async function readVaultQueue({
     return hit.answer;
   }
   if (!inflight) {
-    inflight = refresh({ fetchImpl, env, nowMs, mayRefresh }).finally(() => {
+    inflight = refresh({ fetchImpl, env, nowMs, mayRefresh, answerBy }).finally(() => {
       inflight = null;
     });
   }
@@ -1567,11 +1629,15 @@ export async function handleVaultQueue(req, res, { fetchImpl = globalThis.fetch,
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
   if (!isRequestOriginAllowed(req)) return res.status(403).json({ error: "Origin not allowed" });
+  // One deadline from here: the two limits (each may take its client's whole timeout), the budget
+  // and the chain read all fit inside it, and the page hears this reply, "not read" included,
+  // before it gives up on its own (VAULT_QUEUE_TIMEOUT_MS; CodeRabbit, 2026-12-11).
+  const answerBy = nowMs() + ANSWER_WITHIN_MS;
   // A kept answer costs the chain nothing, so it is given before any limit is charged, as
   // venueTvl.js does: requests that cost nothing upstream never spend the breaker. A request
   // that would start a read is charged per address, then looks again (a read may have ended
   // meanwhile), and the breaker is charged once for the read that starts (breakerAdmits).
-  const read = () => readVaultQueue({ fetchImpl, env, nowMs, ...(mayRefresh ? { mayRefresh } : {}) });
+  const read = () => readVaultQueue({ fetchImpl, env, nowMs, answerBy, ...(mayRefresh ? { mayRefresh } : {}) });
   if (!kept(nowMs)) {
     if (!(await checkRateLimit(req, res, ROUTE_LIMIT))) return;
     if (!kept(nowMs) && !(await breakerAdmits(res, read))) return;

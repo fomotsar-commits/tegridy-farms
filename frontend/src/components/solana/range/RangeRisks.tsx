@@ -34,8 +34,8 @@ const LINES = [
 export function RangeRisks({ reviewing = false }: { reviewing?: boolean }) {
   return (
     <>
-      {/* Outside the drop-down, and only when something loud is queued in the vault: with the earliest
-          time it can run (owner's rule: warnings stay visible; roadmap item 20). */}
+      {/* Outside the drop-down: the vault's one short line, when it has one, with the full line one
+          press away (owner's rule: warnings stay visible; roadmap item 20). */}
       <QueuedVaultWarning />
       <details className="rounded-lg" style={{ border: '1px solid rgba(255,255,255,0.08)' }} data-testid="range-risks">
         <LpSummary>Risks</LpSummary>

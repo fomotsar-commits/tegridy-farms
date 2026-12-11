@@ -43,7 +43,7 @@ const Mono = ({ children }: { children: string }) => (
   <span className="block font-mono text-[11px] tracking-tight text-white/80 [overflow-wrap:anywhere]">{children}</span>
 );
 
-function ProgramLine({ p, vault, ago, old }: { p: ProgramRow; vault: string; ago: string | null; old: boolean }) {
+function ProgramLine({ p, vault, ago, old, slot }: { p: ProgramRow; vault: string; ago: string | null; old: boolean; slot: number | null }) {
   // A row is said as read only with when it was read: the programs' own read, not the whole answer's.
   // One with a part that could not be read (its upgrade key) did not differ: it was not read.
   const read = p.read && ago !== null && !partlyUnread(p);
@@ -65,6 +65,8 @@ function ProgramLine({ p, vault, ago, old }: { p: ProgramRow; vault: string; ago
       <p className="text-white/75 text-[12px]">
         Can change its code: <span className={tone === 'differs' ? 'text-amber-300' : ''}>{key}</span>
         {read && p.lastDeploySlot !== null ? `. Code last replaced at slot ${p.lastDeploySlot.toLocaleString('en-US')}.` : '.'}
+        {/* On the row, not only in the drop-down: a green row is a match as of this slot, not now (CodeRabbit, 2026-12-11). */}
+        {read && slot !== null ? ` Read at slot ${slot.toLocaleString('en-US')}.` : ''}
       </p>
       {tone === 'differs' && (
         <ul className="text-amber-300 text-[12px] list-disc pl-5">
@@ -140,7 +142,7 @@ export function SolanaVenueLive({ artPageId, artIdx }: { artPageId: string; artI
       <ul className="mb-3">
         <VaultLine q={q} ago={ago} old={isStale(q?.readAt ?? null, now)} />
         {(q?.programs ?? NOT_READ_ROWS).map((p) => (
-          <ProgramLine key={p.id} p={p} vault={q?.multisig?.vault ?? VAULT} ago={progAgo} old={isStale(q?.programsReadAt ?? null, now)} />
+          <ProgramLine key={p.id} p={p} vault={q?.multisig?.vault ?? VAULT} ago={progAgo} old={isStale(q?.programsReadAt ?? null, now)} slot={q?.programsSlot ?? null} />
         ))}
       </ul>
       <div className="pt-3" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>

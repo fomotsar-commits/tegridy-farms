@@ -1939,6 +1939,111 @@ describe("a refused refresh gives the last whole answer, dated as read (N8)", ()
   });
 });
 
+// The fourth independent read and CodeRabbit (2026-12-11): once this instance has seen something at a
+// slot, nothing older is given over it.
+describe("nothing older is given over something newer this instance saw", () => {
+  const GET = { method: "GET", headers: {}, query: {} };
+  let t;
+  let budget;
+  let served;
+  const ask = async () => {
+    const r = respondR12();
+    await handleVaultQueue(GET, r, { fetchImpl: served.fetchImpl, env: ENV, nowMs: () => t, mayRefresh: async () => budget });
+    return r;
+  };
+  beforeEach(() => {
+    t = NOW;
+    budget = true;
+    served = chain();
+  });
+  const failing = (key) => ({ keys }) => {
+    if (keys.includes(key)) throw new TypeError("fetch failed");
+  };
+
+  it("a failed read that saw the wait cut puts the older whole answer out of use: a refused refresh says not read, never the 48 hours", async () => {
+    expect((await ask()).statusCode).toBe(200);
+    served = chain({ override: { [FX.multisig.address]: multisigWith({ timeLock: 3600 }) }, onCall: failing(proposalAddress(39)) });
+    t = NOW + CACHE_MS + 1_000;
+    const cut = await ask();
+    expect(cut.statusCode).toBe(502);
+    expect(cut.body.multisig.time_lock_secs).toBe(3600);
+    budget = false;
+    t += RETRY_AFTER_MS + 1_000;
+    const after = await ask();
+    expect(after.statusCode).toBe(502);
+    expect(after.body.multisig.time_lock_secs ?? null).not.toBe(172_800);
+  });
+
+  it("a failed read that saw a program's upgrade key moved puts the older whole answer out of use too", async () => {
+    expect((await ask()).statusCode).toBe(200);
+    const cp = FX.programs["EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT"].programData;
+    const b = Buffer.from(cp.data, "base64");
+    b.set(base58.decode(DEPLOYER), 13);
+    served = chain({ override: { [cp.address]: { ...cp, data: b.toString("base64") } }, onCall: failing(proposalAddress(39)) });
+    t = NOW + CACHE_MS + 1_000;
+    const moved = await ask();
+    expect(moved.statusCode).toBe(502);
+    expect(moved.body.programs[0].matches_registry).toBe(false);
+    budget = false;
+    t += RETRY_AFTER_MS + 1_000;
+    expect((await ask()).statusCode).toBe(502);
+  });
+
+  it("a newer answer that was not whole puts the older whole answer out of use", async () => {
+    expect((await ask()).statusCode).toBe(200);
+    served = chain({ onCall: failing(VENUE_PROGRAMS[0].program) });
+    t = NOW + CACHE_MS + 1_000;
+    const half = await ask();
+    expect(half.statusCode).toBe(200);
+    expect(half.body.programs.every((p) => !p.read)).toBe(true);
+    budget = false;
+    t += RETRY_AFTER_MS + 1_000;
+    expect((await ask()).statusCode).toBe(502);
+  });
+
+  it("the last whole answer given on a refusal is kept no longer than its own KEEP_LAST_MS", async () => {
+    expect((await ask()).statusCode).toBe(200);
+    budget = false;
+    t = NOW + KEEP_LAST_MS - 2_000;
+    expect((await ask()).statusCode).toBe(200);
+    t = NOW + KEEP_LAST_MS + 1_000;
+    expect((await ask()).statusCode).toBe(502);
+  });
+
+  it("a proposal account that does not read as one: its row is shown, but the answer is read again soon and never kept at the edge", async () => {
+    const p = FX.proposals[39];
+    served = chain({ override: { [p.address]: { ...p, data: Buffer.alloc(120, 7).toString("base64") } } });
+    const first = await ask();
+    expect(first.statusCode).toBe(200);
+    expect(first.body.queued.find((x) => x.index === 39).status).toBe("unreadable");
+    expect(first.headers["cache-control"]).toBe("private, no-store");
+    const before = served.calls.length;
+    t = NOW + RETRY_AFTER_MS + 1_000;
+    await ask();
+    expect(served.calls.length).toBeGreaterThan(before);
+  });
+
+  it("the read that ends the check raises the floor too: the next refresh asks from the slot it was answered at", async () => {
+    let multisigReads = 0;
+    served = chain({ slotOf: ({ keys }) => (keys[0] === FX.multisig.address && multisigReads++ > 0 ? FX.slot + 100 : FX.slot) });
+    expect((await ask()).statusCode).toBe(200);
+    served = chain();
+    t = NOW + CACHE_MS + 1_000;
+    await ask();
+    expect(served.calls[0].minContextSlot).toBe(FX.slot + 100);
+  });
+
+  it("one deadline from the request's arrival: limits that take their time leave the read only what is left, and it says so", async () => {
+    checkRateLimit.mockImplementationOnce(async () => {
+      t += 11_600;
+      return true;
+    });
+    const r = await ask();
+    expect(r.statusCode).toBe(502);
+    expect(r.body.detail).toMatch(/ran out of time/);
+  });
+});
+
 // ── Round 13c: token accounts the named vaults own are named, by owner (the independent read, 2026-12-11) ──
 
 describe("money to a token account one of the named vaults owns is money to that vault, by owner", () => {
@@ -1959,9 +2064,9 @@ describe("money to a token account one of the named vaults owns is money to that
   const VAULT_USDC = "3gGzyz6cushQWNTAYRj4qJoQJyGcqdctXh98vNwBRvZ6";
   const VAULT_WSOL = "2sa31zceMSTAAbSu5wfSnNA6sBYzS7r97nvZYaQouEXa";
 
-  /** The fixture's transaction #39, holding these instructions instead, from vault `vaultIndex`. */
-  function holding(ixs, vaultIndex = 0) {
-    const tx = FX.transactions[39];
+  /** The fixture's transaction #39 (or #18, both approved), holding these instructions instead, from vault `vaultIndex`. */
+  function holding(ixs, vaultIndex = 0, index = 39) {
+    const tx = FX.transactions[index];
     const b = Buffer.from(tx.data, "base64");
     let o = 8 + 32 + 32 + 8 + 1; // discriminator, multisig, creator, index, bump
     b[o] = vaultIndex;
@@ -1983,12 +2088,16 @@ describe("money to a token account one of the named vaults owns is money to that
     ]);
     return { [tx.address]: { ...tx, data: Buffer.concat([b.subarray(0, o), message]).toString("base64") } };
   }
-  /** A token account on chain: coin, owner; Token-2022 ones carry their type (2) at 165 and an extension. */
-  function tokenAccount(mint, owner, { program = TOKEN, state = 1, size = program === TOKEN_2022 ? 170 : 165 } = {}) {
+  /** A token account on chain: coin, owner, and who may close it; Token-2022 ones carry their type (2) at 165 and an extension. */
+  function tokenAccount(mint, owner, { program = TOKEN, state = 1, size = program === TOKEN_2022 ? 170 : 165, closer = null } = {}) {
     const b = Buffer.alloc(size);
     Buffer.from(base58.decode(mint)).copy(b, 0);
     Buffer.from(base58.decode(owner)).copy(b, 32);
     b[108] = state;
+    if (closer) {
+      b.writeUInt32LE(1, 129);
+      Buffer.from(base58.decode(closer)).copy(b, 133);
+    }
     if (size > 165) b[165] = 2;
     return { owner: program, executable: false, lamports: 2_039_280, space: size, data: b.toString("base64") };
   }
@@ -2003,12 +2112,86 @@ describe("money to a token account one of the named vaults owns is money to that
   };
   beforeEach(() => __resetVaultQueue());
 
-  it("USDC to the LPs' fund, into the account the same proposal opens for it: named by that opening, no read", async () => {
+  it("USDC to the LPs' fund, into the account the same transaction opens for it: read, not there yet, named by that opening", async () => {
     const { actions, calls } = await actionsOf(holding([openFor(LPS_USDC, LPS, USDC), sendChecked(VAULT_USDC, USDC, LPS_USDC, VAULT, 25_000_000_000, 6)]));
     const sent = actions.find((a) => a.name === "transfer_checked");
     expect(sent.paysTo).toEqual([{ address: LPS_USDC, label: "the LPs' reward fund's USDC account" }]);
     expect(sent.say).toBe(`Send 25,000 USDC (token ${USDC}) from token account ${VAULT_USDC} (the vault's USDC fee account) to ${LPS_USDC} (the LPs' reward fund's USDC account).`);
-    expect(calls.some((c) => c.keys.includes(LPS_USDC))).toBe(false);
+    expect(calls.filter((c) => c.keys.includes(LPS_USDC))).toHaveLength(1);
+  });
+
+  // The fourth independent read and CodeRabbit (2026-12-11): an opening was believed for any address,
+  // in any proposal, so a send of the vault's money to a stranger read calm.
+  it("an opening in another proposal names nothing here: 25,000 USDC to a stranger's account stays unnamed", async () => {
+    const stranger = K(80);
+    const { actions } = await actionsOf({
+      ...holding([openFor(stranger, LPS, USDC)], 0, 18),
+      ...holding([sendChecked(VAULT_USDC, USDC, stranger, VAULT, 25_000_000_000, 6)]),
+      [stranger]: tokenAccount(USDC, K(81)),
+    });
+    expect(actions[0].paysTo).toEqual([{ address: stranger }]);
+  });
+
+  it("an opening in another proposal, even of the fund's own derived address, names nothing here: it may never run", async () => {
+    const { actions } = await actionsOf({ ...holding([openFor(LPS_USDC, LPS, USDC)], 0, 18), ...holding([sendChecked(VAULT_USDC, USDC, LPS_USDC, VAULT, 1_000_000, 6)]) });
+    expect(actions[0].paysTo).toEqual([{ address: LPS_USDC }]);
+  });
+
+  it("a fee sweep's payee opened by a separate proposal stays unnamed", async () => {
+    const sweep = { program: VENUE_PROGRAMS[0].program, accounts: [VAULT, K(61), K(62), K(63), K(64), K(65), K(66), VAULT_WSOL, TREASURY_BAYLA], data: [...ixDisc("sweep_fees"), 0] };
+    const { actions } = await actionsOf({ ...holding([openFor(TREASURY_BAYLA, VAULT, BAYLA, TOKEN_2022)], 0, 18), ...holding([sweep]) });
+    expect(actions[0].paysTo).toEqual([{ address: VAULT_WSOL, label: "the vault's wrapped-SOL fee account" }, { address: TREASURY_BAYLA }]);
+  });
+
+  it("an opening in the same transaction that claims an address the program would not open for that vault names nothing", async () => {
+    const { actions } = await actionsOf(holding([openFor(K(82), LPS, USDC), sendChecked(VAULT_USDC, USDC, K(82), VAULT, 1_000_000, 6)]));
+    expect(actions.find((a) => a.name === "transfer_checked").paysTo).toEqual([{ address: K(82) }]);
+  });
+
+  it("an opening of an account already on chain names nothing: the chain's owner does", async () => {
+    const { actions } = await actionsOf({ ...holding([openFor(LPS_USDC, LPS, USDC), sendChecked(VAULT_USDC, USDC, LPS_USDC, VAULT, 1_000_000, 6)]), [LPS_USDC]: tokenAccount(USDC, K(83)) });
+    expect(actions.find((a) => a.name === "transfer_checked").paysTo).toEqual([{ address: LPS_USDC }]);
+  });
+
+  it("1,000 SOL to a fund-owned token account a stranger may close stays unnamed: closing it pays the stranger", async () => {
+    const solTo = (to, lamports) => ({ program: SYSTEM, accounts: [VAULT, to], data: [2, 0, 0, 0, ...u64(lamports)] });
+    const { actions } = await actionsOf({ ...holding([solTo(K(84), 1_000_000_000_000)]), [K(84)]: tokenAccount(USDC, LPS, { closer: K(85) }) });
+    expect(actions[0].paysTo).toEqual([{ address: K(84) }]);
+  });
+
+  it("a fund-owned token account only a named vault may close is named", async () => {
+    const { actions } = await actionsOf({ ...holding([send(VAULT_USDC, K(86), VAULT, 1)]), [K(86)]: tokenAccount(USDC, LPS, { closer: VAULT }) });
+    expect(actions[0].paysTo).toEqual([{ address: K(86), label: "the LPs' reward fund's USDC account" }]);
+  });
+
+  it("the payees' read failing leaves them unnamed, and the queue is still said", async () => {
+    const served = chain({
+      override: holding([send(VAULT_USDC, K(87), VAULT, 1)]),
+      onCall: ({ keys }) => {
+        if (keys.includes(K(87))) throw new TypeError("fetch failed");
+      },
+    });
+    const q = await readVaultQueue({ fetchImpl: served.fetchImpl, env: ENV, nowMs: () => NOW });
+    expect(q.state).toBe("ok");
+    expect(q.queued.find((p) => p.index === 39).actions[0].paysTo).toEqual([{ address: K(87) }]);
+    expect(served.calls.filter((c) => c.keys.includes(K(87))).length).toBeLessThanOrEqual(3);
+  });
+
+  it("the payees' read leaves the check that ends the read its time: every upstream slow for the payees, the queue is still said", async () => {
+    let t = NOW;
+    const env = { SOLANA_RPC_URL: "https://rpc.test", SOLANA_RPC_URL_FALLBACK: "https://fallback.test" };
+    const served = chain({
+      override: holding([send(VAULT_USDC, K(88), VAULT, 1)]),
+      onCall: ({ keys }) => {
+        if (!keys.includes(K(88))) return;
+        t += 4_000; // each upstream takes 4 seconds to fail
+        throw new TypeError("fetch failed");
+      },
+    });
+    const q = await readVaultQueue({ fetchImpl: served.fetchImpl, env, nowMs: () => t });
+    expect(q.state).toBe("ok");
+    expect(q.queued.find((p) => p.index === 39).actions[0].paysTo).toEqual([{ address: K(88) }]);
+    expect(served.calls.filter((c) => c.keys.includes(K(88)))).toHaveLength(2); // the third would end past the deadline
   });
 
   it("USDC to the LPs' fund's account already on chain: read, and named by its owner", async () => {

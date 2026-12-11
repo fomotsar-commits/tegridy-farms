@@ -483,14 +483,20 @@ export async function takeGlobalToken({ limit, windowSec, identifier }) {
   }
 }
 
-/** A promise, or a refusal once the deadline (ms since the epoch) passes. */
+/**
+ * A promise, or a refusal once the deadline (ms since the epoch) passes. An answer that wins the race
+ * after the deadline, because the timer's turn had not come yet, is late all the same: refused, and
+ * cleaned up as any other refusal (CodeRabbit, 2026-12-11).
+ */
 async function by(promise, deadline) {
   let timer;
   const late = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`no answer in ${BUDGET_TIMEOUT_MS} ms`)), Math.max(0, deadline - Date.now()));
   });
   try {
-    return await Promise.race([promise, late]);
+    const answer = await Promise.race([promise, late]);
+    if (Date.now() > deadline) throw new Error(`no answer in ${BUDGET_TIMEOUT_MS} ms`);
+    return answer;
   } finally {
     clearTimeout(timer);
   }
