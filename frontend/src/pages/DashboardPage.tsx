@@ -56,6 +56,7 @@ import { getBungalowIdentity } from '../lib/bungalows';
 import { isToweliVoice } from '../lib/arrival';
 import { IslandDashboard } from '../components/IslandDashboard';
 import { PageSkeleton } from '../components/PageSkeleton';
+import { PendingSwapNotice } from '../components/swap/PendingSwapNotice';
 
 // Jungle Bay bungalows: lazy so the @solana/* wallet stack rides ONLY the
 // bungalow-dashboard chunk — the default EVM dashboard never pays for it.
@@ -177,6 +178,8 @@ function ToweliDashboard() {
   const nft = useNFTBoost();
   const dca = useDCA();
   const limitOrders = useLimitOrders();
+  // Both order pollers run here, so what a waiting order waits for, and its way out, are said here.
+  const ordersHold = limitOrders.activeOrders.length > 0 ? limitOrders.hold : dca.activeSchedules?.length ? dca.hold : null;
   const myLoans = useMyLoans();
   const pos = useUserPosition();
   const lpPos = useLpPosition(address);
@@ -541,6 +544,8 @@ function ToweliDashboard() {
             </button>
           ))}
         </div>
+
+        {ordersHold && <PendingSwapNotice hold={ordersHold} chainId={CHAIN_ID} act="order" className="mb-4" />}
 
         {/* Overview */}
         {tab === 'overview' && (

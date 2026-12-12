@@ -10,7 +10,7 @@ import { m } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { useAccount, usePublicClient, useReadContract, useWriteContract } from 'wagmi';
 import { toast } from 'sonner';
-import { parseEventLogs, type Address, type TransactionReceipt } from 'viem';
+import { formatEther, parseEventLogs, type Address, type TransactionReceipt } from 'viem';
 import { sanitizeDecimalInput } from '../../lib/formatting';
 import { safeParseEther } from '../../lib/safeParseEther';
 import { CURVE_LAUNCHER_ABI } from '../../lib/launcher/curve';
@@ -22,6 +22,8 @@ import {
   IDENTITY_IMAGE_MAX_BYTES,
 } from '../../lib/launcher/curveIdentity';
 import { useIrysUpload } from '../../hooks/useIrysUpload';
+import { useSwapHold, type SwapHold } from '../../hooks/useSwapHold';
+import { PendingSwapNotice } from '../swap/PendingSwapNotice';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
 import { assertMayLaunch } from '../../lib/heat/launchGate';
@@ -86,6 +88,10 @@ export interface CurveCreateViewProps {
   /** The launched token, known once the receipt's LaunchCreated log is parsed. */
   createdToken: Address | null;
   onCreate: (fields: CurveCreateFields) => void;
+  /** A create this wallet sent that is not answered: Create is off while it holds. */
+  hold?: SwapHold;
+  /** The chain the curve lives on: where the notice points to read the held transaction. */
+  chainId?: number;
   /** Re-run only the metadata publish after an 'identity-failed'. */
   onRetryIdentity: () => void;
   /** Clear the terminal state to create another launch. */
@@ -110,6 +116,8 @@ export function CurveCreateView({
   stage,
   createdToken,
   onCreate,
+  hold,
+  chainId,
   onRetryIdentity,
   onReset,
   onTrade,
@@ -145,7 +153,8 @@ export function CurveCreateView({
   const openingWei = opening.trim() === '' ? 0n : safeParseEther(opening);
   const openingOk = openingWei !== null;
   const busy = stage !== 'idle' && stage !== 'done' && stage !== 'identity-failed' && stage !== 'unconfirmed';
-  const disabled = busy || !nameOk || !symbolOk || !openingOk || !image || imageError !== null;
+  const heldCreate = !!hold?.held;
+  const disabled = busy || heldCreate || !nameOk || !symbolOk || !openingOk || !image || imageError !== null;
 
   const pickImage = (file: File | null) => {
     if (!file) {
@@ -394,6 +403,7 @@ export function CurveCreateView({
           where you and your buyers are.
         </p>
       </FinePrint>
+      {hold && chainId !== undefined && <PendingSwapNotice hold={hold} chainId={chainId} act="trade" />}
       <button
         type="button"
         disabled={disabled}
@@ -412,7 +422,7 @@ export function CurveCreateView({
         }
         className="btn-primary w-full py-2.5 text-[13px] disabled:opacity-50"
       >
-        {busy ? BUSY_LABEL[stage as keyof typeof BUSY_LABEL] : 'Create launch'}
+        {busy ? BUSY_LABEL[stage as keyof typeof BUSY_LABEL] : heldCreate && hold ? `Waiting for your earlier ${hold.noun}` : 'Create launch'}
       </button>
     </m.div>
   );
@@ -466,6 +476,10 @@ export function CurveCreatePanel({ launcher, chainId, onCreated, onTrade }: Curv
   // A sent create tx whose receipt could not be read, kept so "Check again" can
   // finish the launch from the same tx.
   const [unconfirmed, setUnconfirmed] = useState<SentLaunch | null>(null);
+  // A create sent and not answered holds Create (a second one is a second coin and opening buy):
+  // here, after Start over, after a reload and in other tabs. This panel's wait answers for it.
+  const [waitingOn, setWaitingOn] = useState<`0x${string}` | null>(null);
+  const hold = useSwapHold({ chainId, wallet: address, waitingOn });
 
   const publishIdentity = async (token: Address, imageTxId: string, fields: CurveCreateFields) => {
     const metadata = buildIdentityMetadata({
@@ -485,6 +499,11 @@ export function CurveCreatePanel({ launcher, chainId, onCreated, onTrade }: Curv
   };
 
   const onCreate = async (fields: CurveCreateFields) => {
+    // Asked before anything is signed or uploaded, and again right before the wallet.
+    if (hold.holdsNow()) {
+      toast.error(hold.notSent());
+      return;
+    }
     try {
       // The gate runs before the image-upload signature and reads the wallet live. No
       // wallet, or a cold, stale or unreadable reading, throws into the catch below, so a
@@ -496,7 +515,10 @@ export function CurveCreatePanel({ launcher, chainId, onCreated, onTrade }: Curv
       setStage('uploading-image');
       const imageTxId = await uploadFile(fields.image);
 
+      // The heat read and the upload take their time: another tab may have sent a create since.
+      if (hold.holdsNow()) throw new Error(hold.notSent());
       setStage('awaiting-wallet');
+      const noteSent = hold.sender(`Create ${fields.symbol} with ${formatEther(fields.openingBuyWei)} ETH`, { other: true });
       // Sent from the wallet the gate just read: switching accounts mid-flow cannot hand
       // the create to a wallet nobody read.
       const hash = await writeContractAsync({
@@ -509,6 +531,8 @@ export function CurveCreatePanel({ launcher, chainId, onCreated, onTrade }: Curv
         account: address,
       });
 
+      noteSent(hash);
+      setWaitingOn(hash);
       setStage('confirming');
       if (!publicClient) throw new Error('No client for the curve chain.');
       await settleLaunch(await waitForReceiptOutcome(publicClient, hash), { hash, imageTxId, fields });
@@ -536,10 +560,12 @@ export function CurveCreatePanel({ launcher, chainId, onCreated, onTrade }: Curv
    */
   const settleLaunch = async (outcome: DirectReceiptOutcome<TransactionReceipt>, sent: SentLaunch) => {
     const { hash, imageTxId, fields } = sent;
+    setWaitingOn(null);
     if (outcome.kind === 'unreadable') {
       holdUnconfirmed(sent);
       return;
     }
+    hold.answered(hash);
     if (outcome.kind === 'replaced') {
       setUnconfirmed(null);
       setStage('idle');
@@ -619,6 +645,8 @@ export function CurveCreatePanel({ launcher, chainId, onCreated, onTrade }: Curv
       stage={stage}
       createdToken={createdToken}
       onCreate={(fields) => void onCreate(fields)}
+      hold={hold}
+      chainId={chainId}
       onRetryIdentity={() => void onRetryIdentity()}
       onReset={onReset}
       onTrade={onTrade}

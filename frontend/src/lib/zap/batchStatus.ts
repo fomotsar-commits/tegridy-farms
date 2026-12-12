@@ -85,3 +85,24 @@ export function parseCallsStatus(raw: unknown, callCount: number): BatchOutcome 
     detail: `The wallet returned ${receipts.length} receipts for ${callCount} calls, which cannot be lined up.`,
   };
 }
+
+/** How a batch stands, asked only to learn whether it can still land. */
+export type BatchEnd = 'pending' | 'confirmed' | 'reverted' | 'rejected' | 'unread';
+
+/**
+ * `reverted` covers a batch that failed in part or whole: some of its calls may have run.
+ * Anything this cannot read is `unread`, which never ends a hold.
+ */
+export function batchEnded(raw: unknown): BatchEnd {
+  if (typeof raw !== 'object' || raw === null) return 'unread';
+  const body = raw as { status?: unknown; receipts?: unknown };
+  const code = typeof body.status === 'number' ? body.status : typeof body.status === 'string' ? body.status.toUpperCase() : null;
+  if (code === 100 || code === 'PENDING') return 'pending';
+  if (code === 400) return 'rejected';
+  if (code === 500 || code === 600 || code === 'FAILED' || code === 'REVERTED') return 'reverted';
+  const receipts = Array.isArray(body.receipts) ? body.receipts : [];
+  const states = receipts.map((r) => receiptStatus(typeof r === 'object' && r !== null ? (r as { status?: unknown }).status : undefined));
+  if (states.includes('reverted')) return 'reverted';
+  if (code === 200 || code === 'CONFIRMED') return states.includes(null) ? 'unread' : 'confirmed';
+  return 'unread';
+}

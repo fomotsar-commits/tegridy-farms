@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseCallsStatus } from './batchStatus';
+import { batchEnded, parseCallsStatus } from './batchStatus';
 
 describe('parseCallsStatus', () => {
   it('reads a pending batch as pending', () => {
@@ -55,6 +55,38 @@ describe('parseCallsStatus', () => {
   it('refuses garbage rather than reading it optimistically', () => {
     for (const payload of [null, 'ok', 42, [], {}, { status: 200 }]) {
       expect(parseCallsStatus(payload, 1).kind).toBe('unreadable');
+    }
+  });
+});
+
+// Only whether a batch can still land: it ends a hold, so a doubtful answer never ends one.
+describe('batchEnded', () => {
+  const ok = { status: '0x1', transactionHash: '0xabc' };
+  const bad = { status: '0x0', transactionHash: '0xabc' };
+
+  it('reads a batch the wallet is still working on as pending', () => {
+    for (const status of [100, 'PENDING', 'pending']) expect(batchEnded({ status })).toBe('pending');
+  });
+
+  it('reads a batch refused before it ran as rejected', () => {
+    expect(batchEnded({ status: 400 })).toBe('rejected');
+  });
+
+  it('reads a finished batch as confirmed, with or without receipts', () => {
+    expect(batchEnded({ status: 200, receipts: [ok] })).toBe('confirmed');
+    expect(batchEnded({ status: 200, receipts: [ok, ok] })).toBe('confirmed');
+    expect(batchEnded({ status: 200 })).toBe('confirmed');
+    expect(batchEnded({ status: 'CONFIRMED' })).toBe('confirmed');
+  });
+
+  it('reads a batch that ran into an error, in part or whole, as reverted', () => {
+    for (const status of [500, 600, 'FAILED', 'REVERTED']) expect(batchEnded({ status })).toBe('reverted');
+    expect(batchEnded({ status: 200, receipts: [ok, bad] })).toBe('reverted');
+  });
+
+  it('never ends on an answer it cannot read', () => {
+    for (const raw of [null, undefined, 'ok', 42, [], {}, { status: 'WHO KNOWS' }, { status: 777 }, { receipts: [{ status: 'maybe' }] }]) {
+      expect(batchEnded(raw), JSON.stringify(raw)).toBe('unread');
     }
   });
 });

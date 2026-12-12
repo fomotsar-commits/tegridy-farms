@@ -4,9 +4,9 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { formatUnits } from 'viem';
 
-const h = vi.hoisted(() => ({ swap: {} as Record<string, unknown> }));
+const h = vi.hoisted(() => ({ swap: {} as Record<string, unknown>, connected: false }));
 
-vi.mock('wagmi', () => ({ useAccount: () => ({ isConnected: false }) }));
+vi.mock('wagmi', () => ({ useAccount: () => ({ isConnected: h.connected }) }));
 vi.mock('@rainbow-me/rainbowkit', () => ({ ConnectButton: { Custom: () => null } }));
 vi.mock('framer-motion', () => {
   const passthrough = new Proxy(
@@ -60,5 +60,22 @@ describe('EvmSwapPanel: the turn-round arrow', () => {
     h.swap = { ...swapWith(10n ** 18n), turnLocked: false };
     draw();
     expect(arrow()).toBeEnabled();
+  });
+});
+
+describe('EvmSwapPanel: held by a transaction that is not a swap', () => {
+  it('says transaction on the button', () => {
+    h.swap = {
+      ...swapWith(10n ** 18n),
+      pendingSwap: { held: true, waiting: true, asked: [], noun: 'transaction', look: null, release: vi.fn(), holdsNow: () => true, shown: [{ hash: `0x${'f'.repeat(64)}`, nonce: 1, what: 'Zap: Stake', sentAt: Date.now(), other: true }] },
+    } as never;
+    // Connected, or the form shows Connect where its Swap button goes.
+    h.connected = true;
+    try {
+      render(<MemoryRouter><EvmSwapPanel chainId={1} /></MemoryRouter>);
+      expect(screen.getByRole('button', { name: 'Waiting for your earlier transaction' })).toBeDisabled();
+    } finally {
+      h.connected = false;
+    }
   });
 });

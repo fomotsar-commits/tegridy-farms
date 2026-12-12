@@ -11,6 +11,7 @@ import { WETH_ADDRESS, CHAIN_ID } from '../../lib/constants';
 import { getTxUrl } from '../../lib/explorer';
 import { formatTokenAmountNearest, localeCut, localeUp } from '../../lib/formatting';
 import { FinePrint } from '../ui/FinePrint';
+import { PendingSwapNotice } from './PendingSwapNotice';
 
 const EXPIRY_OPTIONS = [
   { label: '1 Hour', ms: 3600000 },
@@ -28,7 +29,7 @@ const blockNegativeKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
 
 export function LimitOrderTab() {
   const { isConnected } = useAccount();
-  const { activeOrders, pastOrders, createOrder, cancelOrder } = useLimitOrders();
+  const { activeOrders, pastOrders, createOrder, cancelOrder, hold } = useLimitOrders();
   const cow = useCowLimitOrder();
 
   const [amount, setAmount] = useState('');
@@ -116,6 +117,7 @@ export function LimitOrderTab() {
 
   return (
     <div className="p-5">
+      <PendingSwapNotice hold={hold} chainId={CHAIN_ID} act="order" className="mb-4" />
       <p className="text-white text-[12px] mb-4" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>Buy {toToken.symbol} when it reaches your target price.</p>
 
       {/* Amount */}
@@ -176,10 +178,10 @@ export function LimitOrderTab() {
       </p>
       {isConnected ? (
         <button type="button" onClick={handleCreateCow}
-          disabled={cow.isPlacing || !amount || !targetPrice || parseFloat(amount) <= 0 || amountExceedsCap || parseFloat(targetPrice) <= 0}
-          aria-disabled={cow.isPlacing || !amount || !targetPrice || parseFloat(amount) <= 0 || amountExceedsCap || parseFloat(targetPrice) <= 0}
+          disabled={cow.isPlacing || hold.held || !amount || !targetPrice || parseFloat(amount) <= 0 || amountExceedsCap || parseFloat(targetPrice) <= 0}
+          aria-disabled={cow.isPlacing || hold.held || !amount || !targetPrice || parseFloat(amount) <= 0 || amountExceedsCap || parseFloat(targetPrice) <= 0}
           className="btn-primary w-full py-3 min-h-[44px] text-[13px] disabled:opacity-70 disabled:cursor-not-allowed">
-          {cow.isPlacing ? 'Placing on CoW…' : `Place Limit Order (WETH → ${toToken.symbol})`}
+          {cow.isPlacing ? 'Placing on CoW…' : hold.held ? `Waiting for your earlier ${hold.noun}` : `Place Limit Order (WETH → ${toToken.symbol})`}
         </button>
       ) : (
         <ConnectButton.Custom>

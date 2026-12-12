@@ -3,7 +3,7 @@ import { m } from 'framer-motion';
 import { useAccount } from 'wagmi';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { CURRENT_SEASON, LOCK_OPTIONS } from '../lib/constants';
+import { CHAIN_ID, CURRENT_SEASON, LOCK_OPTIONS } from '../lib/constants';
 import { formatEther } from 'viem';
 import { localeCut } from '../lib/formatting';
 import { stakingClaimPaid, stakingStakeReturned, NOTHING_PAID_COPY } from '../lib/stakingClaimPaid';
@@ -25,6 +25,8 @@ import { usePoolTVL } from '../hooks/usePoolTVL';
 import { useLPFarming } from '../hooks/useLPFarming';
 import { useAutoRefreshBoost } from '../hooks/useAutoRefreshBoost';
 import { useOneClickStake } from '../hooks/useOneClickStake';
+import { HoldRefusal } from '../hooks/useSwapHold';
+import { PendingSwapNotice } from '../components/swap/PendingSwapNotice';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { useAutoReset } from '../hooks/useAutoReset';
 import { safeParseEther } from '../lib/safeParseEther';
@@ -362,6 +364,12 @@ function ToweliFarm() {
           });
         })
         .catch((err: unknown) => {
+          // Held, not failed: an earlier trade is not answered, so nothing was sent and the
+          // wallet is no less able to batch. The notice above the card says what to do.
+          if (err instanceof HoldRefusal) {
+            toast.error(err.message);
+            return;
+          }
           // A decline is not a broken wallet — keep the one-click affordance for
           // the retry. Anything else means this wallet cannot complete the batch,
           // so fall back to the proven sequential approve → stake flow.
@@ -594,6 +602,7 @@ function ToweliFarm() {
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-10">
           {/* Staking Card */}
+          {canBatchStake && <PendingSwapNotice hold={oneClickStake.hold} chainId={CHAIN_ID} act="stake" className="mb-3 lg:col-span-2" />}
           <StakingCard
             isConnected={isConnected}
             pos={pos}
@@ -621,6 +630,7 @@ function ToweliFarm() {
               stakeNeedsApproval: stakeNeedsApproval && !canBatchStake,
             }}
             handleStake={handleStake}
+            heldNoun={canBatchStake && oneClickStake.hold.held ? oneClickStake.hold.noun : null}
             lastActionRef={lastActionRef}
             submittedAmountRef={submittedAmountRef}
             betaOver={pool.isDeployed ? { phase: betaPhase, onRetry: betaRetry } : undefined}

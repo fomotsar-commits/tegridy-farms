@@ -6,7 +6,7 @@ import { PERMIT2, PERMIT2_ALLOWANCE_ABI, PERMIT_SINGLE_TYPES, permit2Domain, typ
 import { amountText, bpsText, parseAmount, withDeadline } from '../../lib/hyperevm/format';
 import { feeSplitText, feeTierText } from '../../lib/hyperevm/pools';
 import { buildSwapTx, minReceived, priceImpactBps, quoteSwap, type QuoteResult } from '../../lib/hyperevm/swap';
-import { HELD_SWAP_NOT_SENT, heldLabel, useSwapHold, type SwapHold } from '../../hooks/useSwapHold';
+import { heldLabel, useSwapHold, type SwapHold } from '../../hooks/useSwapHold';
 import { PendingSwapNotice } from '../swap/PendingSwapNotice';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
@@ -118,7 +118,7 @@ function SwapForm({ venue, lead, pageHeading }: { venue: HyperEvmVenue; lead?: R
     // Asked when the swap's turn comes, and after any signature: another tab can send a swap
     // while the approval is mining or the wallet is signing.
     const stopIfHeld = () => {
-      if (hold.holdsNow()) throw new Error(HELD_SWAP_NOT_SENT);
+      if (hold.holdsNow()) throw new Error(hold.notSent());
     };
     const noteSent = hold.sender(`${text} ${best.from.symbol} for ${best.to.symbol}`);
     steps.push({

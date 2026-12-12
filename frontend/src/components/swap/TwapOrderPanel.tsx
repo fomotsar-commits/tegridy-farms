@@ -6,7 +6,8 @@ import { CONNECT_ETHEREUM_WALLET } from '../../lib/copy';
 import { useCowTwap } from '../../hooks/useCowTwap';
 import { planTwap, twapDataFromPlan, TWAP_MAX_PARTS, TWAP_MIN_PARTS } from '../../lib/composableCow';
 import { DEFAULT_TOKENS } from '../../lib/tokenList';
-import { WETH_ADDRESS } from '../../lib/constants';
+import { WETH_ADDRESS, CHAIN_ID } from '../../lib/constants';
+import { PendingSwapNotice } from './PendingSwapNotice';
 import { formatTokenAmountGrouped, formatTokenAmountGroupedUp } from '../../lib/formatting';
 import { Link } from 'react-router-dom';
 import { TWAP_IDLE_NOTE } from '../../lib/yield/dcaYield';
@@ -86,7 +87,7 @@ export function TwapOrderPanel() {
     return `~${m}m`;
   }, [plan, intervalSeconds]);
 
-  const canSubmit = twap.isSupported && plan.valid && !totalExceedsCap && !twap.isSubmitting;
+  const canSubmit = twap.isSupported && plan.valid && !totalExceedsCap && !twap.isSubmitting && !twap.hold.held;
 
   const handleSubmit = async () => {
     if (!plan.valid || !twap.isSupported) return;
@@ -264,6 +265,7 @@ export function TwapOrderPanel() {
           </div>
         ) : (
           <>
+            <PendingSwapNotice hold={twap.hold} chainId={CHAIN_ID} act="trade" className="mb-2" />
             <button
               type="button"
               onClick={handleSubmit}
@@ -271,7 +273,7 @@ export function TwapOrderPanel() {
               aria-disabled={!canSubmit}
               className="btn-primary w-full py-3 min-h-[44px] text-[13px] disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {twap.isSubmitting ? 'Registering TWAP…' : `Register TWAP (WETH → ${toToken.symbol})`}
+              {twap.isSubmitting ? 'Registering TWAP…' : twap.hold.held ? `Waiting for your earlier ${twap.hold.noun}` : `Register TWAP (WETH → ${toToken.symbol})`}
             </button>
             <p className="mt-2 text-[9px] text-white/50 leading-snug">
               Your Safe must have CoW’s ComposableCoW fallback handler enabled (the CoW Swap app sets this up).

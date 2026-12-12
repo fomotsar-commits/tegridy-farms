@@ -8,7 +8,7 @@
 // The presentational core (CurveTradeView) is pure and prop-driven so it tests
 // without a wallet; the container wires the reads/writes.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { m } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from 'wagmi';
@@ -32,6 +32,8 @@ import {
 } from '../../lib/launcher/curveIdentity';
 import { useCurveIdentity } from '../../hooks/useCurveIdentity';
 import { useReceiptOutcome } from '../../hooks/useReceiptOutcome';
+import { useSwapHold, type SwapHold } from '../../hooks/useSwapHold';
+import { PendingSwapNotice } from '../swap/PendingSwapNotice';
 import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 import { CardArt } from '../ui/CardArt';
 
@@ -96,6 +98,13 @@ export interface CurveTradeViewProps {
    *  finalize call gets its first UI surface here. */
   deferredGraduation?: boolean;
   onFinalizeGraduation?: () => void;
+  /**
+   * A buy or sell this wallet sent that is not answered: Buy and Sell are off while it holds,
+   * the notice says why, and an approval stays on (it is not a trade).
+   */
+  hold?: SwapHold;
+  /** The chain the curve lives on: where the notice points to read the held transaction. */
+  chainId?: number;
   onBuy: (ethGross: bigint, minTokensOut: bigint) => void;
   onSell: (tokensIn: bigint, minEthOut: bigint) => void;
   onApprove: () => void;
@@ -181,6 +190,8 @@ export function CurveTradeView({
   mining = false,
   deferredGraduation = false,
   onFinalizeGraduation,
+  hold,
+  chainId,
   onBuy,
   onSell,
   onApprove,
@@ -240,8 +251,9 @@ export function CurveTradeView({
   const insufficientBalance =
     side === 'sell' && tokenBalance !== undefined && amountWei !== null && amountWei > tokenBalance;
   const buyClosedByDeferral = deferredGraduation && side === 'buy';
+  const heldTrade = !!hold?.held && !(side === 'sell' && needsApproval);
   const disabled =
-    pending || buyClosedByDeferral || amountWei === null || quote === null || quote.dust || insufficientBalance;
+    pending || heldTrade || buyClosedByDeferral || amountWei === null || quote === null || quote.dust || insufficientBalance;
 
   const act = () => {
     if (amountWei === null || quote === null) return;
@@ -254,7 +266,9 @@ export function CurveTradeView({
     ? mining
       ? 'Confirming on-chain…'
       : 'Confirm in wallet…'
-    : buyClosedByDeferral
+    : heldTrade
+      ? `Waiting for your earlier ${hold.noun}`
+      : buyClosedByDeferral
       ? 'Buys closed — curve at target'
       : side === 'buy'
         ? `Buy ${tokenSymbol}`
@@ -384,6 +398,7 @@ export function CurveTradeView({
         </div>
       )}
 
+      {hold && chainId !== undefined && <PendingSwapNotice hold={hold} chainId={chainId} act="trade" />}
       <button
         type="button"
         disabled={disabled}
@@ -446,7 +461,16 @@ function toCurveLaunch(raw: unknown): CurveLaunch | null {
 
 export function CurveTradePanel({ launcher, token, chainId, tokenSymbol = 'TOKEN' }: CurveTradePanelProps) {
   const { address: account } = useAccount();
-  const { writeContract, isPending } = useWriteContract();
+  /** Set at a buy's or sell's press (useSwapHold's `sender`): notes the hash that press produces. */
+  const noteSentRef = useRef<((sent: string) => void) | null>(null);
+  const { writeContract, isPending } = useWriteContract({
+    mutation: {
+      // The options' callbacks are dropped when the page was left while the wallet was asking.
+      onSuccess: (sent, vars) => {
+        if (vars.functionName === 'buy' || vars.functionName === 'sell') noteSentRef.current?.(sent);
+      },
+    },
+  });
 
   const { data: launchRaw, isError: launchReadFailed, refetch: refetchLaunch } = useReadContract({
     address: launcher,
@@ -503,8 +527,23 @@ export function CurveTradePanel({ launcher, token, chainId, tokenSymbol = 'TOKEN
     chainId,
     repeatCost: (tx && REPEAT_COST[tx.label]) ?? 'sending it again repeats it.',
   });
+  // A buy or sell sent and not answered holds Buy and Sell: here, after leaving and coming back,
+  // and in other tabs. This panel's own wait answers for its hash until it ends without one.
+  const isTrade = tx?.label === 'Buy' || tx?.label === 'Sell';
+  const hold = useSwapHold({
+    chainId,
+    wallet: account,
+    waitingOn: isTrade && !isReceiptUnreadable ? tx.hash : null,
+    onCleared: () => {
+      void refetchLaunch();
+      void refetchBalance();
+      void refetchAllowance();
+    },
+  });
+  const { answered } = hold;
   useEffect(() => {
     if (!tx || !(isSuccess || isReverted || isReceiptUnreadable || isReplaced)) return;
+    if (!isReceiptUnreadable) answered(tx.hash);
     if (isSuccess) {
       toast.success(`${tx.label} confirmed.`);
     } else if (isReverted) {
@@ -515,7 +554,7 @@ export function CurveTradePanel({ launcher, token, chainId, tokenSymbol = 'TOKEN
     void refetchLaunch();
     void refetchBalance();
     void refetchAllowance();
-  }, [tx, isSuccess, isReverted, isReceiptUnreadable, isReplaced, refetchLaunch, refetchBalance, refetchAllowance]);
+  }, [tx, isSuccess, isReverted, isReceiptUnreadable, isReplaced, answered, refetchLaunch, refetchBalance, refetchAllowance]);
 
   const launch = useMemo(() => toCurveLaunch(launchRaw), [launchRaw]);
   // Hook order: resolve identity unconditionally (before the loading return).
@@ -560,7 +599,20 @@ export function CurveTradePanel({ launcher, token, chainId, tokenSymbol = 'TOKEN
   const tokenBalance = typeof balance === 'bigint' ? balance : undefined;
   const currentAllowance = typeof allowance === 'bigint' ? allowance : 0n;
 
+  const symbol =
+    identity.status === 'ok'
+      ? identity.identity.symbol
+      : (typeof onChainSymbol === 'string' && onChainSymbol ? onChainSymbol : tokenSymbol);
+  // Asked again at the press: another tab may have sent a trade since this page drew.
+  const held = () => {
+    if (!hold.holdsNow()) return false;
+    toast.error(hold.notSent());
+    return true;
+  };
+
   const onBuy = (ethGross: bigint, minTokensOut: bigint) => {
+    if (held()) return;
+    noteSentRef.current = hold.sender(`Buy ${symbol} with ${fmt(ethGross)} ETH`, { other: true });
     writeContract(
       { address: launcher, abi: CURVE_LAUNCHER_ABI, functionName: 'buy', args: [token, minTokensOut], value: ethGross, chainId },
       {
@@ -585,6 +637,8 @@ export function CurveTradePanel({ launcher, token, chainId, tokenSymbol = 'TOKEN
     );
   };
   const onSell = (tokensIn: bigint, minEthOut: bigint) => {
+    if (held()) return;
+    noteSentRef.current = hold.sender(`Sell ${fmt(tokensIn, 4)} ${symbol}`, { other: true });
     writeContract(
       { address: launcher, abi: CURVE_LAUNCHER_ABI, functionName: 'sell', args: [token, tokensIn, minEthOut], chainId },
       {
@@ -619,11 +673,7 @@ export function CurveTradePanel({ launcher, token, chainId, tokenSymbol = 'TOKEN
   return (
     <CurveTradeView
       launch={launch}
-      tokenSymbol={
-        identity.status === 'ok'
-          ? identity.identity.symbol
-          : (typeof onChainSymbol === 'string' && onChainSymbol ? onChainSymbol : tokenSymbol)
-      }
+      tokenSymbol={symbol}
       fallbackName={typeof onChainName === 'string' && onChainName ? onChainName : undefined}
       identity={identity}
       tokenBalance={tokenBalance}
@@ -632,6 +682,8 @@ export function CurveTradePanel({ launcher, token, chainId, tokenSymbol = 'TOKEN
       mining={tx !== null}
       deferredGraduation={!launch.graduated && launch.ethReserve >= launch.graduationEth}
       onFinalizeGraduation={onFinalizeGraduation}
+      hold={hold}
+      chainId={chainId}
       onBuy={onBuy}
       onSell={onSell}
       onApprove={onApprove}
