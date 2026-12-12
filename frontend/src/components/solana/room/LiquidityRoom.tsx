@@ -1,5 +1,8 @@
 // The Liquidity Room: one range pool as a place you can look around. A PROTOTYPE, shown only
-// with `?room=1` on /range-pools, and it only looks: it sends nothing and changes no form.
+// with `?room=1` on /range-pools. It sends nothing. Given a `shape` it also sets the range: a
+// post dragged in the room writes a price into the form's own two boxes, by the same rule and
+// to the same stops as the flat strip under it (lib/solana/clmm/rangeDrag.ts), so everything
+// the form works out from those boxes follows exactly as if the price had been typed.
 //
 // Left to right is price. The hills are the liquidity in use at each price, as far as the
 // bands read reach. The green sheet is the pool's price. Each spark is one real swap from the
@@ -8,20 +11,22 @@
 //
 // Every figure is a chain read with its own unread state. A read that failed says so and
 // draws no hills: an empty floor here always means the chain said "nothing".
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { EDITORIAL_BG, EDITORIAL_GREEN, EDITORIAL_INK } from '../../../lib/editorial';
 import type { DepthProfile } from '../../../lib/solana/clmm/depthProfile';
 import { feeSplit, poolFeeCeiling } from '../../../lib/solana/clmm/feeText';
 import type { PoolStateView } from '../../../lib/solana/clmm/program';
-import { priceAtSqrt } from '../../../lib/solana/clmm/rangeMath';
+import { priceAtSqrt, priceNumber } from '../../../lib/solana/clmm/rangeMath';
+import { moveHandle, priceAtStop, stopAtPrice } from '../../../lib/solana/clmm/rangeDrag';
+import { formatSolPrice } from '../../../lib/solana/lp/format';
 import type { RangePool, Read, WalletPosition } from '../../../lib/solana/clmm/read';
-import { roomLayout, roomSparks } from '../../../lib/solana/clmm/roomLayout';
+import { ROOM_SHAPE_REACH_TICKS, priceAtFloor, roomGhost, roomLayout, roomSparks, type RoomLayout, type RoomShape } from '../../../lib/solana/clmm/roomLayout';
 import type { RoomReaders } from '../../../lib/solana/clmm/roomRead';
 import type { RoomSwapsRead } from '../../../lib/solana/clmm/roomSwaps';
 import { pausedText } from '../../../lib/solana/lp/rpcBudget';
 import { priceText, tokenWord, type NamedPair } from '../range/rangeText';
-import type { RoomScene } from './roomScene';
+import type { RoomGhostView, RoomLook, RoomScene } from './roomScene';
 
 /** How often the pool's price is read again while the room is on screen. */
 const READ_EVERY_MS = 20_000;
@@ -87,7 +92,12 @@ export default function LiquidityRoom(p: {
   pair: NamedPair;
   /** The wallet's positions, when a wallet is connected and they read. */
   positions: WalletPosition[] | null;
+  /** The range a form is picking, to draw and to set by dragging; absent, the room only looks. */
+  shape?: RoomShape | null;
+  /** How it is drawn: wireframe hills, or a wheat field. The numbers are the same. */
+  look?: RoomLook;
 }) {
+  const look: RoomLook = p.look ?? 'terrain';
   const still = useReducedMotion() === true;
   const box = useRef<HTMLDivElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
@@ -119,7 +129,7 @@ export default function LiquidityRoom(p: {
       mark.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     };
     import('./roomScene')
-      .then((mod) => mod.createRoomScene(el, { still, onFrame: (marks) => (place(nowMark.current, marks.now), place(venueMark.current, marks.venue)) }))
+      .then((mod) => mod.createRoomScene(el, { still, look, onFrame: (marks) => (place(nowMark.current, marks.now), place(venueMark.current, marks.venue)) }))
       .then((scene) => {
         if (gone) return scene.dispose();
         made = scene;
@@ -131,7 +141,7 @@ export default function LiquidityRoom(p: {
       made?.dispose();
       setEngine({ kind: 'starting' });
     };
-  }, [address, still]);
+  }, [address, still, look]);
 
   const scene = engine.kind === 'ready' ? engine.scene : null;
 
@@ -168,17 +178,78 @@ export default function LiquidityRoom(p: {
     () => (p.positions ?? []).filter((w) => w.pool.address === address && w.position.liquidity > 0n).map((w) => ({ lower: w.position.tickLowerIndex, upper: w.position.tickUpperIndex })),
     [p.positions, address],
   );
-  const layout = useMemo(() => (profile ? roomLayout(profile, pool.tickCurrent, mine, !p.pair.tokenIsToken0) : null), [profile, pool.tickCurrent, mine, p.pair.tokenIsToken0]);
+  const shape = p.shape ?? null;
+  const keepLower = shape?.ticks?.lower ?? null;
+  const keepUpper = shape?.ticks?.upper ?? null;
+  const shaping = shape !== null;
+  const fitted = useMemo(
+    () =>
+      profile
+        ? roomLayout(profile, pool.tickCurrent, {
+            positions: mine,
+            priceFallsWithTicks: !p.pair.tokenIsToken0,
+            keep: keepLower !== null && keepUpper !== null ? { lower: keepLower, upper: keepUpper } : null,
+            minReach: shaping ? ROOM_SHAPE_REACH_TICKS : 0,
+          })
+        : null,
+    [profile, pool.tickCurrent, mine, p.pair.tokenIsToken0, keepLower, keepUpper, shaping],
+  );
+  // While an edge is held the floor does not re-fit: a post cannot be dragged along a floor that moves under it.
+  const [held, setHeld] = useState<{ which: 'lo' | 'hi'; lo: number; hi: number; floor: RoomLayout } | null>(null);
+  const layout = held?.floor ?? fitted;
+
+  // The range as stops of the form's own axis (rangeDrag.ts), exactly as the strip under the room has it.
+  const nowPrice = priceNumber(priceAtSqrt(p.pair, pool.sqrtPriceX64));
+  const formStops = shape ? { lo: stopAtPrice(shape.now, shape.lo), hi: stopAtPrice(shape.now, shape.hi) } : null;
+  const picked = formStops !== null && formStops.lo !== null && formStops.hi !== null && formStops.lo < formStops.hi;
+  const ghost = useMemo<RoomGhostView | null>(() => {
+    if (!shape || !layout) return null;
+    // Held: where the finger put it. Picked: the prices the form settled on. Neither: half and double, faint.
+    const lo = held ? priceAtStop(shape.now, held.lo) : picked ? shape.lo! : priceAtStop(shape.now, -100);
+    const hi = held ? priceAtStop(shape.now, held.hi) : picked ? shape.hi! : priceAtStop(shape.now, 100);
+    const g = roomGhost(layout, nowPrice, lo, hi);
+    return g ? { ...g, faint: !picked && !held, held: held?.which ?? null } : null;
+  }, [shape, layout, held, picked, nowPrice]);
   const swaps = data.swaps?.kind === 'ok' ? data.swaps.swaps : null;
   const sparks = useMemo(() => (swaps ? roomSparks(swaps) : []), [swaps]);
   const venueShare = (p.pool.config.protocolFeeRate + p.pool.config.fundFeeRate) / 1_000_000;
 
   useEffect(() => {
-    if (scene && layout) scene.set({ layout, sparks, venueShare });
-  }, [scene, layout, sparks, venueShare]);
+    if (scene && layout) scene.set({ layout, sparks, venueShare, ghost });
+  }, [scene, layout, sparks, venueShare, ghost]);
 
   // Drag sideways to look around. Up and down still scrolls the page (touch-action: pan-y).
   const drag = useRef<{ id: number; x: number } | null>(null);
+
+  /** A point of the page as the scene measures it: CSS pixels from the room's top left. */
+  const inRoom = (e: { clientX: number; clientY: number }) => {
+    const r = box.current?.getBoundingClientRect();
+    return r ? { x: e.clientX - r.left, y: e.clientY - r.top } : null;
+  };
+  // One edge moved to the stop under the finger, by the strip's own rule: it stops at the other
+  // edge and never pushes it, and the first move of an unpicked range sets both prices.
+  const moveEdge = useCallback(
+    (h: { which: 'lo' | 'hi'; lo: number; hi: number; floor: RoomLayout }, at: { x: number; y: number }) => {
+      if (!shape || !scene) return h;
+      const fraction = scene.fractionAt(at.x, at.y);
+      if (fraction === null) return h;
+      const stop = stopAtPrice(shape.now, priceAtFloor(h.floor, nowPrice, fraction));
+      if (stop === null) return h;
+      const next = moveHandle(h, h.which, stop);
+      if (next.lo === h.lo && next.hi === h.hi) return h;
+      if (h.which === 'lo' || !picked) shape.setMin(formatSolPrice(priceAtStop(shape.now, next.lo)));
+      if (h.which === 'hi' || !picked) shape.setMax(formatSolPrice(priceAtStop(shape.now, next.hi)));
+      return { ...h, ...next };
+    },
+    [shape, scene, nowPrice, picked],
+  );
+  const release = () => {
+    drag.current = null;
+    if (held) {
+      scene?.hold(false);
+      setHeld(null);
+    }
+  };
 
   const token = tokenWord(p.pair);
   const coin = p.pair.quote.symbol;
@@ -204,17 +275,17 @@ export default function LiquidityRoom(p: {
         ? 'This pool’s depth could not be read just now. This does not mean it is empty.'
         : profile === null
           ? 'Nobody has a position in this pool yet.'
-          : 'Hills: the liquidity in use at each price, as far as was read.';
+          : `${look === 'farm' ? 'Wheat' : 'Hills'}: the liquidity in use at each price, as far as was read.`;
   const drawn = engine.kind !== 'failed' && layout !== null;
   const spoken = `${token} with ${coin}. The pool’s price is ${price}. ${depthLine} ${swapLine}`;
 
   return (
-    <section data-testid="liquidity-room" data-engine={scene?.engine ?? engine.kind} className="rounded-lg border border-white/[0.14] overflow-hidden" style={{ background: EDITORIAL_BG }}>
+    <section data-testid="liquidity-room" data-look={look} data-engine={scene?.engine ?? engine.kind} className="rounded-lg border border-white/[0.14] overflow-hidden" style={{ background: EDITORIAL_BG }}>
       <header className="flex items-baseline justify-between gap-3 px-4 pt-3 font-mono text-[10px] uppercase tracking-[0.14em]" style={{ color: EDITORIAL_INK }}>
         <span>
-          The room · {token} / {coin}
+          {look === 'farm' ? 'The field' : 'The room'} · {token} / {coin}
         </span>
-        <span className="opacity-55">prototype · look only</span>
+        <span className="opacity-55">{shaping ? 'prototype' : 'prototype · look only'}</span>
       </header>
 
       <div
@@ -222,16 +293,41 @@ export default function LiquidityRoom(p: {
         className="relative h-[280px] sm:h-[400px] select-none"
         style={{ touchAction: 'pan-y', cursor: drawn ? 'grab' : 'default' }}
         onPointerDown={(e) => {
+          const at = inRoom(e);
+          const which = shape && !shape.disabled && scene && layout && at ? scene.grab(at.x, at.y) : null;
+          if (which && layout) {
+            // A post: this drag sets that edge of the range.
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            scene?.hold(true);
+            const lo = picked ? formStops!.lo! : -100;
+            const hi = picked ? formStops!.hi! : 100;
+            setHeld({ which, lo, hi, floor: layout });
+            return;
+          }
           drag.current = { id: e.pointerId, x: e.clientX };
         }}
         onPointerMove={(e) => {
-          if (!drag.current || drag.current.id !== e.pointerId) return;
+          const at = inRoom(e);
+          if (held) {
+            if (!at) return;
+            const next = moveEdge(held, at);
+            if (next !== held) setHeld(next);
+            return;
+          }
+          if (!drag.current || drag.current.id !== e.pointerId) {
+            // Over a post, the pointer says it can be dragged.
+            if (shape && !shape.disabled && scene && at) e.currentTarget.style.cursor = scene.grab(at.x, at.y) ? 'ew-resize' : 'grab';
+            return;
+          }
           scene?.turn(e.clientX - drag.current.x);
           drag.current.x = e.clientX;
         }}
-        onPointerUp={() => (drag.current = null)}
-        onPointerCancel={() => (drag.current = null)}
-        onPointerLeave={() => (drag.current = null)}
+        onPointerUp={release}
+        onPointerCancel={release}
+        onPointerLeave={() => {
+          if (!held) drag.current = null;
+        }}
+        data-held={held?.which ?? 'none'}
       >
         <canvas ref={canvas} role="img" aria-label={spoken} className="absolute inset-0 block h-full w-full" style={{ opacity: drawn ? 1 : 0 }} />
         {drawn && scene && (
@@ -243,7 +339,7 @@ export default function LiquidityRoom(p: {
               </span>
             </span>
             <span ref={venueMark} data-testid="room-mark-venue" className="absolute left-0 top-0 whitespace-nowrap" style={{ color: EDITORIAL_INK }}>
-              <span className="block -translate-x-1/2 -translate-y-[calc(100%+14px)]">venue</span>
+              <span className="block -translate-x-1/2 -translate-y-[calc(100%+14px)]">{look === 'farm' ? 'venue silo' : 'venue'}</span>
             </span>
           </div>
         )}
@@ -260,8 +356,9 @@ export default function LiquidityRoom(p: {
         <p>
           <span style={{ color: EDITORIAL_GREEN }}>●</span> {split.lpOfFee} of each fee goes to the positions in range. <span style={{ color: EDITORIAL_INK }}>●</span> {split.venueOfFee} goes to the venue. Each swap pays {split.fee}.
         </p>
-        {mine.length > 0 && <p>The outlined slab is your position.</p>}
-        {drawn && <p className="opacity-70">Drag sideways to look around.</p>}
+        {look === 'farm' && !still && swaps !== null && swaps.length > 0 && <p>Each swap sends a wave through the wheat, the way it pushed the price.</p>}
+        {mine.length > 0 && <p>{look === 'farm' ? 'The older fence is your position.' : 'The outlined slab is your position.'}</p>}
+        {drawn && <p className="opacity-70">{shaping ? `Drag a ${look === 'farm' ? 'gate post' : 'post'} to set that edge of your range. Drag anywhere else to look around.` : 'Drag sideways to look around.'}</p>}
       </footer>
     </section>
   );
