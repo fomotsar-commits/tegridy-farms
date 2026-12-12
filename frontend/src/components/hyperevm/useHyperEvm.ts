@@ -5,6 +5,7 @@ import { HYPEREVM_CHAIN_ID, type HyperEvmToken, type HyperEvmVenue } from '../..
 import { readPools, type HyperEvmReader, type V3Pool } from '../../lib/hyperevm/pools';
 import { withDeadline } from '../../lib/hyperevm/format';
 import { isUserRejection, extractErrorMessage, STILL_PENDING_ADVICE, waitForReceiptOutcome } from '../../lib/txErrors';
+import { nothingWasSent } from '../../lib/evm/nothingSent';
 
 /** The chain-999 client the HyperEVM screens read through (null only while HyperEVM is hidden). */
 export function useHyperEvmClient() {
@@ -68,6 +69,20 @@ export type SendState =
   | { kind: 'done'; hash: `0x${string}` }
   | { kind: 'failed'; message: string; hash?: `0x${string}` };
 
+export interface SendStep {
+  label: string;
+  tx: () => Promise<{ to: `0x${string}`; data: `0x${string}`; value: bigint } | null>;
+  /** The hold marks the question: `asking` before the wallet, then `refused` when nothing can
+   * have been sent, or `unclear` when the wallet may still send it. */
+  asking?: () => void;
+  refused?: () => void;
+  unclear?: () => void;
+  /** The wallet sent it. */
+  sent?: (hash: `0x${string}`) => void;
+  /** Its receipt wait read an answer: confirmed, refused or replaced. */
+  answered?: (hash: `0x${string}`) => void;
+}
+
 /**
  * Sends HyperEVM transactions one at a time and waits for each receipt (txErrors.ts's wait, the
  * one every direct caller uses). A step that does not land stops the run: nothing after it is sent.
@@ -92,7 +107,7 @@ export function useHyperEvmSend() {
 
   /** Each step builds its transaction when its turn comes, so a later step can read what an earlier one did. */
   const run = useCallback(
-    async (steps: { label: string; tx: () => Promise<{ to: `0x${string}`; data: `0x${string}`; value: bigint } | null> }[]): Promise<boolean> => {
+    async (steps: SendStep[]): Promise<boolean> => {
       if (busy.current || !client || !address) return false;
       busy.current = true;
       try {
@@ -101,10 +116,24 @@ export function useHyperEvmSend() {
           setState({ kind: 'wallet', step: step.label });
           const tx = await step.tx();
           if (!tx) continue;
-          const hash = await sendTransactionAsync({ chainId: HYPEREVM_CHAIN_ID, to: tx.to, data: tx.data, value: tx.value });
+          step.asking?.();
+          let hash: `0x${string}`;
+          try {
+            hash = await sendTransactionAsync({ chainId: HYPEREVM_CHAIN_ID, to: tx.to, data: tx.data, value: tx.value });
+          } catch (e) {
+            if (nothingWasSent(e)) step.refused?.();
+            else if (step.unclear) {
+              step.unclear();
+              setState({ kind: 'failed', message: 'Your wallet did not give a clear answer. Check your wallet before you send it again.' });
+              return false;
+            }
+            throw e;
+          }
           last = hash;
+          step.sent?.(hash);
           setState({ kind: 'mining', step: step.label, hash });
           const outcome = await waitForReceiptOutcome(client, hash);
+          if (outcome.kind !== 'unreadable') step.answered?.(hash);
           if (outcome.kind !== 'success') {
             const why =
               outcome.kind === 'reverted' ? 'was refused on chain. Nothing after it was sent.'

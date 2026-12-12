@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { UserRejectedRequestError } from 'viem';
+import { ConnectorAccountNotFoundError } from '@wagmi/core';
 import { isUserRejection, extractErrorMessage, surfaceTxError } from './txErrors';
 
 describe('isUserRejection', () => {
@@ -147,5 +148,16 @@ describe('surfaceTxError', () => {
     expect(consoleErrorSpy).toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
     expect(toast.info).not.toHaveBeenCalled();
+  });
+});
+
+// A send that names its wallet fails if that wallet left: wagmi's words gave the whole address
+// and the wallet's internal connector name.
+describe('a request for a wallet no longer connected', () => {
+  it('is said plainly, with the wallet short, and that nothing was sent', () => {
+    const toast = { error: vi.fn(), info: vi.fn() };
+    const err = new ConnectorAccountNotFoundError({ address: '0xAaaA14630000000000000000000000000000a11a', connector: { name: 'Read-only walk' } as never });
+    surfaceTxError(err, toast);
+    expect(toast.error).toHaveBeenCalledWith('This was for wallet 0xAaaA...a11a, which is no longer connected. Nothing was sent.');
   });
 });

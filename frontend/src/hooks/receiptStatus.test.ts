@@ -56,6 +56,8 @@ const wagmiState = vi.hoisted(() => ({
     | { hash: `0x${string}`; reason: 'cancelled' | 'replaced' | 'repriced'; silent?: boolean }
     | undefined,
   writeContractMock: null as unknown as ReturnType<typeof import('vitest').vi.fn>,
+  /** The hash a write comes back with, when a case needs one of its own. */
+  sendsAs: undefined as `0x${string}` | undefined,
 }));
 
 vi.mock('wagmi', async () => {
@@ -84,8 +86,12 @@ vi.mock('wagmi', async () => {
     }),
     // useSwap signs a Permit2 allowance on Base's V3 route; nothing here reaches it.
     useSignTypedData: () => ({ signTypedDataAsync: vitest.fn() }),
-    useWriteContract: () => ({
-      writeContract: wagmiState.writeContractMock,
+    // As wagmi: a write that goes through hands its hash to the options' onSuccess.
+    useWriteContract: (p?: { mutation?: { onSuccess?: (hash: string, vars: unknown, ctx: unknown) => void } }) => ({
+      writeContract: (vars: unknown) => {
+        (wagmiState.writeContractMock as unknown as (v: unknown) => void)(vars);
+        p?.mutation?.onSuccess?.(wagmiState.sendsAs ?? `0x${'feed'.repeat(15)}feed`, vars, undefined);
+      },
       data: wagmiState.hash,
       isPending: wagmiState.isPending,
       error: undefined,
@@ -253,6 +259,7 @@ function resetMocks() {
   wagmiState.receiptError = undefined;
   wagmiState.receiptStatus = 'success';
   wagmiState.replacement = undefined;
+  wagmiState.sendsAs = undefined;
   wagmiState.writeContractMock?.mockReset();
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
@@ -453,25 +460,43 @@ describe('an unreadable receipt must not render as failure', () => {
   // THE DEAD SWAP BUTTON. `isPendingRef` is a ref, so a latch left set re-renders
   // nothing: the button stays enabled and every click returns at executeSwap's first
   // line. Pinned by behaviour — a second executeSwap must reach writeContract.
-  for (const [label, land] of [
-    ['an unreadable receipt', landUnreadableReceipt],
-    ['a thrown revert', () => landRevert('thrown')],
-  ] as const) {
-    it(`useSwap: after ${label}, the next swap is actually sent`, () => {
-      const { result, rerender } = renderHook(() => useSwap());
-      act(() => result.current.setInputAmount('0.01'));
-      act(() => result.current.executeSwap());
-      expect(wagmiState.writeContractMock, 'the first swap never reached writeContract').toHaveBeenCalledTimes(1);
+  it('useSwap: after a thrown revert, the next swap is actually sent', () => {
+    const { result, rerender } = renderHook(() => useSwap());
+    act(() => result.current.setInputAmount('0.01'));
+    act(() => result.current.executeSwap());
+    expect(wagmiState.writeContractMock, 'the first swap never reached writeContract').toHaveBeenCalledTimes(1);
 
-      land();
-      rerender();
-      act(() => result.current.executeSwap());
-      expect(
-        wagmiState.writeContractMock,
-        'the second swap was swallowed: the in-flight latch was never released',
-      ).toHaveBeenCalledTimes(2);
-    });
-  }
+    landRevert('thrown');
+    rerender();
+    act(() => result.current.executeSwap());
+    expect(
+      wagmiState.writeContractMock,
+      'the second swap was swallowed: the in-flight latch was never released',
+    ).toHaveBeenCalledTimes(2);
+  });
+
+  // An unread receipt is not an answer: Swap is held, and says so (owner, 2026-12-03). The
+  // latch still has to be free behind the hold, or the way out of it leads to a dead button.
+  it('useSwap: after an unreadable receipt, Swap is held until the wallet is checked, then sends', () => {
+    const { result, rerender } = renderHook(() => useSwap());
+    act(() => result.current.setInputAmount('0.01'));
+    act(() => result.current.executeSwap());
+    wagmiState.hash = HASH;
+    wagmiState.isConfirming = true;
+    rerender();
+
+    landUnreadableReceipt();
+    rerender();
+    act(() => result.current.executeSwap());
+    expect(wagmiState.writeContractMock, 'an unread receipt handed back a live Swap').toHaveBeenCalledTimes(1);
+
+    act(() => result.current.pendingSwap.release());
+    act(() => result.current.executeSwap());
+    expect(
+      wagmiState.writeContractMock,
+      'the second swap was swallowed: the in-flight latch was never released',
+    ).toHaveBeenCalledTimes(2);
+  });
 
   it('useSwap: an unreadable receipt is an error state for the page', () => {
     landUnreadableReceipt();
@@ -506,7 +531,7 @@ let submittedSeq = 0;
 function landReplacement(reason: 'cancelled' | 'replaced' | 'repriced', opts: { silent?: boolean } = {}) {
   landReceipt('success');
   submittedSeq += 1;
-  wagmiState.hash = `0x${submittedSeq.toString(16).padStart(64, 'c')}` as `0x${string}`;
+  wagmiState.hash = wagmiState.sendsAs ?? (`0x${submittedSeq.toString(16).padStart(64, 'c')}` as `0x${string}`);
   wagmiState.replacement = { hash: REPLACEMENT_HASH, reason, silent: opts.silent };
 }
 
@@ -566,6 +591,7 @@ describe('a cancelled or replaced transaction must not render as success', () =>
   });
 
   it('useSwap: after a cancelled swap, the next swap is actually sent', () => {
+    wagmiState.sendsAs = `0x${'9'.repeat(64)}`;
     const { result, rerender } = renderHook(() => useSwap());
     act(() => result.current.setInputAmount('0.01'));
     act(() => result.current.executeSwap());
