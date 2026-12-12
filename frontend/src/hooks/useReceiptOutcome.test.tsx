@@ -35,13 +35,13 @@ beforeEach(() => {
 describe('useReceiptOutcome', () => {
   it('a thrown revert is a revert, and draws no "can\'t tell" warning', () => {
     const o = run({ isSuccess: false, isError: true, error: revert() });
-    expect(o).toEqual({ isSuccess: false, isReverted: true, isReceiptUnreadable: false, isReplaced: false, replacement: null, isRereading: false });
+    expect(o).toEqual({ isSuccess: false, isReverted: true, isReceiptUnreadable: false, isReplaced: false, replacement: null, isRereading: false, waitEnded: true });
     expect(toast.warning).not.toHaveBeenCalled();
   });
 
   it('an unreadable receipt is neither success nor revert, and says so with the hash and the resend cost', () => {
     const o = run({ isSuccess: false, isError: true, error: unread() });
-    expect(o).toEqual({ isSuccess: false, isReverted: false, isReceiptUnreadable: true, isReplaced: false, replacement: null, isRereading: false });
+    expect(o).toEqual({ isSuccess: false, isReverted: false, isReceiptUnreadable: true, isReplaced: false, replacement: null, isRereading: false, waitEnded: true });
     expect(toast.warning).toHaveBeenCalledTimes(1);
     const [title, opts] = vi.mocked(toast.warning).mock.calls[0] as [string, Record<string, unknown>];
     expect(title).toMatch(/couldn.?t confirm/i);
@@ -55,7 +55,7 @@ describe('useReceiptOutcome', () => {
 
   it('a successful receipt is a success and says nothing', () => {
     const o = run({ isSuccess: true, isError: false, data: { status: 'success', transactionHash: HASH } });
-    expect(o).toEqual({ isSuccess: true, isReverted: false, isReceiptUnreadable: false, isReplaced: false, replacement: null, isRereading: false });
+    expect(o).toEqual({ isSuccess: true, isReverted: false, isReceiptUnreadable: false, isReplaced: false, replacement: null, isRereading: false, waitEnded: true });
     expect(toast.warning).not.toHaveBeenCalled();
   });
 
@@ -79,7 +79,7 @@ describe('useReceiptOutcome: a receipt that is not the submitted transaction', (
     const o = run(landed, { hash });
     expect(o).toEqual({
       isSuccess: false, isReverted: false, isReceiptUnreadable: false,
-      isReplaced: true, replacement: { hash: OTHER, reason: 'cancelled' }, isRereading: false,
+      isReplaced: true, replacement: { hash: OTHER, reason: 'cancelled' }, isRereading: false, waitEnded: true,
     });
     expect(toast.warning).toHaveBeenCalledTimes(1);
     const [title, opts] = vi.mocked(toast.warning).mock.calls[0] as [string, Record<string, unknown>];

@@ -153,6 +153,8 @@ export function useMyLoans() {
     loansUnread: unreadCount === null || unreadCount > 0,
     /** How many open loan records did not check out on chain. Null when the book did not answer. */
     unreadCount,
+    /** When the chain read behind `loans` came back (ms). */
+    readAt: hashes.dataUpdatedAt,
     deployed,
   };
 }
