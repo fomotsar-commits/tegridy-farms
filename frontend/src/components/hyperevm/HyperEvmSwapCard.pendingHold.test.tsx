@@ -87,8 +87,9 @@ describe('a HyperEVM swap that was not answered', () => {
 
   it('a swap another tab sends while the approval is mining stops this one', async () => {
     h.receipt.mockImplementationOnce(async () => {
-      const key = `tegridy:swap-pending:v1:999:${h.account.address}`;
-      localStorage.setItem(key, JSON.stringify([{ hash: `0x${'f'.repeat(64)}`, nonce: 9, what: '1 HYPE for USDC', sentAt: Date.now() }]));
+      const hash = `0x${'f'.repeat(64)}`;
+      const key = `tegridy:swap-pending:v1:999:${h.account.address}:${hash}`;
+      localStorage.setItem(key, JSON.stringify({ hash, nonce: 9, what: '1 HYPE for USDC', sentAt: Date.now() }));
       return { kind: 'success', receipt: {}, replacement: null };
     });
     renderWithProviders(<HyperEvmSwapCard />);

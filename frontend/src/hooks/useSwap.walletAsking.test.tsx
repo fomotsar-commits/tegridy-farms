@@ -153,8 +153,9 @@ describe('the sale that signs first', () => {
     await settle();
     expect(w.sign, 'the signature prompt never opened').not.toBeNull();
     expect(w.sent).toHaveLength(0);
-    const key = `tegridy:swap-pending:v1:8453:${w.wallet.toLowerCase()}`;
-    localStorage.setItem(key, JSON.stringify([{ hash: `0x${'c'.repeat(64)}`, nonce: 5, what: '0.01 ETH for X', sentAt: Date.now() }]));
+    const hash = `0x${'c'.repeat(64)}`;
+    const key = `tegridy:swap-pending:v1:8453:${w.wallet.toLowerCase()}:${hash}`;
+    localStorage.setItem(key, JSON.stringify({ hash, nonce: 5, what: '0.01 ETH for X', sentAt: Date.now() }));
     act(() => { window.dispatchEvent(new StorageEvent('storage', { key })); });
     expect(r.result.current.pendingSwap.held, 'the note from the other tab did not hold this form').toBe(true);
     await act(async () => { w.sign!.resolve(`0x${'11'.repeat(65)}`); await vi.advanceTimersByTimeAsync(0); });
@@ -285,7 +286,7 @@ describe('a reload while the wallet is still asking', () => {
     act(() => w.open!.ok(`0x${'ab'.repeat(32)}`));
     await settle();
     expect(marks(), 'the mark was left beside the note').toEqual([]);
-    expect(JSON.parse(localStorage.getItem(pendingKey()) ?? '[]')).toHaveLength(1);
+    expect(Object.keys(localStorage).filter((k) => k.startsWith(pendingKey()))).toEqual([`${pendingKey()}:0x${'ab'.repeat(32)}`]);
     const next = reload(first);
     await settle();
     expect(next.result.current.pendingSwap.held).toBe(true);

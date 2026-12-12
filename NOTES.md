@@ -36,6 +36,28 @@ a send has to say what the send button does after the answer, after an unmount a
 remount. `writeContractAsync().then()` still runs once the component is gone; a per-call
 `mutate` callback does not.
 
+## 2026-12-10: splitting one storage write into one per item kept the fallback for saving and lost it for removing
+
+**Believed:** the per-entry store handled a browser that refuses storage as the single list
+had: its test made `setItem` throw, and held, learned and let go all passed.
+
+**Measured:** that note lived only in memory. For a note already stored, a refused `setItem`
+or `removeItem` left it there and Release did nothing. The one `write` it replaced had caught
+both and kept the shorter list in memory (found in review).
+
+**Do:** when one write becomes several, test each operation refusing AFTER the data is stored.
+
+## 2026-12-10: a test that reads one storage key keeps passing after the data moves, when it asserts there is nothing there
+
+**Believed:** the tests that read the pending-swap key would go red when notes moved to one key
+each (`<key>:<hash>`, so no tab's write can drop another's).
+
+**Measured:** only the three expecting something went red. A removal in a `beforeEach` still
+passes (it removes nothing), and so would `expect(localStorage.getItem(key)).toBeNull()`.
+
+**Do:** assert over every key under the prefix, or read through the store's own reader. Where a
+test removes a seeded entry, first assert that it was there.
+
 ## 2026-12-09: a failed contract write that viem calls "reverted" may be a wallet timeout, and the swap may still be sent
 
 **Believed:** a `ContractFunctionRevertedError` from `writeContract` means the chain refused the

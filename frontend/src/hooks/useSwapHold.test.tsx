@@ -28,6 +28,9 @@ import { askingKey, markAsking, readAsks } from '../lib/evm/walletAsking';
 
 let n = 0;
 let wallet: `0x${string}`;
+/** The sent swap's note each test starts with, under the key the app writes it to. */
+const SEEDED = `0x${'c'.repeat(64)}`;
+const seededKey = () => `tegridy:swap-pending:v1:1:${wallet}:${SEEDED}`;
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
@@ -35,11 +38,15 @@ beforeEach(() => {
   n += 1;
   wallet = `0x${n.toString(16).padStart(40, 'd')}`;
   w.chain = 'pending';
-  localStorage.setItem(`tegridy:swap-pending:v1:1:${wallet}`, JSON.stringify([{ hash: `0x${'c'.repeat(64)}`, nonce: 5, what: '1000 TOWELI for ETH', sentAt: Date.now() }]));
+  localStorage.setItem(seededKey(), JSON.stringify({ hash: SEEDED, nonce: 5, what: '1000 TOWELI for ETH', sentAt: Date.now() }));
 });
 afterEach(() => vi.useRealTimers());
 
 const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+function dropSeeded() {
+  expect(localStorage.getItem(seededKey()), 'control: no note was seeded').not.toBeNull();
+  localStorage.removeItem(seededKey());
+}
 
 describe('a hold that ends by itself', () => {
   it('tells every surface on the page, and is said once', async () => {
@@ -79,7 +86,7 @@ describe('a hold that ends by itself', () => {
 });
 
 describe('a wallet asked and not heard from', () => {
-  beforeEach(() => localStorage.removeItem(`tegridy:swap-pending:v1:1:${wallet}`));
+  beforeEach(dropSeeded);
   const HASH = `0x${'a'.repeat(64)}` as const;
 
   it('the surface that asked holds, and draws nothing about its own prompt', () => {
@@ -216,7 +223,7 @@ describe('a wallet asked and not heard from', () => {
 // The third answer a surface can give: the wallet errored, and may still send (F1 of the read of #1462).
 describe('an error that does not say whether the swap was sent', () => {
   // No sent swap's note here: it would hold Swap by itself, and the mark would go unmeasured.
-  beforeEach(() => localStorage.removeItem(`tegridy:swap-pending:v1:1:${wallet}`));
+  beforeEach(dropSeeded);
 
   it('keeps the mark and shows it on the surface that asked, and on every other', () => {
     const asker = renderHook(() => useSwapHold({ chainId: 1, wallet }));

@@ -123,6 +123,25 @@ describe('a wallet-asking mark', () => {
     expect(readAsks(key).map((a) => a.what)).toEqual(['y', 'x']);
     set.mockRestore();
   });
+
+  it('a removal storage refused still lets the mark go here, and a later unclear answer holds again', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    markUnclear(key, 'goodid12', 'x');
+    markAsking(key, 'otherid34', 'y');
+    expect(readAsks(key)).toHaveLength(2);
+    const refusing = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('SecurityError'); });
+    const told = vi.fn();
+    const off = subscribeAsks(told);
+    expect(clearAsking(key, 'goodid12')).toBe(true);
+    expect(clearAsking(key, 'goodid12')).toBe(false);
+    off();
+    refusing.mockRestore();
+    expect(told).toHaveBeenCalled();
+    expect(readAsks(key).map((a) => a.id)).toEqual(['otherid34']);
+    markUnclear(key, 'goodid12', 'x');
+    expect(readAsks(key).map((a) => a.id).sort()).toEqual(['goodid12', 'otherid34']);
+    vi.restoreAllMocks();
+  });
 });
 
 // Several tabs share these. One write must never drop a mark another tab has just added.
@@ -176,5 +195,16 @@ describe('a list left by the page before this one', () => {
     expect(clearAsking(key, 'oldpage02')).toBe(true);
     expect(clearAsking(key, 'newask001')).toBe(true);
     expect(stored()).toEqual([]);
+  });
+
+  it('can be let go one by one when storage will not rewrite it', () => {
+    localStorage.setItem(key, JSON.stringify([{ id: 'oldpage01', what: 'theirs', at: 1 }, { id: 'oldpage02', what: 'theirs too', at: 2 }]));
+    expect(readAsks(key)).toHaveLength(2);
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    expect(clearAsking(key, 'oldpage01')).toBe(true);
+    expect(readAsks(key).map((a) => a.id)).toEqual(['oldpage02']);
+    expect(clearAsking(key, 'oldpage02')).toBe(true);
+    expect(readAsks(key)).toBe(NO_ASKS);
+    set.mockRestore();
   });
 });
