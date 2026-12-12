@@ -344,6 +344,9 @@ export function useSwap(opts?: { chainId?: number }) {
   useReplacedTxNotice(outcome, hash, chainId);
   /** Not a confirmed success: it reverted, we never found out, or it was replaced. */
   const isTxError = isReceiptUnreadable || isReverted || isReplaced;
+  // `isSuccess` is any confirmed send, an approval too, and the hash stays on the approval until
+  // the next send. `lastWrite` is what that send was: the swap's own line reads this instead.
+  const isSwapConfirmed = isSuccess && !!hash && !!lastWrite && lastWrite.functionName !== 'approve';
 
   // A swap sent and not answered holds Swap: here, after leaving and coming back, and in
   // other tabs. This page's own wait answers for its hash until it ends without one.
@@ -873,6 +876,7 @@ export function useSwap(opts?: { chainId?: number }) {
     isPending,
     isConfirming,
     isSuccess,
+    isSwapConfirmed,
     isTxError,
     writeError,
     reset,

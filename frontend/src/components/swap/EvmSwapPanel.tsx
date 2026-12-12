@@ -620,7 +620,7 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                     itself after four seconds, and the island ruled no timer. */}
                 <ClockLine />
 
-                {swap.isSuccess && swap.txHash && (
+                {swap.isSwapConfirmed && swap.txHash && (
                   <div className="mt-3 text-center text-emerald-400 text-[12px]">
                     Swap confirmed! <a href={getTxUrl(swap.swapChainId, swap.txHash)} target="_blank" rel="noopener noreferrer" className="underline">View on Explorer</a>
                   </div>
