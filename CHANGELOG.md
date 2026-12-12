@@ -9,6 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-11
 
+- Home page: the all-time volume is counted every few minutes again. From December 10 it read "not up to date" because HyperEVM's own public RPC began refusing the counter's reads; the count now also reads HyperEVM through two other public RPCs, which gave the same records.
 - Pools: the outside price beside each pool now comes from a list the site refreshes by itself every three to four minutes, so the price row answers at once for everyone. Before, the first visitor after a quiet spell waited close to a minute while the whole list was read for them.
 - A new public read says whether a wallet's brick on one of our Solana pool floors is lit, since when, and what the floor keeps of each trade (/brick/<pool>-<wallet>.json). The island draws its brick pictures from it. Nothing on a screen changes yet: sharing an add on X hands the same GIF as before.
 - Checkout: once your wallet has handed the page your payment, it no longer offers to pay that invoice again. It remembers the payment in your browser, so after a reload, or in another tab, it shows what became of it instead. Pay comes back if the transaction reverted or you cancelled it, or when you say you checked your wallet. A proof link no longer offers to pay.
