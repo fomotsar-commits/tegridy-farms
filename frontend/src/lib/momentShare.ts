@@ -13,7 +13,8 @@ import { RECEIPT_WORDS } from './arrival';
 import type { Receipt } from './receipt';
 import { sheetRoom } from './sheet';
 
-export type MomentKind = 'shore' | 'flash';
+/** A buy's shore, an add's flash, and the glow: a wallet's heat read past a line (lib/glow.ts glowClip, the island's kind "glow"). */
+export type MomentKind = 'shore' | 'flash' | 'glow';
 
 export interface MomentClip {
   /** 'add' is an add's own picture (addClip). */

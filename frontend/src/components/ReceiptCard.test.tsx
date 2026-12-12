@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readGif } from '../lib/gifBand';
 import { fakeCanvas } from '../test/fakeCanvas';
-import { AMOUNTS_WAIT_MS } from '../hooks/useMomentShare';
+import { AMOUNTS_WAIT_MS, SHARE_RISING_MS } from '../hooks/useMomentShare';
 
 const confetti = vi.hoisted(() => ({ fire: vi.fn() }));
 // The venue's confetti, as the provider gives it. The card never calls it (island answer
@@ -327,6 +327,20 @@ describe('the moment travels', () => {
     restore?.();
     restore = null;
   });
+  // A phone's share sheet as a browser keeps it: one at a time, and an ask while it is open is refused, not queued.
+  function oneSheet(share: ReturnType<typeof phone>) {
+    let close: (() => void) | null = null;
+    share.mockImplementation(() => {
+      if (close) return Promise.reject(new DOMException('An earlier share has not yet completed.', 'InvalidStateError'));
+      return new Promise<undefined>((done) => {
+        close = () => {
+          close = null;
+          done(undefined);
+        };
+      });
+    });
+    return () => close?.();
+  }
 
   it('a phone: one tap hands X the flash’s GIF and the post', async () => {
     const share = phone();
@@ -364,6 +378,45 @@ describe('the moment travels', () => {
     expect(share).toHaveBeenCalledTimes(1);
     expect(share.mock.calls[0]![0].text).toBe(BUY_POST);
     expect(share.mock.calls[0]![0].files?.[0]?.name).toBe('memetics-finance-shore-bayla.gif');
+  });
+
+  it('a phone tapped twice: one share sheet, never X’s composer over it, and the GIF shares again once it closes', async () => {
+    const share = phone();
+    const close = oneSheet(share);
+    const composer = vi.fn();
+    vi.stubGlobal('open', composer);
+    fetchClip.mockImplementation(async () => gifAnswer());
+    act(() => raiseReceipt(added()));
+    await flush();
+    fireEvent.click(screen.getByRole('link', { name: 'Share on X' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Share on X' }));
+    await flush();
+    expect(composer).not.toHaveBeenCalled();
+    expect(share).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      close();
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    fireEvent.click(screen.getByRole('link', { name: 'Share on X' }));
+    await flush();
+    expect(share).toHaveBeenCalledTimes(2);
+    expect(share.mock.calls[1]![0].files?.[0]?.name).toBe('memetics-finance-flash-bayla.gif');
+    expect(composer).not.toHaveBeenCalled();
+  });
+
+  it('a phone that never says its share ended: Share on X asks it again after a moment', async () => {
+    const share = phone();
+    share.mockImplementation(() => new Promise<undefined>(() => {}));
+    fetchClip.mockImplementation(async () => gifAnswer());
+    act(() => raiseReceipt(added()));
+    await flush();
+    fireEvent.click(screen.getByRole('link', { name: 'Share on X' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SHARE_RISING_MS);
+    });
+    fireEvent.click(screen.getByRole('link', { name: 'Share on X' }));
+    await flush();
+    expect(share).toHaveBeenCalledTimes(2);
   });
 
   it('a computer: X’s composer opens with the words, and the GIF is saved to drop in', async () => {

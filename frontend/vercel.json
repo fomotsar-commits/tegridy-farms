@@ -239,7 +239,7 @@
     { "source": "/share/moment/:file(add-[1-9A-HJ-NP-Za-km-z]{32,44}-[1-9A-HJ-NP-Za-km-z]{32,44}\\.gif)", "has": [{ "type": "header", "key": "sec-fetch-dest", "value": "empty" }], "destination": "https://memetics.wtf/share/moment/:file" },
     { "source": "/mint/:mint.json", "destination": "/api/aggregator?resource=mint&mint=:mint" },
     { "source": "/mint/(.*)", "destination": "/mint/default.json" },
-    { "source": "/share/moment/:file((?:shore|flash)-(?:[a-z0-9]+|[1-9A-HJ-NP-Za-km-z]{32,44}(?:-(?:usdc|bayla|bobo|soy|brainlet|rizz))?)\\.gif)", "has": [{ "type": "header", "key": "sec-fetch-dest", "value": "empty" }], "destination": "https://memetics.wtf/share/moment/:file" },
+    { "source": "/share/moment/:file((?:(?:shore|flash)-(?:[a-z0-9]+|[1-9A-HJ-NP-Za-km-z]{32,44}(?:-(?:usdc|bayla|bobo|soy|brainlet|rizz))?)|glow-(?:0x[0-9a-f]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})-(?:30|80|300|800))\\.gif)", "has": [{ "type": "header", "key": "sec-fetch-dest", "value": "empty" }], "destination": "https://memetics.wtf/share/moment/:file" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }
