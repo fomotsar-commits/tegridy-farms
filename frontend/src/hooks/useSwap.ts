@@ -16,6 +16,8 @@ import { buyWithEth, sellForEth, permit2Domain, PERMIT2, PERMIT2_ALLOWANCE_ABI, 
 import { useReplacedTxNotice } from './useReceiptOutcome';
 import { useSwapQuote, QUOTE_MAX_AGE_MS as _QUOTE_MAX_AGE_MS } from './useSwapQuote';
 import { useSwapAllowance } from './useSwapAllowance';
+import { HELD_SWAP_NOT_SENT, useSwapHold, type SwapSend } from './useSwapHold';
+import { nothingWasSent } from '../lib/evm/nothingSent';
 
 // re-export so external consumers can read the constant.
 export const QUOTE_MAX_AGE_MS = _QUOTE_MAX_AGE_MS;
@@ -226,7 +228,7 @@ export function useSwap(opts?: { chainId?: number }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publicClient, chainId, tokensChain]);
 
-  const { data: ethBalance } = useBalance({ address, chainId: swapChain, query: { refetchInterval: 30_000 } });
+  const { data: ethBalance, refetch: refetchCoinBalance } = useBalance({ address, chainId: swapChain, query: { refetchInterval: 30_000 } });
 
   // Derived values
   const swapType = fromToken && toToken ? getSwapType(fromToken, toToken) : null;
@@ -251,7 +253,30 @@ export function useSwap(opts?: { chainId?: number }) {
   const execVenue = quote.ownPools === 'opening' ? (openingSwapVenue(venue) ?? venue) : venue;
 
   // ---- Transaction writing ----
-  const { writeContract, data: hash, isPending, reset, error: writeError } = useWriteContract();
+  /** Set at a swap's press (useSwapHold's `sender`): marks the ask, then notes the hash it produces. */
+  const noteSentRef = useRef<SwapSend | null>(null);
+  /** A swap went out for the press that set the latch below. */
+  const sentSwapRef = useRef(false);
+  const { writeContract, data: hash, isPending, reset, error: writeError, variables: lastWrite } = useWriteContract({
+    mutation: {
+      // The options' callbacks run even when the page was left while the wallet was asking.
+      // onMutate is awaited before the wallet is asked: the mark is in storage by then.
+      onMutate: (vars) => {
+        if (vars.functionName !== 'approve') noteSentRef.current?.asking();
+      },
+      onSuccess: (sent, vars) => {
+        if (vars.functionName === 'approve') return;
+        sentSwapRef.current = true;
+        noteSentRef.current?.(sent);
+      },
+      onError: (e, vars) => {
+        if (vars.functionName === 'approve') return;
+        // A wallet can still send after an error that does not say it will not.
+        if (nothingWasSent(e)) noteSentRef.current?.refused();
+        else noteSentRef.current?.unclear();
+      },
+    },
+  });
   const { signTypedDataAsync } = useSignTypedData();
 
   // ---- Allowance (delegated to useSwapAllowance) ----
@@ -275,6 +300,7 @@ export function useSwap(opts?: { chainId?: number }) {
     if (chainId !== swapChain) { toast.error(switchMessage); return; }
     lastActionRef.current = 'approve';
     isPendingRef.current = true;
+    sentSwapRef.current = false;
     allowance.approve();
   }, [allowance, chainId, swapChain, switchMessage]);
 
@@ -289,7 +315,7 @@ export function useSwap(opts?: { chainId?: number }) {
     query: { enabled: !!address && !!fromToken && !fromToken.isNative, refetchInterval: 30_000 },
   });
 
-  const { data: toTokenBalance } = useReadContract({
+  const { data: toTokenBalance, refetch: refetchToBalance } = useReadContract({
     address: (toToken && !toToken.isNative ? toToken.address : NO_TOKEN) as `0x${string}`,
     abi: ERC20_ABI,
     functionName: 'balanceOf',
@@ -318,6 +344,33 @@ export function useSwap(opts?: { chainId?: number }) {
   useReplacedTxNotice(outcome, hash, chainId);
   /** Not a confirmed success: it reverted, we never found out, or it was replaced. */
   const isTxError = isReceiptUnreadable || isReverted || isReplaced;
+
+  // A swap sent and not answered holds Swap: here, after leaving and coming back, and in
+  // other tabs. This page's own wait answers for its hash until it ends without one.
+  const pendingSwap = useSwapHold({
+    chainId: swapChain,
+    wallet: address,
+    waitingOn: hash && !isReceiptUnreadable ? hash : null,
+    // The allowance has no timer: left stale, a spent approval still reads as Swap.
+    onCleared: () => {
+      allowance.refetchAllowance();
+      refetchFromBalance();
+      refetchToBalance();
+      refetchCoinBalance();
+    },
+  });
+  const { held: swapHeld, answered, holdsNow, sender } = pendingSwap;
+  // Turning the pair round mid-swap drops this page's wait, so nothing below frees the latch.
+  // It goes once no note holds Swap, whoever ended it: this page, another tab or the button.
+  useEffect(() => {
+    if (!sentSwapRef.current || swapHeld || hash || isPending) return;
+    sentSwapRef.current = false;
+    isPendingRef.current = false;
+    lastActionRef.current = null;
+  }, [swapHeld, hash, isPending]);
+  useEffect(() => {
+    if (hash && (isSuccess || isReverted || isReplaced)) answered(hash);
+  }, [hash, isSuccess, isReverted, isReplaced, answered]);
 
   const [fotRetryAttempted, setFotRetryAttempted] = useState(false);
 
@@ -495,6 +548,15 @@ export function useSwap(opts?: { chainId?: number }) {
       });
       return;
     }
+    // viem's own words can say "reverted" here, which nobody knows.
+    if (lastActionRef.current === 'swap' && !nothingWasSent(writeError)) {
+      toast.error('Your wallet did not give a clear answer', {
+        id: 'swap-unclear',
+        description: 'That swap may still go through. Check your wallet before you swap again.',
+        duration: 10_000,
+      });
+      return;
+    }
     toast.error(msg);
   }, [writeError, supportsFeeOnTransfer, fotRetryAttempted, allowance]);
 
@@ -524,6 +586,7 @@ export function useSwap(opts?: { chainId?: number }) {
   // ---- Actions ----
   const executeSwap = useCallback(() => {
     if (isPendingRef.current) return; // R033 H-04
+    if (holdsNow()) return; // a swap this wallet sent here is not answered yet
     if (!address || !fromToken || !toToken || parsedAmount === 0n || insufficientBalance || !swapType) return;
     if (!venue) { toast.error('Swaps are not available on this network'); return; }
     if (chainId !== swapChain) { toast.error(switchMessage); return; }
@@ -554,6 +617,8 @@ export function useSwap(opts?: { chainId?: number }) {
       isPendingRef.current = false;
       return;
     }
+    sentSwapRef.current = false;
+    noteSentRef.current = sender(`${inputAmount} ${fromToken.symbol} for ${toToken.symbol}`);
     const deadlineTs = BigInt(Math.floor(Date.now() / 1000) + deadline * 60);
     const { path, selectedRoute, minimumReceived } = quote;
     // The SwapFeeRouter bound to the router whose pool the quote picked (see execVenue).
@@ -581,6 +646,13 @@ export function useSwap(opts?: { chainId?: number }) {
       // A sale: the router pulls the coin through Permit2. Unless a Permit2 allowance to
       // the router already covers it, the seller signs one for exactly this amount, for
       // thirty minutes, and the router spends it in the same transaction.
+      // Nothing was sent: release the latch and the snapshots, as a write error does.
+      const unsent = () => {
+        isPendingRef.current = false;
+        lastActionRef.current = null;
+        submittedInputAmountRef.current = '';
+        submittedRouteRef.current = '';
+      };
       void (async () => {
         try {
           if (!publicClient) throw new Error(`No connection to ${venue.name}`);
@@ -599,13 +671,15 @@ export function useSwap(opts?: { chainId?: number }) {
             permit = { permit: message, signature };
           }
           const call = sellForEth({ chainId: swapChain, coin: leg.coin, weth: venue.weth, poolFee: leg.poolFee, amountIn: parsedAmount, minOut: minReceivedRaw, feeBips, feeRecipient, permit });
+          // The signature can take its time: asked again before the sale goes to the wallet.
+          if (holdsNow()) {
+            unsent();
+            toast.error(HELD_SWAP_NOT_SENT);
+            return;
+          }
           writeContract({ chainId: swapChain, address: leg.router, abi: UNIVERSAL_ROUTER_ABI, functionName: 'execute', args: [call.commands, call.inputs, deadlineTs] });
         } catch (e) {
-          // Nothing was sent: release the latch and the snapshots, as a write error does.
-          isPendingRef.current = false;
-          lastActionRef.current = null;
-          submittedInputAmountRef.current = '';
-          submittedRouteRef.current = '';
+          unsent();
           if (isUserRejection(e)) toast.error('Signature cancelled. Nothing was sold.');
           else toast.error('Could not prepare the sale. Nothing was sold.', { description: extractErrorMessage(e) });
         }
@@ -720,9 +794,15 @@ export function useSwap(opts?: { chainId?: number }) {
         });
       }
     }
-  }, [address, chainId, fromToken, toToken, parsedAmount, insufficientBalance, impactBlocked, swapType, deadline, quote, writeContract, signTypedDataAsync, publicClient, supportsFeeOnTransfer, allowance.needsApproval, inputAmount, venue, execVenue, swapChain, switchMessage, slippage]);
+  }, [address, chainId, fromToken, toToken, parsedAmount, insufficientBalance, impactBlocked, swapType, deadline, quote, writeContract, signTypedDataAsync, publicClient, supportsFeeOnTransfer, allowance.needsApproval, inputAmount, venue, execVenue, swapChain, switchMessage, slippage, holdsNow, sender]);
+
+  // Turning the pair drops this page's wait (reset below). Not while the wallet is asking, an
+  // approval confirms, or between the two steps of a two-step approval: the answer would
+  // never be heard, and the button would stay latched.
+  const turnLocked = isPending || allowance.isApprovingMultiStep || (isConfirming && lastWrite?.functionName === 'approve');
 
   const flipDirection = useCallback(() => {
+    if (turnLocked) return;
     const prev = fromToken;
     setFromToken(toToken);
     setToToken(prev);
@@ -730,7 +810,7 @@ export function useSwap(opts?: { chainId?: number }) {
     // instead of clearing to placeholder. A fresh quote loads for the reversed
     // pair from the unchanged input. We still reset() the tx state.
     reset();
-  }, [fromToken, toToken, reset]);
+  }, [fromToken, toToken, reset, turnLocked]);
 
   const addCustomToken = useCallback(async (token: TokenInfo) => {
     // F198: refuse import on the wrong chain. The custom-token store is
@@ -789,6 +869,7 @@ export function useSwap(opts?: { chainId?: number }) {
     approve: approveAndTag,
     executeSwap,
     flipDirection,
+    turnLocked,
     isPending,
     isConfirming,
     isSuccess,
@@ -824,6 +905,8 @@ export function useSwap(opts?: { chainId?: number }) {
     bestAggregatorName: quote.bestAggregatorName,
     allAggQuotes: quote.allAggQuotes,
     txHash: hash,
+    /** A sent swap that is not answered: Swap is off while `held`, and PendingSwapNotice draws it. */
+    pendingSwap,
     /** The chain this form quotes and signs on, and its venue (null: no swap here). */
     swapChainId: swapChain,
     venue,

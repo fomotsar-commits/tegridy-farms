@@ -14,6 +14,7 @@ import { useTOWELIPriceOptional } from '../../contexts/PriceContext';
 import { formatTokenAmountGrouped, formatBalance } from '../../lib/formatting';
 import { computeRouteSavings, aggOutUnits } from '../../lib/routeSavings';
 import { CowSwapPanel } from './CowSwapPanel';
+import { PendingSwapNotice } from './PendingSwapNotice';
 import { MevProtectionPanel } from './MevProtectionPanel';
 import { TokenSelectModal } from './TokenSelectModal';
 import { IslandBasketEvm } from './IslandBasketEvm';
@@ -23,6 +24,7 @@ import { ArtImg } from '../ArtImg';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
 import { useTowelie } from '../../hooks/useTowelie';
+import { heldLabel } from '../../hooks/useSwapHold';
 
 /**
  * Truncate to 6dp, never round up. The 50%/MAX quick-fills previously used
@@ -265,8 +267,9 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                 <div className="flex justify-center -my-1.5 relative z-10">
                   <button onClick={swap.flipDirection}
                     type="button"
+                    disabled={swap.turnLocked}
                     aria-label="Swap From/To tokens"
-                    className="w-11 h-11 rounded-full flex items-center justify-center transition-transform hover:rotate-180"
+                    className="w-11 h-11 rounded-full flex items-center justify-center transition-transform hover:rotate-180 disabled:opacity-40 disabled:hover:rotate-0"
                     style={{ background: 'rgba(13,21,48,0.98)', border: '1px solid rgba(139,92,246,0.70)', boxShadow: '0 4px 14px rgba(0,0,0,0.55)' }}
                   >
                     <span className="text-white text-[16px] font-bold leading-none" aria-hidden="true">&#8645;</span>
@@ -455,6 +458,9 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                     inputAmount={swap.inputAmount}
                     slippage={swap.slippage}
                     onChainOutputFormatted={swap.outputFormatted}
+                    held={swap.pendingSwap.held}
+                    heldLabel={heldLabel(swap.pendingSwap)}
+                    holdsNow={swap.pendingSwap.holdsNow}
                   />
                 )}
 
@@ -570,6 +576,8 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                 {/* Spacer — pushes the action button to the bottom of the tall card. */}
                 <div className="flex-1 min-h-[16px]" />
 
+                <PendingSwapNotice hold={swap.pendingSwap} chainId={swap.swapChainId} className="mb-2" />
+
                 {/* Action Button — sits directly on the art, matching the Liquidity tab's pattern.
                     T7: gated on connect — a disconnected visitor sees the live quote above
                     and a Connect CTA here instead of the Approve/Swap actions. */}
@@ -599,11 +607,11 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                   </button>
                 ) : (
                   <button onClick={swap.executeSwap}
-                    disabled={swap.isPending || swap.isConfirming || swap.insufficientBalance || swap.impactBlocked || !swap.inputAmount || swap.outputAmount === 0n}
+                    disabled={swap.isPending || swap.isConfirming || swap.pendingSwap.held || swap.insufficientBalance || swap.impactBlocked || !swap.inputAmount || swap.outputAmount === 0n}
                     className="w-full btn-primary min-h-[56px] text-[16px] font-extrabold rounded-2xl disabled:opacity-40"
                     style={{ boxShadow: '0 8px 24px rgba(76,175,80,0.28)' }}
                   >
-                    {swap.isPending ? 'Confirm in wallet...' : swap.isConfirming ? 'Confirming...' : swap.insufficientBalance ? 'Insufficient balance' : swap.impactBlocked ? 'Price impact too high' : 'Swap'}
+                    {swap.isPending ? 'Confirm in wallet...' : swap.isConfirming ? 'Confirming...' : swap.pendingSwap.waiting ? heldLabel(swap.pendingSwap) : swap.insufficientBalance ? 'Insufficient balance' : swap.impactBlocked ? 'Price impact too high' : 'Swap'}
                   </button>
                 )}
 
