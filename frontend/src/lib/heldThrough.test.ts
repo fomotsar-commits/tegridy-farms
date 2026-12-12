@@ -211,7 +211,7 @@ describe('the lock ladder read is the one state.rs and lib.rs declare', () => {
     expect(r.position.layout).toEqual(rustLayout(state, 'Position'));
     expect(r.userStats.layout).toEqual(rustLayout(state, 'UserStats'));
     expect(r.pool.layout).toEqual(rustLayout(state, 'Pool'));
-    expect(end(r.position.layout, 64)).toBe(r.position.size);
+    expect(end(r.position.layout, 56)).toBe(r.position.size);
     expect([r.position.size, r.userStats.size, r.pool.size]).toEqual([205, 126, 508]);
   });
 
@@ -239,7 +239,8 @@ describe('the lock ladder read is the one state.rs and lib.rs declare', () => {
       if (consts[p]) return `utf8:${consts[p]}`;
       if (/^pool\.key\(\)\.as_ref\(\)$/.test(p)) return 'pool';
       if (/^owner\.key\(\)\.as_ref\(\)$/.test(p)) return 'owner';
-      if (/^&(user_stats\.next_nonce|position\.nonce)\.to_le_bytes\(\)$/.test(p)) return 'u32le:nonce';
+      // `from` is merge_positions' second Position (2026-11-29): the same seeds, its own nonce.
+      if (/^&(user_stats\.next_nonce|position\.nonce|from\.nonce)\.to_le_bytes\(\)$/.test(p)) return 'u32le:nonce';
       return `?${p}`;
     };
     const seedLines = [...lib.matchAll(/seeds = \[([^\]]+)\]/g)].map(([, s]) => s!.split(',').map(token));

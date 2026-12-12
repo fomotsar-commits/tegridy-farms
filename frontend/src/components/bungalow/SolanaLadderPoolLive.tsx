@@ -11,9 +11,9 @@ import { useSolanaConnect } from '../solana/useSolanaConnect';
 import { LADDER_FUNDING_LINES, type Bungalow } from '../../lib/bungalows';
 import {
   isLadderConfigured, ladderProgramId,
-  boostBpsForLock, weightForStake, quoteExit, quoteExtend, checkDeposit, earnedNow, rewardRunwaySecs,
-  minWeightFloor, keptFromEarlyExits,
-  MAX_LOCK_SECS, MAX_POSITIONS, MAX_EARLY_EXIT_PENALTY_BPS, MIN_BOOST_BPS,
+  boostBpsForLock, weightForStake, quoteExit, quoteExtend, quoteAdd, quoteMerge, combinePlan, checkDeposit,
+  earnedNow, rewardRunwaySecs, minWeightFloor, keptFromEarlyExits,
+  MAX_LOCK_SECS, MIN_LOCK_SECS, combineWindowSecs, MAX_POSITIONS, MAX_EARLY_EXIT_PENALTY_BPS, MIN_BOOST_BPS,
   penaltyFor, penaltyPct, sharePct, perDayAtTodaysRate, aprLabel,
   type LadderPoolView, type LadderPositionView,
 } from '../../lib/ladder/program';
@@ -24,6 +24,7 @@ import {
 } from '../../lib/ladder/read';
 import {
   ladderStake, ladderClaim, ladderExit, ladderHatch, ladderClaimCarried, ladderExtendLock,
+  ladderAddToPosition, ladderMergePositions,
   type WriteResult, type LadderWriteCtx,
 } from '../../lib/ladder/write';
 import { fmtRaw, fmtRawParts, fmtRawUp, fmtDaily, toPlain, toRaw, humanDuration, lockLabel, boostLabel } from '../../lib/ladder/format';
@@ -305,6 +306,9 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
   const identityMismatch = pool !== null && pool.mint !== (bungalow.address ?? '');
 
   const positions = useMemo(() => walletView?.open ?? [], [walletView]);
+  // Same-time locks offered as one (lib/ladder/program.ts `combinePlan`). Each row prices
+  // its offer with `quoteMerge`, which refuses a degraded pool as the program does.
+  const combine = useMemo(() => combinePlan(positions, nowSec), [positions, nowSec]);
   // `stats === null` on a LOADED view is a real zero (never staked here); no view at
   // all is not a count of anything.
   const openCount = walletView ? (walletView.stats?.openPositions ?? 0) : null;
@@ -1074,6 +1078,9 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
                           key={p.nonce}
                           position={p}
                           pool={pool}
+                          mergeFroms={(combine.get(p.nonce) ?? []).flatMap((n) => positions.filter((o) => o.nonce === n))}
+                          walletRaw={walletRaw}
+                          walletPrincipal={myPrincipal}
                           nowSec={nowSec}
                           perDayRaw={perDayOf(p)}
                           decimals={decimals}
@@ -1086,6 +1093,8 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
                           onExit={(early) => ctx && void run(early ? 'Early exit' : 'Withdraw', () => ladderExit(ctx, { positionNonce: p.nonce, early }))}
                           onHatch={() => ctx && void run('Emergency withdraw', () => ladderHatch(ctx, { positionNonce: p.nonce }))}
                           onExtend={(secs) => ctx && void run('Extend lock', () => ladderExtendLock(ctx, { positionNonce: p.nonce, lockSecs: secs }))}
+                          onAdd={(raw) => ctx && void run('Add to lock', () => ladderAddToPosition(ctx, { positionNonce: p.nonce, amountRaw: raw }))}
+                          onMerge={(froms) => ctx && void run('Combine locks', () => ladderMergePositions(ctx, { keepNonce: p.nonce, fromNonces: froms }))}
                         />
                       ))}
                     </ul>
@@ -1363,11 +1372,16 @@ function LiveEarned(
  * not written down.
  */
 function PositionRow({
-  position, pool, nowSec, perDayRaw, decimals, sym, busy, canWrite, confirmFor, setConfirmFor,
-  onClaim, onExit, onHatch, onExtend,
+  position, pool, mergeFroms, walletRaw, walletPrincipal, nowSec, perDayRaw, decimals, sym, busy, canWrite,
+  confirmFor, setConfirmFor, onClaim, onExit, onHatch, onExtend, onAdd, onMerge,
 }: {
   position: LadderPositionView;
   pool: LadderPoolView;
+  /** The wallet's other locks the card offers to combine INTO this one (`combinePlan`). */
+  mergeFroms: LadderPositionView[];
+  /** The wallet's token balance and its principal in this pool; null when unread. */
+  walletRaw: bigint | null;
+  walletPrincipal: bigint | null;
   nowSec: number;
   /** This position's own per day at today's rate; null when it cannot be stated. */
   perDayRaw: bigint | null;
@@ -1381,6 +1395,8 @@ function PositionRow({
   onExit: (early: boolean) => void;
   onHatch: () => void;
   onExtend: (lockSecs: number) => void;
+  onAdd: (amountRaw: bigint) => void;
+  onMerge: (fromNonces: number[]) => void;
 }) {
   const quotes = quoteExit(position, pool, nowSec);
   const matured = BigInt(nowSec) >= position.lockEnd;
@@ -1416,6 +1432,35 @@ function PositionRow({
     return q?.raises ? [{ secs, ...q }] : [];
   });
   const armedExtend = extendOptions.find((o) => confirmFor === key(`extend:${o.secs}`));
+
+  // ADD (2026-11-29). The new tokens are priced on the time LEFT (`quoteAdd`), so the
+  // unlock date never moves and the rung they get is said before Confirm. Offered only
+  // while the program would take it: running, 7+ days left, pool not degraded.
+  const [addText, setAddText] = useState('');
+  // Cleared once a top-up shows in the re-read, not on press: a refused one keeps its amount.
+  // Only on a CHANGE of amount: a run on mount would wipe what was typed before it flushed.
+  const amountSeen = useRef(position.amountRaw);
+  useEffect(() => {
+    if (amountSeen.current === position.amountRaw) return;
+    amountSeen.current = position.amountRaw;
+    setAddText('');
+  }, [position.amountRaw]);
+  const addRaw = toRaw(addText, decimals);
+  const offerAdd = !matured && !pool.degraded && secsLeft >= MIN_LOCK_SECS;
+  const addQuote = addRaw !== null && walletPrincipal !== null
+    ? quoteAdd(position, pool, addRaw, walletPrincipal, nowSec)
+    : null;
+  const addProblem = addText.trim() === ''
+    ? ''
+    : addRaw === null
+      ? 'Enter an amount.'
+      : walletRaw !== null && addRaw > walletRaw
+        ? `Your wallet holds ${fmtRaw(walletRaw, decimals)} ${sym}.`
+        : addQuote?.reason ?? '';
+  const addReady = addRaw !== null && addRaw > 0n && addQuote !== null && addQuote.reason === '' && addProblem === '';
+
+  // COMBINE (2026-11-29). This lock keeps; the others close into it (`quoteMerge`).
+  const mergeQuote = mergeFroms.length ? quoteMerge(position, mergeFroms, pool, nowSec) : null;
 
   return (
     <li className="rounded-[14px] p-4 sm:p-5" style={{ background: 'rgba(7,11,22,0.94)', border: '1px solid rgba(255,255,255,0.08)' }}>
@@ -1525,6 +1570,81 @@ function PositionRow({
               Leaving right after would cost{' '}
               {penaltyPct(penaltyFor(position.amountRaw, armedExtend.lockEnd, BigInt(nowSec)), position.amountRaw)} of
               this {sym}; the cost falls as the lock runs down.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* ADD. Heading + one line; the rung and the date are on screen before Confirm. */}
+      {offerAdd && (
+        <div className="mt-4" data-testid="ladder-add">
+          <label htmlFor={`ladder-add-${position.nonce}`} className="block text-white text-[13px] font-semibold m-0">
+            Add to lock
+          </label>
+          <p className="text-white/70 text-[12px] m-0 mt-0.5 mb-2">
+            New {sym} earn {boostLabel(boostBpsForLock(secsLeft))}, the boost for the time left. It still unlocks {dateOf(position.lockEnd)}.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              id={`ladder-add-${position.nonce}`}
+              inputMode="decimal"
+              value={addText}
+              onChange={(e) => {
+                setAddText(e.target.value);
+                if (confirmFor === key('add')) setConfirmFor(null);
+              }}
+              placeholder="0.0"
+              className="w-40 min-w-0 rounded-lg px-3 py-2.5 text-white text-[15px]"
+              style={{ fontFamily: MONO, background: 'rgba(0,0,0,0.6)', border: '1px solid var(--color-purple-25)' }}
+            />
+            <ExitButton
+              label={`Add ${sym}`}
+              needsConfirm
+              confirmed={confirmFor === key('add')}
+              onArm={() => setConfirmFor(key('add'))}
+              onCancel={() => setConfirmFor(null)}
+              onGo={() => addRaw !== null && onAdd(addRaw)}
+              disabled={!canWrite || !addReady}
+              busy={busy === 'Add to lock'}
+            />
+          </div>
+          {addProblem && <p role="alert" className="text-[12px] m-0 mt-2" style={{ color: '#f0b26b' }}>{addProblem}</p>}
+          {confirmFor === key('add') && addReady && addQuote && (
+            <p role="note" className="text-[12px] m-0 mt-2" style={{ color: '#f0b26b' }}>
+              Adds {fmtRaw(addRaw, decimals)} {sym} at {boostLabel(addQuote.boostBps)}, locked until {dateOf(position.lockEnd)}.
+              Leaving right after would cost{' '}
+              {penaltyPct(penaltyFor(addQuote.amountRaw, position.lockEnd, BigInt(nowSec)), addQuote.amountRaw)} of this
+              lock, the new {sym} included.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* COMBINE. Same-rung locks that end close to this one, offered once, on the latest. */}
+      {mergeQuote && (
+        <div className="mt-4" data-testid="ladder-combine">
+          <p className="text-white text-[13px] font-semibold m-0">Combine locks</p>
+          <p className="text-white/70 text-[12px] m-0 mt-0.5 mb-2">
+            {mergeFroms.length === 1 ? 'Your other lock' : `${mergeFroms.length} of your other locks`} on this rung, ending
+            within {humanDuration(combineWindowSecs(position.lockEnd, nowSec))} of this one, can join it: one lock, the same
+            share of rewards.
+          </p>
+          <ExitButton
+            label={`Combine into ${fmtRaw(mergeQuote.amountRaw, decimals)} ${sym}`}
+            needsConfirm
+            confirmed={confirmFor === key('combine')}
+            onArm={() => setConfirmFor(key('combine'))}
+            onCancel={() => setConfirmFor(null)}
+            onGo={() => onMerge(mergeFroms.map((f) => f.nonce))}
+            disabled={!canWrite}
+            busy={busy === 'Combine locks'}
+          />
+          {confirmFor === key('combine') && (
+            <p role="note" className="text-[12px] m-0 mt-2" style={{ color: '#f0b26b' }}>
+              One lock of {fmtRaw(mergeQuote.amountRaw, decimals)} {sym} at{' '}
+              {boostLabel(Number((mergeQuote.weight * 10_000n) / mergeQuote.amountRaw))}, locked until {dateOf(mergeQuote.lockEnd)}.
+              Leaving right after would cost {penaltyPct(mergeQuote.penaltyNowRaw, mergeQuote.amountRaw)} (apart:{' '}
+              {penaltyPct(mergeQuote.penaltyApartRaw, mergeQuote.amountRaw)}). Each closed lock’s account deposit comes back to your wallet.
             </p>
           )}
         </div>

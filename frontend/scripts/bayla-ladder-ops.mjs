@@ -132,7 +132,9 @@ const PROGRAMDATA_HEADER = 45;
 /**
  * The ladder builds a reload may be sized for. A build is live when the first `len` bytes
  * after the header hash to `sha256` and every byte after them is zero. Anything else is
- * refused. A placeholder (`sha256` and `len` both null) never matches: the four-year build
+ * refused. `weightFloor`: whether that build's notify_reward also refuses a rate whose
+ * `rate x 1e12` is below `total_weighted` (6024). Every build before 0e7f1349 does; #1276
+ * (LDR-04) dropped it, because the carried remainder pays such a rate out. A placeholder (`sha256` and `len` both null) never matches: the four-year build
  * is pinned only after CI builds it and its hash is checked against that build.
  */
 const LADDER_BUILDS = Object.freeze([
@@ -141,6 +143,7 @@ const LADDER_BUILDS = Object.freeze([
     sha256: 'b21e1277e104817886a31d6f5b16ba2a35fa6732558cbd6d227e4fb8e21bb0a1',
     len: 515_352,
     windowSecs: 90 * 86_400,
+    weightFloor: true,
   }),
   // The four-year build of this source, built 2026-10-19 with CI's toolchain (solana 2.3.0,
   // anchor 0.32.1), which rebuilt the deployed tag byte for byte as b21e1277. It differs from
@@ -151,6 +154,7 @@ const LADDER_BUILDS = Object.freeze([
     sha256: 'e0fd775d59b2eed1d356fc341b1c0acdcf6254d3928e24cc46308fbc5654a6bd',
     len: 515_352,
     windowSecs: 4 * 365 * 86_400,
+    weightFloor: true,
   }),
   // The four-year window plus raise_wallet_cap, built 2026-10-27 with the same toolchain, which
   // rebuilt trunk 630efe647 as e0fd775d byte for byte first. 2,568 bytes longer than e0fd775d, so
@@ -160,6 +164,7 @@ const LADDER_BUILDS = Object.freeze([
     sha256: '0f127114695e405fd90a2bf52174e45874df71a1078a13dc6b39b352a647b1b8',
     len: 517_920,
     windowSecs: 4 * 365 * 86_400,
+    weightFloor: true,
   }),
   // 0f127114 plus extend_lock, built 2026-10-29 with the same toolchain, which rebuilt the
   // wallet-cap branch (3bd52f2fc) as 0f127114 byte for byte first. 14,424 bytes longer than
@@ -170,6 +175,19 @@ const LADDER_BUILDS = Object.freeze([
     sha256: '1b91609c5f565013d1da33cdd639e158e1e497510ef0f6c9d45dbcc4a7e384ef',
     len: 532_344,
     windowSecs: 4 * 365 * 86_400,
+    weightFloor: true,
+  }),
+  // 1b91609c plus add_to_position, merge_positions and #1276's audit fixes (PR #1401, commit ec25ba167).
+  // GitHub built it with the mainnet identities (solana-deploy-artifact.yml run 46351067373, 2026-11-30)
+  // and WSL rebuilt it byte for byte. 51,504 bytes longer than 1b91609c, so the program data account is
+  // enlarged before the upgrade. Same window: a reload sizes the same.
+  Object.freeze({
+    name: 'the four-year window with add_to_position and merge_positions (0e7f1349)',
+    sha256: '0e7f134940d5d1fdcb0cf1dc3fbd261a9507aa9c03a7517c43f8c6ea0d086d96',
+    len: 583_848,
+    windowSecs: 4 * 365 * 86_400,
+    // #1276's LDR-04: notify_reward refuses only a rate of 0; the weight floor below is gone.
+    weightFloor: false,
   }),
 ]);
 /**
@@ -245,6 +263,7 @@ const LADDER_ERRORS = Object.freeze({
   6025: 'MintHasMintAuthority', 6026: 'PoolDegraded', 6027: 'WalletCapExceeded',
   6028: 'RewardRateWouldDecrease',
   6029: 'LockExpired', 6030: 'LockNotExtended', 6031: 'BoostWouldDrop',
+  6032: 'NotEnoughLockLeft', 6033: 'SamePosition',
 });
 const errName = (code) => `${LADDER_ERRORS[code]} (${code})`;
 
@@ -274,11 +293,11 @@ const POOL_L = {
   lastUpdateTime: 291, rewardPerWeightStored: 299, rewardsEmitted: 315,
   rewardsPaid: 331, rewardFundedCumulative: 347, penaltyCollectedCumulative: 363,
   orphanedPenalty: 379, degraded: 387, rpwResidue: 388, emittedResidue: 404,
-  SIZE: 508,
+  degradedNoticeStart: 420, SIZE: 508,
 };
 const POSITION_L = {
   bump: 8, pool: 9, owner: 41, nonce: 73, amount: 77, weight: 85, lockEnd: 101,
-  rewardPerWeightPaid: 109, rewardsOwed: 125, SIZE: 205,
+  rewardPerWeightPaid: 109, rewardsOwed: 125, weightSetAt: 141, SIZE: 205,
 };
 const USER_L = {
   bump: 8, pool: 9, owner: 41, nextNonce: 73, openPositions: 77,
@@ -813,7 +832,7 @@ function fromBudgetMax({ pool, now, rewardVaultRaw, amount = 0n, margin = budget
  *   notes     printed only
  */
 function notifyPreview({ pool, now, rewardVaultRaw, amount, fromBudget, funder, allowEmptyPool = false,
-  slackSecs = LANDING_SLACK_SECS, windowSecs }) {
+  slackSecs = LANDING_SLACK_SECS, windowSecs, weightFloor = true }) {
   chainTime(now);
   const d = pool.decimals;
   // The LIVE build's window, required: there is no default, so a caller cannot size a
@@ -864,8 +883,9 @@ function notifyPreview({ pool, now, rewardVaultRaw, amount, fromBudget, funder, 
   }
   if (newRate === 0n) {
     program(6024, `the new rate floors to ZERO per second — the window would emit nothing`);
-  } else if (pool.totalWeighted !== 0n && satMul(newRate, PRECISION) < pool.totalWeighted) {
-    program(6024, `rate x 1e12 is below total_weighted ${pool.totalWeighted}: the accumulator floors to zero every second and the pool emits NOTHING`);
+  } else if (weightFloor && pool.totalWeighted !== 0n && satMul(newRate, PRECISION) < pool.totalWeighted) {
+    // Only on a build that still has this floor (LADDER_BUILDS `weightFloor`): 0e7f1349 does not.
+    program(6024, `rate x 1e12 is below total_weighted ${pool.totalWeighted}: the live build refuses such a rate (the accumulator would floor it to zero every second)`);
   }
   // THE RATE GUARD. floor((S + L) / D) >= r  iff  S + L >= r x D, so this is exact.
   const minScheduled = midWindow ? satSub(satMul(oldRate, DUR), leftover) : 0n;
@@ -1203,9 +1223,11 @@ function ixExecuteCapRaise({ programId, pool }) {
   });
 }
 
-/** ONE-WAY. There is no instruction that clears it. */
-function ixDeclareDegraded({ programId, authority, pool }) {
-  return ixAuthorityOnly(programId, authority, pool, Buffer.from(IX.declareDegraded));
+/** ONE-WAY. There is no instruction that clears it. `noticeStart` has no default: the
+ *  time the vault proposal was made, in unix seconds. */
+function ixDeclareDegraded({ programId, authority, pool, noticeStart }) {
+  return ixAuthorityOnly(programId, authority, pool,
+    Buffer.concat([IX.declareDegraded, i64le(noticeStart)]));
 }
 
 /* What the program would refuse, said BEFORE a fee is paid.
@@ -1257,8 +1279,13 @@ function acceptAuthorityProblem(p, signerKey) {
     : `only the PROPOSED key ${p.pendingAuthority.toBase58()} can accept; this is ${signerKey.toBase58()} (Unauthorized)`;
 }
 
-function declareDegradedProblem(p) {
-  return p.degraded ? 'the pool is already degraded, and the flag is one-way (AlreadyDegraded)' : null;
+/** declare_degraded: once only, and its notice must have begun, above 0 and before the chain's now. */
+function declareDegradedProblem(p, noticeStart, nowSecs) {
+  if (p.degraded) return 'the pool is already degraded, and the flag is one-way (AlreadyDegraded)';
+  const n = BigInt(noticeStart);
+  return n > 0n && n < BigInt(nowSecs)
+    ? null
+    : `the notice start must be above 0 and before the chain's now (${nowSecs}), got ${n} (InvalidParameter)`;
 }
 
 /** Broadcasting a ONE-WAY flag needs a second, explicit word. A dry run never does.
@@ -1629,6 +1656,7 @@ async function notifyCommand(args, { conn, programId, broadcast, signer, log = c
     funder: decodeFunderAta(snap.extra[0], p),
     allowEmptyPool: args.allowEmptyPool === true,
     windowSecs,
+    weightFloor: live.build.weightFloor !== false,
   });
   log(`\nnotify-reward over ${windowLabel(windowSecs)}${max ? '  (--from-budget max)' : ''}${preview ? '  (--preview)' : ''}`);
   log(`  live build     ${live.build.name}  (sha256 ${live.build.sha256.slice(0, 16)}..., read in the snapshot's slot)`);
@@ -1684,7 +1712,9 @@ const USAGE = `bayla-ladder ops
   raise-wallet-cap  --pool <addr> --max <t>     # authority; per-wallet limit, raise-only, <= the pool cap
   propose-authority --pool <addr> --new-authority <addr>   # authority; step 1 of 2
   accept-authority  --pool <addr>               # signed by the PROPOSED key; step 2
-  declare-degraded  --pool <addr> --confirm-permanent      # authority; ONE-WAY
+  declare-degraded  --pool <addr> --notice-start <unix secs> --confirm-permanent   # authority; ONE-WAY
+                                             #   --notice-start: when the vault proposal was made, in unix seconds.
+                                             #   Weight set after it pays the normal penalty to leave early.
 
   common: --program <id> --rpc <url> --keypair <path> --broadcast
           amounts are WHOLE TOKENS; dry run unless --broadcast`;
@@ -2058,18 +2088,21 @@ async function main() {
     case 'declare-degraded': {
       const authority = signer();
       const poolKey = new PublicKey(need(args, 'pool'));
-      const p = await loadPool(conn, programId, poolKey);
-      const bad = authorityProblem(p, authority.publicKey) ?? declareDegradedProblem(p);
+      const noticeStart = intArg(args, 'noticeStart', { max: Number.MAX_SAFE_INTEGER });
+      const snap = await loadSnapshot(conn, programId, poolKey);
+      const p = snap.pool;
+      const bad = authorityProblem(p, authority.publicKey) ?? declareDegradedProblem(p, noticeStart, snap.now);
       if (bad) throw new Error(bad);
       console.log(`\ndeclare-degraded  -- ONE-WAY: there is no instruction that clears it`);
-      console.log(`  After this the pool takes NO new stakes, and neither early exit nor the`);
-      console.log(`  emergency hatch charges a penalty while locked. Every existing position can`);
-      console.log(`  still exit.`);
+      console.log(`  notice start   ${new Date(noticeStart * 1000).toISOString()} (${noticeStart})`);
+      console.log(`  After this the pool takes NO new stakes, extensions or fresh reward tokens.`);
+      console.log(`  A position whose weight was set at or before the notice start leaves free`);
+      console.log(`  through either early door; weight set after it pays the normal penalty.`);
       // A dry run is always safe. Broadcasting an irreversible flag needs a second,
       // explicit word, so a --broadcast typed on the wrong line cannot set it.
       const unconfirmed = confirmPermanentProblem(broadcast, args);
       if (unconfirmed) throw new Error(unconfirmed);
-      await submit(conn, [ixDeclareDegraded({ programId, authority: authority.publicKey, pool: poolKey })],
+      await submit(conn, [ixDeclareDegraded({ programId, authority: authority.publicKey, pool: poolKey, noticeStart })],
         authority, { broadcast, label: 'declare-degraded' });
       return;
     }

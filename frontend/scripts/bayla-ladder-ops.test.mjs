@@ -122,7 +122,7 @@ describe('account layouts', () => {
       ['rewardPerWeightStored', U128], ['rewardsEmitted', U128], ['rewardsPaid', U128],
       ['rewardFundedCumulative', U128], ['penaltyCollectedCumulative', U128],
       ['orphanedPenalty', U64], ['degraded', U8], ['rpwResidue', U128],
-      ['emittedResidue', U128], ['_reserved', 88],
+      ['emittedResidue', U128], ['degradedNoticeStart', I64], ['_reserved', 80],
     ]));
   });
 
@@ -130,7 +130,7 @@ describe('account layouts', () => {
     expect(POSITION_L).toEqual(sizesToOffsets([
       ['bump', U8], ['pool', K], ['owner', K], ['nonce', U32], ['amount', U64],
       ['weight', U128], ['lockEnd', I64], ['rewardPerWeightPaid', U128],
-      ['rewardsOwed', U128], ['_reserved', 64],
+      ['rewardsOwed', U128], ['weightSetAt', I64], ['_reserved', 56],
     ]));
   });
 
@@ -784,7 +784,7 @@ describe('the CLI against the COMMITTED IDL', () => {
     })));
 
     it('declare_degraded', () => matches('declare_degraded', ixDeclareDegraded({
-      programId: PROGRAM, authority: OWNER, pool,
+      programId: PROGRAM, authority: OWNER, pool, noticeStart: 1_700_000_000,
     })));
   });
 
@@ -798,9 +798,10 @@ describe('the CLI against the COMMITTED IDL', () => {
   // "build it, or write it down" instead of silent non-coverage.
   it('every instruction in the IDL is either driven by the CLI or knowingly not', () => {
     const driven = Object.keys(IX).map(snake);
-    // extend_lock (2026-10-29) is a staker's action on their own position, taken from the
-    // site's ladder card. Nothing an operator runs needs it.
-    const notDriven = ['extend_lock'];
+    // extend_lock (2026-10-29), add_to_position and merge_positions (2026-11-29) are a
+    // staker's actions on their own positions, taken from the site's ladder card. Nothing
+    // an operator runs needs them.
+    const notDriven = ['extend_lock', 'add_to_position', 'merge_positions'];
     expect([...driven, ...notDriven].sort()).toEqual(need().instructions.map((i) => i.name).sort());
   });
 });
@@ -832,6 +833,13 @@ describe('admin instruction args carry the value, not just the width', () => {
   it('execute_cap_raise names NO signer - anyone may run it once the timelock is over', () => {
     const ix = ixExecuteCapRaise({ programId: PROGRAM, pool });
     expect(ix.keys.some((k) => k.isSigner)).toBe(false);
+  });
+
+  it('declare_degraded encodes the notice start as i64 little-endian, and has no default', () => {
+    const ix = ixDeclareDegraded({ programId: PROGRAM, authority: OWNER, pool, noticeStart: 1_700_000_000 });
+    expect(ix.data.length).toBe(16);
+    expect(ix.data.readBigInt64LE(8)).toBe(1_700_000_000n);
+    expect(() => ixDeclareDegraded({ programId: PROGRAM, authority: OWNER, pool })).toThrow();
   });
 
   it('accept_authority is signed by the PENDING key, not the current authority', () => {
@@ -911,8 +919,18 @@ describe('the admin pre-checks refuse exactly what the program refuses', () => {
   });
 
   it('degraded is one-way', () => {
-    expect(declareDegradedProblem(base)).toBeNull();
-    expect(declareDegradedProblem({ ...base, degraded: true })).toMatch(/AlreadyDegraded/);
+    expect(declareDegradedProblem(base, 1_000, 2_000)).toBeNull();
+    expect(declareDegradedProblem({ ...base, degraded: true }, 1_000, 2_000)).toMatch(/AlreadyDegraded/);
+  });
+
+  it('the notice start must be above 0 and before the chain clock', () => {
+    // lib.rs `declare_degraded` through math.rs `notice_has_begun`: 0 < notice_start < now.
+    expect(declareDegradedProblem(base, 1, 2_000)).toBeNull();
+    expect(declareDegradedProblem(base, 1_999, 2_000)).toBeNull();
+    expect(declareDegradedProblem(base, 2_000, 2_000)).toMatch(/InvalidParameter/);
+    expect(declareDegradedProblem(base, 2_001, 2_000)).toMatch(/InvalidParameter/);
+    expect(declareDegradedProblem(base, 0, 2_000)).toMatch(/InvalidParameter/);
+    expect(declareDegradedProblem(base, -1, 2_000)).toMatch(/InvalidParameter/);
   });
 });
 
@@ -937,6 +955,24 @@ describe('declare-degraded needs a second word before it will broadcast', () => 
   it('a truthy-but-not-true value does NOT count', () => {
     // `--confirm-permanent yes` parses "yes" as the flag's value. Only a bare flag is true.
     expect(confirmPermanentProblem(true, argv('--confirm-permanent', 'yes', '--broadcast'))).toMatch(/--confirm-permanent/);
+  });
+
+  it('the usage names --notice-start and says what it is', () => {
+    const line = USAGE.split('\n').find((l) => l.trimStart().startsWith('declare-degraded'));
+    expect(line).toMatch(/--notice-start <unix secs>/);
+    expect(USAGE).toContain('--notice-start: when the vault proposal was made, in unix seconds');
+  });
+
+  // main() is not exported, so its wiring is pinned at the source: the value is required,
+  // checked against the chain clock, and that same value is what the builder sends.
+  it('the command takes --notice-start with no default, checks it at chain time and sends it', () => {
+    const src = readFileSync(new URL('./bayla-ladder-ops.mjs', import.meta.url), 'utf8');
+    const start = src.indexOf("case 'declare-degraded': {");
+    expect(start, 're-anchor this test').toBeGreaterThan(0);
+    const body = src.slice(start, src.indexOf('\n    }\n', start));
+    expect(body).toContain("const noticeStart = intArg(args, 'noticeStart', { max: Number.MAX_SAFE_INTEGER });");
+    expect(body).toContain('declareDegradedProblem(p, noticeStart, snap.now)');
+    expect(body).toContain('ixDeclareDegraded({ programId, authority: authority.publicKey, pool: poolKey, noticeStart })');
   });
 });
 
@@ -1982,6 +2018,20 @@ describe('notify preview — refused before a fee, and the rate it prints is the
     expect(tooHigh.problems.find((x) => x.code === 6014).text).toContain('over 4 years)');
     expect(programVerdict(preview(base({ periodFinish: 0n, totalWeighted: 3_970_000_000_000_000n }), 1000n * D))).toBe('RewardRateTooSmall');
   });
+
+  it('the weight floor is the LIVE build\'s: 1b91609c refuses a rate below it, 0e7f1349 (#1276 LDR-04) does not', () => {
+    // 1000/s x 1e12 = 1e15 is below a total weight of 3.97e15: the old floor's case.
+    const heavy = base({ periodFinish: 0n, totalWeighted: 3_970_000_000_000_000n });
+    const of = (sha) => LADDER_BUILDS.find((b) => b.sha256.startsWith(sha));
+    const old = preview(heavy, 1000n * D, 0n, { weightFloor: of('1b91609c').weightFloor });
+    const now = preview(heavy, 1000n * D, 0n, { weightFloor: of('0e7f1349').weightFloor });
+    expect(programVerdict(old)).toBe('RewardRateTooSmall');
+    expect(now.problems.some((x) => x.code === 6024)).toBe(false);
+    expect(now.newRate).toBe(1000n);
+    // A rate of 0 is refused on every build.
+    const idle = base({ periodFinish: 0n, rewardRate: 0n });
+    expect(programVerdict(preview(idle, D - 1n, 0n, { weightFloor: false }))).toBe('RewardRateTooSmall');
+  });
 });
 
 describe('--from-budget max', () => {
@@ -2080,11 +2130,12 @@ describe('program error codes', () => {
     expect(extra.filter((c) => !(c === '6028' && LADDER_ERRORS[c] === 'RewardRateWouldDecrease'))).toEqual([]);
   });
 
-  it('covers 6000..6031 with no gap, ending in extend_lock\'s three', () => {
-    expect(Object.keys(LADDER_ERRORS).map(Number)).toEqual(Array.from({ length: 32 }, (_, i) => 6000 + i));
+  it('covers 6000..6033 with no gap, ending in extend_lock\'s three and add/merge\'s two', () => {
+    expect(Object.keys(LADDER_ERRORS).map(Number)).toEqual(Array.from({ length: 34 }, (_, i) => 6000 + i));
     expect(LADDER_ERRORS[6028]).toBe('RewardRateWouldDecrease');
     expect([LADDER_ERRORS[6029], LADDER_ERRORS[6030], LADDER_ERRORS[6031]])
       .toEqual(['LockExpired', 'LockNotExtended', 'BoostWouldDrop']);
+    expect([LADDER_ERRORS[6032], LADDER_ERRORS[6033]]).toEqual(['NotEnoughLockLeft', 'SamePosition']);
   });
 
   it('a simulated failure is named only when the failing instruction is the ladder\'s', () => {
@@ -2679,6 +2730,7 @@ describe('notify --preview — no keypair, nothing built, and never with --broad
         sha256: 'b21e1277e104817886a31d6f5b16ba2a35fa6732558cbd6d227e4fb8e21bb0a1',
         len: 515_352,
         windowSecs: 7_776_000,
+        weightFloor: true,
       }]);
       // This source's build, as built 2026-10-19 with CI's toolchain (the same toolchain rebuilt b21e1277).
       const four = LADDER_BUILDS.filter((b) => b.windowSecs === REWARDS_DURATION_SECS);
@@ -2687,18 +2739,28 @@ describe('notify --preview — no keypair, nothing built, and never with --broad
         sha256: 'e0fd775d59b2eed1d356fc341b1c0acdcf6254d3928e24cc46308fbc5654a6bd',
         len: 515_352,
         windowSecs: 126_144_000,
+        weightFloor: true,
       }, {
         // The same window plus raise_wallet_cap (2026-10-27): a reload on it sizes exactly as on e0fd775d.
         name: expect.stringMatching(/0f127114/),
         sha256: '0f127114695e405fd90a2bf52174e45874df71a1078a13dc6b39b352a647b1b8',
         len: 517_920,
         windowSecs: 126_144_000,
+        weightFloor: true,
       }, {
         // ... plus extend_lock (2026-10-29): the same window again.
         name: expect.stringMatching(/1b91609c/),
         sha256: '1b91609c5f565013d1da33cdd639e158e1e497510ef0f6c9d45dbcc4a7e384ef',
         len: 532_344,
         windowSecs: 126_144_000,
+        weightFloor: true,
+      }, {
+        // ... plus add_to_position, merge_positions and #1276's fixes (2026-11-30): the same window again.
+        name: expect.stringMatching(/0e7f1349/),
+        sha256: '0e7f134940d5d1fdcb0cf1dc3fbd261a9507aa9c03a7517c43f8c6ea0d086d96',
+        len: 583_848,
+        windowSecs: 126_144_000,
+        weightFloor: false,
       }]);
       expect(LADDER_BUILDS.some((b) => b.sha256 === null)).toBe(false);
       expect(Object.isFrozen(LADDER_BUILDS) && LADDER_BUILDS.every(Object.isFrozen)).toBe(true);
