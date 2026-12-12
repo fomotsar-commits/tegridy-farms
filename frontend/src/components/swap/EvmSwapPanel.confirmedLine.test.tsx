@@ -39,8 +39,8 @@ const HASH = `0x${'ab'.repeat(32)}`;
 function swapWith(over: Record<string, unknown>) {
   return {
     addCustomToken: vi.fn(), allAggQuotes: [], approve: vi.fn(), bestAggregatorName: null, customTokens: [],
-    // Read by the panel once the swap-hold change (#1429) is on trunk; unread before it.
-    pendingSwap: { held: false, shown: [] },
+    // The swap hold (#1429, #1462, #1467) as the panel reads it: nothing held, nothing asked.
+    pendingSwap: { held: false, shown: [], asked: [], waiting: false, look: null, holdsNow: () => false },
     executeSwap: vi.fn(), flipDirection: vi.fn(), fromBalance: '2', fromToken: ETH, hasTegridyPair: false, impactBlocked: false,
     inputAmount: '1', insufficientBalance: false, isConfirming: false, isFromTokenCustom: false, isPending: false,
     isQuoteLoading: false, isSuccess: false, isSwapConfirmed: false, isToTokenCustom: false,
