@@ -28,6 +28,7 @@ export function FlameCatch({
   holders,
   onLanded,
   onBeat,
+  layer,
 }: {
   state: FlameState;
   /** The card has finished rising. The strike waits for it, and so does the fire's canvas: it is not
@@ -37,6 +38,8 @@ export function FlameCatch({
   holders: number | null;
   onLanded?: () => void;
   onBeat?: (n: number) => void;
+  /** The fire's layer for a head standing in a page (THE CALL's card: 5, the island's page), under any card raised over it. */
+  layer?: number;
 }) {
   const shore = useRef<HTMLCanvasElement>(null);
   const fx = useRef<HTMLCanvasElement>(null);
@@ -71,7 +74,7 @@ export function FlameCatch({
           <span className="flame-css" />
         </div>
       </div>
-      {createPortal(<canvas ref={fx} aria-hidden="true" className="receipt-fx" style={up ? undefined : { visibility: 'hidden' }} />, document.body)}
+      {createPortal(<canvas ref={fx} aria-hidden="true" className="receipt-fx" style={{ ...(up ? {} : { visibility: 'hidden' as const }), ...(layer === undefined ? {} : { zIndex: layer }) }} />, document.body)}
     </>
   );
 }

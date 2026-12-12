@@ -60,6 +60,8 @@ const EarnPage = pageFrom(earnPageCode);
 const StatsPage = lazy(() => import('./pages/StatsPage'));
 const LaunchHubPage = lazy(() => import('./pages/LaunchHubPage'));
 const LaunchDoorPage = lazy(() => import('./pages/LaunchDoorPage'));
+// THE CALL (island answer forty §2): a buy shared from the venue opens as its call.
+const CallPage = lazy(() => import('./pages/CallPage'));
 const TradeHostPage = lazy(() => import('./pages/TradeHostPage'));
 // Liquidity, the venue's Solana AMM, and Zap — the Pools section (2026-09-05).
 const PoolsHostPage = lazy(() => import('./pages/PoolsHostPage'));
@@ -397,6 +399,7 @@ function AnimatedRoutes() {
         {/* The shared read link. Bots are answered at the edge by middleware.js;
             these two routes are the human path. See ReadRedirect. */}
         <Route path="read/:address" element={<ReadRedirect />} />
+        <Route path="call/:signature" element={<PageSuspense fallback={<PageSkeleton />}><CallPage /></PageSuspense>} />
         <Route path="read" element={<Navigate to="/" replace />} />
         <Route path="scan" element={<PageSuspense fallback={<PageSkeleton />}><TrustPage /></PageSuspense>} />
         <Route path="deployer" element={<PageSuspense fallback={<PageSkeleton />}><TrustPage /></PageSuspense>} />
