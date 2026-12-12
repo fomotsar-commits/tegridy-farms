@@ -17,6 +17,7 @@ import { useReplacedTxNotice } from './useReceiptOutcome';
 import { useSwapQuote, QUOTE_MAX_AGE_MS as _QUOTE_MAX_AGE_MS } from './useSwapQuote';
 import { useSwapAllowance } from './useSwapAllowance';
 import { HELD_SWAP_NOT_SENT, useSwapHold, type SwapSend } from './useSwapHold';
+import { nothingWasSent } from '../lib/evm/nothingSent';
 
 // re-export so external consumers can read the constant.
 export const QUOTE_MAX_AGE_MS = _QUOTE_MAX_AGE_MS;
@@ -268,8 +269,11 @@ export function useSwap(opts?: { chainId?: number }) {
         sentSwapRef.current = true;
         noteSentRef.current?.(sent);
       },
-      onError: (_e, vars) => {
-        if (vars.functionName !== 'approve') noteSentRef.current?.refused();
+      onError: (e, vars) => {
+        if (vars.functionName === 'approve') return;
+        // A wallet can still send after an error that does not say it will not.
+        if (nothingWasSent(e)) noteSentRef.current?.refused();
+        else noteSentRef.current?.unclear();
       },
     },
   });
@@ -541,6 +545,15 @@ export function useSwap(opts?: { chainId?: number }) {
       toast.info('Looks like a fee-on-transfer token', {
         description: 'Enabled FoT mode — tap Swap again to retry with the matching router path.',
         duration: 7000,
+      });
+      return;
+    }
+    // viem's own words can say "reverted" here, which nobody knows.
+    if (lastActionRef.current === 'swap' && !nothingWasSent(writeError)) {
+      toast.error('Your wallet did not give a clear answer', {
+        id: 'swap-unclear',
+        description: 'That swap may still go through. Check your wallet before you swap again.',
+        duration: 10_000,
       });
       return;
     }

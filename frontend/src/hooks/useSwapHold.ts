@@ -17,7 +17,7 @@ import {
   type PendingSwap,
   type SwapLook,
 } from '../lib/evm/pendingSwap';
-import { NO_ASKS, askingKey, clearAsking, markAsking, newAskId, readAsks, subscribeAsks, type WalletAsk } from '../lib/evm/walletAsking';
+import { NO_ASKS, askingKey, clearAsking, markAsking, markUnclear, newAskId, readAsks, subscribeAsks, type WalletAsk } from '../lib/evm/walletAsking';
 
 /** An unanswered swap is looked up again this often while it holds Swap. */
 export const PENDING_SWAP_RECHECK_MS = 8_000;
@@ -26,19 +26,20 @@ const HANDOVER_MS = 3_000;
 /** Said by a surface that asked again just before the wallet and found a swap unanswered. */
 export const HELD_SWAP_NOT_SENT = 'Your earlier swap is not confirmed yet, so this one was not sent.';
 
-/** Called with the hash; `asking` just before the wallet is asked, `refused` if it says no or fails. */
 /** A held button's words: a sent swap is waited on and ends by itself; a mark does not, so it sends the person to the wallet. */
 export const heldLabel = (hold: Pick<SwapHold, 'shown' | 'asked'>) =>
   hold.shown.length === 0 && hold.asked.length > 0 ? 'Check your wallet first' : 'Waiting for your earlier swap';
 
-export type SwapSend = ((hash: `0x${string}`) => void) & { asking(): void; refused(): void };
+/** Called with the hash. `asking`: just before the wallet is asked. After an error, `refused` when
+ * nothing can have been sent (lib/evm/nothingSent.ts), `unclear` when it still can. */
+export type SwapSend = ((hash: `0x${string}`) => void) & { asking(): void; refused(): void; unclear(): void };
 
 export interface SwapHold {
   /** A swap this wallet sent on this chain is unanswered: no new one is offered. */
   held: boolean;
   /** The unanswered swaps this surface is not itself waiting on: shown, with the release. */
   shown: readonly PendingSwap[];
-  /** Swaps the wallet was asked to confirm whose answer this page did not see: shown, with the release. */
+  /** Swaps the wallet was asked about with no answer that settles them: shown, with the release. */
   asked: readonly WalletAsk[];
   /** Something is shown above the button: a note or an ask. */
   waiting: boolean;
@@ -210,6 +211,14 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
         markAsking(ownKey, id, what);
       };
       send.refused = endAsk;
+      send.unclear = () => {
+        if (!askId || !ownKey) return;
+        const id = askId;
+        askId = null;
+        markUnclear(ownKey, id, what);
+        // No longer a prompt this surface is waiting on: it draws the notice itself.
+        if (mounted.current) setAsking((a) => a.filter((x) => x !== id));
+      };
       return send;
     },
     [client, wallet, chainId],

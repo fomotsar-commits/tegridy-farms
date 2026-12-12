@@ -37,6 +37,7 @@ vi.mock('../../lib/txErrors', async (orig) => ({ ...(await orig<typeof import('.
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 
 import { IslandBasketEvm } from './IslandBasketEvm';
+import { NO_FUNDS, REQUEST_EXPIRED, walletError } from '../../test-utils/walletErrors';
 
 const SAFE = '0xfc5D5018E557941A3BB7Ff057d1B0c2eCC09fbf1' as const;
 const HASH = `0x${'d'.repeat(64)}`;
@@ -142,6 +143,35 @@ describe('the island order while the wallet is still asking', () => {
     cleanup();
     await open();
     expect(buy()).toHaveTextContent('Buy all 6');
+    expect(buy()).not.toBeDisabled();
+  });
+});
+
+// F1 of the read of #1462: a request that timed out can still be sent by the wallet.
+describe('the island order and a wallet error that does not say whether it was sent', () => {
+  it('holds the order here, claims nothing about what was sent, and lets it go on the button', async () => {
+    h.send.mockRejectedValueOnce(await walletError(REQUEST_EXPIRED, { via: 'sendTransaction' }));
+    await open();
+    fireEvent.click(buy());
+    await waitFor(() => expect(screen.getByText('Your wallet may have an earlier swap waiting')).toBeInTheDocument());
+    expect(screen.getAllByText('No clear answer').length, 'the rows say something else about the order').toBeGreaterThan(0);
+    expect(screen.queryByText(/did not send it/), 'the page claimed the wallet did not send it').toBeNull();
+    expect(buy()).toBeDisabled();
+    expect(buy()).toHaveTextContent('Check your wallet first');
+    fireEvent.click(buy());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(h.send, 'a second order was sent while the first could still go through').toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'I checked my wallet, let me buy again' }));
+    await waitFor(() => expect(buy()).not.toBeDisabled());
+  });
+
+  it('control: not enough ETH for the fee leaves nothing held', async () => {
+    h.send.mockRejectedValueOnce(await walletError(NO_FUNDS, { via: 'sendTransaction' }));
+    await open();
+    fireEvent.click(buy());
+    await waitFor(() => expect(screen.getByText(/did not send it/)).toBeInTheDocument());
+    expect(screen.queryByText('Your wallet may have an earlier swap waiting')).toBeNull();
     expect(buy()).not.toBeDisabled();
   });
 });
