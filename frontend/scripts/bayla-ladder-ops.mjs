@@ -133,7 +133,7 @@ const PROGRAMDATA_HEADER = 45;
  * The ladder builds a reload may be sized for. A build is live when the first `len` bytes
  * after the header hash to `sha256` and every byte after them is zero. Anything else is
  * refused. `weightFloor`: whether that build's notify_reward also refuses a rate whose
- * `rate x 1e12` is below `total_weighted` (6024). Every build before 0e7f1349 does; #1276
+ * `rate x 1e12` is below `total_weighted` (6024). Every build here but d01fbd90 does; #1276
  * (LDR-04) dropped it, because the carried remainder pays such a rate out. A placeholder (`sha256` and `len` both null) never matches: the four-year build
  * is pinned only after CI builds it and its hash is checked against that build.
  */
@@ -177,17 +177,26 @@ const LADDER_BUILDS = Object.freeze([
     windowSecs: 4 * 365 * 86_400,
     weightFloor: true,
   }),
-  // 1b91609c plus add_to_position, merge_positions and #1276's audit fixes (PR #1401, commit ec25ba167).
-  // GitHub built it with the mainnet identities (solana-deploy-artifact.yml run 46351067373, 2026-11-30)
-  // and WSL rebuilt it byte for byte. 51,504 bytes longer than 1b91609c, so the program data account is
-  // enlarged before the upgrade. Same window: a reload sizes the same.
+  // 1b91609c plus add_to_position, merge_positions and #1276's audit fixes (PR #1401, commit ec25ba167),
+  // as SBPF v3: since 2026-12-10 (SIMD-0500) mainnet takes no other. cargo build-sbf 2.3.0 with
+  // platform-tools v1.54 and `--arch v3`, the mainnet identities patched in as solana-deploy-artifact.yml
+  // does, built it twice byte for byte. 35,320 bytes shorter than 1b91609c: no enlarge. Same window.
   Object.freeze({
-    name: 'the four-year window with add_to_position and merge_positions (0e7f1349)',
-    sha256: '0e7f134940d5d1fdcb0cf1dc3fbd261a9507aa9c03a7517c43f8c6ea0d086d96',
-    len: 583_848,
+    name: 'the four-year window with add_to_position and merge_positions, SBPF v3 (d01fbd90)',
+    sha256: 'd01fbd90a6e9167faf09853cc8ef412e3d01127fa086875e8942c58829f22cf7',
+    len: 497_024,
     windowSecs: 4 * 365 * 86_400,
     // #1276's LDR-04: notify_reward refuses only a rate of 0; the weight floor below is gone.
     weightFloor: false,
+  }),
+  // The roll-back: 1b91609c's source (d2f995161) built the same way, so 1b91609c's code and floor.
+  // That source built as v0 is 1b91609c byte for byte.
+  Object.freeze({
+    name: 'the roll-back, 1b91609c\'s code as SBPF v3 (9a522c95)',
+    sha256: '9a522c950b8c99a506512f1c68644868540d7dd43a8c46b2bf2183bf7b1851c6',
+    len: 456_664,
+    windowSecs: 4 * 365 * 86_400,
+    weightFloor: true,
   }),
 ]);
 /**
@@ -884,7 +893,7 @@ function notifyPreview({ pool, now, rewardVaultRaw, amount, fromBudget, funder, 
   if (newRate === 0n) {
     program(6024, `the new rate floors to ZERO per second — the window would emit nothing`);
   } else if (weightFloor && pool.totalWeighted !== 0n && satMul(newRate, PRECISION) < pool.totalWeighted) {
-    // Only on a build that still has this floor (LADDER_BUILDS `weightFloor`): 0e7f1349 does not.
+    // Only on a build that still has this floor (LADDER_BUILDS `weightFloor`): d01fbd90 does not.
     program(6024, `rate x 1e12 is below total_weighted ${pool.totalWeighted}: the live build refuses such a rate (the accumulator would floor it to zero every second)`);
   }
   // THE RATE GUARD. floor((S + L) / D) >= r  iff  S + L >= r x D, so this is exact.

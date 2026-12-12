@@ -2019,13 +2019,15 @@ describe('notify preview — refused before a fee, and the rate it prints is the
     expect(programVerdict(preview(base({ periodFinish: 0n, totalWeighted: 3_970_000_000_000_000n }), 1000n * D))).toBe('RewardRateTooSmall');
   });
 
-  it('the weight floor is the LIVE build\'s: 1b91609c refuses a rate below it, 0e7f1349 (#1276 LDR-04) does not', () => {
+  it('the weight floor is the LIVE build\'s: 1b91609c and its roll-back refuse a rate below it, d01fbd90 (#1276 LDR-04) does not', () => {
     // 1000/s x 1e12 = 1e15 is below a total weight of 3.97e15: the old floor's case.
     const heavy = base({ periodFinish: 0n, totalWeighted: 3_970_000_000_000_000n });
     const of = (sha) => LADDER_BUILDS.find((b) => b.sha256.startsWith(sha));
     const old = preview(heavy, 1000n * D, 0n, { weightFloor: of('1b91609c').weightFloor });
-    const now = preview(heavy, 1000n * D, 0n, { weightFloor: of('0e7f1349').weightFloor });
+    const now = preview(heavy, 1000n * D, 0n, { weightFloor: of('d01fbd90').weightFloor });
+    const back = preview(heavy, 1000n * D, 0n, { weightFloor: of('9a522c95').weightFloor });
     expect(programVerdict(old)).toBe('RewardRateTooSmall');
+    expect(programVerdict(back)).toBe('RewardRateTooSmall');
     expect(now.problems.some((x) => x.code === 6024)).toBe(false);
     expect(now.newRate).toBe(1000n);
     // A rate of 0 is refused on every build.
@@ -2755,13 +2757,22 @@ describe('notify --preview — no keypair, nothing built, and never with --broad
         windowSecs: 126_144_000,
         weightFloor: true,
       }, {
-        // ... plus add_to_position, merge_positions and #1276's fixes (2026-11-30): the same window again.
-        name: expect.stringMatching(/0e7f1349/),
-        sha256: '0e7f134940d5d1fdcb0cf1dc3fbd261a9507aa9c03a7517c43f8c6ea0d086d96',
-        len: 583_848,
+        // ... plus add_to_position, merge_positions and #1276's fixes, as SBPF v3 (2026-12-11): the same window again.
+        name: expect.stringMatching(/d01fbd90/),
+        sha256: 'd01fbd90a6e9167faf09853cc8ef412e3d01127fa086875e8942c58829f22cf7',
+        len: 497_024,
         windowSecs: 126_144_000,
         weightFloor: false,
+      }, {
+        // The roll-back: 1b91609c's source as SBPF v3, so 1b91609c's floor.
+        name: expect.stringMatching(/9a522c95/),
+        sha256: '9a522c950b8c99a506512f1c68644868540d7dd43a8c46b2bf2183bf7b1851c6',
+        len: 456_664,
+        windowSecs: 126_144_000,
+        weightFloor: true,
       }]);
+      // The v0 file of this source (0e7f1349) can never go on chain: mainnet refuses v0 uploads.
+      expect(LADDER_BUILDS.some((b) => b.sha256.startsWith('0e7f1349'))).toBe(false);
       expect(LADDER_BUILDS.some((b) => b.sha256 === null)).toBe(false);
       expect(Object.isFrozen(LADDER_BUILDS) && LADDER_BUILDS.every(Object.isFrozen)).toBe(true);
     });
