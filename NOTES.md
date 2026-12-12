@@ -15,6 +15,25 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-10: a step sent from one wallet was judged by whichever wallet was on screen
+
+**Believed:** a form's pending wrap or approval belongs to the form, so after a wallet switch the
+wallet on screen can wait on it, prove it and be told about it.
+
+**Measured** (NFT lending, #1448 and #1463: vitest with the wagmi double, and a read-only walk
+at 390 on `vite preview` with a stub wallet): the other wallet's WETH was taken as proof the step
+landed, its button was held as "Wrapping..." for a step it never sent, the notices spoke to it,
+and back on the sender within the app's 30 s read cache the same step was offered again. Freed,
+the other wallet's press of the same step replaced the first one's transaction in wagmi's one
+write slot, and nothing more was said about it. A card listed per wallet left with the switch.
+
+**Do:** new forms copy this policy: keep the earlier wallet's transaction through a switch and tie
+everything about it to its sender. Only the sender's read proves it and only its screen shows the
+wait; another wallet's press that would reuse the same `useWriteContract` slot waits and names
+the sender. A notice or warning shown to another wallet names the sender by short address. A card
+listed per wallet stays while its step is out (`useCarriedRows`), and the sender's reads run
+again when it is back, a new card included (`useRereadOnReturn`, `useStepSenders`).
+
 ## 2026-12-10: "the Pay button is gone" passed before the page had drawn the Pay button
 
 **Believed:** `expect(payButton()).toBeNull()` after the receipt text had appeared proved that a
