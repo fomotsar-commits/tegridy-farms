@@ -440,13 +440,8 @@ function HoldingItem({ n, row, share, onShow, figKey, current }: { n: number; ro
 function PositionItem({ n, row, onShow, figKey, current }: { n: number; row: PositionRow; onShow: () => void; figKey: string; current: boolean }) {
   const boost = boostOf(row.facts);
   const worth = row.usd !== null ? fmtUsd(row.usd) : 'worth not read';
-  return (
-    <m.li {...rise(n - 1)}>
-      {/* The facts sit beside the title from 1024px; below that (a phone, and an upright iPad, whose
-          board shares its width with the frame) they sit under it. */}
-      <Link to={row.to} aria-label={`${row.title}: ${worth}, ${row.facts.join(', ')}. Open it`} onMouseEnter={onShow} onFocus={onShow}
-        data-fig-key={figKey} data-current={current ? '' : undefined}
-        className={`${ROW_CLASS} grid-cols-[2.75rem_minmax(0,1fr)_2.5rem] md:grid-cols-[2rem_2.75rem_minmax(0,1fr)_auto_2.5rem] lg:grid-cols-[2rem_2.75rem_minmax(0,14rem)_minmax(0,1fr)_auto_2.5rem]`} style={{ color: EDITORIAL_INK }}>
+  const body = (
+    <>
         <RowRules accent={accentOf(row.roomId)} />
         <Index n={n} />
         <Thumb roomId={row.roomId} mint={row.mint} chain={row.chain} />
@@ -470,8 +465,23 @@ function PositionItem({ n, row, onShow, figKey, current }: { n: number; row: Pos
         </span>
         {/* Its worth at today's price, the holdings' figure for a position (walletRows.ts). */}
         <span className="hidden md:block text-right"><Worth usd={row.usd} text={worth} /></span>
-        <Arrow />
-      </Link>
+        {/* A row whose page is closed (walletRows.ts) still counts, and opens nothing. */}
+        {row.to ? <Arrow /> : <span aria-hidden="true" />}
+    </>
+  );
+  const cls = `${ROW_CLASS} grid-cols-[2.75rem_minmax(0,1fr)_2.5rem] md:grid-cols-[2rem_2.75rem_minmax(0,1fr)_auto_2.5rem] lg:grid-cols-[2rem_2.75rem_minmax(0,14rem)_minmax(0,1fr)_auto_2.5rem]`;
+  const fig = { 'data-fig-key': figKey, 'data-current': current ? '' : undefined };
+  return (
+    <m.li {...rise(n - 1)}>
+      {/* The facts sit beside the title from 1024px; below that (a phone, and an upright iPad, whose
+          board shares its width with the frame) they sit under it. */}
+      {row.to ? (
+        <Link to={row.to} aria-label={`${row.title}: ${worth}, ${row.facts.join(', ')}. Open it`} onMouseEnter={onShow} onFocus={onShow} className={cls} style={{ color: EDITORIAL_INK }} {...fig}>
+          {body}
+        </Link>
+      ) : (
+        <div className={cls} onMouseEnter={onShow} style={{ color: EDITORIAL_INK }} {...fig}>{body}</div>
+      )}
     </m.li>
   );
 }
@@ -923,7 +933,7 @@ export function IslandDashboard({ headingLevel = 2 }: { headingLevel?: 1 | 2 }) 
                   return <HoldingItem key={r.key} n={i + 1} row={r} share={shareOf.get(r.key)} onShow={show(f)} figKey={f.key} current={isCurrent(f)} />;
                 }} />
               <LegBlock n={2} title="Positions" legs={board.positions}
-                empty="No locks, stakes or pool shares here yet. Every pool is listed below."
+                empty="No locks, stakes, pool shares or range positions here yet. Every pool is listed below."
                 render={(r, i) => {
                   const f = positionFig(r, i);
                   return <PositionItem key={r.key} n={i + 1} row={r} onShow={show(f)} figKey={f.key} current={isCurrent(f)} />;

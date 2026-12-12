@@ -96,11 +96,15 @@ export const EVM_CHAINS = {
 // startBlock is the factory's deploy block (52,183,228, receipt status 1). Pools are found as the
 // site finds them: our factory's getPool for every pair of these coins at each fee tier. The
 // public RPC serves 1,000 blocks of logs a call (drpc's free plan 100), and the chain makes
-// about a block a second.
+// about a block a second. From 2026-12-10 ~16:55Z the public RPC answered every log read
+// "rate limited" (-32005, HTTP 200) and drpc refused 1,000 blocks, so each count waited out
+// its time and HyperEVM held the whole volume figure "not up to date". Hypurrscan's and
+// Stakely's RPCs serve 1,000 blocks; checked 2026-12-11, they gave the same logs as drpc.
+// The first that answers wins, so Hyperliquid's own is still read whenever it answers.
 export const HYPEREVM_V3 = Object.freeze({
   factory: "0xcaDc93E96De58EA554c71ca609974625615E046D",
   startBlock: 52183228,
-  rpcs: ["https://rpc.hyperliquid.xyz/evm", "https://hyperliquid.drpc.org"],
+  rpcs: ["https://rpc.hyperliquid.xyz/evm", "https://rpc.hypurrscan.io", "https://hyperliquid-json-rpc.stakely.io", "https://hyperliquid.drpc.org"],
   coins: Object.freeze([
     Object.freeze({ address: "0x5555555555555555555555555555555555555555", symbol: "WHYPE", decimals: 18, value: "HYPE" }),
     Object.freeze({ address: "0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb", symbol: "USD₮0", decimals: 6, value: "USD6" }),
@@ -459,46 +463,104 @@ export async function newSignatures(call, address, until) {
 
 // Version 1 transactions are on mainnet (first in one of our pools 2026-11-05); a node
 // refuses any transaction newer than the version asked for, so a newer one stays loud.
-async function getTx(call, signature) {
-  const tx = await call("getTransaction", [
-    signature,
-    { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment: "finalized" },
-  ]);
-  if (!tx) throw new Error(`transaction ${signature} did not come back`);
-  return tx;
+// A finalized transaction the node listed and then did not give is its slip, not the chain's
+// (seen once in about 520 reads of the public node; the same transaction came back when asked
+// again later), so it is asked again, `pauseMs` more each time, before the read gives up.
+export async function getTx(call, signature, { tries = 3, pauseMs = 2000, wait = sleep } = {}) {
+  for (let i = 0; i < tries; i++) {
+    if (i) await wait(pauseMs * i);
+    const tx = await call("getTransaction", [
+      signature,
+      { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment: "finalized" },
+    ]);
+    if (tx) return tx;
+  }
+  throw new Error(`transaction ${signature} did not come back, asked ${tries} times`);
 }
 
 /** Walk one address's new transactions; `onTx` decides what each one is. */
-async function walk(call, address, until, onTx) {
+async function walk(call, address, until, onTx, txOpts) {
   const sigs = await newSignatures(call, address, until);
   for (const s of sigs) {
-    if (!s.err) onTx(await getTx(call, s.signature), s);
+    if (!s.err) onTx(await getTx(call, s.signature, txOpts), s);
   }
   return sigs.length ? sigs[sigs.length - 1].signature : until ?? null;
 }
 
-/** Our pools, listed live from the program, and each one's new swaps. */
-export async function readSolanaPools(call, cursor = {}) {
-  const countedTo = new Date().toISOString();
+/** Our pools, listed live from the program. */
+export async function listSolanaPools(call) {
   const accounts = await call("getProgramAccounts", [
     VENUE_PROGRAM,
     { encoding: "base64", commitment: "finalized", filters: [{ dataSize: POOL_SIZE }] },
   ]);
-  const next = { ...cursor };
-  const swaps = [];
+  const pools = [];
   for (const a of accounts) {
     // The node was asked for a pool's size only: another size is an answer that could not be
     // read, and a run that passed it would say it counted that pool.
     const size = Buffer.from(a.account.data[0], "base64").length;
     if (size !== POOL_SIZE) throw new Error(`account ${a.pubkey} is ${size} bytes, not ${POOL_SIZE}`);
     // A pool is known by its tag, not its size alone.
-    if (!isPoolAccount(a.account.data[0])) continue;
-    const pool = decodePool(a.pubkey, a.account.data[0]);
-    next[pool.address] = await walk(call, pool.address, cursor[pool.address], (tx, s) => {
-      const hit = poolSwap(tx, pool);
-      if (hit) swaps.push({ ...hit, id: s.signature });
-    });
+    if (isPoolAccount(a.account.data[0])) pools.push(decodePool(a.pubkey, a.account.data[0]));
   }
+  return pools;
+}
+
+// The brick's count (api/_lib/brick.js) reads a row for each swap in our pools (migration 034).
+// The cursor's `kept` says, for each pool, since when every one of its swaps is a row: `from`
+// (unix seconds, 0 for the pool's whole life), through `at`, the pool's own cursor entry when
+// it was written. An entry that moved on without its swaps kept (a counter from before 034, or
+// a run with no table to keep them in) no longer matches its `at`, and the pool is marked again
+// from where its entry stands.
+export const KEPT = "kept";
+// Marking a pool again reads its entry's transaction for its time. At most this many a run, so
+// the first run after 034 still ends in its five minutes; the rest are marked on the next runs.
+export const MARKS_PER_RUN = 12;
+
+/** The cursor's marks, each one checked: `{ [pool]: { from, at } }`. */
+export function keptMarks(cursor) {
+  const kept = cursor?.[KEPT];
+  const out = {};
+  if (!kept || typeof kept !== "object" || Array.isArray(kept)) return out;
+  for (const [pool, m] of Object.entries(kept)) {
+    if (m && Number.isSafeInteger(m.from) && m.from >= 0 && typeof m.at === "string" && m.at) out[pool] = { from: m.from, at: m.at };
+  }
+  return out;
+}
+
+/**
+ * Our pools and each one's new swaps, each with its pool and its time (`at`, unix seconds), and
+ * the cursor with each pool's mark carried on (see KEPT).
+ */
+export async function readSolanaPools(call, cursor = {}, { marksPerRun = MARKS_PER_RUN, wait = sleep } = {}) {
+  const countedTo = new Date().toISOString();
+  const pools = await listSolanaPools(call);
+  const next = { ...cursor };
+  const kept = keptMarks(cursor);
+  const marks = {};
+  let looked = 0;
+  const swaps = [];
+  for (const pool of pools) {
+    const from = cursor[pool.address];
+    let timeless = false;
+    next[pool.address] = await walk(call, pool.address, from, (tx, s) => {
+      const hit = poolSwap(tx, pool);
+      if (!hit) return;
+      const at = Number.isSafeInteger(tx.blockTime) ? tx.blockTime : Number.isSafeInteger(s.blockTime) ? s.blockTime : null;
+      // A swap with no time cannot be kept, so its pool is not marked this run.
+      if (at === null) timeless = true;
+      swaps.push({ ...hit, id: s.signature, pool: pool.address, at });
+    }, { wait });
+    let since = null;
+    if (!from) since = 0; // read from its first transaction
+    else if (kept[pool.address]?.at === from) since = kept[pool.address].from;
+    else if (looked < marksPerRun) {
+      looked++;
+      const t = (await getTx(call, from, { wait })).blockTime;
+      since = Number.isSafeInteger(t) ? t : null;
+    }
+    if (since !== null && !timeless && next[pool.address]) marks[pool.address] = { from: since, at: next[pool.address] };
+  }
+  next[KEPT] = marks;
   return { swaps, cursor: next, countedTo };
 }
 

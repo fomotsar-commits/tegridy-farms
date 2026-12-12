@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom';
 import { edgePercent } from '../../lib/solana/route';
 import { QUOTE_COINS_OR } from '../../lib/solana/lp/quotes';
+import { splitShares } from '../../lib/solana/swap/split';
+import type { SplitOffer } from '../../lib/solana/swap/splitRoute';
 import type { SolanaRoute } from './useSolanaRoute';
 
 /**
@@ -8,7 +10,9 @@ import type { SolanaRoute } from './useSolanaRoute';
  * state: the ones where our pool loses or has nothing to offer included. EXECUTION
  * HONESTY: "Routed to the venue pool" is said only when the page will send the trade
  * there. `ownUnavailable` is why it cannot right now; the line then says the pool quoted
- * more and that this swap goes through the aggregator all the same.
+ * more and that this swap goes through the aggregator all the same. `split` is the cut the
+ * page will send (splitRoute.ts): it pays more than either venue alone, and the line says
+ * how the order is cut and by how much it beats the better single route.
  */
 
 const LINK = 'underline underline-offset-2 hover:text-white inline-block px-1 -mx-1 py-2 -my-2';
@@ -21,9 +25,11 @@ export interface SolanaRouteLineProps {
   aggregatorFail?: 'no-route' | 'unavailable' | null;
   /** The cause the test run of the aggregator's refused transaction gave, as a sentence; null when it gave none. */
   refusedWhy?: string | null;
+  /** The split the page will send on a press; null when it sends one route. */
+  split?: SplitOffer<unknown> | null;
 }
 
-export function SolanaRouteLine({ route, ownUnavailable = null, aggregatorFail = null, refusedWhy = null }: SolanaRouteLineProps) {
+export function SolanaRouteLine({ route, ownUnavailable = null, aggregatorFail = null, refusedWhy = null, split = null }: SolanaRouteLineProps) {
   const { venue, own, decision, aggregatorRefused, refusedEdge, aggregatorLabel, asking } = route;
   if (!venue) return asking ? <RouteShell>Comparing our pools with {aggregatorLabel}…</RouteShell> : null;
 
@@ -54,6 +60,22 @@ export function SolanaRouteLine({ route, ownUnavailable = null, aggregatorFail =
                 Quoting {aggregatorLabel}. Our own pools are{' '}
                 <Link to="/pools" className={LINK}>not deployed yet</Link>.
               </>}
+      </RouteShell>
+    );
+  }
+
+  if (split) {
+    const [ours, theirs] = splitShares(split.ownIn, split.otherIn);
+    // Beside the best single route: the better of our pools (a range pool included), or the
+    // aggregator; a tie between ours and the aggregator is our pool's.
+    const ownBest = split.rangeOnly > split.ownOnly ? split.rangeOnly : split.ownOnly;
+    const [best, alone] = ownBest >= split.aggregatorOnly ? [ownBest, 'all in our pool'] : [split.aggregatorOnly, `all through ${aggregatorLabel}`];
+    const by = best > 0n ? `${edgePercent(Number(split.total - best) / Number(best))} more than ${alone}` : `more than ${alone}`;
+    return (
+      <RouteShell tone="good">
+        <span className="text-white/80">
+          {`Split: ${ours} in our pool, ${theirs} through ${aggregatorLabel}, in one transaction. Pays ${by}.`}
+        </span>
       </RouteShell>
     );
   }

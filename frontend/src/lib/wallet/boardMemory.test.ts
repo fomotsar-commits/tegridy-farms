@@ -3,7 +3,7 @@
 // another shape is never drawn.
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { BOARD_MEMORY_KEY, BOARD_MEMORY_MAX_AGE_MS, isHoldingRow, isPositionRow, recallWallet, rememberLegs } from './boardMemory';
+import { BOARD_MEMORY_KEY, BOARD_MEMORY_MAX_AGE_MS, isHoldingRow, isPositionRow, recallWallet, rememberLegs, withOpenLink } from './boardMemory';
 import type { HoldingRow, PositionRow } from './walletRows';
 
 const A = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
@@ -60,9 +60,22 @@ describe('boardMemory', () => {
     expect(isHoldingRow({ ...sol, to: '//example.com' })).toBe(false);
     expect(isHoldingRow(null)).toBe(false);
     expect(isPositionRow(lock)).toBe(true);
+    // A range position kept while the Range tab is closed opens nothing (readSolanaRangePositions).
+    expect(isPositionRow({ ...lock, to: null })).toBe(true);
     expect(isPositionRow({ ...lock, facts: '3,000 BAYLA' })).toBe(false);
     expect(isPositionRow({ ...lock, chain: 'bitcoin' })).toBe(false);
     expect(isPositionRow({ ...lock, to: 'javascript:alert(1)' })).toBe(false);
+  });
+
+  // PR #1454 review: a range row kept before the Range tab closed (rangePoolsVisible) linked a page that is gone.
+  it('a kept range row opens nothing while the Range tab is closed; what it holds and its worth stay as read', () => {
+    const range: PositionRow = { ...lock, key: 'range:P', title: 'BAYLA / SOL range', to: '/range-pools?mint=M&quote=Q' };
+    expect(withOpenLink(range, true)).toBe(range);
+    expect(withOpenLink(range, false)).toEqual({ ...range, to: null });
+    expect(withOpenLink({ ...range, to: '/range-pools' }, false).to).toBeNull();
+    expect(withOpenLink(lock, false)).toBe(lock);
+    expect(withOpenLink({ ...lock, to: '/range-poolside' }, false).to).toBe('/range-poolside');
+    expect(withOpenLink(sol, false)).toBe(sol);
   });
 
   it('draws a kept position only with its worth read or plainly unread: never one saved before rows had one', () => {

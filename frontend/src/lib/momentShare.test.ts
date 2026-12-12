@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { askMoment, canShareGif, fetchMoment, momentClip, saveMoment, shareMoment, takeMoment, MOMENT_PATH, MOMENT_WAIT_MS, type MomentClip } from './momentShare';
+import { addClip, askMoment, canShareGif, fetchAddMoment, fetchMoment, momentClip, warmAddMoment, saveMoment, shareMoment, takeMoment, MOMENT_PATH, MOMENT_WAIT_MS, type MomentClip } from './momentShare';
 import { sheetRooms } from './sheet';
 import { SITE_URL } from './constants';
 
@@ -138,7 +138,7 @@ describe('the moment for every coin', () => {
 describe('vercel.json brings the island’s clips to this site', () => {
   type Rewrite = { source: string; destination: string; has?: { type: string; key: string; value?: string }[] };
   const config = JSON.parse(readFileSync(join(FRONTEND, 'vercel.json'), 'utf8')) as { rewrites: Rewrite[] };
-  const ours = config.rewrites.findIndex((r) => r.destination === 'https://memetics.wtf/share/moment/:file');
+  const ours = config.rewrites.findIndex((r) => r.destination === 'https://memetics.wtf/share/moment/:file' && r.source.includes('shore|flash'));
   const rule = config.rewrites[ours];
   it('rewrites /share/moment/<clip> to memetics.wtf, before the app page takes every path', () => {
     const app = config.rewrites.findIndex((r) => r.destination === '/index.html');
@@ -146,7 +146,8 @@ describe('vercel.json brings the island’s clips to this site', () => {
     expect(rule!.source.startsWith(`${MOMENT_PATH}/:file(`)).toBe(true);
     expect(ours).toBeLessThan(app);
     const toWtf = config.rewrites.filter((r) => /^https:\/\//.test(r.destination) && new URL(r.destination).host === 'memetics.wtf');
-    expect(toWtf, 'one door to memetics.wtf').toHaveLength(1);
+    // Three doors, all to the clips' folder: the coin's clips, and a floor's brick and add (the island's answer forty-two).
+    expect(toWtf.map((r) => r.destination), 'the doors to memetics.wtf').toEqual(Array(3).fill('https://memetics.wtf/share/moment/:file'));
   });
 
   // The rewrite makes memetics.wtf's answer this site's own. Two gates keep that to the clips, read by fetch():
@@ -311,6 +312,148 @@ describe('the GIF in hand', () => {
     } finally {
       URL.createObjectURL = had.create;
       URL.revokeObjectURL = had.revoke;
+    }
+  });
+});
+
+// THE ISLAND'S ANSWER FORTY-TWO: an add's own picture, the island's drawing of this wallet's brick on this pool's floor.
+// Asked twice, always from the network: at signing only to start the island's make, and once the add lands for its file.
+describe('the add’s picture', () => {
+  const POOL = 'ErvzV1NMZmcfAqZtGH4AQhYAjn77nJEworKK1mYPz5w4';
+  const WALLET = 'GFzq6HQWHi2hQFyyHqdTJSD7BE55R7LBY2Ldz6LmUQwZ';
+  const flash = momentClip({ action: 'added', coin: { symbol: 'BAYLA', mint: BAYLA } });
+
+  it('is asked by the pool and the wallet alone, posts the flash’s words and link, and saves under its own kind', () => {
+    const clip = addClip({ action: 'added', wallet: WALLET, pool: POOL }, flash);
+    expect(clip).toEqual({ ...flash, kind: 'add', url: `${MOMENT_PATH}/add-${POOL}-${WALLET}.gif`, name: 'memetics-finance-add-bayla.gif' });
+    const any = momentClip({ action: 'added', coin: { symbol: 'BIG BRAIN', mint: WIF }, pairing: 'USDC' })!;
+    expect(any.name).toBe('memetics-finance-flash-bigbrain-usdc.gif');
+    expect(addClip({ action: 'added', wallet: WALLET, pool: POOL }, any)?.name).toBe('memetics-finance-add-bigbrain-usdc.gif');
+  });
+
+  it('an add with no flash clip, a receipt with no pool, and a buy have none', () => {
+    const none = momentClip({ action: 'added', coin: { symbol: 'tokens', mint: WIF }, pairing: 'SOL', unnamed: true });
+    expect(none).toBeNull();
+    expect(addClip({ action: 'added', wallet: WALLET, pool: POOL }, none)).toBeNull();
+    expect(addClip({ action: 'added', wallet: WALLET }, flash)).toBeNull();
+    const shore = momentClip({ action: 'bought', coin: { symbol: 'BAYLA', mint: BAYLA } });
+    expect(addClip({ action: 'bought', wallet: WALLET, pool: POOL }, shore)).toBeNull();
+  });
+
+  const clip = addClip({ action: 'added', wallet: WALLET, pool: POOL }, flash)!;
+  const gif = () => new Response(new Uint8Array([0x47, 0x49, 0x46]), { status: 200, headers: { 'content-type': 'image/gif' } });
+  const say = (status: number, headers: Record<string, string> = {}) => new Response('x', { status, headers });
+  /** The answers in turn, the asks made, and a clock the waits move. */
+  function road(answers: Response[]) {
+    let t = 0;
+    const asks: [string, RequestInit | undefined][] = [];
+    const waits: number[] = [];
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      asks.push([url, init]);
+      return answers.shift() ?? say(500);
+    }) as unknown as typeof fetch;
+    const wait = async (ms: number) => {
+      waits.push(ms);
+      t += ms;
+    };
+    return { asks, waits, run: () => fetchAddMoment(clip, fetcher, wait, () => t) };
+  }
+
+  it('a GIF at once is taken, asked from the network, the first ask included', async () => {
+    const r = road([gif()]);
+    const f = await r.run();
+    expect(f?.name).toBe('memetics-finance-add-bayla.gif');
+    expect(r.asks).toEqual([[clip.url, { cache: 'reload' }]]);
+  });
+
+  it('202: asked again after its Retry-After', async () => {
+    const r = road([say(202, { 'retry-after': '4' }), say(202), gif()]);
+    expect(await r.run()).not.toBeNull();
+    expect(r.waits).toEqual([4000, 8000]);
+    expect(r.asks.every(([, init]) => init?.cache === 'reload')).toBe(true);
+  });
+
+  it('404 or 503: asked again after 3 s, twice at most', async () => {
+    const twice = road([say(404), say(503), gif()]);
+    expect(await twice.run()).not.toBeNull();
+    expect(twice.waits).toEqual([3000, 3000]);
+    const thrice = road([say(503), say(404), say(503), gif()]);
+    expect(await thrice.run()).toBeNull();
+    expect(thrice.asks).toHaveLength(3);
+  });
+
+  it('anything else ends the ask with no file', async () => {
+    for (const answer of [say(500), say(502), say(429), new Response('<html>', { status: 200, headers: { 'content-type': 'text/html' } }), new Response(new Uint8Array(0), { status: 200, headers: { 'content-type': 'image/gif' } })]) {
+      const r = road([answer, gif()]);
+      expect(await r.run()).toBeNull();
+      expect(r.asks).toHaveLength(1);
+    }
+    const thrown = vi.fn(async () => {
+      throw new TypeError('offline');
+    }) as unknown as typeof fetch;
+    expect(await fetchAddMoment(clip, thrown, async () => {})).toBeNull();
+  });
+
+  it('202 is waited for no longer than the flash is', async () => {
+    const r = road(Array.from({ length: 100 }, () => say(202, { 'retry-after': '15' })));
+    expect(await r.run()).toBeNull();
+    expect(r.waits.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(MOMENT_WAIT_MS);
+    expect(r.asks).toHaveLength(MOMENT_WAIT_MS / 15_000 + 1);
+  });
+
+  it('the ask at signing goes to the network, and its answer is let go', async () => {
+    const fetcher = vi.fn(async () => say(404)) as unknown as typeof fetch;
+    warmAddMoment(clip, fetcher);
+    warmAddMoment(null, fetcher);
+    await Promise.resolve();
+    expect(vi.mocked(fetcher).mock.calls).toEqual([[clip.url, { cache: 'reload' }]]);
+    const failing = vi.fn(async () => {
+      throw new TypeError('offline');
+    }) as unknown as typeof fetch;
+    expect(() => warmAddMoment(clip, failing)).not.toThrow();
+  });
+});
+
+describe('vercel.json brings a floor’s pictures to this site', () => {
+  type Rewrite = { source: string; destination: string; has?: { type: string; key: string; value?: string }[] };
+  const config = JSON.parse(readFileSync(join(FRONTEND, 'vercel.json'), 'utf8')) as { rewrites: Rewrite[] };
+  const app = config.rewrites.findIndex((r) => r.destination === '/index.html');
+  const POOL = 'ErvzV1NMZmcfAqZtGH4AQhYAjn77nJEworKK1mYPz5w4';
+  const WALLET = 'GFzq6HQWHi2hQFyyHqdTJSD7BE55R7LBY2Ldz6LmUQwZ';
+  // One rule a kind: path-to-regexp refuses a capturing group inside a parameter's pattern.
+  const rules = (['brick', 'add'] as const).map((kind) => {
+    const at = config.rewrites.findIndex((r) => r.destination === 'https://memetics.wtf/share/moment/:file' && r.source.startsWith(`${MOMENT_PATH}/:file(${kind}-`));
+    return { kind, at, rule: config.rewrites[at]! };
+  });
+  const passes = (file: string) => rules.some(({ rule }) => new RegExp(`^${rule.source.slice(`${MOMENT_PATH}/:file(`.length, -1)}$`).test(file));
+
+  it('passes a brick and an add by two addresses, and only to fetch(), before the app page', () => {
+    for (const { kind, at, rule } of rules) {
+      expect(at, kind).toBeGreaterThanOrEqual(0);
+      expect(at, kind).toBeLessThan(app);
+      expect(rule.has).toEqual([{ type: 'header', key: 'sec-fetch-dest', value: 'empty' }]);
+      expect(rule.source).not.toMatch(/\((?!\?:)[^)]*\(/);
+    }
+    for (const good of [`brick-${POOL}-${WALLET}.gif`, `add-${POOL}-${WALLET}.gif`, `add-${WALLET}-${POOL}.gif`]) expect(passes(good), good).toBe(true);
+    const clip = addClip({ action: 'added', wallet: WALLET, pool: POOL }, momentClip({ action: 'added', coin: { symbol: 'BAYLA', mint: BAYLA } }))!;
+    expect(passes(clip.url.slice(MOMENT_PATH.length + 1))).toBe(true);
+  });
+
+  it('a third part, a figure, an EVM address or anything else does not pass', () => {
+    for (const bad of [
+      `add-${POOL}-${WALLET}-${POOL}.gif`,
+      `add-${POOL}-${WALLET}-12.gif`,
+      `brick-${POOL}-${WALLET}-d3.gif`,
+      `add-${POOL}-0x${'a'.repeat(40)}.gif`,
+      `add-0x${'a'.repeat(40)}-${WALLET}.gif`,
+      `add-${POOL}.gif`,
+      `add-${POOL}-${WALLET}.gif.html`,
+      `Add-${POOL}-${WALLET}.gif`,
+      `glow-${POOL}-${WALLET}.gif`,
+      `add-${POOL}-${WALLET.replace('G', '0')}.gif`,
+      `add-${POOL}-..%2F${WALLET}.gif`,
+    ]) {
+      expect(passes(bad), bad).toBe(false);
     }
   });
 });

@@ -68,7 +68,7 @@ import { BUILDABLE_EXTENSIONS, EXACT_EXTENSIONS, classifyToken, decodeMintAccoun
 import { epochFee, feeRateText, preFeeAmountOf, type TransferFee } from '../../../solana/lp/transferFee';
 import { MAX_OWN_PRIORITY_LAMPORTS } from './budget';
 import { metadataPda } from './metaplex';
-import { bodySteps, buildAndSimulate, notSent } from './prepare';
+import { bodySteps, buildAndSimulate, notRead, notSent } from './prepare';
 import { slippageProblem } from './trade';
 import type { CurveWriteConfig, IntentStep, LpOpenGate, PoolPins, Prepared, PriceGap, TxSummary, TxVersion, WriteRpc } from './types';
 import { closeWsolIxs, openWsolIx, opened, syncCredit, wrapIxs, wsolPlanFrom, type WsolPlan } from './wsol';
@@ -713,7 +713,7 @@ async function readForDeposit(rpc: WriteRpc, gate: LpOpenGate, reads: LpPrepareR
 
   // 2-4. One fresh read; the pool is the pool.
   const snap = await readPoolForWrite(rpc, cfg, { pool: a.pool, tokenMint: a.tokenMint, quote, owner: a.owner });
-  if (snap === POOL_READ_FAILED) return no(LP_COPY.depositPoolUnread);
+  if (snap === POOL_READ_FAILED) return { fail: notRead('build', LP_COPY.depositPoolUnread) };
   if (typeof snap === 'string') return no(snap);
   const { view } = snap;
   if (view.launchTierWithoutLaunch) return no(LP_COPY.launchTier);
@@ -1286,7 +1286,7 @@ export async function prepareLpWithdraw(rpc: WriteRpc, gate: LpOpenGate, a: LpWi
 
   // 2-4. One fresh read, from the pool-share account given.
   const snap = await readPoolForWrite(rpc, cfg, { pool: a.pool, tokenMint: a.tokenMint, quote, owner: a.owner, lpAccount: a.lpAccount });
-  if (snap === POOL_READ_FAILED) return notSent('build', LP_COPY.withdrawPoolUnread);
+  if (snap === POOL_READ_FAILED) return notRead('build', LP_COPY.withdrawPoolUnread);
   if (typeof snap === 'string') return notSent('build', snap);
   const { view } = snap;
   const p = view.snapshot.pool;
