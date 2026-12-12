@@ -451,6 +451,73 @@ describe('lend: what the offer means and where it stands', () => {
     expect(costs().some((d) => /wrapping again/.test(d))).toBe(false);
   });
 
+  // A step is proved by the WETH of the wallet that pressed it. The reads follow whichever wallet
+  // is connected now, so a lender who switched wallets mid-wait had a wrap or an approval judged
+  // by the other wallet's WETH: one already holding enough made the first wallet's unread wrap
+  // read as landed, and its warning never showed (second read of #1419, item 1).
+  const OTHER = '0x3333333333333333333333333333333333333333';
+  /** Each wallet's own WETH and allowance, as the chain answers them per address. */
+  function wethOf(owner: string, balance: bigint, allowance: bigint) {
+    const isOwner = (args?: readonly unknown[]) => typeof args?.[0] === 'string' && args[0].toLowerCase() === owner.toLowerCase();
+    const onWeth = (s: { address?: string }) => s.address?.toLowerCase() === WETH_ADDRESS.toLowerCase();
+    wagmiMock.addReadPredicate({ match: (s) => onWeth(s) && s.functionName === 'balanceOf' && isOwner(s.args), result: balance });
+    wagmiMock.addReadPredicate({ match: (s) => onWeth(s) && s.functionName === 'allowance' && isOwner(s.args), result: allowance });
+  }
+  /** An unread receipt answers on the next render; typing the rate makes one. */
+  function unreadNow(hash: `0x${string}`) {
+    wagmiMock.setWriteStatus({ hash, receiptError: new TransactionReceiptNotFoundError({ hash }) });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'APR (%)' }), { target: { value: '11' } });
+  }
+
+  it('an unread wrap is not proved by another wallet\'s WETH: switching wallets mid-wait keeps its warning', async () => {
+    const hash = `0x${'a'.repeat(64)}` as const;
+    wethOf(WALLET, parseEther('0.5'), 0n); // the lender holds 0.5 and wants to lend 1
+    wethOf(OTHER, parseEther('5'), 0n); // the wallet switched to already holds more than 1
+    renderWithProviders(<NFTLendingSection />);
+    fillLend();
+    fireEvent.click(screen.getByRole('button', { name: 'Wrap 0.5000 ETH to WETH' }));
+    vi.mocked(toast.warning).mockClear();
+    vi.mocked(toast.dismiss).mockClear();
+    wagmiMock.setAccount({ address: OTHER });
+    unreadNow(hash);
+    await waitFor(() => expect(costs().some((d) => /wrapping again/.test(d))).toBe(true));
+    expect(dismissed()).not.toContain(`unconfirmed-${hash}`);
+  });
+
+  it('an unread approval is not proved by another wallet\'s allowance', async () => {
+    const hash = `0x${'b'.repeat(64)}` as const;
+    wethOf(WALLET, parseEther('5'), parseEther('0.5')); // 0.5 approved, wants to lend 1
+    wethOf(OTHER, parseEther('5'), parseEther('5'));
+    renderWithProviders(<NFTLendingSection />);
+    fillLend();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve 1.0000 WETH' }));
+    vi.mocked(toast.warning).mockClear();
+    vi.mocked(toast.dismiss).mockClear();
+    wagmiMock.setAccount({ address: OTHER });
+    unreadNow(hash);
+    await waitFor(() => expect(costs().some((d) => /a second approval only costs gas/.test(d))).toBe(true));
+    expect(dismissed()).not.toContain(`unconfirmed-${hash}`);
+  });
+
+  it('back on the wallet that pressed it, a wrap its own WETH shows done still draws no warning', async () => {
+    const hash = `0x${'c'.repeat(64)}` as const;
+    wethOf(WALLET, parseEther('0.5'), 0n);
+    wethOf(OTHER, 0n, 0n);
+    renderWithProviders(<NFTLendingSection />);
+    fillLend();
+    fireEvent.click(screen.getByRole('button', { name: 'Wrap 0.5000 ETH to WETH' }));
+    // A look at another wallet, then back, before the answer: the wrap did land.
+    wagmiMock.setAccount({ address: OTHER });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'APR (%)' }), { target: { value: '12' } });
+    wagmiMock.setAccount({ address: WALLET });
+    wethOf(WALLET, parseEther('1'), 0n);
+    vi.mocked(toast.warning).mockClear();
+    unreadNow(hash);
+    await screen.findByRole('button', { name: /^Approve .* WETH$/ });
+    await settle();
+    expect(costs().some((d) => /wrapping again/.test(d))).toBe(false);
+  });
+
   it('says what the lender owns if it is not repaid, and that an empty book makes it the first offer', async () => {
     weth(parseEther('5'), parseEther('5'));
     renderWithProviders(<NFTLendingSection />);

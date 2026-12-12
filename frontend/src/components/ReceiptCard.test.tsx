@@ -172,6 +172,15 @@ describe('the receipt card', () => {
     expect(rows).not.toHaveTextContent("pool's creator");
   });
 
+  it('a split says the fee on our pool’s part and the site fee on Jupiter’s part', () => {
+    act(() => raiseReceipt(receipt({ fee: { kind: 'pool', unit: 'SOL', fee: '0.0006 SOL', lps: '0.000504 SOL', venue: '0.000096 SOL', creator: null, site: '0.0002 SOL' } })));
+    const rows = screen.getByTestId('receipt-rows');
+    expect(rows).toHaveTextContent("Fee on our pool's part0.0006 SOL");
+    expect(rows).toHaveTextContent("Site fee on Jupiter's part0.0002 SOL");
+    act(() => settleReceipt(SIG, { fee: { kind: 'pool', unit: 'SOL', fee: '0.0006 SOL', lps: '0.000504 SOL', venue: '0.000096 SOL', creator: null, site: null } }));
+    expect(screen.getByTestId('receipt-rows')).toHaveTextContent("Site fee on Jupiter's partnone on this route");
+  });
+
   it('Jupiter’s route says what the venue’s fee account received, or that this route took nothing', () => {
     act(() => raiseReceipt(receipt({ fee: { kind: 'site', venue: '0.001 SOL' } })));
     expect(screen.getByTestId('receipt-rows')).toHaveTextContent('To the venue and the island0.001 SOL');

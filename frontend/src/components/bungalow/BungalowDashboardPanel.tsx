@@ -665,7 +665,11 @@ function RoomPositions({ bungalow, wallet, readGen }: { bungalow: Bungalow; wall
             {rows.map((r) => (
               <li key={r.key} className="py-2.5 flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <Link to={r.to} className="text-white text-[14px] font-semibold underline-offset-2 hover:underline">{r.title}</Link>
+                  {r.to ? (
+                    <Link to={r.to} className="text-white text-[14px] font-semibold underline-offset-2 hover:underline">{r.title}</Link>
+                  ) : (
+                    <span className="text-white text-[14px] font-semibold">{r.title}</span>
+                  )}
                   <p className="mt-0.5 flex flex-wrap gap-x-3 font-mono text-[12px] text-white/60">
                     {r.facts.map((f) => <span key={f}>{f}</span>)}
                   </p>
