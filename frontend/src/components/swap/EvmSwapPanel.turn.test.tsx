@@ -34,7 +34,7 @@ const TOWELI = { symbol: 'TOWELI', name: 'Towelie', address: '0x420698CFdEDdEa6b
 function swapWith(minimumReceivedRaw: bigint) {
   return {
     addCustomToken: vi.fn(), allAggQuotes: [], approve: vi.fn(), bestAggregatorName: null, customTokens: [],
-    pendingSwap: { held: false, shown: [] },
+    pendingSwap: { held: false, waiting: false, shown: [], asked: [] },
     executeSwap: vi.fn(), flipDirection: vi.fn(), fromBalance: '2', fromToken: ETH, hasTegridyPair: false, impactBlocked: false,
     inputAmount: '1', insufficientBalance: false, isConfirming: false, isFromTokenCustom: false, isPending: false,
     isQuoteLoading: false, isSuccess: false, isToTokenCustom: false,

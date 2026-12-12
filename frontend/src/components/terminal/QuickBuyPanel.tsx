@@ -10,6 +10,7 @@ import { buyAcknowledgement, isKnownSafe, type RowSafety } from '../../lib/termi
 import { SafetyBadge } from './SafetyBadge';
 import { FinePrint } from '../ui/FinePrint';
 import { PendingSwapNotice } from '../swap/PendingSwapNotice';
+import { heldLabel } from '../../hooks/useSwapHold';
 
 // Buying, over the EXISTING paths — and saying plainly where there is no path.
 //
@@ -290,7 +291,7 @@ export function QuickBuyPanel({ token, safety, network, pool }: QuickBuyPanelPro
               disabled={blocked || swap.needsApproval || swap.isPending || swap.pendingSwap.held || swap.insufficientBalance || swap.impactBlocked}
               className="inline-flex min-h-11 items-center rounded-md border border-emerald-400/50 bg-emerald-400/10 px-3 text-xs font-semibold text-white disabled:opacity-40"
             >
-              {swap.isPending || swap.isConfirming ? 'Submitting…' : swap.pendingSwap.shown.length > 0 ? 'Waiting for your earlier swap' : 'Buy'}
+              {swap.isPending || swap.isConfirming ? 'Submitting…' : swap.pendingSwap.waiting ? heldLabel(swap.pendingSwap) : 'Buy'}
             </button>
           </div>
         </>

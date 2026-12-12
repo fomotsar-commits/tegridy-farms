@@ -71,6 +71,9 @@ export type SendState =
 export interface SendStep {
   label: string;
   tx: () => Promise<{ to: `0x${string}`; data: `0x${string}`; value: bigint } | null>;
+  /** The wallet is about to be asked, and said no or failed: the hold marks the question. */
+  asking?: () => void;
+  refused?: () => void;
   /** The wallet sent it. */
   sent?: (hash: `0x${string}`) => void;
   /** Its receipt wait read an answer: confirmed, refused or replaced. */
@@ -110,7 +113,14 @@ export function useHyperEvmSend() {
           setState({ kind: 'wallet', step: step.label });
           const tx = await step.tx();
           if (!tx) continue;
-          const hash = await sendTransactionAsync({ chainId: HYPEREVM_CHAIN_ID, to: tx.to, data: tx.data, value: tx.value });
+          step.asking?.();
+          let hash: `0x${string}`;
+          try {
+            hash = await sendTransactionAsync({ chainId: HYPEREVM_CHAIN_ID, to: tx.to, data: tx.data, value: tx.value });
+          } catch (e) {
+            step.refused?.();
+            throw e;
+          }
           last = hash;
           step.sent?.(hash);
           setState({ kind: 'mining', step: step.label, hash });

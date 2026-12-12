@@ -112,3 +112,31 @@ describe('a HyperEVM swap that was not answered', () => {
     expect(h.send).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('a HyperEVM swap while the wallet is still asking', () => {
+  // F1 of the read of #1429: nothing was noted until the wallet gave back a hash.
+  it('a reloaded card holds the swap and says why', async () => {
+    h.send.mockImplementationOnce(() => new Promise(() => {}));
+    renderWithProviders(<HyperEvmSwapCard />);
+    await trySwap();
+    expect(h.send).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    renderWithProviders(<HyperEvmSwapCard />);
+    await trySwap();
+    expect(h.send, 'a second swap was sent while the wallet was still asking about the first').toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Your wallet may have an earlier swap waiting')).toBeInTheDocument();
+    expect(screen.getByTestId('hyperevm-swap-review-button')).toHaveTextContent('Check your wallet first');
+  });
+
+  it('a wallet that says no leaves nothing held', async () => {
+    h.send.mockRejectedValueOnce(Object.assign(new Error('User rejected the request.'), { code: 4001 }));
+    renderWithProviders(<HyperEvmSwapCard />);
+    await trySwap();
+    expect(h.send).toHaveBeenCalledTimes(1);
+    cleanup();
+    renderWithProviders(<HyperEvmSwapCard />);
+    await trySwap();
+    expect(h.send).toHaveBeenCalledTimes(2);
+  });
+});

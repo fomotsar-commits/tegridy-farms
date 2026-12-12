@@ -5,7 +5,9 @@ import type { SwapHold } from '../../hooks/useSwapHold';
 import { PendingSwapNotice } from './PendingSwapNotice';
 
 const note = (i: number, agoMs = 0) => ({ hash: `0x${String(i).repeat(64)}` as `0x${string}`, nonce: i, what: `${i} ETH for TOWELI`, sentAt: Date.now() - agoMs });
-const hold = (over: Partial<SwapHold>): SwapHold => ({ held: true, shown: [note(1, 12 * 60_000)], look: null, holdsNow: () => true, sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
+const sender = () => Object.assign(() => {}, { asking: () => {}, refused: () => {} });
+const ask = (i: number, agoMs = 0) => ({ id: `ask${i}abcdef`, what: `${i} ETH for TOWELI`, at: Date.now() - agoMs });
+const hold = (over: Partial<SwapHold>): SwapHold => ({ held: true, shown: [note(1, 12 * 60_000)], asked: [], waiting: true, look: null, holdsNow: () => true, sender, answered: () => {}, release: vi.fn(), ...over });
 const text = () => screen.getByTestId('swap-pending').textContent ?? '';
 
 describe('the pending-swap notice', () => {
@@ -38,5 +40,37 @@ describe('the pending-swap notice', () => {
     expect(text()).toContain('Check it on the explorer before you buy again.');
     rerender(<PendingSwapNotice hold={hold({ look: 'unread' })} chainId={1} />);
     expect(text()).toContain('We could not reach the network just now. We will keep trying.');
+  });
+
+  it('a wallet asked and not heard from: says the page cannot tell whether it was sent', () => {
+    render(<PendingSwapNotice hold={hold({ shown: [], asked: [ask(2, 3 * 60_000)] })} chainId={1} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Your wallet may have an earlier swap waiting');
+    expect(text()).toContain('We asked your wallet to confirm a swap and have not seen the answer, so we cannot tell whether it was sent.');
+    expect(text()).toContain('Swapping again now could trade twice. Swap stays off until you have checked your wallet.');
+    expect(text()).toContain('2 ETH for TOWELI, asked 3m ago');
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByRole('button', { name: 'I checked my wallet, let me swap again' })).toBeInTheDocument();
+    expect(text()).toContain('If your wallet is still asking about that swap, answer it there first. If you confirmed it, wait until your wallet shows it confirmed before you swap again.');
+    expect(text()).not.toContain('It does not cancel that swap');
+  });
+
+  it('on a buying surface, speaks of buying', () => {
+    render(<PendingSwapNotice hold={hold({ shown: [], asked: [ask(2)] })} chainId={1} act="buy" />);
+    expect(text()).toContain('Buying now could trade twice. Buying stays off until you have checked your wallet.');
+    expect(screen.getByRole('button', { name: 'I checked my wallet, let me buy again' })).toBeInTheDocument();
+  });
+
+  it('with a note and an ask: the note leads, the ask is named after it, one button answers both', () => {
+    const release = vi.fn();
+    render(<PendingSwapNotice hold={hold({ asked: [ask(2)], release })} chainId={1} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Your earlier swap is not confirmed yet');
+    expect(text()).toContain('We also asked your wallet to confirm a swap and have not seen the answer:');
+    expect(text()).toContain('2 ETH for TOWELI, asked just now');
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+  });
+
+  it('draws nothing when no note and no ask is shown', () => {
+    const { container } = render(<PendingSwapNotice hold={hold({ shown: [], asked: [] })} chainId={1} />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

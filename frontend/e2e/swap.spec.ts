@@ -227,4 +227,80 @@ test.describe('Swap happy path', () => {
       await anvilRpc('evm_mine', []);
     }
   });
+
+  test('a reload while the wallet is still asking holds Swap, and the button lets it go (Anvil only)', async ({ page, walletMock }) => {
+    test.skip(!onAnvil, 'ANVIL_RPC_URL unset: needs the fork job (npm run e2e)');
+    // Walked before the fix (the read of #1429, F1): press Swap, reload while the wallet
+    // still asks, say yes in the wallet, press Swap again. Both swaps landed. Nothing was
+    // noted until the wallet gave back a hash, and the answer went to a page that was gone.
+    test.setTimeout(180_000);
+
+    const account = await walletMock.useIsolatedForkAccount();
+    await walletMock.connect(account);
+
+    // A wallet whose prompt stays open until this test answers it: nothing reaches the node.
+    const asked: Array<Record<string, string>> = [];
+    await page.exposeFunction('__e2eAsked', (json: string) => { asked.push((JSON.parse(json) as Array<Record<string, string>>)[0]!); });
+    await page.addInitScript(() => {
+      const w = window as unknown as Record<string, unknown> & {
+        ethereum?: { request: (a: { method: string; params?: unknown }) => Promise<unknown>; __e2eHeld?: boolean };
+      };
+      const eth = w.ethereum;
+      if (!eth || eth.__e2eHeld) return;
+      eth.__e2eHeld = true;
+      const orig = eth.request.bind(eth);
+      eth.request = (args) => {
+        if (args.method !== 'eth_sendTransaction' || !w.__e2eHold) return orig(args);
+        void (w.__e2eAsked as (j: string) => Promise<void>)(JSON.stringify(args.params));
+        return new Promise(() => {});
+      };
+    });
+
+    await page.goto('/swap');
+    const amount = page.getByRole('spinbutton', { name: /amount of .* to pay/i });
+    await amount.fill('0.01');
+    const swap = page.getByRole('button', { name: /^swap$/i });
+    await expect(swap).toBeEnabled({ timeout: 20_000 });
+    await page.evaluate(() => { (window as unknown as Record<string, unknown>).__e2eHold = true; });
+
+    await anvilRpc('evm_setAutomine', [false]);
+    try {
+      await swap.click();
+      await expect.poll(() => asked.length, { timeout: 30_000 }).toBe(1);
+      // The mark is in storage while the wallet is asking, and the page draws no notice of its own prompt.
+      expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('tegridy:swap-asking:v1:1:')))).toBe(true);
+      await expect(page.getByTestId('swap-pending')).toHaveCount(0);
+
+      // The phone drops the tab while the person is in the wallet app. They say yes there:
+      // the swap is broadcast and waits for a block. The page that comes back never heard.
+      await page.reload();
+      await anvilRpc('anvil_impersonateAccount', [account]);
+      const first = (await anvilRpc('eth_sendTransaction', [{ ...asked[0], gas: asked[0]!.gas ?? '0x7a120' }])) as string;
+
+      await expect(page.getByText('Your wallet may have an earlier swap waiting')).toBeVisible({ timeout: 30_000 });
+      await amount.fill('0.01');
+      // The quote is in (the Min. Received row has a number), so the button is off for the hold alone.
+      await expect(page.getByText(/[1-9][\d,]*\.\d{4} TOWELI/).first()).toBeVisible({ timeout: 30_000 });
+      const held = page.getByRole('button', { name: /check your wallet first/i });
+      await expect(held).toBeDisabled();
+      const sent = forkTxCount(page);
+      await held.click({ force: true });
+      await page.waitForTimeout(2_500);
+      expect(forkTxCount(page), 'a second swap went out while the first was still being asked').toBe(sent);
+
+      // The way out: they check the wallet, see the first swap land, and say so.
+      await anvilRpc('evm_mine', []);
+      const receipt = (await anvilRpc('eth_getTransactionReceipt', [first])) as { status: string } | null;
+      expect(receipt?.status).toBe('0x1');
+      await page.getByRole('button', { name: /i checked my wallet/i }).click();
+      await expect(page.getByTestId('swap-pending')).toHaveCount(0);
+      await expect(swap).toBeEnabled({ timeout: 30_000 });
+      await anvilRpc('evm_setAutomine', [true]);
+      await swap.click();
+      await expect.poll(() => forkTxCount(page), { timeout: 30_000, message: 'Swap did not send after "I checked my wallet".' }).toBeGreaterThan(sent);
+    } finally {
+      await anvilRpc('evm_setAutomine', [true]);
+      await anvilRpc('evm_mine', []);
+    }
+  });
 });
