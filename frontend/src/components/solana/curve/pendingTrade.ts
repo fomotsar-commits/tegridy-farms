@@ -1,17 +1,9 @@
-// A per-viewer note of "I sent a transaction here and could not confirm it",
-// kept so that a reload, or leaving the page and coming back, does not hand the
-// person a fresh, unlocked form while the first transaction may still land. That
-// is how someone pays twice.
-//
-// It covers buy, sell, graduation and pool swaps (one scope per launch mint), adding
-// and removing liquidity and opening a pool (one scope for every pool, each note
-// naming its pool), and the swap page's swaps by either route (one scope per wallet
-// that signed), including a Jupiter swap whose wallet answer was lost before a
-// signature came back. The launch create flow has its own note (pendingLaunch.ts).
-//
-// sessionStorage (localStorage for the swap page's, so every tab of the site holds
-// them), and only as a convenience: it can be empty, blocked or throw, and the page
-// must still be right without it. The chain is the truth.
+// Notes of sent, unconfirmed transactions, so a reload does not hand back a form that can pay twice.
+// Trades (a scope per launch mint), liquidity (one for every pool) and the swap page (one per wallet
+// that signed, a lost Jupiter answer included). Launch creation has its own (pendingLaunch.ts).
+// A tab's scope is one list in sessionStorage. A swap scope is in localStorage, shared by every tab:
+// an entry per note, so no write drops another's, and the list too, for a tab on an earlier build.
+// Storage can be empty, blocked or throw: the chain is the truth.
 
 import { PublicKey } from '@solana/web3.js';
 import type { NoteBlockhash } from '../../../lib/solana/blockhashWindow';
@@ -46,11 +38,9 @@ export const PENDING_TRADE_TTL_MS = 10 * 60_000;
  */
 export const LOST_ANSWER_TTL_MS = 2 * 60_000;
 /**
- * Kept per scope; past this the oldest are dropped, and dropping a live note reopens
- * the form it held while its transaction can still land. The liquidity scope holds
- * every pool, so it must outlast one note per pool and direction for the most
- * positions a wallet shows (2 × MAX_POSITIONS = 40) and more. Each note is a separate
- * signed send inside a ten-minute window, so 64 at once is not a real situation.
+ * Kept in a list; past this the oldest are dropped, reopening the form one held. The liquidity
+ * scope holds every pool, so this outlasts a note per pool and direction for the most positions
+ * a wallet shows (2 × MAX_POSITIONS = 40). A shared scope's note keeps its entry past it.
  */
 export const MAX_NOTES = 64;
 
@@ -64,6 +54,7 @@ const KNOWN: Record<TradeKind, true> = {
   'pool-buy': true,
   'pool-sell': true,
   'venue-swap': true,
+  'split-swap': true,
   'jupiter-swap': true,
   'lp-deposit': true,
   'lp-withdraw': true,
@@ -144,17 +135,62 @@ function parse(raw: unknown, now: number): PendingTrade | null {
   return { kind, signature, lastValidBlockHeight: lvbh, sentAt: v.sentAt, pool: isLpKind(kind) ? poolOf(v.pool) : null, blockhash: blockhashOf(v.blockhash) };
 }
 
+/** A shared scope's note has an entry of its own, `<scope>:<noteKey>`. */
+const entryKey = (key: string, name: string): string => `${key}:${name}`;
+const entryKeys = (store: Storage, key: string): string[] => Object.keys(store).filter((k) => k.startsWith(`${key}:`));
+
+/** When a shared scope's note was let go: beside the scope's keys, not among them. */
+const releasedKey = (key: string, name: string): string => `released:${key}:${name}`;
+/** Let go at or after it was sent: whatever copy is left came from a late write. A later send is not. */
+const wasReleased = (store: Storage, key: string, n: PendingTrade): boolean => Number(store.getItem(releasedKey(key, noteKey(n)))) >= n.sentAt;
+
+/** Whether a storage event names a note of this scope; a null key means all of storage was cleared. */
+export function isNoteStorageKey(scope: string, storageKey: string | null): boolean {
+  const key = pendingStorageKey(scope);
+  return storageKey === null || storageKey === key || storageKey.startsWith(`${key}:`);
+}
+
+/** The JSON under a key; null when there is none, or it cannot be read. */
+function jsonAt(store: Storage, k: string): unknown {
+  try {
+    return JSON.parse(store.getItem(k) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+/** The list under the scope's own key: all of a tab's scope; of a shared one, what an earlier build reads. */
+function readList(scope: string, now: number): PendingTrade[] {
+  const list = jsonAt(storeOf(scope), pendingStorageKey(scope));
+  return Array.isArray(list) ? list.map((x) => parse(x, now)).filter((x): x is PendingTrade => x !== null) : [];
+}
+
+/** A shared scope's entries. One under another note's name is left out: it could not be let go. */
+function readEntries(scope: string, now: number): PendingTrade[] {
+  const store = storeOf(scope);
+  const key = pendingStorageKey(scope);
+  return entryKeys(store, key).flatMap((k) => {
+    const n = parse(jsonAt(store, k), now);
+    return n && k === entryKey(key, noteKey(n)) ? [n] : [];
+  });
+}
+
+/** One note read from its entry and from the list: a later write may have reached only one, so both count. */
+function both(entry: PendingTrade, listed: PendingTrade): PendingTrade {
+  const [newer, older] = listed.sentAt > entry.sentAt ? [listed, entry] : [entry, listed];
+  return { ...newer, lastValidBlockHeight: newer.lastValidBlockHeight ?? older.lastValidBlockHeight, blockhash: newer.blockhash ?? older.blockhash };
+}
+
 /** Every live note in this scope, newest first. Unreadable storage = none. */
 export function readPendingTrades(scope: string, now: number = Date.now()): PendingTrade[] {
   try {
-    const raw = storeOf(scope).getItem(pendingStorageKey(scope));
-    if (!raw) return [];
-    const list: unknown = JSON.parse(raw);
-    if (!Array.isArray(list)) return [];
-    return list
-      .map((x) => parse(x, now))
-      .filter((x): x is PendingTrade => x !== null)
-      .sort((a, b) => b.sentAt - a.sentAt);
+    const found = new Map<string, PendingTrade>();
+    for (const n of [...(isSharedScope(scope) ? readEntries(scope, now) : []), ...readList(scope, now)]) {
+      const seen = found.get(noteKey(n));
+      found.set(noteKey(n), seen ? both(seen, n) : n);
+    }
+    const all = [...found.values()].sort((a, b) => b.sentAt - a.sentAt);
+    return isSharedScope(scope) ? all.filter((n) => !wasReleased(storeOf(scope), pendingStorageKey(scope), n)) : all;
   } catch {
     return [];
   }
@@ -167,13 +203,30 @@ function stored(n: PendingTrade): object {
 }
 
 /** False when storage threw: the page still works, it just cannot remember across a reload. */
-function write(scope: string, notes: PendingTrade[]): boolean {
+function attempt(write: () => void): boolean {
   try {
-    if (notes.length === 0) storeOf(scope).removeItem(pendingStorageKey(scope));
-    else storeOf(scope).setItem(pendingStorageKey(scope), JSON.stringify(notes.slice(0, MAX_NOTES).map(stored)));
+    write();
     return true;
   } catch {
     return false;
+  }
+}
+
+function writeList(scope: string, notes: PendingTrade[]): void {
+  if (notes.length === 0) storeOf(scope).removeItem(pendingStorageKey(scope));
+  else storeOf(scope).setItem(pendingStorageKey(scope), JSON.stringify(notes.map(stored)));
+}
+
+/** A note past its time still takes room, whichever wallet's it is, and nothing reads it again. */
+function sweepEntries(store: Storage, now: number): void {
+  for (const k of entryKeys(store, SWAP_PENDING_SCOPE)) {
+    if (!k.slice(SWAP_PENDING_SCOPE.length + 1).includes(':')) continue; // a wallet's list
+    const v = jsonAt(store, k) as (Pick<PendingTrade, 'signature'> & { sentAt?: unknown }) | null;
+    if (typeof v?.sentAt === 'number' && now - v.sentAt > noteTtl(v)) store.removeItem(k);
+  }
+  // A release outlives every copy it hides: past the longest time, none of them can hold.
+  for (const k of entryKeys(store, `released:${SWAP_PENDING_SCOPE}`)) {
+    if (now - Number(store.getItem(k)) > PENDING_TRADE_TTL_MS) store.removeItem(k);
   }
 }
 
@@ -187,9 +240,14 @@ export type NewNote = {
   sentAt?: number;
 };
 
-/** The note as it is kept. */
+/**
+ * The note as it is kept. A split swap is kept as 'venue-swap': swap notes live in
+ * localStorage, shared by every tab, and a tab still on an earlier build drops a kind it
+ * does not know, so it would not hold Buy for a split that may still land. On read, a
+ * swap note's kind only says whether it is a liquidity one, and both say no.
+ */
 export const noteOf = (t: NewNote, now: number): PendingTrade => ({
-  kind: t.kind,
+  kind: t.kind === 'split-swap' ? 'venue-swap' : t.kind,
   signature: t.signature,
   lastValidBlockHeight: t.lastValidBlockHeight,
   sentAt: t.sentAt ?? now,
@@ -197,20 +255,50 @@ export const noteOf = (t: NewNote, now: number): PendingTrade => ({
   blockhash: t.blockhash ?? null,
 });
 
-/** True when the note is in storage. */
+/** False only when storage took the note nowhere: in a shared scope, neither the list nor its entry. */
 export function savePendingTrade(scope: string, t: NewNote, now: number = Date.now()): boolean {
   const note = noteOf(t, now);
-  const rest = readPendingTrades(scope, now).filter((n) => noteKey(n) !== noteKey(note));
-  return write(scope, [note, ...rest]);
+  const others = () => readList(scope, now).filter((n) => noteKey(n) !== noteKey(note));
+  const list = () => attempt(() => writeList(scope, [note, ...others()].slice(0, MAX_NOTES)));
+  if (!isSharedScope(scope)) return list();
+  attempt(() => sweepEntries(storeOf(scope), now));
+  const key = pendingStorageKey(scope);
+  const released = (): boolean => {
+    try {
+      return wasReleased(storeOf(scope), key, note);
+    } catch {
+      return false;
+    }
+  };
+  if (released()) return true; // a late write of a note already let go
+  // The list first: a tab on an earlier build reads nothing else, so it gets what room there is.
+  // A live entry is never removed for room: another tab can rewrite its list in the meantime.
+  const listed = list();
+  // Let go while the list was being written: the copy goes back, and no entry follows it.
+  if (released()) {
+    attempt(() => writeList(scope, others()));
+    return true;
+  }
+  const entered = attempt(() => storeOf(scope).setItem(entryKey(key, noteKey(note)), JSON.stringify(stored(note))));
+  return listed || entered;
 }
 
 /** Drop one note (the chain answered for it) by its key (`noteKey`, its signature when it has one), or every note in the scope. */
 export function clearPendingTrade(scope: string, key?: string): void {
-  if (key === undefined) {
-    write(scope, []);
-    return;
-  }
-  const all = readPendingTrades(scope);
-  const rest = all.filter((n) => noteKey(n) !== key);
-  if (rest.length !== all.length) write(scope, rest);
+  let names: string[] = []; // the shared notes being let go
+  attempt(() => {
+    if (!isSharedScope(scope)) return;
+    const at = pendingStorageKey(scope);
+    const listed = () => [...entryKeys(storeOf(scope), at).map((k) => k.slice(at.length + 1)), ...readList(scope, Date.now()).map(noteKey)];
+    names = key === undefined ? listed() : [key];
+    names.forEach((n) => storeOf(scope).removeItem(entryKey(at, n)));
+  });
+  attempt(() => {
+    if (key === undefined) return writeList(scope, []);
+    const all = readList(scope, Date.now());
+    const rest = all.filter((n) => noteKey(n) !== key);
+    if (rest.length !== all.length) writeList(scope, rest);
+  });
+  // Recorded last, when the removals have made room: a copy another tab writes late is not read.
+  attempt(() => names.forEach((n) => storeOf(scope).setItem(releasedKey(pendingStorageKey(scope), n), String(Date.now()))));
 }

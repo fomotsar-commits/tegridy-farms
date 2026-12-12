@@ -40,6 +40,24 @@
 // holds for version 1 too, although Phantom "may refresh the blockhash during signing":
 // a new blockhash has a new last valid height, which would make the expiry proof above
 // wrong and could have someone pay twice.
+//
+// A SPLIT IS TESTED AGAIN EVEN UNCHANGED. Its other part runs through a program outside
+// this site, and what a venue there opens for the wallet, from the wallet's SOL, depends on
+// the chain when it runs, not only on the signed bytes. So a split signed exactly as built
+// is tested once more just before it is sent, against the chain as it is then, and held to
+// the same limits as before signing (the deposits pinned to what the review showed). Between
+// that test and the network running it, only each part's floor still holds; the review says so.
+//
+// EVERY TEST AFTER SIGNING STARTS FROM THE WALLET AS IT IS THEN. Its post-state is measured
+// against the watched accounts read again just before it, as preparing reads them: SOL the
+// wallet spent or received while it was signing belongs to no transaction of ours, and
+// counting it would block a good one or hide part of a bad one. The limits stay the ones
+// the review showed. They were worked out from the accounts as they were (which existed,
+// what wrapped SOL each held above its balance), so if any of that changed, nothing is
+// tested against them and nothing is sent: it is built again (`sameFooting`). The read and the
+// run must come from the same block (`simulateOnOneBlock`): SOL that reached the wallet between
+// two separate calls is not the transaction's either, and when no read and run meet on one
+// block there is no measurement, so nothing is sent.
 
 import { signThrowCopy } from '../../../solana/walletThrow';
 import { blockhashGone, type NoteBlockhash } from '../../../solana/blockhashWindow';
@@ -49,9 +67,9 @@ import { Transaction, type Connection } from '@solana/web3.js';
 import { clipDetail } from '../curve/read';
 import { explainFailure } from './errors';
 import { computeUnitLimit, decodeIntent } from './intent';
-import { baseFeeOf, checkEffect, serializeBody, simulate, simulatedEffect } from './prepare';
+import { baseFeeOf, checkEffect, readPreState, serializeBody, simulateOnOneBlock, simulatedEffect } from './prepare';
 import { LAMPORTS_PER_SIGNATURE, priorityLamports } from './budget';
-import type { NotSent, PreparedCheck, PreparedTx, SolanaChain, SolanaCluster, SubmitDeps, TxConfig, TxKind, TxOutcome, TxSigner, TxVersion, WriteRpc } from './types';
+import type { NotSent, PreState, PreToken, PreparedCheck, PreparedTx, SolanaChain, SolanaCluster, SubmitDeps, TxConfig, TxKind, TxOutcome, TxSigner, TxVersion, WriteRpc } from './types';
 import { decodeV1, signV1WithKeypairs, verifyV1Signatures, type V1Wire } from './v1';
 
 const notSent = (stage: NotSent['stage'], message: string, logs?: string[]): NotSent => ({
@@ -86,6 +104,86 @@ function bodyIntact(want: PreparedCheck['body'], got: PreparedCheck['body']): bo
 }
 
 /**
+ * Did nothing the limits were worked out from change? Each watched token account must still
+ * exist (or not), and hold, for wrapped SOL, the same SOL above its balance (`syncCredit`; its
+ * reserve is fixed when it is opened); for any other token account, or an address that is no
+ * account yet, the same SOL. Balances alone may move, and so may the wallet's own SOL: those
+ * are measured.
+ */
+function sameFooting(was: PreState, now: PreState): boolean {
+  const footing = (t: PreToken) => `${t.exists}:${t.nativeReserve === null ? t.lamports : t.lamports - t.amount}`;
+  for (const [k, t] of was.tokens) {
+    const n = now.tokens.get(k);
+    if (!n || footing(n) !== footing(t)) return false;
+  }
+  return true;
+}
+
+const FOOTING_MOVED =
+  'An account this uses changed after the review (it was opened, closed or topped up), so it cannot be held to what the review showed. Nothing was sent. Start over to build it again.';
+
+/** The words for a test run again after signing: on what a wallet changed, or on a split it did not. */
+interface AgainCopy {
+  fails: (why: string) => string;
+  unread: (why: string) => string;
+  blocked: (why: string) => string;
+  error: (detail: string) => string;
+  /** Said for a blockhash the network no longer knows, in place of `fails`. */
+  gone?: string;
+}
+
+const WALLET_CHANGED: AgainCopy = {
+  fails: (why) => `After your wallet changed it, this transaction no longer works: ${why} Nothing was sent.`,
+  unread: (why) => `The safety check could not confirm your wallet’s version: ${why}. Nothing was sent.`,
+  blocked: (why) => `Blocked after your wallet changed it: ${why}. Nothing was sent.`,
+  error: (detail) => `Could not re-check the transaction your wallet returned (${detail}), so nothing was sent.`,
+};
+
+/** A blockhash gone between preparing and sending: nearly always a wallet approval that outlasted it. */
+const SIGNED_TOO_LATE = 'It most likely took too long to sign, so it ran out of time. Start over to make a new one.';
+const refusedBeforeSending = (why: string) => `The network refused this before sending it: ${why} Nothing was sent.`;
+
+const BEFORE_SENDING: AgainCopy = {
+  fails: (why) => `Tested again just before sending, this no longer works: ${why} Nothing was sent.`,
+  unread: (why) => `The test just before sending could not confirm this: ${why}. Nothing was sent.`,
+  blocked: (why) => `Blocked just before sending: ${why}. Nothing was sent.`,
+  error: (detail) => `Could not test this again just before sending (${detail}), so nothing was sent.`,
+  gone: refusedBeforeSending(SIGNED_TOO_LATE),
+};
+
+/**
+ * Simulate the signed transaction against the chain as it is now, measured from the watched
+ * accounts as the run found them (the header above, and simulateOnOneBlock), and hold its effect
+ * to the limits it was prepared under. Returns a reason to refuse, or null. `fees` is counted
+ * inside, so a fee that cannot be counted is a refusal too.
+ */
+async function testAgain(rpc: WriteRpc, p: PreparedTx, tx: Transaction | Uint8Array, fees: () => bigint, copy: AgainCopy): Promise<string | null> {
+  try {
+    const first = await readPreState(rpc, p.check.watch);
+    if (!sameFooting(p.check.pre, first.pre)) return FOOTING_MOVED;
+    const run = await simulateOnOneBlock(rpc, tx, p.check.watch, first);
+    if (typeof run === 'string') return copy.unread(run);
+    // A read taken again for the run's block is held to the review's footing too.
+    if (!sameFooting(p.check.pre, run.pre)) return FOOTING_MOVED;
+    const { sim, pre: now } = run;
+    if (!sim.ok) {
+      if (copy.gone && sim.err === 'BlockhashNotFound') return copy.gone;
+      return copy.fails(explainFailure(sim.err, sim.logs, p.check.intent.cfg, p.kind).message);
+    }
+    const effect = simulatedEffect(p.check.watch, now, sim.accounts);
+    if (typeof effect === 'string') return copy.unread(effect);
+    const mismatch = checkEffect(effect, p.check.expect, fees());
+    if (mismatch) return copy.blocked(mismatch);
+  } catch (e) {
+    return copy.error(clipDetail(e));
+  }
+  return null;
+}
+
+/** What a version 1 message pays the network: its signatures and the priority fee its config carries. */
+const v1Fees = (w: V1Wire): bigint => BigInt(w.signers.length) * LAMPORTS_PER_SIGNATURE + w.config.priorityFeeLamports;
+
+/**
  * Check a legacy transaction the wallet handed back that is not byte-identical to the
  * one we gave it. Returns a reason to refuse, or null.
  */
@@ -110,26 +208,20 @@ async function checkWalletChanges(rpc: WriteRpc, p: PreparedTx, ours: Transactio
   }
 
   // Simulate what the wallet returned and hold it to the same balance limits.
-  try {
-    const sim = await simulate(rpc, signed, p.check.watch);
-    if (!sim.ok) {
-      return `After your wallet changed it, this transaction no longer works: ${explainFailure(sim.err, sim.logs, p.check.intent.cfg, p.kind).message} Nothing was sent.`;
-    }
-    const effect = simulatedEffect(p.check.watch, p.check.pre, sim.accounts);
-    if (typeof effect === 'string') return `The safety check could not confirm your wallet’s version: ${effect}. Nothing was sent.`;
-    const price = decoded.steps.find((s) => s.kind === 'compute-price');
-    const fees =
-      baseFeeOf(signed.feePayer, signed.instructions) +
-      priorityLamports(
-        price && price.kind === 'compute-price' ? price.microLamports : 0n,
-        computeUnitLimit(signed.instructions, decoded.steps),
+  const payer = signed.feePayer;
+  return testAgain(
+    rpc,
+    p,
+    signed,
+    () => {
+      const price = decoded.steps.find((s) => s.kind === 'compute-price');
+      return (
+        baseFeeOf(payer, signed.instructions) +
+        priorityLamports(price && price.kind === 'compute-price' ? price.microLamports : 0n, computeUnitLimit(signed.instructions, decoded.steps))
       );
-    const mismatch = checkEffect(effect, p.check.expect, fees);
-    if (mismatch) return `Blocked after your wallet changed it: ${mismatch}. Nothing was sent.`;
-  } catch (e) {
-    return `Could not re-check the transaction your wallet returned (${clipDetail(e)}), so nothing was sent.`;
-  }
-  return null;
+    },
+    WALLET_CHANGED,
+  );
 }
 
 /**
@@ -149,20 +241,7 @@ async function checkWalletChangesV1(rpc: WriteRpc, p: PreparedTx, ours: V1Wire, 
     return 'Your wallet changed who has to sign this transaction, so nothing was sent.';
   }
 
-  try {
-    const sim = await simulate(rpc, returned, p.check.watch);
-    if (!sim.ok) {
-      return `After your wallet changed it, this transaction no longer works: ${explainFailure(sim.err, sim.logs, p.check.intent.cfg, p.kind).message} Nothing was sent.`;
-    }
-    const effect = simulatedEffect(p.check.watch, p.check.pre, sim.accounts);
-    if (typeof effect === 'string') return `The safety check could not confirm your wallet’s version: ${effect}. Nothing was sent.`;
-    const fees = BigInt(signed.signers.length) * LAMPORTS_PER_SIGNATURE + signed.config.priorityFeeLamports;
-    const mismatch = checkEffect(effect, p.check.expect, fees);
-    if (mismatch) return `Blocked after your wallet changed it: ${mismatch}. Nothing was sent.`;
-  } catch (e) {
-    return `Could not re-check the transaction your wallet returned (${clipDetail(e)}), so nothing was sent.`;
-  }
-  return null;
+  return testAgain(rpc, p, returned, () => v1Fees(signed), WALLET_CHANGED);
 }
 
 /**
@@ -337,6 +416,11 @@ async function signV1(rpc: WriteRpc, signer: TxSigner, p: PreparedTx, ours: { by
   if (!sameBytes(signed.messageBytes, expected.messageBytes)) {
     const refusal = await checkWalletChangesV1(rpc, p, expected, signed, returned);
     if (refusal) return { refusal };
+  } else if (p.kind === 'split-swap') {
+    // Signed as built, and still tested once more: what the route opens hangs on the chain
+    // as it is now (the header above). A split is only ever version 1 (venueSwap.ts needsV1).
+    const refusal = await testAgain(rpc, p, returned, () => v1Fees(signed), BEFORE_SENDING);
+    if (refusal) return { refusal };
   }
   // Our extra signers sign AFTER the wallet (Phantom's rule for multi-signer transactions).
   let raw: Uint8Array;
@@ -398,10 +482,8 @@ export async function submitPrepared(
       } else {
         // "Blockhash not found" comes with no logs to read a reason from. It is nearly
         // always a wallet approval that outlasted the blockhash, so that is what is said.
-        const why = /Blockhash not found/i.test(msg)
-          ? 'It most likely took too long to sign, so it ran out of time. Start over to make a new one.'
-          : explainFailure(null, logs ?? [], p.check.intent.cfg, p.kind).message;
-        return notSent('send', `The network refused this before sending it: ${why} Nothing was sent.`, logs ?? undefined);
+        const why = /Blockhash not found/i.test(msg) ? SIGNED_TOO_LATE : explainFailure(null, logs ?? [], p.check.intent.cfg, p.kind).message;
+        return notSent('send', refusedBeforeSending(why), logs ?? undefined);
       }
     }
     // Any other error (a dropped connection, a timeout) may have happened after the

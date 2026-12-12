@@ -10,7 +10,7 @@ import type { CurveWriteConfig, GateBlock, GateRpc, PreparedTx, SwapGate, SwapOp
 import { useCurveSigner, type CurveSignerState } from '../solana/curve/useCurveSigner';
 import { usePendingTrades, type CheckLost, type CheckSignature, type PendingTradesState } from '../solana/curve/usePendingTrades';
 import { blockhashGone } from '../../lib/solana/blockhashWindow';
-import { useTxFlow, type OnSettled, type TxFlow } from '../solana/curve/useTxFlow';
+import { useTxFlow, type OnSent, type OnSettled, type TxFlow } from '../solana/curve/useTxFlow';
 import { useLoadedGate } from '../solana/curve/useWriteGate';
 import { loadVenueSwapApi } from './venueSwapApi';
 
@@ -54,6 +54,8 @@ export interface VenueSwap {
   flow: TxFlow;
   /** Swaps the connected wallet sent from this browser, by either route, that the chain has not answered for yet. */
   pending: PendingTradesState;
+  /** What the chain says of one signature now: the check the notes are looked up with. */
+  checkSignature: CheckSignature;
 }
 
 export function useVenueSwap(o: {
@@ -62,6 +64,8 @@ export function useVenueSwap(o: {
   /** The pool program the page reads pools from; a gate open on another one is not open. */
   programId: string | null;
   onSettled?: OnSettled;
+  /** The signature is known and nothing has left yet: its note is written, and the page keeps what its receipt is read by. */
+  onSent?: OnSent;
   /** A note the chain answered for: read the page's numbers again. */
   onResolved?: () => void;
   /** Tests pass these; the build's own switch, the real code and /api/solrpc otherwise. */
@@ -178,7 +182,15 @@ export function useVenueSwap(o: {
     },
     [record, pageSettled],
   );
-  const flow = useTxFlow(lazy, connection, settled, sent);
+  const pageSent = o.onSent;
+  const sentHere = useCallback<OnSent>(
+    (signature, prepared) => {
+      sent(signature, prepared);
+      pageSent?.(signature, prepared);
+    },
+    [sent, pageSent],
+  );
+  const flow = useTxFlow(lazy, connection, settled, sentHere);
 
-  return { loading: on && latched && gateState.status === 'loading', unavailable, ready, api, cfg, rpc: connection, signerState, flow, pending };
+  return { loading: on && latched && gateState.status === 'loading', unavailable, ready, api, cfg, rpc: connection, signerState, flow, pending, checkSignature: check };
 }

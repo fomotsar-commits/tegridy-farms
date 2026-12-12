@@ -49,6 +49,7 @@ import type {
 } from './types';
 import { MAX_LOADED_ACCOUNTS_DATA_SIZE, V1_TX_SIZE_LIMIT, assembleV1, loadedDataLimitFromSimulation } from './v1';
 import { opened } from './wsol';
+import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from '../curve/program';
 
 /** Account reads at 'confirmed', the level the write path confirms at. */
 export function confirmedReads(rpc: WriteRpc): CurveRpc {
@@ -124,10 +125,27 @@ function b64ToBytes(s: string): Uint8Array {
   return out;
 }
 
-async function readPreState(rpc: WriteRpc, watch: WatchList): Promise<PreState> {
-  const sols = watch.solAccounts ?? [];
+/** Every account watched for its SOL alone, in the order the reads return them: the wallets, then those a step may open. */
+const solWatched = (watch: WatchList): PublicKey[] => [...(watch.solAccounts ?? []), ...(watch.mayOpen ?? [])];
+
+/** A read of the watched accounts, and the confirmed block the node read them on (null when it did not say). */
+export interface BlockRead {
+  pre: PreState;
+  slot: number | null;
+}
+
+/** The node's block for an answer, or null when it named none. */
+function slotOf(r: unknown): number | null {
+  const slot = (r as { context?: { slot?: unknown } } | null)?.context?.slot;
+  return typeof slot === 'number' ? slot : null;
+}
+
+/** The watched accounts as they are now: the baseline a simulation's post-state is measured from. */
+export async function readPreState(rpc: WriteRpc, watch: WatchList): Promise<BlockRead> {
+  const sols = solWatched(watch);
   const keys = [watch.signer, ...watch.tokenAccounts.map((t) => t.account), ...sols];
-  const infos = await rpc.getMultipleAccountsInfo(keys, 'confirmed');
+  const read = await rpc.getMultipleAccountsInfoAndContext(keys, 'confirmed');
+  const infos = read?.value;
   if (!Array.isArray(infos) || infos.length !== keys.length) {
     throw new Error('the balance read returned the wrong number of accounts');
   }
@@ -145,7 +163,7 @@ async function readPreState(rpc: WriteRpc, watch: WatchList): Promise<PreState> 
     tokens.set(t.account.toBase58(), { exists: true, amount: amt, lamports: BigInt(info.lamports), nativeReserve: nativeReserve(info.data) });
   });
   const sol = new Map(sols.map((k, i) => [k.toBase58(), BigInt(infos[1 + watch.tokenAccounts.length + i]?.lamports ?? 0)]));
-  return { signerLamports: BigInt(infos[0]?.lamports ?? 0), tokens, ...(sols.length ? { sol } : {}) };
+  return { pre: { signerLamports: BigInt(infos[0]?.lamports ?? 0), tokens, ...(sols.length ? { sol } : {}) }, slot: slotOf(read) };
 }
 
 interface SimOutcome {
@@ -155,7 +173,10 @@ interface SimOutcome {
   unitsConsumed: number | undefined;
   /** How many bytes of account data the run loaded; a version 1 message's limit is sized from it. */
   loadedAccountsDataSize: number | undefined;
-  accounts: Array<{ lamports: number; data: string[] } | null> | null;
+  /** Each asked-for account after the run; `owner` is its program, as the node reports it. */
+  accounts: Array<{ lamports: number; data: string[]; owner?: string } | null> | null;
+  /** The confirmed block the run started from, or null when the node did not say. */
+  slot: number | null;
 }
 
 /**
@@ -173,7 +194,7 @@ function asWire(bytes: Uint8Array): VersionedTransaction {
  */
 export async function simulate(rpc: WriteRpc, tx: Transaction | Uint8Array, watch: WatchList | null): Promise<SimOutcome> {
   const vtx = tx instanceof Uint8Array ? asWire(tx) : new VersionedTransaction(tx.compileMessage());
-  const addresses = watch ? [watch.signer, ...watch.tokenAccounts.map((t) => t.account), ...(watch.solAccounts ?? [])].map((k) => k.toBase58()) : [];
+  const addresses = watch ? [watch.signer, ...watch.tokenAccounts.map((t) => t.account), ...solWatched(watch)].map((k) => k.toBase58()) : [];
   const r = await rpc.simulateTransaction(vtx, {
     sigVerify: false,
     replaceRecentBlockhash: false,
@@ -191,13 +212,42 @@ export async function simulate(rpc: WriteRpc, tx: Transaction | Uint8Array, watc
     unitsConsumed: typeof v.unitsConsumed === 'number' ? v.unitsConsumed : undefined,
     loadedAccountsDataSize: typeof loaded === 'number' ? loaded : undefined,
     accounts: Array.isArray(v.accounts) ? (v.accounts as SimOutcome['accounts']) : null,
+    slot: slotOf(r),
   };
+}
+
+/** How many runs a read is matched against before giving up on one block. */
+const ONE_BLOCK_TRIES = 4;
+
+/** Why a run was not measured: no read and run ever came from the same block. */
+export const NEVER_ONE_BLOCK = 'the network kept moving between reading your wallet and testing this';
+
+/**
+ * Run `tx` and measure it against the watched accounts AS THE RUN FOUND THEM. The read and the
+ * run are two calls, and the chain can move on between them: SOL that reached the wallet in
+ * between would count as the transaction's. Each answer names the confirmed block it came from,
+ * and a confirmed block's state no longer changes, so a read and a run on the same block saw the
+ * same wallet. When they differ, whichever is older is done again, until a pair meets or the
+ * tries run out: then there is no measurement (a string). A run that fails needs none.
+ */
+export async function simulateOnOneBlock(rpc: WriteRpc, tx: Transaction | Uint8Array, watch: WatchList, first: BlockRead): Promise<{ sim: SimOutcome; pre: PreState } | string> {
+  const same = (a: number | null, b: number | null) => a !== null && a === b;
+  let read = first;
+  let sim = await simulate(rpc, tx, watch);
+  for (let tries = 1; ; tries++) {
+    if (!sim.ok || same(read.slot, sim.slot)) return { sim, pre: read.pre };
+    if (tries === ONE_BLOCK_TRIES) return NEVER_ONE_BLOCK;
+    read = await readPreState(rpc, watch);
+    if (same(read.slot, sim.slot)) return { sim, pre: read.pre };
+    sim = await simulate(rpc, tx, watch);
+  }
 }
 
 /** The signer's balance changes, from pre-state and simulated post-state. */
 export function simulatedEffect(watch: WatchList, pre: PreState, post: SimOutcome['accounts']): SimulatedEffect | string {
   const sols = watch.solAccounts ?? [];
-  if (!post || post.length !== 1 + watch.tokenAccounts.length + sols.length) {
+  const mayOpen = watch.mayOpen ?? [];
+  if (!post || post.length !== 1 + watch.tokenAccounts.length + sols.length + mayOpen.length) {
     return 'the simulation did not report the balances it was asked for';
   }
   const signerPost = post[0];
@@ -228,16 +278,92 @@ export function simulatedEffect(watch: WatchList, pre: PreState, post: SimOutcom
     account,
     delta: BigInt(post[1 + watch.tokenAccounts.length + i]?.lamports ?? 0) - (pre.sol?.get(account.toBase58()) ?? 0n),
   }));
-  return { signerLamportsDelta, tokenDeltas, ...(sols.length ? { solDeltas } : {}) };
+  // A deposit only where there was no account: SOL reaching one that already existed is a
+  // payment, not an opening. And only into an account opened for the signer (notOpenedFor):
+  // SOL reaching any other new account is said as such, and refused (checkEffect).
+  const openings = mayOpen.map((account, i): NonNullable<SimulatedEffect['opened']>[number] => {
+    const p = post[1 + watch.tokenAccounts.length + sols.length + i];
+    const lamports = BigInt(p?.lamports ?? 0);
+    if (!p || lamports === 0n || (pre.sol?.get(account.toBase58()) ?? 0n) !== 0n) return { account, deposit: 0n };
+    const raw = Array.isArray(p.data) ? p.data[0] : undefined;
+    const data = typeof raw === 'string' ? b64ToBytes(raw) : new Uint8Array(0);
+    const why = notOpenedFor(watch.signer, account, p.owner, data);
+    return why ? { account, deposit: 0n, notOpened: why } : { account, deposit: lamports, size: data.length };
+  });
+  return { signerLamportsDelta, tokenDeltas, ...(sols.length ? { solDeltas } : {}), ...(mayOpen.length ? { opened: openings } : {}) };
 }
+
+const SYSTEM_PROGRAM = '11111111111111111111111111111111';
+const TOKEN_PROGRAMS: ReadonlySet<string> = new Set([TOKEN_PROGRAM_ID.toBase58(), TOKEN_2022_PROGRAM_ID.toBase58()]);
+
+/** Pump.fun's AMM (keeper/directLegs.ts PUMP_AMM): on a wallet's first buy there it opens the wallet's volume account. */
+const PUMP_AMM = new PublicKey('pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA');
+/**
+ * The programs known to open an account for the wallet inside an aggregator's swap, and the
+ * one address each opens it at for that wallet. Any other program's new account is refused:
+ * this site cannot tell whose it is.
+ */
+const OPENS_FOR_WALLET: ReadonlyMap<string, (signer: PublicKey) => PublicKey> = new Map([
+  [PUMP_AMM.toBase58(), (signer: PublicKey) => PublicKey.findProgramAddressSync([new TextEncoder().encode('user_volume_accumulator'), signer.toBytes()], PUMP_AMM)[0]],
+]);
+
+/**
+ * Why a new account that SOL reached was not opened for `signer`, or null when it was: an
+ * account a program opened (owned by a program, holding its data), at an address only that
+ * program signs for (off the curve: no one holds a key to it), and then either a token
+ * account that is the signer's alone (tokenAccountNotYours), or the account a known program
+ * (OPENS_FOR_WALLET) opens for the signer, at the very address it opens it at.
+ */
+function notOpenedFor(signer: PublicKey, account: PublicKey, owner: string | undefined, data: Uint8Array): string | null {
+  if (owner === undefined) return 'the network did not say what it is';
+  if (owner === SYSTEM_PROGRAM || data.length === 0) return 'it is a plain wallet';
+  if (PublicKey.isOnCurve(account.toBytes())) return 'someone holds a key to it';
+  if (TOKEN_PROGRAMS.has(owner)) return tokenAccountNotYours(signer, data);
+  const opensAt = OPENS_FOR_WALLET.get(owner);
+  if (!opensAt) return 'this site does not know whose account that program keeps';
+  return opensAt(signer).equals(account) ? null : 'it is not your account at that program';
+}
+
+/**
+ * Why a token account is not the signer's alone, or null when it is, read from the base
+ * layout both token programs share: the signer holds it, no one else may move what it holds
+ * (no delegate), and no one else can close it and take its SOL (no close authority, or the
+ * signer). An account opened for a wallet in a swap has neither.
+ */
+function tokenAccountNotYours(signer: PublicKey, data: Uint8Array): string | null {
+  if (data.length < TOKEN_ACCOUNT_SIZE || !new PublicKey(data.subarray(32, 64)).equals(signer)) return 'it is a token account someone else holds';
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  if (view.getUint32(72, true) !== 0) return 'someone else may move what it holds';
+  if (view.getUint32(129, true) !== 0 && !new PublicKey(data.subarray(133, 165)).equals(signer)) return 'someone else can close it and take its SOL';
+  return null;
+}
+
+/** An account's header, which rent counts as bytes (the network's ACCOUNT_STORAGE_OVERHEAD). */
+export const ACCOUNT_HEADER_BYTES = 128n;
+/** The network's rent per byte, header counted, from a token account's rent as read. */
+export const rentPerByteOf = (rents: Rents): bigint => rents.tokenAccount / (ACCOUNT_HEADER_BYTES + BigInt(TOKEN_ACCOUNT_SIZE));
+
+/** What the `mayOpen` accounts took together as opening deposits. */
+export const openedLamports = (effect: SimulatedEffect): bigint => (effect.opened ?? []).reduce((n, o) => n + o.deposit, 0n);
 
 /** Does the simulated effect fall inside the expectation? `null` = yes, else the reason. */
 export function checkEffect(effect: SimulatedEffect, expect: Expectation, networkFees: bigint): string | null {
+  // Deposits for accounts a step this site did not write opened: held under their own
+  // ceiling, then allowed on top of what the screen says, and not a lamport more.
+  const notOpened = effect.opened?.find((o) => o.notOpened);
+  if (notOpened) return `the simulation shows SOL going to a new account that was not opened for your wallet (${notOpened.notOpened})`;
+  const deposits = openedLamports(effect);
+  if (deposits > (expect.maxOpened ?? 0n)) return 'the simulation shows new accounts taking more SOL than this screen says';
+  // Each deposit is its account's rent and no more: a lamport past it is SOL paid away.
+  const perByte = expect.rentPerByte;
+  if (perByte !== undefined && effect.opened?.some((o) => o.deposit > perByte * (ACCOUNT_HEADER_BYTES + BigInt(o.size ?? 0)))) {
+    return 'the simulation shows a new account taking more SOL than its rent';
+  }
   const loss = -effect.signerLamportsDelta;
-  if (loss > expect.maxSolOut + networkFees) {
+  if (loss > expect.maxSolOut + deposits + networkFees) {
     return 'the simulation shows more SOL leaving your wallet than this screen says';
   }
-  if (expect.minSolIn !== undefined && effect.signerLamportsDelta + networkFees < expect.minSolIn) {
+  if (expect.minSolIn !== undefined && effect.signerLamportsDelta + deposits + networkFees < expect.minSolIn) {
     return 'the simulation shows less SOL arriving than this screen says';
   }
   for (const t of expect.tokens) {
@@ -295,7 +421,7 @@ export async function buildAndSimulate(rpc: WriteRpc, spec: BuildSpec): Promise<
 
   let blockhash: string;
   let lastValidBlockHeight: number;
-  let pre: PreState;
+  let early: BlockRead;
   let rents: Rents;
   try {
     const [bh, preState, tokenRent] = await Promise.all([
@@ -305,7 +431,7 @@ export async function buildAndSimulate(rpc: WriteRpc, spec: BuildSpec): Promise<
     ]);
     blockhash = bh.blockhash;
     lastValidBlockHeight = bh.lastValidBlockHeight;
-    pre = preState;
+    early = preState;
     rents = { tokenAccount: BigInt(tokenRent) };
   } catch (e) {
     return notRead('build', `Could not read the network to prepare this: ${clipDetail(e)}`);
@@ -365,13 +491,15 @@ export async function buildAndSimulate(rpc: WriteRpc, spec: BuildSpec): Promise<
     return notSent('build', `This transaction is too large for Solana (${sizeBytes} of ${sizeLimit} bytes). Try a shorter name or link.`);
   }
 
-  // Pass 2: the FINAL bytes, with the balance read-back.
-  let second: SimOutcome;
+  // Pass 2: the FINAL bytes, with the balance read-back, measured against the wallet on the block it ran on.
+  let measured: { sim: SimOutcome; pre: PreState } | string;
   try {
-    second = await simulate(rpc, wire.version === 1 ? wire.bytes : wire.tx, spec.watch);
+    measured = await simulateOnOneBlock(rpc, wire.version === 1 ? wire.bytes : wire.tx, spec.watch, early);
   } catch (e) {
     return notRead('simulate', `Could not run the safety check: ${clipDetail(e)}`);
   }
+  if (typeof measured === 'string') return notRead('simulate', `The safety check could not confirm this: ${measured}.`);
+  const { sim: second, pre } = measured;
   if (!second.ok) {
     const why = explainFailure(second.err, second.logs, spec.intent.cfg, spec.kind);
     return lagged(second) ? notRead('simulate', why.message) : notSent('simulate', why.message, second.logs);
@@ -389,6 +517,10 @@ export async function buildAndSimulate(rpc: WriteRpc, spec: BuildSpec): Promise<
   const summary = spec.summarize(decoded.steps);
   if (typeof summary === 'string') return notSent('build', summary);
 
+  // The deposits this run showed are the ones on the screen: the check after signing holds to them exactly.
+  const deposits = openedLamports(effect);
+  const shown = effect.opened ? { ...expect, maxOpened: deposits } : expect;
+
   const prepared: PreparedTx = {
     kind: spec.kind,
     payer: signer,
@@ -402,12 +534,12 @@ export async function buildAndSimulate(rpc: WriteRpc, spec: BuildSpec): Promise<
       baseLamports,
       priorityLamports: priorityFee,
       priorityFeeRead: priority.read,
-      newAccountRentLamports: spec.newAccountRent(pre, rents),
+      newAccountRentLamports: spec.newAccountRent(pre, rents) + deposits,
     },
     steps: decoded.steps,
     simulated: effect,
     summary,
-    check: { intent: spec.intent, expect, body: serializeBody(spec.body), watch: spec.watch, pre },
+    check: { intent: spec.intent, expect: shown, body: serializeBody(spec.body), watch: spec.watch, pre },
   };
   return { ok: true, prepared };
 }

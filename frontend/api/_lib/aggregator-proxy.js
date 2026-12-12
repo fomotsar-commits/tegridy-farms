@@ -238,6 +238,10 @@ function extractCatchAllPath(query) {
  * @param {(segments: string[], query: object) => string | null} [cfg.edgeCache]
  *   — the Cache-Control for a read the edge may share, or null. Asked only for a
  *   200 answer to a GET; every other answer is private, no-store.
+ * @param {(segments: string[], query: object) => { identifier: string, limit: number, globalLimit: number, windowSec: number } | null} [cfg.pathLimit]
+ *   — a bucket of a path's own (or of a request its query marks), checked before the
+ *   provider's: per IP (`limit`) and in total (`globalLimit`), each a window of
+ *   `windowSec`. Null: the provider's alone.
  */
 export async function runProxy(req, res, cfg) {
   setCors(req, res);
@@ -259,6 +263,20 @@ export async function runProxy(req, res, cfg) {
   // gate WITHOUT it — and tightened with the Sec-Fetch-Site check.
   if (!isRequestOriginAllowed(req)) {
     return res.status(403).json({ error: "Origin not allowed" });
+  }
+
+  // A path with a bucket of its own (cfg.pathLimit) is held to it FIRST, per IP and in total:
+  // a request it refuses spends nothing of the provider's buckets, so asking that one path
+  // again and again cannot use up what the provider's other paths share. pathLimit answers
+  // an exact path only, so reading the path before the path checks below admits nothing
+  // they refuse; a request it admits is still held to the provider's buckets after it.
+  // Its bucket is a share of the provider's plan, which every instance spends together:
+  // only the shared store holds it (sharedOnly), so with Upstash missing or failing the
+  // path is refused rather than counted per instance (_lib/ratelimit.js refuseUnshared).
+  const own = cfg.pathLimit ? cfg.pathLimit(extractCatchAllPath(req.query).split("/").filter(Boolean), req.query || {}) : null;
+  if (own) {
+    if (!(await checkRateLimit(req, res, { limit: own.limit, windowSec: own.windowSec, identifier: own.identifier, sharedOnly: true }))) return;
+    if (!(await checkGlobalLimit(res, { limit: own.globalLimit, windowSec: own.windowSec, identifier: own.identifier, sharedOnly: true }))) return;
   }
 
   // Rate limit (Upstash). Fails closed in production via _lib/ratelimit.js.
@@ -290,6 +308,7 @@ export async function runProxy(req, res, cfg) {
   if (segments.length === 0 || !cfg.matchPath(segments)) {
     return res.status(404).json({ error: "Not found" });
   }
+
 
   // Body cap (POST only)
   const { body: reqBody, tooLarge, parseError } = getBodyOrTooLarge(req);

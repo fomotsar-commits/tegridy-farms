@@ -67,6 +67,7 @@ const state = { priceImpact: 99.99 as number | null, impactBlocked: true };
 
 vi.mock('../hooks/useSwap', () => ({
   useSwap: () => ({
+    pendingSwap: { held: false, waiting: false, shown: [], asked: [] },
     fromToken: BNKR,
     toToken: ETH,
     setFromToken: vi.fn(),

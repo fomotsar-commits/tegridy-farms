@@ -21,12 +21,16 @@
       "maxDuration": 30
     },
     "api/outside-prices.js": {
-      "maxDuration": 60
+      "maxDuration": 15
+    },
+    "api/outside-prices-run.js": {
+      "maxDuration": 90
     }
   },
   "crons": [
     { "path": "/api/launch-upload?sweep=1", "schedule": "*/15 * * * *" },
-    { "path": "/api/venue-volume-count", "schedule": "*/5 * * * *" }
+    { "path": "/api/venue-volume-count", "schedule": "*/5 * * * *" },
+    { "path": "/api/outside-prices-run", "schedule": "0,3,7,10,14,17,21,24,28,31,35,38,42,45,49,52,56 * * * *" }
   ],
   "headers": [
     {
@@ -230,6 +234,9 @@
     { "source": "/record/:path*", "destination": "/api/aggregator?resource=record&path=:path*" },
     { "source": "/position/:id.json", "destination": "/api/aggregator?resource=position&id=:id" },
     { "source": "/position/:path*", "destination": "/api/aggregator?resource=position&path=:path*" },
+    { "source": "/brick/:id.json", "destination": "/api/aggregator?resource=brick&id=:id" },
+    { "source": "/share/moment/:file(brick-[1-9A-HJ-NP-Za-km-z]{32,44}-[1-9A-HJ-NP-Za-km-z]{32,44}\\.gif)", "has": [{ "type": "header", "key": "sec-fetch-dest", "value": "empty" }], "destination": "https://memetics.wtf/share/moment/:file" },
+    { "source": "/share/moment/:file(add-[1-9A-HJ-NP-Za-km-z]{32,44}-[1-9A-HJ-NP-Za-km-z]{32,44}\\.gif)", "has": [{ "type": "header", "key": "sec-fetch-dest", "value": "empty" }], "destination": "https://memetics.wtf/share/moment/:file" },
     { "source": "/mint/:mint.json", "destination": "/api/aggregator?resource=mint&mint=:mint" },
     { "source": "/mint/(.*)", "destination": "/mint/default.json" },
     { "source": "/share/moment/:file((?:shore|flash)-(?:[a-z0-9]+|[1-9A-HJ-NP-Za-km-z]{32,44}(?:-(?:usdc|bayla|bobo|soy|brainlet|rizz))?)\\.gif)", "has": [{ "type": "header", "key": "sec-fetch-dest", "value": "empty" }], "destination": "https://memetics.wtf/share/moment/:file" },
