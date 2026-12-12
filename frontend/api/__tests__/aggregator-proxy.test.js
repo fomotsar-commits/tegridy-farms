@@ -338,6 +338,205 @@ describe("aggregator proxy — jupiter swap (POST path)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0][0])).toContain("swap/v1/swap");
   });
+
+  it("accepts POST /swap/v1/swap-instructions (a split order's one aggregator instruction)", async () => {
+    const req = makeReq({
+      method: "POST",
+      query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions"] },
+      body: { userPublicKey: "abc", feeAccount: "def", quoteResponse: { x: 1 }, wrapAndUnwrapSol: false },
+    });
+    const { res, statusSpy } = makeRes();
+    await handler(req, res);
+    expect(statusSpy).toHaveBeenCalledWith(200);
+    expect(String(fetchMock.mock.calls[0][0])).toContain("swap/v1/swap-instructions");
+  });
+
+  it("holds swap-instructions to a bucket of its own, per visitor and in all; swap does not touch it", async () => {
+    const { checkRateLimit, checkGlobalLimit } = await import("../_lib/ratelimit.js");
+    const body = { userPublicKey: "abc", quoteResponse: { x: 1 } };
+    const own = expect.objectContaining({ identifier: "jupiter-split", limit: 12, windowSec: 60 });
+    // Its own per-visitor bucket says no: nothing reaches Jupiter.
+    checkRateLimit.mockImplementation(async (_req, _res, o) => o.identifier !== "jupiter-split");
+    try {
+      await handler(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions"] }, body }), makeRes().res);
+      expect(checkRateLimit).toHaveBeenCalledWith(expect.anything(), expect.anything(), own);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      checkRateLimit.mockImplementation(async () => true);
+    }
+    // Its own total says no: nothing reaches Jupiter either.
+    checkGlobalLimit.mockImplementation(async (_res, o) => o.identifier !== "jupiter-split");
+    try {
+      await handler(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions"] }, body }), makeRes().res);
+      expect(checkGlobalLimit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ identifier: "jupiter-split", limit: 20 }));
+      expect(fetchMock).not.toHaveBeenCalled();
+      // A whole swap is held to Jupiter's buckets only, and goes through.
+      checkRateLimit.mockClear();
+      checkGlobalLimit.mockClear();
+      const whole = makeRes();
+      await handler(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap"] }, body }), whole.res);
+      expect(whole.statusSpy).toHaveBeenCalledWith(200);
+      expect([...checkRateLimit.mock.calls.map((c) => c[2].identifier), ...checkGlobalLimit.mock.calls.map((c) => c[1].identifier)]).toEqual(["jupiter", "jupiter"]);
+    } finally {
+      checkGlobalLimit.mockImplementation(async () => true);
+    }
+  });
+
+  it("split asks its own bucket refuses spend nothing of Jupiter's: the visitor's next swap still goes through", async () => {
+    // Counting buckets, as Upstash keeps them: per IP per identifier, and in total.
+    const { checkRateLimit, checkGlobalLimit } = await import("../_lib/ratelimit.js");
+    const used = new Map();
+    const take = (key, limit) => {
+      const n = (used.get(key) ?? 0) + 1;
+      used.set(key, n);
+      return n <= limit;
+    };
+    checkRateLimit.mockImplementation(async (_req, _res, o) => take(`ip:${o.identifier}`, o.limit));
+    checkGlobalLimit.mockImplementation(async (_res, o) => take(`all:${o.identifier}`, o.limit));
+    try {
+      const body = { userPublicKey: "abc", quoteResponse: { x: 1 } };
+      const split = () => handler(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions"] }, body }), makeRes().res);
+      // Twelve reach Jupiter; the next 48 are refused by the split's own bucket.
+      for (let i = 0; i < 60; i++) await split();
+      expect(fetchMock).toHaveBeenCalledTimes(12);
+      // The visitor's Jupiter allowance (60 a minute) holds only the twelve that went through.
+      expect(used.get("ip:jupiter")).toBe(12);
+      const whole = makeRes();
+      await handler(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap"] }, body }), whole.res);
+      expect(whole.statusSpy).toHaveBeenCalledWith(200);
+      expect(fetchMock).toHaveBeenCalledTimes(13);
+    } finally {
+      checkRateLimit.mockImplementation(async () => true);
+      checkGlobalLimit.mockImplementation(async () => true);
+    }
+  });
+
+  // A quote as lib/jupiter.ts asks for it; `split: "1"` marks one of a split's.
+  const quoteQuery = (extra = {}) => ({
+    provider: "jupiter",
+    path: ["swap", "v1", "quote"],
+    inputMint: "So11111111111111111111111111111111111111112",
+    outputMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    amount: "1000",
+    slippageBps: "50",
+    ...extra,
+  });
+
+  it("holds a split's quotes (marked split=1) to the split's bucket, and never sends the marker on; an ordinary quote is not held to it", async () => {
+    const { checkRateLimit, checkGlobalLimit } = await import("../_lib/ratelimit.js");
+    // The split's own per-visitor bucket says no: its quote does not reach Jupiter.
+    checkRateLimit.mockImplementation(async (_req, _res, o) => o.identifier !== "jupiter-split");
+    try {
+      await handler(makeReq({ query: quoteQuery({ split: "1", maxAccounts: "40" }) }), makeRes().res);
+      expect(checkRateLimit).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ identifier: "jupiter-split", limit: 12, sharedOnly: true }));
+      expect(fetchMock).not.toHaveBeenCalled();
+      // An ordinary quote is held to Jupiter's buckets only, and goes through.
+      checkRateLimit.mockClear();
+      checkGlobalLimit.mockClear();
+      const plain = makeRes();
+      await handler(makeReq({ query: quoteQuery() }), plain.res);
+      expect(plain.statusSpy).toHaveBeenCalledWith(200);
+      expect([...checkRateLimit.mock.calls.map((c) => c[2].identifier), ...checkGlobalLimit.mock.calls.map((c) => c[1].identifier)]).toEqual(["jupiter", "jupiter"]);
+    } finally {
+      checkRateLimit.mockImplementation(async () => true);
+    }
+    // Admitted, a split's quote reaches Jupiter without its marker.
+    const marked = makeRes();
+    await handler(makeReq({ query: quoteQuery({ split: "1" }) }), marked.res);
+    expect(marked.statusSpy).toHaveBeenCalledWith(200);
+    const sent = String(fetchMock.mock.calls.at(-1)[0]);
+    expect(sent).toContain("swap/v1/quote?");
+    expect(sent).toContain("amount=1000");
+    expect(sent).not.toContain("split");
+  });
+
+  it("a split's quotes and its swap-instructions are one count: four presses go (three asks each), the fifth reaches Jupiter with nothing, and an ordinary quote still goes", async () => {
+    const { checkRateLimit, checkGlobalLimit } = await import("../_lib/ratelimit.js");
+    const used = new Map();
+    const take = (key, limit) => {
+      const n = (used.get(key) ?? 0) + 1;
+      used.set(key, n);
+      return n <= limit;
+    };
+    checkRateLimit.mockImplementation(async (_req, _res, o) => take(`ip:${o.identifier}`, o.limit));
+    checkGlobalLimit.mockImplementation(async (_res, o) => take(`all:${o.identifier}`, o.limit));
+    try {
+      // A press asks for the whole order's quote, its part's quote, then its part's instruction.
+      const press = async () => {
+        await handler(makeReq({ query: quoteQuery({ split: "1" }) }), makeRes().res);
+        await handler(makeReq({ query: quoteQuery({ split: "1", maxAccounts: "40" }) }), makeRes().res);
+        await handler(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions"] }, body: { userPublicKey: "abc", quoteResponse: { x: 1 } } }), makeRes().res);
+      };
+      for (let i = 0; i < 5; i++) await press();
+      expect(fetchMock).toHaveBeenCalledTimes(12);
+      expect(used.get("ip:jupiter")).toBe(12);
+      const plain = makeRes();
+      await handler(makeReq({ query: quoteQuery() }), plain.res);
+      expect(plain.statusSpy).toHaveBeenCalledWith(200);
+      expect(fetchMock).toHaveBeenCalledTimes(13);
+    } finally {
+      checkRateLimit.mockImplementation(async () => true);
+      checkGlobalLimit.mockImplementation(async () => true);
+    }
+  });
+
+  it("with the shared counter down (Upstash missing or failing), split asks are refused before Jupiter; a quote or swap still goes", async () => {
+    // What ratelimit.js does then: a sharedOnly bucket is refused (503); any other is counted on this instance.
+    const { checkRateLimit, checkGlobalLimit } = await import("../_lib/ratelimit.js");
+    const down = (res, o) => {
+      if (!o.sharedOnly) return true;
+      res.status(503).json({ error: "Service temporarily unavailable" });
+      return false;
+    };
+    checkRateLimit.mockImplementation(async (_req, res, o) => down(res, o));
+    checkGlobalLimit.mockImplementation(async (res, o) => down(res, o));
+    try {
+      const body = { userPublicKey: "abc", quoteResponse: { x: 1 } };
+      const split = makeRes();
+      await handler(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions"] }, body }), split.res);
+      expect(split.statusSpy).toHaveBeenCalledWith(503);
+      const splitQuote = makeRes();
+      await handler(makeReq({ query: quoteQuery({ split: "1", maxAccounts: "40" }) }), splitQuote.res);
+      expect(splitQuote.statusSpy).toHaveBeenCalledWith(503);
+      expect(fetchMock).not.toHaveBeenCalled();
+      const whole = makeRes();
+      await handler(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap"] }, body }), whole.res);
+      expect(whole.statusSpy).toHaveBeenCalledWith(200);
+      const plain = makeRes();
+      await handler(makeReq({ query: quoteQuery() }), plain.res);
+      expect(plain.statusSpy).toHaveBeenCalledWith(200);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      checkRateLimit.mockImplementation(async () => true);
+      checkGlobalLimit.mockImplementation(async () => true);
+    }
+  });
+
+  it("still refuses any other swap/v1 path", async () => {
+    const req = makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions-x"] }, body: {} });
+    const { res, statusSpy } = makeRes();
+    await handler(req, res);
+    expect(statusSpy).not.toHaveBeenCalledWith(200);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses swap-instructions while swaps in our own pools are off (no split asks for it), and still admits swap", async () => {
+    vi.resetModules();
+    vi.doMock("../../src/lib/solana/swap/ownPoolSwapMode.js", () => ({ OWN_POOL_SWAPS: "off" }));
+    try {
+      const off = (await import(AGG_HANDLER)).default;
+      const body = { userPublicKey: "abc", quoteResponse: { x: 1 } };
+      const split = makeRes();
+      await off(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap-instructions"] }, body }), split.res);
+      expect(split.statusSpy).toHaveBeenCalledWith(404);
+      expect(fetchMock).not.toHaveBeenCalled();
+      const whole = makeRes();
+      await off(makeReq({ method: "POST", query: { provider: "jupiter", path: ["swap", "v1", "swap"] }, body }), whole.res);
+      expect(whole.statusSpy).toHaveBeenCalledWith(200);
+    } finally {
+      vi.doUnmock("../../src/lib/solana/swap/ownPoolSwapMode.js");
+    }
+  });
 });
 
 describe("aggregator proxy — jupiter trending + price paths", () => {

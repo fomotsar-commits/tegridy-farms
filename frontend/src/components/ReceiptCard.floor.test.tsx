@@ -342,7 +342,9 @@ describe('a buy and a sale keep the shore (answer thirty)', () => {
     expect(screen.getByTestId('receipt-shore-slot')).toBeInTheDocument();
     expect(card().style.border).toBe('1px solid rgba(139, 92, 246, 0.45)');
     act(() => closeReceipt());
-    act(() => raiseReceipt(add({ ...over, lps: 9 })));
+    // A card rises once per signature: the count reaches it as it does in the app, read into it.
+    act(() => settleReceipt(SIG, { lps: 9 }));
+    act(() => { reopenReceipt(); });
     expect(html()).toBe(before);
     rise();
     pass(3000);
