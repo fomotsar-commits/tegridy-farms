@@ -38,6 +38,9 @@ permissions:
 env:
   SOLANA_VERSION: v2.3.0
   ANCHOR_VERSION: 0.32.1
+  # Every build here is SBPF v3 with platform-tools v1.54 (`--tools-version v1.54 --arch v3`):
+  # since 2026-12-10 (SIMD-0500) mainnet refuses to deploy or upgrade a v0, v1 or v2 program.
+  # cargo build-sbf 2.3.0 with these flags built the fee-sweep and ladder upgrade packs' files.
 
 jobs:
   build-deployable:
@@ -153,9 +156,9 @@ jobs:
           rm -f "$SO"
           build() {
             if [ "$CLUSTER" = "devnet" ]; then
-              cargo build-sbf --features devnet -- --locked 2>&1 | tee -a /tmp/build.log
+              cargo build-sbf --tools-version v1.54 --arch v3 --features devnet -- --locked 2>&1 | tee -a /tmp/build.log
             else
-              cargo build-sbf -- --locked 2>&1 | tee -a /tmp/build.log
+              cargo build-sbf --tools-version v1.54 --arch v3 -- --locked 2>&1 | tee -a /tmp/build.log
             fi
           }
           : > /tmp/build.log
@@ -172,6 +175,8 @@ jobs:
             grep -B3 "exceeded max offset" /tmp/build.log
             exit 1
           fi
+          FLAGS=$(od -An -t u4 -j 48 -N 4 "$SO" | tr -d ' ')
+          [ "$FLAGS" = "3" ] || { echo "::error::$SO is SBPF v$FLAGS (e_flags at byte 48), not v3: mainnet refuses it"; exit 1; }
           ls -l "$SO"
 
       - name: Report what a deployer must check
@@ -334,10 +339,15 @@ jobs:
           # ran. This workflow publishes what it finds.
           rm -f "$SO" "$IDL"
           : > /tmp/build.log
+          # anchor hands the words after -- to its IDL step (a host cargo test) too, which refuses
+          # --arch: the program builds with --no-idl, and the IDL on its own.
+          mkdir -p target/idl
           if [ "$CLUSTER" = "devnet" ]; then
-            anchor build -p bayla_ladder -- --features devnet 2>&1 | tee -a /tmp/build.log
+            anchor build -p bayla_ladder --no-idl -- --tools-version v1.54 --arch v3 --features devnet 2>&1 | tee -a /tmp/build.log
+            anchor idl build -p bayla_ladder -o "$IDL" -- --features devnet 2>&1 | tee -a /tmp/build.log
           else
-            anchor build -p bayla_ladder 2>&1 | tee -a /tmp/build.log
+            anchor build -p bayla_ladder --no-idl -- --tools-version v1.54 --arch v3 2>&1 | tee -a /tmp/build.log
+            anchor idl build -p bayla_ladder -o "$IDL" 2>&1 | tee -a /tmp/build.log
           fi
           test -f "$SO"  || { echo "::error::no $SO - the program was NOT compiled"; exit 1; }
           test -f "$IDL" || { echo "::error::no $IDL - a client cannot be written without it"; exit 1; }
@@ -348,6 +358,8 @@ jobs:
             grep -B3 "exceeded max offset" /tmp/build.log
             exit 1
           fi
+          FLAGS=$(od -An -t u4 -j 48 -N 4 "$SO" | tr -d ' ')
+          [ "$FLAGS" = "3" ] || { echo "::error::$SO is SBPF v$FLAGS (e_flags at byte 48), not v3: mainnet refuses it"; exit 1; }
           ls -l "$SO" "$IDL"
 
       - name: Assert the artifact's identity is what was ASKED for
