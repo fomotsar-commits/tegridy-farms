@@ -67,6 +67,7 @@ vi.mock('../components/swap/DCATab', () => ({ DCATab: () => <p>the DCA form</p> 
 
 vi.mock('../hooks/useSwap', () => ({
   useSwap: ({ chainId }: { chainId: number }) => ({
+    pendingSwap: { held: false, waiting: false, shown: [], asked: [] },
     swapChainId: chainId,
     fromToken: null,
     toToken: null,

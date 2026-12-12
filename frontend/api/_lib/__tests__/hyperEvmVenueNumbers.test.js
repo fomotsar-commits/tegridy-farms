@@ -4,7 +4,7 @@
 // to the site's, so the two sides never disagree on whether HyperEVM is counted.
 import { describe, it, expect } from "vitest";
 import { encodeAbiParameters } from "viem";
-import { HYPEREVM_V3, V3_SWAP_TOPIC, hyperEvmCounted, listV3Pools, readHyperEvm, v3SwapLeg } from "../../../scripts/lib/venue-volume-chain.mjs";
+import { HYPEREVM_V3, V3_SWAP_TOPIC, evmRpc, hyperEvmCounted, listV3Pools, readHyperEvm, v3SwapLeg } from "../../../scripts/lib/venue-volume-chain.mjs";
 import { legUsd } from "../../../scripts/venue-volume.mjs";
 import { VOLUME_SOURCES, summarize, volumeSources } from "../venueVolumePolicy.js";
 import { readHyperEvmTvl, tvlChainNames } from "../venueTvl.js";
@@ -111,6 +111,33 @@ describe("reading HyperEVM", () => {
     expect(got.cursor).toEqual({ block: 2500 });
     const reads = asked.filter((a) => a.method === "eth_getLogs").map((a) => [Number(a.params[0].fromBlock), Number(a.params[0].toBlock), a.params[0].topics[0]]);
     expect(reads).toEqual([[100, 1099, V3_SWAP_TOPIC], [1100, 2099, V3_SWAP_TOPIC], [2100, 2500, V3_SWAP_TOPIC]]);
+  });
+
+  it("reads on through the next RPC when Hyperliquid's says rate limited and drpc refuses 1,000 blocks, with no wait", async () => {
+    // As live from 2026-12-10 ~16:55Z: before, every count waited out its time on HyperEVM.
+    const data = encodeAbiParameters([{ type: "int256" }, { type: "int256" }, { type: "uint160" }, { type: "uint128" }, { type: "int24" }], [10n ** 18n, -62_000_000n, 1n, 1n, 0]);
+    const log = { address: POOL, blockNumber: "0x" + (1500).toString(16), topics: [V3_SWAP_TOPIC, "0x" + "0".repeat(24) + "aa".repeat(20)], data, transactionHash: "0xabc", logIndex: "0x1" };
+    const { call: answer } = chain({ logs: [log] });
+    const logsFrom = [];
+    const fetchImpl = async (url, init) => {
+      const { method, params } = JSON.parse(init.body);
+      const span = method === "eth_getLogs" ? Number(params[0].toBlock) - Number(params[0].fromBlock) + 1 : 0;
+      const reply = (body, status = 200) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, ...body }), { status });
+      if (url === "https://rpc.hyperliquid.xyz/evm" && method === "eth_getLogs") return reply({ error: { code: -32005, message: "rate limited" } });
+      if (url === "https://hyperliquid.drpc.org" && span > 100) return reply({ error: { code: 35, message: "ranges over 100 blocks are not supported on free plan" } }, 400);
+      if (method === "eth_getLogs") logsFrom.push(url);
+      return reply({ result: await answer(method, params) });
+    };
+    const waits = [];
+    const call = evmRpc({ fetchImpl, rpcs: HYPEREVM_V3.rpcs, wait: async (ms) => waits.push(ms) });
+    const got = await readHyperEvm(call, null, { v3: DEPLOYED });
+    expect(waits).toEqual([]);
+    expect(got.incomplete).toBeUndefined();
+    expect(got.cursor).toEqual({ block: 2500 });
+    expect(got.swaps).toHaveLength(1);
+    expect(logsFrom).toHaveLength(3);
+    expect(logsFrom.every((u) => u !== "https://rpc.hyperliquid.xyz/evm" && u !== "https://hyperliquid.drpc.org")).toBe(true);
+    expect(HYPEREVM_V3.rpcs[0]).toBe("https://rpc.hyperliquid.xyz/evm");
   });
 
   it("refuses to run while not deployed", async () => {
