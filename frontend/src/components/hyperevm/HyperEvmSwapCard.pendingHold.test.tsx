@@ -49,6 +49,7 @@ vi.mock('../../lib/txErrors', async (orig) => ({ ...(await orig<typeof import('.
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 
 import { HyperEvmSwapCard } from './HyperEvmSwapCard';
+import { NO_FUNDS, REQUEST_EXPIRED, walletError } from '../../test-utils/walletErrors';
 
 const HASH = `0x${'e'.repeat(64)}`;
 
@@ -86,8 +87,9 @@ describe('a HyperEVM swap that was not answered', () => {
 
   it('a swap another tab sends while the approval is mining stops this one', async () => {
     h.receipt.mockImplementationOnce(async () => {
-      const key = `tegridy:swap-pending:v1:999:${h.account.address}`;
-      localStorage.setItem(key, JSON.stringify([{ hash: `0x${'f'.repeat(64)}`, nonce: 9, what: '1 HYPE for USDC', sentAt: Date.now() }]));
+      const hash = `0x${'f'.repeat(64)}`;
+      const key = `tegridy:swap-pending:v1:999:${h.account.address}:${hash}`;
+      localStorage.setItem(key, JSON.stringify({ hash, nonce: 9, what: '1 HYPE for USDC', sentAt: Date.now() }));
       return { kind: 'success', receipt: {}, replacement: null };
     });
     renderWithProviders(<HyperEvmSwapCard />);
@@ -118,5 +120,56 @@ describe('a HyperEVM swap behind a transaction that is not a swap', () => {
     localStorage.setItem(`tegridy:swap-pending:v1:999:${h.account.address}`, JSON.stringify([{ hash: `0x${'f'.repeat(64)}`, nonce: 9, what: 'Zap: Stake', sentAt: Date.now(), other: true }]));
     renderWithProviders(<HyperEvmSwapCard />);
     expect(await screen.findByRole('button', { name: 'Waiting for your earlier transaction' })).toBeDisabled();
+  });
+});
+
+describe('a HyperEVM swap while the wallet is still asking', () => {
+  // F1 of the read of #1429: nothing was noted until the wallet gave back a hash.
+  it('a reloaded card holds the swap and says why', async () => {
+    h.send.mockImplementationOnce(() => new Promise(() => {}));
+    renderWithProviders(<HyperEvmSwapCard />);
+    await trySwap();
+    expect(h.send).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    renderWithProviders(<HyperEvmSwapCard />);
+    await trySwap();
+    expect(h.send, 'a second swap was sent while the wallet was still asking about the first').toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Your wallet may have an earlier swap waiting')).toBeInTheDocument();
+    expect(screen.getByTestId('hyperevm-swap-review-button')).toHaveTextContent('Check your wallet first');
+  });
+
+  it('a wallet that says no leaves nothing held', async () => {
+    h.send.mockRejectedValueOnce(Object.assign(new Error('User rejected the request.'), { code: 4001 }));
+    renderWithProviders(<HyperEvmSwapCard />);
+    await trySwap();
+    expect(h.send).toHaveBeenCalledTimes(1);
+    cleanup();
+    renderWithProviders(<HyperEvmSwapCard />);
+    await trySwap();
+    expect(h.send).toHaveBeenCalledTimes(2);
+  });
+});
+
+// F1 of the read of #1462: a request that timed out can still be sent by the wallet.
+describe('a HyperEVM swap and a wallet error that does not say whether it was sent', () => {
+  it('holds the card that asked and says so', async () => {
+    h.send.mockRejectedValueOnce(await walletError(REQUEST_EXPIRED, { via: 'sendTransaction' }));
+    renderWithProviders(<HyperEvmSwapCard />);
+    await trySwap();
+    expect(h.send).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Your wallet may have an earlier swap waiting')).toBeInTheDocument();
+    expect(screen.getByText(/Your wallet did not give a clear answer/)).toBeInTheDocument();
+    await trySwap();
+    expect(h.send, 'a second swap was sent while the first could still go through').toHaveBeenCalledTimes(1);
+  });
+
+  it('control: not enough funds leaves nothing held', async () => {
+    h.send.mockRejectedValueOnce(await walletError(NO_FUNDS, { via: 'sendTransaction' }));
+    renderWithProviders(<HyperEvmSwapCard />);
+    await trySwap();
+    expect(screen.queryByText('Your wallet may have an earlier swap waiting')).toBeNull();
+    await trySwap();
+    expect(h.send).toHaveBeenCalledTimes(2);
   });
 });

@@ -22,8 +22,10 @@ describe('a batch note', () => {
 
   it('survives a reload: it is read back from storage', () => {
     recordPendingSwap(undefined, 1, wallet, `0x${'ab'.repeat(40)}`, 'Zap', { batch: true, other: true });
-    const raw = localStorage.getItem(key)!;
-    expect(JSON.parse(raw)[0]).toMatchObject({ batch: true, other: true });
+    // One entry under the prefix, written as the batch note it is.
+    const entries = Object.keys(localStorage).filter((k) => k.startsWith(key));
+    expect(entries).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem(entries[0]!)!)).toMatchObject({ batch: true, other: true });
     expect(readPendingSwaps(key)).toHaveLength(1);
   });
 

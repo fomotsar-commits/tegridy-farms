@@ -36,11 +36,11 @@ vi.mock('../../hooks/useDCA', async (importOriginal) => ({
     cancelSchedule: vi.fn(),
     pauseSchedule: vi.fn(),
     resumeSchedule: vi.fn(),
-    hold: { held: false, shown: [], noun: 'swap' },
+    hold: { held: false, waiting: false, shown: [], asked: [], noun: 'swap' },
   }),
 }));
 vi.mock('../../hooks/useLimitOrders', () => ({
-  useLimitOrders: () => ({ orders: limit.orders, activeOrders: limit.orders, pastOrders: [], createOrder: vi.fn(), cancelOrder, hold: { held: false, shown: [], noun: 'swap' } }),
+  useLimitOrders: () => ({ orders: limit.orders, activeOrders: limit.orders, pastOrders: [], createOrder: vi.fn(), cancelOrder, hold: { held: false, waiting: false, shown: [], asked: [], noun: 'swap' } }),
 }));
 vi.mock('../../hooks/useCowLimitOrder', () => ({ useCowLimitOrder: () => ({ records: [] }) }));
 

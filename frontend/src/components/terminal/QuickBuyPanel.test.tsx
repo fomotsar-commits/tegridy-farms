@@ -18,7 +18,7 @@ import {
 
 /** The hook's hold on a swap that was sent and not answered; empty unless a case fills it. */
 const hold = vi.hoisted(() => ({
-  now: { held: false as boolean, shown: [] as { hash: string; nonce: number | null; what: string; sentAt: number }[], look: null, release: () => {}, holdsNow: (): boolean => false, noun: 'swap' as 'swap' | 'transaction' },
+  now: { held: false as boolean, waiting: false as boolean, shown: [] as { hash: string; nonce: number | null; what: string; sentAt: number }[], asked: [] as { id: string; what: string; at: number }[], look: null, release: () => {}, holdsNow: (): boolean => false, noun: 'swap' as 'swap' | 'transaction' },
 }));
 
 vi.mock('../../hooks/useSwap', () => ({
@@ -212,11 +212,23 @@ describe('the acknowledgement never contradicts the badge beside it', () => {
 describe('a swap that was sent and not answered', () => {
   it('holds Buy here too, and says why', () => {
     const before = hold.now;
-    hold.now = { ...before, held: true, shown: [{ hash: `0x${'f'.repeat(64)}`, nonce: null, what: '0.1 ETH for TOWELI', sentAt: Date.now() }], holdsNow: () => true };
+    hold.now = { ...before, held: true, waiting: true, shown: [{ hash: `0x${'f'.repeat(64)}`, nonce: null, what: '0.1 ETH for TOWELI', sentAt: Date.now() }], holdsNow: () => true };
     try {
       renderPanel({ token: '0x420698CFdEDdEa6bc78D59bC17798113ad278F9D' });
       expect(within(panel()).getByText('Your earlier swap is not confirmed yet')).toBeInTheDocument();
       expect(within(panel()).getByRole('button', { name: /waiting for your earlier swap/i })).toBeDisabled();
+    } finally {
+      hold.now = before;
+    }
+  });
+
+  it('a prompt that was asked and not answered holds Buy and sends the person to the wallet, not to a wait', () => {
+    const before = hold.now;
+    hold.now = { ...before, held: true, waiting: true, shown: [], asked: [{ id: 'ask0001', what: '0.1 ETH for TOWELI', at: Date.now() }], holdsNow: () => true };
+    try {
+      renderPanel({ token: '0x420698CFdEDdEa6bc78D59bC17798113ad278F9D' });
+      expect(within(panel()).getByText('Your wallet may have an earlier swap waiting')).toBeInTheDocument();
+      expect(within(panel()).getByRole('button', { name: /check your wallet first/i })).toBeDisabled();
     } finally {
       hold.now = before;
     }
@@ -226,7 +238,7 @@ describe('a swap that was sent and not answered', () => {
 describe('a transaction that is not a swap holds Buy', () => {
   it('and the button says transaction, as the notice does', () => {
     const before = hold.now;
-    hold.now = { ...before, held: true, noun: 'transaction', shown: [{ hash: `0x${'f'.repeat(64)}`, nonce: null, what: 'Zap: Stake', sentAt: Date.now() }], holdsNow: () => true };
+    hold.now = { ...before, held: true, waiting: true, noun: 'transaction', shown: [{ hash: `0x${'f'.repeat(64)}`, nonce: null, what: 'Zap: Stake', sentAt: Date.now() }], holdsNow: () => true };
     try {
       renderPanel({ token: '0x420698CFdEDdEa6bc78D59bC17798113ad278F9D' });
       expect(within(panel()).getByText('Your earlier transaction is not confirmed yet')).toBeInTheDocument();

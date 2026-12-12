@@ -21,6 +21,7 @@
  */
 import { UserRejectedRequestError, type ReplacementReason } from 'viem';
 import { getTxUrl } from './explorer';
+import { shortenAddress } from './formatting';
 
 // R080: exported so test mocks can be typed against the same shape. Tests
 // pass vitest mocks (a callable + constructor intersection) which match
@@ -81,7 +82,16 @@ export function extractErrorMessage(err: unknown, fallback = 'Transaction failed
   if (!err) return fallback;
   if (typeof err === 'string') return err;
   const e = err as { shortMessage?: string; message?: string };
-  return e.shortMessage?.trim() || e.message?.trim() || fallback;
+  const said = e.shortMessage?.trim() || e.message?.trim() || fallback;
+  // A send names its wallet, and fails if that wallet left. wagmi's words name it in full, with
+  // the wallet's internal connector name.
+  if ((err as { name?: string }).name === 'ConnectorAccountNotFoundError') {
+    const wallet = /Account "(0x[0-9a-fA-F]{40})"/.exec(said)?.[1];
+    return wallet
+      ? `This was for wallet ${shortenAddress(wallet)}, which is no longer connected. Nothing was sent.`
+      : 'This was for a wallet that is no longer connected. Nothing was sent.';
+  }
+  return said;
 }
 
 /**
@@ -266,6 +276,8 @@ export type UnconfirmedToastLike = {
     description?: string;
     duration?: number;
     action?: { label: string; onClick: (press?: { preventDefault: () => void }) => void };
+    onDismiss?: () => void;
+    onAutoClose?: () => void;
   }) => void;
 };
 
@@ -297,27 +309,55 @@ export const STILL_PENDING_ADVICE =
  * to resend, and a resent add, stake or swap pays twice. A warning, not an error, and long-lived
  * so it can be read. `repeatCost` completes "if it landed, ___", written per call site.
  * A Solana signature is base58, never "0x": that chain has no speed-up or cancel to advise.
+ * `sender` names the wallet that sent it, when another is on screen.
  */
 export function surfaceUnconfirmedTx(
   toast: UnconfirmedToastLike,
-  opts: { hash: string; explorerUrl: string; repeatCost: string },
+  opts: { hash: string; explorerUrl: string; repeatCost: string; sender?: string | null },
 ): void {
   const pending = opts.hash.startsWith('0x') ? ` ${STILL_PENDING_ADVICE}` : '';
+  const from = opts.sender ? ` from wallet ${opts.sender}` : '';
   const id = `unconfirmed-${opts.hash}`;
   unconfirmedShown.set(opts.hash, () => toast.dismiss?.(id));
+  unconfirmedRaised.add(opts.hash);
+  const gone = () => unconfirmedShown.delete(opts.hash);
   toast.warning("We couldn't confirm this transaction", {
     id,
     description:
-      `${shortHash(opts.hash)} was sent, but we couldn't read its result, so we can't tell ` +
+      `${shortHash(opts.hash)} was sent${from}, but we couldn't read its result, so we can't tell ` +
       `whether it went through. Check it on the explorer before you send it again: if it ` +
       `landed, ${opts.repeatCost}${pending}`,
     action: checkOnExplorer(opts.explorerUrl),
     duration: 60_000,
+    onDismiss: gone,
+    onAutoClose: gone,
   });
 }
 
-/** The unconfirmed warnings shown, by transaction: how to take each one down. */
+/** The unconfirmed warnings on screen, by transaction: how to take each one down. */
 const unconfirmedShown = new Map<string, () => void>();
+
+/** Whether the warning for `hash` is still up: not withdrawn, closed or timed out. */
+export function unconfirmedStillShown(hash: string): boolean {
+  return unconfirmedShown.has(hash);
+}
+
+/** Each transaction warned about on this page load, until its answer is known. */
+const unconfirmedRaised = new Set<string>();
+
+/**
+ * Whether the warning for `hash` was raised and then closed or timed out. A wait begun again (a
+ * tab back in front) or another wait for the same transaction never raises it again.
+ */
+export function unconfirmedClosed(hash: string): boolean {
+  return unconfirmedRaised.has(hash) && !unconfirmedShown.has(hash);
+}
+
+/** Tests share this module: each starts with no warning raised. */
+export function __resetUnconfirmedForTests(): void {
+  unconfirmedShown.clear();
+  unconfirmedRaised.clear();
+}
 
 /**
  * Takes down the unconfirmed warning for `hash`, if one was shown. Once the answer is known,
@@ -328,6 +368,7 @@ const unconfirmedShown = new Map<string, () => void>();
 export function withdrawUnconfirmedTx(hash: string): void {
   unconfirmedShown.get(hash)?.();
   unconfirmedShown.delete(hash);
+  unconfirmedRaised.delete(hash);
 }
 
 /**
@@ -340,17 +381,27 @@ export function withdrawUnconfirmedTx(hash: string): void {
  * `explorerUrl` should point at the REPLACEMENT, the transaction that did confirm.
  * With no recorded reason the copy makes no claim either way: the replacement may
  * be a speed-up, so the only honest advice is to look before sending again.
+ * `sender` names the wallet that sent it, when another is on screen.
  */
 export function surfaceReplacedTx(
   toast: UnconfirmedToastLike,
-  opts: { hash: string; replacement: ReceiptReplacement; explorerUrl: string },
+  opts: { hash: string; replacement: ReceiptReplacement; explorerUrl: string; sender?: string | null },
 ): void {
   const sent = shortHash(opts.hash);
   const took = shortHash(opts.replacement.hash);
   const { reason } = opts.replacement;
+  const by = opts.sender;
   const title = reason === 'cancelled' ? 'Transaction cancelled' : 'Transaction replaced';
-  const description =
-    reason === 'cancelled'
+  const description = by
+    ? reason === 'cancelled'
+      ? `${sent} was cancelled in wallet ${by}: an empty transaction (${took}) confirmed in its place, so what ` +
+        `that wallet sent did not happen.`
+      : reason === 'replaced'
+        ? `Wallet ${by} replaced ${sent} with a different transaction (${took}), which confirmed in its place. ` +
+          `What it sent did not happen as sent.`
+        : `Another transaction from wallet ${by} (${took}) confirmed in place of ${sent}. If it was sped up, it ` +
+          `went through; if it was cancelled or changed, it did not. Check it on the explorer before sending it again.`
+    : reason === 'cancelled'
       ? `${sent} was cancelled in your wallet: an empty transaction (${took}) confirmed in its ` +
         `place, so what you sent did not happen.`
       : reason === 'replaced'
@@ -359,12 +410,24 @@ export function surfaceReplacedTx(
         : `Another transaction from your wallet (${took}) confirmed in place of ${sent}. If you ` +
           `sped it up, it went through; if you cancelled or changed it, it did not. Check it on ` +
           `the explorer before you send it again.`;
+  replacedShown.add(opts.hash);
+  const gone = () => replacedShown.delete(opts.hash);
   toast.warning(title, {
     id: `replaced-${opts.hash}`,
     description,
     action: checkOnExplorer(opts.explorerUrl),
     duration: 30_000,
+    onDismiss: gone,
+    onAutoClose: gone,
   });
+}
+
+/** The replaced warnings on screen, by transaction: not closed and not timed out. */
+const replacedShown = new Set<string>();
+
+/** Whether the replaced warning for `hash` is still up. */
+export function replacedStillShown(hash: string): boolean {
+  return replacedShown.has(hash);
 }
 
 // ─────────────────────────────────────────────────────────────────────────

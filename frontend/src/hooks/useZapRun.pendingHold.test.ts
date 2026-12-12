@@ -17,7 +17,7 @@ const H2 = `0x${'a2'.repeat(32)}`;
 const OTHER = `0x${'ee'.repeat(32)}`;
 const NOTES = `tegridy:swap-pending:v1:1:${WALLET}`;
 const earlier = () => JSON.stringify([{ hash: OTHER, nonce: 4, what: '1000 TOWELI for ETH', sentAt: Date.now() }]);
-const notes = () => JSON.parse(localStorage.getItem(NOTES) ?? '[]') as { hash: string; what: string; other?: boolean; batch?: boolean }[];
+const notes = () => [...readPendingSwaps(NOTES)];
 
 const state = vi.hoisted(() => ({
   address: undefined as `0x${string}` | undefined,
@@ -51,6 +51,7 @@ vi.mock('wagmi', () => ({
 }));
 
 import { useZapRun } from './useZapRun';
+import { readPendingSwaps } from '../lib/evm/pendingSwap';
 
 function toweliLockPlan(): ZapPlan {
   const d: ZapDescriptor = {

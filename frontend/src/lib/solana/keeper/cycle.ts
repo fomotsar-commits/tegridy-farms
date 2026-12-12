@@ -334,7 +334,7 @@ export async function runCycle(io: KeeperIo, s: KeeperSettings): Promise<CycleRe
     // A gap under the floor even at the listed price is no gap to the gap log.
     const note = (outcome: Tried, remembered = false) => {
       if (arb.profitUsd >= s.minProfitUsd) {
-        seen.push({ pool: view.address, tokenMint: view.tokenMint, coin: view.quote.symbol, at, listedUsd: arb.profitUsd, wantUsd: arb.tradeUsd, outcome, name, remembered, byChain: byChain.has(view.tokenMint) });
+        seen.push({ pool: view.address, tokenMint: view.tokenMint, coin: view.quote.symbol, at, listedUsd: arb.profitUsd, wantUsd: arb.tradeUsd, outcome, name, remembered, byChain: byChain.has(view.tokenMint), gap: arb.gap });
       }
     };
     const plan = planFor(view, arb, prices.usd, s);

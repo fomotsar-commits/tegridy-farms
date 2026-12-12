@@ -5,6 +5,7 @@ import { HYPEREVM_CHAIN_ID, type HyperEvmToken, type HyperEvmVenue } from '../..
 import { readPools, type HyperEvmReader, type V3Pool } from '../../lib/hyperevm/pools';
 import { withDeadline } from '../../lib/hyperevm/format';
 import { isUserRejection, extractErrorMessage, STILL_PENDING_ADVICE, waitForReceiptOutcome } from '../../lib/txErrors';
+import { nothingWasSent } from '../../lib/evm/nothingSent';
 
 /** The chain-999 client the HyperEVM screens read through (null only while HyperEVM is hidden). */
 export function useHyperEvmClient() {
@@ -71,6 +72,11 @@ export type SendState =
 export interface SendStep {
   label: string;
   tx: () => Promise<{ to: `0x${string}`; data: `0x${string}`; value: bigint } | null>;
+  /** The hold marks the question: `asking` before the wallet, then `refused` when nothing can
+   * have been sent, or `unclear` when the wallet may still send it. */
+  asking?: () => void;
+  refused?: () => void;
+  unclear?: () => void;
   /** The wallet sent it. */
   sent?: (hash: `0x${string}`) => void;
   /** Its receipt wait read an answer: confirmed, refused or replaced. */
@@ -110,7 +116,19 @@ export function useHyperEvmSend() {
           setState({ kind: 'wallet', step: step.label });
           const tx = await step.tx();
           if (!tx) continue;
-          const hash = await sendTransactionAsync({ chainId: HYPEREVM_CHAIN_ID, to: tx.to, data: tx.data, value: tx.value });
+          step.asking?.();
+          let hash: `0x${string}`;
+          try {
+            hash = await sendTransactionAsync({ chainId: HYPEREVM_CHAIN_ID, to: tx.to, data: tx.data, value: tx.value });
+          } catch (e) {
+            if (nothingWasSent(e)) step.refused?.();
+            else if (step.unclear) {
+              step.unclear();
+              setState({ kind: 'failed', message: 'Your wallet did not give a clear answer. Check your wallet before you send it again.' });
+              return false;
+            }
+            throw e;
+          }
           last = hash;
           step.sent?.(hash);
           setState({ kind: 'mining', step: step.label, hash });

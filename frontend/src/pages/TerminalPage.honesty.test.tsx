@@ -35,7 +35,7 @@ import { __resetMarketFeedCacheForTests } from '../hooks/useMarketFeed';
 
 vi.mock('../hooks/useSwap', () => ({
   useSwap: () => ({
-    pendingSwap: { held: false, shown: [] },
+    pendingSwap: { held: false, waiting: false, shown: [], asked: [] },
     fromToken: { symbol: 'ETH', address: '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE', decimals: 18 },
     toToken: null,
     setToToken: vi.fn(),

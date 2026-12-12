@@ -38,6 +38,8 @@ export interface ShieldPositionsSnapshot {
   detail: string | null;
   /** Unix seconds the reads were made. Zero when nothing was read. */
   observedAt: number;
+  /** When the chain read that listed `positions` came back (ms). */
+  readAt?: number;
 }
 
 export const IDLE_DETAIL =

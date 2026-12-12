@@ -62,7 +62,7 @@ vi.mock('../hooks/useOneClickStake', () => ({
   useOneClickStake: () => ({
     canBatch: hooks.canBatch,
     stakeOneClick: hooks.stakeOneClick,
-    hold: { held: hooks.held, shown: hooks.shown, look: null, noun: 'transaction', holdsNow: () => hooks.held, notSent: () => '', sender: () => () => {}, answered: () => {}, release: () => {} },
+    hold: { held: hooks.held, waiting: hooks.held, shown: hooks.shown, asked: [], look: null, noun: 'transaction', holdsNow: () => hooks.held, notSent: () => '', sender: () => () => {}, answered: () => {}, release: () => {} },
   }),
 }));
 

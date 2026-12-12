@@ -1,4 +1,8 @@
 import { useShieldPositions } from '../../hooks/useShieldPositions';
+import { useStepSenders } from '../../hooks/useReceiptOutcome';
+import { useClosedLoans } from '../../lib/gondi/leftLoans';
+import { useCarriedRows } from '../../hooks/useCarriedRows';
+import type { ShieldPosition } from '../../lib/shield/positions';
 import { useShieldAlerts } from '../../hooks/useShieldAlerts';
 import { SHIELD_COPY } from '../../lib/shield/automation';
 import { ShieldAutomationNotice } from './ShieldAutomationNotice';
@@ -17,9 +21,19 @@ import { CardArt } from '../ui/CardArt';
 // rendering as "no positions at risk" — is the bug this whole slice is arranged
 // around.
 
+const positionKey = (p: ShieldPosition) => `${p.lendingContract}-${p.loanId}`;
+
 export function ShieldPanel() {
   const snapshot = useShieldPositions();
   const alerts = useShieldAlerts(snapshot);
+  // The borrower's loans only: a card whose step is out stays through a switch to another wallet,
+  // and who sent a step from which card outlives the cards.
+  const { shown, carry } = useCarriedRows(snapshot.status === 'ready' ? snapshot.positions : [], positionKey);
+  const senders = useStepSenders();
+  // A repayment that confirmed is kept for the page load, for the card that comes back, until a
+  // read that came back a minute after it still lists the loan (lib/gondi/leftLoans).
+  const closed = useClosedLoans();
+  const listed = new Set(snapshot.positions.map(positionKey));
 
   const gaps = alerts.evaluations.filter((e) => e.verdict === 'cannot-evaluate');
   const fired = alerts.evaluations.filter((e) => e.verdict === 'fired');
@@ -46,7 +60,8 @@ export function ShieldPanel() {
         </p>
       )}
 
-      {snapshot.status === 'ready' && snapshot.positions.length === 0 && (
+      {/* Not over a card kept for another wallet's step: that one is being watched. */}
+      {snapshot.status === 'ready' && shown.length === 0 && (
         <p
           data-dwg="line"
           className="text-white/70 text-[12px] leading-snug rounded-xl p-3"
@@ -56,10 +71,17 @@ export function ShieldPanel() {
         </p>
       )}
 
-      {snapshot.status === 'ready' && snapshot.positions.length > 0 && (
+      {shown.length > 0 && (
         <ul className="space-y-3 m-0 p-0">
-          {snapshot.positions.map((p) => (
-            <ShieldPositionCard key={`${p.lendingContract}-${p.loanId}`} position={p} />
+          {shown.map((p) => (
+            <ShieldPositionCard
+              key={positionKey(p)}
+              position={p}
+              senders={senders}
+              carry={carry}
+              kept={closed.how(p.lendingContract, String(p.loanId), listed.has(positionKey(p)) ? snapshot.readAt : undefined) === 'repaid'}
+              onRepaid={() => closed.note(p.lendingContract, String(p.loanId), 'repaid')}
+            />
           ))}
         </ul>
       )}

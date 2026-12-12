@@ -95,6 +95,19 @@ describe('runCycle, for the gap log', () => {
     expect(r.sent).toBe(0);
   });
 
+  it("carries each gap's drift from the market (pool over Jupiter less one), for the heartbeat", async () => {
+    const above = view(USDC_QUOTE); // no USDC price: no-plan, the cheapest way to a seen gap
+    const below = view(USDC_QUOTE);
+    pools = [above, below];
+    gaps.set(above.address, { ...arb(0.2), gap: 0.0412 } as Arbitrage);
+    gaps.set(below.address, { ...arb(0.3), gap: -0.027 } as Arbitrage);
+    const r = await runCycle({ rpc: vi.fn(), jupiter: {} as JupiterApi, owner: Keypair.generate().publicKey, indexFetch: fetch, log: vi.fn() }, settings);
+    expect(r.seen.map((g) => [g.pool, g.outcome, g.gap])).toEqual([
+      [above.address, 'no-plan', 0.0412],
+      [below.address, 'no-plan', -0.027],
+    ]);
+  });
+
   it('weighs nothing when the pools are not read', async () => {
     const { listPools } = await import('../lp/poolList');
     vi.mocked(listPools).mockResolvedValueOnce({ kind: 'unread', detail: 'down' });
