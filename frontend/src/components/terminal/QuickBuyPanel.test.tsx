@@ -16,8 +16,15 @@ import {
 // exact failure this file pins against. Each chain gets the affordance its rail
 // actually supports, and Base gets none because Base has none.
 
+/** The hook's hold on a swap that was sent and not answered; empty unless a case fills it. */
+const hold = vi.hoisted(() => ({
+  now: { held: false as boolean, shown: [] as { hash: string; nonce: number | null; what: string; sentAt: number }[], look: null, release: () => {}, holdsNow: (): boolean => false },
+}));
+
 vi.mock('../../hooks/useSwap', () => ({
   useSwap: () => ({
+    pendingSwap: hold.now,
+    swapChainId: 1,
     fromToken: { symbol: 'ETH', address: '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE', decimals: 18 },
     toToken: null,
     setToToken: vi.fn(),
@@ -198,6 +205,20 @@ describe('the acknowledgement never contradicts the badge beside it', () => {
       const { container, unmount } = renderPanel({ ...props, safety: HIGH_RISK_PARTLY_READ });
       expect(container.querySelectorAll('[data-tone="good"]')).toHaveLength(0);
       unmount();
+    }
+  });
+});
+
+describe('a swap that was sent and not answered', () => {
+  it('holds Buy here too, and says why', () => {
+    const before = hold.now;
+    hold.now = { ...before, held: true, shown: [{ hash: `0x${'f'.repeat(64)}`, nonce: null, what: '0.1 ETH for TOWELI', sentAt: Date.now() }], holdsNow: () => true };
+    try {
+      renderPanel({ token: '0x420698CFdEDdEa6bc78D59bC17798113ad278F9D' });
+      expect(within(panel()).getByText('Your earlier swap is not confirmed yet')).toBeInTheDocument();
+      expect(within(panel()).getByRole('button', { name: /waiting for your earlier swap/i })).toBeDisabled();
+    } finally {
+      hold.now = before;
     }
   });
 });

@@ -12,6 +12,8 @@ import { universalRouterOn } from '../../lib/evm/universalRouter';
 import { extractErrorMessage, isUserRejection, surfaceReceiptNotice, waitForReceiptOutcome } from '../../lib/txErrors';
 import { BasketCta, IslandBasketButton, IslandBasketDialog, type BasketRow, type RowTone } from './IslandBasket';
 import { useBasketSplit } from './useBasketSplit';
+import { PendingSwapNotice } from './PendingSwapNotice';
+import { useSwapHold } from '../../hooks/useSwapHold';
 
 /** A quote older than this is asked for again while the order is open (the swap's own window). */
 const REQUOTE_MS = 30_000;
@@ -63,6 +65,10 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
   // The split a press bought with: it stands until the amount changes, so a new ETH price
   // never re-sizes, or wipes, the order on screen.
   const [frozen, setFrozen] = useState<{ usd: string; chainId: number; split: string; shares: bigint[] } | null>(null);
+  // A transaction of this order, or a swap from the form on this chain, that is not answered
+  // holds the next order (useSwapHold). `waiting`: the one this run is on now.
+  const [waiting, setWaiting] = useState<`0x${string}` | null>(null);
+  const hold = useSwapHold({ chainId, wallet: address, waitingOn: waiting, onCleared: () => void refetchBalance() });
   const slippageBps = Math.round(slippagePct * 100);
 
   // The trader's split (IslandBasket.tsx useBasketSplit): even until a slider moves. Each share
@@ -142,7 +148,7 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
   const mark = (legs: number[], s: LegStatus) => setStatuses((was) => ({ ...was, ...Object.fromEntries(legs.map((i) => [i, s])) }));
 
   async function buy() {
-    if (!client || !publicClient || !venue || !address || !shown || !routes || running) return;
+    if (!client || !publicClient || !venue || !address || !shown || !routes || running || hold.holdsNow()) return;
     const legs = legsFor();
     if (!legs) return;
     setRunning(true);
@@ -197,7 +203,15 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
       mark(all, { tone: 'muted', text: 'Waiting' });
       for (let k = 0; k < order.length; k++) {
         const tx = order[k]!;
+        // Asked before every prompt: a swap sent elsewhere since the press holds what is left.
+        if (hold.holdsNow()) {
+          mark(order.slice(k).flatMap((t) => t.legs), { tone: 'muted', text: 'Not sent' });
+          setNotice({ tone: 'warn', text: `Your earlier swap is not confirmed yet, so ${k === 0 ? 'this order' : 'the rest of this order'} was not sent.` });
+          return;
+        }
         mark(tx.legs, { tone: 'busy', text: 'At your wallet…' });
+        const names = tx.legs.map((i) => fresh[i]!.coin.symbol).join(', ');
+        const noteSent = hold.sender(`Island order: ${names}`);
         let hash: `0x${string}`;
         try {
           hash = await sendTransactionAsync({ chainId, to: tx.to, data: tx.data, value: tx.value });
@@ -208,10 +222,13 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
           if (!declined) setNotice({ tone: 'err', text: `Your wallet did not send it (${extractErrorMessage(e, 'no reason given').slice(0, 140)}).` });
           return;
         }
+        noteSent(hash);
+        setWaiting(hash);
         mark(tx.legs, { tone: 'busy', text: 'Confirming…' });
         const outcome = await waitForReceiptOutcome(publicClient, hash);
+        if (outcome.kind !== 'unreadable') hold.answered(hash);
+        setWaiting(null);
         const view = { label: 'View', onClick: () => window.open(getTxUrl(chainId, hash), '_blank', 'noopener,noreferrer') };
-        const names = tx.legs.map((i) => fresh[i]!.coin.symbol).join(', ');
         if (outcome.kind === 'success') {
           mark(tx.legs, { tone: 'ok', text: 'Bought' });
           toast.success(`Bought ${names}`, { action: view });
@@ -273,6 +290,7 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
   let disabled = false;
   if (running) [label, disabled] = ['Buying…', true];
   else if (!isConnected) [label, disabled] = ['Connect a wallet to buy', true];
+  else if (hold.held) [label, disabled] = ['Waiting for your earlier swap', true];
   else if (!dollars) [label, disabled] = ['Enter an amount', true];
   else if (tooSmall) [label, disabled] = [`Enter at least ${usdText(least)}`, true];
   else if (ethUsd <= 0) [label, disabled] = ['ETH price unavailable', true];
@@ -303,7 +321,7 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
         feeLine={feeLine}
         notice={shownNotice}
         split={{ pcts: split ?? coins.map(() => 100 / all), dollars: dollarsEach(dollars, all, split), even: !split, onPct: basketSplit.setPct, onEven: basketSplit.reset }}
-        cta={<BasketCta label={label} disabled={disabled} onClick={() => void buy()} />}
+        cta={<><PendingSwapNotice hold={hold} chainId={chainId} act="buy" className="mb-2" /><BasketCta label={label} disabled={disabled} onClick={() => void buy()} /></>}
         after={txCount > 1 && !running ? <span className="text-white/60 text-[10px]">{txCount} wallet prompts for this order.</span> : null}
         finePrint={
           <>

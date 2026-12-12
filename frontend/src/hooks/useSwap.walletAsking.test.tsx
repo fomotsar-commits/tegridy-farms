@@ -1,0 +1,209 @@
+/**
+ * What the hold and the in-flight latch do while the wallet is still asking (the read of
+ * #1429, 2026-12-03). The sale that signs a Permit2 message first asks the hold again before
+ * it goes to the wallet; and the pair cannot be turned while the wallet is asking or an
+ * approval is confirming, which cut the page off from the answer and left the button dead.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { renderHook, act } from '@testing-library/react';
+
+const w = vi.hoisted(() => ({
+  wallet: '0x00000000000000000000000000000000000000c1' as `0x${string}`,
+  chainId: 8453,
+  sent: [] as { functionName: string }[],
+  sign: null as null | { resolve: (s: `0x${string}`) => void },
+  v3: true,
+  /** 'hash': the wallet answers at once. 'ask': the prompt stays open until settleWallet(). */
+  walletMode: 'hash' as 'hash' | 'ask',
+  open: null as null | { ok: (hash: string) => void; no: (e: Error) => void; observed: boolean },
+  receipt: 'waiting' as 'waiting' | 'success',
+}));
+
+vi.mock('wagmi', async () => {
+  const React = await vi.importActual<typeof import('react')>('react');
+  const viem = await vi.importActual<typeof import('viem')>('viem');
+  const client = {
+    readContract: vi.fn().mockResolvedValue([0n, 0, 0]),
+    multicall: vi.fn().mockResolvedValue([]),
+    getTransactionReceipt: async ({ hash }: { hash: `0x${string}` }) => { throw new viem.TransactionReceiptNotFoundError({ hash }); },
+    getTransaction: async ({ hash }: { hash: `0x${string}` }) => ({ hash, nonce: 5, blockNumber: null }),
+    getTransactionCount: async () => 5,
+  };
+  return {
+    useAccount: () => ({ address: w.wallet, isConnected: true }),
+    useChainId: () => w.chainId,
+    useReadContract: () => ({ data: 10n ** 30n, refetch: vi.fn() }),
+    useReadContracts: () => ({ data: [], refetch: vi.fn() }),
+    useBalance: () => ({ data: { value: 10n ** 24n, decimals: 18, symbol: 'ETH' }, refetch: vi.fn() }),
+    usePublicClient: () => client,
+    useSignTypedData: () => ({ signTypedDataAsync: () => new Promise<`0x${string}`>((resolve) => { w.sign = { resolve }; }) }),
+    // As TanStack's observer: reset() detaches it, so a later answer reaches the options'
+    // callback but never this hook's `data`, `error` or `isPending`.
+    useWriteContract: (p?: { mutation?: { onSuccess?: (h: string, v: unknown, c: unknown) => void } }) => {
+      const [state, setState] = React.useState<{ data?: string; error?: Error; isPending: boolean; variables?: { functionName: string } }>({ isPending: false });
+      return {
+        writeContract: (vars: { functionName: string }) => {
+          w.sent.push(vars);
+          const hash = `0x${w.sent.length.toString(16).padStart(64, 'a')}`;
+          if (w.walletMode === 'hash') {
+            p?.mutation?.onSuccess?.(hash, vars, undefined);
+            setState({ data: hash, isPending: false, variables: vars });
+            return;
+          }
+          const mine = { observed: true, ok: (_h: string) => {}, no: (_e: Error) => {} };
+          mine.ok = (h) => { p?.mutation?.onSuccess?.(h, vars, undefined); if (mine.observed) setState({ data: h, isPending: false, variables: vars }); };
+          mine.no = (e) => { if (mine.observed) setState({ error: e, isPending: false, variables: vars }); };
+          w.open = mine;
+          setState({ isPending: true, variables: vars });
+        },
+        data: state.data,
+        isPending: state.isPending,
+        variables: state.variables,
+        error: state.error,
+        reset: () => { if (w.open) w.open.observed = false; setState({ isPending: false }); },
+      };
+    },
+    useWaitForTransactionReceipt: ({ hash }: { hash?: `0x${string}` }) => {
+      const idle = { data: undefined, isLoading: false, isSuccess: false, isError: false, error: null };
+      if (!hash) return idle;
+      return w.receipt === 'success' ? { ...idle, isSuccess: true, data: { status: 'success', transactionHash: hash } } : { ...idle, isLoading: true };
+    },
+  };
+});
+
+vi.mock('./useSwapQuote', () => ({
+  QUOTE_MAX_AGE_MS: 30_000,
+  useSwapQuote: () => ({
+    outputAmount: 1000n * 10n ** 18n,
+    outputFormatted: '1000',
+    priceImpact: 0.5,
+    priceImpactUnread: false,
+    minimumReceived: 990n * 10n ** 18n,
+    selectedRoute: 'uniswap' as const,
+    selectedOnChainRoute: { source: 'uniswap' as const, output: 1000n * 10n ** 18n },
+    path: [] as `0x${string}`[],
+    isQuoteStale: false,
+    refreshQuote: vi.fn(),
+    v3: w.v3
+      ? {
+          leg: { side: 'sell' as const, coin: '0x00000000000000000000000000000000000000d1' as `0x${string}`, poolFee: 3000, router: '0x00000000000000000000000000000000000000e1' as `0x${string}` },
+          feeBips: 50n,
+          feeRecipient: '0x00000000000000000000000000000000000000f1' as `0x${string}`,
+        }
+      : null,
+  }),
+}));
+
+vi.mock('./useSwapAllowance', () => ({
+  useSwapAllowance: (...a: unknown[]) => ({
+    needsApproval: false,
+    approve: () => (a[5] as (v: { functionName: string }) => void)({ functionName: 'approve' }),
+    refetchAllowance: vi.fn(), continueMultiStepApprove: () => false, resetMultiStepApprove: vi.fn(),
+  }),
+}));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
+vi.mock('../lib/analytics', () => ({ trackSwap: vi.fn() }));
+
+import { toast } from 'sonner';
+import { useSwap } from './useSwap';
+
+let wallets = 0;
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.clearAllMocks();
+  localStorage.clear();
+  wallets += 1;
+  w.wallet = `0x${wallets.toString(16).padStart(40, 'c')}`;
+  w.sent = [];
+  w.sign = null;
+  w.open = null;
+  w.v3 = true;
+  w.walletMode = 'hash';
+  w.chainId = 8453;
+  w.receipt = 'waiting';
+});
+afterEach(() => vi.useRealTimers());
+
+const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+describe('the sale that signs first', () => {
+  it('control: with nothing holding Swap, the signed sale reaches the wallet', async () => {
+    const r = renderHook(() => useSwap({ chainId: 8453 }));
+    act(() => r.result.current.flipDirection());
+    act(() => r.result.current.setInputAmount('5'));
+    act(() => r.result.current.executeSwap());
+    await settle();
+    expect(w.sign, `the signature prompt never opened: ${JSON.stringify(vi.mocked(toast.error).mock.calls)}`).not.toBeNull();
+    await act(async () => { w.sign!.resolve(`0x${'11'.repeat(65)}`); await vi.advanceTimersByTimeAsync(0); });
+    expect(w.sent.map((v) => v.functionName)).toEqual(['execute']);
+  });
+
+  it('a swap another tab sent while the wallet was signing holds this sale', async () => {
+    const r = renderHook(() => useSwap({ chainId: 8453 }));
+    act(() => r.result.current.flipDirection());
+    act(() => r.result.current.setInputAmount('5'));
+    act(() => r.result.current.executeSwap());
+    await settle();
+    expect(w.sign, 'the signature prompt never opened').not.toBeNull();
+    expect(w.sent).toHaveLength(0);
+    const key = `tegridy:swap-pending:v1:8453:${w.wallet.toLowerCase()}`;
+    localStorage.setItem(key, JSON.stringify([{ hash: `0x${'c'.repeat(64)}`, nonce: 5, what: '0.01 ETH for X', sentAt: Date.now() }]));
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key })); });
+    expect(r.result.current.pendingSwap.held, 'the note from the other tab did not hold this form').toBe(true);
+    await act(async () => { w.sign!.resolve(`0x${'11'.repeat(65)}`); await vi.advanceTimersByTimeAsync(0); });
+    expect(w.sent, 'the sale went to the wallet while another swap was unanswered').toHaveLength(0);
+  });
+});
+
+describe('the pair cannot be turned while an answer is awaited', () => {
+  it('control: a plain "no" leaves Swap working', async () => {
+    w.v3 = false;
+    w.chainId = 1;
+    w.walletMode = 'ask';
+    const r = renderHook(() => useSwap());
+    act(() => r.result.current.setInputAmount('0.01'));
+    act(() => r.result.current.executeSwap());
+    expect(w.sent).toHaveLength(1);
+    act(() => w.open!.no(Object.assign(new Error('User rejected the request.'), { code: 4001 })));
+    await settle();
+    act(() => r.result.current.executeSwap());
+    expect(w.sent, 'a refused prompt left Swap dead').toHaveLength(2);
+  });
+
+  it('while an approval confirms: the turn is ignored, and the button works once it lands', async () => {
+    w.v3 = false;
+    w.chainId = 1;
+    const r = renderHook(() => useSwap());
+    act(() => r.result.current.setInputAmount('0.01'));
+    act(() => r.result.current.approve());
+    await settle();
+    const paid = r.result.current.fromToken?.symbol;
+    expect(r.result.current.turnLocked).toBe(true);
+    act(() => r.result.current.flipDirection());
+    expect(r.result.current.fromToken?.symbol).toBe(paid);
+    w.receipt = 'success';
+    r.rerender();
+    await settle();
+    act(() => r.result.current.executeSwap());
+    expect(w.sent.map((v) => v.functionName), 'the button was left dead after the approval landed').toHaveLength(2);
+  });
+
+  it('then the wallet says no: the next press still reaches the wallet', async () => {
+    w.v3 = false;
+    w.chainId = 1;
+    w.walletMode = 'ask';
+    const r = renderHook(() => useSwap());
+    act(() => r.result.current.setInputAmount('0.01'));
+    act(() => r.result.current.executeSwap());
+    expect(w.sent).toHaveLength(1);
+    const paid = r.result.current.fromToken?.symbol;
+    expect(r.result.current.turnLocked).toBe(true);
+    act(() => r.result.current.flipDirection());
+    expect(r.result.current.fromToken?.symbol, 'the pair turned while the wallet was asking').toBe(paid);
+    act(() => w.open!.no(Object.assign(new Error('User rejected the request.'), { code: 4001 })));
+    await settle(30_000);
+    act(() => r.result.current.setInputAmount('0.01'));
+    act(() => r.result.current.executeSwap());
+    expect(w.sent, 'Swap stayed dead: the press after a refused prompt never reached the wallet').toHaveLength(2);
+  });
+});

@@ -6,6 +6,8 @@ import { PERMIT2, PERMIT2_ALLOWANCE_ABI, PERMIT_SINGLE_TYPES, permit2Domain, typ
 import { amountText, bpsText, parseAmount, withDeadline } from '../../lib/hyperevm/format';
 import { feeSplitText, feeTierText } from '../../lib/hyperevm/pools';
 import { buildSwapTx, minReceived, priceImpactBps, quoteSwap, type QuoteResult } from '../../lib/hyperevm/swap';
+import { HELD_SWAP_NOT_SENT, useSwapHold, type SwapHold } from '../../hooks/useSwapHold';
+import { PendingSwapNotice } from '../swap/PendingSwapNotice';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
 import { asReader, useBalance, useHyperEvmClient, useHyperEvmSend, usePools } from './useHyperEvm';
@@ -41,6 +43,13 @@ function SwapForm({ venue, lead, pageHeading }: { venue: HyperEvmVenue; lead?: R
   const [review, setReview] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const balance = useBalance(from, send.address, refresh);
+  // A swap sent and not answered holds the next one, across leaving this card (useSwapHold).
+  const hold = useSwapHold({
+    chainId: venue.chainId,
+    wallet: send.address,
+    waitingOn: send.state.kind === 'mining' ? send.state.hash : null,
+    onCleared: () => setRefresh((n) => n + 1),
+  });
   const amountIn = parseAmount(text, from.decimals);
   const pools = poolsState.status === 'ready' ? poolsState.pools : null;
   // The listed coins, then every coin someone opened a pool for (each shows its whole address below).
@@ -89,7 +98,7 @@ function SwapForm({ venue, lead, pageHeading }: { venue: HyperEvmVenue; lead?: R
   };
 
   const sendSwap = async () => {
-    if (!best || minOut === null || !send.address || !client) return;
+    if (!best || minOut === null || !send.address || !client || hold.holdsNow()) return;
     const owner = send.address;
     const deadline = deadlineIn(20);
     const steps: Parameters<typeof send.run>[0] = [];
@@ -106,9 +115,17 @@ function SwapForm({ venue, lead, pageHeading }: { venue: HyperEvmVenue; lead?: R
         },
       });
     }
+    // Asked when the swap's turn comes, and after any signature: another tab can send a swap
+    // while the approval is mining or the wallet is signing.
+    const stopIfHeld = () => {
+      if (hold.holdsNow()) throw new Error(HELD_SWAP_NOT_SENT);
+    };
     steps.push({
       label: 'The swap',
+      sent: hold.sender(`${text} ${best.from.symbol} for ${best.to.symbol}`),
+      answered: hold.answered,
       tx: async () => {
+        stopIfHeld();
         if (!best.from.isNative) {
           const [allowed, expiration, nonce] = await client.readContract({ address: PERMIT2, abi: PERMIT2_ALLOWANCE_ABI, functionName: 'allowance', args: [owner, best.from.address, venue.universalRouter] });
           if (allowed < best.amountIn || BigInt(expiration) <= deadline) {
@@ -118,6 +135,7 @@ function SwapForm({ venue, lead, pageHeading }: { venue: HyperEvmVenue; lead?: R
             permit = { permit: message, signature };
           }
         }
+        stopIfHeld();
         return buildSwapTx({ venue, quote: best, minOut, deadline, permit });
       },
     });
@@ -197,7 +215,10 @@ function SwapForm({ venue, lead, pageHeading }: { venue: HyperEvmVenue; lead?: R
           ))}
         </div>
 
+        <PendingSwapNotice hold={hold} chainId={venue.chainId} />
+
         <SwapAction
+          hold={hold}
           send={send} best={best !== null} blocked={tooMuch || amountIn === null}
           review={review} onReview={() => setReview(true)} onBack={() => setReview(false)} onSwap={sendSwap}
           reviewBody={best && minOut !== null ? (
@@ -251,21 +272,22 @@ function QuoteNote({ quote, poolsUnread, noPools }: { quote: QuoteResult | { ok:
 }
 
 function SwapAction(p: {
-  send: ReturnType<typeof useHyperEvmSend>; best: boolean; blocked: boolean; review: boolean;
+  hold: SwapHold; send: ReturnType<typeof useHyperEvmSend>; best: boolean; blocked: boolean; review: boolean;
   onReview: () => void; onBack: () => void; onSwap: () => void; reviewBody: ReactNode;
 }) {
   const btn = PRIMARY_BTN;
   const style = PRIMARY_STYLE;
   const working = p.send.state.kind === 'wallet' || p.send.state.kind === 'mining';
+  const waiting = p.hold.shown.length > 0;
   if (!p.send.isConnected) return <p className="text-white/75 text-[12px]">Connect a wallet to swap.</p>;
   if (!p.send.onChain) return <button type="button" className={btn} style={style} onClick={() => void p.send.switchToHyperEvm()}>Switch wallet to HyperEVM</button>;
-  if (!p.review) return <button type="button" className={btn} style={style} disabled={!p.best || p.blocked || working} onClick={p.onReview} data-testid="hyperevm-swap-review-button">Review swap</button>;
+  if (!p.review) return <button type="button" className={btn} style={style} disabled={!p.best || p.blocked || working || p.hold.held} onClick={p.onReview} data-testid="hyperevm-swap-review-button">{waiting ? 'Waiting for your earlier swap' : 'Review swap'}</button>;
   return (
     <div className="space-y-2">
       {p.reviewBody}
       <div className="flex gap-2">
         <button type="button" className="min-h-[48px] px-4 rounded-xl text-[13px] text-white/80 bg-black/45" onClick={p.onBack} disabled={working}>Back</button>
-        <button type="button" className={btn} style={style} disabled={!p.best || p.blocked || working} onClick={p.onSwap} data-testid="hyperevm-swap-send">Swap</button>
+        <button type="button" className={btn} style={style} disabled={!p.best || p.blocked || working || p.hold.held} onClick={p.onSwap} data-testid="hyperevm-swap-send">{waiting ? 'Waiting for your earlier swap' : 'Swap'}</button>
       </div>
     </div>
   );
