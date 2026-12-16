@@ -14,6 +14,7 @@ import {
 } from '../cpswap/program';
 import { vaultAmountWithoutFee } from '../cpswap/math';
 import type { PoolSnapshot } from '../cpswap/read';
+import { referenceReadOf } from '../cpswap/fairPrice';
 import { getMultipleAccounts, type RawAccount } from './accounts';
 import { decodeObservationState, type ObservationStateView } from './ownPrice';
 import { POOL_INDEX_MAX, readPoolIndex, type PoolIndexRead } from './poolIndex';
@@ -128,6 +129,26 @@ export function chainEpochOf(a: RawAccount | null): bigint | null {
   return new DataView(a.data.buffer, a.data.byteOffset, a.data.byteLength).getBigUint64(16, true);
 }
 
+/** The network's slot from the Clock sysvar (`slot`, u64 at 0): which fair price window a swap falls in. */
+export function chainSlotOf(a: RawAccount | null): bigint | null {
+  if (!a || a.owner !== SYSVAR_OWNER || a.data.length < 40) return null;
+  return new DataView(a.data.buffer, a.data.byteOffset, a.data.byteLength).getBigUint64(0, true);
+}
+
+/** A pool's fair price reference as read: its pool and two vaults, and the slot of the clock read with the pool. */
+export interface ReferenceAccounts {
+  pool: RawAccount | null;
+  vault0: RawAccount | null;
+  vault1: RawAccount | null;
+  slot: bigint | null;
+}
+
+/** The three accounts to read for a pool naming a fair price reference; none for any other. */
+export function referenceKeys(pool: DecodedPool): string[] {
+  const r = pool.fairPrice?.reference;
+  return r ? [r.pool, r.vault0, r.vault1] : [];
+}
+
 /** SPL token account `state` byte: mint 32 + owner 32 + amount 8 + delegate option 36. */
 const TOKEN_ACCOUNT_STATE_OFFSET = 108;
 const STATE_INITIALIZED = 1;
@@ -212,6 +233,8 @@ function secondLook(
     /** The outside pairing coin's mint and its Metaplex name record; undefined = not read. */
     quoteMint?: RawAccount | null;
     quoteName?: RawAccount | null;
+    /** A pool naming a fair price reference: its accounts as read; undefined = not read. */
+    reference?: ReferenceAccounts;
     opts: ReadPoolsOptions;
   },
 ): PoolEntry {
@@ -255,12 +278,16 @@ function secondLook(
         ? { kind: 'unread', detail: 'its price record belongs to another pool' }
         : { kind: 'ok', obs };
 
+  // The fair price reference, for a pool naming one and read with it (a tier with the rule on quotes nothing without it).
+  const named = pool.fairPrice;
+  const reference = named && a.reference ? referenceReadOf(pool, named.reference, a.reference, a.reference.slot) : undefined;
+
   return {
     kind: 'pool',
     view: {
       address,
       origin,
-      snapshot: { pool, vault0Amount: t0.amount, vault1Amount: t1.amount, reserve0, reserve1 },
+      snapshot: { pool, vault0Amount: t0.amount, vault1Amount: t1.amount, reserve0, reserve1, ...(reference ? { reference } : {}) },
       config,
       tokenMint,
       quote,
@@ -294,6 +321,11 @@ export function poolViewFrom(a: {
    */
   quoteMint?: RawAccount | null;
   quoteName?: RawAccount | null;
+  /**
+   * For a pool naming a fair price reference (`referenceKeys` says which accounts): them as
+   * read, and the clock's slot. Left out, such a pool's snapshot has no reference read.
+   */
+  reference?: ReferenceAccounts;
   opts: ReadPoolsOptions;
 }): PoolEntry {
   const first = firstLook(a.address, a.pool, a.opts);
@@ -326,6 +358,7 @@ export async function readPools(rpc: SolanaRpc, addresses: string[], opts: ReadP
   }
   const chainNow = chainTimeOf(first[addresses.length] ?? null);
   const chainEpoch = chainEpochOf(first[addresses.length] ?? null);
+  const chainSlot = chainSlotOf(first[addresses.length] ?? null);
 
   const entries: PoolEntry[] = [];
   const candidates: { i: number; pool: DecodedPool; launchPool: boolean; outsideQuote: string | null; at: number }[] = [];
@@ -335,19 +368,21 @@ export async function readPools(rpc: SolanaRpc, addresses: string[], opts: ReadP
     if ('entry' in look) return entries.push(look.entry);
     entries.push({ kind: 'unread', address, detail: 'not read yet' });
     candidates.push({ i, pool: look.pool, launchPool: look.launchPool, outsideQuote: look.outsideQuote, at });
-    at += look.outsideQuote === null ? 4 : 6;
+    at += (look.outsideQuote === null ? 4 : 6) + referenceKeys(look.pool).length;
   });
   if (!candidates.length) return { kind: 'ok', entries, chainNow, chainEpoch };
 
   // Four accounts a pool: both vaults, its config and its price record (the record says
   // when the pool last traded, so every pool's is read, not only the launch pool's). A pool
-  // of two outside coins adds its pairing coin's mint and name record, in the same round.
+  // of two outside coins adds its pairing coin's mint and name record, and a pool naming a
+  // fair price reference adds that pool and its two vaults, in the same round.
   const second = candidates.flatMap(({ pool, outsideQuote }) => [
     pool.token0Vault,
     pool.token1Vault,
     pool.ammConfig,
     pool.observationKey,
     ...(outsideQuote === null ? [] : [outsideQuote, metadataPda(new PublicKey(outsideQuote)).toBase58()]),
+    ...referenceKeys(pool),
   ]);
   let vaults: (RawAccount | null)[];
   try {
@@ -359,12 +394,14 @@ export async function readPools(rpc: SolanaRpc, addresses: string[], opts: ReadP
   }
 
   candidates.forEach(({ i, pool, launchPool, outsideQuote, at: k }) => {
+    const r = k + (outsideQuote === null ? 4 : 6);
     entries[i] = secondLook(addresses[i]!, pool, launchPool, outsideQuote, {
       vault0: vaults[k] ?? null,
       vault1: vaults[k + 1] ?? null,
       config: vaults[k + 2] ?? null,
       observation: vaults[k + 3] ?? null,
       ...(outsideQuote === null ? {} : { quoteMint: vaults[k + 4] ?? null, quoteName: vaults[k + 5] ?? null }),
+      ...(pool.fairPrice ? { reference: { pool: vaults[r] ?? null, vault0: vaults[r + 1] ?? null, vault1: vaults[r + 2] ?? null, slot: chainSlot } } : {}),
       opts,
     });
   });

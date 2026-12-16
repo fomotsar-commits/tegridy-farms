@@ -1,7 +1,9 @@
 import { PublicKey } from '@solana/web3.js';
 import type { SolanaRpc } from '../../launcher/solana/curve/rpc';
 import { clipDetail } from '../../launcher/solana/curve/read';
-import { quoteOwnPool, type OwnPoolQuote } from '../cpswap/read';
+import { quoteOwnPool, quoteOwnPoolOrWhy, type OwnPoolQuote } from '../cpswap/read';
+import { fairPriceLimitText, ruleApplies } from '../cpswap/fairPrice';
+import { formatTokenAmount } from '../../launcher/solana/curve/format';
 import { getMultipleAccounts, type RawAccount } from '../lp/accounts';
 import { findPools, type PoolView, type ReadPoolsOptions } from '../lp/poolFinder';
 import { poolFeesOf } from '../lp/liquidityMath';
@@ -157,14 +159,15 @@ export type OwnPoolsState = 'not-searched' | 'absent' | 'error' | 'unquotable' |
  * Quote `amountIn` of `inputMint` in every pool that was read. A pool whose own fee
  * settings went unread gives no candidate and the answer is `error`. A pool read whole
  * that the program would refuse (a frozen vault, swaps off, not open yet, nothing to pay
- * out, a token whose transfers take a fee) gives `unquotable`. Neither is "no pool".
+ * out, a token whose transfers take a fee, the fair price rule's limit) gives `unquotable`.
+ * Neither is "no pool". `fairPriceNote`: the limit's own words, for the first pool it refused.
  */
 export function quoteVenuePools(
   read: VenuePoolsRead,
   inputMint: string,
   amountIn: bigint,
   viewerNowSecs: number = Math.floor(Date.now() / 1000),
-): { state: OwnPoolsState; candidates: VenuePoolCandidate[] } {
+): { state: OwnPoolsState; candidates: VenuePoolCandidate[]; fairPriceNote?: string } {
   if (read.kind === 'not-searched') return { state: 'not-searched', candidates: [] };
   if (read.kind === 'unread') return { state: 'error', candidates: [] };
   // A pair priced in a delisted coin: its pools are withdraw-only (quotes.ts), so none is quoted.
@@ -177,13 +180,28 @@ export function quoteVenuePools(
   const tokenFee = feeNow(read.tokenFee ?? null, read.chainEpoch ?? null);
   const candidates: VenuePoolCandidate[] = [];
   let unread = 0;
+  let fairPriceNote: string | undefined;
   for (const view of read.pools) {
     if (!view.config) {
       unread++;
       continue;
     }
     if (read.tokenProblem !== null || amountIn <= 0n || view.vaultsFrozen) continue;
-    const quote = quoteOwnPool(view.snapshot, view.config, inputMint, amountIn, now, poolFeesOf(view.quoteIsToken0, tokenFee));
+    const fees = poolFeesOf(view.quoteIsToken0, tokenFee);
+    const quote = quoteOwnPool(view.snapshot, view.config, inputMint, amountIn, now, fees);
+    if (!quote && ruleApplies(view.config.fairPrice, view.snapshot.pool)) {
+      // Why the fair price rule gave none. A reference the network did not answer for is a
+      // read that failed, not a pool that cannot trade; the limit counts token 1's flow.
+      const why = quoteOwnPoolOrWhy(view.snapshot, view.config, inputMint, amountIn, now, fees);
+      if (why.kind === 'fair-price-unread') {
+        unread++;
+        continue;
+      }
+      if (why.kind === 'fair-price-limit' && fairPriceNote === undefined) {
+        const decimals = view.snapshot.pool.mint1Decimals;
+        fairPriceNote = fairPriceLimitText(why.room, `${formatTokenAmount(why.room, decimals, decimals).text} ${view.quoteIsToken0 ? 'tokens' : view.quote.symbol}`);
+      }
+    }
     if (!quote || quote.outAmount <= 0n) continue;
     candidates.push({ venue: 'own-pool', outAmount: quote.outAmount, label: 'venue pool', poolAddress: view.address, priceImpact: quote.priceImpact, view, quote });
   }
@@ -192,5 +210,6 @@ export function quoteVenuePools(
   // "Cannot be traded" is a finding only for a token no pool can price, or after a search
   // that read everything on the chain's own clock; otherwise a pool may have been missed.
   if (read.tokenProblem !== null) return { state: 'unquotable', candidates };
-  return { state: unread > 0 || !read.complete || read.chainNow === null ? 'error' : 'unquotable', candidates };
+  if (unread > 0 || !read.complete || read.chainNow === null) return { state: 'error', candidates };
+  return { state: 'unquotable', candidates, ...(fairPriceNote === undefined ? {} : { fairPriceNote }) };
 }

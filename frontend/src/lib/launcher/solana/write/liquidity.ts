@@ -54,13 +54,14 @@ import {
   type PoolStateView,
 } from '../../../solana/cpswap/program';
 import { depositIx, withdrawIx } from '../../../solana/cpswap/ix';
+import { fairPriceAccounts } from '../../../solana/cpswap/fairPrice';
 import type { RawAccount } from '../../../solana/lp/accounts';
 import { claimSentOn } from '../../../solana/lp/claimed';
 import { claimableShares, isPlanProblem, planDeposit, planWithdraw, planWithdrawShares, poolFeesOf, solSetAside, spendableSol, type PlanProblem, type PoolFees } from '../../../solana/lp/liquidityMath';
 import { planRestart, type RestartProblem } from '../../../solana/lp/restart';
 import { estimatedLoss } from '../../../solana/lp/opening';
 import type { OutsidePrice } from '../../../solana/lp/outsidePrice';
-import { CLOCK_SYSVAR, LAUNCH_TIER_POOL, chainEpochOf, chainTimeOf, poolViewFrom, type PoolView } from '../../../solana/lp/poolFinder';
+import { CLOCK_SYSVAR, LAUNCH_TIER_POOL, chainEpochOf, chainSlotOf, chainTimeOf, poolViewFrom, referenceKeys, type PoolView } from '../../../solana/lp/poolFinder';
 import { REFERENCE_NAME, assessPool, formatWhen, type PoolHealth, type PriceCheck } from '../../../solana/lp/poolHealth';
 import { canPair, isWithdrawOnly, quoteCoin, withdrawOnlyRefusal, type QuoteCoin } from '../../../solana/lp/quotes';
 import { samePairingCoin } from '../../../solana/lp/outsideCoin';
@@ -369,6 +370,12 @@ export async function readPoolForWrite(
   const quoteSize = quoteMint ? tokenAccountSize(quoteMint) : 165;
   let config: RawAccount | null;
   let rents: WriteSnapshot['rents'];
+  // A pool naming a fair price reference: that pool and its two vaults, in this round. A failed
+  // read is no reference read (the quote then says so when the tier's rule is on).
+  const refKeys = referenceKeys(pool).map((k) => new PublicKey(k));
+  const refRead = refKeys.length
+    ? rpc.getMultipleAccountsInfo(refKeys, 'confirmed').then((infos) => toRaw(refKeys, infos)).catch(() => null)
+    : Promise.resolve(null);
   try {
     const [cfgInfo, r0, r165, rMint, rQuote] = await Promise.all([
       // Display only, and "unread" is an answer here: a failed read is no account.
@@ -385,6 +392,7 @@ export async function readPoolForWrite(
   } catch {
     return POOL_READ_FAILED;
   }
+  const refAccs = await refRead;
 
   const entry = poolViewFrom({
     address: a.pool.toBase58(),
@@ -394,6 +402,7 @@ export async function readPoolForWrite(
     config,
     observation: obsAcc ?? null,
     ...(quote.outside ? { quoteMint: quoteMintAcc ?? null, quoteName: quoteNameAcc ?? null } : {}),
+    ...(refAccs ? { reference: { pool: refAccs[0] ?? null, vault0: refAccs[1] ?? null, vault1: refAccs[2] ?? null, slot: chainSlotOf(clockAcc ?? null) } } : {}),
     opts: { programId: cp, launchProgramId: cfg.programId },
   });
   if (entry.kind === 'other-pair') return LP_COPY.notThisPair(quote.symbol);
@@ -474,6 +483,8 @@ export function poolPins(cfg: CurveWriteConfig, view: PoolView, a: { tokenMint: 
   const problem = poolProblem(cfg.cpSwapProgram, address, p, a.tokenMint, view.quote);
   if (problem) return problem;
   const quoteIsToken0 = p.token0Mint === view.quote.mint;
+  // A swap's fair price accounts, only when the pool's own tier (read with it) has the rule on and the pool names a reference.
+  const fairPriceReference = fairPriceAccounts(view.config?.fairPrice, p);
   return {
     address,
     ammConfig: new PublicKey(p.ammConfig),
@@ -491,6 +502,7 @@ export function poolPins(cfg: CurveWriteConfig, view: PoolView, a: { tokenMint: 
     quote: view.quote,
     quoteIsToken0,
     lpAccount: a.lpAccount,
+    ...(fairPriceReference ? { fairPriceReference } : {}),
   };
 }
 

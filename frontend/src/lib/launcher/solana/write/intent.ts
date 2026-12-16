@@ -105,7 +105,7 @@ import {
   WORKSHOP_BAYLA_ACCOUNT,
   baylaAccountOf,
 } from './plant';
-import type { CurveIntent, IntentContext, IntentStep, LpKind, PoolIntent, PoolPins, RangeIntent, SwapIntent, TxConfig, TxKind } from './types';
+import type { CurveIntent, FairPriceReferenceKeys, IntentContext, IntentStep, LpKind, PoolIntent, PoolPins, RangeIntent, SwapIntent, TxConfig, TxKind } from './types';
 import { SOL_QUOTE, canPair, quoteCoin, type QuoteCoin } from '../../../solana/lp/quotes';
 import { JUPITER_SWAP_PROGRAM, jupiterSwapIxRefusal } from '../../../solana/swap/jupiterTxGuard';
 
@@ -214,6 +214,17 @@ function key(ix: TransactionInstruction, i: number): PublicKey {
 
 function expectKeyCount(ix: TransactionInstruction, n: number, what: string): void {
   if (ix.keys.length !== n) refuse(`${what} has ${ix.keys.length} accounts, expected ${n}`);
+}
+
+/**
+ * A pool swap's accounts after its own 13: the fair price reference's pool and its two vaults
+ * when the read found the rule on for this pool (cpswap/fairPrice.ts), none otherwise.
+ */
+function expectSwapKeys(ix: TransactionInstruction, reference: FairPriceReferenceKeys | undefined): void {
+  expectKeyCount(ix, reference ? 16 : 13, 'pool swap');
+  if (!reference) return;
+  const checks: Array<[number, PublicKey]> = [[13, reference.pool], [14, reference.vault0], [15, reference.vault1]];
+  for (const [i, want] of checks) if (!key(ix, i).equals(want)) refuse('the swap names a price reference other than the pool’s own');
 }
 
 // ── per program ──────────────────────────────────────────────────────────────
@@ -443,7 +454,7 @@ function onLaunchTierWithoutLaunch(ammConfig: PublicKey, ctx: SwapIntent | PoolI
 function venueSwap(ix: TransactionInstruction, ctx: SwapIntent): IntentStep {
   const d = ix.data;
   if (!startsWith(d, IX_SWAP_BASE_INPUT) || d.length !== 24) refuse('a pool instruction other than a swap');
-  expectKeyCount(ix, 13, 'pool swap');
+  expectSwapKeys(ix, ctx.pins.fairPriceReference);
   const p = ctx.pins;
   pinnedQuote(ctx);
   const { input, output } = swapSides(ctx);
@@ -660,7 +671,7 @@ function cpswap(ix: TransactionInstruction, ctx: IntentContext): IntentStep {
   notWithdrawOnly(SOL_QUOTE);
   const d = ix.data;
   if (!startsWith(d, IX_SWAP_BASE_INPUT) || d.length !== 24) refuse('a pool instruction other than a swap');
-  expectKeyCount(ix, 13, 'pool swap');
+  expectSwapKeys(ix, ctx.fairPriceReference);
   const cp = ctx.cfg.cpSwapProgram;
   const pool = poolStatePda(ctx.mint, ctx.cfg.programId);
   const inMint = key(ix, 10);

@@ -1,4 +1,5 @@
 import { PublicKey } from '@solana/web3.js';
+import type { PriceReference, TierRule } from './fairPrice';
 
 /**
  * cp-swap program identity, PDAs, account layouts and discriminators.
@@ -265,6 +266,19 @@ export const POOL_STATE_OFFSETS = {
 export const POOL_STATE_LEN = 637;
 
 /**
+ * The fair price rule's words (cp-swap states/fair_price.rs, 2026-12-16), in the two
+ * `padding` arrays of u64s: the tier's words 0 to 3, the pool's words 2 to 18 (its words 0
+ * and 1 are the price record). Every tier and pool on mainnet holds zeros there: rule off.
+ */
+export const AMM_CONFIG_PADDING_OFFSET = 156;
+export const POOL_STATE_PADDING_OFFSET = 413;
+export const FAIR_PRICE_WORDS = {
+  tierMode: 0, tierBand: 1, tierFactor: 2, tierWindowSlots: 3,
+  poolVenue: 2, poolReferencePool: 3, poolReferenceVault0: 7, poolReferenceVault1: 11,
+  poolOutsideFee: 15, poolDepthCeiling: 16, poolWindowStart: 17, poolWindowFlow: 18,
+} as const;
+
+/**
  * Pool status bits — `PoolStatusBitIndex`. A set bit DISABLES the action, and
  * `swap_base_input` refuses outright when bit 2 is set, so a quote against a
  * swap-disabled pool is a quote the program will reject.
@@ -310,6 +324,50 @@ export interface AmmConfigView {
   creatorFeeRate: bigint;
   protocolOwner: string;
   fundOwner: string;
+  /** The tier's fair price rule (padding words 0 to 3). Present only while its mode is on (not 0). */
+  fairPrice?: TierRule;
+}
+
+/** The pool's fair price reference and its window (padding words 2 to 18), when it names one. */
+export interface PoolFairPrice {
+  reference: PriceReference;
+  /** The window's first slot and the token-1 flow counted in it. */
+  windowStart: bigint;
+  windowFlow: bigint;
+}
+
+function paddingWord(d: Uint8Array, padding: number, word: number): bigint {
+  return u64At(d, padding + word * 8);
+}
+
+/** The tier's rule, or null while its mode is 0 (fair_price.rs `fair_price_mode`). */
+function tierRuleAt(d: Uint8Array): TierRule | null {
+  const w = FAIR_PRICE_WORDS;
+  const at = (word: number) => paddingWord(d, AMM_CONFIG_PADDING_OFFSET, word);
+  const mode = at(w.tierMode);
+  if (mode === 0n) return null;
+  return { mode, band: at(w.tierBand), factor: at(w.tierFactor), windowSlots: at(w.tierWindowSlots) };
+}
+
+/** The pool's reference, or null when its venue word is 0 (fair_price.rs `price_reference`). */
+function poolFairPriceAt(d: Uint8Array): PoolFairPrice | null {
+  const w = FAIR_PRICE_WORDS;
+  const at = (word: number) => paddingWord(d, POOL_STATE_PADDING_OFFSET, word);
+  const key = (word: number) => pkAt(d, POOL_STATE_PADDING_OFFSET + word * 8);
+  const venue = at(w.poolVenue);
+  if (venue === 0n) return null;
+  return {
+    reference: {
+      venue,
+      pool: key(w.poolReferencePool),
+      vault0: key(w.poolReferenceVault0),
+      vault1: key(w.poolReferenceVault1),
+      outsideFeeRate: at(w.poolOutsideFee),
+      depthCeiling: at(w.poolDepthCeiling),
+    },
+    windowStart: at(w.poolWindowStart),
+    windowFlow: at(w.poolWindowFlow),
+  };
 }
 
 /** Decode an AmmConfig, or null if the bytes are not one. Never throws. */
@@ -318,6 +376,8 @@ export function decodeAmmConfig(address: string, data: Uint8Array): AmmConfigVie
     if (data.length < AMM_CONFIG_LEN) return null;
     if (!discriminatorMatches(data, ACCOUNT_AMM_CONFIG)) return null;
     const o = AMM_CONFIG_OFFSETS;
+    // Only a tier with the rule on carries the key, so every other tier decodes as before.
+    const fairPrice = tierRuleAt(data);
     return {
       address,
       index: u16At(data, o.index),
@@ -329,6 +389,7 @@ export function decodeAmmConfig(address: string, data: Uint8Array): AmmConfigVie
       creatorFeeRate: u64At(data, o.creatorFeeRate),
       protocolOwner: pkAt(data, o.protocolOwner),
       fundOwner: pkAt(data, o.fundOwner),
+      ...(fairPrice ? { fairPrice } : {}),
     };
   } catch {
     return null;
@@ -361,6 +422,8 @@ export interface PoolStateView {
   openTime: bigint;
   creatorFeeOn: number;
   enableCreatorFee: boolean;
+  /** The fair price rule's reference and window. Present only when the pool names a reference. */
+  fairPrice?: PoolFairPrice;
 }
 
 /** Decode a PoolState, or null if the bytes are not one. Never throws. */
@@ -369,6 +432,8 @@ export function decodePoolState(address: string, data: Uint8Array): PoolStateVie
     if (data.length < POOL_STATE_LEN) return null;
     if (!discriminatorMatches(data, ACCOUNT_POOL_STATE)) return null;
     const o = POOL_STATE_OFFSETS;
+    // Only a pool naming a reference carries the key, so every other pool decodes as before.
+    const fairPrice = poolFairPriceAt(data);
     return {
       address,
       ammConfig: pkAt(data, o.ammConfig),
@@ -395,6 +460,7 @@ export function decodePoolState(address: string, data: Uint8Array): PoolStateVie
       openTime: u64At(data, o.openTime),
       creatorFeeOn: u8At(data, o.creatorFeeOn),
       enableCreatorFee: u8At(data, o.enableCreatorFee) !== 0,
+      ...(fairPrice ? { fairPrice } : {}),
     };
   } catch {
     return null;

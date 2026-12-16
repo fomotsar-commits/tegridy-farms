@@ -120,6 +120,8 @@ export interface SolanaRoute {
   venue: VenueStatus | null;
   /** What became of our own pools for this pair and amount. `pending`: the read is in flight. */
   own: 'pending' | OwnPoolsState;
+  /** With `own` 'unquotable': the fair price rule's limit refused our pool, in its own words (venuePools.ts). */
+  ownNote?: string | null;
   /** Our pools that quoted this amount. */
   candidates: OwnCandidate[];
   /** The decision for this pair, amount and aggregator quote; null before there is one. */
@@ -330,5 +332,6 @@ export function useSolanaRoute({ inputMint, outputMint, amountInRaw, aggregatorQ
     [ask, askKey, remainder],
   );
 
-  return { venue, own, candidates, decision, aggregatorRefused: refusedAway, refusedEdge, aggregatorLabel, asking: hasAmount && (aggregatorPending || venue === null), refresh, forget, isRangePool, split };
+  const ownNote = own === 'unquotable' && venue?.kind === 'live' ? (quoted?.fairPriceNote ?? null) : null;
+  return { venue, own, ownNote, candidates, decision, aggregatorRefused: refusedAway, refusedEdge, aggregatorLabel, asking: hasAmount && (aggregatorPending || venue === null), refresh, forget, isRangePool, split };
 }

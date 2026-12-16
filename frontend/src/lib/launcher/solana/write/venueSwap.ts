@@ -16,7 +16,8 @@ import { associatedTokenAddress } from '../curve/ix';
 import { formatTokenAmount } from '../curve/format';
 import { applySlippage } from '../curve/math';
 import { swapBaseInputIx } from '../../../solana/cpswap/ix';
-import { quoteOwnPool } from '../../../solana/cpswap/read';
+import { quoteOwnPoolOrWhy, type OwnPoolAnswer } from '../../../solana/cpswap/read';
+import { FAIR_PRICE_COPY, fairPriceLimitText } from '../../../solana/cpswap/fairPrice';
 import { OWN_ROUTE_COPY } from '../../../solana/swap/ownPoolRoute';
 import type { RawAccount } from '../../../solana/lp/accounts';
 import { LAUNCH_TIER_POOL } from '../../../solana/lp/poolFinder';
@@ -159,8 +160,8 @@ interface OwnPoolRead {
   tokenFee: Exclude<ReturnType<typeof tokenFeeAt>, string>;
   tokenProgram: PublicKey;
   tokenDecimals: number;
-  /** The pool's own quote for `amountIn` of `inputMint`, by the chain's clock; null when it gives none. */
-  quote: (amountIn: bigint) => ReturnType<typeof quoteOwnPool>;
+  /** The pool's own quote for `amountIn` of `inputMint`, by the chain's clock, or why it gives none. */
+  quote: (amountIn: bigint) => OwnPoolAnswer;
 }
 
 type OwnSwapArgs = Pick<VenueSwapArgs, 'owner' | 'pool' | 'inputMint' | 'outputMint' | 'amountIn' | 'slippageBps' | 'shownCoin'>;
@@ -236,8 +237,24 @@ async function readOwnPool(rpc: WriteRpc, gate: SwapOpenGate, a: OwnSwapArgs): P
   const inputMint = a.inputMint.toBase58();
   return {
     cfg, coin, tokenMint, paysCoin, snap, config, tokenFee, tokenProgram, tokenDecimals,
-    quote: (amountIn) => quoteOwnPool(view.snapshot, config, inputMint, amountIn, now, fees),
+    quote: (amountIn) => quoteOwnPoolOrWhy(view.snapshot, config, inputMint, amountIn, now, fees),
   };
+}
+
+/**
+ * Why the pool gives no quote, in the builder's words. The fair price rule's limit says how
+ * much more can trade through the pool in this moment, in its token 1 (the flow it counts).
+ */
+function noQuote(r: OwnPoolRead, answer: Exclude<OwnPoolAnswer, { kind: 'quote' }>): NotBuilt {
+  if (answer.kind === 'fair-price-limit') {
+    const coinIs1 = !r.snap.view.quoteIsToken0;
+    const decimals = coinIs1 ? r.coin.decimals : r.tokenDecimals;
+    const room = `${formatTokenAmount(answer.room, decimals, decimals).text} ${coinIs1 ? r.coin.symbol : 'tokens'}`;
+    return notSent('build', fairPriceLimitText(answer.room, room));
+  }
+  if (answer.kind === 'fair-price-unread') return notRead('build', FAIR_PRICE_COPY.unread);
+  if (answer.kind === 'fair-price-unreadable') return notSent('build', FAIR_PRICE_COPY.unreadable);
+  return notSent('build', VENUE_SWAP_COPY.cannotPrice);
 }
 
 /** Steps 5 to 7: the wallet's two accounts, the wrapped-SOL plan, and the pool's pins. `spend` is what leaves the wallet in all. */
@@ -334,6 +351,8 @@ function ownSwapIx(r: OwnPoolRead, acc: OwnAccounts, a: OwnSwapArgs, amountIn: b
     observationState: pins.observation,
     amountIn,
     minimumAmountOut,
+    // The fair price rule's three accounts, read only, when the pool's tier has it on.
+    fairPriceReference: pins.fairPriceReference,
   });
 }
 
@@ -393,8 +412,9 @@ export async function prepareVenueSwap(rpc: WriteRpc, gate: SwapOpenGate, a: Ven
   const { cfg, coin, tokenMint, tokenDecimals, paysCoin, config, tokenFee } = r;
 
   // 4. The routing rule held on the quote.
-  const quoted = r.quote(a.amountIn);
-  if (!quoted) return notSent('build', VENUE_SWAP_COPY.cannotPrice);
+  const answer = r.quote(a.amountIn);
+  if (answer.kind !== 'quote') return noQuote(r, answer);
+  const quoted = answer.quote;
   if (a.aggregator.kind === 'quoted' && quoted.outAmount < a.aggregator.out) {
     return notSent('build', a.aggregator.when === 'now' ? VENUE_SWAP_COPY.routeMoved : VENUE_SWAP_COPY.underLastQuote);
   }
@@ -498,13 +518,17 @@ export async function prepareSplitSwap(rpc: WriteRpc, gate: SwapOpenGate, a: Spl
   // The aggregator's quote and ours would each have to carry the token's fee the same way.
   if (r.tokenFee) return notSent('build', SPLIT_SWAP_COPY.transferFee);
 
-  // 4. Both single routes and the split, on the numbers read just now.
-  const part = r.quote(a.ownIn);
-  const whole = r.quote(a.amountIn);
-  if (!part || !whole) return notSent('build', VENUE_SWAP_COPY.cannotPrice);
+  // 4. Both single routes and the split, on the numbers read just now. The whole order past
+  // the pool's fair price limit is a route that pays nothing; its part must still be quoted.
+  const partAnswer = r.quote(a.ownIn);
+  if (partAnswer.kind !== 'quote') return noQuote(r, partAnswer);
+  const part = partAnswer.quote;
+  const wholeAnswer = r.quote(a.amountIn);
+  if (wholeAnswer.kind !== 'quote' && wholeAnswer.kind !== 'fair-price-limit') return notSent('build', VENUE_SWAP_COPY.cannotPrice);
+  const wholeOut = wholeAnswer.kind === 'quote' ? wholeAnswer.quote.outAmount : 0n;
   const otherOut = BigInt(q.outAmount);
   const total = part.outAmount + otherOut;
-  if (total <= whole.outAmount || total <= a.aggregator.whole || total <= a.rangeOnly) return notSent('build', SPLIT_SWAP_COPY.noLongerBetter);
+  if (total <= wholeOut || total <= a.aggregator.whole || total <= a.rangeOnly) return notSent('build', SPLIT_SWAP_COPY.noLongerBetter);
   const ownMin = applySlippage(part.outAmount, a.slippageBps);
   const otherMin = applySlippage(otherOut, a.slippageBps);
   if (ownMin === null || ownMin <= 0n || otherMin === null || otherMin <= 0n) return notSent('build', VENUE_SWAP_COPY.tooSmall);
@@ -573,7 +597,7 @@ export async function prepareSplitSwap(rpc: WriteRpc, gate: SwapOpenGate, a: Spl
           transferFee: null,
         },
         aggregator: { label: a.aggregator.label, amountIn: otherIn, quotedOut: otherOut, minimumAmountOut: otherMin, feeBps: a.aggregator.leg.feeBps, via: a.aggregator.via },
-        ownOnly: whole.outAmount,
+        ownOnly: wholeOut,
         aggregatorOnly: a.aggregator.whole,
         rangeOnly: a.rangeOnly,
         unwrapsWsol: bodySteps(steps).some((x) => x.kind === 'close-wsol'),
