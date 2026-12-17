@@ -170,7 +170,7 @@ type OwnSwapArgs = Pick<VenueSwapArgs, 'owner' | 'pool' | 'inputMint' | 'outputM
  * priced in the page's outside coin, when that is one of the two (the pool read then
  * decides whether it really is that pool's pairing coin, `readPoolForWrite`).
  */
-function swapPair(input: string, output: string, shown: QuoteCoin | undefined): { quote: QuoteCoin; tokenMint: string } | null {
+export function swapPair(input: string, output: string, shown: QuoteCoin | undefined): { quote: QuoteCoin; tokenMint: string } | null {
   const listed = readPair(input, output);
   if (listed) return listed;
   if (!shown?.outside || input === output) return null;

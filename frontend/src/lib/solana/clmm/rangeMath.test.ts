@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { BAYLA_MINT, WSOL_MINT } from '../lp/tokenSafety';
+import { PublicKey } from '@solana/web3.js';
+import { BAYLA_MINT, TOKEN_PROGRAM, WSOL_MINT } from '../lp/tokenSafety';
+import type { QuoteCoin } from '../lp/quotes';
 import { getSqrtPriceAtTick, getTickAtSqrtPrice } from './math';
 import {
   depositFrom,
@@ -137,5 +139,35 @@ describe('tolerances', () => {
     expect(lessTolerance(1n, 1)).toBe(0n);
     expect(() => withTolerance(1n, -1)).toThrow();
     expect(getSqrtPriceAtTick(0)).toBe(1n << 64n);
+  });
+});
+
+// Owner, 2026-12-15: any token with any token. A pool of two coins off the list is read by its
+// pairing coin as read from its own mint (`coin`), and only when that coin is one of its sides
+// with the decimals the pool records for it.
+describe('pairOf, for a pool of two coins off the list', () => {
+  const LOW = new PublicKey(Uint8Array.from({ length: 32 }, (_, i) => (i === 31 ? 7 : 0))).toBase58();
+  const HIGH = new PublicKey(new Uint8Array(32).fill(200)).toBase58();
+  const coin: QuoteCoin = { mint: LOW, symbol: 'PEPE', decimals: 6, native: false, program: TOKEN_PROGRAM, risk: null, outside: true };
+  const pool = { tokenMint0: LOW, tokenMint1: HIGH, mintDecimals0: 6, mintDecimals1: 9, tickSpacing: 120 };
+
+  it('is not read without its coin: nothing on the site’s list prices it', () => {
+    expect(pairOf(pool)).toBeNull();
+  });
+
+  it('is read by its coin, the token the other side, with each side’s decimals', () => {
+    expect(pairOf(pool, coin)).toEqual({ quote: coin, tokenMint: HIGH, tokenIsToken0: false, tokenDecimals: 9, quoteDecimals: 6, tickSpacing: 120 });
+  });
+
+  it('is not read by a coin with other decimals than the pool records for its side', () => {
+    expect(pairOf(pool, { ...coin, decimals: 9 })).toBeNull();
+  });
+
+  it('is not read by a coin that is neither of its sides', () => {
+    expect(pairOf(pool, { ...coin, mint: new PublicKey(new Uint8Array(32).fill(9)).toBase58() })).toBeNull();
+  });
+
+  it('a pool with a listed side is read by that coin, whatever coin is passed', () => {
+    expect(pairOf(tokenIs0, coin)).toEqual(pairOf(tokenIs0));
   });
 });

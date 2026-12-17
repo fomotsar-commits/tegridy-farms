@@ -1,7 +1,7 @@
 // Polyfill MUST load before any @solana/* import, the same rule as SolanaProviders.
 import '../../../lib/solanaPolyfill';
 import { Suspense, lazy, useCallback, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useConnection } from '@solana/wallet-adapter-react';
 import { PublicKey } from '@solana/web3.js';
 import { SolanaProviders } from '../SolanaProviders';
@@ -13,7 +13,9 @@ import { noteResponse } from '../../../lib/solana/lp/rpcBudget';
 import { parseMintInput } from '../../../lib/solana/lp/mintInput';
 import { siteTokens } from '../../../lib/solana/lp/siteTokens';
 import { useActiveBungalowId } from '../../../hooks/useActiveBungalowId';
-import { quoteCoin, quotesFor } from '../../../lib/solana/lp/quotes';
+import { quoteCoin, quotesFor, type QuoteCoin } from '../../../lib/solana/lp/quotes';
+import { choosePair, type PairChoice } from '../../../lib/solana/lp/outsideCoin';
+import { WSOL_MINT } from '../../../lib/solana/lp/mints';
 import { BAYLA_MINT } from '../../../lib/solana/lp/tokenSafety';
 import { RANGE_PROGRAM_ID } from '../../../lib/solana/clmm/program';
 import { ownPoolPrograms } from '../../../lib/solana/lp/ownPools';
@@ -126,12 +128,43 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
   // A link may name the pairing coin too (`&quote=`: the dashboard's range rows open their own
   // pair). While the address names one it wins, so Back to a linked pair opens that pair again; a
   // press takes it out of the address (pickCoin, pickToken), and then the coin picked here is the
-  // one. One the token does not pair with, or none, is the first, SOL.
+  // one. A listed coin the token does not pair with, or none, is the first, SOL.
   const [coinMint, setCoinMint] = useState(coins[0]!.mint);
   const linkedQuote = params.get('quote');
-  const coin = coins.find((q) => q.mint === (linkedQuote ?? coinMint)) ?? coins[0]!;
+  const chip = coins.find((q) => q.mint === (linkedQuote ?? coinMint));
+  // ── Another coin (owner, 2026-12-15: any token with any token) ──
+  // A coin off the list goes in the address too (`&quote=`), and is read with this token: where
+  // their pool is read (outsideCoin.ts `choosePair`). It is never a chip of its own. `another`:
+  // the box is open with no coin from it asked yet. `listedAsk`: a listed coin typed in the box
+  // that prices no pool of this token, so its page is where their pool is.
+  const linkedMint = linkedQuote !== null && !chip && quoteCoin(linkedQuote) === null ? parseMintInput(linkedQuote) : null;
+  const offList = linkedMint?.ok && linkedMint.mint !== tokenMint ? linkedMint.mint : null;
+  const [another, setAnother] = useState(false);
+  const [listedAsk, setListedAsk] = useState<string | null>(null);
+  const asked = offList ?? listedAsk;
+  const anotherOn = another || asked !== null;
+  // The other coin's box shows what the address asks for, until something else is typed into it.
+  const boxFor = `${tokenMint}:${asked ?? ''}`;
+  const [coinBox, setCoinBox] = useState<{ for: string; text: string } | null>(null);
+  const coinText = coinBox?.for === boxFor ? coinBox.text : (asked ?? '');
+  const [coinWhy, setCoinWhy] = useState<string | null>(null);
 
   const [nonce, setNonce] = useState(0);
+  const pairRead = useChainRead(offList ? `pair:${tokenMint}:${offList}` : null, nonce, () => checksOf(readers, [tokenMint, offList!]));
+  const pairNow = pairRead.read;
+  const choice = useMemo<PairChoice | null>(
+    () =>
+      listedAsk
+        ? { kind: 'there', mint: listedAsk, name: quoteCoin(listedAsk)?.symbol ?? listedAsk }
+        : !offList || !pairNow
+          ? null
+          : pairNow.kind === 'unread'
+            ? { kind: 'no', reason: `We could not read that coin just now (${pairNow.detail}). Try again in a moment.` }
+            : choiceOf(pairNow.value, tokenMint, offList),
+    [listedAsk, offList, pairNow, tokenMint],
+  );
+  // The coin in use: a chip, or the coin read from Another coin; none while that box waits.
+  const coin = useMemo<QuoteCoin | null>(() => (asked ? (choice?.kind === 'here' ? choice.coin : null) : another ? null : (chip ?? coins[0]!)), [asked, choice, another, chip, coins]);
   // One range transaction at a time: each card says when its own is under way.
   const [busyBy, setBusyBy] = useState({ open: false, positions: false });
   const busy = busyBy.open || busyBy.positions;
@@ -142,12 +175,12 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
   const tiers = useChainRead(`tiers:${programId.toBase58()}`, nonce, () => readers.feeTiers());
   const freeze = useChainRead(`freeze:${tokenMint}`, nonce, () => readers.freezeAuthority(tokenMint));
   const tierList = tiers.read?.kind === 'ok' ? tiers.read.value : null;
-  const pools = useChainRead(tierList ? `pools:${tokenMint}:${coin.mint}:${tierList.length}` : null, nonce, () => readers.pairPools(tokenMint, coin.mint, tierList ?? []));
+  const pools = useChainRead(tierList && coin ? `pools:${tokenMint}:${coin.mint}:${tierList.length}` : null, nonce, () => readers.pairPools(tokenMint, coin!.mint, tierList ?? []));
   const poolList = pools.read?.kind === 'ok' ? pools.read.value : null;
   const [chosen, setChosen] = useState<string | null>(null);
   const pool: RangePool | null = poolList?.find((x) => x.pool.address === chosen) ?? poolList?.[0] ?? null;
   // One object per pool read, so the opening card asks the market price once per pool, not per render.
-  const pair: Pair | null = useMemo(() => (pool ? pairOf(pool.pool) : null), [pool]);
+  const pair: Pair | null = useMemo(() => (pool ? pairOf(pool.pool, coin) : null), [pool, coin]);
   // Every line names the token by its ticker ("fake SOY" for a copy), as the pool screens do.
   const tokenCheck = useChainRead(`check:${tokenMint}`, 0, () => checksOf(readers, [tokenMint]));
   const tokenLabel = tokenTicker(tokenMint, tokenCheck.read?.kind === 'ok' ? tokenCheck.read.value.get(tokenMint) : null);
@@ -164,7 +197,7 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
   // The positions' tokens and their pools' reward coins, named the same way, in one read.
   const positionMints =
     positions.read?.kind === 'ok'
-      ? [...new Set(positions.read.value.positions.flatMap((w) => [...(pairOf(w.pool) ? [pairOf(w.pool)!.tokenMint] : []), ...w.pool.rewardInfos.filter((r) => r.initialized).map((r) => r.tokenMint)]))].sort()
+      ? [...new Set(positions.read.value.positions.flatMap((w) => [...(pairOf(w.pool, w.coin) ? [pairOf(w.pool, w.coin)!.tokenMint] : []), ...w.pool.rewardInfos.filter((r) => r.initialized).map((r) => r.tokenMint)]))].sort()
       : [];
   const positionChecks = useChainRead(positionMints.length ? `checks:${positionMints.join(',')}` : null, 0, () => checksOf(readers, positionMints));
   const nameOf = useCallback(
@@ -196,6 +229,9 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
   const pickCoin = (mint: string) => {
     setCoinMint(mint);
     setChosen(null);
+    setAnother(false);
+    setListedAsk(null);
+    setCoinWhy(null);
     if (params.has('quote')) {
       setParams((prev) => {
         const next = new URLSearchParams(prev);
@@ -215,6 +251,10 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
     setTypedError(null);
     setCoinMint(quotesFor(mint)[0]!.mint);
     setChosen(null);
+    setAnother(false);
+    setListedAsk(null);
+    setCoinWhy(null);
+    setCoinBox(null);
     setParams((prev) => {
       const next = new URLSearchParams(prev);
       if (mint === BAYLA_MINT) next.delete('mint');
@@ -227,6 +267,40 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
     const p = parseMintInput(typed);
     if (!p.ok) setTypedError(p.reason);
     else pickToken(p.mint);
+  };
+  const pressAnother = () => {
+    if (anotherOn) return;
+    setAnother(true);
+    setChosen(null);
+  };
+  const submitCoin = () => {
+    const p = parseMintInput(coinText);
+    const m = p.ok ? p.mint : coinText.trim() === WSOL_MINT ? WSOL_MINT : null;
+    if (m === null) return setCoinWhy(p.ok ? null : p.reason);
+    if (m === tokenMint) return setCoinWhy('That is this token itself. Paste the other coin.');
+    // One of this token's own chips (SOL, USDC, …): that chip.
+    if (coins.some((q) => q.mint === m)) return pickCoin(m);
+    setCoinWhy(null);
+    if (m === asked) return finished();
+    if (quoteCoin(m)) {
+      setListedAsk(m);
+      // A coin off the list the address still names would win over this one (`asked`).
+      if (params.has('quote')) {
+        setParams((prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('quote');
+          return next;
+        }, { replace: true });
+      }
+      return;
+    }
+    setListedAsk(null);
+    setChosen(null);
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('quote', m);
+      return next;
+    });
   };
 
   return (
@@ -292,23 +366,75 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
         {tokenLabel !== null && !siteNamed(tokenMint) && <Row label="Token address" value={tokenMint} />}
         <TokenFreezeNotice mint={tokenMint} read={freeze.read} />
         {raw && parsed && !parsed.ok && <Notice tone="warn">{`The token in the link is not one this page can read (${parsed.reason}). Showing BAYLA.`}</Notice>}
+        {/* This site's own coins, then Another coin: a coin from it is chosen under it, never a chip of its own. */}
         <div className="flex flex-wrap gap-2" role="group" aria-label="Paired with">
           {coins.map((q) => (
             <button
               key={q.mint}
               type="button"
-              aria-pressed={q.mint === coin.mint}
+              aria-pressed={!anotherOn && q.mint === coin?.mint}
               disabled={busy}
-              className={chipCls(q.mint === coin.mint)}
+              className={chipCls(!anotherOn && q.mint === coin?.mint)}
               onClick={() => pickCoin(q.mint)}
             >
               With {q.symbol}
             </button>
           ))}
+          <button type="button" aria-pressed={anotherOn} disabled={busy} className={chipCls(anotherOn)} onClick={pressAnother}>
+            Another coin
+          </button>
         </div>
+        {anotherOn && (
+          <form
+            className="space-y-2"
+            data-testid="range-another"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitCoin();
+            }}
+          >
+            <Field label="The other coin’s mint address" hint="Its address, not its name: anyone can copy a name." error={coinWhy}>
+              {(a11y) => (
+                <input
+                  {...a11y}
+                  className={`${inputCls} font-mono`}
+                  style={inputStyle}
+                  value={coinText}
+                  placeholder="Paste its address"
+                  onChange={(e) => {
+                    setCoinBox({ for: boxFor, text: e.target.value });
+                    setCoinWhy(null);
+                  }}
+                  autoComplete="off"
+                  spellCheck={false}
+                  inputMode="text"
+                />
+              )}
+            </Field>
+            <button type="submit" disabled={busy} className="btn-secondary min-h-[44px] px-4 text-[12px]">
+              Use it
+            </button>
+            <div role="status" className="space-y-2 [overflow-wrap:anywhere]">
+              {asked === null || coin ? null : choice === null ? (
+                <p className="text-white/70">Reading that coin…</p>
+              ) : choice.kind === 'no' ? (
+                <Notice tone="warn">{choice.reason}</Notice>
+              ) : choice.kind === 'there' ? (
+                <div className="space-y-2" data-testid="range-there">
+                  <Notice>{`A range pool of these two coins is priced in this token, so it is found and opened from ${choice.name}’s page (${choice.mint}), with this token as the coin it is paired with.`}</Notice>
+                  <Link className="btn-primary inline-flex items-center justify-center min-h-[44px] px-4 text-[12px]" to={`/range-pools?mint=${choice.mint}&quote=${tokenMint}`}>
+                    {`Go to ${choice.name}’s page`}
+                  </Link>
+                </div>
+              ) : null}
+            </div>
+          </form>
+        )}
+        {/* A coin off the list goes by the ticker its own mint claims: its whole address goes with it. */}
+        {coin?.outside && <Row label={`${coin.symbol} address`} value={coin.mint} />}
         {/* What the pairing coin adds to the risks (Circle can freeze a pool's USDC), where it is chosen; the review says it again. */}
-        <CoinRiskNotice coin={coin} />
-        {tiers.read?.kind === 'unread' || pools.read?.kind === 'unread' ? (
+        {coin && <CoinRiskNotice coin={coin} />}
+        {coin === null ? null : tiers.read?.kind === 'unread' || pools.read?.kind === 'unread' ? (
           <div className="space-y-2">
             <Notice tone="warn">The range pools could not be read just now. This does not mean there are none.</Notice>
             <button type="button" className="btn-secondary min-h-[44px] px-4 text-[12px]" onClick={finished}>
@@ -325,7 +451,7 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
           <div className="space-y-2" role="group" aria-label="Pools by fee">
             {poolList.map((x) => {
               const s = feeSplit(x.config, poolFeeCeiling(x.pool, x.config.tradeFeeRate));
-              const pr = pairOf(x.pool);
+              const pr = pairOf(x.pool, coin);
               const on = x.pool.address === pool?.pool.address;
               return (
                 <button
@@ -373,7 +499,7 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
         />
       )}
 
-      {canCreate && openTier && (
+      {canCreate && openTier && coin && (
         <RangeCreateCard
           key={`${tokenMint}:${coin.mint}`}
           tier={openTier}
@@ -415,6 +541,13 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
       />
     </div>
   );
+}
+
+/** `choosePair` from the two coins' checks, read together; a check missing from the read is a read that did not complete. */
+function choiceOf(checks: Map<string, TokenSafety>, token: string, other: string): PairChoice {
+  const t = checks.get(token);
+  const o = checks.get(other);
+  return t && o ? choosePair(t, o) : { kind: 'no', reason: 'We could not read that coin just now. Try again in a moment.' };
 }
 
 /** A token or pairing-coin button, lit while it is the one picked. */

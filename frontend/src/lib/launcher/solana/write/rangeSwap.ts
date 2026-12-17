@@ -29,13 +29,13 @@ import {
 import type { RawAccount } from '../../../solana/lp/accounts';
 import { CLOCK_SYSVAR, chainTimeOf, tokenVault } from '../../../solana/lp/poolFinder';
 import { tokenAccountSize } from '../../../solana/lp/tokenAccountSize';
-import { isWithdrawOnly, readPair, withdrawOnlyRefusal } from '../../../solana/lp/quotes';
+import { isWithdrawOnly, withdrawOnlyRefusal } from '../../../solana/lp/quotes';
 import { MAX_OWN_PRIORITY_LAMPORTS } from './budget';
 import { accountCheck, rentOf, toRaw } from './liquidity';
 import { bodySteps, buildAndSimulate, notRead, notSent } from './prepare';
-import { RANGE_COPY, decodePool, deployed, poolLine, rangePins, readFresh, sideAccount, tokenAmountOf } from './range';
+import { RANGE_COPY, decodePool, deployed, outsideNameKeys, poolLine, rangePins, readFresh, sideAccount, tokenAmountOf } from './range';
 import { slippageProblem } from './trade';
-import { VENUE_SWAP_COPY, type VenueSwapArgs } from './venueSwap';
+import { VENUE_SWAP_COPY, swapPair, type VenueSwapArgs } from './venueSwap';
 import type { CurveWriteConfig, IntentStep, Prepared, RangeIntent, TxSummary, WatchList, WriteRpc } from './types';
 import { closeWsolIxs, openWsolIx, syncCredit, wrapIxs, wsolPlanFrom, type WsolPlan } from './wsol';
 
@@ -90,7 +90,8 @@ export async function prepareRangeSwap(rpc: WriteRpc, cfg: CurveWriteConfig, pro
   const bad = slippageProblem(a.slippageBps);
   if (bad) return notSent('build', bad);
   if (a.amountIn <= 0n) return notSent('build', 'Enter an amount above zero.');
-  const pair = readPair(a.inputMint.toBase58(), a.outputMint.toBase58());
+  // Either coin listed, or the page's coin off the list, read again with the pool (`rangePins`).
+  const pair = swapPair(a.inputMint.toBase58(), a.outputMint.toBase58(), a.shownCoin);
   if (!pair) return notSent('build', VENUE_SWAP_COPY.notOurPair);
   // No swap in our pool when it is priced in a delisted coin: withdraw-only (quotes.ts).
   if (isWithdrawOnly(pair.quote)) return notSent('build', withdrawOnlyRefusal(pair.quote));
@@ -109,7 +110,9 @@ export async function prepareRangeSwap(rpc: WriteRpc, cfg: CurveWriteConfig, pro
   // bands are chosen again from it below.
   const extAddress = peek.tickSpacing < 15 ? deriveBitmapExtension(programId, a.pool) : null;
   let starts = bandsAhead(peek, null, zeroForOne);
-  // The clock, the far-band map, the bands, then the pool's two vaults: a frozen one moves nothing.
+  const nameKeys = outsideNameKeys(peek, a.shownCoin);
+  // The clock, the far-band map, the bands, the pool's two vaults (a frozen one moves nothing),
+  // then a coin off the list's name record.
   const read = async (s: number[]) =>
     readFresh(rpc, programId, a.pool, new PublicKey(peek.ammConfig), [new PublicKey(peek.tokenMint0), new PublicKey(peek.tokenMint1)], [
       new PublicKey(CLOCK_SYSVAR),
@@ -117,6 +120,7 @@ export async function prepareRangeSwap(rpc: WriteRpc, cfg: CurveWriteConfig, pro
       ...s.map((x) => deriveTickArray(programId, a.pool, x)),
       new PublicKey(peek.tokenVault0),
       new PublicKey(peek.tokenVault1),
+      ...nameKeys,
     ]);
   let fresh = await read(starts);
   if (!fresh) return notRead('build', VENUE_SWAP_COPY.poolUnread);
@@ -142,7 +146,9 @@ export async function prepareRangeSwap(rpc: WriteRpc, cfg: CurveWriteConfig, pro
   const pool = decodePool(programId, a.pool, fresh.pool);
   if (typeof pool === 'string') return notSent('build', pool);
   if (bandsAhead(pool, ext, zeroForOne).join() !== starts.join()) return notRead('build', VENUE_SWAP_COPY.poolUnread);
-  const pinned = rangePins(programId, pool, fresh.config, fresh.mint0, fresh.mint1, [], false);
+  const bandsAt = extAddress ? 2 : 1;
+  const name = nameKeys.length ? (fresh.extra[bandsAt + starts.length + 2] ?? null) : undefined;
+  const pinned = rangePins(programId, pool, fresh.config, fresh.mint0, fresh.mint1, [], false, { shown: a.shownCoin, name });
   if (typeof pinned === 'string') return notSent('build', pinned);
   const { pins, tier } = pinned;
   if (!poolAllows(pool, POOL_STATUS_BIT.swap)) return notSent('build', RANGE_SWAP_COPY.swapsPaused);
@@ -150,7 +156,6 @@ export async function prepareRangeSwap(rpc: WriteRpc, cfg: CurveWriteConfig, pro
   if (pool.dynamicFeeInfo !== null) return notSent('build', RANGE_SWAP_COPY.dynamicFee);
   const chainNow = chainTimeOf(fresh.extra[0] ?? null);
   if (chainNow === null) return notRead('build', VENUE_SWAP_COPY.noClock);
-  const bandsAt = extAddress ? 2 : 1;
   const bandRaw = fresh.extra.slice(bandsAt, bandsAt + starts.length);
   const [vault0, vault1] = fresh.extra.slice(bandsAt + starts.length);
   const v0 = tokenVault(vault0 ?? null, pins.token0Program.toBase58());

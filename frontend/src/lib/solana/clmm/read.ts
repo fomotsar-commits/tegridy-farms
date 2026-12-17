@@ -3,8 +3,11 @@ import type { SolanaRpc } from '../../launcher/solana/curve/rpc';
 import { clipDetail } from '../../launcher/solana/curve/read';
 import { MAX_ACCOUNTS_PER_CALL, getMultipleAccounts, getTokenAccountsByOwner, type RawAccount } from '../lp/accounts';
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from '../cpswap/ix';
-import { EXTENSION, decodeMintAccount } from '../lp/tokenSafety';
+import { EXTENSION, classifyToken, decodeMintAccount } from '../lp/tokenSafety';
 import { CLOCK_SYSVAR, chainTimeOf } from '../lp/poolFinder';
+import { outsideSideOf, readPair, type QuoteCoin } from '../lp/quotes';
+import { pairingCoinOf } from '../lp/outsideCoin';
+import { metadataPda } from '../../launcher/solana/write/metaplex';
 import { getArrayStartIndex, initializedTickArrayStarts, isOverflowDefaultTickarrayBitmap } from './bitmap';
 import { ClmmMathError, calculateLatestTokenFees, getDeltaAmountsSigned, getFeeGrowthInside } from './math';
 import {
@@ -187,6 +190,12 @@ export interface WalletPosition {
   rewards: (RewardOwed & { decimals: number | null; feeOnTransfer: boolean | null })[] | null;
   /** The chain's unix time, from the Clock read in the same call as this position's record, pool and bands; null when it did not read. */
   chainTime: bigint | null;
+  /**
+   * For a pool of two coins off the list: its pairing coin, read from its own mint and name
+   * record in the same call (`outsideCoinOf`), or null when no coin of it can price a pool here.
+   * Left out for a pool with a listed coin. `rangeMath.pairOf(pool, coin)` reads the pair by it.
+   */
+  coin?: QuoteCoin | null;
 }
 
 export interface WalletPositionsRead {
@@ -266,7 +275,7 @@ async function positionsOf(rpc: SolanaRpc, programId: PublicKey, held: HeldOne[]
       continue;
     }
     const mints = pool.rewardInfos.filter((r) => r.initialized).map((r) => r.tokenMint);
-    const keys = [pool.address, pool.ammConfig, ...mints, f.position.address, bandOf(pool, f.position.tickLowerIndex), bandOf(pool, f.position.tickUpperIndex)];
+    const keys = [pool.address, pool.ammConfig, ...mints, f.position.address, bandOf(pool, f.position.tickLowerIndex), bandOf(pool, f.position.tickUpperIndex), ...outsideKeys(pool)];
     let call = calls[calls.length - 1];
     const adds = (c: { keys: string[] }) => [...new Set(keys)].filter((k) => !c.keys.includes(k));
     if (!call || call.keys.length + adds(call).length > MAX_ACCOUNTS_PER_CALL) calls.push((call = { keys: [CLOCK_SYSVAR], members: [] }));
@@ -344,9 +353,32 @@ async function positionsOf(rpc: SolanaRpc, programId: PublicKey, held: HeldOne[]
       fees,
       rewards: positionRewardsAt(pool, position, lower, upper, chainTime)?.map((r) => ({ ...r, ...mintFacts(r.mint) })) ?? null,
       chainTime,
+      ...(readPair(pool.tokenMint0, pool.tokenMint1) ? {} : { coin: outsideCoinOf(pool, at) }),
     });
   }
   return { positions, unread };
+}
+
+/** For a pool of two coins off the list: both mints and both name records, so its pairing coin is read. */
+function outsideKeys(pool: PoolStateView): string[] {
+  if (readPair(pool.tokenMint0, pool.tokenMint1)) return [];
+  return [pool.tokenMint0, pool.tokenMint1, ...[pool.tokenMint0, pool.tokenMint1].map((m) => metadataPda(new PublicKey(m)).toBase58())];
+}
+
+/**
+ * The pairing coin of a pool of two coins off the list, from `outsideKeys` as read: the side
+ * rule (quotes.ts `outsideSideOf`) by each mint's program, then the coin from its own mint and
+ * name record (outsideCoin.ts). Null when it cannot be one, or its decimals are not the pool's.
+ */
+function outsideCoinOf(pool: PoolStateView, at: (k: string) => RawAccount | null): QuoteCoin | null {
+  const m0 = at(pool.tokenMint0);
+  const m1 = at(pool.tokenMint1);
+  if (!m0 || !m1) return null;
+  const side = outsideSideOf({ mint: pool.tokenMint0, program: m0.owner }, { mint: pool.tokenMint1, program: m1.owner });
+  if (!side) return null;
+  const is0 = side.quoteMint === pool.tokenMint0;
+  const read = pairingCoinOf(classifyToken(side.quoteMint, is0 ? m0 : m1, at(metadataPda(new PublicKey(side.quoteMint)).toBase58())));
+  return read.ok && read.coin.decimals === (is0 ? pool.mintDecimals0 : pool.mintDecimals1) ? read.coin : null;
 }
 
 /** A mint's freeze authority (null for none) and decimals, or why the address is not a token mint at all. */

@@ -10,7 +10,7 @@ import { edgePercent } from '../../../lib/solana/route';
 import { perMillionPercent } from '../../../lib/solana/clmm/feeText';
 import type { FeeSplitView, NotSent, PreparedTx, SolanaCluster, TokenRole, TxKind, TxOutcome, TxSigner, TxSummary, TxViewApi } from './ports';
 import { reviewLines } from './reviewLines';
-import { RangeCreateRows, RangeRows } from './RangeRows';
+import { PairedWithRow, RangeCreateRows, RangeRows } from './RangeRows';
 import { rewardCoin, siteCoin } from '../range/rangeText';
 import { tokenTicker } from '../../../lib/solana/lp/identity';
 import { rangeVenueEarns, type RangeVenueEarns } from '../../../lib/solana/clmm/venueEarns';
@@ -493,7 +493,7 @@ function LpPoolRows({ summary }: { summary: LpSummary }) {
     <>
       <Row label="Pool" value={summary.pool.toBase58()} />
       <Row label="Pool kind" value={poolKindText(summary)} mono={false} />
-      <Row label="Paired with" value={summary.quote.symbol} mono={false} />
+      <PairedWithRow coin={summary.quote} />
     </>
   );
 }
@@ -713,7 +713,7 @@ function LpCreateRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'lp-
         }
         mono={false}
       />
-      <Row label="Paired with" value={q.symbol} mono={false} />
+      <PairedWithRow coin={q} />
       {/* Opened with cp-swap's `initialize`, which switches the new pool's creator fee off. */}
       <Row label="Fee tier" value={<FeeTierValue config={s.config} enableCreatorFee={CREATOR_FEE_SWITCH.publicOpen} />} mono={false} />
       <Row label="Opens for trading" value="At once (one second after it lands)" mono={false} />
@@ -822,7 +822,7 @@ function VenueSwapRows({ summary: s }: { summary: Extract<TxSummary, { kind: 've
       <More>
       <Row label="Pool" value={s.pool.toBase58()} />
       <Row label="Pool kind" value={poolKindText(s)} mono={false} />
-      <Row label="Paired with" value={q.symbol} mono={false} />
+      <PairedWithRow coin={q} />
       <Notice>
         {!q.native
           ? s.paysCoin
@@ -882,7 +882,7 @@ function SplitSwapRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'sp
       />
       <Folded lines={s.notices} />
       <More>
-      <Row label="Paired with" value={q.symbol} mono={false} />
+      <PairedWithRow coin={q} />
       <Row label="Our pool" value={o.pool.toBase58()} />
       <Row label="Our pool: you pay" value={pay(o.amountIn, true)} />
       <Row label="Our pool: you receive at least" value={get(o.minimumAmountOut, true)} />
@@ -928,7 +928,7 @@ function RangeSwapRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'ra
   return (
     <>
       <Row label="Token (mint)" value={l.tokenMint.toBase58()} />
-      <Row label="Paired with" value={q.symbol} mono={false} />
+      <PairedWithRow coin={q} />
       <Row label="You pay" value={pay(s.amountIn, true)} />
       <Row label="You receive (quoted)" value={get(s.quotedOut)} />
       <Row label="You receive at least" value={get(s.minimumAmountOut, true)} />

@@ -6,6 +6,7 @@ import { feeSplit } from '../../../lib/solana/clmm/feeText';
 import { rangeVenueEarns } from '../../../lib/solana/clmm/venueEarns';
 import { Notice, Row } from './ui';
 import type { RangeCreateSummary, RangeSummary } from './ports';
+import type { QuoteCoin } from '../../../lib/solana/lp/quotes';
 import { rewardAmount, rewardCoin, siteCoin } from '../range/rangeText';
 
 /**
@@ -16,6 +17,16 @@ import { rewardAmount, rewardCoin, siteCoin } from '../range/rangeText';
 
 const coinText = (v: bigint, decimals: number, symbol: string, native: boolean) =>
   native ? `${formatSol(v, 9)} SOL` : `${formatTokenAmount(v, decimals, decimals).text} ${symbol}`;
+
+/**
+ * The coin a pool is priced in: one of this site's coins by its ticker, a coin off the list by
+ * its ticker and whole address, since anyone can copy a ticker (outsideCoin.ts). `address`
+ * gives the site's coins their address too (a new pool's review).
+ */
+export function PairedWithRow({ coin, address = false }: { coin: QuoteCoin; address?: boolean }) {
+  if (coin.outside) return <Row label="Paired with" value={tickerAndAddress(coin.mint, coin.symbol)} />;
+  return address ? <Row label="Paired with" value={tickerAndAddress(coin.mint)} /> : <Row label="Paired with" value={coin.symbol} mono={false} />;
+}
 
 export function RangeRows({ summary: s, coinName }: { summary: RangeSummary; coinName?: (mint: string) => string | null }) {
   const l = s.poolLine;
@@ -38,7 +49,7 @@ export function RangeRows({ summary: s, coinName }: { summary: RangeSummary; coi
     <>
       <Row label="Range pool" value={l.pool.toBase58()} />
       <Row label="Token (mint)" value={l.tokenMint.toBase58()} />
-      <Row label="Paired with" value={q.symbol} mono={false} />
+      <PairedWithRow coin={q} />
       <Row
         label="Swap fee"
         value={`${fee} of each swap through your range. Positions in range share what the venue does not keep: it keeps ${venue.cut}, read from the pool's fee tier.`}
@@ -123,7 +134,7 @@ export function RangeCreateRows({ summary: s }: { summary: RangeCreateSummary })
     <>
       <Row label="New range pool" value={l.pool.toBase58()} />
       <Row label="Token" value={tickerAndAddress(l.tokenMint.toBase58())} />
-      <Row label="Paired with" value={tickerAndAddress(q.mint)} />
+      <PairedWithRow coin={q} address />
       <Row label="Opening price" value={`${formatSolPrice(s.startPrice)} ${per}`} mono={false} />
       {(s.price.state === 'agrees' || s.price.state === 'disagrees') && (
         <Row label="Market price (Jupiter), read just now" value={`${formatSolPrice(s.price.reference)} ${per}`} mono={false} />

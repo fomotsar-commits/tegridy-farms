@@ -104,7 +104,7 @@ export async function readVenuePools(
  * there, or the coin that would price it cannot (one that keeps back part of every
  * transfer): no pool of ours is read that way.
  */
-async function outsidePair(rpc: SolanaRpc, a: string, b: string): Promise<{ quote: QuoteCoin; tokenMint: string } | null> {
+export async function outsidePair(rpc: SolanaRpc, a: string, b: string): Promise<{ quote: QuoteCoin; tokenMint: string } | null> {
   const [ma, mb, na, nb] = await getMultipleAccounts(rpc, [a, b, metadataPda(new PublicKey(a)).toBase58(), metadataPda(new PublicKey(b)).toBase58()]);
   if (!ma || !mb) return null;
   const side = outsideSideOf({ mint: a, program: ma.owner }, { mint: b, program: mb.owner });

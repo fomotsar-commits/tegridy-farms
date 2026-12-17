@@ -68,7 +68,8 @@ export function RangeCreateCard(p: RangeCreateProps) {
     <Card title="Open this pool" testId="range-create" art={<CardArt pageId="range-pools" idx={7} />}>
       <p className="text-white/85">Set its opening price and put the first coins in, in one transaction.</p>
       <Row label="Token" value={tickerAndAddress(p.tokenMint, p.tokenLabel)} />
-      <Row label="Paired with" value={tickerAndAddress(p.coin.mint)} />
+      {/* A coin off the list goes by the ticker its own mint claims, with its whole address. */}
+      <Row label="Paired with" value={tickerAndAddress(p.coin.mint, p.coin.outside ? p.coin.symbol : undefined)} />
       <Row label="Fee tier" value={`${split.fee} of each swap`} mono={false} />
       {/* What opening costs and how a position earns: said before Review, never folded away. */}
       <Notice tone="warn">
@@ -111,7 +112,7 @@ function OpeningPrice(p: RangeCreateProps & { tokenDecimals: number }) {
       mintDecimals0: tokenIs0 ? p.tokenDecimals : p.coin.decimals,
       mintDecimals1: tokenIs0 ? p.coin.decimals : p.tokenDecimals,
       tickSpacing: p.tier.tickSpacing,
-    });
+    }, p.coin);
   }, [p.tokenMint, p.coin, p.tokenDecimals, p.tier.tickSpacing]);
   // `pair` for the maths and the market read; `named` adds the ticker every line names the token by.
   const named = useMemo<NamedPair | null>(() => (pair ? withTokenLabel(pair, p.tokenLabel) : null), [pair, p.tokenLabel]);
@@ -268,6 +269,8 @@ function CreateFlow(
       tickUpper: p.range.tickUpper,
       side: p.side,
       amount: p.amount,
+      // A coin off the list is built only for the coin shown here (write/range.ts).
+      ...(p.pair.quote.outside ? { shownCoin: p.pair.quote } : {}),
     };
     void flow.prepare(() => api.prepareRangeCreate(p.rpc, cfg, p.programId, p.reads, args), { repeatable: true });
   };

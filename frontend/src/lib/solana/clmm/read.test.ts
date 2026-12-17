@@ -8,6 +8,7 @@ import { decodePoolState, deriveAmmConfig, deriveObservation, derivePersonalPosi
 import { encodeAmmConfig, encodePool, encodePosition, encodeTickArray, type RewardFields } from './encode.fixture';
 import { positionNeedsExtension, rangeStatus, readBandsNear, readFeeTiers, readFreezeAuthority, readPairPools, readWalletPositions } from './read';
 import { encodeMint } from '../../launcher/solana/write/testkit.fixture';
+import { METAPLEX_TOKEN_METADATA_ID, metadataPda } from '../../launcher/solana/write/metaplex';
 
 /**
  * The range program's reads against a fake RPC that answers only the two calls the proxy
@@ -364,5 +365,66 @@ describe('range status', () => {
     expect(positionNeedsExtension({ tickSpacing: 1 }, { tickLowerIndex: -60, tickUpperIndex: 60 })).toBe(false);
     expect(positionNeedsExtension({ tickSpacing: 1 }, { tickLowerIndex: 40_000, tickUpperIndex: 40_060 })).toBe(true);
     expect(positionNeedsExtension({ tickSpacing: 120 }, { tickLowerIndex: -400_000, tickUpperIndex: 400_000 })).toBe(false);
+  });
+});
+
+// Owner, 2026-12-15: any token with any token. A position in a pool of two coins off the list
+// carries that pool's pairing coin, read from its own mint and name record with the positions.
+describe("a wallet's position in a pool of two coins off the list", () => {
+  /** Both classic: the lower address prices their pool (quotes.ts `outsideSideOf`). */
+  const LOW = new PublicKey(Uint8Array.from({ length: 32 }, (_, i) => (i === 31 ? 7 : 0)));
+  const HIGH = new PublicKey(new Uint8Array(32).fill(200));
+  const OUT_POOL = derivePool(PROG, CONFIG0, LOW, HIGH);
+  const str = (s: string) => {
+    const b = Buffer.from(s, 'utf8');
+    return [b.length & 255, (b.length >> 8) & 255, 0, 0, ...b];
+  };
+  const nameRecord = (mint: PublicKey, symbol: string) =>
+    Uint8Array.from([4, ...Keypair.generate().publicKey.toBytes(), ...mint.toBytes(), ...str('Pepe'), ...str(symbol), ...str('https://x.test/a.json'), 0, 0, 0, 0, 0]);
+
+  function wallet(o: { lowDecimals?: number } = {}) {
+    const c = withTiers();
+    c.set(OUT_POOL, {
+      owner: PROG,
+      data: encodePool({
+        ammConfig: CONFIG0, mint0: LOW, mint1: HIGH, vault0: deriveVault(PROG, OUT_POOL, LOW), vault1: deriveVault(PROG, OUT_POOL, HIGH), observation: deriveObservation(PROG, OUT_POOL),
+        decimals0: 6, decimals1: 6, tickSpacing: SPACING, liquidity: 10n ** 12n, sqrtPriceX64: SQRT, tickCurrent: TICK,
+      }),
+    });
+    c.set(LOW, { owner: TOKEN_PROGRAM_ID, data: encodeMint({ decimals: o.lowDecimals ?? 6 }) });
+    c.set(HIGH, { owner: TOKEN_PROGRAM_ID, data: encodeMint({ decimals: 6 }) });
+    c.set(metadataPda(LOW), { owner: METAPLEX_TOKEN_METADATA_ID, data: nameRecord(LOW, 'PEPE') });
+    c.set(deriveTickArray(PROG, OUT_POOL, 0), { owner: PROG, data: encodeTickArray(OUT_POOL, 0, SPACING, []) });
+    const nft = Keypair.generate().publicKey;
+    c.set(derivePersonalPosition(PROG, nft), { owner: PROG, data: encodePosition({ nftMint: nft, pool: OUT_POOL, tickLower: 0, tickUpper: 1_200, liquidity: 10n ** 9n }) });
+    c.tokenAccounts.push({ pubkey: Keypair.generate().publicKey, mint: nft, amount: 1n });
+    return c;
+  }
+
+  it('carries the pool’s pairing coin, read from its own mint and name record', async () => {
+    const r = await readWalletPositions(wallet().rpc, PROG, ME);
+    if (r.kind !== 'ok') throw new Error(r.detail);
+    expect(r.value.positions).toHaveLength(1);
+    expect(r.value.positions[0]!.coin).toMatchObject({ mint: LOW.toBase58(), symbol: 'PEPE', decimals: 6, outside: true });
+  });
+
+  it('a coin whose decimals are not what the pool records is no pairing coin: the position is still listed, its coin null', async () => {
+    const r = await readWalletPositions(wallet({ lowDecimals: 9 }).rpc, PROG, ME);
+    if (r.kind !== 'ok') throw new Error(r.detail);
+    expect(r.value.positions).toHaveLength(1);
+    expect(r.value.positions[0]!.coin).toBeNull();
+  });
+
+  it('a position in a pool with a listed side carries no coin of its own', async () => {
+    const c = withTiers();
+    c.set(POOL, { owner: PROG, data: poolData() });
+    const nft = Keypair.generate().publicKey;
+    c.set(derivePersonalPosition(PROG, nft), { owner: PROG, data: encodePosition({ nftMint: nft, pool: POOL, tickLower: 0, tickUpper: 1_200, liquidity: 10n ** 9n }) });
+    c.set(deriveTickArray(PROG, POOL, 0), { owner: PROG, data: encodeTickArray(POOL, 0, SPACING, []) });
+    c.tokenAccounts.push({ pubkey: Keypair.generate().publicKey, mint: nft, amount: 1n });
+    const r = await readWalletPositions(c.rpc, PROG, ME);
+    if (r.kind !== 'ok') throw new Error(r.detail);
+    expect(r.value.positions).toHaveLength(1);
+    expect('coin' in r.value.positions[0]!).toBe(false);
   });
 });

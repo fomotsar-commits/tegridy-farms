@@ -1,4 +1,4 @@
-import { readPair, type QuoteCoin } from '../lp/quotes';
+import { readPairWith, type QuoteCoin } from '../lp/quotes';
 import {
   ClmmMathError,
   getDeltaAmountsSigned,
@@ -34,11 +34,17 @@ export interface Pair {
   tickSpacing: number;
 }
 
-/** How this site reads a pool, or null for a pool of two coins it does not pair (`readPair`). */
-export function pairOf(pool: Pick<PoolStateView, 'tokenMint0' | 'tokenMint1' | 'mintDecimals0' | 'mintDecimals1' | 'tickSpacing'>): Pair | null {
-  const r = readPair(pool.tokenMint0, pool.tokenMint1);
+/**
+ * How this site reads a pool: by its listed coin (`readPair`), or, for a pool of two coins off
+ * the list, by `coin`, its pairing coin as read from its own mint with the side rule applied
+ * (outsideCoin.ts `choosePair`, read.ts, write/range.ts `outsideCoinNow`). Null for a pair it
+ * does not read, and for a `coin` whose decimals are not what the pool records of its side.
+ */
+export function pairOf(pool: Pick<PoolStateView, 'tokenMint0' | 'tokenMint1' | 'mintDecimals0' | 'mintDecimals1' | 'tickSpacing'>, coin?: QuoteCoin | null): Pair | null {
+  const r = readPairWith(pool.tokenMint0, pool.tokenMint1, coin);
   if (!r) return null;
   const tokenIsToken0 = !r.quoteIsToken0;
+  if (r.quote.outside && r.quote.decimals !== (tokenIsToken0 ? pool.mintDecimals1 : pool.mintDecimals0)) return null;
   return {
     quote: r.quote,
     tokenMint: r.tokenMint,

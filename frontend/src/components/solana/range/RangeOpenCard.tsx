@@ -173,6 +173,8 @@ function OpenFlow(p: {
       side: p.side,
       amount: p.amount,
       toleranceBps: Number(p.tolerance),
+      // A coin off the list is built only for the coin shown here (write/range.ts).
+      ...(p.pair.quote.outside ? { shownCoin: p.pair.quote } : {}),
     };
     void flow.prepare(() => api.prepareRangeOpen(p.rpc, cfg, p.programId, p.reads, args), { repeatable: true });
   };

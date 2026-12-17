@@ -9,6 +9,7 @@ The site's Changelog tab shows both files.
 
 ### 2026-12-16
 
+- Range pools on Solana: a token can be paired with any coin too. Under Paired with, pick Another coin and paste its address. Such a range pool is opened, added to, taken out of and swapped through like the others, and its pricing coin is named by its own ticker with its whole address. When the pair is priced in the token you are on, the form links to the other coin's page, where that pool is opened.
 - Swap on Ethereum: APEMAN (Ape Man, 0xabAb3B0DB38f2303ACbCAB672905E41A18e396d8) can be picked in the coin list. On the pools page, the APEMAN / ETH pool offers Swap once the venue has switched that pool on.
 - Privacy page: section 3 now lists exactly the analytics events the site sends, and a notice at the top says that from 4 January 2027 a liquidity add on Solana is counted too (the two tickers and one coin or both, no amount and no wallet address).
 - Pools, opening one or adding to one: hold a coin over the tank and it pours in, drag its water to set the amount, or type it. The review shows what you put in, the opening price, what it costs and your share, and the last button is held. Taking out on Solana is held too, and its tank drains by the part you pick.
@@ -19,7 +20,7 @@ The site's Changelog tab shows both files.
 - HyperEVM pools: after a send whose result is not known, the form waits for the answer instead of offering the same send again.
 - The arrival film on the island page can be left in a browser that has no sound support. Before, Skip and Escape did nothing there.
 - Shorter text across the app: the fact in a few words, with the rest in a drop-down.
-- Pools on Solana: a token can be paired with any coin, not only SOL, USDC and the five island coins. In the form to open a pool, pick Another coin and paste its address. Such a pool is listed, added to, taken out of and swapped through like the others, and its pricing coin is named by its own ticker with its whole address. A coin that keeps back part of every transfer still cannot price a pool, and range pools still pair only with the seven listed coins.
+- Pools on Solana: a token can be paired with any coin, not only SOL, USDC and the five island coins. In the form to open a pool, pick Another coin and paste its address. Such a pool is listed, added to, taken out of and swapped through like the others, and its pricing coin is named by its own ticker with its whole address. A coin that keeps back part of every transfer still cannot price a pool.
 - Brought forward: from no earlier than 2026-12-18 06:30 UTC, not 2026-12-23 as the notice below said, a swap through one of our Solana pools, range pools included, pays 0.5% of the trade instead of 1%, once the team's vault executes the change. The team chose not to wait out the seven days' notice. The split is unchanged: 84% of each fee stays with the liquidity providers (0.42% of the trade), 10.4% goes to memetics.finance (0.052%) and 5.6% to Jungle Bay Island (0.028%).
 - Notice: no sooner than 2026-12-23 16:00 UTC, a swap through one of our Solana pools, range pools included, pays 0.5% of the trade instead of 1%, once the team's vault executes the change. Of each fee, 84% stays with the liquidity providers (0.42% of the trade), 10.4% goes to memetics.finance (0.052%) and 5.6% to Jungle Bay Island (0.028%).
 

@@ -30,7 +30,7 @@ import { offIslandCoinsOn, type OffIslandCoin } from './offIslandCoins';
 import { RANGE_PROGRAM_ID, rangeProgramNamed } from '../solana/clmm/program';
 import { RANGE_POSITIONS_SECTION, rangePoolsVisible } from '../solana/clmm/programId';
 import { readHeldPositions, type HeldOne, type Read, type WalletPositionsRead } from '../solana/clmm/read';
-import { readPair } from '../solana/lp/quotes';
+import { readPairWith } from '../solana/lp/quotes';
 
 const SOL_DECIMALS = 9;
 const toBase58 = (b: Uint8Array) => new PublicKey(b).toBase58();
@@ -373,7 +373,7 @@ type RangePositionsReader = (owner: string) => Promise<Read<WalletPositionsRead>
  *
  * While the Range tab is closed (rangePoolsVisible), its positions are still read and counted (they
  * hold the wallet's coins all the same) but their rows open nothing: the route is not there. A pair
- * the tab cannot pick (no pairing coin on either side, readPair) opens the tab's list of the
+ * the tab cannot pick (no coin it reads as the pairing coin: readPairWith) opens the tab's list of the
  * wallet's positions, where it is, rather than a pair that is not it.
  */
 export async function readSolanaRangePositions(
@@ -391,7 +391,7 @@ export async function readSolanaRangePositions(
     if (!got.value.positions.length) return { status: 'ok', rows: [] };
     // Each position as its pair reads: the coin, then the pairing coin it is priced in.
     const placed = got.value.positions.map((w) => {
-      const pair = readPair(w.pool.tokenMint0, w.pool.tokenMint1);
+      const pair = readPairWith(w.pool.tokenMint0, w.pool.tokenMint1, w.coin);
       const tokenIs0 = pair ? !pair.quoteIsToken0 : true;
       const side = (is0: boolean, two: { a0: bigint; a1: bigint } | null) => ({
         mint: is0 ? w.pool.tokenMint0 : w.pool.tokenMint1,

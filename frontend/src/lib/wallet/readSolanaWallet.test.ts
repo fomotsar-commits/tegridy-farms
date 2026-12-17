@@ -481,6 +481,16 @@ describe('readSolanaRangePositions', () => {
     expect(leg.status === 'ok' && leg.rows.map((r) => r.to)).toEqual(['/range-pools#your-range-positions']);
   });
 
+  // Owner, 2026-12-15: any token with any token. A pool of two coins off the list whose pairing
+  // coin was read with the position opens its own pair on the Range tab, by that coin.
+  it('a pool of two coins off the list opens its own pair, priced in the coin read with the position', async () => {
+    const [a, b] = [key(63).toBase58(), key(64).toBase58()];
+    const w = { ...position({ token: b }), coin: { mint: a, symbol: 'PEPE', decimals: 9, native: false, program: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', risk: null, outside: true } } as WalletPosition;
+    (w.pool as { tokenMint0: string }).tokenMint0 = a;
+    const leg = await readSolanaRangePositions(OWNER, { read: answer([w]), prices: async () => ({}), visible: true });
+    expect(leg.status === 'ok' && leg.rows.map((r) => r.to)).toEqual([`/range-pools?mint=${b}&quote=${a}`]);
+  });
+
   // PR #1454 review: the range part scanned the wallet's coins a second time on every board load.
   describe("from the board's one scan of the wallet", () => {
     const counted = (o: Parameters<typeof fakeRpc>[0]) => {

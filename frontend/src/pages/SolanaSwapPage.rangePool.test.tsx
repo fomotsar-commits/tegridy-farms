@@ -60,6 +60,7 @@ const RANGE_TIER = { address: TIER1, index: 0, tradeFeeRate: 10_000, protocolFee
 const rangeCandidate = (out: bigint) => ({
   venue: 'own-pool', outAmount: out, label: 'venue range pool', poolAddress: RANGE_POOL, priceImpact: 0.002,
   range: { pool: { address: RANGE_POOL, tokenMint0: BAYLA_MINT, feeOn: h.rangeFeeOn.value }, config: RANGE_TIER }, quote: { outAmount: out, priceImpact: 0.002, bands: [0] },
+  coin: h.rangeCoin.value ?? SOL_QUOTE,
 });
 /** The prepared range swap the (fake) range builder hands back, for the real review. */
 function preparedRangeSwap(a: VenueSwapArgs, out: bigint): PreparedTx {
@@ -111,6 +112,8 @@ const h = vi.hoisted(() => ({
   fundOwner: { value: 'G2EHPseTXetHbBvvRDs27XQyXfQikXXyxP9uMbsKrbu' },
   /** The range pool's fee_on: 0 in the coin each swap pays in; 1 in token 0 only. */
   rangeFeeOn: { value: 0 },
+  /** The coin the range pool is priced in, as read with it; null: SOL. */
+  rangeCoin: { value: null as null | Record<string, unknown> },
   readRangeRoutePools: vi.fn(),
   prepareRangeSwap: vi.fn(),
   getQuote: vi.fn(),
@@ -246,6 +249,7 @@ beforeEach(() => {
   h.feeOnInput.value = true;
   h.fundOwner.value = 'G2EHPseTXetHbBvvRDs27XQyXfQikXXyxP9uMbsKrbu';
   h.rangeFeeOn.value = 0;
+  h.rangeCoin.value = null;
   window.history.replaceState(null, '', `/solana?out=${BAYLA_MINT}`);
   localStorage.clear();
   sessionStorage.clear();
@@ -335,6 +339,8 @@ describe('range pools in the route', () => {
     const args = h.prepareRangeSwap.mock.calls[0]![2] as VenueSwapArgs;
     expect(args.pool.toBase58()).toBe(RANGE_POOL);
     expect(args).toMatchObject({ amountIn: 100_000_000n, aggregator: { kind: 'quoted', out: 1_000_000n, when: 'now' } });
+    // A listed coin is looked up by the builder itself: no coin is handed over.
+    expect(args).not.toHaveProperty('shownCoin');
     // The review is the range pool's own, with its fee and the venue's share from the tier.
     expect(screen.getByText('Range pool')).toBeInTheDocument();
     expect(screen.getByText(/it keeps 16% of each swap’s fee \(0\.16% of the swap\)/)).toBeInTheDocument();
@@ -346,6 +352,20 @@ describe('range pools in the route', () => {
     expect((h.submitPrepared.mock.calls[0]![2] as PreparedTx).kind).toBe('range-swap');
     await waitFor(() => expect(lastReceipt()).toMatchObject({ signature: SIG, action: 'bought', coin: { symbol: 'BAYLA' } }));
     expect(getActivity(USER.toBase58())[0]).toMatchObject({ sig: SIG, summary: 'Bought ≈1.02 BAYLA with 0.1 SOL, in our own pool' });
+  });
+
+  it('a range pool priced in a coin off the list is built for that coin as the page read it (write/rangeSwap.ts refuses it otherwise)', async () => {
+    // Owner, 2026-12-15: any token with any token. The coin rides on the range candidate (swap/rangePools.ts).
+    const off = { mint: new PublicKey(Uint8Array.from({ length: 32 }, (_, i) => (i === 31 ? 7 : 0))).toBase58(), symbol: 'OFF', decimals: 6, native: false, program: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', risk: null, outside: true };
+    h.rangeOn.value = true;
+    h.rangeOut.value = 1_020_000n;
+    h.rangeCoin.value = off;
+    const buy = await readyToBuy();
+    await waitFor(() => expect(receive()).toBe('1.02'));
+    fireEvent.click(buy);
+    expect(await screen.findByText('Review your swap', {}, { timeout: 20_000 })).toBeInTheDocument();
+    expect(h.prepareRangeSwap).toHaveBeenCalledTimes(1);
+    expect((h.prepareRangeSwap.mock.calls[0]![2] as VenueSwapArgs & { shownCoin?: unknown }).shownCoin).toEqual(off);
   });
 
   it('a pool whose fee comes out of what the trade pays out says so on the form and the review, not "of what you pay"', async () => {

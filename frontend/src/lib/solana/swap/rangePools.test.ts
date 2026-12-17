@@ -29,6 +29,9 @@ const TICK = 600;
 const SQRT = getSqrtPriceAtTick(TICK) + 7n;
 const L = 10n ** 13n;
 const CLOCK = 'SysvarC1ock11111111111111111111111111111111';
+/** Two coins off the site's list: under one program, the lower address prices their pool (quotes.ts `outsideSideOf`). */
+const LOW = new PublicKey(Uint8Array.from({ length: 32 }, (_, i) => (i === 31 ? 7 : 0)));
+const HIGH = new PublicKey(new Uint8Array(32).fill(200));
 
 /** Five positions from 1200 down to each of five bands below: a long sell walks six bands. */
 const DEEP = [-7_200, -14_400, -21_600, -28_800, -36_000];
@@ -36,36 +39,42 @@ const DEEP = [-7_200, -14_400, -21_600, -28_800, -36_000];
 /** Token-2022's TransferFeeConfig extension (type 1, 108 bytes): a fee on every transfer, which the builder refuses. */
 const TRANSFER_FEE: [number, number] = [1, 108];
 
-function chain(o: { band?: boolean; pool?: boolean; deep?: boolean; transferFee?: boolean; frozenVault?: 0 | 1; vaultMissing?: boolean; secondPool?: boolean; dynamicFee?: boolean } = {}) {
+function chain(o: { outside?: 'classic' | 'taxed'; band?: boolean; pool?: boolean; deep?: boolean; transferFee?: boolean; frozenVault?: 0 | 1; vaultMissing?: boolean; secondPool?: boolean; dynamicFee?: boolean } = {}) {
   const accts = new Map<string, { owner: string; data: Uint8Array }>();
   const calls: string[][] = [];
+  // `outside`: two coins off the list instead, LOW and HIGH, each with 6 decimals; 'taxed' puts both
+  // under Token-2022, LOW with a fee on every transfer.
+  const [m0, m1] = o.outside ? [LOW, HIGH] : [M0, M1];
+  const pool = o.outside ? derivePool(PROG, CONFIG, m0, m1) : POOL;
   // The two mints (BAYLA a Token-2022 coin, SOL a classic one) and the pool's two vaults.
-  for (const [i, m] of [M0, M1].entries()) {
+  for (const [i, m] of [m0, m1].entries()) {
     const bayla = m.toBase58() === BAYLA_MINT;
-    const program = (bayla ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID).toBase58();
-    accts.set(m.toBase58(), { owner: program, data: bayla ? encodeMint2022(o.transferFee ? [TRANSFER_FEE] : [], { decimals: 6 }) : encodeMint({ decimals: 9 }) });
+    const newer = bayla || o.outside === 'taxed';
+    const program = (newer ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID).toBase58();
+    const fee = o.transferFee || (o.outside === 'taxed' && m.equals(LOW));
+    accts.set(m.toBase58(), { owner: program, data: newer ? encodeMint2022(fee ? [TRANSFER_FEE] : [], { decimals: 6 }) : encodeMint({ decimals: o.outside ? 6 : 9 }) });
     if (o.vaultMissing && i === 1) continue;
     const state = o.frozenVault === i ? (2 as const) : (1 as const);
-    accts.set(deriveVault(PROG, POOL, m).toBase58(), { owner: program, data: encodeTokenAccountWith(m, POOL, 10n ** 12n, { state }) });
+    accts.set(deriveVault(PROG, pool, m).toBase58(), { owner: program, data: encodeTokenAccountWith(m, pool, 10n ** 12n, { state }) });
   }
   accts.set(CONFIG.toBase58(), { owner: PROG.toBase58(), data: encodeAmmConfig({ index: 0, tradeFeeRate: 10_000, protocolFeeRate: 160_000, fundFeeRate: 0, tickSpacing: 120 }) });
   if (o.pool !== false) {
     const data = encodePool({
-      ammConfig: CONFIG, mint0: M0, mint1: M1, vault0: deriveVault(PROG, POOL, M0), vault1: deriveVault(PROG, POOL, M1), observation: deriveObservation(PROG, POOL),
-      decimals0: 6, decimals1: 9, tickSpacing: 120, liquidity: o.deep ? L * 5n : L, sqrtPriceX64: SQRT, tickCurrent: TICK,
+      ammConfig: CONFIG, mint0: m0, mint1: m1, vault0: deriveVault(PROG, pool, m0), vault1: deriveVault(PROG, pool, m1), observation: deriveObservation(PROG, pool),
+      decimals0: 6, decimals1: o.outside ? 6 : 9, tickSpacing: 120, liquidity: o.deep ? L * 5n : L, sqrtPriceX64: SQRT, tickCurrent: TICK,
       bitmapBits: o.deep ? [512, ...DEEP.map((d) => 512 + d / 7_200)] : [512],
     });
     // A dynamic fee: its control byte set, so the pool's dynamic-fee record is not all zero.
     if (o.dynamicFee) data[POOL_STATE_OFFSETS.dynamicFeeInfo + 6] = 1;
-    accts.set(POOL.toBase58(), { owner: PROG.toBase58(), data });
+    accts.set(pool.toBase58(), { owner: PROG.toBase58(), data });
   }
   if (o.deep) {
-    accts.set(deriveTickArray(PROG, POOL, 0).toBase58(), { owner: PROG.toBase58(), data: encodeTickArray(POOL, 0, 120, [{ tick: 1200, liquidityNet: -L * 5n, liquidityGross: L * 5n }]) });
-    for (const d of DEEP) accts.set(deriveTickArray(PROG, POOL, d).toBase58(), { owner: PROG.toBase58(), data: encodeTickArray(POOL, d, 120, [{ tick: d, liquidityNet: L, liquidityGross: L }]) });
+    accts.set(deriveTickArray(PROG, pool, 0).toBase58(), { owner: PROG.toBase58(), data: encodeTickArray(pool, 0, 120, [{ tick: 1200, liquidityNet: -L * 5n, liquidityGross: L * 5n }]) });
+    for (const d of DEEP) accts.set(deriveTickArray(PROG, pool, d).toBase58(), { owner: PROG.toBase58(), data: encodeTickArray(pool, d, 120, [{ tick: d, liquidityNet: L, liquidityGross: L }]) });
   } else if (o.band !== false) {
-    accts.set(deriveTickArray(PROG, POOL, 0).toBase58(), {
+    accts.set(deriveTickArray(PROG, pool, 0).toBase58(), {
       owner: PROG.toBase58(),
-      data: encodeTickArray(POOL, 0, 120, [
+      data: encodeTickArray(pool, 0, 120, [
         { tick: 0, liquidityNet: L, liquidityGross: L },
         { tick: 1200, liquidityNet: -L, liquidityGross: L },
       ]),
@@ -111,10 +120,18 @@ describe('reading range pools for a swap', () => {
     expect(c.calls).toEqual([]);
   });
 
-  it('reads nothing for a pair this site does not pair', async () => {
+  it('a pair of two coins that are not there is not searched: one read of their mints, and no pool search', async () => {
     const c = chain();
     const r = await readRangeRoutePools(c.rpc, Keypair.generate().publicKey.toBase58(), Keypair.generate().publicKey.toBase58(), { programId: PROG, visible: true });
     expect(r).toEqual({ kind: 'not-searched' });
+    expect(c.calls).toHaveLength(1);
+  });
+
+  it('one mint twice is not searched, and no read is made for it', async () => {
+    const c = chain();
+    expect(await readRangeRoutePools(c.rpc, BAYLA_MINT, BAYLA_MINT, { programId: PROG, visible: true })).toEqual({ kind: 'not-searched' });
+    const m = Keypair.generate().publicKey.toBase58();
+    expect(await readRangeRoutePools(c.rpc, m, m, { programId: PROG, visible: true })).toEqual({ kind: 'not-searched' });
     expect(c.calls).toEqual([]);
   });
 
@@ -253,5 +270,31 @@ describe('two answers about our pools, as one', () => {
       expect(mergeOwnStates(s, null)).toBe(s);
       expect(mergeOwnStates(s, 'not-searched')).toBe(s);
     }
+  });
+});
+
+// Owner, 2026-12-15: any token with any token. A range pool of two coins off the list is read by
+// the side rule, its pairing coin from its own mint, and that coin rides on the candidate so the
+// builder can read it again at Review (write/rangeSwap.ts `shownCoin`).
+describe('a range pool of two coins off the list', () => {
+  const POOL_OUT = derivePool(PROG, CONFIG, LOW, HIGH);
+
+  it('is found and quoted, priced in the coin the side rule gives, whichever of the two is paid in', async () => {
+    for (const [a, b] of [[HIGH, LOW], [LOW, HIGH]] as const) {
+      const read = await readRangeRoutePools(chain({ outside: 'classic' }).rpc, a.toBase58(), b.toBase58(), { programId: PROG, visible: true });
+      if (read.kind !== 'ok') throw new Error(read.kind);
+      expect(read.tokenMint).toBe(HIGH.toBase58());
+      expect(read.quote).toMatchObject({ mint: LOW.toBase58(), decimals: 6, native: false, program: TOKEN_PROGRAM_ID.toBase58(), outside: true });
+      expect(read.pools.map((p) => [p.range.pool.address, p.blocked])).toEqual([[POOL_OUT.toBase58(), null]]);
+      const q = quoteRangePools(read, a.toBase58(), 1_000_000n);
+      expect(q.state).toBe('quoted');
+      expect(q.candidates[0]).toMatchObject({ venue: 'own-pool', poolAddress: POOL_OUT.toBase58(), coin: read.quote });
+    }
+  });
+
+  it('is not searched when the coin that would price it keeps back part of every transfer', async () => {
+    const c = chain({ outside: 'taxed' });
+    expect(await readRangeRoutePools(c.rpc, HIGH.toBase58(), LOW.toBase58(), { programId: PROG, visible: true })).toEqual({ kind: 'not-searched' });
+    expect(c.calls).toHaveLength(1);
   });
 });

@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { PublicKey } from '@solana/web3.js';
 import * as validate from '../../../lib/launchMetadata/validate.js';
-import { BAYLA_MINT, WSOL_MINT, type TokenSafety } from '../../../lib/solana/lp/tokenSafety';
+import { BAYLA_MINT, EXTENSION, TOKEN_PROGRAM, WSOL_MINT, type MintFacts, type TokenSafety } from '../../../lib/solana/lp/tokenSafety';
 import { POOL_STATUS_BIT, decodeAmmConfig, decodePersonalPosition, decodePoolState, sortMints, type AmmConfigView } from '../../../lib/solana/clmm/program';
 import { getTickAtSqrtPrice } from '../../../lib/solana/clmm/math';
 import { encodeAmmConfig, encodePool, encodePosition, type RewardFields } from '../../../lib/solana/clmm/encode.fixture';
@@ -22,7 +22,7 @@ import { depositFrom, pairOf, planFromCeiling, presetRange } from '../../../lib/
 import { PAUSED_TEXT, bothAmounts, withTokenLabel } from './rangeText';
 import { RANGE_RISK_SHORT } from './RangeRisks';
 import { prepared } from '../curve/fakeWriteApi.fixture';
-import { BRAINLET_QUOTE, SOL_QUOTE, USDC_QUOTE } from '../../../lib/solana/lp/quotes';
+import { BRAINLET_QUOTE, SOL_QUOTE, USDC_QUOTE, type QuoteCoin } from '../../../lib/solana/lp/quotes';
 import type { RangeSummary } from '../../../lib/launcher/solana/write/types';
 
 /**
@@ -988,10 +988,12 @@ describe('the risks, beside the deposit and on the review', () => {
 // card called both coins by the page's ticker: "BAYLA per BAYLA", "100,000 BAYLA and 19,218 BAYLA"
 // for an amount of BRAINLET (law-25 read of #1040, 2026-11-09).
 describe('which coins a token pairs with', () => {
+  // The site's own coins; Another coin, after them, has its own tests.
   const pairedWith = async () =>
     within(await screen.findByRole('group', { name: 'Paired with' }))
       .getAllByRole('button')
-      .map((b) => b.textContent);
+      .map((b) => b.textContent)
+      .filter((s) => s !== 'Another coin');
 
   it('BAYLA pairs with the coins ranked above it, SOL and USDC, never with an island coin below it', async () => {
     show(readers({ pools: { kind: 'ok', value: [] } }));
@@ -1014,10 +1016,12 @@ describe('which coins a token pairs with', () => {
 
 describe('picking the token (owner, 2026-11-11: the page was BAYLA only, with no way to pick another coin)', () => {
   const tokenGroup = async () => screen.findByRole('group', { name: 'Token' });
+  // The site's own coins; Another coin, after them, has its own tests.
   const pairedWith = async () =>
     within(await screen.findByRole('group', { name: 'Paired with' }))
       .getAllByRole('button')
-      .map((b) => b.textContent);
+      .map((b) => b.textContent)
+      .filter((s) => s !== 'Another coin');
   const askedPair = (r: RangeReaders, mint: string) => (r.pairPools as ReturnType<typeof vi.fn>).mock.calls.some((c) => c[0] === mint);
 
   it('offers the island’s Solana coins by name, by a press, BAYLA lit by default', async () => {
@@ -1127,5 +1131,179 @@ describe('picking the token (owner, 2026-11-11: the page was BAYLA only, with no
     show(readers({ pools: { kind: 'ok', value: [] } }), fakeApi(), 'on', `/range-pools?mint=${BRAINLET_QUOTE.mint}`);
     await tokenGroup();
     expect(screen.queryByRole('button', { name: 'Back to BAYLA' })).toBeNull();
+  });
+});
+
+// Owner, 2026-12-15: any token with any token. The chips are this site's own coins; any other
+// coin is chosen under Another coin by its address, never a chip of its own, and named by its
+// own ticker with its whole address. Where their pool is read, and from whose page it is
+// opened, is the side rule's (outsideCoin.ts `choosePair`).
+describe('Another coin: a range pool of two coins off the list', () => {
+  const group = async () => screen.findByRole('group', { name: 'Paired with' });
+  const buttons = async () => within(await group()).getAllByRole('button').map((b) => b.textContent);
+  const lit = async () => within(await group()).getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent);
+  const another = async () => within(await group()).getByRole('button', { name: 'Another coin' });
+  const box = () => screen.findByLabelText('The other coin’s mint address');
+  const use = async (text: string) => {
+    fireEvent.change(await box(), { target: { value: text } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use it' }));
+  };
+  const asked = (r: RangeReaders, a: string, b: string) => vi.mocked(r.pairPools).mock.calls.some((c) => c[0] === a && c[1] === b);
+  // Both classic: the lower address prices their pool (quotes.ts `outsideSideOf`).
+  const LOW = key(72).toBase58();
+  const HIGH = key(73).toBase58();
+  const ALL_CHIPS = ['With SOL', 'With USDC', 'With BAYLA', 'With BOBO', 'With SOY', 'With BRAINLET', 'With RIZZ'];
+  /** A token check that read the mint too: classic, 6 decimals, no authorities. */
+  const read = (mint: string, symbol: string, f: Partial<MintFacts> = {}): TokenSafety => ({
+    kind: 'read', mint, verdict: 'ok', blocks: [], warnings: [], name: symbol, symbol, metadataSource: 'metaplex',
+    facts: { program: 'spl-token', mintAuthority: null, freezeAuthority: null, supply: 10n ** 15n, decimals: 6, isInitialized: true, extensions: [], metadataPointer: null, tokenMetadata: null, transferFee: null, ...f },
+  });
+  const CHECKS = [read(HIGH, 'CRYING'), read(LOW, 'PEPE')];
+  /** PEPE as the page reads it, the pairing coin of a pool of CRYING and PEPE. */
+  const PEPE: QuoteCoin = { mint: LOW, symbol: 'PEPE', decimals: 6, native: false, program: TOKEN_PROGRAM, risk: null, outside: true };
+  function outsidePool(config: AmmConfigView): RangePool {
+    const data = encodePool({
+      ammConfig: CONFIG, mint0: key(72), mint1: key(73), vault0: key(5), vault1: key(6), observation: key(7),
+      decimals0: 6, decimals1: 6, tickSpacing: 120, liquidity: 10n ** 12n, sqrtPriceX64: 1n << 64n, tickCurrent: 0,
+    });
+    return { pool: decodePoolState(POOL.toBase58(), data)!, config };
+  }
+  /** Both coins at the same price: the market agrees with a pool at 1 PEPE per CRYING. */
+  const EVEN: OutsidePrice = { kind: 'ok', solPerToken: 0.01, source: 'Jupiter' };
+
+  it('comes after the site’s own coins, and opens a box for any coin’s address; nothing is read until one is given', async () => {
+    show(readers({ pools: { kind: 'ok', value: [] } }));
+    expect(await buttons()).toEqual(['With SOL', 'With USDC', 'Another coin']);
+    await waitFor(() => expect(screen.getByTestId('range-pools').textContent).toContain('No range pool for BAYLA with SOL yet.'));
+    fireEvent.click(await another());
+    expect(await lit()).toEqual(['Another coin']);
+    expect(await box()).toHaveValue('');
+    await waitFor(() => expect(screen.queryByText(/No range pool for/)).toBeNull());
+    expect(screen.queryByTestId('range-create')).toBeNull();
+  });
+
+  it('a coin that prices the pool: read with the token, named by its ticker and whole address, its pools read; never a chip of its own', async () => {
+    const r = readers({ pools: { kind: 'ok', value: [] }, checks: CHECKS, market: EVEN });
+    show(r, fakeApi(), 'on', `/range-pools?mint=${HIGH}`);
+    fireEvent.click(await another());
+    await use(` ${LOW} `);
+    await waitFor(() => expect(where().get('quote')).toBe(LOW));
+    await waitFor(() => expect(asked(r, HIGH, LOW)).toBe(true));
+    expect((await screen.findByText('PEPE address')).closest('[data-ui-row]')).toHaveTextContent(LOW);
+    expect(await box()).toHaveValue(LOW);
+    expect(await lit()).toEqual(['Another coin']);
+    expect(await buttons()).toEqual([...ALL_CHIPS, 'Another coin']);
+    await waitFor(() => expect(screen.getByTestId('range-pools').textContent).toContain('No range pool for CRYING with PEPE yet.'));
+    expect((await screen.findByTestId('range-create')).textContent).toContain(`PEPE · ${LOW}`);
+  });
+
+  it('a link naming a coin off the list opens it under Another coin, its box keeping the address (the dashboard’s rows)', async () => {
+    const r = readers({ pools: { kind: 'ok', value: [] }, checks: CHECKS });
+    show(r, fakeApi(), 'on', `/range-pools?mint=${HIGH}&quote=${LOW}`);
+    expect(await lit()).toEqual(['Another coin']);
+    expect(await box()).toHaveValue(LOW);
+    await waitFor(() => expect(asked(r, HIGH, LOW)).toBe(true));
+  });
+
+  it('the token itself prices their pool: the visitor is sent to the other coin’s page, with this token as its pairing coin; no pool is read here', async () => {
+    const r = readers({ pools: { kind: 'ok', value: [] }, checks: CHECKS });
+    show(r, fakeApi(), 'on', `/range-pools?mint=${LOW}`);
+    fireEvent.click(await another());
+    await use(HIGH);
+    const there = await screen.findByTestId('range-there');
+    expect(there).toHaveTextContent(`opened from CRYING’s page (${HIGH})`);
+    expect(within(there).getByRole('link', { name: 'Go to CRYING’s page' })).toHaveAttribute('href', `/range-pools?mint=${HIGH}&quote=${LOW}`);
+    expect(asked(r, LOW, HIGH)).toBe(false);
+    expect(screen.queryByTestId('range-create')).toBeNull();
+  });
+
+  it('a coin that keeps back part of every transfer never prices a pool: said at the box, and nothing read', async () => {
+    const newer = { program: 'token-2022' as const };
+    const r = readers({ pools: { kind: 'ok', value: [] }, checks: [read(HIGH, 'CRYING', newer), read(LOW, 'PEPE', { ...newer, extensions: [EXTENSION.TransferFeeConfig] })] });
+    show(r, fakeApi(), 'on', `/range-pools?mint=${HIGH}`);
+    fireEvent.click(await another());
+    await use(LOW);
+    expect(await screen.findByText(/PEPE keeps back part of every transfer, so this site never prices a pool in it/)).toBeInTheDocument();
+    expect(asked(r, HIGH, LOW)).toBe(false);
+    expect(screen.queryByTestId('range-create')).toBeNull();
+  });
+
+  it('a listed coin this token does not pair with sends the visitor to its page, and the address drops a coin it named before', async () => {
+    show(readers({ pools: { kind: 'ok', value: [] }, checks: CHECKS }), fakeApi(), 'on', `/range-pools?quote=${LOW}`);
+    expect(await box()).toHaveValue(LOW);
+    await use(BRAINLET_QUOTE.mint);
+    await waitFor(() => expect(where().has('quote')).toBe(false));
+    const there = await screen.findByTestId('range-there');
+    expect(within(there).getByRole('link', { name: 'Go to BRAINLET’s page' })).toHaveAttribute('href', `/range-pools?mint=${BRAINLET_QUOTE.mint}&quote=${BAYLA_MINT}`);
+  });
+
+  it('in the box, one of this token’s own coins is its chip; the token itself, or a name, is refused there', async () => {
+    show(readers({ pools: { kind: 'ok', value: [] } }));
+    fireEvent.click(await another());
+    await use('BOBO');
+    expect(await screen.findByText('That does not look like a Solana address.')).toBeInTheDocument();
+    await use(BAYLA_MINT);
+    expect(await screen.findByText('That is this token itself. Paste the other coin.')).toBeInTheDocument();
+    await use(USDC_QUOTE.mint);
+    await waitFor(async () => expect(await lit()).toEqual(['With USDC']));
+    expect(screen.queryByTestId('range-another')).toBeNull();
+  });
+
+  it('a chip press leaves Another coin and drops its coin from the address', async () => {
+    show(readers({ pools: { kind: 'ok', value: [] }, checks: CHECKS }), fakeApi(), 'on', `/range-pools?mint=${HIGH}&quote=${LOW}`);
+    expect(await lit()).toEqual(['Another coin']);
+    fireEvent.click(within(await group()).getByRole('button', { name: 'With SOL' }));
+    await waitFor(() => expect(where().has('quote')).toBe(false));
+    expect(await lit()).toEqual(['With SOL']);
+    expect(screen.queryByTestId('range-another')).toBeNull();
+  });
+
+  it('Review of a new pool hands the builder the coin as the page read it, to read again', async () => {
+    wallet.publicKey = ME;
+    wallet.signTransaction = vi.fn();
+    const api = fakeApi();
+    show(readers({ pools: { kind: 'ok', value: [] }, checks: CHECKS, market: EVEN }), api, 'on', `/range-pools?mint=${HIGH}&quote=${LOW}`);
+    const card = await screen.findByTestId('range-create');
+    await waitFor(() => expect((within(card).getByLabelText(/Opening price/) as HTMLInputElement).value).toBe('1'));
+    fireEvent.click(await within(card).findByRole('button', { name: 'Wide' }));
+    fireEvent.change(within(card).getByLabelText(/How much CRYING to put in/), { target: { value: '2.5' } });
+    const review = await within(card).findByRole('button', { name: 'Review: open the pool and your position' });
+    await waitFor(() => expect((review as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(review);
+    await waitFor(() => expect(api.prepareRangeCreate).toHaveBeenCalledTimes(1));
+    const args = vi.mocked(api.prepareRangeCreate).mock.calls[0]![4];
+    expect([args.tokenMint.toBase58(), args.coinMint.toBase58()]).toEqual([HIGH, LOW]);
+    expect(args.shownCoin).toEqual(PEPE);
+  });
+
+  it('Review of a position in their pool hands the builder the coin as the page read it', async () => {
+    wallet.publicKey = ME;
+    wallet.signTransaction = vi.fn();
+    const api = fakeApi();
+    show(readers({ pools: { kind: 'ok', value: [outsidePool(tier())] }, checks: CHECKS, market: EVEN }), api, 'on', `/range-pools?mint=${HIGH}&quote=${LOW}`);
+    const open = await screen.findByTestId('range-open');
+    fireEvent.click(await within(open).findByRole('button', { name: 'Wide' }));
+    fireEvent.change(within(open).getByLabelText(/How much CRYING to put in/), { target: { value: '2.5' } });
+    const review = await within(open).findByRole('button', { name: 'Review: open this position' });
+    await waitFor(() => expect((review as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(review);
+    await waitFor(() => expect(api.prepareRangeOpen).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.prepareRangeOpen).mock.calls[0]![4].shownCoin).toEqual(PEPE);
+  });
+
+  it('a position in their pool is named by the coin read with it, its whole address beside it, and Collect and Close hand the builder that coin', async () => {
+    wallet.publicKey = ME;
+    wallet.signTransaction = vi.fn();
+    const api = fakeApi();
+    const w = { ...positionOf({ n: 1, lower: -1_200, upper: 1_200, status: 'in-range', fees: { fee0: 5_000_000n, fee1: 7_000_000n } }, outsidePool(tier())), coin: PEPE };
+    show(readers({ positions: { kind: 'ok', value: { positions: [w], unread: [] } }, checks: CHECKS }), api);
+    const row = await screen.findByTestId('range-position');
+    await waitFor(() => expect(row.textContent).toContain('CRYING with PEPE'));
+    expect(within(row).getByText('PEPE address').closest('[data-ui-row]')).toHaveTextContent(LOW);
+    const claim = within(row).getByRole('button', { name: 'Collect' });
+    await waitFor(() => expect((claim as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(claim);
+    await waitFor(() => expect(api.prepareRangeRemove).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.prepareRangeRemove).mock.calls[0]![3].shownCoin).toEqual(PEPE);
   });
 });

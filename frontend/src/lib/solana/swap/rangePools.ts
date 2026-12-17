@@ -10,7 +10,7 @@ import { MAX_SWAP_BANDS, quoteSwap } from '../clmm/quote';
 import { readBandsNear, readExtension, readFeeTiers, readPairPools, type RangePool } from '../clmm/read';
 import type { RouteCandidate } from '../route';
 import { EXACT_EXTENSIONS } from '../lp/tokenSafety';
-import { tokenProblemOf, type OwnPoolsState } from './venuePools';
+import { outsidePair, tokenProblemOf, type OwnPoolsState } from './venuePools';
 
 /**
  * Our range pools for a swap's pair, and what each pays, beside our other pools
@@ -40,10 +40,12 @@ export async function readRangeRoutePools(
   o: { programId?: PublicKey; visible?: boolean } = {},
 ): Promise<RangeRouteRead> {
   if (!(o.visible ?? rangePoolsVisible())) return { kind: 'not-searched' };
-  const pair = readPair(inputMint, outputMint);
-  if (!pair) return { kind: 'not-searched' };
+  if (inputMint === outputMint) return { kind: 'not-searched' };
   const programId = o.programId ?? RANGE_PROGRAM_ID;
   try {
+    // A listed coin prices the pool; for two coins off the list, the side rule (venuePools.ts).
+    const pair = readPair(inputMint, outputMint) ?? (await outsidePair(rpc, inputMint, outputMint));
+    if (!pair) return { kind: 'not-searched' };
     const tiers = await readFeeTiers(rpc, programId);
     if (tiers.kind === 'unread') return { kind: 'unread', detail: tiers.detail };
     const found = await readPairPools(rpc, programId, pair.tokenMint, pair.quote.mint, tiers.value);
@@ -91,6 +93,8 @@ export interface RangePoolCandidate extends RouteCandidate {
   /** Marks a range pool among our pools: its swap is built by the range builder. */
   range: RangePool;
   quote: { outAmount: bigint; priceImpact: number; bands: number[] };
+  /** The coin the pool is priced in, as read with it: one off the list is the builder's `shownCoin`. */
+  coin: QuoteCoin;
 }
 
 /**
@@ -146,6 +150,7 @@ export function quoteRangePools(
       priceImpact,
       range,
       quote: { outAmount: q.amountOut, priceImpact, bands: q.bands },
+      coin: read.quote,
     });
   }
   if (candidates.length) return { state: 'quoted', candidates };

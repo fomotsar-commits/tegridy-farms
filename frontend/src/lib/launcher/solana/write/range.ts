@@ -12,8 +12,10 @@ import { Keypair, PublicKey, SystemProgram, type TransactionInstruction } from '
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, WSOL_MINT } from '../curve/program';
 import { associatedTokenAddress } from '../curve/ix';
 import { formatTokenAmount } from '../curve/format';
-import { isWithdrawOnly, quoteCoin, withdrawOnlyRefusal, type QuoteCoin } from '../../../solana/lp/quotes';
-import { EXACT_EXTENSIONS, EXTENSION, decodeMintAccount, extensionPlain, freezeWarning } from '../../../solana/lp/tokenSafety';
+import { isWithdrawOnly, outsideSideOf, quoteCoin, readPair, withdrawOnlyRefusal, type QuoteCoin } from '../../../solana/lp/quotes';
+import { pairingCoinOf, samePairingCoin } from '../../../solana/lp/outsideCoin';
+import { EXACT_EXTENSIONS, EXTENSION, classifyToken, decodeMintAccount, extensionPlain, freezeWarning } from '../../../solana/lp/tokenSafety';
+import { metadataPda } from './metaplex';
 import type { RawAccount } from '../../../solana/lp/accounts';
 import type { OutsidePrice } from '../../../solana/lp/outsidePrice';
 import { CLOCK_SYSVAR, chainTimeOf, tokenVault } from '../../../solana/lp/poolFinder';
@@ -201,12 +203,49 @@ export function decodePool(programId: PublicKey, address: PublicKey, a: RawAccou
 }
 
 /**
+ * A pool of two coins off the list, for a builder: the page's coin (`shown`) built again from
+ * its own mint and name record (`name`), both read now. It must still price this pool
+ * (`outsideSideOf`, by both mints' programs as read) and be the very coin the page showed
+ * (`samePairingCoin`). A string says why not.
+ */
+export function outsideCoinNow(
+  pool: Pick<PoolStateView, 'tokenMint0' | 'tokenMint1'>,
+  mint0: RawAccount | null,
+  mint1: RawAccount | null,
+  shown: QuoteCoin | undefined,
+  name: RawAccount | null | undefined,
+): QuoteCoin | string {
+  if (!shown?.outside || name === undefined) return RANGE_COPY.notOurPair;
+  if (!mint0 || !mint1) return RANGE_COPY.poolChanged('a mint');
+  const side = outsideSideOf({ mint: pool.tokenMint0, program: mint0.owner }, { mint: pool.tokenMint1, program: mint1.owner });
+  if (!side || side.quoteMint !== shown.mint) return RANGE_COPY.notOurPair;
+  const fresh = pairingCoinOf(classifyToken(shown.mint, side.quoteMint === pool.tokenMint0 ? mint0 : mint1, name));
+  if (!fresh.ok) return fresh.reason;
+  return samePairingCoin(shown, fresh.coin) ? fresh.coin : LP_COPY.coinChanged(shown.symbol, 'what its mint says now differs from what this page showed');
+}
+
+/**
+ * The page's coin off the list and its name record as one builder read them: `shown` from the
+ * page, `name` from the read (undefined when it was not read: then such a pool is refused).
+ */
+export interface OutsideRead {
+  shown?: QuoteCoin;
+  name?: RawAccount | null;
+}
+
+/** The name record a builder reads for a pool of two coins off the list: none for any other pool. */
+export function outsideNameKeys(pool: Pick<PoolStateView, 'tokenMint0' | 'tokenMint1'>, shown: QuoteCoin | undefined): PublicKey[] {
+  if (readPair(pool.tokenMint0, pool.tokenMint1) || !shown?.outside) return [];
+  return shown.mint === pool.tokenMint0 || shown.mint === pool.tokenMint1 ? [metadataPda(new PublicKey(shown.mint))] : [];
+}
+
+/**
  * The pins for one pool, from one fresh read: each vault and the price record equal both
  * the pool's own field and the derivation from its address, the tier is the pool's own and
  * decodes, each mint is owned by the token program the pool's vault uses, the pairing coin
- * is one of the site's own (and on the side and program it says), and the token has no
- * extension that changes what a transfer moves. `withRewards` false (an opening or a swap,
- * neither of which carries a reward account): the pool's rewards are not pinned.
+ * is one of the site's own, or the page's coin off the list read again (`outsideCoinNow`), on
+ * the side and program it says, and no mint has an extension that changes what a transfer
+ * moves. `withRewards` false (an opening or a swap): the pool's rewards are not pinned.
  */
 export function rangePins(
   programId: PublicKey,
@@ -216,6 +255,7 @@ export function rangePins(
   mint1: RawAccount | null,
   rewardVaults: (RawAccount | null)[],
   withRewards = true,
+  outside: OutsideRead = {},
 ): { pins: RangePins; pair: Pair; tier: AmmConfigView; tokenDecimals: number } | string {
   const addr = new PublicKey(pool.address);
   const m0 = new PublicKey(pool.tokenMint0);
@@ -227,8 +267,8 @@ export function rangePins(
   if (!config || config.owner !== programId.toBase58()) return RANGE_COPY.poolChanged('its fee tier');
   const tier = decodeAmmConfig(pool.ammConfig, config.data);
   if (!tier || tier.tickSpacing !== pool.tickSpacing) return RANGE_COPY.poolChanged('its fee tier');
-  const pair = pairOf(pool);
-  if (!pair) return RANGE_COPY.notOurPair;
+  const listed = pairOf(pool);
+  if (!listed && !outside.shown?.outside) return RANGE_COPY.notOurPair;
   const programs: PublicKey[] = [];
   for (const [mint, decimals] of [[mint0, pool.mintDecimals0], [mint1, pool.mintDecimals1]] as const) {
     if (!mint || (mint.owner !== TOKEN_PROGRAM_ID.toBase58() && mint.owner !== TOKEN_2022_PROGRAM_ID.toBase58())) return RANGE_COPY.poolChanged('a mint');
@@ -239,6 +279,13 @@ export function rangePins(
     const outside = d.value.extensions.find((e) => !EXACT_EXTENSIONS.has(e));
     if (outside !== undefined) return RANGE_COPY.tokenNot(`it uses ${extensionPlain(outside)}`);
     programs.push(new PublicKey(mint.owner));
+  }
+  let pair = listed;
+  if (!pair) {
+    const coin = outsideCoinNow(pool, mint0, mint1, outside.shown, outside.name);
+    if (typeof coin === 'string') return coin;
+    pair = pairOf(pool, coin);
+    if (!pair) return RANGE_COPY.notOurPair;
   }
   const quoteIsToken0 = !pair.tokenIsToken0;
   const quoteProgram = quoteIsToken0 ? programs[0]! : programs[1]!;
@@ -358,6 +405,11 @@ export interface RangeOpenArgs {
   amount: bigint;
   /** How far either coin's amount may rise if the price moves before this lands. */
   toleranceBps: number;
+  /**
+   * For a pool of two coins off the list: its pairing coin as the page showed it (outsideCoin.ts).
+   * Read again with the pool and refused unless identical (`outsideCoinNow`). Ignored otherwise.
+   */
+  shownCoin?: QuoteCoin;
 }
 
 /** The outside market price, asked fresh at Review (the LP deposit's reader, outsidePrice.ts). */
@@ -395,22 +447,25 @@ export async function prepareRangeOpen(rpc: WriteRpc, cfg: CurveWriteConfig, pro
   const peek = decodePool(programId, a.pool, first.pool);
   if (typeof peek === 'string') return notSent('build', peek);
   if (!usableRange(peek.tickSpacing, a.tickLower, a.tickUpper)) return notSent('build', RANGE_COPY.badRange);
-  const pairPeek = pairOf(peek);
+  const pairPeek = pairOf(peek, a.shownCoin);
   if (!pairPeek) return notSent('build', RANGE_COPY.notOurPair);
   // A pool priced in a delisted coin is withdraw-only (quotes.ts): no new position. Taking out still builds.
   if (isWithdrawOnly(pairPeek.quote)) return notSent('build', withdrawOnlyRefusal(pairPeek.quote));
   const startLower = getArrayStartIndex(a.tickLower, peek.tickSpacing);
   const startUpper = getArrayStartIndex(a.tickUpper, peek.tickSpacing);
   const bands = [...new Set([startLower, startUpper])].map((s) => deriveTickArray(programId, a.pool, s));
-  // The bands, then the pool's two vaults: a frozen vault takes nothing in or out.
-  const extraKeys = [...bands, new PublicKey(peek.tokenVault0), new PublicKey(peek.tokenVault1)];
+  // The bands, then the pool's two vaults (a frozen vault takes nothing in or out), then a coin
+  // off the list's name record, so the coin is built again from this one read.
+  const nameKeys = outsideNameKeys(peek, a.shownCoin);
+  const extraKeys = [...bands, new PublicKey(peek.tokenVault0), new PublicKey(peek.tokenVault1), ...nameKeys];
   const fresh = await readFresh(rpc, programId, a.pool, new PublicKey(peek.ammConfig), [new PublicKey(peek.tokenMint0), new PublicKey(peek.tokenMint1)], extraKeys);
   if (!fresh) return notSent('build', RANGE_COPY.readFailed);
   if (!deployed(fresh.program)) return notSent('build', RANGE_COPY.notDeployed);
   const pool = decodePool(programId, a.pool, fresh.pool);
   if (typeof pool === 'string') return notSent('build', pool);
+  const name = nameKeys.length ? (fresh.extra[bands.length + 2] ?? null) : undefined;
   // A pool that pays a reward opens like any other: the program updates rewards from the pool alone.
-  const pinned = rangePins(programId, pool, fresh.config, fresh.mint0, fresh.mint1, [], false);
+  const pinned = rangePins(programId, pool, fresh.config, fresh.mint0, fresh.mint1, [], false, { shown: a.shownCoin, name });
   if (typeof pinned === 'string') return notSent('build', pinned);
   const { pins, pair, tier } = pinned;
   if (!poolAllows(pool, POOL_STATUS_BIT.openPositionOrIncreaseLiquidity)) return notSent('build', RANGE_COPY.addingPaused);
@@ -456,8 +511,13 @@ export interface RangeCreateArgs {
   /** The format the connected wallet signs (txVersion.ts); legacy when unset. */
   txVersion?: TxVersion;
   tokenMint: PublicKey;
-  /** One of the site's own pairing coins (quotes.ts). */
+  /** One of the site's own pairing coins (quotes.ts), or `shownCoin`'s mint. */
   coinMint: PublicKey;
+  /**
+   * A coin off the list as the page showed it (outsideCoin.ts): required when `coinMint` is not
+   * listed. Read again and refused unless identical and the pool's pairing coin (`outsideCoinNow`).
+   */
+  shownCoin?: QuoteCoin;
   /** The price the pool opens at: whole coin per whole token. */
   startPrice: Price;
   tickLower: number;
@@ -483,25 +543,30 @@ const absent = (a: RawAccount | null) => a === null || (a.owner === SystemProgra
  */
 export async function prepareRangeCreate(rpc: WriteRpc, cfg: CurveWriteConfig, programId: PublicKey, reads: RangeOpenReads, a: RangeCreateArgs): Promise<Prepared> {
   if (a.amount <= 0n) return notSent('build', 'Enter an amount above zero.');
-  const coin = quoteCoin(a.coinMint.toBase58());
+  // A listed coin is looked up here; one off the list is the page's, read again with the pool.
+  const shown = a.shownCoin?.outside && a.shownCoin.mint === a.coinMint.toBase58() ? a.shownCoin : undefined;
+  const coin = quoteCoin(a.coinMint.toBase58()) ?? shown;
   if (!coin || a.tokenMint.equals(a.coinMint)) return notSent('build', RANGE_COPY.notOurPair);
   if (isWithdrawOnly(coin)) return notSent('build', withdrawOnlyRefusal(coin));
   const ammConfig = deriveAmmConfig(programId, 0);
   const { token0, token1 } = sortMints(a.tokenMint, a.coinMint);
   const poolKey = derivePool(programId, ammConfig, token0, token1);
   const poolOwn = [deriveVault(programId, poolKey, token0), deriveVault(programId, poolKey, token1), deriveObservation(programId, poolKey), deriveBitmapExtension(programId, poolKey)];
+  const nameKeys = outsideNameKeys({ tokenMint0: token0.toBase58(), tokenMint1: token1.toBase58() }, shown);
 
-  // 1. One read: the program, the pool's address and its own accounts' (all empty), tier 0 and both mints.
-  const fresh = await readFresh(rpc, programId, poolKey, ammConfig, [token0, token1], poolOwn);
+  // 1. One read: the program, the pool's address and its own accounts' (all empty), tier 0, both
+  // mints, and a coin off the list's name record.
+  const fresh = await readFresh(rpc, programId, poolKey, ammConfig, [token0, token1], [...poolOwn, ...nameKeys]);
   if (!fresh) return notSent('build', RANGE_COPY.readFailed);
   if (!deployed(fresh.program)) return notSent('build', RANGE_COPY.notDeployed);
   if (!absent(fresh.pool)) {
     const there = decodePool(programId, poolKey, fresh.pool);
-    const pr = typeof there === 'string' ? null : pairOf(there);
+    const pr = typeof there === 'string' ? null : pairOf(there, shown);
     const at = pr && typeof there !== 'string' ? `${formatSolPrice(priceNumber(priceAtSqrt(pr, there.sqrtPriceX64)))} ${pr.quote.symbol} per token` : null;
     return notSent('build', RANGE_COPY.poolTaken(at));
   }
-  if (!fresh.extra.every(absent)) return notSent('build', RANGE_COPY.poolAccountsTaken);
+  if (!fresh.extra.slice(0, poolOwn.length).every(absent)) return notSent('build', RANGE_COPY.poolAccountsTaken);
+  const name = nameKeys.length ? (fresh.extra[poolOwn.length] ?? null) : undefined;
   const tierPeek = fresh.config && fresh.config.owner === programId.toBase58() ? decodeAmmConfig(ammConfig.toBase58(), fresh.config.data) : null;
   if (!tierPeek || tierPeek.index !== 0) return notSent('build', RANGE_COPY.noTier);
   const decimals: number[] = [];
@@ -511,7 +576,7 @@ export async function prepareRangeCreate(rpc: WriteRpc, cfg: CurveWriteConfig, p
     decimals.push(d.value.decimals);
   }
   const shape = { tokenMint0: token0.toBase58(), tokenMint1: token1.toBase58(), mintDecimals0: decimals[0]!, mintDecimals1: decimals[1]!, tickSpacing: tierPeek.tickSpacing };
-  const pairPeek = pairOf(shape);
+  const pairPeek = pairOf(shape, shown);
   if (!pairPeek || pairPeek.quote.mint !== coin.mint || pairPeek.tokenMint !== a.tokenMint.toBase58()) return notSent('build', RANGE_COPY.notOurPair);
   const sqrtPriceX64 = a.startPrice.num > 0n && a.startPrice.den > 0n ? sqrtAtPrice(pairPeek, a.startPrice) : 0n;
   if (sqrtPriceX64 < MIN_SQRT_PRICE_X64 || sqrtPriceX64 >= MAX_SQRT_PRICE_X64) return notSent('build', RANGE_COPY.startOutside);
@@ -544,7 +609,7 @@ export async function prepareRangeCreate(rpc: WriteRpc, cfg: CurveWriteConfig, p
     recentEpoch: 0n,
     dynamicFeeInfo: null,
   };
-  const pinned = rangePins(programId, pool, fresh.config, fresh.mint0, fresh.mint1, [], false);
+  const pinned = rangePins(programId, pool, fresh.config, fresh.mint0, fresh.mint1, [], false, { shown, name });
   if (typeof pinned === 'string') return notSent('build', pinned);
   const { pins, pair, tier } = pinned;
 
@@ -829,6 +894,8 @@ export interface RangeRemoveArgs {
   /** 0 to 100: the share of its liquidity taken out. 0 collects its fees only. */
   percent: number;
   toleranceBps: number;
+  /** For a pool of two coins off the list: its pairing coin as the page read it (`RangeOpenArgs.shownCoin`). */
+  shownCoin?: QuoteCoin;
 }
 
 export function prepareRangeRemove(rpc: WriteRpc, cfg: CurveWriteConfig, programId: PublicKey, a: RangeRemoveArgs): Promise<Prepared> {
@@ -866,7 +933,8 @@ async function prepareDecrease(rpc: WriteRpc, cfg: CurveWriteConfig, programId: 
   const bandKeys = [...new Set([getArrayStartIndex(peekPos.tickLowerIndex, peekPool.tickSpacing), getArrayStartIndex(peekPos.tickUpperIndex, peekPool.tickSpacing)])].map((s) =>
     deriveTickArray(programId, poolKey, s),
   );
-  const extra = [a.position, nftAccount, a.owner, ...liveRewards.map((r) => new PublicKey(r.tokenVault)), ...bandKeys, new PublicKey(CLOCK_SYSVAR)];
+  const nameKeys = outsideNameKeys(peekPool, a.shownCoin);
+  const extra = [a.position, nftAccount, a.owner, ...liveRewards.map((r) => new PublicKey(r.tokenVault)), ...bandKeys, new PublicKey(CLOCK_SYSVAR), ...nameKeys];
   const fresh = await readFresh(rpc, programId, poolKey, new PublicKey(peekPool.ammConfig), [new PublicKey(peekPool.tokenMint0), new PublicKey(peekPool.tokenMint1)], extra);
   if (!fresh) return notSent('build', RANGE_COPY.readFailed);
   if (!deployed(fresh.program)) return notSent('build', RANGE_COPY.notDeployed);
@@ -888,7 +956,8 @@ async function prepareDecrease(rpc: WriteRpc, cfg: CurveWriteConfig, programId: 
   ) {
     return notSent('build', RANGE_COPY.notYourNft);
   }
-  const pinned = rangePins(programId, pool, fresh.config, fresh.mint0, fresh.mint1, rewardRaw);
+  const name = nameKeys.length ? (fresh.extra[4 + liveRewards.length + bandKeys.length] ?? null) : undefined;
+  const pinned = rangePins(programId, pool, fresh.config, fresh.mint0, fresh.mint1, rewardRaw, true, { shown: a.shownCoin, name });
   if (typeof pinned === 'string') return notSent('build', pinned);
   const { pins, pair, tier } = pinned;
 

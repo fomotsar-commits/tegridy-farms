@@ -2213,9 +2213,11 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
         aggregator,
       };
       // A range pool (shown only once the range program is deployed) has its own builder.
-      // Our pool's coin as the page read it: one off the list is built only for the coin shown (write/venueSwap.ts).
-      const shownCoin = built && !isRangeCandidate(built) && built.view.quote.outside ? built.view.quote : undefined;
-      return route.isRangePool(pool) ? ready.api.prepareRangeSwap(venueSwap.rpc, ready.gate, args) : ready.api.prepareVenueSwap(venueSwap.rpc, ready.gate, { ...args, ...(shownCoin ? { shownCoin } : {}) });
+      // Our pool's coin as the page read it: one off the list is built only for the coin shown
+      // (write/venueSwap.ts, write/rangeSwap.ts).
+      const coin = built ? (isRangeCandidate(built) ? built.coin : built.view.quote) : undefined;
+      const withCoin = coin?.outside ? { ...args, shownCoin: coin } : args;
+      return route.isRangePool(pool) ? ready.api.prepareRangeSwap(venueSwap.rpc, ready.gate, withCoin) : ready.api.prepareVenueSwap(venueSwap.rpc, ready.gate, withCoin);
     };
     void venueSwap.flow.prepare(
       async () => {

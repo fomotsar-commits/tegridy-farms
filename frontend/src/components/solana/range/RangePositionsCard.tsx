@@ -116,7 +116,8 @@ function PositionRow(p: {
   onFinished: () => void;
 }) {
   const { w } = p;
-  const base = pairOf(w.pool);
+  // A pool of two coins off the list reads by its pairing coin, read with the position (read.ts).
+  const base = pairOf(w.pool, w.coin);
   const pair = base ? withTokenLabel(base, p.nameOf(base.tokenMint)) : null;
   const split = feeSplit(w.config, poolFeeCeiling(w.pool, w.config.tradeFeeRate));
   const id = w.position.address;
@@ -148,6 +149,7 @@ function PositionRow(p: {
       {/* A ticker off the site's own list is the coin's claim: its whole address goes with it. */}
       {pair && !siteNamed(pair.tokenMint) && <Row label="Token (mint)" value={pair.tokenMint} />}
       <Row label="Pool" value={pair ? `${tokenWord(pair) === 'tokens' ? 'The token' : tokenWord(pair)} with ${pair.quote.symbol}, ${split.fee} fee per swap` : 'a pair this site does not read'} mono={false} />
+      {pair?.quote.outside && <Row label={`${pair.quote.symbol} address`} value={pair.quote.mint} />}
       {prices && pair && <Row label="Range" value={`${priceText(pair, prices.min)} to ${formatSolPrice(priceNumber(prices.max))}`} mono={false} />}
       <Notice tone={status.tone}>{status.text}</Notice>
       <Row label="Holds now" value={w.amounts ? both(w.amounts.amount0, w.amounts.amount1) : 'could not be worked out just now'} mono={false} />
@@ -242,7 +244,9 @@ function ActionInner(p: {
   const can = !!signer && percent !== null && tolerance !== null && !flow.locked;
   const review = () => {
     if (!signer || percent === null || tolerance === null) return;
-    const base = { owner: signer.publicKey, position, toleranceBps: Number(tolerance), txVersion: txVersionOf(signer) };
+    // A coin off the list is built only for the coin shown in this row (write/range.ts).
+    const shown = p.pair?.quote.outside ? { shownCoin: p.pair.quote } : {};
+    const base = { owner: signer.publicKey, position, toleranceBps: Number(tolerance), txVersion: txVersionOf(signer), ...shown };
     void flow.prepare(
       () => (kind === 'close' ? api.prepareRangeClose(p.rpc, cfg, p.programId, base) : api.prepareRangeRemove(p.rpc, cfg, p.programId, { ...base, percent })),
       { repeatable: true },
