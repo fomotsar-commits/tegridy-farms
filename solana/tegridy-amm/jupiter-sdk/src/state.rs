@@ -9,6 +9,25 @@
 
 use solana_pubkey::Pubkey;
 
+use crate::fair_price::{PriceReference, TierRule};
+
+/// The fair price rule's words in the two `padding` arrays (the program's
+/// states/fair_price.rs `TIER_*` and `POOL_*` constants; tests/layout.rs reads them there).
+pub mod fair_price_words {
+    pub const TIER_MODE: usize = 0;
+    pub const TIER_BAND: usize = 1;
+    pub const TIER_FACTOR: usize = 2;
+    pub const TIER_WINDOW_SLOTS: usize = 3;
+    pub const POOL_VENUE: usize = 2;
+    pub const POOL_REFERENCE_POOL: usize = 3;
+    pub const POOL_REFERENCE_VAULT_0: usize = 7;
+    pub const POOL_REFERENCE_VAULT_1: usize = 11;
+    pub const POOL_OUTSIDE_FEE: usize = 15;
+    pub const POOL_DEPTH_CEILING: usize = 16;
+    pub const POOL_WINDOW_START: usize = 17;
+    pub const POOL_WINDOW_FLOW: usize = 18;
+}
+
 /// One field this crate reads: where it sits in the account and how many bytes it takes.
 #[derive(Clone, Copy, Debug)]
 pub struct Field {
@@ -52,6 +71,8 @@ pub mod pool_fields {
     pub const ENABLE_CREATOR_FEE: Field = field("enable_creator_fee", 390, 1);
     pub const CREATOR_FEES_TOKEN_0: Field = field("creator_fees_token_0", 397, 8);
     pub const CREATOR_FEES_TOKEN_1: Field = field("creator_fees_token_1", 405, 8);
+    /// 28 words: 0 and 1 the price record, 2 to 18 the fair price rule's reference and window.
+    pub const PADDING: Field = field("padding", 413, 224);
 
     /// Every `PoolState` field this crate reads.
     pub const ALL: &[Field] = &[
@@ -73,6 +94,7 @@ pub mod pool_fields {
         ENABLE_CREATOR_FEE,
         CREATOR_FEES_TOKEN_0,
         CREATOR_FEES_TOKEN_1,
+        PADDING,
     ];
 }
 
@@ -86,6 +108,8 @@ pub mod config_fields {
     pub const FUND_OWNER: Field = field("fund_owner", 76, 32);
     pub const CREATOR_FEE_RATE: Field = field("creator_fee_rate", 108, 8);
     pub const SWAP_GUARD: Field = field("swap_guard", 116, 8);
+    /// 10 words: 0 to 3 the fair price rule's mode, band, factor and window.
+    pub const PADDING: Field = field("padding", 156, 80);
 
     /// Every `AmmConfig` field this crate reads.
     pub const ALL: &[Field] = &[
@@ -96,6 +120,7 @@ pub mod config_fields {
         FUND_OWNER,
         CREATOR_FEE_RATE,
         SWAP_GUARD,
+        PADDING,
     ];
 }
 
@@ -120,6 +145,11 @@ pub struct PoolState {
     pub enable_creator_fee: bool,
     pub creator_fees_token_0: u64,
     pub creator_fees_token_1: u64,
+    /// The fair price rule's reference (`padding` words 2 to 16), None when the pool names none.
+    pub price_reference: Option<PriceReference>,
+    /// The rule's window: its first slot and the token-1 flow counted in it (words 17, 18).
+    pub window_start: u64,
+    pub window_flow: u64,
 }
 
 /// The `AmmConfig` fields a quote needs, and the two fee collectors it names.
@@ -134,6 +164,8 @@ pub struct AmmConfig {
     /// The tier's swap guard: 1 refuses a swap another program calls, which is how Jupiter
     /// calls every swap it routes (`refuses_swap` in the program's states/config.rs).
     pub swap_guard: u64,
+    /// The tier's fair price rule (`padding` words 0 to 3).
+    pub fair_price: TierRule,
 }
 
 /// pool.rs `PoolStatusBitIndex::Swap`: a SET bit disables swaps.
@@ -166,6 +198,9 @@ impl PoolState {
             enable_creator_fee: data[ENABLE_CREATOR_FEE.offset] != 0,
             creator_fees_token_0: u64_at(data, CREATOR_FEES_TOKEN_0)?,
             creator_fees_token_1: u64_at(data, CREATOR_FEES_TOKEN_1)?,
+            price_reference: price_reference(data)?,
+            window_start: padding_word(data, PADDING, fair_price_words::POOL_WINDOW_START)?,
+            window_flow: padding_word(data, PADDING, fair_price_words::POOL_WINDOW_FLOW)?,
         })
     }
 
@@ -191,8 +226,50 @@ impl AmmConfig {
             fund_owner: pubkey_at(data, FUND_OWNER)?,
             creator_fee_rate: u64_at(data, CREATOR_FEE_RATE)?,
             swap_guard: u64_at(data, SWAP_GUARD)?,
+            fair_price: TierRule {
+                mode: padding_word(data, PADDING, fair_price_words::TIER_MODE)?,
+                band: padding_word(data, PADDING, fair_price_words::TIER_BAND)?,
+                factor: padding_word(data, PADDING, fair_price_words::TIER_FACTOR)?,
+                window_slots: padding_word(data, PADDING, fair_price_words::TIER_WINDOW_SLOTS)?,
+            },
         })
     }
+}
+
+/// Word `index` of a `padding` array of u64s.
+fn padding_word(data: &[u8], padding: Field, index: usize) -> Option<u64> {
+    let at = padding.offset + index * 8;
+    if at + 8 > padding.offset + padding.size {
+        return None;
+    }
+    Some(u64::from_le_bytes(data.get(at..at + 8)?.try_into().ok()?))
+}
+
+/// A key held in four `padding` words from `index`.
+fn padding_key(data: &[u8], padding: Field, index: usize) -> Option<Pubkey> {
+    let at = padding.offset + index * 8;
+    if at + 32 > padding.offset + padding.size {
+        return None;
+    }
+    Pubkey::try_from(data.get(at..at + 32)?).ok()
+}
+
+/// The pool's price reference (fair_price.rs `PoolState::price_reference`).
+fn price_reference(data: &[u8]) -> Option<Option<PriceReference>> {
+    use fair_price_words::*;
+    use pool_fields::PADDING;
+    let venue = padding_word(data, PADDING, POOL_VENUE)?;
+    if venue == 0 {
+        return Some(None);
+    }
+    Some(Some(PriceReference {
+        venue,
+        pool: padding_key(data, PADDING, POOL_REFERENCE_POOL)?,
+        vault_0: padding_key(data, PADDING, POOL_REFERENCE_VAULT_0)?,
+        vault_1: padding_key(data, PADDING, POOL_REFERENCE_VAULT_1)?,
+        outside_fee_rate: padding_word(data, PADDING, POOL_OUTSIDE_FEE)?,
+        depth_ceiling: padding_word(data, PADDING, POOL_DEPTH_CEILING)?,
+    }))
 }
 
 fn pubkey_at(data: &[u8], f: Field) -> Option<Pubkey> {

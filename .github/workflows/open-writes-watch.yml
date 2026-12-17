@@ -1,0 +1,50 @@
+name: Open writes watch
+
+# Every hour: asks the live database whether any of our tables can be written by anybody
+# without being the wallet the row belongs to, and goes red if one can.
+#
+# WHY: on 2026-12-16 the live `messages` table was found carrying a legacy "Anyone can
+# insert" policy beside the signed-in-wallet one. PostgreSQL ORs the two, so anyone with the
+# publishable key in the site's bundle could post in the chat as any wallet, and a phishing
+# run did, 315 posts in Jungle Bay (migration 036). The policy was never in a migration,
+# so no repo test could see it: only the live catalogue can. Migration 037 adds a
+# read-only function, public.audit_open_writes(), that lists such tables; this job calls
+# it. The repo half is frontend/scripts/supabase-write-policies.test.mjs.
+#
+# RED MEANS LOOK NOW. Either a table is open (the run names it and why), or the watch
+# cannot see: missing or refused key, 037 not applied, no answer. GitHub mails the owner.
+#
+# Holds the two secrets supabase-backup.yml already uses, SUPABASE_URL and
+# SUPABASE_SERVICE_KEY, so there is nothing new to set. The script imports nothing from
+# node_modules, so there is no npm install and no third-party code runs beside the key.
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: open-writes-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Ask the database which tables anybody can write
+        shell: bash
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: node frontend/scripts/open-writes-watch.mjs

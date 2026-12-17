@@ -1,0 +1,288 @@
+name: Range pools on a local chain
+
+# solana/clmm-localnet (README.md there): the range-pool program's whole suite on a local validator
+# with copies of mainnet's accounts, then every broken input in mutants.mjs, each of which must turn
+# its own check red. The harness is the one the owner's PC runs, unchanged; mainnet is only read.
+# suite.mjs exits 0 even when a check fails, so verdict.mjs judges the clean run's results file, and
+# run-mutants.mjs exits 1 when a broken input leaves its check green.
+on:
+  # No `paths:` on pull_request (requiredCheckSynthesis.test.ts): the scope job below decides.
+  pull_request:
+    branches: [mvp-launch]
+  schedule:
+    # Nightly: mainnet's accounts, the address registry and the frontend's Solana libraries can
+    # move under the suite with no pull request touching it.
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Upstream's own pin (solana/tegridy-clmm/Anchor.toml), as solana-ci.yml's clmm-build.
+  CLMM_SOLANA_VERSION: v3.1.10
+
+jobs:
+  # Whether this pull request touches the program or the harness (solana-ci.yml's pattern).
+  scope:
+    name: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.q.outputs.run }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Does this diff touch the range-pool program or its local-chain suite?
+        id: q
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -uo pipefail
+          # Every uncertain answer is true: a wrong false would skip the run and report a pass.
+          say() { echo "run=$1" >> "$GITHUB_OUTPUT"; exit 0; }
+          [ -n "${PR:-}" ] || { echo "not a pull_request: in scope by trigger"; say true; }
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)') || {
+            echo "::warning::gh could not list every changed file, running the real job"
+            say true
+          }
+          if [ -z "$files" ]; then
+            echo "::warning::could not list this PR's changed files, running the real job"
+            say true
+          fi
+          if [ "$(printf '%s\n' "$files" | wc -l)" -ge 3000 ]; then
+            echo "::warning::changed-file list is at the API cap, running the real job"
+            say true
+          fi
+          verdict=$(printf '%s\n' "$files" | node .github/scripts/diff-scope.mjs \
+            '.github/workflows/clmm-localnet.yml' \
+            'solana/tegridy-clmm/**' \
+            'solana/clmm-localnet/**')
+          case "$verdict" in
+            true|false) say "$verdict" ;;
+            *) echo "::warning::diff-scope returned '$verdict', running the real job"; say true ;;
+          esac
+
+  # The release build the harness's README names: no features, at the id lib.rs declares.
+  build:
+    name: build the program
+    needs: scope
+    if: >-
+      !cancelled() &&
+      (needs.scope.result != 'success' || needs.scope.outputs.run == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: solana/tegridy-clmm/programs/amm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable branch @ 2026-08-05
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: clmm-cargo-${{ hashFiles('solana/tegridy-clmm/Cargo.lock') }}
+      - name: Install Solana CLI ${{ env.CLMM_SOLANA_VERSION }}
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/${CLMM_SOLANA_VERSION}/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      # A first build-sbf can exit 0 having only installed its toolchain, hence the second try.
+      # The program key the build writes beside the program is deleted: nothing uses it.
+      - name: Build
+        run: |
+          set -euo pipefail
+          SO=../../target/deploy/raydium_clmm.so
+          cargo build-sbf -- --locked
+          [ -f "$SO" ] || cargo build-sbf -- --locked
+          [ -f "$SO" ] || { echo "::error::cargo build-sbf produced no $SO"; exit 1; }
+          rm -f ../../target/deploy/raydium_clmm-keypair.json
+          echo "Program under test: sha256 \`$(sha256sum "$SO" | cut -d' ' -f1)\`, $(stat -c%s "$SO") bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        with:
+          name: clmm-program
+          path: solana/tegridy-clmm/target/deploy/raydium_clmm.so
+          if-no-files-found: error
+          retention-days: 3
+
+  # Every check once, on a fresh chain with the default 10 s stand-in for the vault's time lock.
+  clean:
+    name: every check passes
+    needs: build
+    if: >-
+      !cancelled() &&
+      needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CLMM_SO: ${{ github.workspace }}/solana/tegridy-clmm/target/deploy/raydium_clmm.so
+      CLMM_LEDGER: ${{ github.workspace }}/solana/clmm-localnet/.work/ledger
+    defaults:
+      run:
+        working-directory: solana/clmm-localnet
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable branch @ 2026-08-05
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # The harness adds no npm project: it loads the frontend's @solana/web3.js and spl-token.
+      - run: npm ci --ignore-scripts
+        working-directory: frontend
+      - name: Install Solana CLI ${{ env.CLMM_SOLANA_VERSION }}
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/${CLMM_SOLANA_VERSION}/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/share/solana/install/active_release/bin/solana-keygen" new --no-bip39-passphrase --silent --force -o "$HOME/.config/solana/id.json"
+      # The harness runs what sits beside the chain as `wsl -e bash -lc <script>`, written for the
+      # owner's PC. This stand-in runs the same script on the runner itself.
+      - name: A stand-in for wsl.exe
+        run: |
+          mkdir -p "$RUNNER_TEMP/wsl-stand-in"
+          printf '%s\n' '#!/usr/bin/env bash' '[ "$1" = -e ] && shift' 'exec "$@"' > "$RUNNER_TEMP/wsl-stand-in/wsl"
+          chmod +x "$RUNNER_TEMP/wsl-stand-in/wsl"
+          echo "$RUNNER_TEMP/wsl-stand-in" >> "$GITHUB_PATH"
+      # setup.mjs reads the Memo program's id from the spl-memo-interface crate the program locks.
+      - name: The crates the program compiles against
+        run: cargo fetch --locked
+        working-directory: solana/tegridy-clmm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: clmm-program
+          path: solana/tegridy-clmm/target/deploy
+      - name: Runtime features mainnet has not switched on
+        run: |
+          set -euo pipefail
+          node setup.mjs
+          node validator.mjs
+          up=0
+          for _ in $(seq 1 240); do
+            if curl -sf -m 2 http://127.0.0.1:18899 -H 'content-type: application/json' \
+              -d '{"jsonrpc":"2.0","id":1,"method":"getHealth"}' | grep -q '"ok"'; then up=1; break; fi
+            sleep 1
+          done
+          [ "$up" = 1 ] || { echo "::error::the validator did not come up"; tail -40 .work/ledger.out; exit 1; }
+          node features.mjs
+          node validator.mjs --stop
+      - name: The suite, from nothing
+        run: node run.mjs
+      - name: Every check passed, and every check has its broken input
+        run: |
+          set -euo pipefail
+          node verdict.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep the run's results
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        with:
+          name: clmm-localnet-clean
+          path: |
+            solana/clmm-localnet/.work/**/results-*.json
+            solana/clmm-localnet/.work/**/manifest.json
+            solana/clmm-localnet/.work/*.out
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Each broken input on its own fresh chain (3 s lock), shared out by strategy.job-index, so a
+  # shard taken off the list moves its inputs to the others instead of dropping them.
+  broken-inputs:
+    name: every broken input turns its check red
+    needs: build
+    if: >-
+      !cancelled() &&
+      needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    env:
+      CLMM_SO: ${{ github.workspace }}/solana/tegridy-clmm/target/deploy/raydium_clmm.so
+      CLMM_LEDGER: ${{ github.workspace }}/solana/clmm-localnet/.work/ledger
+      CLMM_LEDGER_BASE: ${{ github.workspace }}/solana/clmm-localnet/.work/ledger
+      CLMM_WORKERS: '2'
+    defaults:
+      run:
+        working-directory: solana/clmm-localnet
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable branch @ 2026-08-05
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: frontend
+      - name: Install Solana CLI ${{ env.CLMM_SOLANA_VERSION }}
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/${CLMM_SOLANA_VERSION}/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/share/solana/install/active_release/bin/solana-keygen" new --no-bip39-passphrase --silent --force -o "$HOME/.config/solana/id.json"
+      - name: A stand-in for wsl.exe
+        run: |
+          mkdir -p "$RUNNER_TEMP/wsl-stand-in"
+          printf '%s\n' '#!/usr/bin/env bash' '[ "$1" = -e ] && shift' 'exec "$@"' > "$RUNNER_TEMP/wsl-stand-in/wsl"
+          chmod +x "$RUNNER_TEMP/wsl-stand-in/wsl"
+          echo "$RUNNER_TEMP/wsl-stand-in" >> "$GITHUB_PATH"
+      - name: The crates the program compiles against
+        run: cargo fetch --locked
+        working-directory: solana/tegridy-clmm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: clmm-program
+          path: solana/tegridy-clmm/target/deploy
+      - name: Runtime features mainnet has not switched on
+        run: |
+          set -euo pipefail
+          node setup.mjs
+          node validator.mjs
+          up=0
+          for _ in $(seq 1 240); do
+            if curl -sf -m 2 http://127.0.0.1:18899 -H 'content-type: application/json' \
+              -d '{"jsonrpc":"2.0","id":1,"method":"getHealth"}' | grep -q '"ok"'; then up=1; break; fi
+            sleep 1
+          done
+          [ "$up" = 1 ] || { echo "::error::the validator did not come up"; tail -40 .work/ledger.out; exit 1; }
+          node features.mjs
+          node validator.mjs --stop
+      # The clean job is this sweep's restore, so run-mutants.mjs skips its own (CLMM_NO_RESTORE).
+      - name: This shard's broken inputs
+        env:
+          SHARD: ${{ strategy.job-index }}
+          SHARDS: ${{ strategy.job-total }}
+          CLMM_NO_RESTORE: '1'
+        run: |
+          set -euo pipefail
+          ids=$(node --input-type=module -e 'import { MUTANTS } from "./mutants.mjs"; const n = Number(process.env.SHARDS), k = Number(process.env.SHARD); console.log(Object.keys(MUTANTS).filter((_, i) => i % n === k).join(" "))')
+          [ -n "$ids" ] || { echo "::error::shard $SHARD of $SHARDS was given no broken inputs"; exit 1; }
+          echo "shard $((SHARD + 1)) of $SHARDS: $(wc -w <<<"$ids") broken inputs: $ids"
+          node run-mutants.mjs $ids
+      - name: Keep the run's results
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        with:
+          name: clmm-localnet-broken-inputs-${{ matrix.shard }}
+          path: |
+            solana/clmm-localnet/.work/**/results-*.json
+            solana/clmm-localnet/.work/**/manifest.json
+            solana/clmm-localnet/.work/*.out
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
