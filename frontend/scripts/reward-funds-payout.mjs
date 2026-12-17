@@ -7,13 +7,16 @@
 //   create   --period P --keypair FILE       one claim list per coin on Jito's distributor. The
 //                                            keypair pays the rent (about 0.006 SOL a list) and
 //                                            hands the list to the fund's vault in the same
-//                                            transaction, so it keeps no power over it.
+//                                            transaction, so it keeps no power over it. It also
+//                                            makes the treasury's account for a coin paid through
+//                                            its own staking pool (BAYLA, btrumpet), if missing.
 //   propose  --period P --keypair MEMBER     the multisig proposals that move each coin into its
-//                                            list (and BAYLA into the BAYLA staking pool). Both
-//                                            members then approve in the Squads app; each can
-//                                            run once the 48 h lock is over.
-//   confirm  --period P [--ladder-signature S]  marks the month paid once every list holds its
-//                                            coins (and the BAYLA reward went in)
+//                                            list (and BAYLA and btrumpet into their own staking
+//                                            pools' rewards). Both members then approve in the
+//                                            Squads app; each can run once the 48 h lock is over.
+//   confirm  --period P [--ladder-signature S]...  marks the month paid once every list holds its
+//                                            coins and each staking-pool reward that was proposed
+//                                            went in (one --ladder-signature per pool: its step 2)
 //   clawback --period P --keypair FILE       after the claw-back date, sends what nobody claimed
 //                                            back to the fund it came from (anyone may do this)
 //
@@ -29,16 +32,14 @@ import { pathToFileURL } from "node:url";
 import { Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import {
   ATA_PROGRAM,
-  BAYLA_REWARD_VAULT,
   FUNDS,
-  LADDER_POOLS,
   LADDER_PROGRAM,
   NATIVE_MINT,
+  NOTIFY_POOLS,
   RULES,
   TEAM_MULTISIG,
   TOKEN_2022_PROGRAM,
   TOKEN_PROGRAM,
-  TREASURY_BAYLA_ACCOUNT,
   TREASURY_VAULT,
 } from "../src/lib/rewardFunds/constants.js";
 import { classicAta, clawbackIx, decodeDistributor, distributorPda, newDistributorIx, setAdminIx } from "../src/lib/rewardFunds/jito.js";
@@ -106,7 +107,7 @@ export function notifyRewardIx({ authority, pool, mint, funderAta, rewardVault, 
   });
 }
 
-// ── The staking pool's rate rules (bayla-ladder math.rs), for BAYLA's route ───────────────
+// ── The staking pool's rate rules (bayla-ladder math.rs), for the pools' own-reward route ──
 export const REWARDS_DURATION_SECS = 4n * 365n * 86_400n;
 export const PRECISION = 1_000_000_000_000n;
 /**
@@ -163,6 +164,10 @@ function arg(name, argv) {
   const i = argv.indexOf(name);
   return i >= 0 ? argv[i + 1] : undefined;
 }
+/** Every value of a flag given more than once. */
+function args(name, argv) {
+  return argv.flatMap((a, i) => (a === name && argv[i + 1] !== undefined ? [argv[i + 1]] : []));
+}
 const loadKeypair = (path) => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path, "utf-8"))));
 const manifestPath = (out, period) => join(out, period, "manifest.json");
 function loadManifest(out, period) {
@@ -173,6 +178,41 @@ function loadManifest(out, period) {
 const saveJson = (path, v) => writeFileSync(path, JSON.stringify(v, null, 1) + "\n");
 const claimCoins = (m) =>
   ["stakers", "lps"].flatMap((fund) => m.funds[fund].coins.filter((c) => c.route === "claim").map((c) => ({ fund, coin: c })));
+/** The staker fund's coins paid through their own staking pool, each with its pool (LADDER_POOLS `notify`). */
+function ladderCoins(m) {
+  return m.funds.stakers.coins
+    .filter((c) => c.route === "ladder")
+    .map((coin) => {
+      const ref = NOTIFY_POOLS.find((l) => l.mint === coin.mint);
+      if (!ref) throw new Error(`${coin.symbol ?? coin.mint}: built to go into a staking pool's rewards, but no pool takes it that way: stop`);
+      return { coin, ref };
+    });
+}
+
+/**
+ * Whether a transaction is this month's notify_reward into this pool: it succeeded, names the
+ * pool, the staking program logged NotifyReward, and the pool's reward vault grew by exactly
+ * `amount`. Any other staking transaction (a stake, a claim), or another top-up of the same
+ * pool (the treasury's own reload of BAYLA is one), is refused.
+ */
+export function isNotifyInto(tx, ref, amount) {
+  if (!tx || !tx.meta || tx.meta.err) return false;
+  const msg = tx.transaction.message;
+  // Account indexes run over the message's own keys, then the loaded writable, then readonly.
+  const keys = [...(msg.staticAccountKeys ?? msg.accountKeys ?? []), ...(tx.meta.loadedAddresses?.writable ?? []), ...(tx.meta.loadedAddresses?.readonly ?? [])].map((k) =>
+    typeof k === "string" ? k : (k.pubkey ?? k).toBase58(),
+  );
+  const logs = tx.meta.logMessages ?? [];
+  const at = keys.indexOf(ref.notify.rewardVault);
+  const held = (list) => BigInt(list?.find((b) => b.accountIndex === at)?.uiTokenAmount?.amount ?? "0");
+  return (
+    keys.includes(ref.pool) &&
+    at >= 0 &&
+    logs.some((l) => l.startsWith(`Program ${LADDER_PROGRAM} invoke`)) &&
+    logs.includes("Program log: Instruction: NotifyReward") &&
+    held(tx.meta.postTokenBalances) - held(tx.meta.preTokenBalances) === BigInt(amount)
+  );
+}
 
 async function tokenBalance(conn, address) {
   const v = await conn.getTokenAccountBalance(pk(address), "confirmed").catch(() => null);
@@ -231,11 +271,19 @@ async function status({ conn, m, log }) {
     const funded = held + d.totalAmountClaimed >= d.maxTotalClaim || d.clawedBack;
     log(`${fund} ${coin.symbol ?? coin.mint}: ${funded ? "funded" : "waiting for its coins"}, ${d.numNodesClaimed}/${d.maxNumNodes} claimed (${d.totalAmountClaimed}/${d.maxTotalClaim})${d.clawedBack ? ", clawed back" : ""}`);
   }
-  for (const c of m.funds.stakers.coins.filter((x) => x.route === "ladder")) log(`stakers ${c.symbol}: ${c.amount} raw into the staking pool's own rewards (${m.ladderPaid ? "done" : "not confirmed yet"})`);
+  for (const { coin: c } of ladderCoins(m)) log(`stakers ${c.symbol}: ${c.amount} raw into its staking pool's own rewards (${c.ladderPaid ? "done" : c.proposed ? `proposed as #${c.proposed.join(" and #")}, not confirmed yet` : "not proposed"})`);
   return 0;
 }
 
-async function create({ conn, m, out, period, payer, broadcast, log }) {
+export async function create({ conn, m, out, period, payer, broadcast, log }) {
+  // The treasury's account for each coin paid through its own staking pool: its notify_reward
+  // reads from it, so it must exist before `propose`. Anyone may make it; nothing moves.
+  for (const { coin, ref } of ladderCoins(m)) {
+    if (coin.ladderPaid) continue;
+    if (ata(TREASURY_VAULT, coin.mint, TOKEN_2022_PROGRAM).toBase58() !== ref.notify.treasuryAccount) throw new Error(`the treasury's ${ref.symbol} account is not as recorded: stop`);
+    if (await conn.getAccountInfo(pk(ref.notify.treasuryAccount), "confirmed")) continue;
+    await run(conn, `treasury's ${ref.symbol} account ${ref.notify.treasuryAccount}`, [createAtaIdempotentIx({ payer: payer.publicKey, owner: TREASURY_VAULT, mint: coin.mint, tokenProgram: TOKEN_2022_PROGRAM })], [payer], broadcast, log);
+  }
   const todo = claimCoins(m).filter(({ coin }) => !coin.distributor);
   if (!todo.length) {
     log("every list is already created");
@@ -314,7 +362,7 @@ async function fundingIxs(conn, { fund, coin }) {
   return { ixs, note: `${amount} raw into list ${coin.distributor}` };
 }
 
-async function propose({ conn, m, member, broadcast, log, now = () => Math.floor(Date.now() / 1000) }) {
+export async function propose({ conn, m, out, period, member, broadcast, log, now = () => Math.floor(Date.now() / 1000) }) {
   const ms = pk(TEAM_MULTISIG);
   const msAcct = await conn.getAccountInfo(ms, "confirmed");
   const multisig = decodeMultisig(msAcct.data);
@@ -335,37 +383,52 @@ async function propose({ conn, m, member, broadcast, log, now = () => Math.floor
       plans.push({ vaultIndex: FUNDS[fund].vaultIndex, ixs: chunk.flatMap((p) => p.ixs), what: `${fund} fund → claim lists: ${chunk.map((p) => p.what).join("; ")}` });
     }
   }
-  // BAYLA in the staker fund: vault 1 sends it to the treasury's BAYLA account, then the
-  // treasury (the staking pool's authority) adds it to the pool's rewards. Execute in order.
-  for (const c of m.funds.stakers.coins.filter((x) => x.route === "ladder")) {
-    if (m.ladderPaid) break;
-    const ref = LADDER_POOLS.find((l) => l.mint === c.mint);
+  // A coin paid through its own staking pool (BAYLA, btrumpet): vault 1 sends it to the
+  // treasury's account for the coin, then the treasury (the pool's authority) adds it to the
+  // pool's rewards. Execute in order. A pool the vault does not hold yet takes nothing: the
+  // coin stays in the fund for a later month.
+  for (const { coin: c, ref } of ladderCoins(m)) {
+    if (c.ladderPaid) continue;
+    if (c.proposed) {
+      // Never twice: a second pair, executed too, would move this month's amount out of the fund again.
+      log(`  stakers ${ref.symbol}: already proposed as #${c.proposed.join(" and #")}`);
+      continue;
+    }
     const poolAcct = await conn.getAccountInfo(pk(ref.pool), "confirmed");
+    if (!poolAcct || poolAcct.owner.toBase58() !== LADDER_PROGRAM) throw new Error(`the ${ref.symbol} staking pool could not be read: stop`);
     const pool = decodeLadderPool(poolAcct.data);
-    if (pool.authority !== TREASURY_VAULT || pool.rewardVault !== BAYLA_REWARD_VAULT || pool.mint !== c.mint) throw new Error("the BAYLA staking pool is not as recorded: stop");
-    const funder = await conn.getParsedAccountInfo(pk(TREASURY_BAYLA_ACCOUNT), "confirmed");
-    const info = funder.value?.data?.parsed?.info;
-    if (!info || info.owner !== TREASURY_VAULT || info.mint !== c.mint || funder.value.owner.toBase58() !== TOKEN_2022_PROGRAM) throw new Error("the treasury's BAYLA account is not as recorded: stop");
+    if (pool.rewardVault !== ref.notify.rewardVault || pool.mint !== c.mint) throw new Error(`the ${ref.symbol} staking pool is not as recorded: stop`);
+    if (pool.authority !== TREASURY_VAULT) {
+      log(`  stakers ${ref.symbol}: NOT proposed, the treasury vault does not hold its staking pool yet (its authority is ${pool.authority}). It stays in the fund for next month.`);
+      continue;
+    }
+    const funder = await conn.getParsedAccountInfo(pk(ref.notify.treasuryAccount), "confirmed");
+    if (!funder.value) throw new Error(`the treasury's ${ref.symbol} account ${ref.notify.treasuryAccount} is not on chain: run create first`);
+    const info = funder.value.data?.parsed?.info;
+    if (!info || info.owner !== TREASURY_VAULT || info.mint !== c.mint || funder.value.owner.toBase58() !== TOKEN_2022_PROGRAM) throw new Error(`the treasury's ${ref.symbol} account is not as recorded: stop`);
     // Judged three days out: the 48 h lock, and a day to execute both.
     const at = now() + 3 * 86_400;
-    const vaultNow = await tokenBalance(conn, BAYLA_REWARD_VAULT);
-    if (vaultNow === null) throw new Error("the BAYLA staking pool's reward vault could not be read: stop");
+    const vaultNow = await tokenBalance(conn, ref.notify.rewardVault);
+    if (vaultNow === null) throw new Error(`the ${ref.symbol} staking pool's reward vault could not be read: stop`);
     const check = ladderReload(pool, c.amount, at, vaultNow);
     if (!check.ok) {
-      log(`  stakers BAYLA: NOT proposed, ${check.problems.join("; ")}. It stays in the fund for next month.`);
+      log(`  stakers ${ref.symbol}: NOT proposed, ${check.problems.join("; ")}. It stays in the fund for next month.`);
       continue;
     }
     const source = ata(FUNDS.stakers.address, c.mint, TOKEN_2022_PROGRAM);
-    plans.push({
-      vaultIndex: FUNDS.stakers.vaultIndex,
-      ixs: [transferCheckedIx({ source, mint: c.mint, destination: TREASURY_BAYLA_ACCOUNT, owner: FUNDS.stakers.address, amount: c.amount, decimals: c.decimals, tokenProgram: TOKEN_2022_PROGRAM })],
-      what: `stakers fund → treasury BAYLA account: ${c.amount} raw BAYLA (step 1 of 2)`,
-    });
-    plans.push({
-      vaultIndex: 0,
-      ixs: [notifyRewardIx({ authority: TREASURY_VAULT, pool: ref.pool, mint: c.mint, funderAta: TREASURY_BAYLA_ACCOUNT, rewardVault: BAYLA_REWARD_VAULT, tokenProgram: TOKEN_2022_PROGRAM, amount: c.amount })],
-      what: `treasury → BAYLA staking rewards: ${c.amount} raw (step 2 of 2: execute only after step 1). New rate ${check.rate} raw/s`,
-    });
+    const steps = [
+      {
+        vaultIndex: FUNDS.stakers.vaultIndex,
+        ixs: [transferCheckedIx({ source, mint: c.mint, destination: ref.notify.treasuryAccount, owner: FUNDS.stakers.address, amount: c.amount, decimals: c.decimals, tokenProgram: TOKEN_2022_PROGRAM })],
+        what: `stakers fund → treasury ${ref.symbol} account: ${c.amount} raw ${ref.symbol} (step 1 of 2)`,
+      },
+      {
+        vaultIndex: 0,
+        ixs: [notifyRewardIx({ authority: TREASURY_VAULT, pool: ref.pool, mint: c.mint, funderAta: ref.notify.treasuryAccount, rewardVault: ref.notify.rewardVault, tokenProgram: TOKEN_2022_PROGRAM, amount: c.amount })],
+        what: `treasury → ${ref.symbol} staking rewards: ${c.amount} raw (step 2 of 2: execute only after step 1). New rate ${check.rate} raw/s`,
+      },
+    ];
+    plans.push(...steps.map((x) => ({ ...x, coin: c })));
   }
   if (!plans.length) {
     log("nothing to propose");
@@ -376,12 +439,18 @@ async function propose({ conn, m, member, broadcast, log, now = () => Math.floor
     const i = next++;
     const { ixs } = createAndProposeIxs({ multisig: ms, i, vaultIndex: plan.vaultIndex, ixs: plan.ixs, creator: member.publicKey, memo: `reward funds ${m.period}` });
     log(`#${i} (vault ${plan.vaultIndex}): ${plan.what}`);
-    await run(conn, `create proposal #${i}`, ixs, [member], broadcast, log);
+    const sig = await run(conn, `create proposal #${i}`, ixs, [member], broadcast, log);
+    // A pool reward's proposals are written down as each lands, so `confirm` asks that pool,
+    // and no other, for its step 2 (a run that stops halfway still records what it made).
+    if (sig && plan.coin) {
+      plan.coin.proposed = [...(plan.coin.proposed ?? []), i];
+      saveJson(manifestPath(out, period), m);
+    }
   }
   return 0;
 }
 
-async function confirm({ conn, m, out, period, ladderSignature, log }) {
+export async function confirm({ conn, m, out, period, ladderSignatures = [], log }) {
   const missing = [];
   for (const { fund, coin } of claimCoins(m)) {
     if (!coin.distributor) {
@@ -393,15 +462,19 @@ async function confirm({ conn, m, out, period, ladderSignature, log }) {
     const held = d ? ((await tokenBalance(conn, d.tokenVault)) ?? 0n) : 0n;
     if (!d || held + d.totalAmountClaimed < d.maxTotalClaim) missing.push(`${fund} ${coin.symbol ?? coin.mint}: its list does not hold its coins yet`);
   }
-  const ladder = m.funds.stakers.coins.filter((c) => c.route === "ladder");
-  if (ladder.length && !m.ladderPaid) {
-    if (!ladderSignature) missing.push("BAYLA: pass --ladder-signature with the executed step-2 transaction, or rebuild without it");
-    else {
-      const tx = await conn.getTransaction(ladderSignature, { maxSupportedTransactionVersion: 1, commitment: "confirmed" });
-      const ok = tx && !tx.meta.err && (tx.meta.logMessages ?? []).some((l) => l.includes(LADDER_PROGRAM));
-      if (!ok) missing.push(`BAYLA: ${ladderSignature} is not a successful staking-pool transaction`);
-      else m.ladderPaid = ladderSignature;
+  // Each pool reward that was proposed needs its executed step 2. One that was never proposed
+  // (the vault did not hold the pool, or its rate check failed) stayed in the fund: next month's
+  // build reads it again.
+  const given = await Promise.all(ladderSignatures.map(async (sig) => ({ sig, tx: await conn.getTransaction(sig, { maxSupportedTransactionVersion: 1, commitment: "confirmed" }) })));
+  for (const { coin: c, ref } of ladderCoins(m)) {
+    if (c.ladderPaid) continue;
+    if (!c.proposed) {
+      log(`  ${ref.symbol}: not proposed this month, so it stays in the fund for the next`);
+      continue;
     }
+    const hit = given.find((g) => isNotifyInto(g.tx, ref, c.amount));
+    if (hit) c.ladderPaid = hit.sig;
+    else missing.push(`${ref.symbol}: proposed as #${c.proposed.join(" and #")}; pass --ladder-signature with its executed step-2 transaction`);
   }
   if (missing.length) {
     for (const x of missing) log(`  not yet: ${x}`);
@@ -446,8 +519,8 @@ export async function main({ argv = process.argv.slice(2), log = console.log, er
     };
     if (command === "status") return await status({ conn, m, log });
     if (command === "create") return await create({ conn, m, out, period, payer: key(), broadcast, log });
-    if (command === "propose") return await propose({ conn, m, member: key(), broadcast, log });
-    if (command === "confirm") return await confirm({ conn, m, out, period, ladderSignature: arg("--ladder-signature", argv), log });
+    if (command === "propose") return await propose({ conn, m, out, period, member: key(), broadcast, log });
+    if (command === "confirm") return await confirm({ conn, m, out, period, ladderSignatures: args("--ladder-signature", argv), log });
     if (command === "clawback") return await clawback({ conn, m, signer: key(), broadcast, log });
     throw new Error("command is one of: status, create, propose, confirm, clawback");
   } catch (e) {

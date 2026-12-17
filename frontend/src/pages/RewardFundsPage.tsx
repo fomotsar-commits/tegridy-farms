@@ -11,12 +11,13 @@ import type { SignerWalletAdapter } from '@solana/wallet-adapter-base';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { SolanaProviders } from '../components/solana/SolanaProviders';
 import { useSolanaConnect } from '../components/solana/useSolanaConnect';
+import { FundQr } from '../components/rewardFunds/FundQr';
 import { CopyButton } from '../components/ui/CopyButton';
 import { FinePrint } from '../components/ui/FinePrint';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { solanaRpcEndpoint } from '../lib/solana';
 import { sendOneWrite } from '../lib/solana/walletWrite';
-import { FUNDS, LADDER_POOLS, NATIVE_MINT, RULES, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, USDT_MINT } from '../lib/rewardFunds/constants.js';
+import { FUNDS, LADDER_POOLS, NATIVE_MINT, NOTIFY_POOLS, RULES, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, USDT_MINT } from '../lib/rewardFunds/constants.js';
 import { classicAta } from '../lib/rewardFunds/jito.js';
 import {
   claimIxs,
@@ -108,14 +109,17 @@ function FundCard({ fund, conn }: { fund: FundId; conn: Connection }) {
     <section className="rounded-2xl p-4 md:p-5" style={CARD} data-testid={`reward-fund-${fund}`}>
       <h2 className="text-text-primary font-semibold text-[16px] mb-1">{words.title}</h2>
       <p className="text-white/75 text-[13px] mb-3">{words.who}</p>
-      <div className="rounded-xl bg-black/30 p-3 mb-2">
-        <div className="text-[11px] uppercase tracking-wide text-white/55 mb-1">Send any Solana coin to</div>
-        <div className="font-mono text-[13px] text-white break-all select-all" data-testid={`reward-fund-${fund}-address`}>
-          {address}
+      <div className="rounded-xl bg-black/30 p-3 mb-2 flex flex-col gap-3 sm:flex-row sm:items-start">
+        <div className="min-w-0 flex-1">
+          <div className="text-[11px] uppercase tracking-wide text-white/55 mb-1">Send any Solana coin to</div>
+          <div className="font-mono text-[13px] text-white break-all select-all" data-testid={`reward-fund-${fund}-address`}>
+            {address}
+          </div>
+          <CopyButton text={address} copiedWord="Copied" className="mt-2 btn-secondary inline-flex min-h-[44px] items-center gap-2 px-4 text-[12px]" aria-label={`Copy the ${words.title} address`}>
+            Copy address
+          </CopyButton>
         </div>
-        <CopyButton text={address} copiedWord="Copied" className="mt-2 btn-secondary px-3 py-1.5 text-[12px]" aria-label={`Copy the ${words.title} address`}>
-          Copy address
-        </CopyButton>
+        <FundQr address={address} label={`QR code of the ${words.title} address`} size={96} />
       </div>
       <p className="text-amber-200/90 text-[12px] mb-3">Copy this address only from this page. Check every character before you send.</p>
       <p className="text-white/80 text-[13px] mb-3">{words.rule}</p>
@@ -298,8 +302,8 @@ function Inner() {
         <p>Who holds what is recorded every hour, so a deposit made just before the month ends earns only those hours. Anyone can read the records and redo the split.</p>
         <p>Claims are paid by Jito’s merkle distributor, the program that paid the JTO airdrop. It can no longer be changed by anyone.</p>
         <p>
-          BAYLA given to the staker fund goes into the BAYLA staking pool’s own rewards instead of a list. Any other coin of the newer token standard (Token-2022) waits in its fund for
-          now: the claim program pays out only coins of the older standard.
+          {NOTIFY_POOLS.map((l) => l.symbol).join(' and ')} given to the staker fund go into their own staking pool’s rewards instead of a list. Any other coin of the newer token
+          standard (Token-2022) waits in its fund for now: the claim program pays out only coins of the older standard.
         </p>
         <p>A share worth under ${RULES.minPayoutUsd} waits for the next month and is added to it. A coin worth under ${RULES.minListUsd} in all, or with no market price, waits too.</p>
         <p>Claiming costs about 0.0014 SOL for the claim record, plus about 0.002 SOL the first time your wallet holds that coin. Anything left unclaimed for six months goes back to its fund for a later month.</p>

@@ -14,6 +14,7 @@ import {
   JITO_DISTRIBUTOR,
   LADDER_POOLS,
   LADDER_PROGRAM,
+  NOTIFY_POOLS,
   RANGE_PROGRAM,
   SQUADS_PROGRAM,
   TEAM_MULTISIG,
@@ -58,12 +59,29 @@ describe('the reward funds\' addresses', () => {
     expect(ata.toBase58()).toBe(TREASURY_BAYLA_ACCOUNT);
   });
 
-  it('the staking pools are the site\'s own five, with the same coins', () => {
+  it('the staking pools are the site\'s own: BAYLA\'s, the four rooms\', then btrumpet\'s', () => {
     expect(LADDER_PROGRAM).toBe(LADDER_MAINNET_PROGRAM);
-    const [bayla, ...rooms] = LADDER_POOLS;
+    const [bayla, ...rest] = LADDER_POOLS;
+    const rooms = rest.slice(0, 4);
     expect(bayla.mint).toBe(BAYLA_MINT);
     expect(bayla.pool).toBe(DEFAULT_LADDER_POOL);
     expect(Object.fromEntries(rooms.map((l) => [l.symbol.toLowerCase(), l.pool]))).toEqual(ROOM_LADDER_POOLS);
     for (const l of rooms) expect(row(`ladder-pool-${l.symbol.toLowerCase()}`)).toBe(l.pool);
+    expect(rest.slice(4).map((l) => l.symbol)).toEqual(['btrumpet']);
+  });
+
+  it('every pool is the program\'s own pool for its coin, and each pool-paid coin\'s accounts are that pool\'s and the treasury\'s', () => {
+    const program = new PublicKey(LADDER_PROGRAM);
+    const pda = (seeds: Buffer[]) => PublicKey.findProgramAddressSync(seeds, program)[0].toBase58();
+    for (const l of LADDER_POOLS) expect(pda([Buffer.from('pool'), new PublicKey(l.mint).toBuffer(), Buffer.from([0])])).toBe(l.pool);
+    expect(NOTIFY_POOLS.map((l) => l.symbol)).toEqual(['BAYLA', 'btrumpet']);
+    for (const l of NOTIFY_POOLS) {
+      expect(pda([Buffer.from('rvault'), new PublicKey(l.pool).toBuffer()])).toBe(l.notify.rewardVault);
+      const ata = PublicKey.findProgramAddressSync(
+        [new PublicKey(TREASURY_VAULT).toBuffer(), new PublicKey(TOKEN_2022_PROGRAM).toBuffer(), new PublicKey(l.mint).toBuffer()],
+        new PublicKey(ATA_PROGRAM),
+      )[0];
+      expect(ata.toBase58()).toBe(l.notify.treasuryAccount);
+    }
   });
 });

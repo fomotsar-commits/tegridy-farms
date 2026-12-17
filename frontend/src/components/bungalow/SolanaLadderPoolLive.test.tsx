@@ -348,7 +348,9 @@ describe('what a position has earned', () => {
   it('a funded pool, or an ended one, carries no such line', async () => {
     reads.pool = { ok: true, value: poolView({ rewardRate: 1_000_000n }) };
     draw();
-    await screen.findByText(/BAYLA/);
+    // The pool's own ledger, so the card is past "Reading the pool…" (the staker-fund box above
+    // it names BAYLA before anything is read).
+    await screen.findByText('Reward vault');
     expect(screen.queryByTestId('ladder-no-rewards')).toBeNull();
     cleanup();
     reads.pool = { ok: true, value: poolView({ rewardRate: 1_000_000n, periodFinish: BigInt(NOW - 2 * DAY) }) };
@@ -1711,5 +1713,45 @@ describe('what early exits left in the pool', () => {
     draw();
     await statGrid();
     expect(stat('Kept from early exits').getByText('0')).toBeTruthy();
+  });
+});
+
+// "Send rewards to stakers" (owner, 2026-12-17): the public staker fund near the top of every
+// Solana staking card, whole; never this pool's own reward or stake account.
+describe('the staker fund on the card', () => {
+  const FUND = 'DJzJnSdybNQEBmrKJC17zJ4RJ7rHbXoznyrxwrhwDHqk';
+  // btrumpet's real vaults (addresses.json), read here as this pool's.
+  const RV = '3NwzLmaYyMTmu5grQyBWGienyB5tBzi4QMKGiTe9kGCJ';
+  const SV = '9pEpHZ2DYnH7eACJbZWZW6NYirAGJutzQcAVbFE3CVxi';
+
+  it("sits under the card's heading, above the pool's figures, whole; the pool's vaults are named nowhere", async () => {
+    reads.pool = { ok: true, value: poolView({ rewardRate: 1_000_000n, stakeVault: SV, rewardVault: RV }) };
+    draw();
+    const ledger = await screen.findByText('Reward vault');
+    const box = screen.getByRole('region', { name: 'Send rewards to stakers' });
+    expect(within(box).getByTestId('staker-fund-address').textContent).toBe(FUND);
+    expect(within(box).getByRole('button', { name: "Copy the staker fund's address" })).toBeTruthy();
+    expect(within(box).getByRole('img', { name: "QR code of the staker fund's address" })).toBeTruthy();
+    const heading = screen.getByRole('heading', { level: 2, name: /Lock BAYLA/ });
+    expect(heading.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(box.compareDocumentPosition(ledger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const text = document.body.textContent ?? '';
+    expect(text).not.toContain(RV);
+    expect(text).not.toContain(SV);
+    expect(document.body.innerHTML).not.toContain(RV);
+  });
+
+  it('is there while the pool is still being read, and when it cannot be', async () => {
+    reads.pool = { ok: false, reason: 'RPC 503' };
+    draw();
+    await screen.findByText(/RPC 503/);
+    expect(screen.getByRole('region', { name: 'Send rewards to stakers' })).toBeTruthy();
+  });
+
+  it("the home's compact card carries one line to /rewards instead of the box", async () => {
+    render(<MemoryRouter><SolanaLadderPoolCard bungalow={BUNGALOW} compact /></MemoryRouter>);
+    const link = await screen.findByRole('link', { name: 'Send rewards to BAYLA stakers →' });
+    expect(link.getAttribute('href')).toBe('/rewards');
+    expect(screen.queryByRole('region', { name: 'Send rewards to stakers' })).toBeNull();
   });
 });

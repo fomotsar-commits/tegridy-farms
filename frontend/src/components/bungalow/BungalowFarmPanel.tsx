@@ -237,8 +237,14 @@ export function BungalowFarmPanel({ bungalow }: { bungalow: Bungalow }) {
                 <li>
                   <strong>Venue swap fees</strong>: {swapFeeLine}
                 </li>
-                {/* Names the mechanism, never another resident. */}
-                <li><strong>Community top-ups</strong>: visible transfers into the reward pool, as every pool here is seeded.</li>
+                {/* Names the mechanism, never another resident. On Solana, the public staker fund on
+                    the pool card, never the pool's own reward account (owner, 2026-12-17). */}
+                <li>
+                  <strong>Community top-ups</strong>:{' '}
+                  {bungalow.chain === 'solana'
+                    ? 'any Solana coin sent to the staker fund on the pool card above, paid out to stakers each month.'
+                    : 'visible transfers into the reward pool, as every pool here is seeded.'}
+                </li>
               </ul>
             </FinePrint>
           </div>

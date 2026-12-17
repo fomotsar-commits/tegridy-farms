@@ -9,8 +9,9 @@
 // LP fund (rule 4): a coin goes to our pools that trade it, split between them by the LP
 //   fees each earned that month; a coin no pool of ours trades goes to every pool the same
 //   way; within a pool, pool share (LP tokens, or in-range liquidity) × hours.
-// Token-2022 coins: Jito's program cannot pay them. BAYLA in the staker fund goes into the
-//   BAYLA staking pool's own rewards instead; every other one waits in its fund.
+// Token-2022 coins: Jito's program cannot pay them. In the staker fund, a coin whose own pool
+//   takes it through its rewards (`notify` in LADDER_POOLS: BAYLA, btrumpet) goes in there
+//   instead; every other one waits in its fund.
 // Rounding is always down. What rounding leaves behind stays in the fund for next month.
 //
 // No imports beyond ./constants.js, so the site can show the same rules the builder applies.
@@ -117,7 +118,7 @@ const addInto = (into, from) => {
  * One fund's month. coins: [{ mint, raw (bigint, what is free to pay), tokenProgram }].
  * Returns one line per coin: { mint, raw, route, why?, toPools: Map(pool → raw), toWallets: Map(wallet → raw) }.
  *   route 'claim'  paid by a claim list (toWallets)
- *   route 'ladder' BAYLA into the BAYLA staking pool's own rewards
+ *   route 'ladder' into the coin's own staking pool's rewards (BAYLA, btrumpet: LADDER_POOLS `notify`)
  *   route 'wait'   stays in the fund (why says why)
  */
 export function allocateFund({ fund, coins, pools, feesUsd = new Map() }) {
@@ -141,7 +142,7 @@ export function allocateFund({ fund, coins, pools, feesUsd = new Map() }) {
       const own = LADDER_POOLS.find((l) => l.mint === coin.mint);
       const target = own ? own.pool : DEFAULT_LADDER_POOL;
       if (token2022) {
-        if (own && own.pool === DEFAULT_LADDER_POOL) {
+        if (own?.notify) {
           line.route = 'ladder';
           line.toPools.set(target, raw);
         } else {

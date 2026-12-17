@@ -54,6 +54,7 @@ import { holdReload } from '../../lib/reloadHold';
 
 import { PositionMark, positionHost } from '../ui/PositionMark';
 import { RoomTorches } from '../RoomTorches';
+import { StakerFundBox } from '../rewardFunds/StakerFundBox';
 /**
  * The lighthouse pool, LIVE — rendered by BungalowFarmPanel when the
  * bungalow has a configured Streamflow stake-pool address.
@@ -620,6 +621,12 @@ function Inner({ bungalow, harvest }: { bungalow: Bungalow & { stakePool: string
               Claim only
             </span>
           )}
+        </div>
+
+        {/* The public staker fund, as on the ladder card: the place to send rewards, never this
+            pool's own reward vault (owner, 2026-12-17). This card has no heading of its own. */}
+        <div className="mb-4">
+          <StakerFundBox mint={bungalow.address ?? ''} headingLevel={2} />
         </div>
 
         {poolRead === null && <p className="text-white/70 text-[13px]">Reading the pool…</p>}
@@ -1366,8 +1373,8 @@ function Inner({ bungalow, harvest }: { bungalow: Bungalow & { stakePool: string
               <p className="m-0">
                 A Streamflow staking pool: audited program, non-custodial, verifiable on-chain.
                 {primaryRp && (primaryRp.permissionless
-                  ? ' Reward vault funding is permissionless: anyone can top it up, and the balance above is the proof.'
-                  : ' Only the pool authority can fund the reward vault.')}
+                  ? ' Reward vault funding is permissionless in the program, and the balance above is the proof. To add rewards from a wallet, send to the staker fund above, never to this vault.'
+                  : ' Only the pool authority can fund the reward vault. To add rewards from a wallet, send to the staker fund above.')}
               </p>
             </FinePrint>
           </>

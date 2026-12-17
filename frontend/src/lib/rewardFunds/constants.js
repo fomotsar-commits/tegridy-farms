@@ -33,24 +33,47 @@ export const NATIVE_MINT = 'So11111111111111111111111111111111111111112';
 export const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 export const USDT_MINT = 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB';
 
-/** The staking program (the ladder) and its five pools, each staking and paying its own coin. */
+/**
+ * The staking program (the ladder) and its pools, each staking and paying its own coin: BAYLA,
+ * the four rooms', and btrumpet's (Call to Arms, a pool of the venue's own, created 2026-12-17).
+ *
+ * `notify`: a Token-2022 coin, which Jito's program cannot pay. That coin sent to the staker
+ * fund is paid through its own pool's rewards instead: vault 1 sends it to the treasury's
+ * account for the coin, then the treasury vault (the pool's authority) calls notify_reward
+ * from that account into the pool's reward vault. Read on chain 2026-12-17: BAYLA and
+ * btrumpet are Token-2022, the rooms' four coins classic SPL.
+ */
 export const LADDER_PROGRAM = 'EJLP5GEJXEyPTdoKbGtp2xJiREJpE4DkHSWbVEs9FfUQ';
 export const LADDER_POOLS = Object.freeze([
-  Object.freeze({ symbol: 'BAYLA', pool: 'Bq6jovnQhayMjr5RqsezGMxgmF5851mqFAhX6LrsXTXV', mint: '7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump', decimals: 6 }),
+  Object.freeze({
+    symbol: 'BAYLA',
+    pool: 'Bq6jovnQhayMjr5RqsezGMxgmF5851mqFAhX6LrsXTXV',
+    mint: '7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump',
+    decimals: 6,
+    notify: Object.freeze({ rewardVault: '3yFvfhdRS9WNJEwVec7fgB3KRcKAi7Lo4jUyzzDMPAK1', treasuryAccount: '4HUXwHSie4q52eZiazheRqTHCABQZXJ4Yx3GkdBAwavy' }),
+  }),
   Object.freeze({ symbol: 'BOBO', pool: 'CX24Ti8vamGXAVF2T9bgJj3EfX627Na4tcXbfkaDz1pT', mint: '4nV5gNwwP68zUDat26ySChREqVaQaLudfJBkSgEzpump', decimals: 6 }),
   Object.freeze({ symbol: 'SOY', pool: '3woT5BZgznYQGvemUQmaKesbUmXJRWxaGUxAYkudSYBn', mint: '8zsZESzrGoYVi1dVH4QNWXJ2EfW4v287aEGNiDvQpump', decimals: 6 }),
   Object.freeze({ symbol: 'BRAINLET', pool: '9LunTnw1r4Xtjb86Cf9UeMTQMREmx3yc61CqzVLyBdGG', mint: '4XKGjKaKowFvL5sYwh2AKx72vj9iwC8MNvpL44E9pump', decimals: 6 }),
   Object.freeze({ symbol: 'RIZZ', pool: 'AenisnJhCvL7cPz49T7UHhePvBi1bjhJAfY4bV2t1Hgw', mint: '5ad4puH6yDBoeCcrQfwV5s9bxvPnAeWDoYDj3uLyBS8k', decimals: 6 }),
+  Object.freeze({
+    symbol: 'btrumpet',
+    pool: '9jFFoisaLGVFyHMCeM4F2sUoia9xuS5RjwJ5bjDd5uF4',
+    mint: '5EXxJQ7cM7UmHiLbHWicT66RTtfM8AMqq4J3ibuhpump',
+    decimals: 6,
+    // The treasury's btrumpet account is not on chain yet (2026-12-17): `reward-funds-payout.mjs
+    // create` makes it. The pool pays nothing through here until the vault holds it (proposal #43):
+    // `propose` reads the pool's authority and leaves btrumpet in the fund until then.
+    notify: Object.freeze({ rewardVault: '3NwzLmaYyMTmu5grQyBWGienyB5tBzi4QMKGiTe9kGCJ', treasuryAccount: 'H7bpoBaABvPyDZpQJat6VovDEpfWxeEHQzE7skAJZgBu' }),
+  }),
 ]);
 /** Where every coin with no staking pool of its own goes (rule 5): BAYLA stakers. */
 export const DEFAULT_LADDER_POOL = LADDER_POOLS[0].pool;
-/**
- * BAYLA is a Token-2022 coin, which Jito's program cannot pay. BAYLA sent to the staker fund
- * is paid through the BAYLA staking pool's own rewards instead (notify_reward, signed by the
- * treasury vault, the pool's authority, from its BAYLA account).
- */
-export const BAYLA_REWARD_VAULT = '3yFvfhdRS9WNJEwVec7fgB3KRcKAi7Lo4jUyzzDMPAK1';
-export const TREASURY_BAYLA_ACCOUNT = '4HUXwHSie4q52eZiazheRqTHCABQZXJ4Yx3GkdBAwavy';
+/** The pools whose own coin is paid through the pool's rewards (`notify`), in LADDER_POOLS order. */
+export const NOTIFY_POOLS = Object.freeze(LADDER_POOLS.filter((l) => l.notify));
+/** BAYLA's two accounts of that route, by name (the address registry has a row for each). */
+export const BAYLA_REWARD_VAULT = LADDER_POOLS[0].notify.rewardVault;
+export const TREASURY_BAYLA_ACCOUNT = LADDER_POOLS[0].notify.treasuryAccount;
 
 /** Our two pool programs: standard pools (cp-swap) and range pools. */
 export const CP_SWAP_PROGRAM = 'EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT';

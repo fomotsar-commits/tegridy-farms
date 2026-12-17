@@ -44,3 +44,29 @@ describe("a room's farm offers no creator-fee route", () => {
     });
   }
 });
+
+// Owner, 2026-12-17: a community top-up on Solana goes to the public staker fund, shown on the
+// pool card, never "into the reward pool" (a token account a wallet must not send to). EVM rooms
+// keep their line and never name the fund: it is a Solana address.
+describe('community top-ups', () => {
+  for (const b of ROOMS) {
+    it(`${b.id} (${b.chain}): ${b.chain === 'solana' ? 'the staker fund' : 'the reward pool, no fund'}`, () => {
+      const { unmount, container } = render(
+        <MemoryRouter>
+          <BungalowFarmPanel bungalow={b} />
+        </MemoryRouter>,
+      );
+      const card = screen.getByRole('heading', { name: 'How the pool gets funded' }).parentElement!;
+      const topUps = within(card).getAllByRole('listitem', { hidden: true })[1]!.textContent ?? '';
+      if (b.chain === 'solana') {
+        expect(topUps).toMatch(/sent to the staker fund on the pool card above/);
+        expect(topUps).not.toMatch(/into the reward pool/);
+      } else {
+        expect(topUps).toMatch(/visible transfers into the reward pool/);
+        expect(container.textContent).not.toMatch(/staker fund/i);
+        expect(container.querySelector('[data-staker-fund]')).toBeNull();
+      }
+      unmount();
+    });
+  }
+});

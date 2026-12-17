@@ -98,7 +98,14 @@ describe('the staker fund', () => {
     const l = run(USDC_MINT, TOKEN_2022_PROGRAM);
     expect(l.route).toBe('wait');
   });
-  it("a Token-2022 coin with a staking pool of its own, not BAYLA's, waits too: only BAYLA's pool is topped up", () => {
+  it('btrumpet goes into its own staking pool, as BAYLA does: nobody need have staked there this month', () => {
+    const BTRUMPET = LADDER_POOLS.find((l) => l.symbol === 'btrumpet')!;
+    const l = run(BTRUMPET.mint, TOKEN_2022_PROGRAM);
+    expect(l.route).toBe('ladder');
+    expect([...l.toPools]).toEqual([[BTRUMPET.pool, 1_000n]]);
+    expect(l.toWallets.size).toBe(0);
+  });
+  it("a Token-2022 coin whose own pool takes no rewards that way waits: only BAYLA's and btrumpet's pools do", () => {
     const l = run(BOBO.mint, TOKEN_2022_PROGRAM);
     expect(l.route).toBe('wait');
     expect(l.toPools.size).toBe(0);
