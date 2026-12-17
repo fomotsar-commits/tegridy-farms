@@ -584,7 +584,7 @@ describe('the shared pending hold', () => {
     h.answers.set(HASH, paid());
     draw();
     await press();
-    expect(await screen.findByText(/the transfer to you was found in it/i)).toBeInTheDocument();
+    expect(await screen.findByText(/^Paid\. This transaction sent/)).toBeInTheDocument();
     expect(holdNotes()).toEqual([]);
   });
 
