@@ -319,6 +319,29 @@ describe('the sheet', () => {
     expect(screen.queryByRole('dialog', { name: 'Buy BAYLA' })).toBeNull();
   });
 
+  // The pool form's coin picker is drawn on the body, not in the sheet: Escape there must not throw the form away.
+  it('Escape in a dialog drawn over the sheet, outside it, leaves the sheet; so does one already answered', () => {
+    localStorage.setItem('tegridy-bungalow', 'bayla');
+    mount(['/bayla?sheet=add']);
+    const over = document.createElement('div');
+    over.setAttribute('role', 'dialog');
+    const field = document.createElement('input');
+    over.appendChild(field);
+    document.body.appendChild(over);
+    const sheet = () => screen.queryByTestId('sheet-body');
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(sheet()).toBeInTheDocument();
+    // The picker answers on the document, before the sheet hears it on the window, wherever the focus is.
+    const picker = (e: KeyboardEvent) => e.preventDefault();
+    document.addEventListener('keydown', picker);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    document.removeEventListener('keydown', picker);
+    expect(sheet()).toBeInTheDocument();
+    over.remove();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(sheet()).toBeNull();
+  });
+
   it('brings its own Solana connection only where the page has none: one live connection per page', async () => {
     localStorage.setItem('tegridy-bungalow', 'bayla');
     mount(['/bayla?sheet=add']);

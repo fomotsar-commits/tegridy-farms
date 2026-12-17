@@ -1,13 +1,15 @@
 import { useId } from 'react';
+import { FinePrint } from '../../ui/FinePrint';
 import type { PoolView } from '../../../lib/solana/lp/poolFinder';
 import { PRICE_MOVE_TITLE, priceMoveNote } from '../../../lib/solana/lp/priceMove';
 import { PriceMoveDial } from './PriceMoveDial';
 
 /**
- * "What if the price moves" on the Add form: the note's table and its one closing line
- * (priceMove.ts), and nothing of its own. It sits under Review and is never folded:
- * above Review, even folded, it pushed the button off the first screen at 1280x800
- * (measured 2026-10-10). Nothing at all for a pool the note cannot speak of.
+ * "What if the price moves" on the Add form: the dial, which says the loss at any price, with the
+ * note's table and its one closing line (priceMove.ts) a press away (owner, 2026-12-15: numbers in
+ * view, words in a drop-down). It sits under Review: above it, even folded, it pushed the button
+ * off the first screen at 1280x800 (measured 2026-10-10). Nothing at all for a pool the note
+ * cannot speak of.
  */
 export function WhatIfPriceMoves({ view }: { view: PoolView }) {
   const id = useId();
@@ -19,6 +21,7 @@ export function WhatIfPriceMoves({ view }: { view: PoolView }) {
         {PRICE_MOVE_TITLE}
       </h5>
       <PriceMoveDial quoteSymbol={view.quote.symbol} />
+      <FinePrint summary="The numbers">
       <table aria-labelledby={id} className="w-full text-left">
         <thead>
           <tr className="text-white/55">
@@ -42,6 +45,7 @@ export function WhatIfPriceMoves({ view }: { view: PoolView }) {
         </tbody>
       </table>
       <p className="text-white/65">{note.tail}</p>
+      </FinePrint>
     </div>
   );
 }

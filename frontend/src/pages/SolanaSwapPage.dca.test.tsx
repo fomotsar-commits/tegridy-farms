@@ -461,7 +461,7 @@ describe('Open orders and active DCAs: a list that could not be read says so', (
 describe('DCA: Jupiter asks for at least $50 per buy', () => {
   it('the hint names the per-buy minimum, not a total', async () => {
     await openDca(`?out=${USDC_MINT}`);
-    expect(await screen.findByText(/Jupiter requires at least \$50 per buy\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Jupiter min \$50 per buy/)).toBeVisible();
     expect(screen.queryByText(/\$100/)).toBeNull();
   });
 

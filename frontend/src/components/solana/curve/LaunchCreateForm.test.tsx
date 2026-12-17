@@ -295,7 +295,7 @@ describe('launch form: it says what is wrong, and screen readers hear it', () =>
     renderForm(createApi());
     const nameInput = await screen.findByLabelText('Name');
     // F13: "bytes" means nothing to a creator.
-    expect(nameInput).toHaveAccessibleDescription(/Up to 32 characters \(emoji and accented letters count as more than one\)\./);
+    expect(nameInput).toHaveAccessibleDescription(/Up to 32 characters; emoji and accented letters count as more\./);
     fireEvent.change(nameInput, { target: { value: 'Safe\u202Etoken' } });
     expect(nameInput).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByLabelText('Symbol')).toHaveAccessibleDescription(/letters A to Z or digits/);
@@ -510,7 +510,7 @@ describe('launch form: review and send', () => {
     await act(async () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Sign in wallet' }));
     });
-    expect(screen.getByRole('alert')).toHaveTextContent('This quote is too old to sign: the network would soon refuse it. Start over for a fresh one.');
+    expect(screen.getByRole('alert')).toHaveTextContent('This quote is too old to sign. Start over for a fresh one.');
     expect(screen.getByRole('button', { name: 'Sign in wallet' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Start over' })).toBeInTheDocument();
     expect(api.prepareCreateLaunch).toHaveBeenCalledTimes(1);

@@ -38,8 +38,7 @@ export function MevProtectionPanel() {
         // wallet). Remind them to actually select the protected network — we
         // can't detect the live RPC from the dapp — and keep a re-add path.
         <p className="mt-1 text-[10px] text-white/70" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.8)' }}>
-          Added &mdash; select the &ldquo;Ethereum (MEV Blocker)&rdquo; network in your wallet to route
-          transactions through the protected RPC.{' '}
+          Added. Now pick &ldquo;Ethereum (MEV Blocker)&rdquo; in your wallet.{' '}
           <button type="button" onClick={enable} className="underline underline-offset-2 hover:text-white">
             Re-add
           </button>

@@ -3,6 +3,7 @@
 // recorded 2026-10-19) and the figures of that day's hand read; the cursor and write
 // rules against fakes. Each `it` names the broken reader it would catch.
 import { describe, it, expect, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -25,7 +26,10 @@ import {
   decodePool,
   evmSwapLeg,
   hyperEvmCounted,
+  isPoolAccount,
   jupiterSwap,
+  keptMarks,
+  MARKS_PER_RUN,
   poolSwap,
   readEvmChain,
   readJupiter,
@@ -33,11 +37,13 @@ import {
   base58,
   unbase58,
 } from "./lib/venue-volume-chain.mjs";
-import { DB_TIMEOUT_MS, READERS, RUN_BUDGET_MS, addUp, islandPrices, legUsd, main, readOrderBookFills, spotPrice } from "./venue-volume.mjs";
+import { DB_TIMEOUT_MS, READERS, RUN_BUDGET_MS, addUp, islandPrices, legUsd, main, postgrest, readOrderBookFills, spotPrice } from "./venue-volume.mjs";
+import { backfillPool, main as backfillMain } from "./venue-pool-swaps-backfill.mjs";
 import { VOLUME_SOURCES, summarize, volumeSources } from "../api/_lib/venueVolumePolicy.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FX = JSON.parse(readFileSync(join(HERE, "fixtures", "venue-volume", "mainnet.json"), "utf-8"));
+// The pool transactions' instructions were read again on 2026-12-04, for the pool reader.
+const FX =JSON.parse(readFileSync(join(HERE, "fixtures", "venue-volume", "mainnet.json"), "utf-8"));
 // Test runs of V2 builds (2026-10-23), shaped as transactions: no V2 swap of ours was on chain yet.
 const V2 = JSON.parse(readFileSync(join(HERE, "fixtures", "venue-volume", "v2-simulation.json"), "utf-8"));
 // Read 2026-11-10: a price keeper trip, and two swaps whose fee was paid in USDT.
@@ -56,7 +62,37 @@ const BAYLA = "7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump";
 const SOL_BAYLA = decodePool("ErvzV1NMZmcfAqZtGH4AQhYAjn77nJEworKK1mYPz5w4", FX.pool_solBayla);
 const BAYLA_USDC = decodePool("J35mQ6UF9PpB6bQMes2TRVUMbJVPwMYjcfapbkdm8mYm", FX.pool_baylaUsdc);
 
-describe("our pools: a swap is one vault up and the other down", () => {
+// A transaction shaped as getTransaction (jsonParsed) returns it, built from its instructions.
+// `call` is a program's instruction by its Anchor name, with the instructions it calls; `move`
+// is a token transfer. Every token account starts at 10^15 and the balances are what the
+// transfers leave, so a reader of balances and a reader of instructions see the same chain.
+const anchorTag = (name) => createHash("sha256").update(name).digest().subarray(0, 8);
+const call = (programId, name, inner = []) => ({ programId, data: base58(Buffer.concat([anchorTag(`global:${name}`), Buffer.alloc(16, 1)])), inner });
+const move = (source, destination, amount) => ({
+  programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  parsed: { type: "transferChecked", info: { source, destination, tokenAmount: { amount: String(amount) } } },
+});
+function txOf(payer, top) {
+  const strip = ({ inner: _inner, ...ix }, stackHeight) => ({ ...ix, stackHeight });
+  const flat = (list, height) => list.flatMap((ix) => [strip(ix, height), ...flat(ix.inner ?? [], height + 1)]);
+  const instructions = top.map((ix) => strip(ix, 1));
+  const innerInstructions = top.map((ix, index) => ({ index, instructions: flat(ix.inner ?? [], 2) })).filter((g) => g.instructions.length);
+  const moves = [...instructions, ...innerInstructions.flatMap((g) => g.instructions)].filter((ix) => ix.parsed).map((ix) => ix.parsed.info);
+  const keys = [payer, ...new Set(moves.flatMap((m) => [m.source, m.destination]))];
+  const pre = keys.slice(1).map(() => 10n ** 15n);
+  const post = [...pre];
+  for (const m of moves) {
+    post[keys.indexOf(m.source) - 1] -= BigInt(m.tokenAmount.amount);
+    post[keys.indexOf(m.destination) - 1] += BigInt(m.tokenAmount.amount);
+  }
+  const balances = (list) => list.map((n, i) => ({ accountIndex: i + 1, uiTokenAmount: { amount: String(n) } }));
+  return {
+    meta: { err: null, preTokenBalances: balances(pre), postTokenBalances: balances(post), innerInstructions },
+    transaction: { signatures: ["built"], message: { accountKeys: keys, instructions } },
+  };
+}
+
+describe("our pools: a swap is one vault in and the other out, by the pool program's own swap calls", () => {
   it("reads the pool layout (vaults at 72/104, mints at 168/200, decimals at 331/332)", () => {
     expect(SOL_BAYLA.mint0).toBe(SOL_MINT);
     expect(SOL_BAYLA.mint1).toBe(BAYLA);
@@ -92,6 +128,129 @@ describe("our pools: a swap is one vault up and the other down", () => {
     expect(hit).toEqual({ leg: { mint: SOL_MINT, raw: 55_848_246n }, payer: KEEPER });
     const t = await addUp(null, [hit], async () => 100, SOLANA_BOTS);
     expect(t).toEqual({ swaps: 1, usd: 5.584825, unpriced: 0, bot_swaps: 1, bot_usd: 5.584825 });
+  });
+});
+
+describe("our pools: only the pool program's own swap calls count", () => {
+  const { vault0: SOL_VAULT, vault1: BAYLA_VAULT } = SOL_BAYLA;
+  const [TRADER, EMPTY] = ["Trader1111111111111111111111111111111111111", "Empty11111111111111111111111111111111111111"];
+  const ROUTER = "Router1111111111111111111111111111111111111";
+  const swapIn = (name = "swap_base_input") =>
+    call(VENUE_PROGRAM, name, [move("traderSol", SOL_VAULT, 500_000_000), move(BAYLA_VAULT, "traderBayla", 4_000_000_000)]);
+  const withdraw = () => call(VENUE_PROGRAM, "withdraw", [move(SOL_VAULT, "traderSol", 1_500_000_000), move(BAYLA_VAULT, "traderBayla", 12_000_000_000)]);
+  const sweep = () => call(VENUE_PROGRAM, "sweep_fees", [move(SOL_VAULT, "ownerSol", 20_000_000), move(BAYLA_VAULT, "ownerBayla", 70_000_000)]);
+  const transfer = () => move("traderSol", SOL_VAULT, 2_000_000_000);
+
+  it("reads the real pools' tag and the two swap calls' tags as the program names them", () => {
+    expect(Buffer.from(FX.pool_solBayla, "base64").subarray(0, 8)).toEqual(anchorTag("account:PoolState"));
+    expect(Buffer.from(NOV.pool_keeperCoin, "base64").subarray(0, 8)).toEqual(anchorTag("account:PoolState"));
+    const tags = [FX.poolSolIn, FX.poolBaylaIn, FX.poolUsdcIn, NOV.keeperTrip].map((tx) =>
+      tx.transaction.message.instructions.filter((ix) => ix.programId === VENUE_PROGRAM).map((ix) => unbase58(ix.data).subarray(0, 8).toString("hex")),
+    );
+    expect(tags).toEqual([1, 2, 3, 4].map(() => [anchorTag("global:swap_base_input").toString("hex")]));
+  });
+
+  it("counts a swap at its own amounts, on either swap call", () => {
+    const want = { leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER };
+    expect(poolSwap(txOf(TRADER, [swapIn()]), SOL_BAYLA)).toEqual(want);
+    expect(poolSwap(txOf(TRADER, [swapIn("swap_base_output")]), SOL_BAYLA)).toEqual(want);
+    // Some nodes give a top-level instruction no stack height: it is 1.
+    const unnumbered = txOf(TRADER, [swapIn()]);
+    delete unnumbered.transaction.message.instructions[0].stackHeight;
+    expect(poolSwap(unnumbered, SOL_BAYLA)).toEqual(want);
+  });
+
+  const NOT_SWAPS = {
+    "a deposit": [call(VENUE_PROGRAM, "deposit", [transfer(), move("traderBayla", BAYLA_VAULT, 16_000_000_000)])],
+    "a withdrawal": [withdraw()],
+    "a fee sweep": [sweep()],
+    "a plain transfer and a withdrawal": [transfer(), withdraw()],
+    "a plain transfer and a fee sweep": [transfer(), sweep()],
+  };
+  it.each(Object.keys(NOT_SWAPS))("counts no swap for %s: the pool program made no swap call", (name) => {
+    expect(poolSwap(txOf(TRADER, NOT_SWAPS[name]), SOL_BAYLA)).toBeNull();
+  });
+
+  it("counts a swap at its own amounts when a fee sweep moves the same vaults in that transaction", () => {
+    const tx = txOf(TRADER, [swapIn(), sweep()]);
+    expect(poolSwap(tx, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
+  });
+
+  it("counts only calls to the pool program itself, never another program's call of the same name", () => {
+    const named = txOf(TRADER, [call(ROUTER, "swap_base_input", [transfer(), move(BAYLA_VAULT, "traderBayla", 16_000_000_000)])]);
+    expect(poolSwap(named, SOL_BAYLA)).toBeNull();
+    const around = txOf(TRADER, [call(ROUTER, "swap_base_input", [transfer(), swapIn()])]);
+    expect(poolSwap(around, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
+  });
+
+  it("counts each swap call for its own pool only, with two of our pools in one transaction", () => {
+    const COIN_POOL = decodePool("3YRW6wJscukRaWutB6QgPwtK1EQM9KA7CXcXTtmN3GJK", NOV.pool_keeperCoin);
+    expect(COIN_POOL.mint0).toBe(SOL_MINT);
+    const first = call(VENUE_PROGRAM, "swap_base_input", [move("traderBayla", BAYLA_VAULT, 8_000_000_000), move(SOL_VAULT, COIN_POOL.vault0, 1_000_000_000)]);
+    const solIn = call(VENUE_PROGRAM, "swap_base_input", [move("traderSol", COIN_POOL.vault0, 300_000_000), move(COIN_POOL.vault1, "traderCoin", 5_000_000_000)]);
+    const solOut = call(VENUE_PROGRAM, "swap_base_output", [move("traderCoin", COIN_POOL.vault1, 5_000_000_000), move(COIN_POOL.vault0, "traderSol", 300_000_000)]);
+    for (const second of [solIn, solOut]) {
+      const tx = txOf(TRADER, [first, second]);
+      expect(poolSwap(tx, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 1_000_000_000n }, payer: TRADER });
+      expect(poolSwap(tx, COIN_POOL)).toEqual({ leg: { mint: SOL_MINT, raw: 300_000_000n }, payer: TRADER });
+    }
+  });
+
+  it("counts a swap call made inside another program's call, on that call's own transfers", () => {
+    const tx = txOf(TRADER, [call(ROUTER, "route", [swapIn("swap_base_output")])]);
+    expect(tx.meta.innerInstructions[0].instructions.map((ix) => ix.stackHeight)).toEqual([2, 3, 3]);
+    expect(poolSwap(tx, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
+  });
+
+  it("counts only the transfers a swap call makes itself, not those of a call beneath it", () => {
+    const deeper = call(ROUTER, "hook", [transfer()]);
+    const tx = txOf(TRADER, [call(VENUE_PROGRAM, "swap_base_input", [move("traderSol", SOL_VAULT, 500_000_000), deeper, move(BAYLA_VAULT, "traderBayla", 4_000_000_000)])]);
+    expect(poolSwap(tx, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
+  });
+
+  it("ends a swap call's transfers at the next call beside it", () => {
+    const tx = txOf(TRADER, [call(ROUTER, "route", [swapIn(), call(ROUTER, "next", [transfer()])])]);
+    expect(tx.meta.innerInstructions[0].instructions.map((ix) => ix.stackHeight)).toEqual([2, 3, 3, 2, 3]);
+    expect(poolSwap(tx, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
+  });
+
+  it("counts only the token programs' transfers", () => {
+    const tx = txOf(TRADER, [call(VENUE_PROGRAM, "swap_base_input", [move("traderSol", SOL_VAULT, 500_000_000), move(BAYLA_VAULT, "traderBayla", 4_000_000_000), transfer()])]);
+    tx.meta.innerInstructions[0].instructions[2].programId = ROUTER;
+    expect(poolSwap(tx, SOL_BAYLA)).toEqual({ leg: { mint: SOL_MINT, raw: 500_000_000n }, payer: TRADER });
+  });
+
+  it("refuses an inner instruction with no stack height instead of guessing whose it is", () => {
+    const tx = txOf(TRADER, [swapIn()]);
+    delete tx.meta.innerInstructions[0].instructions[1].stackHeight;
+    expect(() => poolSwap(tx, SOL_BAYLA)).toThrow(/no stack height: built/);
+  });
+
+  // The program moves both coins in every swap, each with one transferChecked. An answer that
+  // shows a swap call with any other count was not read in full: reading it as "no swap" would
+  // move the cursor past that swap for good.
+  it("refuses a swap call whose two transfers the answer does not show, instead of reading it as no swap", () => {
+    for (const inner of [null, undefined, []]) {
+      const bare = txOf(TRADER, [swapIn()]);
+      bare.meta.innerInstructions = inner;
+      expect(() => poolSwap(bare, SOL_BAYLA)).toThrow(/without its two transfers: built/);
+    }
+    const unparsed = txOf(TRADER, [swapIn()]);
+    const payOut = unparsed.meta.innerInstructions[0].instructions[1];
+    delete payOut.parsed;
+    payOut.data = base58(Buffer.alloc(9, 12));
+    expect(() => poolSwap(unparsed, SOL_BAYLA)).toThrow(/without its two transfers: built/);
+    const nested = txOf(TRADER, [call(ROUTER, "route", [call(VENUE_PROGRAM, "swap_base_input", [move("traderSol", SOL_VAULT, 500_000_000)])])]);
+    expect(() => poolSwap(nested, SOL_BAYLA)).toThrow(/without its two transfers: built/);
+    const three = txOf(TRADER, [call(VENUE_PROGRAM, "swap_base_input", [move("traderSol", SOL_VAULT, 500_000_000), move(BAYLA_VAULT, "traderBayla", 4_000_000_000), transfer()])]);
+    expect(() => poolSwap(three, SOL_BAYLA)).toThrow(/without its two transfers: built/);
+  });
+
+  it("knows a pool account by its tag as well as its size", () => {
+    expect(isPoolAccount(FX.pool_solBayla)).toBe(true);
+    expect(isPoolAccount(Buffer.alloc(637).toString("base64"))).toBe(false);
+    expect(isPoolAccount(Buffer.from(FX.pool_solBayla, "base64").subarray(0, 600).toString("base64"))).toBe(false);
+    expect(() => decodePool(EMPTY, Buffer.alloc(637).toString("base64"))).toThrow(/no pool tag/);
   });
 });
 
@@ -241,12 +400,13 @@ describe("Ethereum pair: the WETH leg of each Swap log", () => {
   });
 });
 
-// A fake Solana RPC over the fixtures: one pool with three transactions.
-function fakeSolana(sigs, txs) {
+// A fake Solana RPC over the fixtures: one pool with three transactions, after any `others`
+// the program also owns.
+function fakeSolana(sigs, txs, others = []) {
   const calls = [];
   const call = async (method, params) => {
     calls.push([method, params]);
-    if (method === "getProgramAccounts") return [{ pubkey: SOL_BAYLA.address, account: { data: [FX.pool_solBayla, "base64"] } }];
+    if (method === "getProgramAccounts") return [...others, { pubkey: SOL_BAYLA.address, account: { data: [FX.pool_solBayla, "base64"] } }];
     if (method === "getSignaturesForAddress") {
       const until = params[1].until;
       const newestFirst = [...sigs].reverse();
@@ -264,6 +424,14 @@ function fakeSolana(sigs, txs) {
     throw new Error(method);
   };
   return { call, calls };
+}
+
+// A node that lists `sig` and then does not give it, `times` times, before it does.
+function slipping(call, sig, times) {
+  return async (method, params) => {
+    if (method === "getTransaction" && params[0] === sig && times-- > 0) return null;
+    return call(method, params);
+  };
 }
 
 describe("the Solana cursor: each run reads only what is new", () => {
@@ -285,6 +453,24 @@ describe("the Solana cursor: each run reads only what is new", () => {
     expect(lastList[1][1].until).toBe("c");
   });
 
+  it("reads only the program's pool accounts: an empty account of a pool's size is neither read nor counted", async () => {
+    const empty = base58(Buffer.alloc(32, 9));
+    const f = fakeSolana(sigs, txs, [{ pubkey: empty, account: { data: [Buffer.alloc(637).toString("base64"), "base64"] } }]);
+    const got = await readSolanaPools(f.call, {});
+    expect(got.swaps).toHaveLength(1);
+    expect(got.cursor).toEqual({ [SOL_BAYLA.address]: "c", kept: { [SOL_BAYLA.address]: { from: 0, at: "c" } } });
+    expect(f.calls.filter(([m, p]) => m === "getSignaturesForAddress" && p[0] !== SOL_BAYLA.address)).toEqual([]);
+  });
+
+  it("throws on a listed account of another size, so a run never says it counted a pool it could not read", async () => {
+    const odd = base58(Buffer.alloc(32, 8));
+    const cut = Buffer.from(FX.pool_solBayla, "base64").subarray(0, 600).toString("base64");
+    for (const [data, size] of [[cut, 600], ["", 0]]) {
+      const f = fakeSolana(sigs, txs, [{ pubkey: odd, account: { data: [data, "base64"] } }]);
+      await expect(readSolanaPools(f.call, {})).rejects.toThrow(new RegExp(`${odd} is ${size} bytes, not 637`));
+    }
+  });
+
   it("reads a version 1 transaction (on mainnet in our pools since 2026-11-05) and counts its swap", async () => {
     const f = fakeSolana(sigs, { a: FX.poolDeposit, b: { ...FX.poolSolIn, version: 1 } });
     const got = await readSolanaPools(f.call, {});
@@ -292,9 +478,20 @@ describe("the Solana cursor: each run reads only what is new", () => {
     expect(got.cursor[SOL_BAYLA.address]).toBe("c");
   });
 
-  it("throws when a transaction does not come back, so the cursor is not moved past it", async () => {
+  it("throws when a transaction does not come back after three asks, so the cursor is not moved past it", async () => {
     const f = fakeSolana(sigs, { a: FX.poolDeposit });
-    await expect(readSolanaPools(f.call, {})).rejects.toThrow(/did not come back/);
+    const waits = [];
+    await expect(readSolanaPools(f.call, {}, { wait: async (ms) => waits.push(ms) })).rejects.toThrow(/transaction b did not come back, asked 3 times/);
+    expect(f.calls.filter(([m, p]) => m === "getTransaction" && p[0] === "b")).toHaveLength(3);
+    expect(waits).toEqual([2000, 4000]);
+  });
+
+  it("a transaction the node did not give is asked again, and counted when it comes back", async () => {
+    const f = fakeSolana(sigs, { a: FX.poolDeposit, b: FX.poolSolIn });
+    const waits = [];
+    const got = await readSolanaPools(slipping(f.call, "b", 2), {}, { wait: async (ms) => waits.push(ms) });
+    expect(got.swaps).toEqual([expect.objectContaining({ id: "b" })]);
+    expect(waits).toEqual([2000, 4000]);
   });
 });
 
@@ -569,12 +766,24 @@ describe("valuation: once, at the price of the run that first sees the swap", ()
 // A fake PostgREST that keeps rows by source and honours `version=eq.N`.
 // venue_volume's NOT NULL columns (028): Postgres refuses a null in any of them, so the fake does too.
 const NOT_NULL = ["source", "swaps", "usd", "unpriced", "bot_swaps", "bot_usd", "cursor", "version"];
-function fakeDb(initial = [], { orders = [] } = {}) {
+function fakeDb(initial = [], { orders = [], swapsTable = true, keepStatus = 201 } = {}) {
   const rows = new Map(initial.map((r) => [r.source, { ...r }]));
   const writes = [];
+  // venue_pool_swaps (034): absent before it is applied; its key keeps each pool and signature once.
+  const kept = new Map();
   const fetchImpl = vi.fn(async (url, init = {}) => {
     const u = new URL(url);
     const method = init.method ?? "GET";
+    if (u.pathname.endsWith("/venue_pool_swaps")) {
+      if (!swapsTable) return new Response(JSON.stringify({ code: "PGRST205" }), { status: 404 });
+      if (method === "GET") return new Response("[]", { status: 200 });
+      writes.push({ method, url: u.pathname + u.search, body: JSON.parse(init.body), prefer: init.headers?.Prefer });
+      if (keepStatus !== 201) return new Response("{}", { status: keepStatus });
+      // Its three columns are NOT NULL, block_time > 0.
+      if (JSON.parse(init.body).some((r) => !r.pool || !r.signature || !(r.block_time > 0))) return new Response(JSON.stringify({ code: "23502" }), { status: 400 });
+      for (const r of JSON.parse(init.body)) if (!kept.has(`${r.pool}:${r.signature}`)) kept.set(`${r.pool}:${r.signature}`, r);
+      return new Response("", { status: 201 });
+    }
     if (method === "GET" && u.pathname.endsWith("/native_orders")) return new Response(JSON.stringify(orders), { status: 200 });
     if (method === "GET") return new Response(JSON.stringify([...rows.values()]), { status: 200 });
     const body = JSON.parse(init.body);
@@ -593,7 +802,7 @@ function fakeDb(initial = [], { orders = [] } = {}) {
     Object.assign(row, body);
     return new Response(JSON.stringify([row]), { status: 200 });
   });
-  return { rows, writes, fetchImpl };
+  return { rows, writes, kept, fetchImpl };
 }
 const env = { SUPABASE_URL: "https://db.test", SUPABASE_SERVICE_KEY: "service" };
 const quiet = { log: () => {}, error: () => {} };
@@ -901,12 +1110,8 @@ describe("NFT Lending: each new loan's WETH", () => {
 describe("island coins: a swap with no SOL, USDC or USDT leg is valued on its island coin", () => {
   const BRAINLET = ISLAND_COINS.find((c) => c.symbol === "BRAINLET").mint;
   const SOY = ISLAND_COINS.find((c) => c.symbol === "SOY").mint;
-  const balance = (accountIndex, amount) => ({ accountIndex, uiTokenAmount: { amount: String(amount) } });
   // A BRAINLET/SOY pool (7JZ4Qnjh…, 15 transactions by 2026-11-13): 2 SOY in, 30 BRAINLET out.
-  const tx = {
-    meta: { err: null, preTokenBalances: [balance(1, 100_000_000), balance(2, 100_000_000)], postTokenBalances: [balance(1, 70_000_000), balance(2, 102_000_000)] },
-    transaction: { message: { accountKeys: ["trader", "v0", "v1"] } },
-  };
+  const tx = txOf("trader", [call(VENUE_PROGRAM, "swap_base_input", [move("traderSoy", "v1", 2_000_000), move("v0", "traderBrainlet", 30_000_000)])]);
 
   it("names the same island coins as the pool index, in its order", async () => {
     const { QUOTE_COINS } = await import("../api/_lib/pool-index.js");
@@ -1105,5 +1310,270 @@ describe("swaps counted with no dollars are priced once when their pair's WETH s
     expect(written).toMatchObject({ swaps: 3, unpriced: 0, version: 8 });
     expect(written.usd).toBeGreaterThan(0);
     expect(written.cursor.pairs[0]).toMatchObject({ address: RH_PAIR, wethSide: 0, tokens: [WETH, DODO] });
+  });
+});
+
+// Island answer forty-two: the brick's count of trades since a wallet's shares went in reads a
+// row for each swap in our pools (venue_pool_swaps, migration 034), kept by this counter.
+describe("the brick's count: each swap in our pools kept, with its pool and time, before the cursor moves", () => {
+  const P = SOL_BAYLA.address;
+  const T_DEPOSIT = FX.poolDeposit.blockTime;
+  const T_SWAP = FX.poolSolIn.blockTime;
+  const sigs = [
+    { signature: "a", err: null, blockTime: T_DEPOSIT },
+    { signature: "b", err: null, blockTime: T_SWAP },
+    { signature: "c", err: { InstructionError: [0, "x"] }, blockTime: T_SWAP + 5 },
+  ];
+  const txs = { a: FX.poolDeposit, b: FX.poolSolIn };
+  const lookups = (f, sig) => f.calls.filter(([m, p]) => m === "getTransaction" && p[0] === sig);
+
+  it("each swap carries its pool and the chain's time of it", async () => {
+    const got = await readSolanaPools(fakeSolana(sigs, txs).call, {});
+    expect(got.swaps).toEqual([expect.objectContaining({ id: "b", pool: P, at: T_SWAP })]);
+  });
+
+  it("a pool read from its first transaction is marked from 0, through its entry", async () => {
+    const got = await readSolanaPools(fakeSolana(sigs, txs).call, {});
+    expect(got.cursor.kept).toEqual({ [P]: { from: 0, at: "c" } });
+  });
+
+  it("a later run keeps the mark's start and moves it to the new entry, with no extra read", async () => {
+    const f = fakeSolana([...sigs, { signature: "d", err: null, blockTime: T_SWAP + 9 }], { ...txs, d: FX.poolSolIn });
+    const got = await readSolanaPools(f.call, { [P]: "c", kept: { [P]: { from: 0, at: "c" } } });
+    expect(got.cursor.kept).toEqual({ [P]: { from: 0, at: "d" } });
+    expect(lookups(f, "c")).toEqual([]);
+  });
+
+  it("an entry that moved on without its mark (a counter before 034) is marked again from its entry's own time", async () => {
+    for (const cursor of [{ [P]: "a" }, { [P]: "a", kept: { [P]: { from: 0, at: "x" } } }]) {
+      const f = fakeSolana(sigs, txs);
+      const got = await readSolanaPools(f.call, cursor);
+      expect(got.cursor.kept).toEqual({ [P]: { from: T_DEPOSIT, at: "c" } });
+      expect(lookups(f, "a")).toHaveLength(1);
+    }
+  });
+
+  it("an entry's transaction the node did not give at once is asked again for its time", async () => {
+    const f = fakeSolana(sigs, txs);
+    const got = await readSolanaPools(slipping(f.call, "a", 2), { [P]: "a" }, { wait: async () => {} });
+    expect(got.cursor.kept).toEqual({ [P]: { from: T_DEPOSIT, at: "c" } });
+    expect(lookups(f, "a")).toHaveLength(1);
+  });
+
+  it(`marks at most ${MARKS_PER_RUN} pools again a run: the rest wait, unmarked, for the next`, async () => {
+    for (const cursor of [{ [P]: "a" }, { [P]: "a", kept: { [P]: { from: 0, at: "x" } } }]) {
+      const f = fakeSolana(sigs, txs);
+      const got = await readSolanaPools(f.call, cursor, { marksPerRun: 0 });
+      expect(got.swaps).toHaveLength(1);
+      expect(got.cursor.kept).toEqual({});
+      expect(lookups(f, "a")).toEqual([]);
+    }
+  });
+
+  it("a swap with no time is not kept, and its pool is not marked this run", async () => {
+    const timeless = sigs.map((s) => (s.signature === "b" ? { ...s, blockTime: null } : s));
+    const got = await readSolanaPools(fakeSolana(timeless, { ...txs, b: { ...FX.poolSolIn, blockTime: null } }).call, {});
+    expect(got.swaps).toEqual([expect.objectContaining({ id: "b", at: null })]);
+    expect(got.cursor.kept).toEqual({});
+  });
+
+  it("a mark of any other shape is not trusted", () => {
+    const kept = { A: { from: -1, at: "s" }, B: { from: 1.5, at: "s" }, C: { from: 0, at: "" }, D: { from: "0", at: "s" }, E: { from: 3, at: "s" }, F: null };
+    expect(keptMarks({ kept })).toEqual({ E: { from: 3, at: "s" } });
+    expect(keptMarks({ kept: [] })).toEqual({});
+    expect(keptMarks({})).toEqual({});
+  });
+
+  // The counter's whole run, through its own reader, with SOL at $100.
+  const priced = (db) =>
+    vi.fn(async (url, init) => {
+      const host = new URL(String(url)).host;
+      if (host === "api.coinbase.com") return new Response(JSON.stringify({ data: { amount: "100" } }));
+      if (host === "api.coingecko.com") return new Response(JSON.stringify({ solana: { usd: 100 } }));
+      return db.fetchImpl(url, init);
+    });
+  const run = (db, extra = {}) => main({ env, fetchImpl: priced(db), deps: { solana: fakeSolana(sigs, txs).call }, sources: ["solana-pools"], ...quiet, ...extra });
+  const counted = (cursor, version = 3) => ({ source: "solana-pools", swaps: 0, usd: 0, unpriced: 0, bot_swaps: 0, bot_usd: 0, cursor, version });
+
+  it("keeps a row for the swap before the volume row is written, and that row carries the pool's mark", async () => {
+    const db = fakeDb();
+    expect(await run(db)).toBe(0);
+    expect([...db.kept.values()]).toEqual([{ pool: P, signature: "b", block_time: T_SWAP }]);
+    expect(db.writes.map((w) => w.url.split("?")[0])).toEqual(["/rest/v1/venue_pool_swaps", "/rest/v1/venue_volume"]);
+    expect(db.rows.get("solana-pools")).toMatchObject({ swaps: 1, usd: 1, cursor: { [P]: "c", kept: { [P]: { from: 0, at: "c" } } } });
+  });
+
+  it("asks the database to keep each pool and signature once, however many runs read it", async () => {
+    const db = fakeDb();
+    await run(db);
+    const keep = db.writes.find((w) => w.url.startsWith("/rest/v1/venue_pool_swaps"));
+    expect(keep.url).toContain("on_conflict=pool,signature");
+    expect(keep.prefer).toBe("resolution=ignore-duplicates,return=minimal");
+  });
+
+  it("a swap that cannot be kept stops the source: its cursor does not move past it", async () => {
+    const db = fakeDb([counted({ [P]: "a", kept: { [P]: { from: T_DEPOSIT, at: "a" } } })], { keepStatus: 500 });
+    expect(await run(db)).toBe(1);
+    expect(db.rows.get("solana-pools")).toMatchObject({ swaps: 0, version: 3, cursor: { [P]: "a" } });
+    expect(db.rows.get("solana-pools").last_error).toMatch(/could not be kept/);
+  });
+
+  it("a swap with no time is counted in the volume but not kept, and does not stop the count", async () => {
+    const timeless = sigs.map((s) => (s.signature === "b" ? { ...s, blockTime: null } : s));
+    const db = fakeDb();
+    const solana = fakeSolana(timeless, { ...txs, b: { ...FX.poolSolIn, blockTime: null } }).call;
+    expect(await main({ env, fetchImpl: priced(db), deps: { solana }, sources: ["solana-pools"], ...quiet })).toBe(0);
+    expect(db.rows.get("solana-pools")).toMatchObject({ swaps: 1, cursor: { [P]: "c", kept: {} } });
+    expect(db.kept.size).toBe(0);
+  });
+
+  it("before migration 034 the volume counts as always, and the cursor it writes carries no marks", async () => {
+    const db = fakeDb([counted({ [P]: "a", kept: { [P]: { from: 0, at: "a" } } })], { swapsTable: false });
+    const logs = [];
+    expect(await run(db, { log: (m) => logs.push(m) })).toBe(0);
+    expect(db.rows.get("solana-pools")).toMatchObject({ swaps: 1, version: 4, cursor: { [P]: "c", kept: {} } });
+    expect(logs.join(" ")).toMatch(/migration 034/);
+  });
+
+  it("with no swap to keep, the table is still asked for, so a mark never outlives it", async () => {
+    const quietPool = { [P]: "c", kept: { [P]: { from: 0, at: "c" } } };
+    const gone = fakeDb([counted(quietPool)], { swapsTable: false });
+    expect(await run(gone)).toBe(0);
+    expect(gone.rows.get("solana-pools").cursor.kept).toEqual({});
+    const there = fakeDb([counted(quietPool)]);
+    expect(await run(there)).toBe(0);
+    expect(there.rows.get("solana-pools").cursor.kept).toEqual({ [P]: { from: 0, at: "c" } });
+  });
+
+  it("the dry run keeps nothing", async () => {
+    const db = fakeDb();
+    expect(await main({ dryRun: true, fetchImpl: priced(db), deps: { solana: fakeSolana(sigs, txs).call }, sources: ["solana-pools"], ...quiet })).toBe(0);
+    expect(db.fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("the backfill: every swap of a pool's life kept, then its mark moved to 0", () => {
+  const P = SOL_BAYLA.address;
+  const T_SWAP = FX.poolSolIn.blockTime;
+  const sigs = [
+    { signature: "a", err: null, blockTime: FX.poolDeposit.blockTime },
+    { signature: "b", err: null, blockTime: T_SWAP },
+    { signature: "c", err: { InstructionError: [0, "x"] }, blockTime: T_SWAP + 5 },
+  ];
+  const txs = { a: FX.poolDeposit, b: FX.poolSolIn };
+  const OTHER = base58(Buffer.alloc(32, 7));
+  const row = (cursor, version = 7, swaps = 40) => ({ source: "solana-pools", swaps, usd: 123.45, unpriced: 2, bot_swaps: 3, bot_usd: 9, cursor, version, counted_to: "2026-12-09T00:00:00.000Z" });
+  const fill = (db, call = fakeSolana(sigs, txs).call, fetchImpl = db.fetchImpl) => backfillPool({ call, db: postgrest(env, fetchImpl), pool: SOL_BAYLA, log: () => {} });
+
+  it("keeps the pool's swaps, then moves only its mark, at the version it read", async () => {
+    const db = fakeDb([row({ [P]: "c", [OTHER]: "z", kept: { [P]: { from: T_SWAP, at: "c" }, [OTHER]: { from: 5, at: "z" } } })]);
+    expect(await fill(db)).toBe("whole");
+    expect([...db.kept.values()]).toEqual([{ pool: P, signature: "b", block_time: T_SWAP }]);
+    expect(db.rows.get("solana-pools")).toEqual(row({ [P]: "c", [OTHER]: "z", kept: { [P]: { from: 0, at: "c" }, [OTHER]: { from: 5, at: "z" } } }, 8));
+  });
+
+  it("a pool the counter has not marked, or whose entry moved without its mark, is left for later, and nothing is written", async () => {
+    for (const cursor of [{ [P]: "c" }, { [P]: "c", kept: { [P]: { from: 0, at: "b" } } }]) {
+      const db = fakeDb([row(cursor)]);
+      expect(await fill(db)).toBe("later");
+      expect(db.writes).toEqual([]);
+    }
+  });
+
+  it("a pool with no transaction since the counter marked it is whole: the history holds the counter's entry", async () => {
+    const db = fakeDb([row({ [P]: "c", kept: { [P]: { from: T_SWAP + 5, at: "c" } } })]);
+    expect(await fill(db)).toBe("whole");
+    expect([...db.kept.values()]).toEqual([{ pool: P, signature: "b", block_time: T_SWAP }]);
+    expect(db.rows.get("solana-pools")).toEqual(row({ [P]: "c", kept: { [P]: { from: 0, at: "c" } } }, 8));
+  });
+
+  it("a history that holds neither the counter's entry nor a second past its mark keeps its rows and leaves the mark", async () => {
+    // The counter read "d" in the same second as "c", and this node does not list it yet.
+    const cursor = { [P]: "d", kept: { [P]: { from: T_SWAP + 5, at: "d" } } };
+    const db = fakeDb([row(cursor)]);
+    const logs = [];
+    const got = await backfillPool({ call: fakeSolana(sigs, txs).call, db: postgrest(env, db.fetchImpl), pool: SOL_BAYLA, log: (m) => logs.push(m) });
+    expect(got).toBe("later");
+    expect(logs).toEqual([`${P}: 1 swaps kept; the history read does not reach the counter's mark yet`]);
+    expect(db.kept.size).toBe(1);
+    expect(db.rows.get("solana-pools")).toEqual(row(cursor));
+  });
+
+  it("a history a second past the mark's time is enough, though this node does not list the counter's entry yet", async () => {
+    const db = fakeDb([row({ [P]: "d", kept: { [P]: { from: T_SWAP, at: "d" } } })]);
+    expect(await fill(db)).toBe("whole");
+    expect(db.rows.get("solana-pools")).toEqual(row({ [P]: "d", kept: { [P]: { from: 0, at: "d" } } }, 8));
+  });
+
+  it("an entry the counter moved past this read, in the mark's own second, is left as the counter wrote it", async () => {
+    const db = fakeDb([row({ [P]: "c", kept: { [P]: { from: T_SWAP + 5, at: "c" } } })]);
+    const f = fakeSolana(sigs, txs);
+    const moved = { [P]: "d", kept: { [P]: { from: T_SWAP + 5, at: "d" } } };
+    const call = async (m, p) => {
+      if (m === "getTransaction" && p[0] === "b") db.rows.get("solana-pools").cursor = moved;
+      return f.call(m, p);
+    };
+    expect(await fill(db, call)).toBe("later");
+    expect(db.rows.get("solana-pools").cursor).toEqual(moved);
+    expect(db.kept.size).toBe(1);
+  });
+
+  it("a transaction the node did not give is asked again, for longer than a count waits, and the pool's read goes on", async () => {
+    const db = fakeDb([row({ [P]: "c", kept: { [P]: { from: T_SWAP, at: "c" } } })]);
+    const waits = [];
+    const call = slipping(fakeSolana(sigs, txs).call, "b", 4);
+    const got = await backfillPool({ call, db: postgrest(env, db.fetchImpl), pool: SOL_BAYLA, log: () => {}, wait: async (ms) => waits.push(ms) });
+    expect(got).toBe("whole");
+    expect(waits).toEqual([5000, 10000, 15000, 20000]);
+    expect(db.kept.size).toBe(1);
+  });
+
+  it("a transaction still not given after five asks stops that pool's read, and nothing is written", async () => {
+    const db = fakeDb([row({ [P]: "c", kept: { [P]: { from: T_SWAP, at: "c" } } })]);
+    const call = slipping(fakeSolana(sigs, txs).call, "b", 5);
+    const got = backfillPool({ call, db: postgrest(env, db.fetchImpl), pool: SOL_BAYLA, log: () => {}, wait: async () => {} });
+    await expect(got).rejects.toThrow(/transaction b did not come back, asked 5 times/);
+    expect(db.writes).toEqual([]);
+  });
+
+  it("a mark that moved while the history was read is left as the counter wrote it", async () => {
+    const db = fakeDb([row({ [P]: "c", kept: { [P]: { from: T_SWAP, at: "c" } } })]);
+    const f = fakeSolana(sigs, txs);
+    const moved = { [P]: "d", kept: { [P]: { from: T_SWAP + 2, at: "d" } } };
+    const call = async (m, p) => {
+      if (m === "getTransaction" && p[0] === "b") db.rows.get("solana-pools").cursor = moved;
+      return f.call(m, p);
+    };
+    expect(await fill(db, call)).toBe("later");
+    expect(db.rows.get("solana-pools").cursor).toEqual(moved);
+    expect(db.kept.size).toBe(1);
+  });
+
+  it("a count that writes first: the row is read again and the mark written at its new version, its count kept", async () => {
+    const db = fakeDb([row({ [P]: "c", kept: { [P]: { from: T_SWAP, at: "c" } } })]);
+    let raced = false;
+    const fetchImpl = vi.fn(async (url, init = {}) => {
+      if (!raced && init.method === "PATCH") {
+        raced = true;
+        Object.assign(db.rows.get("solana-pools"), { version: 8, swaps: 41 });
+      }
+      return db.fetchImpl(url, init);
+    });
+    expect(await fill(db, undefined, fetchImpl)).toBe("whole");
+    expect(db.rows.get("solana-pools")).toMatchObject({ swaps: 41, version: 9, cursor: { kept: { [P]: { from: 0, at: "c" } } } });
+  });
+
+  it("the dry run reads every swap and writes nothing; a real run is red while any pool is not whole", async () => {
+    const db = fakeDb([row({ [P]: "c" })]);
+    const logs = [];
+    const call = fakeSolana(sigs, txs).call;
+    expect(await backfillMain({ env: {}, fetchImpl: db.fetchImpl, call, argv: ["--dry-run"], log: (m) => logs.push(m), error: () => {} })).toBe(0);
+    expect(logs).toEqual([`${P}: 1 swaps`]);
+    expect(db.fetchImpl).not.toHaveBeenCalled();
+    expect(await backfillMain({ env: {}, fetchImpl: db.fetchImpl, call, argv: [], ...quiet })).toBe(1);
+    expect(await backfillMain({ env, fetchImpl: db.fetchImpl, call, argv: [], ...quiet })).toBe(1);
+    db.rows.get("solana-pools").cursor = { [P]: "c", kept: { [P]: { from: T_SWAP, at: "c" } } };
+    expect(await backfillMain({ env, fetchImpl: db.fetchImpl, call, argv: ["--pool", P], ...quiet })).toBe(0);
+    expect(await backfillMain({ env, fetchImpl: db.fetchImpl, call, argv: ["--pool", OTHER], ...quiet })).toBe(1);
   });
 });

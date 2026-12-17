@@ -97,7 +97,7 @@ type Via = 'own' | 'jupiter';
 /** Our pools' swap code and its gate, open on the program the page reads pools from (useVenueSwap). */
 type OwnSwap = { api: VenueSwapApi; gate: SwapOpenGate };
 /** One coin built and test-run, ready for the wallet. `words`: what it is quoted to buy. */
-type Built = { i: number; leg: Leg; words: string } & ({ via: 'jupiter'; tx: VersionedTransaction } | { via: 'own'; prepared: PreparedTx });
+type Built = { i: number; leg: Leg; words: string } & ({ via: 'jupiter'; tx: VersionedTransaction; out: string } | { via: 'own'; prepared: PreparedTx });
 /** What one coin's send came to: bought, done without buying, or a stop for the coins after it. */
 type Sent = 'bought' | 'next' | 'stop';
 
@@ -335,7 +335,7 @@ export function IslandBasketSolana(p: {
     }
     if (route.kind === 'ready') {
       const tx = VersionedTransaction.deserialize(Uint8Array.from(atob(route.swapTransaction), (c) => c.charCodeAt(0)));
-      return { i, leg, via: 'jupiter', tx, words: words(route.quote.outAmount) };
+      return { i, leg, via: 'jupiter', tx, out: route.quote.outAmount, words: words(route.quote.outAmount) };
     }
     // Our pool takes it: its swap is built from a fresh read of that pool, and is not built
     // when the pool now pays less than Jupiter was just seen to.
@@ -405,6 +405,7 @@ export function IslandBasketSolana(p: {
     const outcome = await own.api.submitPrepared(connection, signer, b.prepared, {
       onSent: (s) => { sig = s; p.pending.sent(s, b.prepared); },
       timeoutMs: CONFIRM_TIMEOUT_MS,
+      count: { route: 'island-basket', names: { [b.leg.coin.mint]: b.leg.coin.symbol } },
     });
     p.pending.record(outcome, b.prepared, sig);
     switch (outcome.status) {
@@ -445,7 +446,12 @@ export function IslandBasketSolana(p: {
         onSent: () => setLeg(b.i, { kind: 'busy', text: 'Confirming…' }),
       },
       b.tx,
-      { words: `${b.words} for ${toFixedUp(fromBaseUnits(b.leg.amountIn.toString(), 9), 4)} SOL`, slippageBps: p.slippageBps, timeoutMs: CONFIRM_TIMEOUT_MS },
+      {
+        words: `${b.words} for ${toFixedUp(fromBaseUnits(b.leg.amountIn.toString(), 9), 4)} SOL`,
+        slippageBps: p.slippageBps,
+        timeoutMs: CONFIRM_TIMEOUT_MS,
+        count: { route: 'island-basket', pay: { mint: SOL_MINT, symbol: 'SOL' }, buy: b.leg.coin, paid: b.leg.amountIn, got: b.out },
+      },
     );
     if (end.kind === 'not-sent') {
       setLeg(b.i, { kind: 'not-sent', why: end.message });
@@ -545,6 +551,9 @@ export function IslandBasketSolana(p: {
     };
   });
 
+  const feeShort = isSolanaFeeConfigured()
+    ? `Site fee ${(SOLANA_PLATFORM_FEE_BPS / 100).toFixed(2)}% via Jupiter, to the venue`
+    : 'No site fee';
   const feeLine = isSolanaFeeConfigured()
     ? `Site fee: ${(SOLANA_PLATFORM_FEE_BPS / 100).toFixed(2)}% of each coin bought through Jupiter goes to the venue. A coin bought in our own pool pays its pool fee instead, inside its quote.`
     : 'No site fee is taken here. A coin bought in our own pool pays its pool fee, inside its quote.';
@@ -572,9 +581,9 @@ export function IslandBasketSolana(p: {
   else if (unread) [label, disabled] = ['A price could not be read', true];
 
   const shownNotice = notice
-    ?? (solUsd === null && !frozen && dollars > 0 && !tooSmall && open ? { tone: 'warn' as const, text: 'SOL’s price could not be read yet, so the order cannot be sized. It is asked again every few seconds.', action: { label: 'Try again', onClick: () => setTick((x) => x + 1) } } : null)
-    ?? (unread && !quoting ? { tone: 'warn' as const, text: 'A price could not be read. It is asked again in a moment.', action: { label: 'Try again', onClick: () => setTick((x) => x + 1) } } : null)
-    ?? (tight ? { tone: 'warn' as const, text: `Keep about ${sol(reserve).toFixed(3)} SOL more than this for fees and new coin accounts, or a coin may not go through.` } : null);
+    ?? (solUsd === null && !frozen && dollars > 0 && !tooSmall && open ? { tone: 'warn' as const, short: 'SOL price not read yet', text: 'SOL’s price could not be read yet, so the order cannot be sized. It is asked again every few seconds.', action: { label: 'Try again', onClick: () => setTick((x) => x + 1) } } : null)
+    ?? (unread && !quoting ? { tone: 'warn' as const, short: 'A price not read', text: 'A price could not be read. It is asked again in a moment.', action: { label: 'Try again', onClick: () => setTick((x) => x + 1) } } : null)
+    ?? (tight ? { tone: 'warn' as const, short: `Keep ${sol(reserve).toFixed(3)} SOL more for fees`, text: `Keep about ${sol(reserve).toFixed(3)} SOL more than this for fees and new coin accounts, or a coin may not go through.` } : null);
 
   return (
     <>
@@ -590,6 +599,7 @@ export function IslandBasketSolana(p: {
         summary={summary}
         rows={rows}
         feeLine={feeLine}
+        feeShort={feeShort}
         notice={shownNotice}
         split={{ pcts: split ?? SOL_BASKET.map(() => 100 / all), dollars: coinDollars, even: !split, onPct: basketSplit.setPct, onEven: basketSplit.reset }}
         cta={<BasketCta label={label} disabled={disabled} onClick={() => void buy()} />}

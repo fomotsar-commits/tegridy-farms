@@ -19,6 +19,7 @@ import {
   ERROR_REPORTING_STARTS_AT,
   ERROR_RETENTION_DAYS,
 } from '../../api/_lib/errorPolicy.js';
+import { LP_ADD_COUNT_STARTS_AT } from '../lib/analyticsPolicy';
 
 const EFFECTIVE = new Date(ERROR_REPORTING_STARTS_AT).toLocaleDateString('en-GB', {
   timeZone: 'UTC',
@@ -29,6 +30,7 @@ const EFFECTIVE = new Date(ERROR_REPORTING_STARTS_AT).toLocaleDateString('en-GB'
 const KEPT = `${ERROR_RETENTION_DAYS} days`;
 const ANALYTICS_KEPT = `${ANALYTICS_RETENTION_DAYS} days`;
 
+const errorNotice = () => screen.getByRole('note', { name: /error reports/i });
 const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ');
 const section = (id: string) => {
   const el = document.getElementById(id);
@@ -44,7 +46,7 @@ describe('Privacy page: notice of the error-report change', () => {
 
   it('is at the top of the page, before section 1', () => {
     render(<PrivacyPage />);
-    const notice = screen.getByRole('note');
+    const notice = errorNotice();
     const first = document.getElementById('information-we-collect');
     expect(first).not.toBeNull();
     expect(notice.compareDocumentPosition(first!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -52,7 +54,7 @@ describe('Privacy page: notice of the error-report change', () => {
 
   it('says what changes, when, and for how long, in plain words with no em dash', () => {
     render(<PrivacyPage />);
-    const notice = screen.getByRole('note');
+    const notice = errorNotice();
     const t = text(notice);
     expect(notice).toHaveAccessibleName(new RegExp(EFFECTIVE));
     expect(t).toContain(EFFECTIVE);
@@ -66,7 +68,7 @@ describe('Privacy page: notice of the error-report change', () => {
 
   it('names section 9, the promise it keeps', () => {
     render(<PrivacyPage />);
-    expect(text(screen.getByRole('note'))).toMatch(/section 9/i);
+    expect(text(errorNotice())).toMatch(/section 9/i);
   });
 });
 
@@ -138,5 +140,82 @@ describe('Privacy page: analytics events are kept 90 days, then deleted automati
     expect(entry).toContain(`kept for ${ANALYTICS_KEPT} and then deleted automatically`);
     expect(entry).not.toContain(KEPT);
     expect(entry).not.toContain('—');
+  });
+});
+
+/**
+ * Analytics events, 2026-12-16. Solana swaps, page views and Solana wallet connections fall
+ * under what section 3 already named (swaps, page views, wallet connections), with less
+ * than it allowed: a size band, never the amount. A liquidity add is a new kind of event,
+ * so it waits 14 days behind a notice at the top of the page; its date is the constant
+ * lib/solana/landedCounts.ts checks before sending one (lib/analyticsPolicy.ts).
+ */
+const LP_FROM = new Date(LP_ADD_COUNT_STARTS_AT).toLocaleDateString('en-GB', {
+  timeZone: 'UTC',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
+const lpNotice = () => screen.getByRole('note', { name: /liquidity/i });
+const analyticsPart = () => {
+  const s3 = section('analytics');
+  return s3.slice(0, s3.indexOf('Separately'));
+};
+
+describe('Privacy page: notice of the Solana liquidity-add count', () => {
+  it('reads its date from the constant the count checks', () => {
+    expect(LP_FROM).toBe('4 January 2027');
+  });
+
+  it('is at the top of the page, before section 1, named by its date', () => {
+    render(<PrivacyPage />);
+    const notice = lpNotice();
+    expect(notice).toHaveAccessibleName(new RegExp(LP_FROM));
+    const first = document.getElementById('information-we-collect');
+    expect(notice.compareDocumentPosition(first!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('says what is sent, what is not, from when and for how long, with no em dash', () => {
+    render(<PrivacyPage />);
+    const t = text(lpNotice());
+    expect(t).toMatch(/section 9/i);
+    expect(t).toMatch(/at least 14 days/i);
+    expect(t).toMatch(/tickers/i);
+    expect(t).toMatch(/one coin or both/i);
+    expect(t).toMatch(/no amount/i);
+    expect(t).toMatch(/no wallet address/i);
+    expect(t).toMatch(/footer/i);
+    expect(t).toContain(`kept for ${ANALYTICS_KEPT} and then deleted automatically`);
+    expect(t).toContain(`Until ${LP_FROM}, no such record is sent`);
+    expect(t).not.toContain('—');
+  });
+});
+
+describe('Privacy page: section 3 lists the analytics events sent today', () => {
+  it('Solana swaps: tickers, route kind and a size band, never the amount', () => {
+    render(<PrivacyPage />);
+    const a = analyticsPart();
+    expect(a).toMatch(/Solana swaps that landed \(the two coins' tickers, the kind of route[^)]*size band[^)]*never the exact amount\)/);
+  });
+
+  it('liquidity adds only from the notice date; page views by the shape of the address', () => {
+    render(<PrivacyPage />);
+    const a = analyticsPart();
+    expect(a).toContain(`from ${LP_FROM}, liquidity you add to a Solana pool`);
+    expect(a).toMatch(/page views \(the page's name[^)]*never the coin or wallet in it/);
+  });
+
+  it('wallet connections: the wallet app and its chain, when you connect, never the address', () => {
+    render(<PrivacyPage />);
+    expect(analyticsPart()).toMatch(
+      /wallet connections \(the name of the wallet app[^)]*its chain[^)]*when you connect[^)]*not your wallet address\)/,
+    );
+  });
+
+  it('no longer names events nothing sends, and has no em dash', () => {
+    render(<PrivacyPage />);
+    const a = analyticsPart();
+    expect(a).not.toMatch(/unstakes|NFT purchases|client-side errors/);
+    expect(a).not.toContain('—');
   });
 });

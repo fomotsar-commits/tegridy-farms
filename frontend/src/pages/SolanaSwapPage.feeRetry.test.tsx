@@ -359,7 +359,7 @@ describe('SolanaSwapPage: while the waiver is on screen nothing else on the card
     await waitFor(() => expect(h.sendTransaction).toHaveBeenCalledTimes(1));
     expect(atSign!.notice).toBe(COPY);
     expect(atSign!.footer).not.toBeNull();
-    expect(atSign!.footer).not.toMatch(/fee applies/i);
+    expect(atSign!.footer).not.toMatch(/on pairs with SOL/i);
     expect(atSign!.footer).toMatch(/no platform fee on this route/i);
   });
 
@@ -367,7 +367,7 @@ describe('SolanaSwapPage: while the waiver is on screen nothing else on the card
     h.simulateSwap.mockResolvedValue(OK);
     await typeAmountAndBuy();
     await waitFor(() => expect(h.sendTransaction).toHaveBeenCalledTimes(1));
-    expect(atSign!.footer).toMatch(/^A 0\.5% platform fee applies on pairs that include SOL, USDC or USDT, and 0\.05% between SOL, USDC, USDT and staked SOL\.$/);
+    expect(atSign!.footer).toMatch(/^Platform fee: 0\.5% on pairs with SOL, USDC or USDT; 0\.05% among those and staked SOL\.$/);
   });
 });
 

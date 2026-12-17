@@ -244,6 +244,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: npx vitest run --root ../bot --environment node
 
+      # indexer/ (Ponder, the EVM rail's history) is the same shape, and is listed
+      # as the runner for `indexer/` in src/test/vitestCollection.test.ts. Its
+      # packages are not installed here: its test stubs `ponder` and `viem` and
+      # reads the config the service hands Ponder.
+      - name: EVM indexer unit tests
+        if: ${{ !cancelled() }}
+        run: npx vitest run --root ../indexer --environment node
+
       # Every protocol address, decoded rather than eyeballed.
       #
       # 2026-08-08: an operator wallet was recorded in notes only as a truncated
@@ -395,7 +403,7 @@ jobs:
       - name: Monitoring rule unit tests
         if: ${{ !cancelled() }}
         working-directory: .
-        run: node --test contracts/monitoring/lib/arbLinkage.test.mjs scripts/monitoring/lib/pausePlan.test.mjs
+        run: node --test contracts/monitoring/lib/arbLinkage.test.mjs scripts/monitoring/lib/pausePlan.test.mjs scripts/monitoring/lib/keeperHeartbeat.test.mjs scripts/monitoring/lib/swapBuild.test.mjs
 
       # The price keeper (keeper/). Week 1 is WATCH-ONLY, and watchOnly.test.mjs is
       # what keeps it so: no signing construct, no send, no npm dependency. Plain

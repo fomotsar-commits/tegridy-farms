@@ -100,23 +100,26 @@ export const COPIES = {
     take: (p) => p.startsWith('programs/cp-swap/'),
     map: (p) => p.replace(/^programs\/cp-swap\//, ''),
     delta: 'cp-swap.diff',
-    deltaSha256: 'f3a28a63e6ce7925d4eba5ff57b60ff8c16289f5f5965d7f5b22ebca5468ca5c',
+    deltaSha256: '1ee97612149e835f447d8d9e37c106a4e9d8cd265484c2f96e5c489e0f84c2b1',
     patched: [
       'src/lib.rs',
       'src/error.rs',
       'src/instructions/admin/collect_fund_fee.rs',
       'src/instructions/admin/collect_protocol_fee.rs',
       'src/instructions/admin/create_support_mint_associated.rs',
+      'src/instructions/admin/mod.rs',
       'src/instructions/admin/update_config.rs',
       'src/instructions/initialize.rs',
       'src/instructions/swap_base_input.rs',
       'src/instructions/swap_base_output.rs',
       'src/states/config.rs',
+      'src/states/mod.rs',
       'src/states/pool.rs',
       'src/utils/token.rs',
       'Cargo.toml',
     ],
-    oursOnly: [],
+    // The fair price rule (FAIR-PRICE-PLAN.md step 2): its state and its admin instruction.
+    oursOnly: ['src/instructions/admin/set_price_reference.rs', 'src/states/fair_price.rs'],
     // The workspace cargo builds cp-swap in. Its manifest (patch tables, the release profile,
     // members) is pinned whole; its lock, for the crates cp-swap compiles; programs/ holds only
     // these folders, since each one there joins the workspace.

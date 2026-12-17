@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect, useCallback, memo } from "react";
+import { Tell } from "../../components/ui/Tell";
 import { formatListingPrice } from "../lib/formatPrice";
 import { Eth } from "./Icons";
 import NftImage from "./NftImage";
@@ -1042,10 +1043,13 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
                 {activitiesEmpty ? "No Recent Sales" : "No Listings Available"}
               </div>
               <div className="empty-state-text">
-                {activitiesEmpty
-                  ? `No recorded sales found for ${collection.name}. This collection may have low trading volume or trades may occur on unlisted marketplaces.`
-                  : `There are currently no active listings for ${collection.name}. Check back soon or browse on OpenSea.`
-                }
+                {activitiesEmpty ? (
+                  <Tell short={`No recorded sales for ${collection.name}`}>
+                    {`No recorded sales found for ${collection.name}. This collection may have low trading volume or trades may occur on unlisted marketplaces.`}
+                  </Tell>
+                ) : (
+                  `There are currently no active listings for ${collection.name}. Check back soon or browse on OpenSea.`
+                )}
               </div>
               <a
                 href={`https://opensea.io/collection/${osSlug}`}

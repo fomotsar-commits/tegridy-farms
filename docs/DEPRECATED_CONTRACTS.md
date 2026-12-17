@@ -38,7 +38,7 @@ These addresses ARE matched to source in the repo but have been replaced by newe
 ## Why these addresses can still be dangerous
 
 1. **Stuck approvals.** Users who set `approve(oldContract, MAX)` during the deprecated phase still have that allowance live. Recommended: audit your wallet for stale approvals via [Revoke.cash](https://revoke.cash).
-2. **Malicious re-use.** Attackers can front a deprecated address in phishing UIs. Always verify against the canonical set in [constants.ts](../frontend/src/lib/constants.ts) or the [README](../README.md#deployed-contracts-ethereum-mainnet).
+2. **Malicious re-use.** Attackers can front a deprecated address in phishing UIs. Always verify against the canonical set in [constants.ts](../frontend/src/lib/constants.ts) or [CONTRACTS.md](CONTRACTS.md).
 3. **Indexer noise.** Third-party indexers that ingested old broadcast JSONs may still surface events from these addresses. Filter by the canonical list.
 
 ## Reporting mistaken links

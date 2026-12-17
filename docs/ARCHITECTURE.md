@@ -96,7 +96,7 @@ flowchart LR
 ```
 
 Three runtime surfaces:
-1. **Contracts** — the 25 Solidity contracts listed in [README.md § Deployed contracts](../README.md#deployed-contracts-ethereum-mainnet). All settlement happens here.
+1. **Contracts** — the 25 Solidity contracts listed in [CONTRACTS.md](CONTRACTS.md). All settlement happens here.
 2. **Frontend** — read via wagmi, write via signed RPC. No custodial backend for on-chain state.
 3. **Indexer + API** — off-chain helpers (order book, push notifications, rate limiting, cached quotes). Not a custodian; the API never holds funds.
 

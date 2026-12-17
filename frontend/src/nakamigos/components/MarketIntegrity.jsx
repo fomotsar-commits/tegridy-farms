@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { Tell } from "../../components/ui/Tell";
 import { Eth } from "./Icons";
 import { fetchActivity, fetchListings } from "../api";
 import { computeMarketIntegrity, fetchCollectionOwners } from "../lib/marketIntegrity";
@@ -410,12 +411,14 @@ export default function MarketIntegrity({ stats, addToast, onViewProfile }) {
         <h2 style={{ fontFamily: "var(--display)", fontSize: 24, fontWeight: 800, margin: 0, color: "var(--text)" }}>
           Market Integrity
         </h2>
-        <p style={{ fontFamily: "var(--mono)", fontSize: 12, color: "var(--text-dim)", lineHeight: 1.6, marginTop: 8, maxWidth: 720 }}>
+        <div style={{ fontFamily: "var(--mono)", fontSize: 12, color: "var(--text-dim)", lineHeight: 1.6, marginTop: 8, maxWidth: 720 }}>
+          <Tell short="Point-in-time chain signals. Not an accusation">
           A descriptive, point-in-time measurement of on-chain manipulation signals for {collection.name}:
           self-dealing / wash trades, floor concentration, and coordinated ownership. It reports what the
           chain shows with the method and exclusions disclosed — it is <strong>not an accusation</strong> and
           not financial advice.
-        </p>
+          </Tell>
+        </div>
       </div>
 
       {/* Method + confidence header row */}

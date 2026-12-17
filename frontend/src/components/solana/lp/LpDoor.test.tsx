@@ -531,8 +531,15 @@ describe('a pool that refuses deposits, for every reason', () => {
     const add = within(row!).getByRole('button', { name: /^Add to / });
     expect(add).toHaveAttribute('aria-disabled', 'true');
     expect(add).not.toHaveClass('btn-primary');
+    // Where focus is when the reason lands: an observer's callback runs after the commit's layout
+    // effects and before its passive ones (NOTES 2026-10-10), as the frame that first shows it.
+    let focusAtWhy: Element | null | undefined;
+    const atWhy = new MutationObserver(() => {
+      if (focusAtWhy === undefined && document.querySelector('[data-testid="lp-wish-why"]')) focusAtWhy = document.activeElement;
+    });
+    atWhy.observe(document.body, { childList: true, subtree: true });
     fireEvent.click(add);
-    const why = await screen.findByTestId('lp-wish-why', {}, { timeout: 8_000 });
+    const why = await screen.findByTestId('lp-wish-why', {}, { timeout: 8_000 }).finally(() => atWhy.disconnect());
     const card = cardOf(v.address);
     expect(card).toHaveAttribute('data-deposits', 'refused');
     expect(card).toContainElement(why);
@@ -543,10 +550,11 @@ describe('a pool that refuses deposits, for every reason', () => {
     const deposits = within(card).getByTestId('lp-pool-deposits');
     expect(within(deposits).getByText('Deposits: refused here')).toHaveClass('text-rose-300/90');
     expect(deposits).toHaveTextContent(c.reason);
-    // A screen reader landing on the heading still hears the reason. The card's effect moves
-    // focus just after it draws, so wait for it rather than racing it.
+    // A screen reader landing on the heading still hears the reason. The heading holds focus
+    // from the frame the reason is drawn in, so nothing here waits for it.
     const heading = within(card).getByRole('heading', { level: 3 });
-    await waitFor(() => expect(heading).toHaveFocus());
+    expect(focusAtWhy, 'focus when the reason was drawn').toBe(heading);
+    expect(heading).toHaveFocus();
     const described = heading.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent ?? '');
     expect(described.join(' ')).toContain(c.reason);
     expect(screen.queryByTestId('lp-one-coin-panel')).toBeNull();

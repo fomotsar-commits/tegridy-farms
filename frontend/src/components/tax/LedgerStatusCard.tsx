@@ -1,6 +1,8 @@
 import type { LedgerRead } from '../../hooks/useWalletLedger';
 import { MAX_LEDGER_PAGES } from '../../hooks/useWalletLedger';
 import { CardArt } from '../ui/CardArt';
+import { Tell } from '../ui/Tell';
+import { FinePrint } from '../ui/FinePrint';
 
 // WHAT WAS READ, SAID BEFORE ANY FIGURE IS SHOWN.
 //
@@ -37,7 +39,8 @@ function iso(unixSeconds: number): string {
   return new Date(unixSeconds * 1000).toISOString();
 }
 
-function bodyFor(read: LedgerRead): { tone: 'neutral' | 'good' | 'warn'; lines: string[] } {
+/** The card's lines; `short` is their fact in a few words, in view, with the lines one press away. */
+function bodyFor(read: LedgerRead): { tone: 'neutral' | 'good' | 'warn'; lines: string[]; short?: string } {
   switch (read.status) {
     case 'idle':
       return {
@@ -66,7 +69,13 @@ function bodyFor(read: LedgerRead): { tone: 'neutral' | 'good' | 'warn'; lines: 
             'not classified, and lots acquired before it are unknown, not zero.',
         );
       }
-      return { tone: 'good', lines };
+      return {
+        tone: 'good',
+        lines,
+        short: read.ledger.truncated.length > 0 && read.ledger.cut !== null
+          ? `Read in part: a declared gap before ${iso(read.ledger.cut).slice(0, 10)}`
+          : `Read: ${read.ledger.transferCount} transfers, Ethereum mainnet only`,
+      };
     }
     case 'failed':
       switch (read.reason) {
@@ -75,6 +84,7 @@ function bodyFor(read: LedgerRead): { tone: 'neutral' | 'good' | 'warn'; lines: 
         case 'explorer-keyless':
           return {
             tone: 'warn',
+            short: 'Not read: the explorer key is missing',
             lines: [
               'Ethereum history could not be read. The explorer proxy answered without data — its ' +
                 'server-side key is missing or rejected — so nothing about this wallet was concluded.',
@@ -86,6 +96,7 @@ function bodyFor(read: LedgerRead): { tone: 'neutral' | 'good' | 'warn'; lines: 
         case 'proxy-rate-limited':
           return {
             tone: 'warn',
+            short: 'Rate-limited: nothing concluded. Try again in a minute.',
             lines: [
               'The explorer is rate-limiting this deployment right now. Nothing was concluded — try again ' +
                 'in a minute. The whole period stays a declared gap until a read succeeds.',
@@ -94,6 +105,7 @@ function bodyFor(read: LedgerRead): { tone: 'neutral' | 'good' | 'warn'; lines: 
         default:
           return {
             tone: 'warn',
+            short: 'Not read: nothing concluded',
             lines: [
               read.detail,
               'Nothing about this wallet was concluded, and the whole period is a declared gap on every ' +
@@ -111,21 +123,29 @@ const TONE_CLASS: Record<'neutral' | 'good' | 'warn', string> = {
 };
 
 export function LedgerStatusCard({ read }: { read: LedgerRead }) {
-  const { tone, lines } = bodyFor(read);
+  const { tone, lines, short } = bodyFor(read);
   return (
     <section className={`relative isolate rounded-xl border p-4 ${TONE_CLASS[tone]}`}>
       <CardArt pageId="tax" idx={4} />
       <h2 className="text-sm font-semibold text-white">What was read</h2>
-      {lines.map((line) => (
+      {short ? (
+        <Tell className="mt-2" tone={tone === 'warn' ? 'warn' : 'good'} short={short}>
+          {lines.map((line) => (
+            <p key={line.slice(0, 48)} className="m-0">{line}</p>
+          ))}
+        </Tell>
+      ) : lines.map((line) => (
         <p key={line.slice(0, 48)} className="mt-2 text-[13px] leading-relaxed text-white/85">
           {line}
         </p>
       ))}
-      <p className="mt-3 text-[11px] leading-relaxed text-white/50">
-        Source: Etherscan, through this deployment’s own <code className="text-white/70">/api/etherscan</code>{' '}
-        proxy — the same rail the activity and deployer surfaces read. Ethereum mainnet only; the venue’s
-        indexer is used as an extra source only where one is configured.
-      </p>
+      <FinePrint summary="Source" className="mt-1">
+        <p>
+          Source: Etherscan, through this deployment’s own <code className="text-white/70">/api/etherscan</code>{' '}
+          proxy — the same rail the activity and deployer surfaces read. Ethereum mainnet only; the venue’s
+          indexer is used as an extra source only where one is configured.
+        </p>
+      </FinePrint>
     </section>
   );
 }

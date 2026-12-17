@@ -21,7 +21,7 @@ import {
   type PositionRow,
   type WalletChain,
 } from '../lib/wallet/walletRows';
-import { isHoldingRow, isPositionRow, recallWallet, rememberLegs } from '../lib/wallet/boardMemory';
+import { isHoldingRow, isPositionRow, recallWallet, rememberLegs, withOpenLink } from '../lib/wallet/boardMemory';
 import { evmTicker, fetchWalletCoins, type EvmWalletChain, type WalletCoinsRead } from '../lib/wallet/walletCoins';
 
 /**
@@ -52,9 +52,21 @@ export const HEAL_MS = 20_000;
 // ── Solana: one dynamic import, then each leg on its own ──────────────────────────────────────
 
 type SolanaJob = { key: string; what: string; kind: 'holdings' | 'positions'; run: (owner: string) => Promise<Leg<HoldingRow> | Leg<PositionRow>> };
+type SolanaReader = typeof import('../lib/wallet/readSolanaWallet');
+
+/**
+ * The reader's code, imported once for every leg: the legs start together, and each asking on
+ * its own was one import per leg. One that fails is not kept, so the next read asks again.
+ */
+let reader: Promise<SolanaReader> | null = null;
+function loadReader(): Promise<SolanaReader> {
+  const p = (reader ??= import('../lib/wallet/readSolanaWallet'));
+  p.catch(() => { if (reader === p) reader = null; });
+  return p;
+}
 
 /** Exported for its test, which passes its own reader module as `load`. */
-export function solanaJobs(load: () => Promise<typeof import('../lib/wallet/readSolanaWallet')> = () => import('../lib/wallet/readSolanaWallet')): SolanaJob[] {
+export function solanaJobs(load: () => Promise<SolanaReader> = loadReader): SolanaJob[] {
   return [
     { key: 'sol-holdings', what: 'your Solana coins', kind: 'holdings', run: async (o) => (await load()).readSolanaHoldings(o) },
     { key: 'sol-other', what: 'your other Solana coins', kind: 'holdings', run: async (o) => (await load()).readSolanaOtherCoins(o) },
@@ -65,6 +77,7 @@ export function solanaJobs(load: () => Promise<typeof import('../lib/wallet/read
       run: async (o: string) => (await load()).readSolanaLadder(o, room),
     })),
     { key: 'sol-lp', what: 'your pool shares on Solana', kind: 'positions', run: async (o) => (await load()).readSolanaPoolShares(o) },
+    { key: 'sol-range', what: 'your range positions on Solana', kind: 'positions', run: async (o) => (await load()).readSolanaRangePositions(o) },
     ...solanaStakePools().map((t) => ({
       key: `sol-stake:${t.pool}`,
       what: t.retired ? `your ${t.room.symbol} stakes in its old pool` : `your ${t.room.symbol} stakes`,
@@ -385,10 +398,10 @@ function useRemembered(owner: string | null, legs: Legs): Legs {
 
   const waiting = [...legs.holdings, ...legs.positions].some((l) => l.leg.status !== 'ok');
   const kept = owner && waiting ? recallWallet(owner) : null;
-  const shown = <T,>(l: NamedLeg<T>, isRow: (r: unknown) => r is T): NamedLeg<T> => {
+  const shown = <T extends { to: string | null }>(l: NamedLeg<T>, isRow: (r: unknown) => r is T): NamedLeg<T> => {
     const k = kept?.[l.key];
     if (l.leg.status === 'ok' || !k || !k.rows.every(isRow)) return l;
-    return { ...l, leg: { status: 'ok', rows: k.rows }, readAt: k.at, ...(l.leg.status === 'unread' ? { failed: l.leg.detail } : {}) };
+    return { ...l, leg: { status: 'ok', rows: k.rows.map((r) => withOpenLink(r)) }, readAt: k.at, ...(l.leg.status === 'unread' ? { failed: l.leg.detail } : {}) };
   };
   return {
     holdings: legs.holdings.map((l) => shown(l, isHoldingRow)),

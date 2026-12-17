@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { Tell } from "../../../components/ui/Tell";
 import { fulfillSeaportOrder } from "../../api";
 import { chainTxUrl, walletChainLabel } from "../../lib/venue";
 import { getFriendlyError } from "../../lib/errorMessages";
 import { isTxNotice } from "../../lib/txOutcome";
 import { shownEth, listingPriceTitle } from "../../lib/formatPrice";
 import { askWalletToSwitch } from "../../lib/walletSwitch";
+import { STILL_PENDING_ADVICE } from "../../../lib/txErrors";
 
 /**
  * Buying one OpenSea listing of a Base buy collection here. The buy goes
@@ -74,7 +76,7 @@ export default function BuyHere({ collection, item, listing, listingsStatus, wal
     if (isTxNotice(res)) {
       setNotice({
         text: res.error === "unconfirmed"
-          ? "We couldn't confirm this purchase. Check it on Basescan before you buy again: if it landed, the NFT is already yours."
+          ? `We couldn't confirm this purchase. Check it on Basescan before you buy again: if it landed, the NFT is already yours. ${STILL_PENDING_ADVICE}`
           : res.message,
         href: chainTxUrl(collection.chain, res.hash),
       });
@@ -100,9 +102,9 @@ export default function BuyHere({ collection, item, listing, listingsStatus, wal
       >
         {phase === "buying" ? "Confirming..." : !wallet ? "Connect Wallet to Buy" : `Buy for ${price} ETH`}
       </button>
-      <p className="ext-panel-note">
+      <Tell className="ext-panel-note" short={`No venue fee: seller's price plus ${chainName} gas`}>
         {`No venue fee: you pay the seller's OpenSea price plus ${chainName} gas. It settles through Seaport, OpenSea's own contract, on ${chainName}.`}
-      </p>
+      </Tell>
       {notice && (
         <p className="ext-panel-note ext-buy-notice" role="alert">
           {notice.text}

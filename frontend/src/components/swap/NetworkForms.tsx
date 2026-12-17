@@ -6,7 +6,7 @@ import { WrongChainBanner } from '../ui/WrongChainGuard';
 
 // Each network's form is its page's own, in its own chunk: a module pays for the one it shows.
 const EvmSwapPanel = lazy(() => import('./EvmSwapPanel').then((m) => ({ default: m.EvmSwapPanel })));
-const LiquidityTab = lazy(() => import('./LiquidityTab').then((m) => ({ default: m.LiquidityTab })));
+const EvmPoolsSection = lazy(() => import('../pools/EvmPoolsSection'));
 const CardanoSwapCard = lazy(() => import('../../pages/CardanoSwapPage').then((m) => ({ default: m.CardanoSwapCard })));
 const HyperEvmSwapCard = lazy(() => import('../hyperevm/HyperEvmSwapCard').then((m) => ({ default: m.HyperEvmSwapCard })));
 const HyperEvmPoolsSection = lazy(() => import('../hyperevm/HyperEvmPoolsSection'));
@@ -56,7 +56,7 @@ export function OffSolanaSwap({ chain, buy, lead }: { chain: Exclude<VenueChain,
   );
 }
 
-/** The add / remove form of an EVM network, /liquidity's own, for a module that switches network in place. */
+/** An EVM network's pools, /liquidity's own section (the form, your positions, every pool), for a module that switches network in place. */
 export function OffSolanaPools({ chain }: { chain: Exclude<VenueChain, 'solana' | 'cardano'> }) {
   if (chain === 'hyperevm') {
     return (
@@ -70,9 +70,8 @@ export function OffSolanaPools({ chain }: { chain: Exclude<VenueChain, 'solana' 
   const chainId = venueChain(chain).evmChainId ?? CHAIN_ID;
   return (
     <div data-testid="module-pools" data-network={chain}>
-      <WrongChainBanner requiredChainId={chainId} message="Your wallet is on another network. Switch it to add or remove here." className="mb-3" />
       <Suspense fallback={wait}>
-        <LiquidityTab key={chainId} chainId={chainId} />
+        <EvmPoolsSection key={chainId} chainId={chainId} />
       </Suspense>
     </div>
   );

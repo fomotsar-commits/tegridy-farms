@@ -40,11 +40,22 @@
 //            body, which is why nothing noticed. So a 200 is not enough here;
 //            the body must carry a real block number.
 //   solana   /api/solrpc — independent provider. Stayed up on 2026-09-04, and
-//            that contrast is what localised the fault to Alchemy.
+//            that contrast is what localised the fault to Alchemy. Since
+//            2026-11-30 it also fails when the slot came from a SPARE upstream
+//            (the X-Solana-Upstream header is not 1): the venue still works, but
+//            the keyed provider has stopped answering, and the spare is the
+//            rate-limited public endpoint unless a second key is set.
 //   indexer  the nginx /ready gate. Down for a different reason (nginx caches
 //            the upstream IP at boot), which no client beacon would have
 //            attributed correctly.
 //   graphql  the indexer actually serving rows, not merely answering /ready.
+//
+// One from 2026-11-30, when the keyed Solana RPC's allowance ran out and no venue
+// swap landed for 17 hours:
+//
+//   venue-tvl  /api/aggregator?resource=venue-tvl — the server's own Solana reads.
+//            It said `"read": false` for Solana the whole time, and nothing was
+//            watching it. Both Solana rows (pools, staking) must say `read: true`.
 //
 // One group was not part of that incident:
 //
@@ -52,6 +63,11 @@
 //            written on a token. A missing file on this host answers 200 with the
 //            app page, so each body must be the JSON the site's own list names
 //            (frontend/scripts/lib/mint-identity.mjs) and each picture a real PNG.
+//
+//   pool-names  the share file of EVERY pool on the program, not only the committed
+//            ones: each must give its pair's name. On 2026-12-16 a pool of two coins
+//            off the pairing list got the generic "Memetics Pool Share", and nothing
+//            here asked for its file (see `pool-names` below).
 //
 // EXIT CODES. 0 = every check passed, 1 = at least one failed. `--fails-only`
 // always exits 0 and prints NOTHING when healthy: the caller decides what a
@@ -85,7 +101,8 @@ async function req(url, { method = 'GET', body, headers } = {}) {
       signal: ac.signal,
     });
     const text = await res.text().catch(() => '');
-    return { ok: res.ok, status: res.status, text };
+    // Which Solana upstream answered /api/solrpc (1 = the keyed one); '' anywhere else.
+    return { ok: res.ok, status: res.status, text, upstream: res.headers.get('x-solana-upstream') || '' };
   } catch (e) {
     return { ok: false, status: 0, text: '', error: e?.name === 'AbortError' ? `timeout after ${TIMEOUT_MS}ms` : String(e?.message || e) };
   } finally {
@@ -116,10 +133,12 @@ async function reqFile(url) {
       type: res.headers.get('content-type') || '',
       corp: res.headers.get('cross-origin-resource-policy') || '',
       acao: res.headers.get('access-control-allow-origin') || '',
+      // Set when Vercel's firewall answered instead of the site: a sweep stops on it.
+      mitigated: res.headers.get('x-vercel-mitigated') || '',
       body,
     };
   } catch (e) {
-    return { status: 0, type: '', corp: '', acao: '', body: Buffer.alloc(0), error: e?.name === 'AbortError' ? `timeout after ${TIMEOUT_MS}ms` : String(e?.message || e) };
+    return { status: 0, type: '', corp: '', acao: '', mitigated: '', body: Buffer.alloc(0), error: e?.name === 'AbortError' ? `timeout after ${TIMEOUT_MS}ms` : String(e?.message || e) };
   } finally {
     clearTimeout(t);
   }
@@ -197,6 +216,137 @@ function mintChecks() {
   ];
 }
 
+// ── every pool's share name ─────────────────────────────────────────────────
+// On 2026-12-16 a pool of two coins that are neither SOL, USDC nor an island coin (pairing
+// any token with any token, live that morning) got the generic "Memetics Pool Share" file:
+// the server behind /mint/ did not know that kind of pool, and the probes above ask only
+// for the files committed in the list, so nothing noticed until the pool's opener did.
+// This asks for the share file of EVERY pool on the program and fails on any that does not
+// give a pair's name. The server names every pool of ours (frontend/api/_lib/share-name.js;
+// a coin with no ticker by its short address), so a generic name there is always a fault.
+//
+// The pools come from the site's own index (/api/pools?all=1) and their accounts through
+// /api/solrpc, so this needs no package and no key. Skipped: a share with a committed file
+// (the checks above hold it to its exact words), and a pool opened less than POOL_GRACE_S
+// ago (the RPC behind the file may not have seen it yet, and the file says so for a
+// minute). Files are asked one at a time, and the sweep stops if Vercel's firewall answers.
+
+export const CP_SWAP_PROGRAM = 'EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT';
+/** Where the pool program writes what this reads: cpswap/program.ts, held by frontend/api/__tests__/share-name.test.js. */
+export const POOL_LAYOUT = Object.freeze({ len: 637, discriminator: 'f7ede3f5d7c3de46', lpMint: 136, openTime: 373 });
+export const POOL_GRACE_S = 15 * 60;
+/** A pair's name as the server writes it: "<coin>/<coin> LP". */
+const PAIR_NAME = /^.+\/.+ LP$/;
+
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+export function base58(bytes) {
+  let n = 0n;
+  for (const b of bytes) n = n * 256n + BigInt(b);
+  let s = '';
+  while (n > 0n) {
+    s = B58[Number(n % 58n)] + s;
+    n /= 58n;
+  }
+  for (const b of bytes) {
+    if (b !== 0) break;
+    s = `1${s}`;
+  }
+  return s;
+}
+
+/**
+ * Which share files to ask for, from the index's pools and their accounts (getMultipleAccounts,
+ * base64, in the same order). An entry that is not a pool of the program is a problem.
+ */
+export function sharesToAsk(pools, accounts, committed, nowS) {
+  const ask = [];
+  const problems = [];
+  let young = 0;
+  let skipped = 0;
+  pools.forEach((pool, i) => {
+    const a = accounts[i];
+    if (!a || a.owner !== CP_SWAP_PROGRAM || !Array.isArray(a.data) || a.data[1] !== 'base64') {
+      problems.push(`${pool} is in the pool index but is not an account of the pool program`);
+      return;
+    }
+    const d = Buffer.from(a.data[0], 'base64');
+    if (d.length !== POOL_LAYOUT.len || d.subarray(0, 8).toString('hex') !== POOL_LAYOUT.discriminator) {
+      problems.push(`${pool} is in the pool index but does not read as a pool`);
+      return;
+    }
+    const share = base58(d.subarray(POOL_LAYOUT.lpMint, POOL_LAYOUT.lpMint + 32));
+    if (committed.has(share)) {
+      skipped += 1;
+      return;
+    }
+    if (nowS - Number(d.readBigUInt64LE(POOL_LAYOUT.openTime)) < POOL_GRACE_S) {
+      young += 1;
+      return;
+    }
+    ask.push({ pool, share });
+  });
+  return { ask, problems, young, skipped };
+}
+
+/** Every pool's share file, read as above: what `poolNamesVerdict` judges. */
+async function readPoolNames() {
+  if (!MINT) return { unread: 'the token list could not be loaded, so no pool share was checked' };
+  const list = await req(`${SITE}/api/pools?all=1`);
+  if (!list.ok) return { unread: `the pool index (/api/pools?all=1): ${list.error || `HTTP ${list.status}`}` };
+  const index = json(list.text);
+  if (!Array.isArray(index?.pools) || !index.pools.every((p) => typeof p === 'string')) {
+    return { unread: 'the pool index (/api/pools?all=1): no pools[] in a 200 response' };
+  }
+  const accounts = [];
+  for (let i = 0; i < index.pools.length; i += 100) {
+    const batch = index.pools.slice(i, i + 100);
+    const r = await req(`${SITE}/api/solrpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getMultipleAccounts', params: [batch, { encoding: 'base64', commitment: 'confirmed' }] }),
+    });
+    const value = r.ok ? json(r.text)?.result?.value : null;
+    if (!Array.isArray(value) || value.length !== batch.length) {
+      return { unread: `the pools' accounts (/api/solrpc): ${r.error || (r.ok ? 'no result.value of the right length in a 200 response' : `HTTP ${r.status}`)}` };
+    }
+    accounts.push(...value);
+  }
+  const committed = new Set(MINT.MINT_TOKENS.map((t) => t.mint));
+  const { ask, problems, young, skipped } = sharesToAsk(index.pools, accounts, committed, Math.floor(Date.now() / 1000));
+  const files = [];
+  let stopped = null;
+  for (const s of ask) {
+    const file = await reqFile(`${SITE}${MINT.metadataPath(s.share)}`);
+    files.push({ ...s, file });
+    if (file.mitigated) {
+      stopped = `Vercel's firewall answered (x-vercel-mitigated: ${file.mitigated}), so the sweep stopped after ${files.length} of ${ask.length} files`;
+      break;
+    }
+  }
+  return { total: index.pools.length, truncated: index.truncated === true, problems, young, skipped, files, stopped };
+}
+
+/** Does every share file asked give its pool a pair's name? */
+export function poolNamesVerdict(r) {
+  if (r.unread) return { ok: false, detail: r.unread };
+  const bad = [...r.problems];
+  for (const { pool, share, file } of r.files) {
+    const where = `pool ${pool} (share ${share})`;
+    if (file.error) bad.push(`${where}: its file did not answer (${file.error})`);
+    else if (file.status !== 200) bad.push(`${where}: its file answered HTTP ${file.status}`);
+    else {
+      const name = json(file.body.toString('utf8'))?.name;
+      if (typeof name !== 'string') bad.push(`${where}: its file answered 200 but is not a token file (served as ${file.type || 'no type'})`);
+      else if (!PAIR_NAME.test(name)) bad.push(`${where}: its file says ${JSON.stringify(name)}, not the pair's name`);
+    }
+  }
+  if (r.stopped) bad.push(r.stopped);
+  const counts = `${r.files.length} asked, ${r.skipped} with a committed file, ${r.young} under ${POOL_GRACE_S / 60} minutes old, of ${r.total} pools${r.truncated ? '; the index cut its list, so the rest were not asked' : ''}`;
+  if (!bad.length) return { ok: true, detail: counts };
+  const shown = bad.slice(0, 5).join('; ') + (bad.length > 5 ? `; and ${bad.length - 5} more` : '');
+  return { ok: false, detail: `${bad.length} without a pair's name: ${shown} (${counts})` };
+}
+
 /**
  * The checks. Each returns { ok, detail } — `detail` is what a human reads at
  * 3am, so it names the observed value rather than repeating the check's name.
@@ -240,9 +390,28 @@ export const CHECKS = [
     verdict: (r) => {
       if (!r.ok) return { ok: false, detail: r.error || `HTTP ${r.status}` };
       const slot = json(r.text)?.result;
-      return Number.isFinite(slot)
-        ? { ok: true, detail: `slot ${slot.toLocaleString('en-US')}` }
-        : { ok: false, detail: 'no slot in a 200 response' };
+      if (!Number.isFinite(slot)) return { ok: false, detail: 'no slot in a 200 response' };
+      // The slot came from a spare: the keyed provider (SOLANA_RPC_URL) did not answer.
+      // Checked before the spare runs out too: read the provider's usage page first.
+      if (r.upstream && r.upstream !== '1') {
+        return { ok: false, detail: `slot ${slot.toLocaleString('en-US')}, but from spare upstream ${r.upstream}: the keyed Solana RPC (SOLANA_RPC_URL) is not answering; check its allowance` };
+      }
+      return { ok: true, detail: `slot ${slot.toLocaleString('en-US')}` };
+    },
+  },
+  {
+    id: 'venue-tvl',
+    what: "The server's Solana reads (venue-tvl)",
+    run: () => req(`${SITE}/api/aggregator?resource=venue-tvl`),
+    verdict: (r) => {
+      if (!r.ok) return { ok: false, detail: r.error || `HTTP ${r.status}` };
+      const b = json(r.text);
+      const rows = [...(Array.isArray(b?.chains) ? b.chains : []), ...(Array.isArray(b?.staking) ? b.staking : [])].filter((c) => c?.chain === 'solana');
+      if (!rows.length) return { ok: false, detail: 'no Solana row in a 200 response' };
+      const unread = rows.filter((c) => c.read !== true).length;
+      return unread
+        ? { ok: false, detail: `Solana not read (${unread} of ${rows.length} rows say read: false): the server cannot read Solana, and the swap's test run rides on the same upstreams` }
+        : { ok: true, detail: `Solana read (${rows.length} rows)` };
     },
   },
   {
@@ -276,6 +445,12 @@ export const CHECKS = [
     },
   },
   ...mintChecks(),
+  {
+    id: 'pool-names',
+    what: "Every pool's share name (/mint/)",
+    run: readPoolNames,
+    verdict: poolNamesVerdict,
+  },
 ];
 
 /** Self-test cases for the token files: one probe per file, and every way a verdict fails. */
@@ -320,6 +495,45 @@ function mintCases(v) {
   ];
 }
 
+/** Self-test cases for every pool's share name: what it asks for, and every way it fails. */
+function poolNameCases() {
+  if (!MINT) return [];
+  const now = 2_000_000_000;
+  const shareBytes = Buffer.alloc(32, 7);
+  const poolAccount = ({ openedAgo = 3600, owner = CP_SWAP_PROGRAM, len = POOL_LAYOUT.len, disc = POOL_LAYOUT.discriminator } = {}) => {
+    const d = Buffer.alloc(len);
+    Buffer.from(disc, 'hex').copy(d, 0);
+    if (len >= POOL_LAYOUT.openTime + 8) {
+      shareBytes.copy(d, POOL_LAYOUT.lpMint);
+      d.writeBigUInt64LE(BigInt(now - openedAgo), POOL_LAYOUT.openTime);
+    }
+    return { owner, data: [d.toString('base64'), 'base64'] };
+  };
+  const share = base58(shareBytes);
+  const ask = (accounts, committed = new Set()) => sharesToAsk(accounts.map((_, i) => `pool${i}`), accounts, committed, now);
+  const file = (name, over = {}) => ({ status: 200, type: 'application/json', mitigated: '', body: Buffer.from(JSON.stringify({ name, symbol: 'MEM-LP' })), ...over });
+  const read = (files, over = {}) => ({ total: files.length, truncated: false, problems: [], young: 0, skipped: 0, stopped: null, files: files.map((f, i) => ({ pool: `pool${i}`, share: `share${i}`, file: f })), ...over });
+  const asked = ask([poolAccount()]);
+  return [
+    ['there is a probe for every pool\'s share name', true, { ok: CHECKS.some((c) => c.id === 'pool-names'), detail: 'no check with id pool-names' }],
+    ['base58 writes 32 zero bytes as 32 ones', true, { ok: base58(Buffer.alloc(32)) === '1'.repeat(32), detail: base58(Buffer.alloc(32)) }],
+    ['base58 writes the last byte 1 as ...112', true, { ok: base58(Buffer.from([...Buffer.alloc(31), 1])) === `${'1'.repeat(31)}2`, detail: 'wrong' }],
+    ['pool-names asks for the share file of an hour-old pool', true, { ok: asked.ask.length === 1 && asked.ask[0].share === share && asked.problems.length === 0, detail: JSON.stringify(asked) }],
+    ['pool-names skips a share whose committed file the checks above hold', true, { ok: ask([poolAccount()], new Set([share])).skipped === 1, detail: 'not skipped' }],
+    ['pool-names skips a pool opened a minute ago', true, { ok: ask([poolAccount({ openedAgo: 60 })]).young === 1, detail: 'not skipped' }],
+    ['pool-names passes every share giving its pair a name', true, poolNamesVerdict(read([file('btrumpet/BIG BRAIN LP'), file('BAYLA/SOL LP')]))],
+    ['pool-names catches the 2026-12-16 shape: a share with the generic name', false, poolNamesVerdict(read([file('BAYLA/SOL LP'), file(MINT.DEFAULT_TOKEN.name)]))],
+    ['pool-names catches the app page answering 200', false, poolNamesVerdict(read([file('', { type: 'text/html', body: Buffer.from('<!doctype html><html></html>') })]))],
+    ['pool-names catches a 503', false, poolNamesVerdict(read([file('', { status: 503 })]))],
+    ['pool-names catches a file that did not answer', false, poolNamesVerdict(read([file('', { status: 0, error: `timeout after ${TIMEOUT_MS}ms` })]))],
+    ['pool-names catches an index entry owned by another program', false, poolNamesVerdict(read([], { problems: ask([poolAccount({ owner: '11111111111111111111111111111111' })]).problems }))],
+    ['pool-names catches an index entry that is not a pool', false, poolNamesVerdict(read([], { problems: ask([poolAccount({ len: 165 })]).problems }))],
+    ['pool-names catches an index entry that is missing', false, poolNamesVerdict(read([], { problems: ask([null]).problems }))],
+    ['pool-names catches the index not answering', false, poolNamesVerdict({ unread: 'the pool index (/api/pools?all=1): HTTP 502' })],
+    ['pool-names catches a sweep the firewall stopped', false, poolNamesVerdict(read([file('BAYLA/SOL LP')], { stopped: "Vercel's firewall answered" }))],
+  ];
+}
+
 // ── self-test ───────────────────────────────────────────────────────────────
 // Each case drives one verdict against a synthetic response. Both directions
 // are asserted: the failure it must catch, AND the healthy shape it must not
@@ -339,6 +553,18 @@ function selfTest() {
       v('solana')({ ok: true, status: 200, text: '{}' })],
     ['solana passes a real slot', true,
       v('solana')({ ok: true, status: 200, text: JSON.stringify({ result: 444653371 }) })],
+    ['solana passes a slot from the keyed upstream', true,
+      v('solana')({ ok: true, status: 200, text: JSON.stringify({ result: 444653371 }), upstream: '1' })],
+    ['solana catches the keyed upstream not answering (a spare served the slot)', false,
+      v('solana')({ ok: true, status: 200, text: JSON.stringify({ result: 444653371 }), upstream: '3' })],
+    ['venue-tvl catches the 2026-11-30 shape: Solana not read, every other chain fine', false,
+      v('venue-tvl')({ ok: true, status: 200, text: JSON.stringify({ chains: [{ chain: 'solana', read: false }, { chain: 'ethereum', read: true, usd: 1 }], staking: [{ chain: 'solana', read: false }] }) })],
+    ['venue-tvl catches the staking row alone not read', false,
+      v('venue-tvl')({ ok: true, status: 200, text: JSON.stringify({ chains: [{ chain: 'solana', read: true, usd: 1 }], staking: [{ chain: 'solana', read: false }] }) })],
+    ['venue-tvl catches a 200 with no Solana row', false,
+      v('venue-tvl')({ ok: true, status: 200, text: JSON.stringify({ chains: [{ chain: 'ethereum', read: true }] }) })],
+    ['venue-tvl passes Solana read', true,
+      v('venue-tvl')({ ok: true, status: 200, text: JSON.stringify({ chains: [{ chain: 'solana', read: true, usd: 17927.54 }], staking: [{ chain: 'solana', read: true, usd: 15249.24 }] }) })],
     ['graphql catches an errors[] body behind a 200', false,
       v('graphql')({ ok: true, status: 200, text: JSON.stringify({ errors: [{ message: 'Cannot query field' }] }) })],
     ['graphql passes real rows', true,
@@ -352,6 +578,7 @@ function selfTest() {
     ['the token list loads', true,
       { ok: MINT !== null, detail: 'frontend/scripts/lib/mint-identity.mjs could not be imported' }],
     ...mintCases(v),
+    ...poolNameCases(),
   ];
 
   let failed = 0;

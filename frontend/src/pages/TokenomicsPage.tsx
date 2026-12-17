@@ -16,6 +16,7 @@ import { Sparkline } from '../components/Sparkline';
 import { usePriceHistory } from '../hooks/usePriceHistory';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { ArtImg } from '../components/ArtImg';
+import { Tell } from '../components/ui/Tell';
 import { artImgProps } from '../lib/artSrcSet';
 
 // AUDIT R035: Split mirrors TOKENOMICS.md (source of truth) — 45 / LP Seed 30 /
@@ -196,10 +197,10 @@ export default function TokenomicsPage() {
                 </div>
               ))}
               <div className="pt-3 accent-divider" />
-              <p className="text-white text-[11px] leading-relaxed pt-2">
+              <Tell className="pt-2" short="Rewards came from the reward pool. Swap fees go to the treasury, after referrals.">
                 Staking rewards came from TOWELI put into the reward pool, never from new tokens. After a referral
                 share, the venue&apos;s swap fee goes on chain to the venue&apos;s treasury, not to stakers.
-              </p>
+              </Tell>
             </div>
             </div>
           </m.div>
@@ -221,9 +222,9 @@ export default function TokenomicsPage() {
                 View on Etherscan &#8599;
               </a>
             </div>
-            <p className="text-white text-[12px] mb-3">
+            <Tell className="mb-3" short="A 2-of-2 Safe. Swap fees (after referrals), pool cut and opening fees go to it.">
               The treasury is a 2-of-2 Safe, rebuilt at the June 2026 relaunch. After a referral share, the venue&apos;s swap fee goes to it on-chain, and so do its pool cut and pool-opening fees. The staking emission stats below are held and paid by the staking contract, transparently on-chain.
-            </p>
+            </Tell>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {/* HONESTY PASS 2026-06-11: "Rewards Remaining" now shows the true
                   remaining pool (rewardRate × time to periodFinish) instead of the

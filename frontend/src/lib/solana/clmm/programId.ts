@@ -23,3 +23,6 @@ export const RANGE_POOLS_OPEN: boolean = true;
 export function rangePoolsVisible(open: boolean = RANGE_POOLS_OPEN, mode: string = import.meta.env.MODE): boolean {
   return open || mode === 'range-preview';
 }
+
+/** The Range tab's list of the wallet's positions, as a `#section` a link lands on (useSectionLink). */
+export const RANGE_POSITIONS_SECTION = 'your-range-positions';

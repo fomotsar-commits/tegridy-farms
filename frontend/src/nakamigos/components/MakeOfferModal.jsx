@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { Tell } from "../../components/ui/Tell";
 import { Eth } from "./Icons";
 import { getWethBalance, getEthBalance, formatEth } from "../lib/weth";
 import { createItemOffer, createTraitOffer, createCollectionOffer, fetchMyOffers } from "../api-offers";
@@ -241,6 +242,12 @@ export default function MakeOfferModal({ nft, trait, collection, onClose, wallet
       ? `This offer applies to ANY ${collectionName} with this trait. The first owner to accept will fulfill the order.`
       : "Offers use WETH (Wrapped ETH). If you don't have enough WETH, your ETH will be automatically wrapped.";
 
+  const infoShort = isCollectionOffer
+    ? `Any ${collectionName} owner can accept. Uses WETH.`
+    : isTraitOffer
+      ? `Any ${collectionName} with this trait can accept`
+      : "Paid in WETH; your ETH is wrapped if short";
+
   return (
     <div className="modal-bg" onClick={onClose} style={{ zIndex: 1100 }} role="dialog" aria-modal="true" aria-label="Make Offer">
       <div
@@ -431,7 +438,7 @@ export default function MakeOfferModal({ nft, trait, collection, onClose, wallet
               fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)",
               marginBottom: 18, lineHeight: 1.6,
             }}>
-              {infoText}
+              <Tell short={infoShort}>{infoText}</Tell>
             </div>
 
             {/* Wrong network warning */}

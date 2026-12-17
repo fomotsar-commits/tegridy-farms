@@ -6,7 +6,7 @@ import { PREMIUM_ACCESS_ABI } from '../lib/contracts';
 import { PREMIUM_ACCESS_ADDRESS, CHAIN_ID, isDeployed } from '../lib/constants';
 import { formatWei } from '../lib/formatting';
 import { getTxUrl } from '../lib/explorer';
-import { surfaceTxError, surfaceUnconfirmedTx, receiptOutcome, noteReplacement } from '../lib/txErrors';
+import { surfaceTxError, surfaceUnconfirmedTx, receiptOutcome, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../lib/txErrors';
 import { useReplacedTxNotice } from './useReceiptOutcome';
 
 /** PremiumAccess.MIN_HOLDING_PERIOD: a paid term can be ended only this long after it starts. */
@@ -45,7 +45,7 @@ export function usePremiumAccess() {
   const userAddr = address ?? '0x0000000000000000000000000000000000000000';
 
   const { writeContract: writeAction, data: actionHash, isPending, reset: resetAction, error: actionError } = useWriteContract();
-  const actionQuery = useWaitForTransactionReceipt({ chainId: CHAIN_ID, hash: actionHash, onReplaced: noteReplacement });
+  const actionQuery = useWaitForTransactionReceipt({ chainId: CHAIN_ID, hash: actionHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
 
   // wagmi's `isSuccess` only means a receipt was fetched; receiptOutcome splits a real
   // success, a revert, an unreadable receipt and a replacement (lib/txErrors.ts).
@@ -140,7 +140,7 @@ export function usePremiumAccess() {
         surfaceUnconfirmedTx(toast, {
           hash: actionHash,
           explorerUrl: getTxUrl(chainId, actionHash),
-          repeatCost: 'if it landed, your paid term has ended and its TOWELI is in your wallet; a second one only fails.',
+          repeatCost: 'your paid term has ended and its TOWELI is in your wallet; a second one only fails.',
         });
       }
       const t = setTimeout(() => { resetAction(); }, 0);

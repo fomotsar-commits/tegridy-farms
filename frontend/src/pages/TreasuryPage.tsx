@@ -21,6 +21,7 @@ import { fetchAddressTxList, type TxRecord } from '../lib/txHistory';
 import { CopyButton } from '../components/ui/CopyButton';
 import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
+import { Tell } from '../components/ui/Tell';
 
 const fade = { hidden: { opacity: 0, y: 24 }, visible: { opacity: 1, y: 0 } };
 // Cards sit on a darkened glass layer so stat text stays readable against
@@ -517,9 +518,9 @@ export default function TreasuryPage() {
             fund off-chain opex from ETH swap + marketplace fees before any
             ETH-outflow feature ships — no pre-funded war chest, no ETH held or
             spent ahead of the revenue meant to back it. Additive copy only. */}
-        <p className="text-white/55 text-[12px] max-w-[720px] leading-relaxed mb-10" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.85)' }}>
+        <Tell className="max-w-[720px] mb-10" short="A near-zero treasury is by design.">
           A near-zero treasury is by design — the protocol is built to fund its operating costs from ETH swap and marketplace fees rather than a pre-funded war chest, so no ETH is held or spent ahead of the revenue meant to back it.
-        </p>
+        </Tell>
 
         {/* Distribution split — inner card layer over the page art. */}
         <div className="relative overflow-hidden rounded-xl p-6 md:p-8 mb-10" style={glass}>
@@ -538,10 +539,10 @@ export default function TreasuryPage() {
 
         {/* ── STAGE ONE — the contract this card used to leave out entirely. ── */}
         <p className="text-white/75 text-[11px] uppercase tracking-[0.16em] mb-1">Stage 1 · at collection — ReferralSplitter</p>
-        <p className="text-white/50 text-[11px] leading-relaxed mb-3 max-w-[640px]">
+        <Tell className="mb-3 max-w-[640px]" short={<>100% of each swap fee goes here first. The money is here today.</>}>
           100% of every swap fee is forwarded to <span className="text-white/75">ReferralSplitter</span> before
           it can reach the pool that Stage 2 divides. This is where the money is today.
-        </p>
+        </Tell>
         <div
           className="flex h-3 rounded-full overflow-hidden mb-4"
           role="img"
@@ -567,12 +568,12 @@ export default function TreasuryPage() {
         {/* Stage two: the router split. Its payee slice is named from the live read of
              revenueDistributor(), never assumed. */}
         <p className="text-white/75 text-[11px] uppercase tracking-[0.16em] mb-1">Stage 2 · after recovery — SwapFeeRouter</p>
-        <p className="text-white/50 text-[11px] leading-relaxed mb-3 max-w-[640px]">
+        <Tell className="mb-3 max-w-[640px]" short="Divides only what Stage 1 has passed on.">
           How the router divides whatever has actually reached its distributable pool
           (<span className="font-mono">accumulatedETHFees</span>). Stage 1&apos;s credit has to be
           pulled back with a <span className="font-mono">recoverCallerCredit()</span> call before
           anything lands here.
-        </p>
+        </Tell>
 
         {/* Stacked bar — rendered from the live on-chain split. Zero-width
             segments are skipped so the rounded corners stay clean when
@@ -631,15 +632,15 @@ export default function TreasuryPage() {
             ))}
           </div>
           {stakersNeverPaid && (
-            <p role="status" className="mt-5 rounded-xl border px-4 py-3 text-[12px] leading-relaxed"
-              style={{ background: 'rgba(245,158,11,0.10)', borderColor: 'rgba(245,158,11,0.35)', color: '#fde68a' }}>
-              <strong className="font-semibold">Stakers have not been paid any swap-fee revenue yet.</strong>{' '}
-              Fees were collected, but none has completed the pipeline: the Stage 1 credit is
-              still sitting in ReferralSplitter, so the Stage 2 split above has had nothing to
-              divide. The recovery call that moves it is permissionless — anyone can trigger
-              it — which is why it is worth saying out loud rather than leaving it as a
-              100%-to-stakers bar that has never paid out.
-            </p>
+            <div role="status" className="mt-5">
+              <Tell tone="warn" short={<strong className="font-semibold">Stakers have not been paid any swap-fee revenue yet.</strong>}>
+                Fees were collected, but none has completed the pipeline: the Stage 1 credit is
+                still sitting in ReferralSplitter, so the Stage 2 split above has had nothing to
+                divide. The recovery call that moves it is permissionless — anyone can trigger
+                it — which is why it is worth saying out loud rather than leaving it as a
+                100%-to-stakers bar that has never paid out.
+              </Tell>
+            </div>
           )}
         </div>
           </div>
@@ -832,12 +833,12 @@ function RecentTreasuryTransactions({ chainId }: { chainId: number }) {
           // Half a read is not evidence of an empty treasury. The banner above
           // already names what is missing; this only says what WAS read.
           <p className="text-white/70 text-[13px] leading-relaxed">
-            Nothing came back from the list that did read. The full ledger is on the{' '}
+            Nothing came back from the list that did read. Full ledger on the{' '}
             <a href={getAddressUrl(chainId, TREASURY_ADDRESS)} target="_blank" rel="noopener noreferrer" className="text-white underline hover:text-white/80">block explorer ↗</a>.
           </p>
         ) : (
           <p className="text-white/70 text-[13px] leading-relaxed">
-            No ETH transfers recorded yet — inflows and outflows will appear here as they happen. The full ledger is on the{' '}
+            No ETH transfers recorded yet. Full ledger on the{' '}
             <a href={getAddressUrl(chainId, TREASURY_ADDRESS)} target="_blank" rel="noopener noreferrer" className="text-white underline hover:text-white/80">block explorer ↗</a>.
           </p>
         )}
