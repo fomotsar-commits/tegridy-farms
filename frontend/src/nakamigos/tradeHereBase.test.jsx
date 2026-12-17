@@ -8,6 +8,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { COLLECTIONS } from "./constants";
 
 const m = vi.hoisted(() => ({
+  bidVenueFee: false,
   orders: [],
   best: null,
   createNativeListing: vi.fn(),
@@ -30,6 +31,11 @@ vi.mock("./api-offers", () => ({
   acceptOffer: (...a) => m.acceptOffer(...a),
 }));
 vi.mock("./lib/walletSwitch", () => ({ askWalletToSwitch: (id) => { m.switched.push(id); } }));
+// Off in production, as there; one test switches it on to see the copy follow it.
+vi.mock("./constants", async (importOriginal) => ({
+  ...(await importOriginal()),
+  get BID_VENUE_FEE_ENABLED() { return m.bidVenueFee; },
+}));
 
 const WALLET = "0x" + "a".repeat(40);
 const OTHER = "0x" + "c".repeat(40);
@@ -43,6 +49,7 @@ async function renderPanel(collection, { wallet = WALLET } = {}) {
 }
 
 beforeEach(() => {
+  m.bidVenueFee = false;
   m.orders = [];
   m.best = null;
   m.switched = [];
@@ -110,11 +117,45 @@ describe("the Base trade panel", () => {
     expect(addToast).toHaveBeenCalledWith("Switch your wallet to Base, then press List again.", "info");
   });
 
-  it("says how the money moves: the venue's 0.5% to its Base treasury, OpenSea's 1% on an accepted offer", async () => {
+  // A bid carries no venue line while BID_VENUE_FEE_ENABLED is off, so the offer
+  // copy must not promise the owner a 0.5% deduction the venue does not take
+  // (review 2026-11-16 F6). The listing copy keeps it: a listing here pays it.
+  it("says how the money moves: the venue's 0.5% on a listing, only OpenSea's 1% on an accepted offer", async () => {
     await renderPanel(COLLECTIONS.bojungles);
     expect(screen.getByText(/You get the price minus the venue's 0\.5%, which goes to the venue's Base treasury/)).toBeInTheDocument();
-    expect(screen.getByText(/they get your offer minus OpenSea's 1% and the venue's 0\.5%/)).toBeInTheDocument();
+    expect(screen.getByText(/they get your offer minus OpenSea's 1%; the venue takes no fee on offers\./)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/offer minus OpenSea's 1% and the venue's/);
     expect(document.body.textContent).not.toMatch(/—/);
+  });
+
+  it("names the venue's 0.5% on an accepted offer once the bid line is switched on", async () => {
+    m.bidVenueFee = true;
+    await renderPanel(COLLECTIONS.bojungles);
+    expect(screen.getByText(/they get your offer minus OpenSea's 1% and the venue's 0\.5%\./)).toBeInTheDocument();
+  });
+
+  // OpenSea takes an offer to 4 decimals under 0.1 WETH, 3 under 1 WETH and 2 from
+  // 1 WETH up, and refuses it otherwise only after the wrap and approval cost gas.
+  // The field took 18 decimals, then 5: 0.0123456 was signed as 0.01234, which
+  // OpenSea refuses. Now it keeps what OpenSea takes, and says why.
+  it("takes an offer to the decimals OpenSea takes: what is typed is what is signed and said", async () => {
+    const { addToast } = await renderPanel(COLLECTIONS.bojungles);
+    const field = screen.getByPlaceholderText("Offer in WETH");
+    fireEvent.change(field, { target: { value: "0.0123456" } });
+    expect(field).toHaveValue("0.0123");
+    expect(screen.getByRole("alert")).toHaveTextContent("Under 0.1 WETH, OpenSea takes at most 4 decimals.");
+    fireEvent.click(screen.getByRole("button", { name: "Make offer" }));
+    await waitFor(() => expect(m.createItemOffer).toHaveBeenCalledWith({ tokenId: "7", priceEth: "0.0123", contract: COLLECTIONS.bojungles.contract }));
+    await waitFor(() => expect(addToast).toHaveBeenCalledWith("Offer of 0.0123 WETH made on #7", "success"));
+  });
+
+  it("an offer OpenSea never answered is said as it is, not as rejected", async () => {
+    const said = "OpenSea did not confirm this offer. It may be live: check your offers on OpenSea before making it again.";
+    m.createItemOffer = vi.fn(async () => ({ error: "post-unconfirmed", message: said }));
+    await renderPanel(COLLECTIONS.bojungles);
+    fireEvent.change(screen.getByPlaceholderText("Offer in WETH"), { target: { value: "0.01" } });
+    fireEvent.click(screen.getByRole("button", { name: "Make offer" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(said));
   });
 });
 

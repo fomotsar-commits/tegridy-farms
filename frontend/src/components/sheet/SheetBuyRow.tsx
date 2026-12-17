@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { Bungalow } from '../../lib/bungalows';
 import { SHEET_WORDS } from '../../lib/arrival';
+import { coinArt } from '../../lib/coinArt';
 import { sheetRooms } from '../../lib/sheet';
 import { tick } from '../../lib/tick';
 import { CoinName } from '../ui/CoinName';
@@ -18,9 +19,13 @@ const Caret = () => (
     <path d="M1 1l4 4 4-4" />
   </svg>
 );
-const roomArt = (b: Bungalow, px = 32) => (
-  <img src={b.thumb} alt="" aria-hidden="true" className="rounded-full object-cover shrink-0" style={{ width: px, height: px, objectPosition: b.thumbPosition ?? '50% 30%' }} />
-);
+/** The coin's own logo (lib/coinArt.ts; owner, 2026-12-16: "the proper artwork for each token"), else its room's art. */
+const coinFace = (b: Bungalow, px = 32) => {
+  const logo = b.chain === 'tbd' ? null : coinArt(b.chain, b.address);
+  return (
+    <img src={logo ?? b.thumb} alt="" aria-hidden="true" className="rounded-full object-cover shrink-0" style={{ width: px, height: px, objectPosition: logo ? undefined : (b.thumbPosition ?? '50% 30%') }} />
+  );
+};
 
 function Row({ children, end }: { children: ReactNode; end?: ReactNode }) {
   return (
@@ -141,7 +146,7 @@ export function SheetRoomRow({ room, all, onPick, onAll, end }: {
           style={chipStyle}
           data-testid="sheet-coin-chip"
         >
-          {room && !all ? roomArt(room) : null}
+          {room && !all ? coinFace(room) : null}
           <span className={room && !all ? undefined : 'pl-2'}>{label}</span>
           <Caret />
         </button>
@@ -159,7 +164,7 @@ export function SheetRoomRow({ room, all, onPick, onAll, end }: {
               return (
                 <li key={b.id} role="option" aria-selected={on}>
                   <button type="button" className={item} style={on ? picked : undefined} onClick={() => pick(() => onPick(b))}>
-                    {roomArt(b, 28)}
+                    {coinFace(b, 28)}
                     <span className="flex-1">{b.symbol}</span>
                     <span className="text-[11px] font-normal" style={{ color: 'var(--color-text-secondary)' }}>
                       SOL pool

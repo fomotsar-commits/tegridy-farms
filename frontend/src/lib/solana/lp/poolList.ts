@@ -250,6 +250,13 @@ export function poolWorthUsd(view: PoolView, usd: ReadonlyMap<string, number>): 
 }
 
 /**
+ * About what one of our full-range pools has to hold before Jupiter routes to it, in dollars. Jupiter's published
+ * test: $500 in and straight back out must lose under 30%, or a $1,000 buy must cost under 20% more than a $500 one.
+ * Worked out for a 1% pool on 2026-12-16 and rounded up; a range pool passes on less. A guide, never a promise.
+ */
+export const JUPITER_SIZE_USD = 4_000;
+
+/**
  * What All pools ranks a pool by, in dollars: what it holds (`poolWorthUsd`), but never more
  * than its pairing coin's side backs at a fair price. Anyone can print more of their own coin:
  * a pinch of SOL beside a billion printed tokens Jupiter prices at all would otherwise head the

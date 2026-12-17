@@ -7,7 +7,7 @@ import { jupiterLastValidAtMost } from './jupiterNote';
 import { HELD_NOT_SENT, lostAnswerCopy } from './walletCopy';
 import { solShortCopy, solShortfall, testBeforeWallet } from '../walletWrite';
 import type { TestRun } from '../v1Send';
-import { countLandedSwap, type SwapCount } from '../landedCounts';
+import { dropKeptSwap, keepSwapCount, settleSwapCount, type SwapCount } from '../landedCounts';
 
 /**
  * A Jupiter swap from the wallet to the chain: the swap page's Buy, step 1 of "Add with one
@@ -192,6 +192,7 @@ export async function sendWalletSwap(d: WalletSwapDeps, tx: VersionedTransaction
   };
   // The note exists before the first byte leaves: from here it may land even if the page goes.
   d.hold(note);
+  keepSwapCount(signature, a.count);
   if (!ours) {
     void Promise.all([
       jupiterLastValidAtMost(() => d.rpc.getBlockHeight('confirmed')),
@@ -206,11 +207,12 @@ export async function sendWalletSwap(d: WalletSwapDeps, tx: VersionedTransaction
   const r = await sendSigned(d.rpc, raw, signature, a.timeoutMs);
   if (r.kind === 'not-sent') {
     d.release(signature);
+    dropKeptSwap(signature);
     return { kind: 'not-sent', stage: 'network', declined: false, message: refusedFirstCopy(r.reason ?? null, signed, a.slippageBps) };
   }
   // Landed or refused: the chain answered. Unread: the note stays and holds.
   if (r.outcome !== 'unknown') d.release(signature);
-  if (r.outcome === 'confirmed') countLandedSwap(a.count);
+  settleSwapCount(signature, r.outcome);
   return { kind: 'sent', signature, outcome: r.outcome };
 }
 
@@ -243,9 +245,10 @@ async function viaWalletSend(d: WalletSwapDeps, tx: VersionedTransaction, a: Wal
     return { kind: 'lost', message: lostAnswerCopy(t.reason, `it sent ${a.words}`) };
   }
   note(signature);
+  keepSwapCount(signature, a.count);
   d.onSent?.(signature);
   const outcome = d.confirm ? await d.confirm(signature) : (await pollConfirm(d.rpc, signature, a.timeoutMs)).outcome;
   if (outcome !== 'unknown') d.release(signature);
-  if (outcome === 'confirmed') countLandedSwap(a.count);
+  settleSwapCount(signature, outcome);
   return { kind: 'sent', signature, outcome };
 }

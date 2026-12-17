@@ -7,6 +7,7 @@ import { feeTierText, readOpenedStates, type V3Pool } from '../../lib/hyperevm/p
 import { poolPriceText } from '../../lib/hyperevm/positions';
 import { pourHues, type PourState } from '../../lib/pour/pourMath';
 import { HoldButton } from '../HoldButton';
+import { coinArt } from '../../lib/coinArt';
 import { CoinDisc } from '../pour/CoinDisc';
 import { Pour } from '../pour/Pour';
 import { PriceNeedle } from '../pour/PriceNeedle';
@@ -227,7 +228,7 @@ export function OpenPoolCard({ venue, opener, pools, send, onAdd, onDone }: {
           </SheetField>
           {coin && <CoinLine token={coin} />}
           <div className="coin-chips" role="radiogroup" aria-label="Coin it is paired with">
-            {PARTNERS.map((x) => chip(x.address, partner.address === x.address, <><CoinDisc symbol={x.symbol} /><span>{x.symbol}</span></>, pourHues(x.symbol, x.symbol).a, () => setPartner(x), 'partner'))}
+            {PARTNERS.map((x) => chip(x.address, partner.address === x.address, <><CoinDisc symbol={x.symbol} logo={coinArt('hyperevm', poolSide(x))} /><span>{x.symbol}</span></>, pourHues(x.symbol, x.symbol).a, () => setPartner(x), 'partner'))}
           </div>
           <div className="coin-chips" role="radiogroup" aria-label="Pool fee, of each trade">
             {V3_FEE_TIERS.map((x) => chip(String(x.fee), fee === x.fee, <span className="pl-1">{feeTierText(x.fee)} fee</span>, 44, () => setFee(x.fee), 'fee'))}
@@ -281,8 +282,8 @@ export function OpenPoolCard({ venue, opener, pools, send, onAdd, onDone }: {
         <Pour
           state={DRY}
           kept={NO_WATER}
-          a={{ symbol: coin?.symbol ?? '?', amount: 'Empty' }}
-          b={{ symbol: partner.symbol, amount: 'Empty' }}
+          a={{ symbol: coin?.symbol ?? '?', logo: coinArt('hyperevm', coin?.address), amount: 'Empty' }}
+          b={{ symbol: partner.symbol, logo: coinArt('hyperevm', poolSide(partner)), amount: 'Empty' }}
           gate={landed ? 'open' : busy ? 'mixing' : rising ? 'rising' : 'shut'}
           onAmounts={() => {}}
           testId="hyperevm-open-tank"

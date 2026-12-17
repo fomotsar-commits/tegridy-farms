@@ -279,6 +279,25 @@ describe('All pools: every pool on the venue, before a token is picked', () => {
     expect(within(rows[2]!).getByRole('link', { name: 'Swap CORN / USDC · 1% tier' })).toHaveAttribute('href', `/solana?in=${USDC_MINT}&out=${C}`);
   });
 
+  // Owner's pick 28, 2026-12-16: a name is filled by the pool's dollars, so a pool with none read keeps a whole name.
+  it('a pool’s name fills toward $4,000 at Jupiter’s prices, and stands whole when its dollars were not read', async () => {
+    const fills = () => screen.getAllByTestId('lp-all-pools-row').map((r) => r.querySelector('.fillw')?.getAttribute('data-fill') ?? 'whole');
+    const { unmount } = mount(readers({ marketPrices: vi.fn(async () => ({ [WSOL_MINT]: 100, [BAYLA_MINT]: 3, [C]: 0.95 })) }));
+    expect(await screen.findByTestId('lp-fill-key')).toHaveTextContent('Names fill to $4,000, about the size Jupiter looks for.');
+    expect(fills()).toEqual(['full', 'part']);
+    const corn = screen.getAllByTestId('lp-all-pools-row')[1]!.querySelector<HTMLElement>('.fillw')!;
+    expect(Number(corn.style.getPropertyValue('--fill'))).toBeCloseTo(1_950 / 4_000, 3);
+    unmount();
+    const second = mount(readers({ marketPrices: vi.fn(async () => ({ [WSOL_MINT]: 100, [BAYLA_MINT]: 3 })) }));
+    await screen.findByTestId('lp-fill-key');
+    expect(fills()).toEqual(['full', 'whole']);
+    second.unmount();
+    mount(readers({ marketPrices: vi.fn(async () => { throw new Error('Price fetch failed (502)'); }) }));
+    await screen.findAllByTestId('lp-all-pools-row');
+    expect(fills()).toEqual(['whole', 'whole']);
+    expect(screen.queryByTestId('lp-fill-key')).toBeNull();
+  });
+
   it('each row says what the pool holds in dollars at Jupiter’s prices, beside its pair; a coin with no price gets none, and none when prices are unread', async () => {
     // BAYLA: 30 SOL ($3,000) + 1,000 BAYLA ($3,000). CORN: 10 SOL ($1,000) + 1,000 CORN ($950).
     const { unmount } = mount(readers({ marketPrices: vi.fn(async () => ({ [WSOL_MINT]: 100, [BAYLA_MINT]: 3, [C]: 0.95 })) }));

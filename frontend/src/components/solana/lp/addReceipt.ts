@@ -25,7 +25,7 @@ export function raiseAddReceipt(
   const { view } = a;
   const island = bungalowByAddress('solana', view.tokenMint) !== null;
   // Every landed add is counted here: by the coin's own ticker (never "tokens" or a copy's), and with one coin or both.
-  countLandedLpAdd({ token: { mint: view.tokenMint, symbol: a.named ? a.ticker : null }, pairing: view.quote, oneCoin: a.leg !== undefined });
+  countLandedLpAdd({ token: { mint: view.tokenMint, symbol: a.named ? a.ticker : null }, pairing: view.quote, mode: a.leg !== undefined ? 'one-coin' : 'two-coins' });
   raiseReceipt({
     signature,
     explorerUrl: `https://solscan.io/tx/${signature}`,

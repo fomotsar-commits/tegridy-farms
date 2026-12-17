@@ -181,13 +181,22 @@ describe('Privacy page: notice of the Solana liquidity-add count', () => {
     expect(t).toMatch(/section 9/i);
     expect(t).toMatch(/at least 14 days/i);
     expect(t).toMatch(/tickers/i);
-    expect(t).toMatch(/one coin or both/i);
+    expect(t).toMatch(/one coin,\s+both, or a price range/i);
     expect(t).toMatch(/no amount/i);
     expect(t).toMatch(/no wallet address/i);
     expect(t).toMatch(/footer/i);
     expect(t).toContain(`kept for ${ANALYTICS_KEPT} and then deleted automatically`);
-    expect(t).toContain(`Until ${LP_FROM}, no such record is sent`);
+    expect(t).toContain(`Until ${LP_FROM}, no such record is sent or stored, and no visit request is sent`);
     expect(t).not.toContain('—');
+  });
+
+  it('names the visit count too: sent without consent because it carries nothing, and what the server keeps', () => {
+    render(<PrivacyPage />);
+    expect(lpNotice()).toHaveAccessibleName(/a count of visits/);
+    const t = text(lpNotice());
+    expect(t).toContain(`Also from ${LP_FROM}, each time this site is opened your browser sends one bare request so we can count visits, whether or not you said yes`);
+    expect(t).toMatch(/no cookie, no identifier and nothing stored in your browser/);
+    expect(t).toMatch(/keeps no IP and no browser details from it, and only adds one to that day's total/);
   });
 });
 
@@ -195,21 +204,42 @@ describe('Privacy page: section 3 lists the analytics events sent today', () => 
   it('Solana swaps: tickers, route kind and a size band, never the amount', () => {
     render(<PrivacyPage />);
     const a = analyticsPart();
-    expect(a).toMatch(/Solana swaps that landed \(the two coins' tickers, the kind of route[^)]*size band[^)]*never the exact amount\)/);
+    expect(a).toMatch(/Solana swaps that landed, a launch's buys and sells included, and one we learn landed only after the page was reloaded \(the two coins' tickers, the kind of route[^)]*size band[^)]*never the exact amount\)/);
+  });
+
+  it('EVM swaps: symbols, route and a size band, never the amount', () => {
+    render(<PrivacyPage />);
+    const a = analyticsPart();
+    expect(a).toMatch(/swaps on Ethereum and other EVM chains \(token symbols, the route, and a size band[^)]*never the exact amount\)/);
+    expect(a).not.toMatch(/token symbols, amount, route/);
+  });
+
+  it('every event: a random id of its own and both times; the visit count and the server totals, from the notice date', () => {
+    render(<PrivacyPage />);
+    const a = analyticsPart();
+    expect(a).toMatch(/a random identifier of its own so that a copy sent twice is stored once, the time your browser gave it and the time our server received it/);
+    expect(a).toContain(`from ${LP_FROM}, each time this site is opened your browser sends one bare request so we can count visits`);
+    expect(a).toMatch(/no cookie, no identifier, no referrer and nothing stored in your browser, and our server keeps no IP and no browser details from it/);
+    expect(a).toMatch(/daily totals of the price quotes and swap builds that failed, by provider and reason, and of the swaps it built with and without the venue's fee\. These totals hold nothing about anyone/);
   });
 
   it('liquidity adds only from the notice date; page views by the shape of the address', () => {
     render(<PrivacyPage />);
     const a = analyticsPart();
-    expect(a).toContain(`from ${LP_FROM}, liquidity you add to a Solana pool`);
+    expect(a).toContain(`from ${LP_FROM}, liquidity you add to a Solana pool (the two coins' tickers and whether you added one coin, both, or a price range; no amount)`);
     expect(a).toMatch(/page views \(the page's name[^)]*never the coin or wallet in it/);
   });
 
   it('wallet connections: the wallet app and its chain, when you connect, never the address', () => {
     render(<PrivacyPage />);
     expect(analyticsPart()).toMatch(
-      /wallet connections \(the name of the wallet app[^)]*its chain[^)]*when you connect[^)]*not your wallet address\)/,
+      /wallet connections \(the name of the wallet app[^)]*its chain[^)]*when you connect, from our wallet list or from a link that opens this site in your wallet's own browser[^)]*not your wallet address\)/,
     );
+  });
+
+  it('section 5 names the day totals table: nothing about anyone in it', () => {
+    render(<PrivacyPage />);
+    expect(section('data-storage')).toMatch(/`?usage_counts`? \(totals per day for the visit count and the swap proxy's failures and fees described in Section 3: the day, what was counted and how many; no IP, no wallet address and no identifier of any kind\)/);
   });
 
   it('no longer names events nothing sends, and has no em dash', () => {

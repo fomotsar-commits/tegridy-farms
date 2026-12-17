@@ -4,18 +4,11 @@
 import { getAddress } from 'viem';
 import { TOWELI_ADDRESS, WETH_ADDRESS, CHAIN_ID } from './constants';
 import { EVM_BASKET } from './islandBasket';
-import { BUNGALOWS } from './bungalows';
+import { coinArt, evmCoinArt } from './coinArt';
 
-/** An island coin's picture is its room's (lib/bungalows.ts thumb), found by address: a symbol can be copied. */
-export function roomArt(address: string | null | undefined): string {
-  if (!address) return '';
-  const at = address.toLowerCase();
-  return BUNGALOWS.find((b) => b.chain !== 'solana' && b.address?.toLowerCase() === at)?.thumb ?? '';
-}
-
-/** The picture a token is drawn with: its own, else its room's; '' when it has neither (the lists draw its letter). */
-export function tokenArt(token: { address: string; logoURI?: string } | null | undefined): string {
-  return token ? token.logoURI || roomArt(token.address) : '';
+/** The picture a token on `chainId` is drawn with: its row's own, else its address's (lib/coinArt.ts); '' when it has neither (the lists draw its letter). */
+export function tokenArt(token: { address: string; logoURI?: string } | null | undefined, chainId: number): string {
+  return token ? token.logoURI || evmCoinArt(chainId, token.address) || '' : '';
 }
 
 export interface TokenInfo {
@@ -114,7 +107,7 @@ export const DEFAULT_TOKENS: TokenInfo[] = [
     symbol: 'PEPE',
     name: 'Pepe',
     decimals: 18,
-    logoURI: '/tokens/pepe.jpg',
+    logoURI: '/tokens/coins/pepe.webp',
   },
   {
     address: '0x7D1AfA7B718fb893dB30A3aBc0Cfc608AaCfeBB0',
@@ -153,7 +146,7 @@ const SWAP_TOKENS_BY_CHAIN: Readonly<Record<number, readonly TokenInfo[]>> = Obj
   4663: [
     ETH_TOKEN,
     { address: '0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73', symbol: 'WETH', name: 'Wrapped Ether', decimals: 18, logoURI: '/tokens/weth.png' },
-    { address: '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168', symbol: 'USDG', name: 'Global Dollar', decimals: 6, logoURI: '' },
+    { address: '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168', symbol: 'USDG', name: 'Global Dollar', decimals: 6, logoURI: '/tokens/coins/usdg.webp' },
   ],
 });
 
@@ -165,7 +158,7 @@ const SWAP_TOKENS_BY_CHAIN: Readonly<Record<number, readonly TokenInfo[]>> = Obj
  */
 const BASE_SWAP_TOKENS: readonly TokenInfo[] = Object.freeze([
   ...SWAP_TOKENS_BY_CHAIN[8453]!,
-  ...EVM_BASKET.base.map((c) => ({ address: c.token, symbol: c.symbol, name: c.symbol, decimals: c.decimals, logoURI: roomArt(c.token) })),
+  ...EVM_BASKET.base.map((c) => ({ address: c.token, symbol: c.symbol, name: c.symbol, decimals: c.decimals, logoURI: coinArt('base', c.token) ?? '' })),
 ]);
 
 /**

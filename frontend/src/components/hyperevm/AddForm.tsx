@@ -9,6 +9,7 @@ import { pourHues, pourLevels, type PourSide } from '../../lib/pour/pourMath';
 import { bringIntoView } from '../../lib/bringIntoView';
 import { decimalCommaToPoint } from '../../lib/formatting';
 import { HoldButton } from '../HoldButton';
+import { coinArt } from '../../lib/coinArt';
 import { CoinDisc } from '../pour/CoinDisc';
 import { Pour } from '../pour/Pour';
 import type { PourGate } from '../pour/PourTank';
@@ -302,8 +303,8 @@ export function AddForm({ venue, pools, pick, position: picked, send, onDone, on
                 type="radio" name={`${group}-pool`} checked={same(p.address, pool.address)} disabled={busy}
                 onChange={() => { setChosen(p.address); setText(''); again(); }}
               />
-              <CoinDisc symbol={p.token0.symbol} />
-              <CoinDisc symbol={p.token1.symbol} />
+              <CoinDisc symbol={p.token0.symbol} logo={coinArt('hyperevm', p.token0.address)} />
+              <CoinDisc symbol={p.token1.symbol} logo={coinArt('hyperevm', p.token1.address)} />
               <span>{pairName(p)}</span>
               <span className="opacity-70">{feeTierText(p.fee)}</span>
             </label>
@@ -338,8 +339,8 @@ export function AddForm({ venue, pools, pick, position: picked, send, onDone, on
       <Pour
         tall
         state={pour}
-        a={{ symbol: s0, amount: faceText(0) }}
-        b={{ symbol: s1, amount: faceText(1) }}
+        a={{ symbol: s0, logo: coinArt('hyperevm', pool.token0.address), amount: faceText(0) }}
+        b={{ symbol: s1, logo: coinArt('hyperevm', pool.token1.address), amount: faceText(1) }}
         gate={gate}
         kept={landed || busy ? (act === 'add' ? kept : null) ?? pourLevels(pour) : null}
         onAmounts={onPour}
