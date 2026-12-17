@@ -125,8 +125,9 @@ needs a lookup table the owner creates and signs: better to know in week 1.
 
 Example: today's best BAYLA/SOL correction, 0.144 SOL in.
 
-- **Our pool's 1% fee:** 0.84% stays in the pool for its LPs; 0.104% goes to the venue
-  (collectable only by the Squads vault) and 0.056% to the island's Workshop, the agreed
+- **Our pool's 0.5% fee** (1% until the vault's pool-fee change, after the CHANGELOG notice
+  of 2026-12-16): 0.42% stays in the pool for its LPs; 0.052% goes to the venue
+  (collectable only by the Squads vault) and 0.028% to the island's Workshop, the agreed
   split live since 2026-10-19. The vault, as the pool program's admin, can also collect
   the island's share (agreed and disclosed on 10-19).
 - **pump.fun's ~1% on the other side** comes out of what the treasury would otherwise
@@ -141,8 +142,8 @@ Example: today's best BAYLA/SOL correction, 0.144 SOL in.
   (owner, 2026-10-25). It is a new stream, not one of the 10-18 split table's, so the
   island has not been told of it yet. LPs do not get it.
 - **It does not change what LPs end with.** In a constant-product pool, LPs end with what
-  the final price says, plus the 0.84% fee on every trade, whoever closes the gap and
-  however often. A simulation of today's BAYLA/SOL pool through a slow 21.6% rise: with
+  the final price says, plus their 0.42% of every trade, whoever closes the gap and
+  however often. A simulation of the BAYLA/SOL pool at the 1% fee through a slow 21.6% rise: with
   the keeper fixing early, 69 small fixes, LPs end with 89.336 SOL of value; with one
   stranger fixing it all at the end, 89.334 SOL. What changes is who keeps the gap and
   how much of it there is to keep.

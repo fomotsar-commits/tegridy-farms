@@ -70,14 +70,14 @@ Our pool program is a fork of Raydium's constant-product AMM
 ([`raydium-cp-swap`](https://github.com/raydium-io/raydium-cp-swap), Apache-2.0). The trading
 code is Raydium's; the admin keys and names are ours, with a short list of reviewed additions.
 
-- **A pool opened from the site uses the 1% fee tier.** Every swap pays 1% of the trade:
-  **0.84% stays in the pool** for its liquidity providers and **0.16% is the venue's take**:
-  0.104% for the venue's vault and 0.056% for the island's Workshop (Jungle Bay Island's share,
+- **A pool opened from the site uses the public fee tier.** Every swap pays 0.5% of the trade:
+  **0.42% stays in the pool** for its liquidity providers and **0.08% is the venue's take**:
+  0.052% for the venue's vault and 0.028% for the island's Workshop (Jungle Bay Island's share,
   agreed 2026-10-18). Both shares wait in the pool until their owner collects them.
-- **How liquidity providers earn:** the 0.84% stays in the pool, so each pool share redeems
+- **How liquidity providers earn:** the 0.42% stays in the pool, so each pool share redeems
   for more over time. You collect it when you remove liquidity, or on its own with Claim fees,
   which hands back just the shares the fees added and leaves your deposit in the pool.
-- **How the venue earns:** the 0.16% cut, plus **0.15 SOL** paid to the vault by whoever opens
+- **How the venue earns:** the 0.08% cut, plus **0.15 SOL** paid to the vault by whoever opens
   a new pool.
 - **Limits written into the program:** a swap pays at most 4%, and at most a fifth of that fee
   can go to the venue and the island together. Only the island's Workshop can collect the
@@ -103,7 +103,7 @@ Our range-pool program is a copy of Raydium's concentrated-liquidity AMM
 ([`raydium-clmm`](https://github.com/raydium-io/raydium-clmm), Apache-2.0) with one reviewed
 patch: the addresses and names are ours, and the venue's fee rules and opening fee are in.
 
-- **Every swap pays 1% of the trade.** Of that fee, **84% goes to the positions in range**,
+- **Every swap pays 0.5% of the trade.** Of that fee, **84% goes to the positions in range**,
   10.4% to the venue's vault and 5.6% to the island's Workshop.
 - **How liquidity providers earn:** a position earns only while the price is inside its range.
   Collect pays its fees and any rewards in one transaction. The venue takes no cut of rewards,

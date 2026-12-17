@@ -88,8 +88,8 @@ On the other chains, in one line each (the README's
 
 | Where | What a trade pays | Who earns it |
 |---|---|---|
-| A Solana pool opened from the site | 1% of the trade | 0.84% stays in the pool for its liquidity providers, 0.104% is the venue vault's, 0.056% is the island Workshop's |
-| A Solana range pool | 1% of the trade | Of that fee: 84% to the positions in range, 10.4% to the venue's vault, 5.6% to the island's Workshop |
+| A Solana pool opened from the site | 0.5% of the trade | 0.42% stays in the pool for its liquidity providers, 0.052% is the venue vault's, 0.028% is the island Workshop's |
+| A Solana range pool | 0.5% of the trade | Of that fee: 84% to the positions in range, 10.4% to the venue's vault, 5.6% to the island's Workshop |
 | A Solana swap routed through Jupiter | 0.5% of the trade, where the route allows a fee (0.05% between two of SOL, USDC, USDT and staked SOL) | The venue's vault |
 | A HyperEVM pool | The pool's own fee: 0.01%, 0.05%, 0.3% or 1% of the trade | Its liquidity providers, minus the venue's cut: a quarter of the fee on the 0.01% and 0.05% pools, a sixth on the 0.3% and 1% pools. A swap made on this site also pays a 0.5% site fee. Both go to the treasury Safe |
 | A Cardano swap | Minswap's own pool and batcher fees, plus 0.5% of the ADA side on a swap of about 200 ADA or more | That 0.5% goes to the venue's two-key Cardano treasury |

@@ -46,9 +46,9 @@ trade into slices over an hour to a day and keeps the money in your wallet until
 ## Path 2: Earn trading fees from a pool
 
 - **Pools** ([`/pools`](https://memetics.finance/pools)), on our own Solana pool program. A pool
-  opened from the site charges 1% of each trade. **0.84% stays in the pool for its liquidity
-  providers**, so each pool share redeems for more over time; 0.104% is the venue vault's and
-  0.056% is the island Workshop's. You collect when you remove liquidity, or on its own with
+  opened from the site charges 0.5% of each trade. **0.42% stays in the pool for its liquidity
+  providers**, so each pool share redeems for more over time; 0.052% is the venue vault's and
+  0.028% is the island Workshop's. You collect when you remove liquidity, or on its own with
   Claim fees, which leaves your deposit in the pool.
 - **Range pools** ([`/range-pools`](https://memetics.finance/range-pools)), on our own
   range-pool program. You choose the price range your money works in, and a position earns only

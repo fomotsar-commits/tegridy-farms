@@ -37,10 +37,12 @@ export const PROFIT_TO_USDC = '3gGzyz6cushQWNTAYRj4qJoQJyGcqdctXh98vNwBRvZ6';
 /**
  * The fee settings the pools must be on, and the agreed split's rates on them (per million
  * of the fee): read on chain 2026-10-25. Any other tier or rate is flagged as money, like a
- * wrong fee owner, until this is changed on purpose.
+ * wrong fee owner, until this is changed on purpose. The trade fee went from 1% (10,000) to
+ * 0.5% (5,000) when the vault's pool-fee proposal executed, after the CHANGELOG notice of
+ * 2026-12-16.
  */
 export const AGREED_TIERS = {
-  CapqvAA9HvERTwzmE26xrtFhMaNcaXXoQUADpBWqWjKy: { tradeFeeRate: 10_000n, protocolFeeRate: 104_000n, fundFeeRate: 56_000n },
+  CapqvAA9HvERTwzmE26xrtFhMaNcaXXoQUADpBWqWjKy: { tradeFeeRate: 5_000n, protocolFeeRate: 104_000n, fundFeeRate: 56_000n },
 };
 
 export const SOL_MINT = 'So11111111111111111111111111111111111111112';

@@ -100,9 +100,10 @@ describe('the site says where a Solana swap goes', () => {
     // The public fee tier (every pool of ours is on it) under the revenue split agreed with
     // Jungle Bay Island on 2026-10-18: the take stays 16% of the fee, 104,000 per million of
     // it the vault's protocol fee and 56,000 the fund fee the island's Workshop collects.
-    const tier = feeSplit({ tradeFeeRate: 10_000n, protocolFeeRate: 104_000n, fundFeeRate: 56_000n });
-    const toVault = feeSplit({ tradeFeeRate: 10_000n, protocolFeeRate: 104_000n, fundFeeRate: 0n }).venueTakesPct;
-    const toWorkshop = feeSplit({ tradeFeeRate: 10_000n, protocolFeeRate: 0n, fundFeeRate: 56_000n }).venueTakesPct;
+    // The trade fee is 5,000 per million (0.5%) since vault proposal #40 (was 10,000, 1%).
+    const tier = feeSplit({ tradeFeeRate: 5_000n, protocolFeeRate: 104_000n, fundFeeRate: 56_000n });
+    const toVault = feeSplit({ tradeFeeRate: 5_000n, protocolFeeRate: 104_000n, fundFeeRate: 0n }).venueTakesPct;
+    const toWorkshop = feeSplit({ tradeFeeRate: 5_000n, protocolFeeRate: 0n, fundFeeRate: 56_000n }).venueTakesPct;
     const a = answerQuestion('jupiter');
     expect(a).toContain(
       `pays that pool's own fee inside the quote: ${pctText(tier.tradeFeePct)} of the trade on a public pool, with ${pctText(tier.venueTakesPct)} of the trade as the venue's take (${pctText(toVault)} to its vault, ${pctText(toWorkshop)} to the island's Workshop).`,

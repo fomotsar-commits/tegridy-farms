@@ -28,6 +28,8 @@ const cpmm = (x, rin, rout) => {
   return (rout * xin) / (rin + xin);
 };
 
+const AFTER_40_TRADE_FEE = 5_000n;
+
 function fakeNet({ jupiterDown = false, quotesDown = false, hopLabel = 'Whirlpool', rpcFailFor = null, protocolOwner = null, fundOwner = null, rates = null, market = { X, Y }, mutatePool = null } = {}) {
   return async (url, init) => {
     const u = new URL(String(url));
@@ -44,15 +46,16 @@ function fakeNet({ jupiterDown = false, quotesDown = false, hopLabel = 'Whirlpoo
         mutatePool(pool);
         value = [{ ...value[0], data: [pool.toString('base64'), 'base64'] }, ...value.slice(1)];
       }
-      if ((protocolOwner || fundOwner || rates) && keys.length === 4) {
+      if (keys.length === 4) {
+        // The fixture is the chain of 2026-10-25, at the 1% trade fee. The pools read here are
+        // the chain after the vault's pool-fee proposal (#40): 0.5%, unless a test says otherwise.
+        const r = { trade: AFTER_40_TRADE_FEE, ...(rates ?? {}) };
         const cfg = Buffer.from(value[1].data[0], 'base64');
         if (protocolOwner) Buffer.from(protocolOwnerBytes(protocolOwner)).copy(cfg, 44);
         if (fundOwner) Buffer.from(protocolOwnerBytes(fundOwner)).copy(cfg, 76);
-        if (rates) {
-          if (rates.trade !== undefined) cfg.writeBigUInt64LE(rates.trade, 12);
-          if (rates.protocol !== undefined) cfg.writeBigUInt64LE(rates.protocol, 20);
-          if (rates.fund !== undefined) cfg.writeBigUInt64LE(rates.fund, 28);
-        }
+        if (r.trade !== undefined) cfg.writeBigUInt64LE(r.trade, 12);
+        if (r.protocol !== undefined) cfg.writeBigUInt64LE(r.protocol, 20);
+        if (r.fund !== undefined) cfg.writeBigUInt64LE(r.fund, 28);
         value = [value[0], { ...value[1], data: [cfg.toString('base64'), 'base64'] }, value[2], value[3]];
       }
       return Response.json({ jsonrpc: '2.0', id: 1, result: { context: entry.answer.context, value } });
@@ -172,11 +175,12 @@ test('the right owners at other rates are money too: the venue’s 10.4% moved t
     { protocol: 0n }, // the venue's share alone cut to nothing
     { fund: 0n }, // the island's share alone cut to nothing
     { trade: 0n }, // a free tier: nobody is paid
+    { trade: 10_000n }, // the 1% of before #40: any trade fee but the agreed one is money
   ];
   for (const rates of cases) {
     const { ctx, printed } = ctxWith(fakeNet({ rates }));
     const rows = await cycle(ctx);
-    const said = `${rates.trade ?? 10_000n}/${rates.protocol ?? 104_000n}/${rates.fund ?? 56_000n}`;
+    const said = `${rates.trade ?? AFTER_40_TRADE_FEE}/${rates.protocol ?? 104_000n}/${rates.fund ?? 56_000n}`;
     assert.ok(rows.every((r) => r.leak === true), said);
     await alertsFor(rows, ctx);
     assert.ok(printed.some((s) => s.includes('MONEY') && s.includes(`trade/protocol/fund rates ${said}`)), said);

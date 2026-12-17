@@ -7,6 +7,10 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-18
+
+- A swap through one of our Solana pools, range pools included, now pays 0.5% of the trade instead of 1%: the team's vault executed the change. Of each fee, 84% stays with the liquidity providers (0.42% of the trade), 10.4% goes to memetics.finance (0.052%) and 5.6% to Jungle Bay Island (0.028%). The site, its assistant and the docs say so.
+
 ### 2026-12-16
 
 - Privacy page: section 3 now lists exactly the analytics events the site sends, and a notice at the top says that from 4 January 2027 a liquidity add on Solana is counted too (the two tickers and one coin or both, no amount and no wallet address).

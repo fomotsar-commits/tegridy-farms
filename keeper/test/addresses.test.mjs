@@ -53,7 +53,7 @@ test('the vault, the Workshop and the profit address are the site’s own, and p
   assert.equal(idOf(C.PROFIT_TO_USDC), 'squads-vault-usdc-ata');
   assert.deepEqual(Object.keys(C.AGREED_TIERS).map(idOf), ['cp-swap-amm-config-public-restart']);
   // Every pool the keeper watches is on agreed fee settings at the agreed split (10.4% / 5.6% of the 1%).
-  for (const t of Object.values(C.AGREED_TIERS)) assert.deepEqual(t, { tradeFeeRate: 10_000n, protocolFeeRate: 104_000n, fundFeeRate: 56_000n });
+  for (const t of Object.values(C.AGREED_TIERS)) assert.deepEqual(t, { tradeFeeRate: 5_000n, protocolFeeRate: 104_000n, fundFeeRate: 56_000n });
 });
 
 test('the base58 codec round-trips and refuses what is not an address', () => {

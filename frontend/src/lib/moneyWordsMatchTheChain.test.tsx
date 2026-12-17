@@ -144,7 +144,8 @@ describe('what a static answer may say about swap fees', () => {
   });
 
   it('an answer that gives the router fee as a figure names the referral share and dates the rate', () => {
-    const withRate = STATIC_ANSWERS.filter((a) => /0\.5%/.test(a.text) && /\bfee\b/i.test(a.text));
+    // The router's fee, not our Solana pools' own fee (also 0.5% since vault proposal #40).
+    const withRate = STATIC_ANSWERS.filter((a) => /0\.5%/.test(a.text) && /\bfee\b/i.test(a.text) && /\brouter\b/i.test(a.text));
     expect(withRate.length).toBeGreaterThanOrEqual(2);
     for (const a of withRate) {
       expect(a.text, a.where).toMatch(/referral share/i);
