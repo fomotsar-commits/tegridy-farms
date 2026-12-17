@@ -82,6 +82,7 @@ vi.mock('wagmi', async () => {
 
 import type { Invoice } from '../../lib/commerce/invoice';
 import type { PaymentLinkState } from '../../hooks/usePaymentLink';
+import { readPendingSwaps } from '../../lib/evm/pendingSwap';
 import { CheckoutWidget } from './CheckoutWidget';
 
 function invoice(over: Partial<Invoice> = {}): Invoice {
@@ -379,7 +380,7 @@ describe('Pay comes back when no money moved, or the buyer says so', () => {
 // The hold every trade button shares (hooks/useSwapHold.ts): one note per wallet and chain.
 describe('the shared pending hold', () => {
   const HOLD_KEY = `tegridy:swap-pending:v1:1:${BUYER}`;
-  const holdNotes = () => JSON.parse(localStorage.getItem(HOLD_KEY) ?? '[]') as { hash: string; what: string; other?: boolean }[];
+  const holdNotes = () => [...readPendingSwaps(HOLD_KEY)];
   const swapOut = () =>
     localStorage.setItem(HOLD_KEY, JSON.stringify([{ hash: `0x${'77'.repeat(32)}`, nonce: 3, what: 'Swap 1 ETH for USDC', sentAt: Date.now() - 60_000 }]));
 

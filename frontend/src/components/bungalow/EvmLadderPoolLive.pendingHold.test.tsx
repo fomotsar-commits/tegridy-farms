@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { Bungalow } from '../../lib/bungalows';
+import { readPendingSwaps } from '../../lib/evm/pendingSwap';
 
 type ReadCell = { status: 'success'; result: unknown } | { status: 'failure'; error: Error };
 type Query = { address: string; functionName: string; args?: readonly unknown[] };
@@ -79,7 +80,7 @@ function seed(allowance = 10_000n * E18) {
   }));
 }
 
-const notes = () => JSON.parse(localStorage.getItem(KEY) ?? '[]') as { hash: string; what: string; other?: boolean }[];
+const notes = () => [...readPendingSwaps(KEY)];
 const swapOut = () =>
   localStorage.setItem(KEY, JSON.stringify([{ hash: `0x${'77'.repeat(32)}`, nonce: 3, what: 'Swap 1 ETH for QR', sentAt: Date.now() - 60_000 }]));
 const type = (amount = '100') => fireEvent.change(screen.getByLabelText(/amount of qr to stake/i), { target: { value: amount } });
