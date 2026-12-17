@@ -377,6 +377,8 @@ describe('one warning at a time, on SOL', () => {
     expect(within(panel).getByLabelText('fake BOBO to put in')).toBeVisible();
     expect(within(panel).queryByLabelText('BOBO to put in')).toBeNull();
     expect(within(panel).getByTestId('lp-create-pour-tap-b')).toHaveAccessibleName('Hold to pour fake BOBO');
+    // And never a picture: the copy was given the real BOBO's.
+    expect(within(panel).getByTestId('lp-create-pour-tap-b').querySelector('img')).toBeNull();
     type(coinBox(panel, 'SOL'), '1');
     expect(within(price(panel)).getByText('1 fake BOBO = 0.01 SOL')).toBeVisible();
     type(tokens(panel), '100');

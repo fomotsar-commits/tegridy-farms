@@ -198,7 +198,11 @@ Detail: [`cardano/README.md`](cardano/README.md) and [`docs/CARDANO_PLAN.md`](do
 
 - **Solana:** a bonding curve. Each trade on the curve pays **1%: half to the token's creator,
   half to the venue's vault.** When a token is created, **3.69% of its supply** goes to the
-  venue's vault. At **25 SOL** the curve graduates into one of our own pools.
+  venue's vault. At **25 SOL** the curve graduates into one of our own pools. Two changes come
+  before launches open. The launcher's next upgrade adds an **opening fee**: a buy in a token's
+  first minute pays 50% of the buy at the first second, falling every second to 1% at 60
+  seconds, split the same way; selling never pays it. A settings change after that upgrade
+  moves graduation from 25 SOL to about **85 SOL** of buys.
 - **Ethereum, Base and Robinhood Chain:** our own EVM bonding curve, and the Doppler launcher
   on Ethereum.
 - Today no launch is open on any chain. The forms are off until the island says so.

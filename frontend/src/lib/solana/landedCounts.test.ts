@@ -2,26 +2,37 @@
 // route kind and a size band, and nothing else. The privacy promise (PrivacyPage section 3:
 // no event carries a wallet address) is pinned at track() itself, before its own guard:
 // whatever a coin calls itself, nothing address-shaped is ever handed to it.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PublicKey } from '@solana/web3.js';
 import { containsAddress } from '../../../api/_lib/addressShape.js';
 import { track } from '../analytics';
 import { LP_ADD_COUNT_STARTS_AT_MS } from '../analyticsPolicy';
+import { hasConsent } from '../consent';
 import type { PreparedTx } from '../launcher/solana/write/types';
 import {
   SOLANA_LP_ADD_EVENT,
   SOLANA_SWAP_EVENT,
   coinLabel,
   countLandedLpAdd,
-  countLandedPrepared,
+  countKeptSwap,
   countLandedSwap,
   countOfPrepared,
+  dropKeptSwap,
+  keepPreparedCount,
+  keepSwapCount,
+  KEPT_SWAP_MS,
+  lpAddOfPrepared,
+  resetKeptSwaps,
+  settlePreparedCount,
+  settleSwapCount,
   sizeBand,
   type SwapCount,
 } from './landedCounts';
 
 vi.mock('../analytics', () => ({ track: vi.fn() }));
 const tracked = vi.mocked(track);
+vi.mock('../consent', () => ({ hasConsent: vi.fn(() => false) }));
+const consented = vi.mocked(hasConsent);
 
 const SOL = 'So11111111111111111111111111111111111111112';
 const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
@@ -111,7 +122,7 @@ describe('no address-shaped value ever reaches track()', () => {
     for (const symbol of HOSTILE) {
       for (const mint of [OUTSIDE, BAYLA, SOL]) {
         countLandedSwap(swap({ pay: { mint, symbol }, buy: { mint: OUTSIDE, symbol } }));
-        countLandedLpAdd({ token: { mint: OUTSIDE, symbol }, pairing: { mint, symbol }, oneCoin: false });
+        countLandedLpAdd({ token: { mint: OUTSIDE, symbol }, pairing: { mint, symbol }, mode: 'two-coins' });
       }
     }
     expect(tracked.mock.calls.length).toBe(HOSTILE.length * 3 * 2);
@@ -151,11 +162,23 @@ describe('a swap the write layer sent is counted from what it built', () => {
 
   it('anything that is not a swap is not counted, and a summary that does not read counts nothing and throws nothing', () => {
     expect(countOfPrepared(prepared({ kind: 'lp-deposit' }))).toBeNull();
-    expect(() => countLandedPrepared(prepared({ kind: 'venue-swap' }))).not.toThrow();
-    countLandedPrepared(prepared({ kind: 'buy' }));
+    expect(() => keepPreparedCount('sig-broken', prepared({ kind: 'venue-swap' }))).not.toThrow();
+    expect(() => settlePreparedCount({ status: 'confirmed', signature: 'sig-broken' }, prepared({ kind: 'venue-swap' }))).not.toThrow();
+    keepPreparedCount('sig-lp', prepared({ kind: 'lp-deposit' }));
+    settlePreparedCount({ status: 'confirmed', signature: 'sig-lp' }, prepared({ kind: 'lp-deposit' }));
     expect(tracked).not.toHaveBeenCalled();
-    countLandedPrepared(venue(true));
+    keepPreparedCount('sig-venue', venue(true));
+    settlePreparedCount({ status: 'confirmed', signature: 'sig-venue' }, venue(true));
     expect(tracked).toHaveBeenCalledWith(SOLANA_SWAP_EVENT, { pay: 'SOL', buy: 'BAYLA', route: 'own-pool', size: 'sol:1-10' });
+  });
+
+  it('a launch’s curve: a buy pays SOL, a sell is paid in SOL, both by what the curve said', () => {
+    const quote = { lamportsIn: 300_000_000n, tokensOut: 5n, lamportsOut: 400_000_000n };
+    expect(countOfPrepared(prepared({ kind: 'buy', mint: key(OUTSIDE), quote }))).toEqual({ route: 'launch-curve', pay: { mint: SOL, symbol: 'SOL' }, buy: { mint: OUTSIDE, symbol: null }, paid: 300_000_000n, got: 5n });
+    expect(countOfPrepared(prepared({ kind: 'sell', mint: key(OUTSIDE), tokensIn: 9n, quote }))).toEqual({ route: 'launch-curve', pay: { mint: OUTSIDE, symbol: null }, buy: { mint: SOL, symbol: 'SOL' }, paid: 9n, got: 400_000_000n });
+    keepPreparedCount('sig-curve', prepared({ kind: 'sell', mint: key(OUTSIDE), tokensIn: 9n, quote }));
+    settlePreparedCount({ status: 'confirmed', signature: 'sig-curve' }, prepared({ kind: 'sell', mint: key(OUTSIDE), tokensIn: 9n, quote }));
+    expect(tracked).toHaveBeenCalledWith(SOLANA_SWAP_EVENT, { pay: 'unnamed', buy: 'SOL', route: 'launch-curve', size: 'sol:0.1-1' });
   });
 });
 
@@ -163,16 +186,93 @@ describe('a landed liquidity add is counted only from the date the Privacy page 
   const add = { token: { mint: BAYLA, symbol: 'BAYLA' }, pairing: { mint: SOL, symbol: 'SOL' } };
 
   it('before it, nothing is sent', () => {
-    countLandedLpAdd({ ...add, oneCoin: false }, LP_ADD_COUNT_STARTS_AT_MS - 1);
+    countLandedLpAdd({ ...add, mode: 'two-coins' }, LP_ADD_COUNT_STARTS_AT_MS - 1);
     expect(tracked).not.toHaveBeenCalled();
   });
 
   it('from it on, the two tickers and whether one coin or both went in', () => {
-    countLandedLpAdd({ ...add, oneCoin: false }, LP_ADD_COUNT_STARTS_AT_MS);
-    countLandedLpAdd({ ...add, oneCoin: true }, LP_ADD_COUNT_STARTS_AT_MS + 1);
+    countLandedLpAdd({ ...add, mode: 'two-coins' }, LP_ADD_COUNT_STARTS_AT_MS);
+    countLandedLpAdd({ ...add, mode: 'one-coin' }, LP_ADD_COUNT_STARTS_AT_MS + 1);
     expect(tracked.mock.calls).toEqual([
       [SOLANA_LP_ADD_EVENT, { token: 'BAYLA', pairing: 'SOL', mode: 'two-coins' }],
       [SOLANA_LP_ADD_EVENT, { token: 'BAYLA', pairing: 'SOL', mode: 'one-coin' }],
     ]);
+  });
+});
+
+describe('a range pool opening is a liquidity add', () => {
+  const poolLine = { quote: quoteCoin(SOL, 'SOL'), tokenMint: key(BAYLA) };
+
+  it('a new position, in a pool or in a new one, names the pool by its two coins', () => {
+    expect(lpAddOfPrepared(prepared({ kind: 'range-open', poolLine }))).toEqual({ token: { mint: BAYLA, symbol: null }, pairing: { mint: SOL, symbol: 'SOL' }, mode: 'range' });
+    expect(lpAddOfPrepared(prepared({ kind: 'range-create', poolLine }))).toMatchObject({ mode: 'range' });
+    expect(lpAddOfPrepared(prepared({ kind: 'range-remove', poolLine }))).toBeNull();
+    expect(lpAddOfPrepared(prepared({ kind: 'range-swap', poolLine }))).toBeNull();
+  });
+
+  it('counted when it lands, from the Privacy page’s date; refused or unknown, not at all', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(LP_ADD_COUNT_STARTS_AT_MS);
+    const open = prepared({ kind: 'range-open', poolLine });
+    settlePreparedCount({ status: 'reverted', signature: 's1' }, open);
+    settlePreparedCount({ status: 'unknown', signature: 's2' }, open);
+    settlePreparedCount({ status: 'confirmed', signature: 's3' }, open);
+    expect(tracked.mock.calls).toEqual([[SOLANA_LP_ADD_EVENT, { token: 'BAYLA', pairing: 'SOL', mode: 'range' }]]);
+  });
+});
+
+describe('a swap the page stopped waiting on is counted when a later check reads it landed', () => {
+  beforeEach(() => {
+    resetKeptSwaps();
+    consented.mockReturnValue(false);
+  });
+
+  it('kept from its signature on, counted once, whoever hears first', () => {
+    keepSwapCount('sig-a', swap());
+    settleSwapCount('sig-a', 'unknown');
+    expect(tracked).not.toHaveBeenCalled();
+    settleSwapCount('sig-a', 'confirmed');
+    settleSwapCount('sig-a', 'confirmed');
+    expect(countKeptSwap('sig-a')).toBe(false);
+    expect(tracked.mock.calls).toEqual([[SOLANA_SWAP_EVENT, { pay: 'SOL', buy: 'BAYLA', route: 'jupiter', size: 'sol:<0.1' }]]);
+  });
+
+  it('refused or expired: forgotten, never counted', () => {
+    for (const end of ['reverted', 'expired', 'not-sent']) {
+      keepSwapCount(`sig-${end}`, swap());
+      settleSwapCount(`sig-${end}`, end);
+      expect(countKeptSwap(`sig-${end}`)).toBe(false);
+    }
+    keepSwapCount('sig-dropped', swap());
+    dropKeptSwap('sig-dropped');
+    expect(countKeptSwap('sig-dropped')).toBe(false);
+    expect(tracked).not.toHaveBeenCalled();
+  });
+
+  it('a swap nobody kept (another tab sent it) is not counted here', () => {
+    expect(countKeptSwap('sig-elsewhere')).toBe(false);
+    expect(tracked).not.toHaveBeenCalled();
+  });
+
+  it('past its window it is not counted', () => {
+    keepSwapCount('sig-old', swap(), 1_000);
+    expect(countKeptSwap('sig-old', 1_000 + KEPT_SWAP_MS + 1)).toBe(false);
+    expect(tracked).not.toHaveBeenCalled();
+  });
+
+  it('after a reload of this tab: counted from sessionStorage, but only with consent to keep it there', async () => {
+    consented.mockReturnValue(true);
+    keepSwapCount('sig-reload', swap({ paid: 2_000_000_000n }));
+    consented.mockReturnValue(false);
+    keepSwapCount('sig-no-consent', swap());
+    expect(sessionStorage.getItem('analytics:kept-swaps')).toContain('sig-reload');
+    expect(sessionStorage.getItem('analytics:kept-swaps')).not.toContain('sig-no-consent');
+    vi.resetModules();
+    const fresh = await import('./landedCounts');
+    const { track: freshTrack } = await import('../analytics');
+    expect(fresh.countKeptSwap('sig-reload')).toBe(true);
+    expect(fresh.countKeptSwap('sig-no-consent')).toBe(false);
+    expect(vi.mocked(freshTrack).mock.calls).toEqual([[SOLANA_SWAP_EVENT, { pay: 'SOL', buy: 'BAYLA', route: 'jupiter', size: 'sol:1-10' }]]);
+    expect(sessionStorage.getItem('analytics:kept-swaps')).toBeNull();
   });
 });

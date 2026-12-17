@@ -13,7 +13,14 @@
 //! its collector (the island's Workshop on the live tiers) does. The rest stays in the pool for
 //! the people who supplied it, and a swap pays nobody outside the pool. `update` refuses a tier
 //! naming any other collector, so no quote is given for a pool whose shares go anywhere else.
+//!
+//! THE FAIR PRICE RULE (`fair_price.rs`, the program's of 2026-12-16): where a pool's tier has
+//! it on and the pool names an outside price reference, `update` also reads that pool and its
+//! two vaults, `quote` caps what the curve pays at the reference's price and refuses a swap
+//! past the pool's limit for its few slots, and the swap hands the three accounts after its
+//! own, read only. Nothing is paid to the reference's venue.
 
+pub mod fair_price;
 pub mod math;
 pub mod state;
 
@@ -28,6 +35,7 @@ use solana_instruction::AccountMeta;
 use solana_pubkey::{Pubkey, pubkey};
 use std::sync::atomic::Ordering;
 
+use crate::fair_price::{FAIR_PRICE_OFF, FairPrice, Read, RuleRefusal, reference_reserves};
 use crate::math::{FEE_RATE_DENOMINATOR_VALUE, Refusal, swap_exact_in};
 use crate::state::{
     AmmConfig, PoolState, has_transfer_fee, token_account_amount, token_account_mint,
@@ -59,6 +67,14 @@ pub fn swap_base_input_data(amount_in: u64, minimum_amount_out: u64) -> Vec<u8> 
     data
 }
 
+/// An account as the fair price reader takes it.
+fn read_of(account: &impl ReadableAccount) -> Read<'_> {
+    Read {
+        owner: account.owner(),
+        data: account.data(),
+    }
+}
+
 /// Everything `update` reads besides the pool.
 #[derive(Clone, Debug)]
 struct Market {
@@ -68,6 +84,8 @@ struct Market {
     /// A Token-2022 transfer fee on either mint: the program charges it on both legs, and
     /// this crate gives no quote rather than a quote that is wrong by that fee.
     transfer_fee: bool,
+    /// The fair price rule, when the tier has it on and the pool names a reference.
+    rule: Option<FairPrice>,
 }
 
 #[derive(Clone)]
@@ -163,14 +181,20 @@ impl Amm for MemeticsAmm {
     }
 
     fn get_accounts_to_update(&self) -> Vec<Pubkey> {
-        vec![
+        let mut keys = vec![
             self.key,
             self.pool.amm_config,
             self.pool.token_0_vault,
             self.pool.token_1_vault,
             self.pool.token_0_mint,
             self.pool.token_1_mint,
-        ]
+        ];
+        // The pool's price reference, read whether or not the tier has the rule on: a tier
+        // switched on between two updates is then quoted right at the next one.
+        if let Some(reference) = self.pool.price_reference {
+            keys.extend([reference.pool, reference.vault_0, reference.vault_1]);
+        }
+        keys
     }
 
     fn update(&mut self, account_provider: impl AccountProvider) -> Result<(), AmmError> {
@@ -214,12 +238,41 @@ impl Amm for MemeticsAmm {
         let fee_1 =
             Self::mint_transfer_fee(&account_provider, &pool.token_1_mint, &pool.token_1_program)?;
 
+        // The fair price rule: on for a router (never the tier's keeper) whenever the tier
+        // has it on and the pool names a reference.
+        let rule = match pool.price_reference {
+            Some(reference) if config.fair_price.mode != FAIR_PRICE_OFF => {
+                let p = account_provider.try_get(&reference.pool)?;
+                let v0 = account_provider.try_get(&reference.vault_0)?;
+                let v1 = account_provider.try_get(&reference.vault_1)?;
+                let (reserve_0, reserve_1) = reference_reserves(
+                    &reference,
+                    &read_of(&p),
+                    &read_of(&v0),
+                    &read_of(&v1),
+                    &pool.token_0_mint,
+                    &pool.token_1_mint,
+                )
+                .map_err(|r| AmmError::from(format!("the pool's price reference gives no price: {r:?}")))?;
+                Some(FairPrice {
+                    tier: config.fair_price,
+                    reference,
+                    window_start: pool.window_start,
+                    window_flow: pool.window_flow,
+                    reserve_0,
+                    reserve_1,
+                })
+            }
+            _ => None,
+        };
+
         self.pool = pool;
         self.market = Some(Market {
             config,
             vault_0,
             vault_1,
             transfer_fee: fee_0 || fee_1,
+            rule,
         });
         Ok(())
     }
@@ -251,6 +304,25 @@ impl Amm for MemeticsAmm {
         )
         .map_err(|r: Refusal| AmmError::from(format!("the program refuses this swap: {r:?}")))?;
 
+        // The fair price rule: at most the reference's price, within the window's limit.
+        let out_amount = match &market.rule {
+            Some(rule) => rule
+                .apply_exact_in(
+                    input_is_token_0,
+                    quote_params.amount,
+                    result.output_amount,
+                    self.clock.slot.load(Ordering::Relaxed),
+                )
+                .map_err(|r: RuleRefusal| AmmError::from(format!("the program refuses this swap: {r:?}")))?,
+            None => result.output_amount,
+        };
+        if out_amount == 0 {
+            return Err(AmmError::from(format!(
+                "the program refuses this swap: {:?}",
+                Refusal::ZeroAmountOut
+            )));
+        }
+
         // `fee_amount` is what the trader pays in the input token: the trade fee, and the
         // creator's cut when it is charged on the input. `fee_pct` is every rate the trader
         // pays (pool.rs `adjust_creator_fee_rate` zeroes the creator's when it is off).
@@ -266,7 +338,7 @@ impl Amm for MemeticsAmm {
         };
         Ok(Quote {
             in_amount: quote_params.amount,
-            out_amount: result.output_amount,
+            out_amount,
             fee_amount,
             fee_mint: quote_params.input_mint,
             fee_pct: Decimal::from(
@@ -307,7 +379,7 @@ impl Amm for MemeticsAmm {
         };
 
         // swap_base_input.rs `Swap` accounts, in the program's order.
-        let account_metas = vec![
+        let mut account_metas = vec![
             AccountMeta::new_readonly(swap_params.token_transfer_authority, true), // payer
             AccountMeta::new_readonly(AUTHORITY, false),
             AccountMeta::new_readonly(pool.amm_config, false),
@@ -322,6 +394,15 @@ impl Amm for MemeticsAmm {
             AccountMeta::new_readonly(swap_params.destination_mint, false),
             AccountMeta::new(pool.observation_key, false),
         ];
+        // The fair price rule reads the reference's pool, then its vaults of our token 0 and
+        // token 1, as the swap's first remaining accounts; read only.
+        if let Some(rule) = self.market.as_ref().and_then(|m| m.rule.as_ref()) {
+            account_metas.extend([
+                AccountMeta::new_readonly(rule.reference.pool, false),
+                AccountMeta::new_readonly(rule.reference.vault_0, false),
+                AccountMeta::new_readonly(rule.reference.vault_1, false),
+            ]);
+        }
         Ok(SwapAndAccountMetas {
             // No direction flag: the program reads the direction from the two vaults.
             swap: Swap::Placeholder { data: None },
@@ -330,7 +411,10 @@ impl Amm for MemeticsAmm {
     }
 
     fn get_accounts_len(&self) -> usize {
-        13
+        match self.market.as_ref().and_then(|m| m.rule.as_ref()) {
+            Some(_) => 16,
+            None => 13,
+        }
     }
 
     fn is_active(&self) -> bool {

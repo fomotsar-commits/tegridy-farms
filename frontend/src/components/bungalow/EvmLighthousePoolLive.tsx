@@ -15,6 +15,7 @@ import { useOnStakesChanged } from '../../lib/harvest/stakesChanged';
 import { FinePrint } from '../ui/FinePrint';
 import { Tell } from '../ui/Tell';
 import { rewardsEndedLine, rewardsHaveEnded, rewardsZeroLine } from '../../lib/rewardsEnded';
+import { publishRewardLevel, windowRewardLevel } from '../../lib/rewardLevel';
 
 import { PositionMark, positionHost } from '../ui/PositionMark';
 /**
@@ -196,6 +197,10 @@ export function EvmLighthousePoolLive({ bungalow, harvest }: { bungalow: Bungalo
   const rewardsEnded = rewardsHaveEnded(periodFinishRaw, nowSecs);
   const paysNothing = !rewardsEnded && notPaying;
   const stakeClosed = rewardsEnded || paysNothing || periodFinishRaw === null || big(2) === null;
+  // What the page's big word is filled to: how much of the funded window is still ahead.
+  const rewardLevel = identityMismatch ? null : windowRewardLevel({ rateRaw: big(2), finishSecs: big(3), durationSecs: big(4) }, Number(nowSecs));
+  useEffect(() => publishRewardLevel(bungalow.id, rewardLevel));
+  useEffect(() => () => publishRewardLevel(bungalow.id, null), [bungalow.id]);
 
   return (
     <div className={positionHost('relative isolate overflow-hidden rounded-2xl glass-card-animated', userStakedRaw !== null && userStakedRaw > 0n)} style={{ border: '1px solid var(--color-purple-75)' }}>

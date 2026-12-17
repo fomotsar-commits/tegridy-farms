@@ -944,9 +944,16 @@ describe('a swap that lands is counted once, and nothing else is', () => {
     expect(tracked.mock.calls).toEqual([['solana_swap', { pay: 'SOL', buy: 'unnamed', route: 'island-basket', size: 'sol:1-10' }]]);
   });
 
-  it('a transaction that is not a swap (a curve buy) counts nothing', async () => {
+  it('a launch curve buy that lands is a swap too, on its own route', async () => {
     const { chain, p } = await preparedBuy();
     expect(await submitPrepared(W(chain), walletSigner(), p, deps)).toMatchObject({ status: 'confirmed' });
+    expect(tracked.mock.calls).toEqual([['solana_swap', expect.objectContaining({ pay: 'SOL', route: 'launch-curve' })]]);
+  });
+
+  it('a transaction that is not a swap or an add (a listing’s close) counts nothing', async () => {
+    const { chain, p } = await preparedBuy();
+    const close = { ...p, summary: { kind: 'lp-withdraw' } } as unknown as typeof p;
+    expect(await submitPrepared(W(chain), walletSigner(), close, deps)).toMatchObject({ status: 'confirmed' });
     expect(tracked).not.toHaveBeenCalled();
   });
 

@@ -38,6 +38,7 @@ import { Tell } from '../ui/Tell';
 import { rewardsEndedLine } from '../../lib/rewardsEnded';
 import { Reveal } from '../motion/Reveal';
 import { publishLadderPick, type LadderPick } from '../../lib/ladderPick';
+import { ladderRewardLevel, publishRewardLevel } from '../../lib/rewardLevel';
 import { LadderHouse } from '../dwg/LadderHouse';
 import { DUR, EASE_OUT, pressTap, staggerContainer, staggerItem } from '../../lib/motion';
 
@@ -516,6 +517,12 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
     publishLadderPick(bungalow.id, pick);
     return () => publishLadderPick(bungalow.id, null);
   }, [compact, bungalow.id, pick]);
+  // And what its big word is filled to: the share of the rewards still to be paid.
+  const rewardLevel = pool && !identityMismatch ? ladderRewardLevel(pool, nowSec) : null;
+  useEffect(() => {
+    if (!compact) publishRewardLevel(bungalow.id, rewardLevel);
+  });
+  useEffect(() => (compact ? undefined : () => publishRewardLevel(bungalow.id, null)), [compact, bungalow.id]);
 
   return (
     <Reveal className="s01-still">

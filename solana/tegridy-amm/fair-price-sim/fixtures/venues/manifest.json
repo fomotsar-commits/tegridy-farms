@@ -1,0 +1,70 @@
+{
+  "slot": 482281131,
+  "rpc": "https://api.mainnet-beta.solana.com",
+  "pumpswap": {
+    "global_config": {
+      "address": "ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw",
+      "exists": true
+    },
+    "protocol_fee_recipient": {
+      "address": "2aSWZ3QXsNLVVBr1UB1HxSw7sqMRR2pv2qa5ohsTi5Gp",
+      "exists": true
+    },
+    "protocol_fee_recipient_token_account": {
+      "address": "CsDLPvWtEm5hZHVzPwxsZaurz19Lu4aGWo6twx65tZ1r",
+      "exists": true
+    },
+    "coin_creator_vault_authority": {
+      "address": "EWoBu6u9qRqMZ364a7UkcQnBdk3Bx9ia4Ru8vNCSkHgM",
+      "exists": false
+    },
+    "coin_creator_vault_ata": {
+      "address": "CYrpkD5yiPZ13F4S8yPQM7yRSfpVrvMkm2H3gVJXvLGk",
+      "exists": true
+    },
+    "global_volume_accumulator": {
+      "address": "C2aFPdENg4A2HQsmrd5rTw5TaYBX5Ku887cWjbFKtZpw",
+      "exists": true
+    },
+    "fee_config": {
+      "address": "5PHirr8joyTMp9JMm6nW7hNDVyEYdkzDqazxPD7RaTjx",
+      "exists": true
+    },
+    "event_authority": {
+      "address": "GS4CU59F31iL7aR2Q8zVS8DRrcRnXX1yjQ66TqNVQnaR",
+      "exists": true
+    },
+    "pool_v2": {
+      "address": "7GgcWpwcSfRiyBctY3iNYrVJ391QMZbKgRcjwVUCe7VQ",
+      "exists": false
+    },
+    "buyback_fee_recipient": {
+      "address": "5YxQFdt3Tr9zJLvkFccqXVUwhdTWJQc1fFg2YPbxvxeD",
+      "exists": true
+    },
+    "buyback_fee_recipient_token_account": {
+      "address": "HjQjngTDqoHE6aaGhUqfz9aQ7WZcBRjy5xB8PScLSr8i",
+      "exists": true
+    }
+  },
+  "programs": {
+    "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA": {
+      "program_data": "6naEzKeUuFh1Jeeu51NXQgr5qkXgXtc9WKNct4xynVJc",
+      "deployed_slot": 477469907,
+      "bytes": 1274264,
+      "sha256": "74db8c466746205890d3b5a2d46ef39139b1b1dcce92162d311d04fce295c2d7"
+    },
+    "pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ": {
+      "program_data": "75Uu23mqWBb8LM8vDppqC1mQAnCcBuLXhVaDezVMQLRw",
+      "deployed_slot": 471854409,
+      "bytes": 916440,
+      "sha256": "a2f8ffec6c018fd5d006041753c59fc47c29dfd572759264045b6fa03b8a2957"
+    },
+    "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8": {
+      "program_data": "A7ZG7ByDi8DpzT9Ab7CiXhvgYTJQmaDPJkMDoPitaCQV",
+      "deployed_slot": 445763204,
+      "bytes": 308616,
+      "sha256": "3849aece6fee86df0090d2824396f29220b5948da34d2ab5c7167655684a6467"
+    }
+  }
+}
