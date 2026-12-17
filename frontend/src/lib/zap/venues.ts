@@ -100,7 +100,7 @@ export function venueAvailability(id: ZapVenueId, lpFarm?: LpFarmDeposit): ZapVe
 
   const venue = LP_FARM;
   const missing: string[] = [];
-  if (!isDeployed(TEGRIDY_ROUTER_ADDRESS)) missing.push('the Tegridy router that mints the LP');
+  if (!isDeployed(TEGRIDY_ROUTER_ADDRESS)) missing.push("the venue's router that mints the LP");
   if (!isDeployed(TEGRIDY_LP_ADDRESS)) missing.push('the TOWELI/ETH LP token');
   if (!isDeployed(venue.target)) missing.push('the LP farm');
   if (missing.length > 0) {

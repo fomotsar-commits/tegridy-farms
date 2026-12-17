@@ -126,3 +126,167 @@ describe('the pour the engine draws', () => {
     }
   });
 });
+
+// HOLD THE FLOOR (island answer forty §3, piece 1): the island's additions to this engine, each marked ISLAND PAGE on its
+// page. An idle start (the floor lit around your dark brick, nothing poured), a living rest, begin (a held button starts
+// the pour), abort (let go early: the water settles), go (the signature landed: the bubble, waiting at the edge of its
+// collapse, may collapse), cross (a trade crosses the floor and pays the bricks it passes), place and phase.
+describe('the held pour (ISLAND PAGE)', () => {
+  function engine(over: Partial<Parameters<typeof startFloorMoment>[0]> = {}) {
+    const dashes: number[][] = [];
+    const gradient = { addColorStop: () => undefined };
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (_t, prop) =>
+        prop === 'createLinearGradient' || prop === 'createRadialGradient'
+          ? () => gradient
+          : prop === 'setLineDash'
+            ? (d: number[]) => void dashes.push(d)
+            : () => undefined,
+      set: () => true,
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ctx) as unknown as HTMLCanvasElement['getContext']);
+    let next: FrameRequestCallback | null = null;
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      next = cb;
+      return 1;
+    });
+    vi.stubGlobal('cancelAnimationFrame', () => {
+      next = null;
+    });
+    const ring = document.createElement('div');
+    const calls = { flashed: 0, landed: 0, paid: [] as number[] };
+    const m = startFloorMoment({
+      head: document.createElement('canvas'),
+      fx: document.createElement('canvas'),
+      ring,
+      state: 'idle',
+      wallet: WALLET,
+      symbol: 'BAYLA',
+      lps: 9,
+      reduced: false,
+      ambient: true,
+      onFlash: () => void calls.flashed++,
+      onLanded: () => void calls.landed++,
+      onPaid: (d) => void calls.paid.push(d),
+      ...over,
+    });
+    let now = 0;
+    /** Runs `ms` of frames, 40 ms apart. */
+    const run = (ms: number) => {
+      const end = now + ms;
+      while (now <= end && next) {
+        const cb: FrameRequestCallback = next;
+        next = null;
+        cb(now);
+        now += 40;
+      }
+    };
+    return { m, ring, calls, run, dashes, looping: () => next !== null };
+  }
+
+  it('idle: nothing poured, the ring dark, your brick dark with its dashed edge moving, the water still living', () => {
+    const e = engine();
+    e.run(2_000);
+    expect(e.m.phase()).toBe(-1);
+    expect(e.ring.dataset.floor).toBeUndefined();
+    expect(e.calls.flashed).toBe(0);
+    expect(e.dashes.some((d) => d.length === 2 && d[0] === 3 && d[1] === 3)).toBe(true);
+    expect(e.looping()).toBe(true);
+    expect(e.m.place()).toMatchObject({ w: expect.any(Number), h: expect.any(Number) });
+  });
+
+  it('begin starts the pour, and it waits at the edge of the collapse until go: then the flash, the landing, the ring lit', () => {
+    const e = engine();
+    e.run(400);
+    e.m.begin();
+    e.run(6_000);
+    expect(e.m.phase()).toBeGreaterThan(2);
+    expect(e.m.phase()).toBeLessThan(2.35);
+    expect(e.calls.flashed).toBe(0);
+    e.m.go();
+    e.run(3_000);
+    expect(e.calls.flashed).toBe(1);
+    expect(e.calls.landed).toBe(1);
+    expect(e.ring.dataset.floor).toBe('lit');
+  });
+
+  it('abort before the flash: nothing more plays, the water settles; after the flash it is too late to abort', () => {
+    const e = engine();
+    e.m.begin();
+    e.run(1_200);
+    e.m.abort();
+    expect(e.m.phase()).toBe(-1);
+    e.run(4_000);
+    expect(e.calls.flashed).toBe(0);
+    const f = engine();
+    f.m.begin();
+    f.m.go();
+    f.run(2_700);
+    expect(f.calls.flashed).toBe(1);
+    f.m.abort();
+    expect(f.m.phase()).toBeGreaterThan(2.5);
+    f.run(2_000);
+    expect(f.calls.landed).toBe(1);
+  });
+
+  it('a begin while a moment plays is ignored; once it has landed a begin starts the next', () => {
+    const e = engine();
+    e.m.begin();
+    e.run(800);
+    const at = e.m.phase();
+    e.m.begin();
+    expect(e.m.phase()).toBeGreaterThanOrEqual(at);
+    e.m.go();
+    e.run(4_000);
+    expect(e.calls.landed).toBe(1);
+    e.m.begin();
+    expect(e.m.phase()).toBeLessThan(0.1);
+  });
+
+  it('cross: a trade’s wave reaches your brick and pays it once, a buy +1 and a sale -1', () => {
+    const e = engine();
+    e.m.cross(1);
+    e.run(2_200);
+    e.m.cross(-1);
+    e.run(2_200);
+    expect(e.calls.paid).toEqual([1, -1]);
+  });
+
+  it('rest: lit at once and still moving, where lit is a still', () => {
+    const e = engine({ state: 'rest' });
+    expect(e.ring.dataset.floor).toBe('lit');
+    expect(e.calls.landed).toBe(1);
+    expect(e.looping()).toBe(true);
+    const l = engine({ state: 'lit' });
+    expect(l.ring.dataset.floor).toBe('lit');
+    expect(l.looping()).toBe(false);
+  });
+
+  it('reduced motion: a second held pour runs too, though the first stopped the loop once it settled', () => {
+    const e = engine({ reduced: true });
+    e.m.begin();
+    e.run(3_000);
+    e.m.go();
+    e.run(8_000);
+    expect(e.calls.landed).toBe(1);
+    // Settled into its still: the loop is stopped, as reduced motion asks.
+    expect(e.looping()).toBe(false);
+    e.m.begin();
+    expect(e.looping()).toBe(true);
+    e.run(3_000);
+    expect(e.m.phase()).toBeGreaterThan(1);
+    e.m.go();
+    e.run(8_000);
+    expect(e.calls.landed).toBe(2);
+  });
+
+  it('a lit still starts its loop for a held pour; a stopped engine starts nothing', () => {
+    const l = engine({ state: 'lit' });
+    l.m.begin();
+    expect(l.looping()).toBe(true);
+    const s = engine();
+    s.m.stop();
+    s.m.begin();
+    expect(s.looping()).toBe(false);
+  });
+});

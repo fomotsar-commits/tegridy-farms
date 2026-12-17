@@ -5,8 +5,10 @@ import { quoteOwnPool, type OwnPoolQuote } from '../cpswap/read';
 import { getMultipleAccounts, type RawAccount } from '../lp/accounts';
 import { findPools, type PoolView, type ReadPoolsOptions } from '../lp/poolFinder';
 import { poolFeesOf } from '../lp/liquidityMath';
-import { readPair, type QuoteCoin } from '../lp/quotes';
-import { BUILDABLE_EXTENSIONS, decodeMintAccount, extensionPlain } from '../lp/tokenSafety';
+import { isWithdrawOnly, outsideSideOf, readPair, type QuoteCoin } from '../lp/quotes';
+import { BUILDABLE_EXTENSIONS, classifyToken, decodeMintAccount, extensionPlain } from '../lp/tokenSafety';
+import { pairingCoinOf } from '../lp/outsideCoin';
+import { metadataPda } from '../../launcher/solana/write/metaplex';
 import { feeNow, type TransferFeeConfig } from '../lp/transferFee';
 import type { RouteCandidate } from '../route';
 
@@ -19,7 +21,7 @@ import type { RouteCandidate } from '../route';
  */
 
 export type VenuePoolsRead =
-  /** Neither side is a coin our pools pair a token with, so no pool was looked for. */
+  /** Neither side can be the coin a pool of ours is priced in, so no pool was looked for. */
   | { kind: 'not-searched' }
   | { kind: 'unread'; detail: string }
   | {
@@ -65,11 +67,15 @@ export async function readVenuePools(
   outputMint: string,
   opts: ReadPoolsOptions & { fetchImpl?: typeof fetch; also?: readonly string[] },
 ): Promise<VenuePoolsRead> {
-  const pair = readPair(inputMint, outputMint);
-  if (!pair) return { kind: 'not-searched' };
   try {
+    // A listed coin prices the pool; for two coins off the list, the side rule does (quotes.ts).
+    const listed = readPair(inputMint, outputMint);
+    const pair = listed ?? (inputMint === outputMint ? null : await outsidePair(rpc, inputMint, outputMint));
+    if (!pair) return { kind: 'not-searched' };
+    // An outside coin's own pool address is worked out too (poolFinder.ts `knownPoolAddresses`).
+    const searchOpts = listed ? opts : { ...opts, pairWith: [pair.quote.mint] };
     const [found, [mint]] = await Promise.all([
-      findPools(rpc, new PublicKey(pair.tokenMint), opts),
+      findPools(rpc, new PublicKey(pair.tokenMint), searchOpts),
       getMultipleAccounts(rpc, [pair.tokenMint]),
     ]);
     if (found.kind === 'unread') return { kind: 'unread', detail: found.detail };
@@ -89,6 +95,22 @@ export async function readVenuePools(
   } catch (e) {
     return { kind: 'unread', detail: clipDetail(e) };
   }
+}
+
+/**
+ * A pair of two coins off the list, read from both mints and their name records: the coin
+ * a pool of the two is priced in (quotes.ts `outsideSideOf`), as the pools page reads it
+ * (outsideCoin.ts `pairingCoinOf`), and the other, its token. Null when either mint is not
+ * there, or the coin that would price it cannot (one that keeps back part of every
+ * transfer): no pool of ours is read that way.
+ */
+async function outsidePair(rpc: SolanaRpc, a: string, b: string): Promise<{ quote: QuoteCoin; tokenMint: string } | null> {
+  const [ma, mb, na, nb] = await getMultipleAccounts(rpc, [a, b, metadataPda(new PublicKey(a)).toBase58(), metadataPda(new PublicKey(b)).toBase58()]);
+  if (!ma || !mb) return null;
+  const side = outsideSideOf({ mint: a, program: ma.owner }, { mint: b, program: mb.owner });
+  if (!side) return null;
+  const coin = side.quoteMint === a ? pairingCoinOf(classifyToken(a, ma, na ?? null)) : pairingCoinOf(classifyToken(b, mb, nb ?? null));
+  return coin.ok ? { quote: coin.coin, tokenMint: side.tokenMint } : null;
 }
 
 /** Is this body a pool list as the index gives one (lp/poolIndex.ts reads the rest)? */
@@ -145,6 +167,8 @@ export function quoteVenuePools(
 ): { state: OwnPoolsState; candidates: VenuePoolCandidate[] } {
   if (read.kind === 'not-searched') return { state: 'not-searched', candidates: [] };
   if (read.kind === 'unread') return { state: 'error', candidates: [] };
+  // A pair priced in a delisted coin: its pools are withdraw-only (quotes.ts), so none is quoted.
+  if (isWithdrawOnly(read.quote)) return { state: read.pools.length ? 'unquotable' : read.complete ? 'absent' : 'error', candidates: [] };
   // The pool opens by the chain's clock. The viewer's stands in only for this estimate:
   // the builder reads the chain's again and refuses without it.
   const now = read.chainNow !== null ? Number(read.chainNow) : viewerNowSecs;

@@ -355,6 +355,22 @@ describe('the door’s link', () => {
     expect(screen.getByTestId('lp-door')).toContainElement(panel);
   });
 
+  // A link (or the island's sheet) opens its form with no press. The hold armed then anyway, on
+  // the spot of the last press, the button that opened the sheet: Back there, 0.7 s later, did
+  // nothing the first time (Fable re-read at 390, 2026-11-25).
+  it('holds no tap: no press asked for it', () => {
+    const sol = view();
+    const finger = { clientX: 180, clientY: 120 };
+    const opener = document.body.appendChild(document.createElement('button'));
+    fireEvent.pointerDown(opener, finger);
+    opener.remove();
+    mount(readers([sol]), `/pools?mint=${M}&task=add&pool=${sol.address}`);
+    const back = document.body.appendChild(document.createElement('button'));
+    fireEvent.pointerDown(back, finger);
+    expect(fireEvent.click(back, finger)).toBe(true);
+    back.remove();
+  });
+
   it('with no pool named, ends in the SOL pool, never a deeper pool paired with another coin', async () => {
     const usdc = view({ quote: USDC_QUOTE, q: 100_000n * 10n ** 6n });
     const sol = view();
@@ -479,16 +495,18 @@ describe('the list of every pool', () => {
 // once, under "Deposits: refused here". A pool on the launch tier without a launch is in neither.
 describe('a pool that refuses deposits, for every reason', () => {
   const T22 = new PublicKey(TOKEN_2022_NATIVE_MINT);
-  const cases: { name: string; pool: () => PoolView; safety?: (mint: string) => TokenSafety; reason: string }[] = [
+  // `noPrice`: Jupiter answers that the token has no route, so nothing can stand in for its market price.
+  const cases: { name: string; pool: () => PoolView; safety?: (mint: string) => TokenSafety; reason: string; noPrice?: true }[] = [
     { name: 'Adding off', pool: () => view({ status: POOL_STATUS_DISABLE_DEPOSIT }), reason: 'Deposits are switched off on this pool.' },
     { name: 'Removing off', pool: () => view({ status: POOL_STATUS_DISABLE_WITHDRAW }), reason: 'Withdrawals are switched off on this pool, so money put in now could not be taken out.' },
     { name: 'Trading off', pool: () => view({ status: POOL_STATUS_DISABLE_SWAP }), reason: 'Swaps are switched off on this pool, so liquidity here earns nothing.' },
     { name: 'a status this site does not know', pool: () => view({ status: 8 }), reason: 'The pool has a status setting this site does not know (8).' },
-    { name: 'Frozen', pool: () => ({ ...view(), vaultsFrozen: true }), reason: `One of this pool’s vaults is frozen by ${vaultFreezer(SOL_QUOTE)}, so nothing can move in or out of it.` },
+    { name: 'Frozen', pool: () => ({ ...view(), vaultsFrozen: true }), reason: `This pool’s own account for one of its coins is frozen by ${vaultFreezer(SOL_QUOTE)}, so nothing can move in or out of the pool.` },
     { name: 'Trading not open yet', pool: () => view({ openTime: 2_000n }), reason: 'Deposits wait until then.' },
     { name: 'Trading blocked for years', pool: () => view({ openTime: 10n ** 10n }), reason: 'Liquidity added before then earns nothing.' },
     { name: 'empty on one side', pool: () => view({ t: 0n }), reason: 'The pool is empty on one side, so it has no price.' },
-    { name: 'Almost empty', pool: () => view({ lpSupply: 1_100n }), reason: NEARLY_EMPTY },
+    // With a market price it is restarted instead (restart.ts): the test after these.
+    { name: 'Almost empty, with no market price', pool: () => view({ lpSupply: 1_100n }), reason: NEARLY_EMPTY, noPrice: true },
     { name: 'SOL under the newer token program', pool: () => view({ mint: T22 }), reason: 'This is SOL under the newer token program. This site does not add to a pool for it.' },
     { name: 'a token that does not exist', pool: () => view(), safety: (mint) => ({ kind: 'absent', mint }), reason: 'The token does not exist.' },
     {
@@ -499,21 +517,29 @@ describe('a pool that refuses deposits, for every reason', () => {
     },
   ];
 
-  function mountList(v: PoolView, safety: TokenSafety) {
+  function mountList(v: PoolView, safety: TokenSafety, noPrice = false) {
     const r = readers([v], { kind: 'ok', list: { pools: [v], unread: 0, truncated: false, chainNow: 1_000n, safety: new Map([[v.tokenMint, safety]]) } });
     r.safety = vi.fn(async () => new Map([[v.tokenMint, safety]]));
+    if (noPrice) r.outsidePrice = vi.fn(async () => ({ kind: 'no-route' as const, detail: 'Jupiter has no route for this token' }));
     mount(r, '/pools');
   }
 
   it.each(cases)('$name: the row’s Add looks off and opens the card, which says the reason once', async (c) => {
     const v = c.pool();
-    mountList(v, c.safety?.(v.tokenMint) ?? { ...okToken, mint: v.tokenMint });
+    mountList(v, c.safety?.(v.tokenMint) ?? { ...okToken, mint: v.tokenMint }, c.noPrice);
     const [row] = await screen.findAllByTestId('lp-all-pools-row');
     const add = within(row!).getByRole('button', { name: /^Add to / });
     expect(add).toHaveAttribute('aria-disabled', 'true');
     expect(add).not.toHaveClass('btn-primary');
+    // Where focus is when the reason lands: an observer's callback runs after the commit's layout
+    // effects and before its passive ones (NOTES 2026-10-10), as the frame that first shows it.
+    let focusAtWhy: Element | null | undefined;
+    const atWhy = new MutationObserver(() => {
+      if (focusAtWhy === undefined && document.querySelector('[data-testid="lp-wish-why"]')) focusAtWhy = document.activeElement;
+    });
+    atWhy.observe(document.body, { childList: true, subtree: true });
     fireEvent.click(add);
-    const why = await screen.findByTestId('lp-wish-why', {}, { timeout: 8_000 });
+    const why = await screen.findByTestId('lp-wish-why', {}, { timeout: 8_000 }).finally(() => atWhy.disconnect());
     const card = cardOf(v.address);
     expect(card).toHaveAttribute('data-deposits', 'refused');
     expect(card).toContainElement(why);
@@ -524,14 +550,35 @@ describe('a pool that refuses deposits, for every reason', () => {
     const deposits = within(card).getByTestId('lp-pool-deposits');
     expect(within(deposits).getByText('Deposits: refused here')).toHaveClass('text-rose-300/90');
     expect(deposits).toHaveTextContent(c.reason);
-    // A screen reader landing on the heading still hears the reason. The card's effect moves
-    // focus just after it draws, so wait for it rather than racing it.
+    // A screen reader landing on the heading still hears the reason. The heading holds focus
+    // from the frame the reason is drawn in, so nothing here waits for it.
     const heading = within(card).getByRole('heading', { level: 3 });
-    await waitFor(() => expect(heading).toHaveFocus());
+    expect(focusAtWhy, 'focus when the reason was drawn').toBe(heading);
+    expect(heading).toHaveFocus();
     const described = heading.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent ?? '');
     expect(described.join(' ')).toContain(c.reason);
     expect(screen.queryByTestId('lp-one-coin-panel')).toBeNull();
     expect(screen.queryByTestId('lp-add-panel')).toBeNull();
+  }, 20_000);
+
+  // Owner, 2026-11-26: "allow the new person to use market price". The same almost empty pool,
+  // with Jupiter's price read: its card opens the restart form, never an ordinary add.
+  it('Almost empty, at a market price: the row’s press opens the card’s restart form', async () => {
+    // Everyone has left (the locked 100 shares alone). 10 SOL against 800 tokens: 0.0125 SOL a token, 25% above Jupiter's 0.01.
+    const v = view({ lpSupply: 100n, t: 800n * UNIT });
+    mountList(v, { ...okToken, mint: v.tokenMint });
+    const [row] = await screen.findAllByTestId('lp-all-pools-row');
+    fireEvent.click(within(row!).getByRole('button', { name: /^(Add to|Restart) / }));
+    const panel = await screen.findByTestId('lp-add-panel', {}, { timeout: 8_000 });
+    expect(panel).toHaveTextContent('Restart this pool at the market price');
+    expect(within(panel).getByRole('button', { name: 'Review: restart this pool' })).toBeInTheDocument();
+    const card = cardOf(v.address);
+    const deposits = within(card).getByTestId('lp-pool-deposits');
+    expect(deposits).toHaveTextContent('Deposits: only as a restart at the market price');
+    // The pool's own price is off the market, and a restart sets it: that gap is no warning on this card.
+    expect(deposits).not.toHaveTextContent('the outside price');
+    expect(screen.queryByTestId('lp-wish-why')).toBeNull();
+    expect(screen.queryByTestId('lp-one-coin-panel')).toBeNull();
   }, 20_000);
 
   it('a pool that takes deposits keeps its green Add', async () => {
@@ -555,7 +602,7 @@ describe('the screen the door opens', () => {
 
   it('says what the share is in one sentence, and the vault risk is one closed Risks under the button', async () => {
     const panel = await door();
-    expect(within(panel).getByTestId('lp-one-what')).toHaveTextContent("A share of the CORN/SOL pool and its fee on every trade. No lock, but the team's vault can pause removing.");
+    expect(within(panel).getByTestId('lp-one-what')).toHaveTextContent("A share of the CORN/SOL pool and its fee on every trade. No lock; the team's vault can switch off withdrawals.");
     const review = within(panel).getByRole('button', { name: 'Review: add with one coin' });
     // Off the page (owner, 2026-10-17: "remove this warning from everywhere"), one press away.
     const risk = within(panel).getByTestId('lp-one-risk');
@@ -569,10 +616,12 @@ describe('the screen the door opens', () => {
 
   // The team's vault can switch removing off on any of our pools (update_pool_status, admin only),
   // so the panel may not promise a removal "any time", as the pools page may not (PoolsPage.test.tsx).
-  it('never promises withdrawing any time, and says the vault can pause removing', async () => {
+  it('never promises withdrawing any time, and says the vault can switch off withdrawals', async () => {
     const panel = await door();
     expect(panel.textContent).not.toMatch(/\bany ?time\b/i);
-    expect(within(panel).getByTestId('lp-one-what')).toHaveTextContent(/vault can pause removing/);
+    expect(within(panel).getByTestId('lp-one-what')).toHaveTextContent(/vault can switch off withdrawals/);
+    // The same words as the Risks line under it: one name for the one power.
+    expect(panel.textContent).not.toMatch(/pause removing/);
   });
 
   it('a percent fills the amount from the wallet: 50% is half of Max', async () => {

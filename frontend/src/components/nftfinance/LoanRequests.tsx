@@ -29,6 +29,7 @@ import { useSafeConnectModal } from '../../hooks/useSafeConnectModal';
 import { surfaceTxError } from '../../lib/txErrors';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Stat, StatGrid } from '../ui/Tell';
 import { BoxHint, PresetRow } from './nftLendingBits';
 import {
   CARD_BG,
@@ -42,6 +43,7 @@ import {
   bpsToPercent,
   collectionSymbol,
   fmtWeth,
+  fmtWethUp,
   formatDue,
   formatDuration,
   newOfferId,
@@ -64,8 +66,10 @@ const INPUT =
   'dwg-field w-full min-h-[44px] rounded-xl px-4 py-2 text-white text-[13px] bg-transparent outline-none focus:ring-1 focus:ring-purple-500/50 placeholder:text-white/85';
 const ROW_BG = 'rgba(13,21,48,0.8)';
 
-function termsLine(r: LoanRequestJson): string {
-  return `${fmtWeth(BigInt(r.principalAmount))} WETH · up to ${bpsToPercent(Number(r.maxAprBps))}% APR · ${formatDuration(Number(r.duration))}`;
+// `amount` writes the principal from the reader's side: cut for the borrower who would receive
+// it, rounded up (fmtWethUp) for a lender who would put it up.
+function termsLine(r: LoanRequestJson, amount = fmtWeth): string {
+  return `${amount(BigInt(r.principalAmount))} WETH · up to ${bpsToPercent(Number(r.maxAprBps))}% APR · ${formatDuration(Number(r.duration))}`;
 }
 
 function nftName(r: LoanRequestJson): string {
@@ -372,10 +376,12 @@ export function AskForLoan({ filterCollection, liveOffers }: { filterCollection?
           <PresetRow label="Keep asking for" presets={ASK_OPEN_PRESETS} value={openFor} onChange={setOpenFor} />
 
           {atMost !== null && principalWei !== null && (
-            <p className="text-white/85 text-[12px]" style={LABEL_STYLE} data-testid="ask-at-most">
-              At your highest rate, repaying at the end costs {fmtWeth(atMost, 6)} WETH for {fmtWeth(principalWei)} WETH borrowed. Lenders see that
-              rate and may offer a lower one.
-            </p>
+            <StatGrid testId="ask-at-most">
+              <Stat label="Repay at most, at term" value={fmtWethUp(atMost, 6)} unit="WETH">
+                At your highest rate, repaying at the end costs {fmtWethUp(atMost, 6)} WETH for {fmtWeth(principalWei)} WETH borrowed. Lenders see that
+                rate and may offer a lower one.
+              </Stat>
+            </StatGrid>
           )}
 
           <button
@@ -448,7 +454,7 @@ export function BorrowerRequests({ collection, onOffer }: { collection: Address;
       <CardArt pageId="nft-finance" idx={29} />
       <div>
         <p className="text-white text-[15px] font-semibold" style={LABEL_STYLE}>Borrowers asking</p>
-        <p className="text-white/80 text-[12px]" style={LABEL_STYLE}>Each holds the NFT now. Press one to fill in an offer for it.</p>
+        <p className="text-white/80 text-[12px]" style={LABEL_STYLE}>Each holds the NFT now. Press one to offer.</p>
       </div>
       <ul className="space-y-2">
         {shown.map(({ row }) => {
@@ -462,7 +468,7 @@ export function BorrowerRequests({ collection, onOffer }: { collection: Address;
             >
               <div>
                 <p className="text-white text-[13px] font-semibold font-mono">{nftName(r)}</p>
-                <p className="text-white/80 text-[12px]">{termsLine(r)}</p>
+                <p className="text-white/80 text-[12px]">{termsLine(r, fmtWethUp)}</p>
                 <p className="text-white/70 text-[11px] font-mono">{shortenAddress(r.borrower)}</p>
               </div>
               <button type="button" onClick={() => onOffer(r)} className="btn-primary min-h-[44px] px-4 rounded-xl text-[13px]" aria-label={`Offer on ${nftName(r)}`}>

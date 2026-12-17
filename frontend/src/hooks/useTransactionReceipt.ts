@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useCallback } from 'react';
 import { useWaitForTransactionReceipt } from 'wagmi';
-import { isRevertedReceiptError, noteReplacement, receiptOutcome } from '../lib/txErrors';
+import { isRevertedReceiptError, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome } from '../lib/txErrors';
 
 export type ReceiptType = 'swap' | 'stake' | 'unstake' | 'claim' | 'lock' | 'approve' | 'liquidity_add' | 'liquidity_remove' | 'subscribe' | 'claim_revenue';
 
@@ -115,7 +115,7 @@ export function useTrackedTransactionReceipt(
   // `error`, so the reverted branch could never fire and a reverted tx reported
   // 'confirmed' — the exact bug this wrapper exists to prevent. Read the real
   // shape; the test mock now mirrors real wagmi instead of the fiction.
-  const result = useWaitForTransactionReceipt({ hash, confirmations, onReplaced: noteReplacement });
+  const result = useWaitForTransactionReceipt({ hash, confirmations, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const receipt = result.data;
   // Widened to string: wagmi's error union is narrower than what the underlying
   // viem calls can throw.

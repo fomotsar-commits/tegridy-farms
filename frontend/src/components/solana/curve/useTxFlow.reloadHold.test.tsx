@@ -29,7 +29,7 @@ describe('useTxFlow holds the page from the wallet to the answer', () => {
     // Nothing is signed while a review is read: a reload here loses no transaction.
     expect(reloadHeld()).toBe(false);
 
-    let done: Promise<void> = Promise.resolve();
+    let done: Promise<unknown> = Promise.resolve();
     await act(async () => {
       done = result.current.confirm(signer);
       await vi.waitFor(() => expect(api.submitPrepared).toHaveBeenCalled());
@@ -56,7 +56,7 @@ describe('useTxFlow holds the page from the wallet to the answer', () => {
     const api = fakeApi({ submitPrepared: vi.fn(() => new Promise<TxOutcome>((r) => (answer = r))) });
     const { result, unmount } = renderHook(() => useTxFlow(api, rpc));
     await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
-    let done: Promise<void> = Promise.resolve();
+    let done: Promise<unknown> = Promise.resolve();
     await act(async () => {
       done = result.current.confirm(signer);
       await vi.waitFor(() => expect(api.submitPrepared).toHaveBeenCalled());

@@ -46,7 +46,7 @@ describe('NFT pool create form: the opening fee', () => {
   it('says what opening costs and sends the deposit plus the fee', () => {
     openDeployStep('1');
     expect(screen.getByTestId('nft-pool-opening-fee')).toHaveTextContent(
-      'Opening a pool costs 0.006 ETH, paid to the Tegridy treasury on top of your deposit.',
+      "Opening a pool costs 0.006 ETH, paid to the venue's treasury on top of your deposit.",
     );
     expect(screen.getByText('1.006 ETH')).toBeInTheDocument(); // "You send"
 

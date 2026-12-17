@@ -142,10 +142,10 @@ export function TapeReadLedger({
             {board.fillsRead} fill{board.fillsRead === 1 ? '' : 's'} read from {readCount} pool
             {readCount === 1 ? '' : 's'}
             {board.unattributedFills > 0
-              ? ` · ${board.unattributedFills} with no sender address upstream (counted, not ranked)`
+              ? ` · ${board.unattributedFills} with no sender (counted, not ranked)`
               : ''}
             {board.undatedFills > 0
-              ? ` · ${board.undatedFills} with an unreadable timestamp (dropped, not dated zero)`
+              ? ` · ${board.undatedFills} undated (dropped)`
               : ''}
             .
           </p>

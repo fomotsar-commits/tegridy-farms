@@ -19,6 +19,7 @@ import {
 } from '../../lib/onramp/partnerFee';
 import { requiresSignature, type OnrampChain } from '../../lib/onramp/widgetUrl';
 import { useOnrampSession } from '../../hooks/useOnrampSession';
+import { Tell } from '../ui/Tell';
 
 export interface FiatOnrampPanelProps {
   /** The connected receiving address, or undefined when no wallet is connected. */
@@ -45,20 +46,24 @@ function PartnerFeeLine() {
   const disclosure = onrampPartnerFeeDisclosure();
   if (!disclosure.declared) {
     return (
-      <p className="text-white/40 text-[11px] leading-relaxed">
-        This venue’s share of the purchase is not declared in this build, which is not the
-        same as there being none. The partner’s checkout shows the complete breakdown —
-        their fee, the network fee and the rate — and that breakdown is the authority:
-        nothing on this page is a quote.
-      </p>
+      <div className="text-white/60 text-[11px] leading-relaxed">
+        <Tell tone="warn" short="Venue’s share: not declared, not zero">
+          This venue’s share of the purchase is not declared in this build, which is not the
+          same as there being none. The partner’s checkout shows the complete breakdown:
+          their fee, the network fee and the rate. That breakdown is the authority:
+          nothing on this page is a quote.
+        </Tell>
+      </div>
     );
   }
   return (
-    <p className="text-white/40 text-[11px] leading-relaxed">
-      This venue receives a partner fee of {formatPartnerFeeBps(disclosure.bps)} on the
-      purchase, charged by the partner on top of their own fee. Their checkout shows the
-      complete breakdown, including the rate — nothing on this page is a quote.
-    </p>
+    <div className="text-white/60 text-[11px] leading-relaxed">
+      <Tell short={`Venue gets ${formatPartnerFeeBps(disclosure.bps)}, on top of the partner’s fee`}>
+        This venue receives a partner fee of {formatPartnerFeeBps(disclosure.bps)} on the
+        purchase, charged by the partner on top of their own fee. Their checkout shows the
+        complete breakdown, including the rate: nothing on this page is a quote.
+      </Tell>
+    </div>
   );
 }
 
@@ -73,15 +78,19 @@ export function FiatOnrampPanel({ walletAddress, chain = 'ethereum' }: FiatOnram
   if (status.providers.length === 0) {
     return (
       <Shell>
-        <p className="text-white/70 text-[13px] leading-relaxed">
-          Card purchases are <strong className="text-white/85">not configured</strong> on
-          this deployment. No card rail is running here, and none is hidden behind a
-          button — there is nothing to click.
-        </p>
-        <p className="text-white/60 text-[12px] mt-2 leading-relaxed">
-          Fund your wallet by sending ETH from an exchange or another wallet you control.
-          That path needs nothing from this venue and is what most people use anyway.
-        </p>
+        <div className="text-white/70 text-[13px] leading-relaxed">
+          <Tell short="No card rail on this deployment">
+            Card purchases are <strong className="text-white/85">not configured</strong> on
+            this deployment. No card rail is running here, and none is hidden behind a
+            button: there is nothing to click.
+          </Tell>
+        </div>
+        <div className="text-white/60 text-[12px] mt-2 leading-relaxed">
+          <Tell short="Send ETH from an exchange or your other wallet">
+            Fund your wallet by sending ETH from an exchange or another wallet you control.
+            That path needs nothing from this venue and is what most people use anyway.
+          </Tell>
+        </div>
         <div className="mt-3 rounded-lg border border-white/10 bg-black/30 p-3">
           <p className="text-white/45 text-[11px] mb-1.5">
             Operator: a partner account plus these keys turn this on.
@@ -121,18 +130,22 @@ export function FiatOnrampPanel({ walletAddress, chain = 'ethereum' }: FiatOnram
         </div>
       )}
 
-      <p className="text-white/60 text-[12px] leading-relaxed mb-3">
-        {provider ? provider.descriptor.label : 'The partner'} is a licensed payment
-        provider. Clicking through opens their site in a new tab, where you enter your card
-        and identity details with them. This venue never receives them, and cannot see or
-        reverse the purchase.
-      </p>
+      <div className="text-white/60 text-[12px] leading-relaxed mb-3">
+        <Tell short="Card details go to the partner, never to us">
+          {provider ? provider.descriptor.label : 'The partner'} is a licensed payment
+          provider. Clicking through opens their site in a new tab, where you enter your card
+          and identity details with them. This venue never receives them, and cannot see or
+          reverse the purchase.
+        </Tell>
+      </div>
 
       {state.kind === 'needs-address' && (
-        <p className="text-white/50 text-[12px]">
-          Connect a wallet first — the purchase needs an address to deliver to, and this
-          page will not guess one.
-        </p>
+        <div className="text-white/60 text-[12px]">
+          <Tell short="No wallet: no address to deliver to">
+            Connect a wallet first: the purchase needs an address to deliver to, and this
+            page will not guess one.
+          </Tell>
+        </div>
       )}
 
       {state.kind === 'invalid-address' && (
@@ -156,10 +169,12 @@ export function FiatOnrampPanel({ walletAddress, chain = 'ethereum' }: FiatOnram
       )}
 
       {state.kind === 'unavailable' && (
-        <p className="text-amber-300/80 text-[12px]" role="status">
-          {state.reason} Card purchases are unavailable right now. That is an outage, not
-          a price or a limit on your account.
-        </p>
+        <div className="text-amber-300/80 text-[12px]" role="status">
+          <Tell tone="warn" short="Card purchases down right now">
+            {state.reason} Card purchases are unavailable right now. That is an outage, not
+            a price or a limit on your account.
+          </Tell>
+        </div>
       )}
 
       {state.kind === 'ready' && provider && (
@@ -175,16 +190,20 @@ export function FiatOnrampPanel({ walletAddress, chain = 'ethereum' }: FiatOnram
 
       <div className="mt-3 space-y-1.5">
         <PartnerFeeLine />
-        <p className="text-white/40 text-[11px] leading-relaxed">
-          Availability, limits and accepted payment methods are decided by the partner from
-          your own jurisdiction. This page cannot tell you whether you are eligible — their
-          checkout can, and it is the only thing that knows.
-        </p>
+        <div className="text-white/60 text-[11px] leading-relaxed">
+          <Tell short="Eligibility and limits: the partner decides">
+            Availability, limits and accepted payment methods are decided by the partner from
+            your own jurisdiction. This page cannot tell you whether you are eligible: their
+            checkout can, and it is the only thing that knows.
+          </Tell>
+        </div>
         {provider && requiresSignature(provider) && (
-          <p className="text-white/35 text-[11px] leading-relaxed">
-            {provider.descriptor.label} requires the purchase link to be signed by this
-            venue before it opens, so the button above prepares it first.
-          </p>
+          <div className="text-white/60 text-[11px] leading-relaxed">
+            <Tell short="We sign the link first">
+              {provider.descriptor.label} requires the purchase link to be signed by this
+              venue before it opens, so the button above prepares it first.
+            </Tell>
+          </div>
         )}
       </div>
     </Shell>

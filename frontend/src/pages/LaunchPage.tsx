@@ -3,7 +3,6 @@ import { m } from 'framer-motion';
 import { useAccount, useChainId, usePublicClient, useWalletClient } from 'wagmi';
 import { Link } from 'react-router-dom';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { trackPageView } from '../lib/analytics';
 import { FeatureNotDeployed } from '../components/ui/FeatureNotDeployed';
 import { LaunchExplorer } from '../components/launcher/LaunchExplorer';
 import { GardenLane } from '../components/launcher/GardenLane';
@@ -77,6 +76,7 @@ import { useTOWELIPriceOptional } from '../contexts/PriceContext';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { CardArt } from '../components/ui/CardArt';
 import { FinePrint } from '../components/ui/FinePrint';
+import { Tell } from '../components/ui/Tell';
 import { LaunchGate } from '../components/LaunchGate';
 import { VenueLaunchLines } from '../components/launcher/VenueLaunchLines';
 import { notifyBirth } from '../lib/launcher/notifyBirth';
@@ -255,7 +255,6 @@ type AttestStatus =
 
 export default function LaunchPage() {
   usePageTitle('Launch', 'Launch a token on the verifiable, V4-native venue rail.');
-  useEffect(() => { trackPageView('/launch'); }, []);
 
   const [step, setStep] = useState(0);
   const [w, setW] = useState<WizardState>(INITIAL);
@@ -705,11 +704,11 @@ function LaunchStatusBanner({ status, attest, onAttest, schemaReady, onResetLaun
         <div className="relative isolate mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100 break-words">
           <CardArt pageId="launch" idx={61} />
           <div className="font-semibold mb-1">Your launch may already be on-chain.</div>
-          <p className="text-amber-200/90 leading-relaxed">
+          <Tell tone="warn" short="Check Etherscan before retrying: twice mints a duplicate">
             The transaction was broadcast but its result didn’t come back (often an RPC timeout). It may still be
             confirming, or may already have created your token. <strong>Check your wallet or Etherscan before trying
             again</strong>: launching twice would mint a duplicate token and split your liquidity.
-          </p>
+          </Tell>
           {txUrl && (
             <a href={txUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block underline hover:text-white break-all">
               View the pending transaction on Etherscan →
@@ -753,7 +752,7 @@ function LaunchStatusBanner({ status, attest, onAttest, schemaReady, onResetLaun
         View your token’s page →
       </Link>
       <p className="text-emerald-200/60 text-xs mb-3 -mt-1">
-        Permanent, shareable, and generated from on-chain reads, not from what you typed here.
+        Permanent, shareable, built from on-chain reads, not your inputs.
       </p>
 
       <div className="text-emerald-200/90 space-y-0.5 break-all">
@@ -807,7 +806,9 @@ function LaunchStatusBanner({ status, attest, onAttest, schemaReady, onResetLaun
               {attest.phase === 'pending' ? 'Attesting…' : 'Attest disclosures on-chain'}
             </button>
             {schemaReady === false && attest.phase !== 'error' && (
-              <span className="text-white/50 text-xs break-words">Attestation isn’t live yet: the disclosure schema hasn’t been registered on-chain. Your launch is unaffected.</span>
+              <Tell short="Attestation not live yet. Your launch is unaffected">
+                Attestation isn’t live yet: the disclosure schema hasn’t been registered on-chain. Your launch is unaffected.
+              </Tell>
             )}
             {attest.phase === 'error' && <span className="text-rose-300 text-xs break-words">{attest.message}</span>}
           </div>
@@ -972,18 +973,18 @@ function PostGraduationReattest({ prefillToken }: { prefillToken?: string }) {
       </div>
 
       {state.phase === 'not-graduated' && (
-        <p className="mt-3 text-white/60 text-xs leading-relaxed break-words">
+        <Tell short="No fee stream found for this token" className="mt-3">
           No fee stream for this token in Doppler&rsquo;s StreamableFeesLocker. Either it hasn&rsquo;t graduated yet,
           or it wasn&rsquo;t launched through this rail.
-        </p>
+        </Tell>
       )}
 
       {/* Deliberately says nothing about the token — the limitation is ours, not its. */}
       {state.phase === 'unsupported' && (
-        <p className="mt-3 text-amber-300/80 text-xs leading-relaxed break-words">
+        <Tell tone="warn" short="Re-attestation not available yet: our gap, not the token's" className="mt-3">
           Automatic re-attestation isn&rsquo;t available yet. <strong className="text-amber-200">This is a gap on
           our side and says nothing about this token.</strong>
-        </p>
+        </Tell>
       )}
 
       {state.phase === 'error' && (
@@ -1015,7 +1016,9 @@ function PostGraduationReattest({ prefillToken }: { prefillToken?: string }) {
               {state.phase === 'attesting' ? 'Attesting…' : 'Attest on-chain fees'}
             </button>
             {schemaReady === false && (
-              <span className="text-white/50 text-xs break-words">Schema not registered on-chain yet: the read above is accurate, but it can&rsquo;t be attested until then.</span>
+              <Tell short="Schema not registered yet: read accurate, attest later">
+                Schema not registered on-chain yet: the read above is accurate, but it can&rsquo;t be attested until then.
+              </Tell>
             )}
           </div>
         </div>
@@ -1438,10 +1441,10 @@ function StepTier({ w, set }: { w: WizardState; set: <K extends keyof WizardStat
             )}
           </div>
           {w.numeraire === 'toweli' && (
-            <p className="text-amber-300/80 text-xs mt-2 leading-relaxed">
+            <Tell tone="warn" short="Exotic: priced in TOWELI, buyers must hold TOWELI" className="mt-2">
               Exotic launch: proceeds and the graduated pool are TOWELI-denominated, buyers must hold TOWELI, and the launch is only as
               stable as TOWELI&rsquo;s own price. Market cap is still set in USD; the curve is priced off the live TOWELI/USD rate.
-            </p>
+            </Tell>
           )}
         </div>
       )}
@@ -1482,7 +1485,7 @@ function StepTier({ w, set }: { w: WizardState; set: <K extends keyof WizardStat
           lock, not a promise). 0% = fully fair launch. Capped at the policy maximum. */}
       <Field
         label={w.premineBps > 0 ? `Team allocation: ${(w.premineBps / 100).toFixed(1)}% (vested)` : 'Team allocation: 0% (fair launch)'}
-        hint={`Reserved out of the auction and locked to you on-chain (Doppler vesting). 0% is a fully fair launch. Capped at ${MAX_PREMINE_BPS / 100}%.`}
+        hint={`Reserved from the auction, vested to you on-chain (Doppler). Max ${MAX_PREMINE_BPS / 100}%.`}
       >
         <input
           type="range"

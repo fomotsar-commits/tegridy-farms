@@ -13,6 +13,7 @@ import { HeldTimeLine } from './HeldTimeLine';
 import { noteStakesChanged, useOnStakesChanged } from '../../lib/harvest/stakesChanged';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import {
   vaultIsMateriallyEmpty,
   payingNowRate,
@@ -641,11 +642,11 @@ function Inner({ bungalow, harvest }: { bungalow: Bungalow & { stakePool: string
             no figures, and nothing below can send a transaction. Same shape and
             styling as EvmLadderPoolLive.tsx:175-180. */}
         {identityMismatch && (
-          <p className="text-[13px] rounded-lg p-3" style={{ background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.4)', color: '#fca5a5' }}>
+          <Tell tone="bad" short="Wrong staking token: nothing shown or sent">
             This pool does not stake {bungalow.symbol}. It reports {poolMint.slice(0, 6)}…{poolMint.slice(-4)} as its
             staking mint. That is a configuration error, not a network problem, so no figures are shown and nothing
             here will send a transaction.
-          </p>
+          </Tell>
         )}
 
         {pool && !identityMismatch && (
@@ -754,15 +755,15 @@ function Inner({ bungalow, harvest }: { bungalow: Bungalow & { stakePool: string
               </div>
             )}
             {funded === null && (
-              <p className="text-[12px] mb-4" style={{ color: '#f0b26b' }}>
+              <Tell tone="warn" className="mb-4" short="Reward vault: not read">
                 The reward vault could not be read. That is an outage, not a zero.
-              </p>
+              </Tell>
             )}
             {funded !== null && !vaultDry && runwaySecs !== null && (
-              <p className="text-[12px] mb-4" style={{ color: '#e3b341' }}>
+              <Tell tone="warn" className="mb-4" short={<>Vault funds about <strong>{humanDuration(runwaySecs)}</strong> of rewards</>}>
                 At today&rsquo;s stake and today&rsquo;s rate this vault funds about{' '}
                 <strong>{humanDuration(runwaySecs)}</strong> of rewards. Anything past that assumes a top-up.
-              </p>
+              </Tell>
             )}
 
             {/* ── Closed to new deposits ──────────────────────── */}
@@ -812,7 +813,7 @@ function Inner({ bungalow, harvest }: { bungalow: Bungalow & { stakePool: string
             {bungalow.depositsClosed && !publicKey && (
               <div className="rounded-xl p-4 mb-4" style={{ background: 'rgba(0,0,0,0.5)', border: '1px solid var(--color-purple-25)' }}>
                 <p className="text-white/80 text-[13px] mb-3 max-w-md leading-relaxed">
-                  Already staked here? Connect to claim rewards, or unstake once your lock opens.
+                  Already staked? Connect to claim, or unstake once your lock opens.
                 </p>
                 <button type="button" onClick={openConnect} className="btn-primary px-6 py-2.5 text-[13px]">
                   Connect Solana Wallet
@@ -1105,10 +1106,10 @@ function Inner({ bungalow, harvest }: { bungalow: Bungalow & { stakePool: string
                       : `Stake & lock for ${labelForDays(chosenDays)}`}
                   </button>
                   {!entriesKnown && entriesForWallet?.reason && (
-                    <p className="text-[11px] mt-2" style={{ color: '#f0b26b' }}>
+                    <Tell tone="warn" className="mt-2" short="Stakes not read: staking waits">
                       {entriesForWallet.reason} Staking waits until your existing stakes are
                       readable; a new stake could otherwise collide with one of them.
-                    </p>
+                    </Tell>
                   )}
                   <p className="text-white/45 text-[11px] text-center mt-2">
                     Unlocks {new Date((nowSec + chosenSecs) * 1000).toLocaleDateString()} · no early exit
@@ -1315,18 +1316,18 @@ function Inner({ bungalow, harvest }: { bungalow: Bungalow & { stakePool: string
                   })}
                 </ul>
                 {vaultDry && (
-                  <p className="text-white/45 text-[11px] mt-3">
+                  <Tell tone="warn" className="mt-3" short={<>Claims and exits <strong>revert</strong> until a top-up</>}>
                     Claims and exits <strong>revert</strong> until the vault covers what has
                     accrued. Nothing is lost: the backlog pays in full after a top-up.
-                  </p>
+                  </Tell>
                 )}
               </div>
             )}
 
             {publicKey && !entriesKnown && entriesForWallet?.reason && (
-              <p className="text-[12px] mt-1" style={{ color: '#f0b26b' }}>
+              <Tell tone="warn" className="mt-1" short="Stakes not read: not an empty list">
                 Your stakes could not be read right now. That is an outage, not an empty list.
-              </p>
+              </Tell>
             )}
 
             {action?.busy && <p className="text-white/70 text-[12px] mt-3">{action.busy}: waiting for the wallet…</p>}
@@ -1470,11 +1471,13 @@ export function LighthouseClaimStrip({ bungalow }: { bungalow: Bungalow & { stak
     };
     return (
       <div>
-        <p role="status" className="text-[12px] rounded-lg px-3 py-2 m-0" style={{ background: 'rgba(0,0,0,0.55)', border: '1px solid rgba(240,178,107,0.4)', color: '#f0b26b' }}>
-          Your {bungalow.symbol} positions could not be checked right now. That is an outage, not an
-          empty result.{' '}
+        <div role="status">
+          <Tell tone="warn" short={<>{bungalow.symbol} positions not read: not empty</>}>
+            Your {bungalow.symbol} positions could not be checked right now. That is an outage, not an
+            empty result.
+          </Tell>
           {tryAgain(retryEntries)}
-        </p>
+        </div>
         {actionLines}
       </div>
     );
@@ -1539,18 +1542,22 @@ export function LighthouseClaimStrip({ bungalow }: { bungalow: Bungalow & { stak
         </p>
       )}
       {identityMismatch && (
-        <p role="alert" className="text-[12px] rounded-lg p-3 m-0" style={{ background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.4)', color: '#fca5a5' }}>
-          This pool does not stake {sym}. It reports {poolMint.slice(0, 6)}…{poolMint.slice(-4)} as its staking
-          mint, which is a configuration error, so nothing here will send a transaction.
-        </p>
+        <div role="alert">
+          <Tell tone="bad" short="Wrong staking token: nothing will be sent">
+            This pool does not stake {sym}. It reports {poolMint.slice(0, 6)}…{poolMint.slice(-4)} as its staking
+            mint, which is a configuration error, so nothing here will send a transaction.
+          </Tell>
+        </div>
       )}
       {pool && !identityMismatch && rewardPoolsIncomplete && (
-        <p role="alert" className="text-[12px] rounded-lg px-3 py-2 m-0" style={{ background: 'rgba(0,0,0,0.55)', border: '1px solid rgba(240,178,107,0.4)', color: '#f0b26b' }}>
-          The reward program could not be read, so what your {openEntries.length === 1 ? 'position has' : 'positions have'} earned
-          is unknown right now. That is an outage, not a zero, and nothing here can be claimed or withdrawn safely
-          until it reads.{' '}
+        <div role="alert">
+          <Tell tone="warn" short="Earned: not read. Claim and withdraw wait.">
+            The reward program could not be read, so what your {openEntries.length === 1 ? 'position has' : 'positions have'} earned
+            is unknown right now. That is an outage, not a zero, and nothing here can be claimed or withdrawn safely
+            until it reads.
+          </Tell>
           {tryAgain(retryPool)}
-        </p>
+        </div>
       )}
 
       {pool && !identityMismatch && !rewardPoolsIncomplete && (
@@ -1664,10 +1671,10 @@ export function LighthouseClaimStrip({ bungalow }: { bungalow: Bungalow & { stak
           <HeldTimeLine chain={bungalow.chain} pool={bungalow.stakePool} className="mt-3" />
 
           {anyExceedsVault && (
-            <p className="text-white/55 text-[11px] mt-3 mb-0 leading-relaxed">
+            <Tell tone="warn" className="mt-3" short="Vault short: claims wait for refill">
               The reward vault cannot cover what has accrued right now, so claims wait for a top-up.
               Accrual keeps counting, and nothing is lost.
-            </p>
+            </Tell>
           )}
         </>
       )}

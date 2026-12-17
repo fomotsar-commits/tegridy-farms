@@ -6,13 +6,15 @@ import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { AnimatePresence, m } from 'framer-motion';
 import { useTheme } from '../../contexts/ThemeContext';
-import { BAR_NAV } from '../../lib/navConfig';
+import { BAR_NAV, barWordTo } from '../../lib/navConfig';
+import { useHeldFloor } from '../../lib/addRoad';
 import { opensSheet, SHEET_PRESS } from '../../lib/sheet';
 import { BaylaLine } from '../BaylaLine';
 import { safeGetItem } from '../../lib/storage';
 import { pageArt } from '../../lib/artConfig';
 import { getActiveBungalow, getBungalowIdentity, OPEN_BUNGALOWS_EVENT } from '../../lib/bungalows';
 import { useActiveBungalowId } from '../../hooks/useActiveBungalowId';
+import { useOwnLinkPress } from '../../hooks/useStayHere';
 import { hasMixedSolanaSection, isCardanoPage, isSolanaPage, isToweliRoomPage } from '../../lib/routeVoice';
 // No Cardano library: the connection's store and the address's bech32 only (lib/cardano/walletStore.ts).
 import { requestCardanoWalletList, useCardanoWallet } from '../../lib/cardano/walletStore';
@@ -124,6 +126,8 @@ export const TopNav = React.memo(function TopNav() {
   const [menuFrom, setMenuFrom] = useState<{ x: number; y: number } | null>(null);
   // Opened from the keyboard, the cursor starts in the menu's "Jump to" (NavDrawer.tsx).
   const [focusSearch, setFocusSearch] = useState(false);
+  // The bar's Add opens the floor of the coin the hand holds, as the phone bar's does (island answer forty).
+  const held = useHeldFloor();
   const openMenu = useCallback((search = false) => {
     const r = menuButtonRef.current?.getBoundingClientRect();
     setMenuFrom(r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null);
@@ -142,6 +146,7 @@ export const TopNav = React.memo(function TopNav() {
     return () => window.removeEventListener('keydown', handleShortcut);
   }, [open, openMenu]);
   const location = useLocation();
+  const ownLink = useOwnLinkPress();
   // The chip names the room and Swap follows it; both re-read on a skin switch.
   useActiveBungalowId();
   const { isDark } = useTheme();
@@ -355,9 +360,10 @@ export const TopNav = React.memo(function TopNav() {
                 URL alone: Island owns the home, each room's door and the island's pages. */}
             {BAR_NAV.map((word) => {
               const lit = word.lit(location.pathname, location.hash);
-              const to = word.to;
+              const to = barWordTo(word, held);
               return (
                 <Link key={word.label} to={to} state={opensSheet(to) ? SHEET_PRESS : undefined} aria-current={lit ? 'page' : undefined}
+                  onClick={(e) => ownLink(to, e)}
                   className={`nav-link ${lit ? 'active' : ''}`}>
                   {word.label}
                 </Link>

@@ -6,7 +6,7 @@ import { CHAIN_ID, WETH_ADDRESS } from '../../lib/constants';
 import { cowSwapAmounts, type ParsedCowSwapQuote } from '../../lib/cowSwap';
 import { COW_PARTNER_FEE_BPS } from '../../lib/cowProtocol';
 import { type TokenInfo } from '../../lib/tokenList';
-import { formatTokenAmountGrouped } from '../../lib/formatting';
+import { formatTokenAmountGrouped, localeUp } from '../../lib/formatting';
 import { VenueFeeLine } from './VenueFeeLine';
 import { FinePrint } from '../ui/FinePrint';
 
@@ -17,6 +17,12 @@ interface Props {
   slippage: number; // percent (0–20)
   /** The best on-chain "You Receive" (human units) for an honest side-by-side. */
   onChainOutputFormatted?: string;
+  /** A swap this wallet sent is not answered yet: no order is signed beside it. */
+  held?: boolean;
+  /** The held button's words, from the hold. */
+  heldLabel?: string;
+  /** The same, read at the moment of signing: another tab can send one after the press. */
+  holdsNow?: () => boolean;
 }
 
 const QUOTE_DEBOUNCE_MS = 700;
@@ -27,7 +33,7 @@ const QUOTE_DEBOUNCE_MS = 700;
  * nothing). Shows a CoW quote only when one comes back, sells ERC-20s only, and sits
  * next to the on-chain quote so the choice is visible.
  */
-export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChainOutputFormatted }: Props) {
+export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChainOutputFormatted, held = false, heldLabel = 'Waiting for your earlier swap', holdsNow }: Props) {
   const { isConnected } = useAccount();
   const chainId = useChainId();
   const cow = useCowSwap();
@@ -104,6 +110,7 @@ export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChai
       },
       sellAmount: parsedSellAmount,
       slippagePct: slippage,
+      held: holdsNow,
     });
   };
 
@@ -123,7 +130,7 @@ export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChai
       {/* Self-gated states — honest, never a fake number. */}
       {isNativeSell ? (
         <p className="mt-2 text-[10px] text-amber-300" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.8)' }}>
-          CoW sells ERC-20s. Wrap ETH to WETH (Liquidity tab) to route this trade through CoW.
+          CoW sells WETH, not ETH. Wrap it first (Liquidity tab).
         </p>
       ) : !isConnected ? (
         <p className="mt-2 text-[10px] text-white/60">Connect your wallet to price a CoW swap.</p>
@@ -170,11 +177,11 @@ export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChai
           <button
             type="button"
             onClick={handleSwap}
-            disabled={cow.isPlacing || !quote}
+            disabled={cow.isPlacing || !quote || held}
             className="mt-2 w-full py-2.5 min-h-[40px] rounded-lg text-[12px] font-semibold text-white transition-all disabled:opacity-50"
             style={{ background: 'var(--color-stan)', border: '1px solid var(--color-stan)' }}
           >
-            {cow.isPlacing ? 'Placing on CoW…' : 'Swap via CoW'}
+            {held ? heldLabel : cow.isPlacing ? 'Placing on CoW…' : 'Swap via CoW'}
           </button>
         </>
       )}
@@ -200,7 +207,7 @@ export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChai
 }
 
 function CowSwapRow({ rec }: { rec: CowSwapRecord }) {
-  const sell = Number(formatUnits(BigInt(rec.sellAmount), rec.sellToken.decimals));
+  const sell = formatUnits(BigInt(rec.sellAmount), rec.sellToken.decimals);
   const filled = rec.status === 'fulfilled' || rec.status === 'traded';
   const dead = rec.status === 'cancelled' || rec.status === 'expired';
   const label = filled ? 'Filled' : rec.status === 'cancelled' ? 'Cancelled' : rec.status === 'expired' ? 'Expired' : 'Open';
@@ -208,7 +215,7 @@ function CowSwapRow({ rec }: { rec: CowSwapRecord }) {
   return (
     <div className="flex items-center justify-between py-1">
       <span className="text-white/80 text-[10px] font-mono truncate">
-        {sell.toLocaleString(undefined, { maximumFractionDigits: 4 })} {rec.sellToken.symbol} → {rec.buyToken.symbol}
+        {localeUp(sell, 4)} {rec.sellToken.symbol} → {rec.buyToken.symbol}
       </span>
       <span className="flex items-center gap-1.5 shrink-0">
         <span className={`text-[9px] ${color}`}>{label}</span>

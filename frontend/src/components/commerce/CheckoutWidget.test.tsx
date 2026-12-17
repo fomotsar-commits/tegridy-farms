@@ -158,6 +158,8 @@ function draw(link: PaymentLinkState, invoiceId: string | null = null) {
 }
 
 beforeEach(() => {
+  // A payment a test sent is noted per invoice, and these tests share one invoice.
+  localStorage.clear();
   h.chainId = 1;
   h.code = '0x60006000';
   h.symbol = 'WETH';
@@ -341,6 +343,7 @@ describe('the receipt is judged from its logs, not announced from its status', (
     draw(verified());
     expect(await screen.findByText(/can.?t tell whether\s+the merchant was paid/i)).toBeInTheDocument();
     expect(screen.getByText(/paying again sends 1\.?0* WETH a\s+second time/i)).toBeInTheDocument();
+    expect(document.body.textContent ?? '').toContain("If your wallet or the explorer still shows it pending, don't send it again: speed it up or cancel it in your wallet.");
     expect(screen.getByRole('link', { name: /check on the explorer/i }).getAttribute('href')).toContain(HASH);
     // Neither verdict: nothing was read.
     const text = document.body.textContent ?? '';

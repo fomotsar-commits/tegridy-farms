@@ -82,7 +82,7 @@ export interface LpFailureCopy {
 // The log of a frozen account does not say which side it was, and USDC's issuer can
 // freeze as well as a token's creator can. So the words cover both sides.
 const LP_FROZEN =
-  "The issuer of the token, or of what it is paired with, has frozen an account this needs (one of the pool's vaults, or your own account for either), so nothing can move. That is the issuer's doing, not the pool program's.";
+  "The issuer of the token, or of what it is paired with, has frozen an account this needs (the pool's own account for either coin, or yours), so nothing can move. That is the issuer's doing, not the pool program's.";
 /**
  * A token program's "insufficient funds" while adding to a pool or opening one. Both
  * spend two things, the token and what it is paired with, and the log does not say which
@@ -112,6 +112,19 @@ export const LP_FAILURE_COPY: Record<Exclude<LpKind, 'lp-create'>, LpFailureCopy
     zeroTradingTokens: 'Too small: one side would round to zero. Take out a larger share, or all of it.',
     booksOff: "The pool's books did not add up when this ran (error {n}). Your shares are still in your wallet; tell us.",
     heldTooFew: 'Your wallet held fewer pool shares than this tried to take out when it ran. Read your positions again.',
+    accountFrozen: LP_FROZEN,
+    ataInvalidOwner: LP_ATA_OWNER,
+  },
+  // A restart's deposit refuses above its maxima and its check-back below its minima, both
+  // as 6005: either way the pool was not where it was read, and the whole restart undid itself.
+  'lp-restart': {
+    notApproved:
+      "Deposits or withdrawals were switched off on this pool by the pool program's admin (the team's vault) before this ran. Nothing was added.",
+    exceededSlippage:
+      'The pool changed before this ran (someone traded or added to it first), so it was no longer where it was read. The restart stopped and nothing went in; only the network fee was spent. Start over to see the new amounts.',
+    zeroTradingTokens: 'Too small to restart this pool: one side would round to zero. Put in more.',
+    booksOff: "The pool's books did not add up when this ran (error {n}). Do not add to this pool; tell us.",
+    heldTooFew: null,
     accountFrozen: LP_FROZEN,
     ataInvalidOwner: LP_ATA_OWNER,
   },
@@ -321,7 +334,7 @@ export function explainFailure(
     }
     // Both token programs number "insufficient funds" 1.
     if (program === 'other' && TOKEN_PROGRAMS.has(id) && code === 1) {
-      return { program, code, message: kind === 'lp-deposit' || kind === 'lp-create' ? LP_SHORT_OF_EITHER : 'You do not hold that many tokens.' };
+      return { program, code, message: kind === 'lp-deposit' || kind === 'lp-create' || kind === 'lp-restart' ? LP_SHORT_OF_EITHER : 'You do not hold that many tokens.' };
     }
     if (/insufficient lamports/i.test(joined)) return { program, code, message: NOT_ENOUGH_SOL };
     if (/exceeded CUs meter|Computational budget exceeded/i.test(rest)) {

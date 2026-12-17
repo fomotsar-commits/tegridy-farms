@@ -25,20 +25,20 @@ const STORAGE_KEY = 'tegridy-onboarding-seen';
 const venueSteps = [
   {
     title: 'Welcome to memetics.finance',
-    body: 'The venue of Jungle Bay Island. Bungalows for meme communities, launches that open on Heat instead of hype, and staking and swaps with every fee routed on-chain where you can read it.',
+    body: 'The venue of Jungle Bay Island. Swap, stake, add to pools and launch. Every fee is on-chain, where you can read it.',
   },
   {
     title: 'Bungalows',
-    body: 'Every island community has a door here. Enter one and the whole venue wears its skin. TOWELI keeps the classic Tegridy Farms bungalow; Bayla holds the lighthouse.',
+    body: 'Every island community has a door here. Enter one and the whole venue wears its skin.',
   },
   {
     title: 'Heat',
     // Island voice law: island-authored venue strings carry no em dashes.
-    body: 'Heat is held time, read from the island\u2019s own instrument. Launches open at a floor of proven holding. No token lists, no calendars, no exceptions. The gate refuses before anything is broadcast.',
+    body: 'Heat is held time. Hold long enough and the launch lane opens. No lists, no exceptions.',
   },
   {
     title: 'Stay Safe',
-    body: 'This is an experimental DeFi venue. Smart contract risk exists. Never invest more than you can afford to lose. Review our Risk Disclosure and Security pages.',
+    body: 'This is experimental, and contracts can fail. Never put in more than you can afford to lose. Read our Risk and Security pages.',
   },
   {
     title: 'Your First Move',
@@ -51,26 +51,23 @@ const venueSteps = [
 
 const toweliSteps = [
   // The first sentence a new visitor reads. Two chains, with Solana's swap in our own pools
-  // or through Jupiter. Of swap fees it claims only the on-chain route: a referral share,
-  // then stakers. No percentage the owner can retune (the router fee and the 20% referral
-  // share both can), and no yield not yet paid (RevenueDistributor had received 0 wei on
-  // 2026-10-10). The pool's one-sixth cut (on for TOWELI/WETH since 2026-10-16) goes to the
-  // treasury, not stakers, so this step does not mention it.
+  // or through Jupiter. Swap fees go to the venue's treasury Safe, after a referral share
+  // (owner ruling 2026-11-15); no percentage the owner can retune is stated here.
   {
     title: 'Welcome to the TOWELI bungalow',
-    body: 'An art-first protocol on Ethereum and Solana. Stake TOWELI on Ethereum and protocol swap fees route on-chain, after a referral share, to stakers in ETH; on Solana, swap in our own pools or through Jupiter and scan any token on either chain.',
+    body: "Scan any token on Ethereum or Solana. On Solana, swap in our own pools or through Jupiter. The venue's swap fees go to its treasury, after a referral share.",
   },
   {
     title: 'How It Works',
-    body: '1. Buy TOWELI on our DEX or Uniswap\n2. Stake & lock for 7 days to 4 years\n3. Earn TOWELI rewards now — plus ETH from protocol fees as the fee rail fills\n4. Longer locks = higher boost (up to 4.5x with NFT)',
+    body: '1. Buy TOWELI on our DEX or Uniswap\n2. TOWELI staking is closing: no new stakes\n3. Staked already? Claim your TOWELI on the Farm page\n4. Swap fees go to the treasury, not to stakers',
   },
   {
     title: 'Stay Safe',
-    body: 'This is an experimental DeFi protocol. Smart contract risk exists. Never invest more than you can afford to lose. Review our Risk Disclosure and Security pages.',
+    body: 'This is experimental, and contracts can fail. Never put in more than you can afford to lose. Read our Risk and Security pages.',
   },
   {
     title: 'Your First Move',
-    body: 'Head to Farm to stake TOWELI, or Trade to buy TOWELI first. Lock for 90+ days to earn a meaningful boost. JBAC NFT holders get +0.5x on top.',
+    body: 'Buy TOWELI on Trade, or claim what you staked on Farm. No new stakes.',
     cta: true,
   },
 ];
@@ -199,7 +196,7 @@ export function OnboardingModal({
             {isToweliVoice() ? (
               <Link to="/earn/toweli" onClick={close}
                 className="px-4 py-2 text-sm font-semibold rounded-lg bg-green-600 hover:bg-green-500 text-white transition-colors text-center min-h-[44px] flex items-center">
-                Start Farming
+                Go to the Farm
               </Link>
             ) : (
               <button type="button"

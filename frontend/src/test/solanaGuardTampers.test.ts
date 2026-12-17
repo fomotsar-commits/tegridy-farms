@@ -6,6 +6,7 @@
 // second check's 22 (A1 to A10 around the copies, B1 to B12 inside them) close the list.
 
 import { describe, it, expect, afterAll } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +19,7 @@ import {
   ancestorConfig,
   buildFlags,
   decodeKey,
+  encodeKey,
   // eslint-disable-next-line @typescript-eslint/ban-ts-comment
   // @ts-ignore -- plain .mjs guard script, deliberately untyped and outside src/
 } from '../../../solana/guards/key-guard.mjs';
@@ -276,6 +278,42 @@ describe('every tamper is refused by the guard whose field it is', () => {
   }
 });
 
+// A guard's verdict is read from a log, which is a pipe. Linux finishes a write that does not fit
+// it (64 KB) from the event loop, so process.exit(1) after one loses the rest, the ::error:: line
+// with it. Windows pipes block the writer, so these skip there. spawnSync's own pipe is a socket
+// pair that holds more, so bash makes a real one, read late. Its script is fixed text: the command
+// travels in GUARD_RUN, one word a line, and set -f keeps those words from globbing.
+describe.skipIf(process.platform === 'win32')('a refusal reaches a log read through a pipe', () => {
+  const LATE_READER = "set -f; IFS=$'\\n'; $GUARD_RUN | (sleep 0.3; cat); exit ${PIPESTATUS[0]}";
+  const viaPipe = (cwd: string, script: string, args: string[]) => {
+    const env = { ...process.env, GUARD_RUN: [process.execPath, join(GUARDS, script), ...args].join('\n') };
+    return spawnSync('bash', ['-c', LATE_READER], { cwd, env, encoding: 'utf-8', maxBuffer: 1 << 26 });
+  };
+
+  it('provenance prints the whole reviewed patch, then why it refuses, and exits 1', () => {
+    const root = fresh();
+    write(root, `${CP}/build.rs`, 'fn main() {}\n');
+    const r = viaPipe(root, 'provenance.mjs', ['cp-swap']);
+    const patch = readFileSync(join(GUARDS, 'upstream', 'cp-swap.diff'), 'utf-8').trimEnd();
+    expect(patch.length, 'the patch is longer than a pipe holds, or this test proves nothing').toBeGreaterThan(65536);
+    expect(r.stdout).toContain(patch);
+    expect(r.stdout).toContain('::error::cp-swap: build.rs is in our copy');
+    expect(r.status).toBe(1);
+  });
+
+  it('key-guard names every key it refuses, and exits 1', () => {
+    const root = mkdtempSync(join(tmpdir(), 'guard-pipe-'));
+    made.push(root);
+    const N = 700;
+    const keys = Array.from({ length: N }, (_, i) => encodeKey(Uint8Array.from([0xc3, i >> 8, i & 255, ...new Array(29).fill(0x5a)])));
+    // 700 refusals of about 200 bytes each, with the long file name: well over what a pipe holds.
+    write(root, `ours/${'k'.repeat(100)}.rs`, keys.map((k) => `// ${k}\n`).join(''));
+    const r = viaPipe(root, 'key-guard.mjs', ['--allow', join(GUARDS, 'allowed-keys.json'), '--deny', join(GUARDS, 'upstream', 'deny-keys.txt'), '--ours', join(root, 'ours')]);
+    expect(r.stdout.match(/^::error::.* is on no allow-list: /gm)).toHaveLength(N);
+    expect(r.status).toBe(1);
+  });
+});
+
 describe('a pin, the reviewed patch or the allow-list changes in a pull request of its own', () => {
   it('refuses other work beside a changed guard file, and passes one that is new or alone', () => {
     const pin = 'M\tsolana/guards/upstream/cp-swap.diff\nM\tsolana/tegridy-amm/programs/cp-swap/src/lib.rs\n';
@@ -284,6 +322,22 @@ describe('a pin, the reviewed patch or the allow-list changes in a pull request 
     expect(repinAlone(`${pin}M\tfrontend/src/App.tsx\n`).join('\n')).toContain('frontend/src/App.tsx: this pull request changes solana/guards/upstream/cp-swap.diff');
     expect(repinAlone('M\tsolana/guards/allowed-keys.json\nM\t.github/workflows/ci.yml\n')).toHaveLength(1);
     expect(repinAlone('A\tsolana/guards/key-guard.mjs\nM\tfrontend/src/App.tsx\n')).toEqual([]);
+  });
+
+  it("lets a re-pin move the daily sweep's two files and the build-hash file, and nothing else of the job's", () => {
+    const pin = 'M\tsolana/guards/upstream/cp-swap.diff\nM\tsolana/tegridy-amm/programs/cp-swap/src/lib.rs\n';
+    const job = 'M\tfrontend/scripts/venue-sweep.mjs\nM\tfrontend/scripts/venue-sweep.test.mjs\nM\t.github/scripts/solana-mainnet-builds.sha256\n';
+    expect(repinAlone(`${pin}${job}`)).toEqual([]);
+    for (const p of [
+      'frontend/scripts/lib/solana-signer.mjs',
+      'frontend/scripts/lib/venue-volume-chain.mjs',
+      '.github/workflows/venue-sweep.yml',
+      '.github/scripts/solana-build-pins.mjs',
+      '.github/scripts/solana-mainnet-builds.sha256.bak',
+      'frontend/scripts/venue-sweep.mjs.orig',
+    ]) {
+      expect(repinAlone(`${pin}M\t${p}\n`).join('\n')).toContain(`${p}: this pull request changes solana/guards/upstream/cp-swap.diff`);
+    }
   });
 });
 

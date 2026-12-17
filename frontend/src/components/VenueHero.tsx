@@ -4,7 +4,9 @@ import { clearFirstFrameDraft, peekFirstFrameDraft } from '../lib/firstFrameDraf
 import { heatExampleLine, VENUE, OPEN_VENUE_WELCOME_EVENT } from '../lib/arrival';
 import { heatLaunchFloor } from '../lib/heat/heatGateConfig';
 import { tierAtFloor } from '../lib/heat/heatOracle';
-import { BAR_NAV, EARN_SECTION, MENU_MARKETPLACE, NFT_FINANCE_LIVE, SWAP_SECTION } from '../lib/navConfig';
+import { BAR_NAV, barWordTo, EARN_SECTION, MENU_MARKETPLACE, NFT_FINANCE_LIVE, SWAP_SECTION } from '../lib/navConfig';
+import { useHeldFloor } from '../lib/addRoad';
+import type { Bungalow } from '../lib/bungalows';
 import { opensSheet, SHEET_PRESS } from '../lib/sheet';
 import { VenueStats } from './VenueStats';
 import { HeatCard } from './HeatCard';
@@ -38,8 +40,9 @@ const DOOR_TONES = {
 type HeroDoor = { label: string; to: string; tone: keyof typeof DOOR_TONES };
 
 /** A bar word's address, read now: the door and the word open the same thing (the Buy sheet over the home, for Trade). */
-function barTo(label: string, fallback: string): string {
-  return BAR_NAV.find((w) => w.label === label)?.to ?? fallback;
+function barTo(label: string, fallback: string, held: Bungalow | null): string {
+  const word = BAR_NAV.find((w) => w.label === label);
+  return word ? barWordTo(word, held) : fallback;
 }
 
 /**
@@ -48,11 +51,11 @@ function barTo(label: string, fallback: string): string {
  * they name the action, and each opens what the top bar's word opens. NFT loans rides the same
  * gate as its menu row. Read at render, so a room entered later moves Trade, Add and Stake with it.
  */
-function heroDoors(): HeroDoor[] {
+function heroDoors(held: Bungalow | null): HeroDoor[] {
   return [
-    { label: 'Trade', to: barTo(SWAP_SECTION.heading, SWAP_SECTION.hub), tone: 'trade' },
-    { label: 'Add', to: barTo('Add', '/pools'), tone: 'pool' },
-    { label: 'Stake', to: barTo(EARN_SECTION.heading, EARN_SECTION.hub), tone: 'stake' },
+    { label: 'Trade', to: barTo(SWAP_SECTION.heading, SWAP_SECTION.hub, held), tone: 'trade' },
+    { label: 'Add', to: barTo('Add', '/pools', held), tone: 'pool' },
+    { label: 'Stake', to: barTo(EARN_SECTION.heading, EARN_SECTION.hub, held), tone: 'stake' },
     { label: 'Scan', to: '/scan', tone: 'trust' },
     { label: MENU_MARKETPLACE.label, to: MENU_MARKETPLACE.to, tone: 'trust' },
     ...(NFT_FINANCE_LIVE ? [{ label: 'NFT loans', to: '/nft-finance', tone: 'trust' as const }] : []),
@@ -64,9 +67,11 @@ function heroDoors(): HeroDoor[] {
  * instrument and never wraps into a ragged third line on a phone. Each cell is a 44px target.
  */
 function HeroDoors() {
+  // The bar's Add and this door open the floor of the coin the hand holds (island answer forty).
+  const held = useHeldFloor();
   return (
     <nav aria-label="Island actions" data-testid="venue-hero-doors" className="mt-5 grid max-w-md grid-cols-3 gap-2 sm:gap-2.5">
-      {heroDoors().map((door) => {
+      {heroDoors(held).map((door) => {
         const tone = DOOR_TONES[door.tone];
         return (
           <Link

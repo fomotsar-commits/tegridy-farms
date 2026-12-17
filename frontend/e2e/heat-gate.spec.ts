@@ -130,7 +130,8 @@ test.describe('the launch door', () => {
     await expect(door.getByText('STALE', { exact: true })).toBeVisible();
     await expect(door.getByText(/instrument is unreachable, so the door has no reading of you yet/i)).toBeVisible();
     await expect(door.getByRole('button', { name: /read again/i })).toBeVisible();
-    await expect(door.getByText(/No verdict has been recorded against you/i)).toBeVisible();
+    await expect(door.getByText(/No verdict recorded against you/i)).toBeVisible();
+    await expect(door.getByText(/No verdict has been recorded against you/i)).toBeAttached();
 
     // AN OUTAGE IS NOT A SCORE. No verdict word, no degrees, no tier, no signature.
     await expect(door.getByText('WARM', { exact: true })).toHaveCount(0);
@@ -190,7 +191,8 @@ test.describe('the audit panel', () => {
     ).toHaveText('250°');
     await expect(door.getByText('41.20° measured against the 250° floor, short by 208.80°.')).toBeVisible();
     // A moved floor is disclosed as a present-tense fact, never substituted into history.
-    await expect(door.getByText(/The floor is 80° today\. This decision was taken against 250°/)).toBeVisible();
+    await expect(door.getByText('Floor today 80°, taken against 250°')).toBeVisible();
+    await expect(door.getByText(/The floor is 80° today\. This decision was taken against 250°/)).toBeAttached();
 
     // Reckoning date and decision time are separate fields, because they are separate facts.
     await expect(door.getByText('Island reckoned').first()).toBeVisible();
@@ -211,7 +213,8 @@ test.describe('the audit panel', () => {
     // Written by the door on read, read back by the panel — the whole round trip, in a
     // browser, which is the half no unit test can reach.
     await expect(door.getByText('62.40° measured against the 80° floor, short by 17.60°.')).toBeVisible();
-    await expect(door.getByText(/never sent anywhere, and it is not analytics/i)).toBeVisible();
+    await expect(door.getByText('Kept on this device only. Never sent.')).toBeVisible();
+    await expect(door.getByText(/never sent anywhere, and it is not analytics/i)).toBeAttached();
 
     const stored = await page.evaluate((key) => localStorage.getItem(key), AUDIT_KEY);
     expect(stored).toContain('"verdict":"COLD"');

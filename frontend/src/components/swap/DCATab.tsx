@@ -6,9 +6,10 @@ import { useDCA, DEFAULT_SLIPPAGE_BPS, MIN_SLIPPAGE_BPS, MAX_SLIPPAGE_BPS } from
 import { DEFAULT_TOKENS } from '../../lib/tokenList';
 import { InfoTooltip } from '../ui/InfoTooltip';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import { DcaYieldPanel } from '../yield/DcaYieldPanel';
 import { dcaIdleTotal } from '../../lib/yield/dcaYield';
-import { formatTokenAmount } from '../../lib/formatting';
+import { formatTokenAmount, toFixedUp } from '../../lib/formatting';
 import { getTxUrl } from '../../lib/explorer';
 import { CHAIN_ID } from '../../lib/constants';
 
@@ -88,7 +89,7 @@ export function DCATab() {
     setSlippagePct(DEFAULT_SLIPPAGE_BPS / 100);
   };
 
-  const totalCost = amount && totalSwaps ? ((parseFloat(amount) || 0) * (parseInt(totalSwaps) || 0)).toFixed(4) : '0';
+  const totalCost = amount && totalSwaps ? toFixedUp((parseFloat(amount) || 0) * (parseInt(totalSwaps) || 0), 4) : '0';
 
   // Across LIVE schedules only. The composer's own figure above is a preview of a
   // schedule that does not exist yet, and summing the two would double-count it
@@ -289,7 +290,11 @@ export function DCATab() {
               <span className="text-white text-[10px]">Unspent across {idleTotal.counted} schedule{idleTotal.counted === 1 ? '' : 's'}</span>
               <span className="text-white font-mono text-[11px]">{formatTokenAmount(idleTotal.idleAmount)} {idleTotal.denomination}</span>
             </div>
-            <p className="text-white/70 text-[10px] leading-snug mt-0.5">
+            <div className="text-white/70 text-[10px] leading-snug mt-0.5">
+              <Tell
+                tone={idleTotal.unreadable > 0 ? 'warn' : 'info'}
+                short={idleTotal.unreadable > 0 ? `In your wallet, earning nothing · ${idleTotal.unreadable} not read` : 'In your wallet, earning nothing'}
+              >
               Still in your wallet, earning nothing. Nothing here holds it.
               {idleTotal.unreadable > 0
                 ? ` ${idleTotal.unreadable} schedule${idleTotal.unreadable === 1 ? '' : 's'} could not be read and ${idleTotal.unreadable === 1 ? 'is' : 'are'} not in this total.`
@@ -297,7 +302,8 @@ export function DCATab() {
               {idleTotal.otherDenomination > 0
                 ? ` ${idleTotal.otherDenomination} schedule${idleTotal.otherDenomination === 1 ? '' : 's'} ${idleTotal.otherDenomination === 1 ? 'buys' : 'buy'} with a different token and ${idleTotal.otherDenomination === 1 ? 'is' : 'are'} counted separately, not converted.`
                 : ''}
-            </p>
+              </Tell>
+            </div>
           </div>
           {activeSchedules.map(s => (
             <div key={s.id} className="flex items-center justify-between py-2 px-2 rounded-lg hover:bg-black/60"

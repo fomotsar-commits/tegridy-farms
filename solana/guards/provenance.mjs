@@ -100,21 +100,26 @@ export const COPIES = {
     take: (p) => p.startsWith('programs/cp-swap/'),
     map: (p) => p.replace(/^programs\/cp-swap\//, ''),
     delta: 'cp-swap.diff',
-    deltaSha256: '8305d18944c8e7be301b0fcc35d8f1f5389fea45da8ef632863097693a84b629',
+    deltaSha256: '1ee97612149e835f447d8d9e37c106a4e9d8cd265484c2f96e5c489e0f84c2b1',
     patched: [
       'src/lib.rs',
       'src/error.rs',
       'src/instructions/admin/collect_fund_fee.rs',
+      'src/instructions/admin/collect_protocol_fee.rs',
       'src/instructions/admin/create_support_mint_associated.rs',
+      'src/instructions/admin/mod.rs',
       'src/instructions/admin/update_config.rs',
       'src/instructions/initialize.rs',
       'src/instructions/swap_base_input.rs',
       'src/instructions/swap_base_output.rs',
       'src/states/config.rs',
+      'src/states/mod.rs',
+      'src/states/pool.rs',
       'src/utils/token.rs',
       'Cargo.toml',
     ],
-    oursOnly: [],
+    // The fair price rule (FAIR-PRICE-PLAN.md step 2): its state and its admin instruction.
+    oursOnly: ['src/instructions/admin/set_price_reference.rs', 'src/states/fair_price.rs'],
     // The workspace cargo builds cp-swap in. Its manifest (patch tables, the release profile,
     // members) is pinned whole; its lock, for the crates cp-swap compiles; programs/ holds only
     // these folders, since each one there joins the workspace.
@@ -149,7 +154,14 @@ export const REPIN_MAY_TOUCH = [
   'frontend/src/lib/solana/clmm/ix.ts',
   'frontend/src/lib/solana/clmm/ix.test.ts',
   'frontend/src/lib/solana/clmm/__fixtures__/program-vectors.json',
+  // The daily fee sweep, whose test holds its account list equal to cp-swap's SweepFees: a patch
+  // that changes the sweep moves the job in the same pull request.
+  'frontend/scripts/venue-sweep.mjs',
+  'frontend/scripts/venue-sweep.test.mjs',
   '.github/workflows/solana-ci.yml',
+  // The mainnet build hashes solana-ci compares, once that file exists: a patch that changes a
+  // program changes its build's line in the same pull request.
+  '.github/scripts/solana-mainnet-builds.sha256',
 ];
 
 /** Line endings aside: the copies carry CRLF in places, and upstream does not. */
@@ -491,7 +503,10 @@ function main() {
   if (argv[0] === '--pr-files') {
     const problems = repinAlone(readFileSync(argv[1], 'utf-8'));
     for (const p of problems) console.log(`::error::${p}`);
-    if (problems.length) process.exit(1);
+    if (problems.length) {
+      process.exitCode = 1;
+      return;
+    }
     return console.log('no pin, patch, allow-list or guard changed alongside other work');
   }
   const names = [];
@@ -521,7 +536,9 @@ function main() {
       console.log(`${name} = ${c.repo} @ ${c.commit.slice(0, 8)} ${how} (${r.compared} upstream files compared, ${r.patched ?? 0} patched, ${r.changed} changed lines${lock})`);
     }
   }
-  if (fail) process.exit(1);
+  // exitCode, not process.exit(): a piped stdout is written by the event loop on Linux, and an
+  // exit drops what the 80 KB patch above left queued, the ::error:: lines with it.
+  if (fail) process.exitCode = 1;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) main();

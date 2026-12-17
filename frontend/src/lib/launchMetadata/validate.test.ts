@@ -478,7 +478,7 @@ describe('the signed upload message', () => {
   it('is plain English and names everything that will be pinned', () => {
     const m = uploadAuthMessage(fields);
     expect(m.split('\n')).toEqual([
-      'Tegridy launch upload v1',
+      'memetics.finance launch upload v1',
       "Sign to put your token's picture and details on IPFS. This is not a transaction and costs nothing.",
       '',
       'Name: Pepe',

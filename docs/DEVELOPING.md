@@ -1,4 +1,4 @@
-# Developing Tegridy Farms
+# Developing memetics.finance
 
 How to set up a local development environment, run the three sub-projects (contracts, frontend, indexer), and submit changes.
 
@@ -91,11 +91,11 @@ Key conventions:
 - All Solidity in `contracts/src/*.sol`; base contracts in `contracts/src/base/`; libraries in `contracts/src/lib/`.
 - All contract addresses in the frontend live in [`frontend/src/lib/constants.ts`](../frontend/src/lib/constants.ts) — nowhere else. If you need a new address, add it there.
 - All contract ABIs in the frontend live in [`frontend/src/lib/contracts.ts`](../frontend/src/lib/contracts.ts) or [`frontend/src/lib/abi-supplement.ts`](../frontend/src/lib/abi-supplement.ts) (auto-generated from `forge build` artifacts via [`frontend/scripts/extract-missing-abis.mjs`](../frontend/scripts/extract-missing-abis.mjs)).
-- In-app product copy with Randy/Tegridy voice is centralised in [`frontend/src/lib/copy.ts`](../frontend/src/lib/copy.ts) so brand changes are one-file diffs.
+- In-app product copy with Randy/TOWELI voice is centralised in [`frontend/src/lib/copy.ts`](../frontend/src/lib/copy.ts) so brand changes are one-file diffs.
 
 ## Developing a new feature
 
-1. Branch off `main`: `git checkout -b feat/short-description`
+1. Branch off `mvp-launch` (never `main`, an archived fork): `git checkout -b feat/short-description`
 2. Write a failing test first (Foundry for contracts, Vitest/Playwright for frontend — tests are WIP).
 3. Implement. Keep each PR focused on one change.
 4. Run:
@@ -159,7 +159,7 @@ E2E_SOLANA_RPC=http://127.0.0.1:18899 E2E_SOLANA_PORT=4188 E2E_SOLANA_OUT="$TEMP
 2. Write a deploy script in `contracts/script/DeployX.s.sol`.
 3. Run `forge build` to confirm it compiles.
 4. Deploy to Sepolia first via `forge script ... --rpc-url $SEPOLIA_RPC --broadcast --verify`.
-5. After mainnet deploy, add the address to [`constants.ts`](../frontend/src/lib/constants.ts) and [`README.md` Deployed contracts](../README.md#deployed-contracts-ethereum-mainnet).
+5. After mainnet deploy, add the address to [`constants.ts`](../frontend/src/lib/constants.ts) and [`docs/CONTRACTS.md`](CONTRACTS.md) and the registry, [`frontend/scripts/addresses.json`](../frontend/scripts/addresses.json).
 6. If the dApp needs the full generated ABI (rather than a hand-rolled subset in `contracts.ts`), add the contract to the `MISSING` list in [`frontend/scripts/extract-missing-abis.mjs`](../frontend/scripts/extract-missing-abis.mjs) and re-run it — entries require a live named import in frontend code.
 
 ## Common gotchas

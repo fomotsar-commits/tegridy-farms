@@ -5,6 +5,7 @@ import { useTokenScan } from '../../hooks/useTokenScan';
 import { bungalowScanRoute } from '../../lib/bungalows';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 
 /**
  * Who holds the bungalow's token — distribution, in the bungalow.
@@ -123,9 +124,9 @@ export function BungalowHolders({ bungalow, wideGrid = false }: { bungalow: Bung
           </p>
         </FinePrint>
       ) : (
-        <p className="text-[12px]" style={{ color: '#f0b26b' }}>
+        <Tell tone="warn" short="Holders not read: an outage">
           {errorMessage ?? 'Holders could not be read right now. That is an outage, not a distribution.'}
-        </p>
+        </Tell>
       )}
     </section>
   );

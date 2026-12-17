@@ -8,11 +8,14 @@
 import type { ZapStepState, ZapStepStatus } from '../../lib/zap/machine';
 import type { ZapStepPlan } from '../../lib/zap/planner';
 import { getTxUrl } from '../../lib/explorer';
+import { Tell } from '../ui/Tell';
 
 export interface StepStatusCopy {
   label: string;
   /** One line, in the user's terms, about what this status means for their money. */
   meaning: string;
+  /** A long meaning's fact in a few words, in view; `meaning` is then one press away. */
+  short?: string;
   tone: 'idle' | 'progress' | 'good' | 'warn' | 'bad';
 }
 
@@ -25,16 +28,18 @@ export const STEP_STATUS_COPY: Record<ZapStepStatus, StepStatusCopy> = {
   signing: { label: 'Waiting on your wallet', meaning: 'The request is with your wallet.', tone: 'progress' },
   submitted: { label: 'Sent', meaning: 'It is on-chain; the receipt has not been read yet.', tone: 'progress' },
   confirmed: { label: 'Confirmed', meaning: 'This step landed on-chain.', tone: 'good' },
-  reverted: { label: 'Reverted', meaning: 'The chain rejected it, so it had no effect. Gas was still spent.', tone: 'warn' },
+  reverted: { label: 'Reverted', meaning: 'The chain rejected it, so it had no effect. Gas was still spent.', short: 'No effect. Gas was spent.', tone: 'warn' },
   replaced: {
     label: 'Replaced',
     meaning: 'Your wallet sent another transaction in its place (a cancel, or a different one), so this step can never run. It had no effect.',
+    short: 'Swapped out in your wallet: no effect.',
     tone: 'warn',
   },
   rejected: { label: 'Not signed', meaning: 'It never reached the chain, so it had no effect.', tone: 'warn' },
   unknown: {
     label: 'Outcome unread',
     meaning: 'This was sent and its result was never read. It may have gone through — check before continuing.',
+    short: 'Sent, result unread. Check before continuing.',
     tone: 'bad',
   },
   skipped: { label: 'Not needed', meaning: 'Your existing allowance already covered this step.', tone: 'good' },
@@ -76,7 +81,11 @@ export function ZapStepList({ plan, steps, chainId, onVerify, onMark }: ZapStepL
                 <p className="text-[13px] text-white">
                   <span className="text-white/40 tabular-nums">{i + 1}.</span> {step.label}
                 </p>
-                <p className="mt-0.5 text-[11px] text-white/60">{copy.meaning}</p>
+                {copy.short ? (
+                  <Tell className="mt-0.5" tone={copy.tone === 'bad' ? 'bad' : 'warn'} short={copy.short}>{copy.meaning}</Tell>
+                ) : (
+                  <p className="mt-0.5 text-[11px] text-white/60">{copy.meaning}</p>
+                )}
                 {state?.detail && status !== 'skipped' ? (
                   <p className="mt-0.5 text-[11px] text-white/45 break-words">{state.detail}</p>
                 ) : null}

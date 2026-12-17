@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { decimalCommaToPoint } from '../../../lib/launcher/solana/curve/format';
+import { decimalCommaToPoint } from '../../../lib/formatting';
 import { SHADOW, TOGGLE_CLS, inputCls, inputStyle } from '../curve/uiFormat';
 
 /** "All": exactly the balance read at prepare, never a rounded share of it. */
@@ -56,10 +56,11 @@ export function PercentPicker({
   }
   return (
     <fieldset className="block mb-3 min-w-0">
-      <legend className="text-white text-[11px] block mb-1.5" style={SHADOW}>
+      {/* Under a box that names its coin the three parts speak for themselves: the group keeps its name for a screen reader. */}
+      <legend className={partsOnly ? 'sr-only' : 'text-white text-[11px] block mb-1.5'} style={partsOnly ? undefined : SHADOW}>
         {legend}
       </legend>
-      <div className="flex flex-wrap gap-1.5">
+      <div className={partsOnly ? 'grid grid-cols-3 gap-1.5' : 'grid grid-cols-4 gap-1.5'}>
         {PERCENT_PRESETS.filter((p) => !partsOnly || p.bps !== ALL_BPS).map((p) => {
           const on = other === '' && valueBps === p.bps;
           return (
@@ -72,7 +73,7 @@ export function PercentPicker({
                 setOther('');
                 onChange({ bps: p.bps, bad: false });
               }}
-              className={`${TOGGLE_CLS} min-w-[56px] disabled:opacity-50`}
+              className={`${TOGGLE_CLS} ${partsOnly ? 'pct-part' : 'min-w-0'} disabled:opacity-50`}
               style={{
                 background: on ? 'var(--color-stan)' : 'rgba(0,0,0,0.45)',
                 border: on ? '1px solid var(--color-stan)' : '1px solid rgba(255,255,255,0.12)',
@@ -85,7 +86,7 @@ export function PercentPicker({
       </div>
       {!partsOnly && (
         <label className="block mt-2">
-          <span id={otherLabel} className="text-white text-[11px] block mb-1.5" style={SHADOW}>
+          <span id={otherLabel} className="sr-only">
             Other percent
           </span>
           <input
@@ -93,7 +94,7 @@ export function PercentPicker({
             className={`${inputCls} disabled:opacity-50`}
             style={inputStyle}
             inputMode="decimal"
-            placeholder="0.01 to 100"
+            placeholder="Other %: 0.01 to 100"
             spellCheck={false}
             autoComplete="off"
             disabled={disabled}

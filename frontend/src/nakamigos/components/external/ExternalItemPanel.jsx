@@ -75,7 +75,7 @@ export default function ExternalItemPanel({ collection, item, onClose, listing =
 
           {burned ? (
             <p className="ext-panel-note">
-              This token is held by the burn address, so it cannot be bought on {market || "any market"} or anywhere else.
+              Held by the burn address: it cannot be bought anywhere.
             </p>
           ) : buyHere && market ? (
             <div className="ext-panel-actions">

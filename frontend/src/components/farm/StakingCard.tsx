@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { m } from 'framer-motion';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
-import { formatTokenAmount, formatTokenAmountGrouped, sanitizeDecimalInput } from '../../lib/formatting';
+import { formatTokenAmount, formatTokenAmountGroupedUp, formatTokenAmountUp, sanitizeDecimalInput, toFixedCut, toFixedUp } from '../../lib/formatting';
+import { RESERVE_EMPTY_COPY } from '../../lib/stakingClaimPaid';
 import { AnimatedCounter } from '../AnimatedCounter';
 import { CONNECT_ETHEREUM_WALLET, PENALTY_COPY } from '../../lib/copy';
 import type { useFarmActions } from '../../hooks/useFarmActions';
@@ -9,6 +10,7 @@ import type { useUserPosition } from '../../hooks/useUserPosition';
 import type { useNFTBoost } from '../../hooks/useNFTBoost';
 import { ArtImg } from '../ArtImg';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import { useReadContract } from 'wagmi';
 import { formatEther, parseEther } from 'viem';
 import { TEGRIDY_STAKING_ABI } from '../../lib/contracts';
@@ -170,10 +172,10 @@ export function StakingCard({
                 data-testid="staking-paused"
               >
                 <p className="font-semibold mb-1">Staking is paused.</p>
-                <p>
+                <Tell tone="bad" short="Claim and Withdraw off. The exit at the bottom still works.">
                   Claim and Withdraw are off until it is unpaused. Your stake is not stuck: the
                   exit at the bottom of this card still works.
-                </p>
+                </Tell>
               </div>
             )}
             {pauseUnread && (
@@ -182,9 +184,12 @@ export function StakingCard({
                 data-testid="staking-paused-unread"
               >
                 <p>
-                  We could not read whether staking is paused. Retry before acting on this card.
+                  Pause state not read. Retry before acting.
                 </p>
                 <FinePrint summary="Details">
+                  <p>
+                    We could not read whether staking is paused. Retry before acting on this card.
+                  </p>
                   <p>
                     We could not read whether staking is paused just now - the network did not
                     answer. That is not a statement that staking is running normally: if it is
@@ -208,7 +213,7 @@ export function StakingCard({
               </div>
               <div className="rounded-lg p-3" style={{ background: 'var(--color-purple-75)', border: '1px solid var(--color-purple-75)' }}>
                 <p className="text-white text-[10px] mb-0.5">Boost</p>
-                <AnimatedCounter value={pos.boostMultiplier} decimals={2} suffix="x" className="stat-value text-[16px] text-white" />
+                <AnimatedCounter value={pos.boostMultiplier} decimals={2} suffix="x" nearest className="stat-value text-[16px] text-white" />
                 {/* STAKING_LOOK §2.3: revalidateBoost reverts LockExpired() on
                     any EXPIRED position (DS2-07 guard) — the old condition
                     (!pos.isLocked) rendered this button exactly and only in
@@ -249,7 +254,7 @@ export function StakingCard({
                     (§2.7) and a "+x/s" beside it was the same phantom accrual. */}
                 {pool?.isDry && (
                   <p className="text-white/70 text-[11px] mt-0.5" data-testid="claimable-reserve-empty">
-                    Reserve empty: nothing accrues, and a claim pays 0 until it is refilled.
+                    {RESERVE_EMPTY_COPY}
                   </p>
                 )}
                 {pos.accrualPerSec > 0 && !pool?.isDry && (
@@ -399,9 +404,10 @@ export function StakingCard({
                   </button>
                 )}
                 {pos.isLocked && confirms.earlyWithdraw && (() => {
-                  const stakedNum = parseFloat(pos.stakedFormatted) || 0;
-                  const penaltyAmt = stakedNum * (EARLY_WITHDRAWAL_PENALTY_PCT / 100);
-                  const receiveAmt = stakedNum - penaltyAmt;
+                  // The contract's own split (TegridyStaking.sol:1554): the penalty paid is shown
+                  // rounded up, what comes back is shown cut.
+                  const penaltyWei = (pos.stakedAmount * BigInt(EARLY_WITHDRAWAL_PENALTY_BPS)) / 10000n;
+                  const receiveWei = pos.stakedAmount - penaltyWei;
                   // earlyWithdraw pays rewards from the reserve, then BURNS the
                   // position, so any part the reserve can't pay is gone for good
                   // (measured on a mainnet fork 2026-10-27, empty reserve: one
@@ -416,8 +422,8 @@ export function StakingCard({
                   <div className="col-span-2 rounded-lg p-3" style={{ background: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.15)' }}>
                     <p className="text-danger text-[12px] font-semibold mb-2">The cops showed up. You'll lose {EARLY_WITHDRAWAL_PENALTY_PCT}% of your crop to the {PENALTY_COPY.earlyExitLabel}. {PENALTY_COPY.earlyExitTagline}</p>
                     <div className="rounded-lg p-2.5 mb-2" style={{ background: 'rgba(239,68,68,0.05)', border: '1px solid rgba(239,68,68,0.10)' }}>
-                      <p className="text-danger/80 text-[11px] mb-1">Penalty: <span className="font-mono font-semibold">{penaltyAmt.toFixed(2)} TOWELI</span> will be sent to treasury</p>
-                      <p className="text-white/80 text-[11px]">You will receive: <span className="font-mono font-semibold">{receiveAmt.toFixed(2)} TOWELI</span></p>
+                      <p className="text-danger/80 text-[11px] mb-1">Penalty: <span className="font-mono font-semibold">{toFixedUp(formatEther(penaltyWei), 2)} TOWELI</span> will be sent to treasury</p>
+                      <p className="text-white/80 text-[11px]">You will receive: <span className="font-mono font-semibold">{toFixedCut(formatEther(receiveWei), 2)} TOWELI</span></p>
                     </div>
                     {betaOver && !pausedOnChain && (
                       <p className="text-white/80 text-[11px] mb-2" data-testid="early-exit-wait-for-pause">
@@ -429,10 +435,11 @@ export function StakingCard({
                         Unpaid rewards the reward reserve can't cover are lost for good.
                       </p>
                     ) : lostNum > 0 ? (
-                      <p className="text-danger text-[11px] font-semibold mb-2" data-testid="early-exit-reward-loss">
-                        You also lose up to {formatTokenAmountGrouped(lostNum, 4)} TOWELI of unpaid rewards for good:
+                      <Tell tone="bad" className="text-[11px] font-semibold mb-2" testId="early-exit-reward-loss"
+                        short={<>You also lose up to {formatTokenAmountGroupedUp(lostNum, 4)} TOWELI of unpaid rewards</>}>
+                        You also lose up to {formatTokenAmountGroupedUp(lostNum, 4)} TOWELI of unpaid rewards for good:
                         the reward reserve can't pay them, and this closes your position.
-                      </p>
+                      </Tell>
                     ) : null}
                     <div className="flex gap-2">
                       <button onClick={() => setConfirm('earlyWithdraw', false)}
@@ -547,26 +554,32 @@ export function StakingCard({
                     style={{ background: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.15)' }}
                     data-testid="staking-pause-exit-confirm">
                     {pos.canWithdraw ? (
-                      <p className="text-white text-[11px] font-semibold mb-1">
-                        {/* On an empty reserve the same transaction pays 0 and books
-                            the rewards as Unsettled (an expired lock's shortfall goes
-                            to the IOU past its cap), so "pays" would be false. */}
+                      /* On an empty reserve the same transaction pays 0 and books
+                         the rewards as Unsettled (an expired lock's shortfall goes
+                         to the IOU past its cap), so "pays" would be false. */
+                      <Tell tone={pool?.isDry ? 'warn' : 'info'} className="text-[11px] font-semibold mb-1"
+                        short={pool?.isDry
+                          ? <>Withdraws {pos.stakedFormatted} TOWELI. Rewards stay owed.</>
+                          : <>Withdraws {pos.stakedFormatted} TOWELI and pays rewards.</>}>
                         {pool?.isDry
                           ? `Withdraws your ${pos.stakedFormatted} TOWELI. The reward reserve is empty, so the rewards it has earned stay owed as Unsettled. This closes your position.`
                           : `Withdraws your ${pos.stakedFormatted} TOWELI and pays the rewards it has earned in the same transaction. This closes your position.`}
-                      </p>
+                      </Tell>
                     ) : (
                       /* The forfeited figure is quoted only when the reads landed:
                          on a failed `earned` read pendingFormatted is a collapsed
                          '0', and "you give up 0" is the one claim this must not make. */
-                      <p className="text-danger text-[11px] font-semibold mb-1">
+                      <Tell tone="bad" className="text-[11px] font-semibold mb-1"
+                        short={pos.positionUnread
+                          ? <>Forfeits your unclaimed rewards (not read) for good</>
+                          : <>Forfeits {formatTokenAmountUp(pos.pendingFormatted, 4)} TOWELI of rewards for good</>}>
                         Emergency withdraw returns your full {pos.stakedFormatted} TOWELI with no
                         early-exit penalty, but forfeits your unclaimed rewards{' '}
                         {pos.positionUnread
                           ? '(the amount could not be read just now)'
-                          : `(currently ${formatTokenAmount(pos.pendingFormatted, 4)} TOWELI)`}
+                          : `(currently ${formatTokenAmountUp(pos.pendingFormatted, 4)} TOWELI)`}
                         {' '}for good. This cannot be undone.
-                      </p>
+                      </Tell>
                     )}
                     <div className="flex gap-2 mt-2">
                       <button onClick={() => setConfirm('emergencyExit', false)}
@@ -617,10 +630,10 @@ export function StakingCard({
             className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-[13px] text-amber-100"
             data-testid="staking-position-unread"
           >
-            <p>
+            <Tell tone="warn" short="Position not read. Your stake is still staked.">
               Your staking position could not be read. Anything you staked is still staked.
               Retry before acting on this card.
-            </p>
+            </Tell>
             <button
               type="button"
               className="btn-secondary mt-2 px-4 py-1.5 text-[12px]"
@@ -669,9 +682,12 @@ export function StakingCard({
                   data-testid="stake-cap-unread"
                   style={{ color: '#e3b341', opacity: 0.85 }}>
                   <p>
-                    We could not read the per-wallet cap. A stake now could revert. Reload and try again.
+                    Cap not read: a stake now could revert.
                   </p>
                   <FinePrint summary="Details">
+                    <p>
+                      We could not read the per-wallet cap. A stake now could revert. Reload and try again.
+                    </p>
                     <p>
                       We could not read the per-wallet cap just now &mdash; the network did not
                       answer. That is not a statement that there is no cap: staking against a

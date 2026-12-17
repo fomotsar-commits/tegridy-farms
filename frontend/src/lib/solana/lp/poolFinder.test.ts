@@ -10,13 +10,17 @@ import { POOL_INDEX_MAX } from './poolIndex';
 import { poolStatePda } from '../../launcher/solana/curve/program';
 import { deriveAmmConfig } from '../cpswap/program';
 import {
-  CLOCK, LAUNCH, PROGRAM, WSOL, buildPool, clockAccount, configBytes, fakeIndex, fakeRpc, key, keyStartingWith, observationBytes, tokenAccountBytes, type FakeAccount,
+  CLOCK, LAUNCH, PROGRAM, WSOL, buildPool, clockAccount, configBytes, fakeIndex, fakeRpc, key, keyStartingWith, mintBytes, observationBytes, tokenAccountBytes, type FakeAccount,
 } from './testkit.fixture';
-import { TOKEN_PROGRAM } from './tokenSafety';
+import { TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from './tokenSafety';
+import { shortAddress } from './format';
+import { encodeMint2022, writeTransferFee } from '../../launcher/solana/write/testkit.fixture';
 import { isCreatedPool, rememberCreatedPool } from './poolFinder';
-import { BAYLA_QUOTE, QUOTE_COINS, SOL_QUOTE, USDC_QUOTE } from './quotes';
+import { BAYLA_QUOTE, QUOTE_COINS, SOL_QUOTE, USDC_QUOTE, type QuoteCoin } from './quotes';
 
 const opts = (fetchImpl: typeof fetch) => ({ programId: PROGRAM, launchProgramId: LAUNCH, fetchImpl });
+/** A Token-2022 mint that keeps back 3% of every transfer. */
+const mintWithTransferFee = (decimals: number) => writeTransferFee(encodeMint2022([[1, 108]], { decimals }), { basisPoints: 300 });
 
 describe('findPools', () => {
   it('finds a pool at a random address through the index, next to a squatter on the standard address', async () => {
@@ -57,24 +61,112 @@ describe('findPools', () => {
     expect(r.search.pools).toHaveLength(1);
   });
 
-  it('drops what the index names that is not this token paired with a pairing coin, and counts other pairs', async () => {
+  it('drops what the index names that is not this token’s pool', async () => {
     const mint = key();
     const other = buildPool({ mint: key(), configIndex: 1, address: key(), quoteReserve: 1n, tokenReserve: 1n });
     const stranger: FakeAccount = { owner: key().toBase58(), data: new Uint8Array(637) };
     const strangerAddr = key().toBase58();
-    // A real pool of THIS token against a mint that is no pairing coin: token0/1 without one.
-    const pairOnly = buildPool({ mint, configIndex: 1, address: key(), quoteReserve: 1n, tokenReserve: 1n });
-    const pairAcc = pairOnly.accounts[pairOnly.address.toBase58()]!;
-    const usdLike = key();
-    pairAcc.data.set(usdLike.toBytes(), 168); // replace the WSOL/token pair's token0 with a mint that is no pairing coin
-    pairAcc.data.set(mint.toBytes(), 200);
     const r = await findPools(
-      fakeRpc({ ...other.accounts, ...pairOnly.accounts, [strangerAddr]: stranger, [CLOCK]: clockAccount(5n) }),
+      fakeRpc({ ...other.accounts, [strangerAddr]: stranger, [CLOCK]: clockAccount(5n) }),
       mint,
-      opts(fakeIndex({ [`mint:${mint.toBase58()}`]: [other.address.toBase58(), strangerAddr, pairOnly.address.toBase58()] })),
+      opts(fakeIndex({ [`mint:${mint.toBase58()}`]: [other.address.toBase58(), strangerAddr] })),
     );
     expect(r.kind === 'ok' && r.search.pools).toEqual([]);
-    expect(r.kind === 'ok' && r.search.otherPairs).toBe(1);
+    expect(r.kind === 'ok' && r.search.otherPairs).toBe(0);
+    expect(r.kind === 'ok' && r.search.listedUnder).toEqual([]);
+  });
+
+  // Owner, 2026-12-15: any coin may be paired with any coin. A pool of two coins that are
+  // neither listed is read with an OUTSIDE pairing coin: the lower address when both are
+  // under the same token program (outsideSideOf), its mint read in the same second round.
+  describe('a pool of two coins off the list', () => {
+    const outsideCoin = (mint: PublicKey, decimals = 5): QuoteCoin => ({ mint: mint.toBase58(), symbol: 'X', decimals, native: false, program: TOKEN_PROGRAM, risk: null, outside: true });
+    const lowAndHigh = () => [keyStartingWith(1), keyStartingWith(250)] as const;
+
+    it('is read and listed under its token, priced in the outside coin, named by its address when it has no name', async () => {
+      const [coin, mint] = lowAndHigh();
+      const p = buildPool({ mint, configIndex: 1, address: key(), quote: outsideCoin(coin), quoteReserve: 7_000n, tokenReserve: 3_000n });
+      const calls: [string, unknown[]][] = [];
+      const r = await findPools(
+        fakeRpc({ ...p.accounts, [coin.toBase58()]: { owner: TOKEN_PROGRAM, data: mintBytes(null, 5) }, [CLOCK]: clockAccount(5n) }, { calls }),
+        mint,
+        opts(fakeIndex({ [`mint:${mint.toBase58()}`]: [p.address.toBase58()] })),
+      );
+      expect(r.kind).toBe('ok');
+      if (r.kind !== 'ok') return;
+      const e = r.search.pools[0];
+      expect(e?.kind).toBe('pool');
+      if (e?.kind !== 'pool') return;
+      expect(e.view.tokenMint).toBe(mint.toBase58());
+      expect(e.view.quote).toEqual({ mint: coin.toBase58(), symbol: shortAddress(coin.toBase58()), decimals: 5, native: false, program: TOKEN_PROGRAM, risk: null, outside: true });
+      expect(e.view.quoteReserve).toBe(7_000n);
+      expect(e.view.tokenReserve).toBe(3_000n);
+      // Still two account calls: the coin's mint and name record ride the second one.
+      expect(calls.map((c) => c[0])).toEqual(['getMultipleAccounts', 'getMultipleAccounts']);
+    });
+
+    it('carries the outside coin’s own freeze and mint authorities as its risk line', async () => {
+      const [coin, mint] = lowAndHigh();
+      const p = buildPool({ mint, configIndex: 1, address: key(), quote: outsideCoin(coin), quoteReserve: 7_000n, tokenReserve: 3_000n });
+      const minter = key();
+      const r = await findPools(
+        fakeRpc({ ...p.accounts, [coin.toBase58()]: { owner: TOKEN_PROGRAM, data: mintBytes(minter, 5) }, [CLOCK]: clockAccount(5n) }),
+        mint,
+        opts(fakeIndex({ [`mint:${mint.toBase58()}`]: [p.address.toBase58()] })),
+      );
+      const e = r.kind === 'ok' ? r.search.pools[0] : null;
+      expect(e?.kind === 'pool' && e.view.quote.risk).toContain(`mint authority (${minter.toBase58()})`);
+    });
+
+    it('is unread when the outside coin’s mint is missing, or disagrees with what the pool records of it', async () => {
+      const [coin, mint] = lowAndHigh();
+      const p = buildPool({ mint, configIndex: 1, address: key(), quote: outsideCoin(coin), quoteReserve: 7_000n, tokenReserve: 3_000n });
+      const missing = await findPools(fakeRpc({ ...p.accounts, [CLOCK]: clockAccount(5n) }), mint, opts(fakeIndex({ [`mint:${mint.toBase58()}`]: [p.address.toBase58()] })));
+      expect(missing.kind === 'ok' && missing.search.pools.map((x) => x.kind)).toEqual(['unread']);
+      const wrongDecimals = await findPools(
+        fakeRpc({ ...p.accounts, [coin.toBase58()]: { owner: TOKEN_PROGRAM, data: mintBytes(null, 9) }, [CLOCK]: clockAccount(5n) }),
+        mint,
+        opts(fakeIndex({ [`mint:${mint.toBase58()}`]: [p.address.toBase58()] })),
+      );
+      expect(wrongDecimals.kind === 'ok' && wrongDecimals.search.pools.map((x) => x.kind)).toEqual(['unread']);
+    });
+
+    it('found from the outside coin’s side, it is pointed to under its token, not listed', async () => {
+      const [coin, mint] = lowAndHigh();
+      const p = buildPool({ mint, configIndex: 1, address: key(), quote: outsideCoin(coin), quoteReserve: 7_000n, tokenReserve: 3_000n });
+      const r = await findPools(
+        fakeRpc({ ...p.accounts, [coin.toBase58()]: { owner: TOKEN_PROGRAM, data: mintBytes(null, 5) }, [CLOCK]: clockAccount(5n) }),
+        coin,
+        opts(fakeIndex({ [`mint:${coin.toBase58()}`]: [p.address.toBase58()] })),
+      );
+      expect(r.kind === 'ok' && r.search.pools).toEqual([]);
+      expect(r.kind === 'ok' && r.search.listedUnder).toEqual([{ pool: p.address.toBase58(), tokenMint: mint.toBase58() }]);
+    });
+
+    it('a coin that keeps back part of every transfer is never its pairing coin: that pool stays out of scope, counted', async () => {
+      const [coin, mint] = lowAndHigh();
+      // Both sides under Token-2022, so the rule picks the lower address, which here charges a fee.
+      const q = { ...outsideCoin(coin), program: TOKEN_2022_PROGRAM };
+      const p = buildPool({ mint, configIndex: 1, address: key(), quote: q, quoteReserve: 7_000n, tokenReserve: 3_000n });
+      const pool = p.accounts[p.address.toBase58()]!;
+      pool.data.set(new PublicKey(TOKEN_2022_PROGRAM).toBytes(), 264); // token1Program: the token side under Token-2022 too
+      for (const [addr, acc] of Object.entries(p.accounts)) {
+        if (acc.data.length === 165 && new PublicKey(acc.data.subarray(0, 32)).equals(mint)) p.accounts[addr] = { ...acc, owner: TOKEN_2022_PROGRAM };
+      }
+      const r = await findPools(
+        fakeRpc({ ...p.accounts, [coin.toBase58()]: { owner: TOKEN_2022_PROGRAM, data: mintWithTransferFee(5) }, [CLOCK]: clockAccount(5n) }),
+        mint,
+        opts(fakeIndex({ [`mint:${mint.toBase58()}`]: [p.address.toBase58()] })),
+      );
+      expect(r.kind === 'ok' && r.search.pools).toEqual([]);
+      expect(r.kind === 'ok' && r.search.otherPairs).toBe(1);
+    });
+
+    it('a chosen outside coin’s standard address is one of the known addresses', () => {
+      const [coin, mint] = lowAndHigh();
+      const k = knownPoolAddresses(mint, PROGRAM, LAUNCH, [coin.toBase58()]);
+      expect(k.standard.map((s) => s.quote)).toEqual([...QUOTE_COINS.map((q) => q.mint), coin.toBase58()]);
+    });
   });
 
   it('a pool whose vault is missing or owned by the wrong program is unread, not an empty pool', async () => {

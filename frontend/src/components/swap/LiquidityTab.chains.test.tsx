@@ -32,7 +32,8 @@ vi.mock('./TokenSelectModal', () => ({
 import { LiquidityTab, type LiquidityPick } from './LiquidityTab';
 import { DEFAULT_TOKENS } from '../../lib/tokenList';
 
-const tokenB = () => screen.getByText('Token B').closest('.mb-3')!.querySelector('button')!;
+const tokenB = () => screen.getByTestId('liquidity-coin-b');
+const task = (name: string) => screen.getByRole('button', { name });
 const pickerSymbols = () => [...screen.getByTestId('picker').querySelectorAll('li')].map((li) => li.textContent);
 const pickerAddresses = () => [...screen.getByTestId('picker').querySelectorAll('li')].map((li) => li.getAttribute('data-address')!.toLowerCase());
 
@@ -63,20 +64,21 @@ describe('the add / remove form on each network', () => {
     expect(pickerAddresses()).toContain('0x5fc5360d0400a0fd4f2af552add042d716f1d168');
   });
 
-  it('a chain with no venue opens with Token B unpicked, and says which networks the form runs on', () => {
+  it('a chain with no venue opens with the second coin unpicked, and says which networks the form runs on', () => {
     render(<LiquidityTab chainId={42161} />);
-    expect(tokenB()).toHaveTextContent('Select');
-    // Both boxes are named by their placeholder, '0.0': e2e/liquidity.spec.ts finds them by
-    // that name in Chromium, and an aria-label on one (tried 2026-10-18) hid it from all four.
-    const [amountA, amountB] = screen.getAllByPlaceholderText('0.0');
-    for (const box of [amountA, amountB]) expect(box).not.toHaveAttribute('aria-label');
-    expect(amountA).toBeEnabled();
-    expect(amountB).toBeDisabled();
-    expect(screen.getByTestId('liquidity-submit')).toHaveTextContent('Pick token B');
-    expect(screen.getByRole('alert')).toHaveTextContent('switch to Ethereum, Robinhood Chain or Base to view pool data');
+    expect(tokenB()).toHaveTextContent('Pick a coin');
+    // Each box is named by the coin that goes in it: e2e/liquidity.spec.ts finds them by that name.
+    expect(screen.getByRole('textbox', { name: 'ETH to put in' })).toBeEnabled();
+    expect(screen.getByRole('textbox', { name: 'Coin to put in' })).toBeDisabled();
+    expect(screen.getAllByPlaceholderText('0.0')).toHaveLength(2);
+    // The last button asks for what is missing, and opens the picker for it.
+    expect(screen.getByTestId('liquidity-submit')).toHaveTextContent('Pick the other coin');
+    fireEvent.click(screen.getByTestId('liquidity-submit'));
+    expect(screen.getByTestId('picker')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Switch to Ethereum, Robinhood Chain or Base to see pools and add or remove.');
   });
 
-  // The page's pool list (ChainPoolTable) opens the form on the pool picked, on its chain only.
+  // The page's pool list (components/pools/EvmPools.tsx) opens the form on the pool picked, on its chain only.
   const brbPick = (mode: LiquidityPick['mode']): LiquidityPick => ({
     chainId: 8453,
     a: DEFAULT_TOKENS[0]!,
@@ -87,15 +89,19 @@ describe('the add / remove form on each network', () => {
   it('opens on a pool picked from the list, in the mode picked', () => {
     const { unmount } = render(<LiquidityTab chainId={8453} pick={brbPick('add')} />);
     expect(tokenB()).toHaveTextContent('BRB');
+    expect(task('Add liquidity')).toHaveAttribute('aria-pressed', 'true');
+    // A coin off the list: its ticker is its own claim, so its whole address is said with it.
+    expect(screen.getByText('0x0e86eFe5Ba52336c2173AD69EE726e054619e0d8')).toBeVisible();
     unmount();
     render(<LiquidityTab chainId={8453} pick={brbPick('remove')} />);
-    expect(screen.getByRole('button', { name: 'Remove' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('Your LP in ETH / BRB')).toBeInTheDocument();
+    expect(task('Remove liquidity')).toHaveAttribute('aria-pressed', 'true');
+    expect(tokenB()).toHaveTextContent('BRB');
+    expect(screen.getByRole('group', { name: 'How much to take out' })).toBeInTheDocument();
   });
 
   it("ignores a pick made on another chain: its address is another contract here", () => {
     render(<LiquidityTab chainId={4663} pick={brbPick('remove')} />);
     expect(tokenB()).toHaveTextContent('USDG');
-    expect(screen.getByRole('button', { name: 'Add' })).toHaveAttribute('aria-pressed', 'true');
+    expect(task('Add liquidity')).toHaveAttribute('aria-pressed', 'true');
   });
 });

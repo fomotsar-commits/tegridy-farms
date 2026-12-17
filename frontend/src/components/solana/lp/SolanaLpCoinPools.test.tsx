@@ -17,6 +17,8 @@ import { PublicKey } from '@solana/web3.js';
 import { LpInner, type LpWritesOverrides } from './SolanaLpSection';
 import { solAbout } from './panelKit';
 import type { LpReaders } from './readers';
+import { expectTold } from '../../../test/tell';
+import { shortCheckLine } from '../../../lib/solana/lp/shortWords';
 import { TOKEN_2022_PROGRAM, TOKEN_PROGRAM, type TokenSafety } from '../../../lib/solana/lp/tokenSafety';
 import { BAYLA_QUOTE, SOL_QUOTE, USDC_QUOTE, type QuoteCoin } from '../../../lib/solana/lp/quotes';
 import type { PoolSearchRead, PoolView } from '../../../lib/solana/lp/poolFinder';
@@ -26,11 +28,13 @@ import type { WalletFacts } from '../../../lib/solana/lp/walletFacts';
 import { buildPool, key, keyStartingWith } from '../../../lib/solana/lp/testkit.fixture';
 import { LP_COPY } from '../../../lib/launcher/solana/write/liquidity';
 import type { LpWriteApi } from '../curve/ports';
-import { fakeLpApi, LP_PROGRAM, unusedGateRpc } from './fakeLpWriteApi.fixture';
+import { fakeLpApi, lpDepositSummary, LP_PROGRAM, unusedGateRpc } from './fakeLpWriteApi.fixture';
 import { realToken } from './anyToken.fixture';
-import { isPlanProblem, planDeposit, poolFeesOf } from '../../../lib/solana/lp/liquidityMath';
+import { isPlanProblem, planDeposit, planWithdraw, poolFeesOf } from '../../../lib/solana/lp/liquidityMath';
 import type { TransferFee } from '../../../lib/solana/lp/transferFee';
 import { baseUnitsToInput } from '../curve/uiFormat';
+import { SummaryRows } from '../curve/TxFlowView';
+import { parseDecimalToBaseUnits } from '../../../lib/launcher/solana/curve/format';
 
 const OWNER = key();
 const wallet = vi.hoisted(() => ({
@@ -79,10 +83,10 @@ const COIN_ACCOUNT = key().toBase58();
 const UNIT = 10n ** 6n;
 
 /** 1,000 of the coin against 100,000 tokens: 0.01 of the coin per token. A SOL pool: 10 SOL against 1,000 tokens. */
-function view(coin: QuoteCoin, mint: PublicKey, o: { token2022?: boolean } = {}): PoolView {
+function view(coin: QuoteCoin, mint: PublicKey, o: { token2022?: boolean; lpSupply?: bigint } = {}): PoolView {
   const q = coin.native ? 10n * 10n ** 9n : 1_000n * UNIT;
   const t = coin.native ? 1_000n * UNIT : 100_000n * UNIT;
-  const b = buildPool({ plain: true, mint, quote: coin, configIndex: 1, quoteReserve: q, tokenReserve: t, openTime: 1n });
+  const b = buildPool({ plain: true, mint, quote: coin, configIndex: 1, quoteReserve: q, tokenReserve: t, openTime: 1n, lpSupply: o.lpSupply });
   const read = decodePoolState(b.address.toBase58(), b.accounts[b.address.toBase58()]!.data)!;
   const config = decodeAmmConfig(b.config.toBase58(), b.accounts[b.config.toBase58()]!.data);
   const quoteIsToken0 = read.token0Mint === coin.mint;
@@ -215,6 +219,9 @@ async function openRemove(v: PoolView, o: { api?: LpWriteApi; readers?: Partial<
   return { r, api, panel, p, review, row };
 }
 
+/** The Remove form's fee number, with what it counts one press away. */
+const fee = (panel: HTMLElement) => within(panel).getByTestId('lp-remove-fee');
+
 /** The wallet read has landed once the form says what the wallet holds. */
 const walletRead = (panel: HTMLElement) => waitFor(() => expect(panel).not.toHaveTextContent('Reading your wallet…'));
 
@@ -239,6 +246,8 @@ beforeEach(() => {
 
 describe.each(COINS)('Add liquidity to a pool paired with %s', (symbol, coin) => {
   const COIN_BOX = `${symbol} to add`;
+  // The pool's token says its own ticker on its box (CORN), never "Tokens".
+  const TOKEN_BOX = 'CORN to add';
 
   it.each(ORDERS)('typing 100 in the coin box hands the builder 100,000,000 base units, never 100,000,000,000 (%s)', async (_n, mint, coinFirst) => {
     const v = view(coin, mint);
@@ -248,10 +257,10 @@ describe.each(COINS)('Add liquidity to a pool paired with %s', (symbol, coin) =>
     type(COIN_BOX, '100');
     // 100 into 1,000 of the coin / 100,000 tokens / 1,000,000 shares at 1%: 99,009 shares,
     // which cost 99.009 of the coin and 9,900.9 tokens.
-    expect(box('Tokens to add')).toHaveValue('9900.9');
+    expect(box(TOKEN_BOX)).toHaveValue('9900.9');
     expect(box(COIN_BOX)).toHaveAttribute('data-driving', 'true');
     expect(row('You put in about')).toHaveTextContent(`99.009 ${symbol} and 9,900.9 tokens`);
-    expect(row('At most')).toHaveTextContent(`100 ${symbol} and 9,999.909 tokens`);
+    expect(row('At most')).toHaveTextContent(`100 ${symbol} and 9,999.909 CORN`);
     expect(row('You get')).toHaveTextContent('0.000099009 pool shares, exactly');
     expect(review()).toBeEnabled();
     await act(async () => {
@@ -278,12 +287,14 @@ describe.each(COINS)('Add liquidity to a pool paired with %s', (symbol, coin) =>
     const v = view(coin, mint);
     const { api, panel, box, type, review, row } = await openAdd(v, { api: fakeLpApi({ prepareLpDeposit: notSent() }) });
     await within(panel).findByRole('button', { name: 'Max tokens' });
-    type('Tokens to add', '5000');
+    type(TOKEN_BOX, '5000');
     // 5,000 tokens buy 49,504 shares, which cost 49.504 of the coin: 49,504,000 base units.
     expect(box(COIN_BOX)).toHaveValue('49.504');
-    expect(box('Tokens to add')).toHaveAttribute('data-driving', 'true');
-    expect(row('At most')).toHaveTextContent(`49.99904 ${symbol} and 5,000 tokens`);
-    expect(within(panel).getByText(`Worked out from the token amount: at most 49.99904 ${symbol} can leave your wallet. You have 250 ${symbol}.`)).toBeInTheDocument();
+    expect(box(TOKEN_BOX)).toHaveAttribute('data-driving', 'true');
+    // The most that can leave the wallet, both sides, in view; and what the wallet has under each box.
+    expect(row('At most')).toHaveTextContent(`49.99904 ${symbol} and 5,000 CORN`);
+    expect(row('At most')).toBeVisible();
+    expect(within(panel).getByText(`You have 250 ${symbol}.`)).toBeVisible();
     await act(async () => {
       fireEvent.click(review());
     });
@@ -318,11 +329,13 @@ describe.each(COINS)('Add liquidity to a pool paired with %s', (symbol, coin) =>
     expect(within(panel).queryByTestId('lp-add-cannot')).toBeNull();
   });
 
-  it('typing in the coin box says what the token side is limited to, by the coin’s name', async () => {
-    const { panel, type } = await openAdd(view(coin, LOW));
+  it('typing in the coin box says the most the token side can take, in view, beside what the wallet has', async () => {
+    const { panel, type, row } = await openAdd(view(coin, LOW));
     await within(panel).findByRole('button', { name: `Max ${symbol}` });
     type(COIN_BOX, '100');
-    expect(within(panel).getByText(`Worked out from the ${symbol} amount: at most 9,999.909 tokens can leave your wallet. You have 50,000 tokens.`)).toBeInTheDocument();
+    expect(row('At most')).toHaveTextContent(`100 ${symbol} and 9,999.909 CORN`);
+    expect(row('At most')).toBeVisible();
+    expect(within(panel).getByText('You have 50,000 tokens.')).toBeVisible();
   });
 
   // The one place the coin amount is said that is not on screen. Printed with SOL's 9
@@ -343,7 +356,7 @@ describe.each(COINS)('Add liquidity to a pool paired with %s', (symbol, coin) =>
     // All 250, not 250 less a SOL fee: the fee is not paid out of the coin.
     expect(box(COIN_BOX)).toHaveValue('250');
     expect(box(COIN_BOX)).toHaveAttribute('data-driving', 'true');
-    expect(box('Tokens to add')).toHaveValue('24752.4');
+    expect(box(TOKEN_BOX)).toHaveValue('24752.4');
     expect(row('At most')).toHaveTextContent(`250 ${symbol} and`);
     expect(review()).toBeEnabled();
   });
@@ -379,7 +392,7 @@ describe.each(COINS)('Add liquidity to a pool paired with %s', (symbol, coin) =>
   it('tokens that need more of the coin than the wallet holds: the same words, and "Use" makes the coin drive', async () => {
     const { panel, box, type, review } = await openAdd(view(coin, LOW));
     await within(panel).findByRole('button', { name: 'Max tokens' });
-    type('Tokens to add', '40000');
+    type(TOKEN_BOX, '40000');
     // 40,000 tokens buy 396,039 shares, which cost 396.039 of the coin.
     await waitFor(() => expect(panel).toHaveTextContent(`This needs up to 396.039 ${symbol} and your wallet has 250 ${symbol}.`), { timeout: 4_000 });
     expect(review()).toBeDisabled();
@@ -416,14 +429,14 @@ describe.each(COINS)('Add liquidity to a pool paired with %s', (symbol, coin) =>
     const none = walletOf(coin, { coin: noCoinAccount });
     const { panel, type, review } = await openAdd(view(coin, LOW), { readers: { wallet: vi.fn(async () => none) } });
     const cannot = await within(panel).findByTestId('lp-add-cannot');
-    expect(cannot).toHaveTextContent(`This wallet holds no ${symbol}, so it cannot add to this pool yet. A pool needs both ${symbol} and the token.`);
+    expectTold(cannot, `Holds no ${symbol}`, `This wallet holds no ${symbol}, so it cannot add to this pool yet. A pool needs both ${symbol} and the token.`);
     // The coin is had on the swap, opened on the coin by its address.
     expect(within(cannot).getByRole('link', { name: 'this site’s Solana swap' })).toHaveAttribute('href', `/solana?out=${coin.mint}`);
     expect(within(panel).getByText(`You have no ${symbol}: this wallet has no account for it.`)).toBeInTheDocument();
     expect(review()).toBeDisabled();
-    expect(within(panel).getByTestId('lp-review-why')).toHaveTextContent('Review is off for this wallet: the top of this form says what it is short of.');
+    expect(within(panel).getByTestId('lp-review-why')).toHaveTextContent('This wallet is short: see above.');
     // Typing the token side cannot get round it, and no "Use 0" is offered.
-    type('Tokens to add', '5000');
+    type(TOKEN_BOX, '5000');
     await waitFor(() => expect(panel).toHaveTextContent(`This needs up to 49.504 ${symbol} and your wallet has 0 ${symbol}.`), { timeout: 4_000 });
     expect(within(panel).queryByRole('button', { name: /^Use / })).toBeNull();
     expect(review()).toBeDisabled();
@@ -453,7 +466,7 @@ describe.each(COINS)('Add liquidity to a pool paired with %s', (symbol, coin) =>
     type(`${symbol} to add`, '100');
     expect(within(panel).getByTestId('lp-add-preview')).toBeInTheDocument();
     expect(review()).toBeDisabled();
-    expect(within(panel).getByTestId('lp-review-why')).toHaveTextContent('Review is off for this wallet: the top of this form says what it is short of.');
+    expect(within(panel).getByTestId('lp-review-why')).toHaveTextContent('This wallet is short: see above.');
   });
 
   // "needs about 0.0039 SOL ... has 0.00392 SOL" read as enough when it was not (review,
@@ -519,7 +532,7 @@ describe('what the pool’s coin adds to the risks, on the Add form', () => {
     const { panel, review } = await openAdd(view(USDC_QUOTE, LOW));
     const risk = within(panel).getByTestId('lp-add-coin-risk');
     expect(USDC_QUOTE.risk).toMatch(/Circle/);
-    expect(risk).toHaveTextContent(USDC_QUOTE.risk!);
+    expectTold(risk, /USDC.*freeze|freeze.*USDC/, USDC_QUOTE.risk!);
     expect(risk.compareDocumentPosition(review()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -530,7 +543,9 @@ describe('what the pool’s coin adds to the risks, on the Add form', () => {
     const { panel, review } = await openAdd(view(USDC_QUOTE, LOW));
     await walletRead(panel);
     expect(within(panel).queryByTestId('lp-add-warnings')).toBeNull();
-    expect(review()).toHaveAccessibleDescription(USDC_QUOTE.risk!);
+    // Its short line in view, then the whole of it.
+    expect(review()).toHaveAccessibleDescription(`${shortCheckLine(USDC_QUOTE.risk!)!} ${USDC_QUOTE.risk!}`);
+    expect(shortCheckLine(USDC_QUOTE.risk!)).toMatch(/freeze/);
   });
 
   it.each([
@@ -555,13 +570,15 @@ describe('a SOL pool’s Add form says what it always said', () => {
     // Asked exactly as before the coins: no options at all.
     expect(r.wallet).toHaveBeenCalledWith(OWNER, v.tokenMint, TOKEN_PROGRAM, v.snapshot.pool.lpMint);
     // 5 SOL less (5,000 + 1,000,000), the share account's 2,039,280 and the wrapped-SOL account's 2,039,280.
-    expect(within(panel).getByText('You have 5 SOL. Up to 4.9949 SOL can go in after fees and account deposits.')).toBeInTheDocument();
+    expect(within(panel).getByText('You can add up to 4.9949 SOL.')).toBeVisible();
+    // Why it is less than the wallet holds, one press away.
+    expect(panel).toHaveTextContent('This wallet has 5 SOL. Up to 4.9949 SOL can go in after fees and account deposits.');
     expect(panel).toHaveTextContent(
       'Your SOL is wrapped into a token account for the deposit, and the account is closed at the end, so anything not used comes back as plain SOL.',
     );
     expect(panel).not.toHaveTextContent('Nothing is wrapped');
     type('SOL to add', '1');
-    expect(row('At most')).toHaveTextContent('1 SOL and 99.99909 tokens');
+    expect(row('At most')).toHaveTextContent('1 SOL and 99.99909 CORN');
     type('SOL to add', '1.1234567891');
     expect(within(panel).getByText('That is not a SOL amount (at most 9 decimals).')).toBeInTheDocument();
   });
@@ -575,7 +592,8 @@ describe.each(COINS)('Remove liquidity from a pool paired with %s', (symbol, coi
     expect(v.quoteIsToken0).toBe(coinFirst);
     const { r, api, panel, p, review, row } = await openRemove(v, { api: fakeLpApi({ prepareLpWithdraw: notSent() }) });
     expect(r.wallet).toHaveBeenCalledWith(OWNER, v.tokenMint, TOKEN_PROGRAM, null, { quote: coin });
-    expect(row('You hold')).toHaveTextContent(`0.00025 pool shares, 25.0000% of the pool, worth about 250 ${symbol} and 25,000 tokens now`);
+    expect(row('You hold')).toHaveTextContent(`25.0000% of the pool, worth about 250 ${symbol} and 25,000 tokens`);
+    expect(row('Pool shares you hold')).toHaveTextContent('0.00025');
     fireEvent.click(within(panel).getByRole('button', { name: '50%' }));
     // Half of a quarter of 1,000 of the coin and 100,000 tokens; "at least" is 1% under.
     expect(row('You get about')).toHaveTextContent(`125 ${symbol} and 12,500 tokens`);
@@ -604,7 +622,7 @@ describe.each(COINS)('Remove liquidity from a pool paired with %s', (symbol, coi
     await waitFor(() => expect(row(ARRIVES)).toHaveTextContent(COIN_ACCOUNT));
     expect(row('The tokens arrive in')).toHaveTextContent(TOKEN_ACCOUNT);
     expect(panel).not.toHaveTextContent('Opened for you');
-    expect(row('Network fee and account deposit')).toHaveTextContent('about 0.000005 SOL');
+    expect(fee(panel)).toHaveTextContent('Network fee0.000005 SOL');
     expect(within(panel).queryByTestId('lp-remove-may-lack-sol')).toBeNull();
   });
 
@@ -618,7 +636,7 @@ describe.each(COINS)('Remove liquidity from a pool paired with %s', (symbol, coi
     // The line right under the coin's row, before the tokens' row.
     expect(row(ARRIVES)!.parentElement!.nextElementSibling).toHaveTextContent(`Opened for you; its deposit of ${deposit} stays in that account.`);
     expect(within(panel).getAllByText(/^Opened for you/)).toHaveLength(1);
-    expect(row('Network fee and account deposit')).toHaveTextContent(coin === BAYLA_QUOTE ? 'about 0.00207908 SOL' : 'about 0.00204428 SOL');
+    expect(fee(panel)).toHaveTextContent(`Fee and deposit${coin === BAYLA_QUOTE ? '0.00207908 SOL' : '0.00204428 SOL'}`);
     // 5 SOL covers it: no warning.
     expect(within(panel).queryByTestId('lp-remove-may-lack-sol')).toBeNull();
     expect(review()).toBeEnabled();
@@ -635,7 +653,7 @@ describe.each(COINS)('Remove liquidity from a pool paired with %s', (symbol, coi
     await waitFor(() => expect(row('The tokens arrive in')).toHaveTextContent(TOKEN_ATA));
     expect(within(panel).getAllByText(/^Opened for you; its deposit of/)).toHaveLength(2);
     // 5,000 for the fee, 2,039,280 for the token account and the coin account's own.
-    expect(row('Network fee and account deposit')).toHaveTextContent(coin === BAYLA_QUOTE ? 'about 0.00411836 SOL' : 'about 0.00408356 SOL');
+    expect(fee(panel)).toHaveTextContent(`Fee and deposit${coin === BAYLA_QUOTE ? '0.00411836 SOL' : '0.00408356 SOL'}`);
     expect(review()).toBeEnabled();
   });
 
@@ -645,9 +663,8 @@ describe.each(COINS)('Remove liquidity from a pool paired with %s', (symbol, coi
     fireEvent.click(within(panel).getByRole('button', { name: '50%' }));
     await waitFor(() => expect(row(ARRIVES)).toHaveTextContent(COIN_ACCOUNT));
     // The coin's deposit is known and said. The token's is not, so no total is given.
-    expect(row('Network fee and account deposit')).toHaveTextContent(
-      `about ${solAbout(5_000n)}, plus a deposit for the token account and the ${symbol} account it opens (the review shows them)`,
-    );
+    expect(fee(panel)).toHaveTextContent(`Fee and depositfrom ${solAbout(5_000n)}`);
+    expect(fee(panel)).toHaveTextContent(`About ${solAbout(5_000n)}, plus a deposit for the token account and the ${symbol} account it opens (the review shows them).`);
     expect(within(panel).getByText('Opened for you; its deposit stays in that account (the review shows the amount).')).toBeInTheDocument();
     expect(within(panel).getAllByText(/^Opened for you; its deposit of/)).toHaveLength(1);
     expect(review()).toBeEnabled();
@@ -705,7 +722,7 @@ describe.each(COINS)('Remove liquidity from a pool paired with %s', (symbol, coi
   it('a deposit that was not read counts as the least it can be: "at least", and the review has the exact figure', async () => {
     // 4,500,000 lamports covers the coin's deposit alone and would have shown nothing.
     const poor = walletOf(coin, { coin: noCoinAccount, token: null, lamports: 4_500_000n });
-    const { api, panel, review, row } = await openRemove(view(coin, LOW, { token2022: true }), {
+    const { api, panel, review } = await openRemove(view(coin, LOW, { token2022: true }), {
       api: fakeLpApi({ prepareLpWithdraw: notSent() }),
       readers: { wallet: vi.fn(async () => poor) },
     });
@@ -716,7 +733,7 @@ describe.each(COINS)('Remove liquidity from a pool paired with %s', (symbol, coi
       `This wallet may be short of SOL for this. It has 0.0045 SOL. This withdrawal opens the token account and the ${symbol} account, whose deposits come to at least ${atLeast} (the review shows the exact figure), and pays the network fee.`,
     );
     // The cost row beside it still gives no total: the two lines agree.
-    expect(row('Network fee and account deposit')).toHaveTextContent('plus a deposit for the token account and the');
+    expect(fee(panel)).toHaveTextContent('plus a deposit for the token account and the');
     // Said, never a stop: the review's own reads and its test run decide.
     expect(review()).toBeEnabled();
     await act(async () => {
@@ -768,7 +785,7 @@ describe.each(COINS)('Remove liquidity from a pool paired with %s', (symbol, coi
     fireEvent.click(within(panel).getByRole('button', { name: '50%' }));
     expect(row(ARRIVES)).toHaveTextContent(`this wallet’s own ${symbol} account, opened for you if it has none (not read yet; the review will say)`);
     await waitFor(() =>
-      expect(row('Network fee and account deposit')).toHaveTextContent(`about ${solAbout(5_000n)}, plus a deposit if your token account or your ${symbol} account is missing`),
+      expect(fee(panel)).toHaveTextContent(`About ${solAbout(5_000n)}, plus a deposit if your token account or your ${symbol} account is missing`),
     );
     expect(panel).not.toHaveTextContent('Opened for you');
     expect(panel).not.toHaveTextContent(COIN_ACCOUNT);
@@ -845,7 +862,7 @@ describe.each(COINS)('Remove liquidity from a pool paired with %s', (symbol, coi
     });
     // The pool's own card carries the warnings, for someone adding.
     const card = await screen.findByTestId('lp-pool');
-    await waitFor(() => expect(within(card).getByTestId('lp-pool-warnings').querySelectorAll('p')).toHaveLength(3));
+    await waitFor(() => expect(within(card).getByTestId('lp-pool-warnings').querySelectorAll(':scope > p, :scope > details')).toHaveLength(3));
     // The Remove form carries none of them.
     fireEvent.click(within(panel).getByRole('button', { name: 'All' }));
     expect(panel).not.toHaveTextContent(/freeze|copied|calls itself by|outside price|arbitrage|warning|blocked on this site|does not take new deposits/i);
@@ -898,7 +915,7 @@ describe('a SOL pool whose token keeps back 5% of every transfer', () => {
     if (isPlanProblem(want) || isPlanProblem(blind)) throw new Error('no plan');
     const tok = (pl: typeof want) => (v.quoteIsToken0 ? { cost: pl.cost1, max: pl.max1, fee: pl.fee1 } : { cost: pl.cost0, max: pl.max0, fee: pl.fee0 });
     expect(tok(want).fee).toBeGreaterThan(0n);
-    expect(box('Tokens to add').value).toBe(baseUnitsToInput(tok(want).cost, 6));
+    expect(box(`${feeToken.kind === 'read' && feeToken.symbol ? feeToken.symbol : 'Tokens'} to add`).value).toBe(baseUnitsToInput(tok(want).cost, 6));
     expect(within(panel).getByTestId('lp-add-preview')).toHaveTextContent(/The token’s own transfer fee.*\(5%\), kept by the token for its fee collector; the pool gets the rest/);
     await act(async () => {
       fireEvent.click(review());
@@ -918,5 +935,111 @@ describe('a SOL pool whose token keeps back 5% of every transfer', () => {
     expect(row('You get about')).toHaveTextContent('1.25 SOL and 118.75 tokens');
     expect(row('You get at least')).toHaveTextContent(/and 117\.5625 tokens/);
     expect(row('The token’s own transfer fee')).toHaveTextContent('about 6.25 tokens more (5%), kept by the token for its fee collector; the amounts above are after it');
+  }, 20_000);
+});
+
+// What these forms say you need, or lose to the token's own fee, is rounded up at the fourth
+// decimal shown. "You put in about" is cut: an exact "At most" sits beside it, and rounded up the
+// estimate could read above that bound. In a pool of 3,000,000 shares a share's worth runs past
+// the fourth decimal on both sides, where up and cut differ.
+describe('a SOL pool’s forms: what you need and the token’s cut round up, "You put in about" is cut', () => {
+  const ODD = 3_000_000n;
+  const feeToken = realToken(LOW, { transferFee: true });
+  const FIVE: TransferFee = { epoch: 0n, maximumFee: (1n << 64n) - 1n, basisPoints: 500 };
+  const withFee = { safety: vi.fn(async () => new Map([[LOW.toBase58(), feeToken]])) };
+  /** `raw` at `decimals`, rounded up at four decimals, trailing zeros dropped: the forms' figure. */
+  const up4 = (raw: bigint, decimals: number) => {
+    const units = (raw + 10n ** BigInt(decimals - 4) - 1n) / 10n ** BigInt(decimals - 4);
+    const frac = (units % 10_000n).toString().padStart(4, '0').replace(/0+$/, '');
+    return `${(units / 10_000n).toLocaleString('en-US')}${frac ? `.${frac}` : ''}`;
+  };
+  /** The same figure cut at four decimals: an estimate's. */
+  const cut4 = (raw: bigint, decimals: number) => {
+    const units = raw / 10n ** BigInt(decimals - 4);
+    const frac = (units % 10_000n).toString().padStart(4, '0').replace(/0+$/, '');
+    return `${(units / 10_000n).toLocaleString('en-US')}${frac ? `.${frac}` : ''}`;
+  };
+  /** Each side of a 1 SOL deposit as the Add form plans it (1% tolerance), in base units. */
+  const oneSol = (v: PoolView, fee: TransferFee | null = null) => {
+    const p = planDeposit(v.snapshot, { quoteIsToken0: v.quoteIsToken0, driving: 'quote', maxIn: 10n ** 9n, bps: 100n, availableQuote: null, availableToken: null, fees: poolFeesOf(v.quoteIsToken0, fee) });
+    if (isPlanProblem(p)) throw new Error('no plan');
+    return v.quoteIsToken0 ? { sol: p.cost0, tok: p.cost1, fee: p.fee1 } : { sol: p.cost1, tok: p.cost0, fee: p.fee0 };
+  };
+
+  it('Add: "You put in about" and the line read out are cut on both sides', async () => {
+    const v = view(SOL_QUOTE, LOW, { lpSupply: ODD });
+    const { panel, type, row } = await openAdd(v);
+    await within(panel).findByRole('button', { name: 'Max SOL' });
+    type('SOL to add', '1');
+    const c = oneSol(v);
+    expect(c.sol % 100_000n).not.toBe(0n);
+    expect(c.tok % 100n).not.toBe(0n);
+    const both = `${cut4(c.sol, 9)} SOL and ${cut4(c.tok, 6)} tokens`;
+    expect(row('You put in about')?.textContent).toBe(both);
+    await waitFor(() => expect(statusLine(panel, 'You would add')).toContain(`You would add about ${both} and get `), { timeout: 4_000 });
+  }, 20_000);
+
+  // 0.7 tokens into 10 SOL and 1,000 tokens at 1%: "At most" is 0.0069993 SOL, the bound the
+  // transaction carries. Rounded up at four decimals, the estimate beside it would read 0.007 SOL.
+  it('Add 0.7 tokens to 10 SOL and 1,000 tokens: "You put in about" is never above "At most", on the form or the review', async () => {
+    const v = view(SOL_QUOTE, LOW);
+    const { panel, type, row } = await openAdd(v);
+    await within(panel).findByRole('button', { name: 'Max SOL' });
+    type('CORN to add', '0.7');
+    /** "X SOL and Y tokens" as base units, SOL first. */
+    const sides = (text: string | null | undefined): [bigint, bigint] => {
+      const m = /([\d.]+) SOL and ([\d.]+) (?:tokens|CORN)/.exec(text ?? '');
+      if (!m) throw new Error(`no amounts in "${text}"`);
+      return [parseDecimalToBaseUnits(m[1]!, 9)!, parseDecimalToBaseUnits(m[2]!, 6)!];
+    };
+    expect(row('At most')).toHaveTextContent('0.0069993 SOL and 0.7 CORN');
+    const [aboutSol, aboutTok] = sides(row('You put in about')?.textContent);
+    const [mostSol, mostTok] = sides(row('At most')?.textContent);
+    expect(aboutSol).toBeLessThanOrEqual(mostSol);
+    expect(aboutTok).toBeLessThanOrEqual(mostTok);
+    // The review of the same plan: its two rows stand the same way.
+    const p = planDeposit(v.snapshot, { quoteIsToken0: v.quoteIsToken0, driving: 'token', maxIn: 700_000n, bps: 100n, availableQuote: null, availableToken: null, fees: poolFeesOf(v.quoteIsToken0, null) });
+    if (isPlanProblem(p)) throw new Error('no plan');
+    const [cost, max] = v.quoteIsToken0 ? [{ quote: p.cost0, token: p.cost1 }, { quote: p.max0, token: p.max1 }] : [{ quote: p.cost1, token: p.cost0 }, { quote: p.max1, token: p.max0 }];
+    expect(max.quote).toBe(6_999_300n);
+    const shown = render(<SummaryRows summary={lpDepositSummary(key(), LOW, { quoteIsToken0: v.quoteIsToken0, quoted: cost, max })} decimals={6} display={(s) => s} />);
+    const reviewRow = (label: string) => within(shown.container).getByText(label).nextElementSibling?.textContent;
+    const [reviewAboutSol, reviewAboutTok] = sides(reviewRow('You put in about'));
+    const [reviewMostSol, reviewMostTok] = sides(reviewRow('At most'));
+    expect(reviewAboutSol).toBeLessThanOrEqual(reviewMostSol);
+    expect(reviewAboutTok).toBeLessThanOrEqual(reviewMostTok);
+  }, 20_000);
+
+  it('Add, more tokens than the wallet holds: what it needs up to is rounded up', async () => {
+    const v = view(SOL_QUOTE, LOW, { lpSupply: ODD });
+    const few = walletOf(SOL_QUOTE, { token: { address: TOKEN_ACCOUNT, amount: 10n * UNIT } });
+    const { panel, type } = await openAdd(v, { readers: { wallet: vi.fn(async () => few) } });
+    await within(panel).findByRole('button', { name: 'Max SOL' });
+    type('SOL to add', '1');
+    const { tok } = oneSol(v);
+    expect(tok % 100n).not.toBe(0n);
+    await waitFor(() => expect(panel).toHaveTextContent(`This needs up to ${up4(tok, 6)} tokens and your wallet has 10 tokens.`), { timeout: 4_000 });
+  }, 20_000);
+
+  it('Add, a token that keeps 5% of each transfer: its cut of what you put in is rounded up', async () => {
+    const v = view(SOL_QUOTE, LOW, { lpSupply: ODD });
+    const { panel, type, row } = await openAdd(v, { readers: withFee });
+    await within(panel).findByRole('button', { name: 'Max SOL' });
+    type('SOL to add', '1');
+    const { fee } = oneSol(v, FIVE);
+    expect(fee % 100n).not.toBe(0n);
+    expect(row('The token’s own transfer fee')).toHaveTextContent(`about ${up4(fee, 6)} tokens of those (5%), kept by the token for its fee collector`);
+  }, 20_000);
+
+  it('Remove, the same token: its cut of what the pool pays out is rounded up', async () => {
+    const v = view(SOL_QUOTE, LOW, { lpSupply: ODD });
+    const p = position(v, { lpAmount: 750_003n });
+    const { panel, row } = await openRemove(v, { position: p, readers: withFee });
+    fireEvent.click(within(panel).getByRole('button', { name: '50%' }));
+    const w = planWithdraw(v.snapshot, { held: p.lpAmount, pctBps: 5_000n, bps: 100n, fees: poolFeesOf(v.quoteIsToken0, FIVE) });
+    if (isPlanProblem(w)) throw new Error('no plan');
+    const fee = v.quoteIsToken0 ? w.fee1 : w.fee0;
+    expect(fee % 100n).not.toBe(0n);
+    expect(row('The token’s own transfer fee')).toHaveTextContent(`about ${up4(fee, 6)} tokens more (5%), kept by the token for its fee collector`);
   }, 20_000);
 });

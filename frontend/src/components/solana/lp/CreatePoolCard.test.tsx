@@ -9,7 +9,7 @@ import { PublicKey } from '@solana/web3.js';
 import { LpInner, type LpWritesOverrides } from './SolanaLpSection';
 import type { LpReaders } from './readers';
 import type { TokenSafety } from '../../../lib/solana/lp/tokenSafety';
-import { QUOTE_COINS_OR, SOL_QUOTE, USDC_QUOTE } from '../../../lib/solana/lp/quotes';
+import { SOL_QUOTE, USDC_QUOTE } from '../../../lib/solana/lp/quotes';
 import { FORECAST_WORDS } from '../../../lib/solana/lp/format';
 import { TOKEN_2022_NATIVE_MINT } from '../../../lib/solana/lp/opening';
 import { isCreatedPool, rememberCreatedPool, type PoolSearchRead, type PoolView } from '../../../lib/solana/lp/poolFinder';
@@ -23,6 +23,8 @@ import { GATE_RETRY_MS } from '../curve/useWriteGate';
 import type { CreateFacts, LpWriteApi } from '../curve/ports';
 import { TIER1_ADDRESS, fakeLpApi, lpOpenGate, LP_PROGRAM, notOpenFacts, readyFacts, tier1Config, unusedGateRpc } from './fakeLpWriteApi.fixture';
 import { realToken, reasonText } from './anyToken.fixture';
+import { expectTold, figure } from '../../../test/tell';
+import { expectTaken } from '../../../test/takenPair';
 
 // web3's address derivation cannot run under jsdom (a cross-realm Uint8Array check): the
 // public tier's address is the fixture's fixed key, as `readyFacts()` reports it.
@@ -143,6 +145,11 @@ async function settled(state: string) {
 }
 /** What an element says, as one line: for a sentence that must be exactly these words and no more. */
 const said = (el: HTMLElement) => (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+/** The board's tile for a coin whose pool this card sends a visitor to: its press goes to that pool ("Add to the SOL pool"). */
+const GO_TO = /Add ?to the .+ pool$/;
+const goTile = (c: HTMLElement) => within(within(c).getByTestId('lp-create-board')).findByRole('button', { name: GO_TO });
+const tile = (c: HTMLElement, symbol: string) => within(c).getByTestId('lp-create-board').querySelector<HTMLElement>(`.pair-tile[data-coin="${symbol}"]`)!;
+const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 /** One pool's own card, by the pool's address. */
 const poolCard = (address: string) => screen.getAllByTestId('lp-pool').find((c) => c.getAttribute('data-pool') === address)!;
 
@@ -166,7 +173,11 @@ describe('each answer has its own line, and only `offer` has the button', () => 
     const r = readers();
     mount(r);
     const c = await settled('offer');
-    expect(c).toHaveTextContent('No pool for this token yet. You can open the first one on the public fee tier (read just now): 1% a trade.');
+    expectTold(c, 'No pool yet: yours is the first', 'No pool for this token yet. You can open the first one on the public fee tier (read just now): 1% a trade.');
+    // How an LP earns and what the venue keeps: numbers in view.
+    expect(figure(c, 'LPs earn')).toBe('0.84% of a trade');
+    expect(figure(c, 'Venue keeps')).toBe('0.16% of a trade');
+    expect(tile(c, 'SOL')).toHaveTextContent(/^SOLFreeOpen a SOL pool$/);
     expect(c).toHaveTextContent("Jupiter does not send trades to our pools. This site's own swap sends a trade to a pool only when that pool pays the trader at least as much as Jupiter does.");
     // The routes that exist, and no word on who will trade or how often: every fee-paying
     // trade so far came through this site's own swap, so "mostly bots" was a guess.
@@ -185,7 +196,7 @@ describe('each answer has its own line, and only `offer` has the button', () => 
     const otherTier = view({ address: key() });
     mount(readers({ findPools: vi.fn(async () => search([failing, otherTier])) }));
     const c = await settled('offer');
-    expect(c).toHaveTextContent("None of this token's pools on the public fee tier passes the checks above. You can open a new one on the public fee tier, at 1% a trade. It will be a separate pool: it does not fix or join the others.");
+    expectTold(c, 'No open pool passes the checks', "None of this token's pools on the public fee tier passes the checks above. You can open a new one on the public fee tier, at 1% a trade. It will be a separate pool: it does not fix or join the others.");
     expect(c).toHaveTextContent('This token also has a pool on fee tier 0 that passes the checks. A new pool will not share its liquidity or fees.');
   });
 
@@ -202,7 +213,10 @@ describe('each answer has its own line, and only `offer` has the button', () => 
     expect(within(c).getByRole('button', { name: 'Open a pool' })).toBeEnabled();
     expect(c).toHaveTextContent(/This token has more pools than our pool index lists/);
     expect(c).toHaveTextContent(/were not read or checked here/);
-    expect(c).toHaveTextContent(/None of the pools read for this token/);
+    expectTold(c, 'No pool found passes the checks', /None of the pools read for this token/);
+    // Its tiles say the same: none found (or none that passes), never "Free".
+    expect(tile(c, 'SOL')).toHaveTextContent(views.length > 0 ? 'None passes' : 'None found');
+    expect(within(c).getByTestId('lp-create-board')).not.toHaveTextContent('Free');
     expect(c).not.toHaveTextContent(/first|No pool for this token|None of this token's pools/i);
   });
 
@@ -221,6 +235,12 @@ describe('each answer has its own line, and only `offer` has the button', () => 
       'One pool per pair and fee tier: a second SOL pool is not opened here, so add to that one instead. You can still open one paired with USDC, BAYLA, BOBO, SOY, BRAINLET or RIZZ on the public fee tier, at 1% a trade.',
     );
     expect(within(c).getByRole('button', { name: 'Open a pool' })).toBeEnabled();
+    // In view: SOL's tile is taken, says what its pool holds and goes to it; the next coin's is free.
+    expect(tile(c, 'SOL')).toHaveAttribute('data-taken');
+    expect(tile(c, 'SOL')).toHaveTextContent('10 SOL');
+    expect(tile(c, 'USDC')).not.toHaveAttribute('data-taken');
+    expect(tile(c, 'USDC')).toHaveTextContent('Free');
+    expect(within(c).getByText('One pool per pair: why')).toBeVisible();
     expect(c).not.toHaveTextContent(/separate pool|first one|No pool for this token/);
   });
 
@@ -288,8 +308,11 @@ describe('each answer has its own line, and only `offer` has the button', () => 
     expect(refer).not.toHaveTextContent('passes the checks');
     // The pool's own card still offers adding: the warning takes no button away there.
     await waitFor(() => expect(screen.getByTestId('lp-pool')).toHaveAttribute('data-add', 'offer'));
-    // This card puts no Add button of its own beside a pool it does not suggest.
-    expect(within(c).queryByRole('button', { name: /^Go to / })).toBeNull();
+    // Its tile says why in view, and is not a press: this card sends nobody to a pool it does not suggest.
+    expect(tile(c, 'SOL')).toHaveTextContent('Price 50.0% below market');
+    expect(tile(c, 'SOL')).toHaveAttribute('data-warned');
+    expect(tile(c, 'SOL').tagName).toBe('DIV');
+    expect(within(c).queryByRole('button', { name: GO_TO })).toBeNull();
     // With nothing suggested beside it, Open a pool is the first choice, and looks it.
     expect(within(c).getByRole('button', { name: 'Open a pool' })).toHaveClass('btn-primary');
   });
@@ -307,22 +330,26 @@ describe('each answer has its own line, and only `offer` has the button', () => 
     );
     expect(opened).not.toHaveTextContent('Adding to it keeps your liquidity in one place');
     await waitFor(() => expect(screen.getByTestId('lp-pool')).toHaveAttribute('data-add', 'offer'));
-    expect(within(c).queryByRole('button', { name: /^Go to / })).toBeNull();
+    expect(tile(c, 'SOL')).toHaveTextContent('Price 100.0% above market');
+    expect(within(c).queryByRole('button', { name: GO_TO })).toBeNull();
   });
 
-  it('…and at the market price it is suggested, with its own Add button first', async () => {
+  it('…and at the market price it is suggested: its tile goes to it, above Open a pool, with no warning on it', async () => {
     const theirs = view({ tier1: true });
     mount(readers({ findPools: vi.fn(async () => search([theirs])) }));
     const c = await settled('offer');
     expect(within(c).getByTestId('lp-create-refer')).toHaveTextContent('We suggest adding to it: liquidity in one place gives traders a better price.');
-    expect(await within(c).findByRole('button', { name: 'Go to that pool' })).toHaveClass('btn-primary');
-    expect(within(c).getByRole('button', { name: 'Open a pool' })).toHaveClass('btn-secondary');
+    const go = await goTile(c);
+    expect(go).toBe(tile(c, 'SOL'));
+    expect(go).toHaveTextContent('10 SOL');
+    expect(go).not.toHaveAttribute('data-warned');
+    expect(before(go, within(c).getByRole('button', { name: 'Open a pool' }))).toBe(true);
   });
 
   // Review 2026-10-04 (C1). A pool at a wrong price takes deposits now, so it used to be
   // "the biggest passing pool": the card named it, did not suggest it, and never showed the
   // smaller pool at the market or a way into it.
-  it('a big pool at a wrong price beside a smaller one at the market: the card suggests the pool at the market, and its Add button opens THAT pool’s form', async () => {
+  it('a big pool at a wrong price beside a smaller one at the market: the card suggests the pool at the market, and its tile opens THAT pool’s form', async () => {
     const atMarket = view({ tier1: true });
     // 40 SOL against the same 1,000 tokens: 0.04 SOL a token, 300% above Jupiter's 0.01.
     const off = view({ tier1: true, address: key(), sol: 40n * 10n ** 9n });
@@ -339,10 +366,10 @@ describe('each answer has its own line, and only `offer` has the button', () => 
     expect(c).not.toHaveTextContent(off.address);
     expect(c).not.toHaveTextContent('40 SOL');
     expect(c).not.toHaveTextContent('we do not suggest adding to it');
-    // One Add button, the first choice, and it is the at-market pool's.
-    const add = await within(c).findByRole('button', { name: 'Go to that pool' });
-    expect(within(c).getAllByRole('button', { name: /^Go to / })).toHaveLength(1);
-    expect(add).toHaveClass('btn-primary');
+    // One tile goes to a pool, and it is the at-market pool's.
+    const add = await goTile(c);
+    expect(within(c).getAllByRole('button', { name: GO_TO })).toHaveLength(1);
+    expect(add).toHaveTextContent('10 SOL');
     fireEvent.click(add);
     const panel = await screen.findByTestId('lp-add-panel');
     expect(poolCard(atMarket.address)).toContainElement(panel);
@@ -492,6 +519,7 @@ describe('each answer has its own line, and only `offer` has the button', () => 
       how: PASSES,
       line: 'We suggest adding to it: liquidity in one place gives traders a better price.',
       add: true,
+      says: '10 SOL',
     },
     {
       name: 'the token has no market price',
@@ -500,6 +528,7 @@ describe('each answer has its own line, and only `offer` has the button', () => 
       how: WARNED,
       line: 'Jupiter has no market price for this token, so that pool’s price was not checked against anything. Adding to it keeps liquidity in one place; a pool of your own starts at the price you set.',
       add: true,
+      says: 'No market price to check against',
     },
     {
       name: 'its price is off',
@@ -508,8 +537,9 @@ describe('each answer has its own line, and only `offer` has the button', () => 
       how: WARNED,
       line: 'Its price is 50.0% below the price it is checked against (its card above shows both), so we do not suggest adding to it now: a deposit there would pay for that gap.',
       add: false,
+      says: 'Price 50.0% below market',
     },
-  ])('what the card says of the pool it points to, when $name (price check: $state)', async ({ outside, state, how, line, add }) => {
+  ])('what the card says of the pool it points to, when $name (price check: $state)', async ({ outside, state, how, line, add, says }) => {
     const theirs = view({ tier1: true });
     mount(readers({ findPools: vi.fn(async () => search([theirs])), outsidePrice: vi.fn(async () => outside) }));
     const c = await settled('offer');
@@ -521,30 +551,56 @@ describe('each answer has its own line, and only `offer` has the button', () => 
     // Only a price that agrees is called passing, and only that pool is suggested.
     expect(refer.textContent?.includes('passes the checks')).toBe(state === 'agrees');
     expect(refer.textContent?.includes('We suggest adding to it')).toBe(state === 'agrees');
-    const addButtons = within(c).queryAllByRole('button', { name: 'Go to that pool' });
+    // In view, on the pool's tile: what it holds when its price agrees, else what is wrong with its price.
+    expect(tile(c, 'SOL').querySelector('.pair-tile-say')).toHaveTextContent(says);
+    expect(tile(c, 'SOL').hasAttribute('data-warned')).toBe(state !== 'agrees');
+    const addButtons = within(c).queryAllByRole('button', { name: GO_TO });
     expect(addButtons).toHaveLength(add ? 1 : 0);
     if (add) expect(addButtons[0]).toBeEnabled();
     // Whatever the card says of that pool, it takes its pair (owner ruling 2026-11-01): the
     // form starts on a coin still free. On SOL it says of that pool what the card says (it
     // never "passes the checks" there when the card, one line above, says it takes deposits
-    // with a warning), and Review is off with no "type both amounts" beside it.
+    // with a warning), and there is no Review to press.
     fireEvent.click(within(c).getByRole('button', { name: 'Open a pool' }));
     const form = await screen.findByTestId('lp-create-panel');
     expect(within(form).getByTestId('lp-create-pair')).toHaveAttribute('data-coin', 'USDC');
     expect(within(form).queryByTestId('lp-create-taken')).toBeNull();
     fireEvent.click(within(form).getByRole('radio', { name: 'SOL' }));
     const inForm = how === PASSES ? 'that passes the checks' : 'that takes deposits, with a warning';
-    expect(said(within(form).getByTestId('lp-create-taken'))).toBe(
-      `This token already has a SOL pool on the public fee tier ${inForm}: ${theirs.address}. One pool per pair and fee tier, so a second is not opened here: add to that pool instead, from its card above. You can still open one paired with USDC, BAYLA, BOBO, SOY, BRAINLET or RIZZ.`,
-    );
-    expect(within(form).getByRole('button', { name: 'Review: open the pool' })).toBeDisabled();
-    expect(within(form).queryByTestId('lp-review-why')).toBeNull();
-    expect(within(form).queryByTestId('lp-create-advice')).toBeNull();
-    // The card's Add button, where there is one, opens that pool's own form.
+    // Where the card does not suggest adding, the form does not either: no press, and no "add to it".
+    const go = expectTaken(form, {
+      symbol: 'SOL',
+      says: `This token already has a SOL pool on the public fee tier ${inForm}: ${theirs.address}. One pool per pair and fee tier, so a second is not opened here${state === 'disagrees' ? `. ${line}` : ': add to that pool instead.'} You can still open one paired with USDC, BAYLA, BOBO, SOY, BRAINLET or RIZZ.`,
+      goes: add,
+      off: state === 'disagrees',
+    });
+    // The form's press, where there is one, opens that pool's own form.
     if (add) {
-      fireEvent.click(addButtons[0]!);
+      fireEvent.click(go!);
       expect(pool).toContainElement(await screen.findByTestId('lp-add-panel'));
     }
+  }, 20_000);
+
+  // The read after an opening lands while a person is at the form (e2e-solana closeAll, run 49796269723):
+  // Close was drawn anew with the taken pair, so a press under way and the keyboard's focus were lost.
+  it('a pair taken while the form is open keeps the same Close, and the focus on it; Review is gone, not turned into Add', async () => {
+    const theirs = view({ tier1: true });
+    let views: PoolView[] = [];
+    mount(readers({ findPools: vi.fn(async () => search(views)) }));
+    const c = await settled('offer');
+    fireEvent.click(within(c).getByRole('button', { name: 'Open a pool' }));
+    const form = await screen.findByTestId('lp-create-panel');
+    expect(within(form).getByTestId('lp-create-pair')).toHaveAttribute('data-coin', 'SOL');
+    const close = within(form).getByRole('button', { name: 'Close' });
+    const review = within(form).getByRole('button', { name: 'Review: open the pool' });
+    close.focus();
+    views = [theirs];
+    fireEvent.click(screen.getByRole('button', { name: 'Find pools' }));
+    const add = await within(form).findByRole('button', { name: 'Add to the SOL pool' });
+    expect(within(form).getByRole('button', { name: 'Close' })).toBe(close);
+    expect(document.activeElement).toBe(close);
+    expect(add).not.toBe(review);
+    expect(review.isConnected).toBe(false);
   }, 20_000);
 
   // Review 2026-10-04 (leave/L2). A token with a launch pool and no Jupiter route: a pool a
@@ -559,7 +615,7 @@ describe('each answer has its own line, and only `offer` has the button', () => 
     const lookUp = (views: PoolView[]) => mount(readers({ findPools: vi.fn(async () => search(views)), outsidePrice: vi.fn(async () => NO_ROUTE) }));
     const row = (c: HTMLElement, label: string) => within(c).getByText(label).nextElementSibling?.textContent;
 
-    it('at ten times the launch price: its card says the gap against the launch pool, and this card puts no Add button for it', async () => {
+    it('at ten times the launch price: its card says the gap against the launch pool, and this card sends nobody to it', async () => {
       const launch = launchPool();
       // 100 SOL against the same 1,000 tokens: 0.1 SOL a token.
       const theirs = view({ tier1: true, address: key(), sol: 100n * 10n ** 9n });
@@ -586,7 +642,8 @@ describe('each answer has its own line, and only `offer` has the button', () => 
       expect(said(within(c).getByTestId('lp-create-refer'))).toBe(
         `This token already has a pool on the public fee tier that takes deposits, with a warning (above). The biggest is ${theirs.address}, holding 100 SOL. Its price is 900.0% above the price it is checked against (its card above shows both), so we do not suggest adding to it now: a deposit there would pay for that gap.`,
       );
-      expect(within(c).queryByRole('button', { name: /^Go to / })).toBeNull();
+      expect(tile(c, 'SOL')).toHaveTextContent('Price 900.0% above the launch pool');
+      expect(within(c).queryByRole('button', { name: GO_TO })).toBeNull();
       expect(within(c).getByRole('button', { name: 'Open a pool' })).toHaveClass('btn-primary');
     }, 20_000);
 
@@ -601,8 +658,7 @@ describe('each answer has its own line, and only `offer` has the button', () => 
       expect(within(card).getByText('Deposits: the checks pass')).toBeInTheDocument();
       expect(row(card, 'The launch pool’s price')).toBe('1 CORN = 0.01 SOL');
       expect(within(c).getByTestId('lp-create-refer')).toHaveTextContent('We suggest adding to it: liquidity in one place gives traders a better price.');
-      const add = await within(c).findByRole('button', { name: 'Go to that pool' });
-      fireEvent.click(add);
+      fireEvent.click(await goTile(c));
       expect(card).toContainElement(await screen.findByTestId('lp-add-panel'));
     }, 20_000);
   });
@@ -625,7 +681,8 @@ describe('each answer has its own line, and only `offer` has the button', () => 
       `This token already has a pool on the public fee tier ${WARNED}. The biggest is ${young.address}, holding 10 SOL. That pool has traded for under 24 minutes and Jupiter has no price for this token, so its price was checked against nothing. Adding to it keeps liquidity in one place; a pool of your own starts at the price you set.`,
     );
     expect(c).not.toHaveTextContent(/passes the checks|We suggest adding to it/);
-    expect(within(c).getByRole('button', { name: 'Go to that pool' })).toBeEnabled();
+    expect(tile(c, 'SOL')).toHaveTextContent('Too new to check its price');
+    expect(await goTile(c)).toBeEnabled();
   }, 20_000);
 
   // M-1009-6: the same for a launch pool whose price may have moved without a trade. Nobody
@@ -644,6 +701,7 @@ describe('each answer has its own line, and only `offer` has the button', () => 
       `This token already has a pool on the public fee tier ${WARNED}. The biggest is ${toppedUp.address}, holding 10 SOL. Nobody has traded in that pool, yet it holds more than its shares account for, and Jupiter has no price for this token, so its price was checked against nothing. Adding to it keeps liquidity in one place; a pool of your own starts at the price you set.`,
     );
     expect(c).not.toHaveTextContent(/passes the checks|We suggest adding to it/);
+    expect(tile(c, 'SOL')).toHaveTextContent('Untraded, yet holds extra');
   }, 20_000);
 
   // Whole-change review 2026-10-04 (W3). "Passes the checks" was decided by the PRICE
@@ -707,22 +765,25 @@ describe('each answer has its own line, and only `offer` has the button', () => 
       `This token already has a pool on the public fee tier that takes deposits, with a warning (above). The biggest is ${theirs.address}, holding 10 SOL. We suggest adding to it: liquidity in one place gives traders a better price.`,
     );
     expect(c).not.toHaveTextContent('passes the checks (above)');
-    // Not suggested against: the price is right, and its Add button is the first choice.
-    expect(await within(c).findByRole('button', { name: 'Go to that pool' })).toHaveClass('btn-primary');
+    // Not suggested against: the price is right, and its tile goes to it.
+    expect(await goTile(c)).toHaveTextContent('10 SOL');
+    // What is wrong with the token itself is said in view on this card too.
+    expectTold(within(c).getByTestId('lp-create-cautions'), 'Creator can freeze it', reasonText(freezable, 'freeze-authority'));
     // The form says of that pool what the card says, on the pair it takes.
     fireEvent.click(within(c).getByRole('button', { name: 'Open a pool' }));
     const form = await screen.findByTestId('lp-create-panel');
     fireEvent.click(within(form).getByRole('radio', { name: 'SOL' }));
-    expect(said(within(form).getByTestId('lp-create-taken'))).toBe(
-      `This token already has a SOL pool on the public fee tier that takes deposits, with a warning: ${theirs.address}. One pool per pair and fee tier, so a second is not opened here: add to that pool instead, from its card above. You can still open one paired with USDC, BAYLA, BOBO, SOY, BRAINLET or RIZZ.`,
-    );
+    expectTaken(form, {
+      symbol: 'SOL',
+      says: `This token already has a SOL pool on the public fee tier that takes deposits, with a warning: ${theirs.address}. One pool per pair and fee tier, so a second is not opened here: add to that pool instead. You can still open one paired with USDC, BAYLA, BOBO, SOY, BRAINLET or RIZZ.`,
+    });
   }, 20_000);
 
   it('pools-unread: an index outage; Refresh searches again', async () => {
     const r = readers({ findPools: vi.fn(async () => search([], { index: { kind: 'unread', detail: 'HTTP 502' } })) });
     mount(r);
     const c = await settled('pools-unread');
-    expect(c).toHaveTextContent('We could not read every pool for this token (our pool index could not be read: HTTP 502), so we cannot tell whether one you could add to already exists. Opening a pool is off until we can.');
+    expectTold(c, 'Not every pool was read: opening is off', 'We could not read every pool for this token (our pool index could not be read: HTTP 502), so we cannot tell whether one you could add to already exists. Opening a pool is off until we can.');
     fireEvent.click(within(c).getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(r.findPools).toHaveBeenCalledTimes(2));
   });
@@ -733,8 +794,9 @@ describe('each answer has its own line, and only `offer` has the button', () => 
     mount(readers({ outsidePrice: vi.fn(async () => ({ kind: 'no-route' as const, detail: 'Jupiter has no route for this token' })) }));
     const c = await settled('offer');
     const cautions = within(c).getByTestId('lp-create-cautions');
-    expect(cautions).toHaveTextContent('Read these about this token first:');
-    expect(cautions).toHaveTextContent(
+    expectTold(
+      cautions,
+      'No market price to check against',
       'Jupiter has no market price for this token, so there is nothing to compare an opening price with. If you open a pool, you set its first price yourself.',
     );
     const button = within(c).getByRole('button', { name: 'Open a pool' });
@@ -748,14 +810,14 @@ describe('each answer has its own line, and only `offer` has the button', () => 
     mount(readers());
     const c = await settled('offer');
     expect(within(c).queryByTestId('lp-create-cautions')).toBeNull();
-    expect(c).not.toHaveTextContent('Read these about this token first:');
+    expect(c.querySelector('.tell[data-tone="warn"], .tell[data-tone="bad"]')).toBeNull();
   });
 
   it('price-unread says the detail and reads again', async () => {
     const r = readers({ outsidePrice: vi.fn(async () => ({ kind: 'unread' as const, detail: 'Jupiter did not give a price (HTTP 502)' })) });
     mount(r);
     const c = await settled('price-unread');
-    expect(c).toHaveTextContent("We could not get this token's market price from Jupiter just now (Jupiter did not give a price (HTTP 502)), so we cannot check an opening price.");
+    expectTold(c, 'Market price not read: opening is off', "We could not get this token's market price from Jupiter just now (Jupiter did not give a price (HTTP 502)), so we cannot check an opening price.");
     fireEvent.click(within(c).getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(r.outsidePrice).toHaveBeenCalledTimes(2));
   });
@@ -769,7 +831,7 @@ describe('each answer has its own line, and only `offer` has the button', () => 
     const cautions = within(c).getByTestId('lp-create-cautions');
     const warning = reasonText(copy, 'copies-known-name');
     expect(warning).toContain('NOT the real BOBO (whose mint is 4nV5gNwwP68zUDat26ySChREqVaQaLudfJBkSgEzpump)');
-    expect(cautions).toHaveTextContent(warning);
+    expectTold(cautions, 'Copies a well-known name', warning);
     const button = within(c).getByRole('button', { name: 'Open a pool' });
     expect(button).toBeEnabled();
     expect(cautions.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -784,7 +846,7 @@ describe('each answer has its own line, and only `offer` has the button', () => 
     const warning = reasonText(freezable, 'freeze-authority');
     expect(warning).toContain(`freeze authority ${authority.toBase58()}`);
     expect(warning).toContain('nobody can take liquidity out of that pool');
-    expect(within(c).getByTestId('lp-create-cautions')).toHaveTextContent(warning);
+    expectTold(within(c).getByTestId('lp-create-cautions'), 'Creator can freeze it', warning);
     expect(within(c).getByRole('button', { name: 'Open a pool' })).toBeEnabled();
   });
 
@@ -796,7 +858,7 @@ describe('each answer has its own line, and only `offer` has the button', () => 
     expect(block).toContain('The pool program does not accept tokens with it.');
     mount(readers({ safety: vi.fn(async () => new Map([[M, hookToken]])) }));
     const c = await settled('token-refused');
-    expect(c).toHaveTextContent(`This site does not open pools for this token: ${block}`);
+    expectTold(c, 'No pool can be opened for this token', `This site does not open pools for this token: ${block}`);
     expect(within(c).queryByRole('button', { name: 'Open a pool' })).toBeNull();
     expect(within(c).queryByTestId('lp-create-cautions')).toBeNull();
   });
@@ -825,7 +887,7 @@ describe('each answer has its own line, and only `offer` has the button', () => 
 
   it('token-refused: an address with no account behind it', async () => {
     mount(readers({ safety: vi.fn(async () => new Map([[M, { kind: 'absent' as const, mint: M }]])) }));
-    expect(await settled('token-refused')).toHaveTextContent('This site does not open pools for this token: The token does not exist.');
+    expectTold(await settled('token-refused'), 'Token does not exist', 'This site does not open pools for this token: The token does not exist.');
   });
 
   // The one refusal that is neither a block nor a missing token: its mint reads as a clean one.
@@ -833,27 +895,27 @@ describe('each answer has its own line, and only `offer` has the button', () => 
     const native: TokenSafety = { ...okToken, mint: TOKEN_2022_NATIVE_MINT } as TokenSafety;
     mount(readers({ safety: vi.fn(async () => new Map([[TOKEN_2022_NATIVE_MINT, native]])) }), { mint: TOKEN_2022_NATIVE_MINT });
     expect(await settled('token-refused')).toHaveTextContent(
-      `This site does not open pools for this token: This is SOL under the newer token program. Pools here pair a token with ${QUOTE_COINS_OR}.`,
+      'This site does not open pools for this token: This is SOL under the newer token program. To pair a coin with SOL, look up that coin and pick SOL.',
     );
   });
 
   it('token-unread', async () => {
     mount(readers({ safety: vi.fn(async () => new Map([[M, { kind: 'unread' as const, mint: M, detail: 'HTTP 429' }]])) }));
     const c = await settled('token-unread');
-    expect(c).toHaveTextContent('We could not read this token just now, so opening a pool is off until we can.');
+    expectTold(c, 'Token not read: opening is off', 'We could not read this token just now, so opening a pool is off until we can.');
     expect(within(c).getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
   });
 
-  it.each<[string, CreateFacts, string]>([
-    ['tier-not-open', notOpenFacts(), "New pools from this site go on the public fee tier (tier 1), and that tier has not been created on the network yet. When the team's vault creates it, the Open a pool button appears here."],
-    ['tier-off', { tier: { kind: 'switched-off', address: TIER1_ADDRESS, config: tier1Config({ disableCreatePool: true }) }, feeAccount: { kind: 'ready' } }, "Opening new pools on the public fee tier is switched off right now by the pool program's admin (the team's vault)."],
-    ['tier-fee-too-high', { tier: { kind: 'fee-too-high', address: TIER1_ADDRESS, config: tier1Config({ createPoolFee: 2_000_000_000n }), limit: 1_000_000_000n }, feeAccount: { kind: 'ready' } }, "The fee to open a pool on the public fee tier is set to 2 SOL, above this site's limit of 1 SOL, so this site will not open one."],
-    ['tier-bad', { tier: { kind: 'not-a-tier', address: TIER1_ADDRESS, detail: 'it is fee tier 0, not 1' }, feeAccount: { kind: 'ready' } }, "The public fee tier's account is not what this site expects (it is fee tier 0, not 1), so opening a pool is off."],
-    ['fee-account', { tier: readyFacts().tier, feeAccount: { kind: 'missing' } }, "The account that receives the fee to open a pool is not set up (there is no account at its address), so opening a pool would fail. Nothing can be opened until the team's vault sets it up."],
-  ])('%s', async (state, createFacts, text) => {
+  it.each<[string, CreateFacts, string, string]>([
+    ['tier-not-open', notOpenFacts(), 'The public fee tier is not live yet', "New pools from this site go on the public fee tier (tier 1), and that tier has not been created on the network yet. When the team's vault creates it, the Open a pool button appears here."],
+    ['tier-off', { tier: { kind: 'switched-off', address: TIER1_ADDRESS, config: tier1Config({ disableCreatePool: true }) }, feeAccount: { kind: 'ready' } }, "Opening is switched off by the team's vault", "Opening new pools on the public fee tier is switched off right now by the pool program's admin (the team's vault)."],
+    ['tier-fee-too-high', { tier: { kind: 'fee-too-high', address: TIER1_ADDRESS, config: tier1Config({ createPoolFee: 2_000_000_000n }), limit: 1_000_000_000n }, feeAccount: { kind: 'ready' } }, 'Fee to open is above our limit', "The fee to open a pool on the public fee tier is set to 2 SOL, above this site's limit of 1 SOL, so this site will not open one."],
+    ['tier-bad', { tier: { kind: 'not-a-tier', address: TIER1_ADDRESS, detail: 'it is fee tier 0, not 1' }, feeAccount: { kind: 'ready' } }, 'Fee tier not recognised: opening is off', "The public fee tier's account is not what this site expects (it is fee tier 0, not 1), so opening a pool is off."],
+    ['fee-account', { tier: readyFacts().tier, feeAccount: { kind: 'missing' } }, 'Fee account not set up: opening is off', "The account that receives the fee to open a pool is not set up (there is no account at its address), so opening a pool would fail. Nothing can be opened until the team's vault sets it up."],
+  ])('%s', async (state, createFacts, short, text) => {
     mount(readers({ findPools: vi.fn(async () => search([view()])) }), { createFacts });
     const c = await settled(state);
-    expect(c).toHaveTextContent(text);
+    expectTold(c, short, text);
     expect(within(c).queryByRole('button', { name: 'Open a pool' })).toBeNull();
     // Create facts never touch the gate: the pool's Add is still offered.
     await waitFor(() => expect(screen.getByTestId('lp-pool')).toHaveAttribute('data-add', 'offer'));
@@ -867,10 +929,10 @@ describe('each answer has its own line, and only `offer` has the button', () => 
       .mockResolvedValue(readyFacts());
     const { api } = mount(readers(), { api: fakeLpApi({ readCreateFacts }) });
     const c = await settled('tier-unread');
-    expect(c).toHaveTextContent('We could not read the public fee tier just now (HTTP 503), so opening a pool is off until we can.');
+    expectTold(c, 'Fee tier not read: opening is off', 'We could not read the public fee tier just now (HTTP 503), so opening a pool is off until we can.');
     fireEvent.click(within(c).getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(c).toHaveAttribute('data-create', 'fee-account-unread'));
-    expect(c).toHaveTextContent('We could not read the account that receives the fee to open a pool (HTTP 504), so opening a pool is off until we can.');
+    expectTold(c, 'Fee account not read: opening is off', 'We could not read the account that receives the fee to open a pool (HTTP 504), so opening a pool is off until we can.');
     fireEvent.click(within(c).getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(c).toHaveAttribute('data-create', 'offer'));
     expect(readCreateFacts).toHaveBeenCalledTimes(3);
@@ -886,14 +948,14 @@ describe('each answer has its own line, and only `offer` has the button', () => 
   it("paused-here ('withdraw-only') and gate", async () => {
     const { api } = mount(readers(), { mode: 'withdraw-only', api: fakeLpApi({ gate: lpOpenGate({ mode: 'withdraw-only' }), readCreateFacts: vi.fn(async () => readyFacts()) }) });
     const c = await settled('paused-here');
-    expect(c).toHaveTextContent('Opening pools and adding liquidity from this site are paused right now. Removing liquidity still works.');
+    expectTold(c, 'Opening is paused. Removing still works', 'Opening pools and adding liquidity from this site are paused right now. Removing liquidity still works.');
     // Paused: the create facts are not even read.
     expect(api.readCreateFacts).not.toHaveBeenCalled();
   });
 
   it('gate: the pool program cannot be reached', async () => {
     mount(readers(), { api: fakeLpApi({ gate: { kind: 'blocked', reason: 'unreadable', detail: 'x' } }) });
-    expect(await settled('gate')).toHaveTextContent('Opening a pool needs this page to reach the pool program, and it cannot right now');
+    expectTold(await settled('gate'), 'Pool program out of reach', 'Opening a pool needs this page to reach the pool program, and it cannot right now');
   });
 });
 
@@ -904,7 +966,7 @@ describe('a pending opening', () => {
     const api = fakeLpApi({ readCreateFacts: vi.fn(async () => readyFacts()), recheckOutcome: vi.fn(async () => ({ status: 'unknown' as const, signature: SIG, message: 'Not found yet.' })) });
     mount(readers({ findPools: vi.fn(async () => search([a])) }), { api });
     const c = await settled('held');
-    expect(c).toHaveTextContent('A pool you opened is not confirmed yet (see the top of this section). Opening another now could open two pools and pay the fee twice.');
+    expectTold(c, 'Your last pool is still landing', 'A pool you opened is not confirmed yet (see the top of this section). Opening another now could open two pools and pay the fee twice.');
     await waitFor(() => expect(screen.getByTestId('lp-pool')).toHaveAttribute('data-add', 'offer'));
     const pending = await screen.findByTestId('lp-pending');
     expect(pending).toHaveTextContent('opening a pool. Opening another pool stays off until this is checked.');
@@ -1046,9 +1108,11 @@ describe('Open a pool: one name, and the whole cost above its button', () => {
   const NAME = BigInt((607 + 128) * 6_960) + 10_000_000n;
   const tiers = (openingDeposits: bigint | null) => vi.fn(async () => ({ kind: 'ok' as const, openingDeposits, tiers: [] }));
   const named = (cost: bigint | null = NAME) => ({ nameRecordCost: vi.fn(async () => cost) });
-  const READ = "Opening a pool costs 0.15 SOL to the venue plus about 0.0552 SOL you do not get back: account setup and the pool share's name record.";
+  const READ = "Opening a pool costs 0.15 SOL to the venue plus about 0.0553 SOL you do not get back: account setup and the pool share's name record.";
   const UNREAD = "Opening a pool costs 0.15 SOL to the venue plus account setup and the pool share's name record, which you do not get back (amount not read).";
   const cost = (c: HTMLElement) => within(c).getByTestId('lp-create-cost');
+  /** The whole sentence, in the number's own drop-down. */
+  const costSaid = (c: HTMLElement) => said(cost(c).querySelector<HTMLElement>('.fig-full')!);
 
   it('the card is called Open a pool, as the finder button that leads to it is', async () => {
     mount(readers());
@@ -1058,11 +1122,13 @@ describe('Open a pool: one name, and the whole cost above its button', () => {
     expect(screen.getByTestId('lp-section')).not.toHaveTextContent(/Create a pool|Open a new pool/);
   });
 
-  it('read: the fee to the venue and the setup, in one line, right above the button', async () => {
+  it('read: the whole of it as one number above the button, and what is in it one press away', async () => {
     mount(readers({ feeTiers: tiers(DEPOSITS), ...named() }));
     const c = await settled('offer');
-    await waitFor(() => expect(said(cost(c))).toBe(READ));
-    expect(cost(c).nextElementSibling).toBe(within(c).getByRole('button', { name: 'Open a pool' }));
+    await waitFor(() => expect(costSaid(c)).toBe(READ));
+    // 0.15 and about 0.0553, rounded up: never the fee alone as if it were the cost.
+    expect(figure(c, 'To open')).toBe('~0.2053 SOL');
+    expect(before(cost(c), within(c).getByRole('button', { name: 'Open a pool' }))).toBe(true);
     // Said once: the line above no longer carries the fee as well.
     expect(c.textContent?.split('0.15 SOL').length).toBe(2);
     expect(c).not.toHaveTextContent('SOL to open');
@@ -1079,7 +1145,9 @@ describe('Open a pool: one name, and the whole cost above its button', () => {
   ])('the setup %s: "amount not read", never 0', async (_l, over) => {
     mount(readers(over));
     const c = await settled('offer');
-    await waitFor(() => expect(said(cost(c))).toBe(UNREAD));
+    await waitFor(() => expect(costSaid(c)).toBe(UNREAD));
+    // In view: the fee that was read, and more. Never the fee as the whole cost.
+    expect(figure(c, 'To open')).toBe('0.15+ SOL');
     expect(cost(c)).not.toHaveTextContent(/\b0 SOL|about 0\b/);
     expect(within(c).getByRole('button', { name: 'Open a pool' })).toBeEnabled();
   });
@@ -1090,31 +1158,37 @@ describe('Open a pool: one name, and the whole cost above its button', () => {
   ])('while %s is still being read, it says so', async (_l, over) => {
     mount(readers(over));
     const c = await settled('offer');
-    expect(said(cost(c))).toBe("Opening a pool costs 0.15 SOL to the venue plus account setup and the pool share's name record, which you do not get back (reading the amount…).");
+    expect(figure(c, 'To open')).toBe('0.15+ SOL');
+    expect(costSaid(c)).toBe("Opening a pool costs 0.15 SOL to the venue plus account setup and the pool share's name record, which you do not get back (reading the amount…).");
   });
 
   it('a tier with no fee to open says nothing goes to the venue, and still says the setup', async () => {
     mount(readers({ feeTiers: tiers(DEPOSITS), ...named() }), { createFacts: readyFacts({ createPoolFee: 0n }) });
     const c = await settled('offer');
-    await waitFor(() => expect(said(cost(c))).toBe("Opening a pool costs nothing to the venue plus about 0.0552 SOL you do not get back: account setup and the pool share's name record."));
+    await waitFor(() => expect(costSaid(c)).toBe("Opening a pool costs nothing to the venue plus about 0.0553 SOL you do not get back: account setup and the pool share's name record."));
+    expect(figure(c, 'To open')).toBe('~0.0553 SOL');
     expect(cost(c)).not.toHaveTextContent(/\b0 SOL/);
   });
 
-  it('beside a pool to add to, the cost belongs to Open a pool alone: Go to that pool comes first', async () => {
+  it('beside a pool to add to, the cost belongs to Open a pool alone: the tile that goes to that pool comes first', async () => {
     const theirs = view({ tier1: true });
     mount(readers({ findPools: vi.fn(async () => search([theirs])), feeTiers: tiers(DEPOSITS), ...named() }));
     const c = await settled('offer');
-    const go = await within(c).findByRole('button', { name: 'Go to that pool' });
+    const go = await goTile(c);
     const open = within(c).getByRole('button', { name: 'Open a pool' });
-    expect(go.compareDocumentPosition(cost(c)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(cost(c).nextElementSibling).toBe(open);
-    // Right under Go to that pool, the line names what costs: going to a pool costs nothing.
-    await waitFor(() => expect(said(cost(c))).toBe(READ));
+    expect(before(go, cost(c))).toBe(true);
+    expect(before(cost(c), open)).toBe(true);
+    // The number and its words name what costs ("To open"): going to a pool costs nothing.
+    await waitFor(() => expect(costSaid(c)).toBe(READ));
+    expect(figure(c, 'To open')).toBe('~0.2053 SOL');
+    expect(go).not.toHaveTextContent('0.2053');
     expect(within(c).getByTestId('lp-create-still')).toHaveTextContent(
       'One pool per pair and fee tier: a second SOL pool is not opened here, so add to that one instead. You can still open one paired with USDC, BAYLA, BOBO, SOY, BRAINLET or RIZZ on the public fee tier, at 1% a trade.',
     );
-    // No Add button of the Open card's own: the one Add is on the pool's card.
-    expect(within(c).queryByRole('button', { name: /^Add/ })).toBeNull();
+    // No Add form of the Open card's own: the one Add is on the pool's card, and the tile goes there.
+    expect(within(c).getAllByRole('button', { name: /Add/ })).toEqual([go]);
+    fireEvent.click(go);
+    expect(screen.getByTestId('lp-pool')).toContainElement(await screen.findByTestId('lp-add-panel'));
   });
 
   it('a stopped card says no cost: there is no button to pay it with', async () => {

@@ -58,7 +58,7 @@ test.describe('arrival voice', () => {
     await expect(page.locator('main#main-content [aria-busy="true"]')).toHaveCount(0);
     await expect(page.locator('h1')).toHaveText('MEMETICS.FINANCE Held time counts here.');
     // The classic cluster is relocated, not deleted — it must not be here.
-    await expect(page.locator('h1:has-text("Farm TOWELI.")')).toHaveCount(0);
+    await expect(page.locator('h1:has-text("TOWELI.")')).toHaveCount(0);
     // Wordmarks follow the voice: nav and footer both speak the venue.
     await expect(page.locator('header, nav').getByText('MEMETICS').first()).toBeVisible();
     await expect(page.getByText('© 2026 memetics.finance')).toBeVisible();
@@ -72,7 +72,7 @@ test.describe('arrival voice', () => {
 
     // The door switches the skin in place; the classic hero is the proof. The hero's
     // own class: the door's static frame and busy fallback read the same words first.
-    await expect(page.locator('h1.heading-luxury:has-text("Farm TOWELI.")')).toHaveCount(1, { timeout: 20_000 });
+    await expect(page.locator('h1.heading-luxury:has-text("TOWELI.")')).toHaveCount(1, { timeout: 20_000 });
     expect(new URL(page.url()).pathname).toBe('/toweli');
     expect(await page.evaluate(() => localStorage.getItem('tegridy-bungalow'))).toBe('toweli');
     // The venue hero is the thing that got replaced here.
@@ -191,7 +191,7 @@ test.describe('the home, cut to the line', () => {
     // The half that makes the cut a GATE rather than a deletion.
     await seedOverlays(page);
     await page.goto('/toweli');
-    await expect(page.locator('h1.heading-luxury:has-text("Farm TOWELI.")')).toHaveCount(1, { timeout: 20_000 });
+    await expect(page.locator('h1.heading-luxury:has-text("TOWELI.")')).toHaveCount(1, { timeout: 20_000 });
 
     const text = await readWholePage(page);
     for (const section of CUT_FROM_THE_VENUE) {

@@ -50,9 +50,9 @@ const PROTOCOL_RISKS: Array<{
     body: 'Resolved by the June 6, 2026 relaunch: the live protocol was redeployed from scratch from a new deployer, so every contract running on mainnet today carries fresh bytecode that includes the previously-merged fixes (including the autoMaxLock/getReward stuck-state fix and the Pass-7 remediations). Since then, four more went live from the audited 2026-07-16 batch and were un-gated on 2026-07-21: premium (Gold Card), NFT lending (since replaced by Gondi\'s own v3.2 loan contracts, deployed unchanged on 2026-11-07), the NFT pool factory, and the launchpad. Four more — gauge voting, vote incentives, community grants and meme bounties — are ALSO deployed on mainnet, from the same 2026-07-16 batch, and are unpaused; their addresses are still zeroed in this app, so the surfaces are gated here even though the contracts exist. Verify any of them on Etherscan from the Contracts page. Only ETH lending, restaking and the Pro Pass are genuinely not deployed: ETH lending waits on a price oracle, restaking on an external re-audit and multisig custody (its contract-size problem was solved 2026-08-19), and the Pro Pass is a collection that has not been minted. Nothing anywhere is running old bytecode.',
   },
   {
-    title: 'Treasury is an EOA / multisig, not a smart contract',
+    title: 'The treasury is a 2-of-2 Safe, governed off-chain',
     status: 'Active',
-    body: 'The treasury address that receives fee splits, swap-fee surplus, sweep destinations, and the non-recycled portion of early-withdrawal penalties is an externally-owned account or multisig — not a Tegridy contract. There is no on-chain treasury policy, no withdrawal timelock at the treasury layer, and no on-chain audit trail of treasury outflows. Whatever entity controls the treasury key controls those funds outright. The protocol contracts use the standard 24–48h timelock to change the treasury address; the treasury itself is governed off-chain.',
+    body: 'The treasury Safe receives the venue’s swap fee (after the referral share), its cut of pool fees, pool-opening fees, sweep destinations and the non-recycled portion of early-withdrawal penalties. It is a 2-of-2 Safe, not one of the venue’s contracts. There is no on-chain treasury policy, no withdrawal timelock at the treasury layer, and no on-chain audit trail of treasury outflows. Whatever entity controls the treasury key controls those funds outright. The protocol contracts use the standard 24–48h timelock to change the treasury address; the treasury itself is governed off-chain.',
   },
   {
     title: 'Owner can cancel approved community-grant proposals',
@@ -72,7 +72,7 @@ const PROTOCOL_RISKS: Array<{
   {
     title: 'Thin market / low on-chain liquidity',
     status: 'Active',
-    body: 'TOWELI is a low-cap token with modest trading volume and a shallow native pair. Anyone entering or exiting a large staking or LP position will experience measurable slippage, and rewards accrue off a revenue base that tracks DEX volume. Treat the APR numbers as estimates on a volume base that does not yet exist at scale.',
+    body: 'TOWELI is a low-cap token with modest trading volume and a shallow native pair. Anyone entering or exiting a large staking or LP position will experience measurable slippage. Staking rewards were TOWELI from a reward pool; only liquidity providers earn from trading volume.',
   },
   {
     title: 'Satirical brand exposure',
@@ -146,7 +146,7 @@ const PROTOCOL_LIMITS: Array<{
     feature: 'Swap',
     status: 'Live',
     items: [
-      { label: 'Protocol fee', value: `${SWAP_FEE_BPS / 100}% (1% hard cap)`, why: 'The venue fee. A referral share comes off first; the rest is routed toward stakers' },
+      { label: 'Protocol fee', value: `${SWAP_FEE_BPS / 100}% (1% hard cap)`, why: "The venue fee. A referral share comes off first; the rest goes to the venue's treasury" },
       { label: 'Pool trading fee', value: '0.3%', why: 'Stays in the pool. The venue can switch on a one-sixth cut for itself, pool by pool; until it does, liquidity providers keep all of it. On TOWELI/ETH it has been on since 16 October 2026' },
       { label: 'Slippage', value: 'You choose', why: 'Caps adverse price movement / MEV' },
     ],
@@ -158,7 +158,7 @@ const PROTOCOL_LIMITS: Array<{
       { label: 'Contract', value: "Gondi's v3.2, unchanged", why: "Byte for byte the code of Gondi's own loan contract on mainnet" },
       { label: 'Venue fee', value: '5% of the interest', why: "Taken from the lender's interest, to the venue's treasury. The borrower pays only the agreed interest" },
       { label: 'Interest', value: 'For the days used', why: 'Repay early and the interest stops that day' },
-      { label: 'Missed due date', value: 'No grace period', why: 'The moment a loan is due and unpaid, one lender can take the NFT; with several lenders it goes to a 3-day auction' },
+      { label: 'Missed due date', value: 'No grace period', why: "The moment a loan is due and unpaid, one lender can take the NFT; with several lenders it goes to a 3-day auction, once the venue's Safe switches auctions on (not yet when read on chain 2026‑11‑24); until then the NFT stays locked" },
       { label: 'Admin', value: "Venue's 2-key Safe", why: 'With no wait, both keys together can stop a loan from being repaid, then take the NFT once the loan is due, leaving the lender unpaid' },
     ],
   },
@@ -192,7 +192,7 @@ const RISKS = [
   },
   {
     title: '5. Liquidation Risk (NFT Lending)',
-    body: 'If you borrow against NFT collateral through the Protocol\'s lending feature, failure to repay the loan by the agreed-upon deadline will result in the lender claiming your NFT collateral. From the deadline, the lender can take your NFT at any moment, and the smart contract enforces it. Once liquidation occurs, it is final. The value of your NFT collateral may exceed the loan amount, but you will still lose the NFT if you default on repayment.',
+    body: 'If you borrow against NFT collateral through the Protocol\'s lending feature, failure to repay the loan before the agreed-upon deadline will result in the lender claiming your NFT collateral. From the deadline, the lender can take your NFT at any moment, and the smart contract enforces it. Once liquidation occurs, it is final. The value of your NFT collateral may exceed the loan amount, but you will still lose the NFT if you default on repayment. Another lender can also take your loan over at a lower rate without asking you, between 15% and 85% of its term (read on chain 2026‑11‑24; the venue\'s Safe can change that window at once). The loan then has a new number and its deadline can only move later; if the new lender lends more, the extra WETH is sent to you and you owe it too.',
   },
   {
     title: '6. Oracle Risk',
@@ -204,7 +204,7 @@ const RISKS = [
   },
   {
     title: '8. Centralization Risk',
-    body: 'Certain administrative functions of the Protocol are controlled by admin keys held by the core team. These keys can pause contracts, modify fee parameters, and update contract configurations. Sensitive administrative actions (treasury, fee recipients, fees, emission budget, oracle floors) are subject to a 24-48 hour timelock to allow community review, but emergency pause and some operational setters take effect immediately, and this still represents a centralization vector. If admin keys were compromised, an attacker could execute the immediate actions at once and the timelocked ones after the delay.',
+    body: 'Certain administrative functions of the Protocol are controlled by admin keys held by the core team. These keys can pause contracts, modify fee parameters, and update contract configurations. On the Protocol\'s own Ethereum contracts, sensitive administrative actions (treasury, fee recipients, fees, emission budget, oracle floors) are subject to a 24-48 hour timelock to allow community review, but emergency pause and some operational setters take effect immediately, and this still represents a centralization vector. NFT lending runs on Gondi\'s loan contracts instead, which have no pause and no timelock: the venue\'s two-key Safe changes their settings with no wait, except a fee change, which needs 7 days\' notice. If admin keys were compromised, an attacker could execute the immediate actions at once and the timelocked ones after the delay.',
   },
   {
     title: '9. Network Risk',

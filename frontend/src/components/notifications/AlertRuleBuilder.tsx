@@ -14,6 +14,7 @@ import {
 import { ALERT_SOURCES, RULE_SOURCE, evaluableRuleKinds, readinessForRule } from '../../lib/alerts/sources';
 import { residentLabelForSubject, residentPools } from '../../lib/alerts/residentPools';
 import { ArtCard } from '../ui/ArtCard';
+import { Tell } from '../ui/Tell';
 
 // The rules builder.
 //
@@ -81,9 +82,11 @@ export function AlertRuleBuilder({ rules, limit, writeError, storeWarning, onAdd
           Saved in this browser — {rules.length} of {limit}
         </span>
       </div>
-      <p className="mt-1 text-white/45 text-[11px] leading-snug">
-        Rules live in this browser’s storage. They are not tied to a wallet and do not follow you to another device.
-      </p>
+      <div className="mt-1 text-white/60 text-[11px] leading-snug">
+        <Tell short="This browser only, not your wallet">
+          Rules live in this browser’s storage. They are not tied to a wallet and do not follow you to another device.
+        </Tell>
+      </div>
 
       {storeWarning && (
         <p className="mt-2 text-[11px] leading-snug" style={{ color: '#FFD37C' }} role="status">
@@ -153,10 +156,12 @@ export function AlertRuleBuilder({ rules, limit, writeError, storeWarning, onAdd
         {/* The whole point of this block: a dark source is disclosed at the moment
             the rule is chosen, not discovered later as an empty inbox. */}
         {!readiness.readable && readiness.detail && (
-          <p className="text-[11px] leading-snug" style={{ color: '#FFD37C' }}>
-            {readiness.detail} A rule of this type can be saved, but it will report
-            “Could not evaluate” until the source is readable — it will not report calm.
-          </p>
+          <div className="text-[11px] leading-snug" style={{ color: '#FFD37C' }}>
+            <Tell tone="warn" short="Source dark: says “Could not evaluate”">
+              {readiness.detail} A rule of this type can be saved, but it will report
+              “Could not evaluate” until the source is readable: it will not report calm.
+            </Tell>
+          </div>
         )}
 
         <label className="block">

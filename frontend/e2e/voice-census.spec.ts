@@ -58,10 +58,11 @@ const VOICE_DEBT: Record<string, number> = {
   // venue's own V4 hook renders as the identifier it is, in code font. The
   // entry is deleted rather than set to 0 - a route with no entry is held at
   // zero and fails on its first node, which is the stronger of the two.
-  // The binding document (voice 'legal'): the protocol description, the
-  // disclaimer and the fee section name TOWELI or Tegridy, and a test requires
-  // two of them. Moves only through its amendment clause and an owner's sign-off.
-  '/terms': 3,
+  // The binding document (voice 'legal'): the protocol description and the
+  // disclaimer name TOWELI, and a test requires two of them. Moves only through its
+  // amendment clause and an owner's sign-off. 3 -> 2 on 2026-11-28: the fee section's
+  // "Tegridy revenue distribution" became memetics.finance's (the owner's rename).
+  '/terms': 2,
   // The general DeFi disclosure's lock-period paragraph ("Staked TOWELI tokens
   // are subject to lock periods"): liability text, left for the owner's review.
   '/risks': 1,

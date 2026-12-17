@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { CURRENT_SEASON, LOCK_OPTIONS } from '../lib/constants';
 import { formatEther } from 'viem';
+import { localeCut } from '../lib/formatting';
 import { stakingClaimPaid, stakingStakeReturned, NOTHING_PAID_COPY } from '../lib/stakingClaimPaid';
 import { stakingBetaPhase, betaReadsFromHooks, NEW_STAKES_CLOSED_LINE } from '../lib/stakingBetaOver';
 import { StakingBetaOverNotice } from '../components/farm/StakingBetaOverNotice';
@@ -39,7 +40,6 @@ import { VenuePoolIndex } from '../components/farm/VenuePoolIndex';
 import { IsoIsland } from '../components/farm/IsoIsland';
 import { rowTerms, venuePoolRows } from '../lib/venuePools';
 import { planAspect } from '../lib/isoPlan';
-import { earnPoolPath } from '../lib/earnRoutes';
 import { EDITORIAL_GRAIN, EDITORIAL_GREEN, EDITORIAL_INK, HEADING_FONT, pad2 } from '../lib/editorial';
 import { SheetRuler } from '../components/dwg/SheetRuler';
 import { HarvestCard } from '../components/farm/HarvestCard';
@@ -121,27 +121,31 @@ function VenueEarn() {
           {/* One heading, one line (owner, 2026-10-14: as few words as possible).
               The island's name is in the list's own heading below. */}
           <header
-            className="relative isolate overflow-hidden px-4 pt-5 pb-4 md:px-7 md:pt-6 lg:px-10 lg:pt-7 md:grid md:grid-cols-1"
+            className="relative isolate overflow-hidden px-4 pt-5 pb-4 md:px-7 md:pt-6 lg:px-10 lg:pt-7 max-md:flex max-md:flex-col md:grid md:grid-cols-1"
             style={{ background: 'rgba(5,8,15,0.9)' }}
           >
             <div aria-hidden="true" className="absolute inset-0 -z-10 pointer-events-none opacity-[0.08] mix-blend-screen" style={{ backgroundImage: EDITORIAL_GRAIN }} />
             {/* The village takes most of the sheet (owner, 2026-11-14: the bungalows "much much
                 further"), and the words stand in the corners its plan leaves empty: the count top
                 left, the title bottom left. All three share one grid cell from 768px, so the sheet
-                is as tall as the taller of them. The words let a pointer through to the houses
-                behind them, and take it back on their own text and controls. The small print has a
-                row of its own under that cell, so opening it makes the sheet taller below the model
-                rather than lifting the word onto the houses.
-                A phone: the model stands behind the word and fades out above the line under it, so
-                the first row is no further down the screen and the line is read on plain black. */}
-            <div className="max-md:absolute max-md:-z-10 max-md:-right-10 max-md:-top-1 max-md:w-[min(74%,21rem)] max-md:opacity-80 max-md:[mask-image:linear-gradient(to_bottom,#000_58%,transparent_96%)] md:[grid-area:1/1] md:justify-self-end md:w-[var(--model-w)] md:-mr-6 lg:-mr-9 md:-mt-4 md:mb-2" style={modelWidth}>
-              <IsoIsland rows={pools} active={active} onActive={setActive} onOpen={(id) => navigate(earnPoolPath(id))} />
+                is as tall as the taller of them. The word lets a pointer through to the houses
+                behind it, and the line under it takes it back on its own text. The small print has
+                a row of its own under that cell, so opening it makes the sheet taller below the
+                model rather than lifting the word onto the houses.
+                A phone: the model has a row of its own under the line, the sheet's full width, so
+                every house is whole and takes a tap (owner, 2026-11-15: it "doesnt fit the screen
+                properly"). Until then it stood behind the word, cut off at the screen's right edge
+                and under the word's letters, and seven of its eleven houses could not be tapped.
+                A press on a house enters its bungalow (`/<id>`), as its door on the front page
+                and the bungalow picker do; the row under it opens its pool. */}
+            <div className="max-md:order-2 max-md:-mx-4 max-md:mt-4 md:[grid-area:1/1] md:justify-self-end md:w-[var(--model-w)] md:-mr-6 lg:-mr-9 md:-mt-4 md:mb-2" style={modelWidth}>
+              <IsoIsland rows={pools} active={active} onActive={setActive} onOpen={(id) => navigate(`/${id}`)} />
             </div>
             <p className="relative flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-[#f5e4b8]/60 md:[grid-area:1/1] md:self-start md:justify-self-start">
               <span aria-hidden="true" className="w-1.5 h-1.5 bg-[#22c55e]" />
               {pools.length} pools · {chains} chains
             </p>
-            <div className="relative min-w-0 md:[grid-area:1/1] md:self-end md:justify-self-start md:max-w-[46%] md:pointer-events-none md:[&>*]:pointer-events-auto">
+            <div className="relative min-w-0 md:[grid-area:1/1] md:self-end md:justify-self-start md:max-w-[46%] md:pointer-events-none md:[&>p]:pointer-events-auto">
               {/* The word rises from under a mask, as the menu's do; its outline stands a step
                   down and to the right of it, as a plan's projection does (drawn from `data-echo`,
                   so the heading holds the one word). */}
@@ -157,7 +161,7 @@ function VenueEarn() {
                 Pick a coin, open its pool, stake.
               </p>
             </div>
-            <FinePrint summary="How it works" className="relative mt-1 max-w-[62ch] md:[grid-area:2/1] md:max-w-[46%]">
+            <FinePrint summary="How it works" className="relative mt-1 max-w-[62ch] max-md:order-3 md:[grid-area:2/1] md:max-w-[46%]">
                 <p>
                   Stake for a share of a pool&rsquo;s rewards. Longer locks earn more.
                 </p>
@@ -222,7 +226,7 @@ function CropMarks() {
 }
 
 function ToweliFarm() {
-  usePageTitle('Farm', 'Stake TOWELI and provide liquidity to earn boosted yield on memetics.finance.');
+  usePageTitle('Farm', 'The TOWELI farm on memetics.finance. Staking is closing: claim what you earned.');
   const { isConnected } = useAccount();
   // Wrong-chain display delegated to <WrongChainBanner/>; button-level chain
   // checks still happen inside useFarmActions before any write.
@@ -320,7 +324,7 @@ function ToweliFarm() {
   // means "could not read", and conflating the two was exactly the dry-day
   // display bug. isDry only flips once reads landed, so the distinction holds.
   const rewardsRemainingDisplay = pool.isDeployed && (rewardsRemainingNum > 0 || pool.isDry)
-    ? `${Math.round(rewardsRemainingNum).toLocaleString()} TOWELI`
+    ? `${localeCut(pool.rewardsRemaining, 0)} TOWELI`
     : '–';
 
   // TOWELI staking v1 is closing: where it stands, from the chain (lib/stakingBetaOver).
@@ -502,7 +506,7 @@ function ToweliFarm() {
               surface="farm"
               description={`Connect to claim or withdraw. ${NEW_STAKES_CLOSED_LINE}`}
             />
-            <IncentivesStrip apr={pool.apr} aprNum={pool.aprNum} rewardPool={stats.rewardPool} dailyEmissions={stats.dailyEmissions} rewardsRemaining={rewardsRemainingDisplay} secondsRemaining={pool.secondsRemaining} stakerSharePct={poolTVL.stakerSharePct} referralFeeBps={poolTVL.referralFeeBps} reserveEmpty={pool.isDry} />
+            <IncentivesStrip apr={pool.apr} aprNum={pool.aprNum} rewardPool={stats.rewardPool} dailyEmissions={stats.dailyEmissions} rewardsRemaining={rewardsRemainingDisplay} secondsRemaining={pool.secondsRemaining} reserveEmpty={pool.isDry} />
 
             <FarmStatsRow
               stats={stats}
@@ -513,12 +517,8 @@ function ToweliFarm() {
               season={season}
             />
 
-            {/* Real-yield thesis surfaced in the staking loop: swap fees → stakers as
-                ETH, live-cumulative once the flywheel turns (graceful pre-volume state).
-                NOT "100%" — that was this comment's old wording and it is wrong the same
-                way the strip above was: the referral carve precedes the distributor, so
-                the end-to-end ceiling is ~80%. IncentivesStrip now reads both values live
-                and states the real figure; RealYieldProof itself was always correct. */}
+            {/* Where swap fees go (the treasury Safe, owner ruling 2026-11-15), and what
+                the stakers' payout contract has paid, read live. */}
             <RealYieldProof showWhenEmpty />
 
             {/* Native LP Pools — read-only pool cards (TVL, reserves, fees). */}
@@ -548,18 +548,6 @@ function ToweliFarm() {
               <BoostScheduleTable selectedLockLabel={selectedLock.label} aprNum={pool.aprNum} />
             </div>
 
-            {/* The wallet-less estimate is on the TOWELI room's own home: HomePage
-                draws <YieldCalculator/> only in the TOWELI voice and only with no
-                wallet, as here. Never `/`: that is the venue's door, which leaves
-                the room and has no estimate. e2e/section-links.spec.ts walks it. */}
-            <div className="mb-6">
-              <Link
-                to="/toweli#yield-calculator"
-                className="inline-flex items-center gap-1.5 text-[12px] text-white/70 hover:text-white transition-colors"
-              >
-                See what you&rsquo;d earn before connecting &#8594;
-              </Link>
-            </div>
             </div>
             <ToweliTitleBlock />
             </div>
@@ -589,7 +577,7 @@ function ToweliFarm() {
         <SheetRuler />
         <m.div className="mb-8 s01-hero dwg-grain" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
           <h1 className="dwg-word s01-word"><span data-echo="Farm">Farm</span></h1>
-          <p className="dwg-lede">Stake TOWELI and earn rewards &middot; <span className="text-white">FAFO</span></p>
+          <p className="dwg-lede">Staking is closing: claim what you earned &middot; <span className="text-white">FAFO</span></p>
         </m.div>
         <div className="dwg-band s01-classic">
 
@@ -642,8 +630,8 @@ function ToweliFarm() {
           <BoostScheduleTable selectedLockLabel={selectedLock.label} aprNum={pool.aprNum} />
         </div>
 
-        {/* Incentives strip — real APR + reward-pool / emissions / boost / fee-share */}
-        <IncentivesStrip apr={pool.apr} aprNum={pool.aprNum} rewardPool={stats.rewardPool} dailyEmissions={stats.dailyEmissions} rewardsRemaining={rewardsRemainingDisplay} secondsRemaining={pool.secondsRemaining} stakerSharePct={poolTVL.stakerSharePct} referralFeeBps={poolTVL.referralFeeBps} reserveEmpty={pool.isDry} />
+        {/* Incentives strip: real APR, reward pool, emissions, boost, and where swap fees go */}
+        <IncentivesStrip apr={pool.apr} aprNum={pool.aprNum} rewardPool={stats.rewardPool} dailyEmissions={stats.dailyEmissions} rewardsRemaining={rewardsRemainingDisplay} secondsRemaining={pool.secondsRemaining} reserveEmpty={pool.isDry} />
 
         {/* Stats */}
         <FarmStatsRow
@@ -655,8 +643,7 @@ function ToweliFarm() {
           season={season}
         />
 
-        {/* Real-yield thesis in the staking loop — swap fees → stakers as ETH. Not
-            "100%": see the twin comment on the other RealYieldProof mount above. */}
+        {/* Where swap fees go, and what stakers were paid: see the twin mount above. */}
         <RealYieldProof showWhenEmpty />
 
         {/* Season banner */}
@@ -718,7 +705,7 @@ function ToweliFarm() {
           >
             <CardArt pageId="farm" idx={2} />
             <div className="text-amber-200 text-[12px] leading-snug flex-1">
-              <p>Your JBAC boost is not applied to your staked LP. Refresh it to earn the boosted rate.</p>
+              <p>JBAC boost not applied to your staked LP. Refresh to earn it.</p>
               <FinePrint summary="Why">
                 <p>
                   The farm recalculates the boost only

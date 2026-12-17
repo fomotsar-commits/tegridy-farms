@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { useFocusTrap } from './useFocusTrap';
 
 // A dialog taller than a short screen sits in a layer that scrolls, and a plain focus() scrolls
@@ -34,6 +34,25 @@ describe('useFocusTrap: where the focus goes on open, and whether the page scrol
     await waitFor(() => expect(focus).toHaveBeenCalled());
     expect((focus.mock.contexts.at(-1) as HTMLElement).getAttribute('data-testid')).toBe('dialog');
     expect(focus.mock.calls.at(-1)).toEqual([{ preventScroll: true }]);
+  });
+
+  it('Tab in a dialog drawn over this one belongs to that dialog; from the page behind, it comes back here', async () => {
+    const { getByTestId } = render(<Dialog />);
+    await waitFor(() => expect(getByTestId('first')).toHaveFocus());
+    const over = document.createElement('div');
+    over.setAttribute('role', 'dialog');
+    const inOver = document.createElement('input');
+    over.appendChild(inOver);
+    const behind = document.createElement('input');
+    document.body.append(over, behind);
+    inOver.focus();
+    fireEvent.keyDown(inOver, { key: 'Tab' });
+    expect(inOver).toHaveFocus();
+    behind.focus();
+    fireEvent.keyDown(behind, { key: 'Tab' });
+    expect(getByTestId('first')).toHaveFocus();
+    over.remove();
+    behind.remove();
   });
 
   it('without focusContainer the first control is focused, as before', async () => {

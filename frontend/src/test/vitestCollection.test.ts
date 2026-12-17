@@ -68,6 +68,10 @@ const OTHER_RUNNERS: { prefix: string; runner: string }[] = [
   // api/__tests__/bot-noncustodial.test.js, collected by this project, so a change
   // to the API or the migration cannot skip it.
   { prefix: 'bot/', runner: "vitest --root ../bot (ci.yml 'Telegram bot unit tests')" },
+  // The EVM indexer (Ponder). The same arrangement again, with its packages not
+  // installed: its test stubs `ponder` and `viem`.
+  //   npx vitest run --root ../indexer --environment node
+  { prefix: 'indexer/', runner: "vitest --root ../indexer (ci.yml 'EVM indexer unit tests')" },
   // The arb-linkage monitor and its pause consumer. Plain `node --test`, not
   // vitest: they are operational scripts that must run on a bare runner with no
   // frontend toolchain.

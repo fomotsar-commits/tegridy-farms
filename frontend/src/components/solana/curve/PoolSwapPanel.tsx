@@ -98,8 +98,8 @@ export function PoolSwapPanel({
     return quoteOwnPool(p.snapshot, p.ammConfig, (side === 'buy' ? WSOL_MINT : mint).toBase58(), raw, nowSecs);
   }, [p, raw, side, mint]);
 
-  const tok = (v: bigint) => {
-    const f = formatTokenAmount(v, decimals);
+  const tok = (v: bigint, up = false) => {
+    const f = formatTokenAmount(v, decimals, 4, { up });
     return f.isBaseUnits ? `${f.text} (base units)` : f.text;
   };
   const out = (v: bigint) => (side === 'buy' ? tok(v) : `${formatSol(v)} SOL`);
@@ -184,7 +184,9 @@ export function PoolSwapPanel({
           )}
           <SlippagePicker valueBps={slippageBps} onChange={setSlippageBps} disabled={off} />
           {raw !== null && raw > 0n && !quote && (
-            <Notice tone="warn">The pool would refuse this swap right now (closed to swaps, not open yet, or too large).</Notice>
+            <Notice tone="warn" short="The pool would refuse this swap now">
+              The pool would refuse this swap right now (closed to swaps, not open yet, or too large).
+            </Notice>
           )}
           {quote && (
             <div className="space-y-1.5">
@@ -192,18 +194,18 @@ export function PoolSwapPanel({
               <Row label="You receive at least" value={floor === null ? 'set a tolerance' : out(floor)} />
               <Row
                 label="Pool fee (inside what you pay)"
-                value={side === 'buy' ? `${formatSol(quote.result.tradeFee)} SOL` : tok(quote.result.tradeFee)}
+                value={side === 'buy' ? `${formatSol(quote.result.tradeFee, 4, { up: true })} SOL` : tok(quote.result.tradeFee, true)}
               />
-              <PoolCreatorFeeRow quote={quote} buying={side === 'buy'} sol={(v) => `${formatSol(v)} SOL`} tok={tok} />
+              <PoolCreatorFeeRow quote={quote} buying={side === 'buy'} sol={(v) => `${formatSol(v, 4, { up: true })} SOL`} tok={(v) => tok(v, true)} />
               <ImpactRows bps={fractionToBps(quote.priceImpact)} />
               {floor === 0n && (
-                <Notice tone="warn">
+                <Notice tone="warn" short="Too small: you would receive nothing">
                   This amount is too small: after the pool fee and your price tolerance you would receive nothing. Enter
                   a larger amount.
                 </Notice>
               )}
               <p className="text-white/35 text-[10px]">
-                SOL is wrapped for the swap and unwrapped after it, inside the same transaction.
+                SOL is wrapped and unwrapped inside the same transaction.
               </p>
             </div>
           )}

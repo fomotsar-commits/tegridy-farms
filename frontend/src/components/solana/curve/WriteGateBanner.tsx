@@ -21,6 +21,17 @@ const BLOCK_COPY: Record<GateBlock, string> = {
     'The network this page is reading is not the one it is set up for, so nothing is offered.',
 };
 
+/** The same refusal in a few words, the whole of it one press away. */
+const BLOCK_SHORT: Record<GateBlock, string> = {
+  'launch-program-missing': 'Launch program not found: nothing offered',
+  'cpswap-program-missing': 'Pool program not found: nothing offered',
+  'protocol-not-initialized': 'Launch settings not created yet',
+  'venue-mismatch': 'Settings name another pool program',
+  'venue-not-configured': 'Graduation pool not set up yet',
+  unreadable: 'Network not read: nothing offered',
+  'wrong-cluster': 'Wrong network: nothing offered',
+};
+
 export function WriteGateBanner({ state }: { state: WriteGateState }) {
   if (state.status === 'disabled') return null;
   return (
@@ -28,28 +39,32 @@ export function WriteGateBanner({ state }: { state: WriteGateState }) {
       {state.status === 'loading' && <Notice>Checking the network before offering anything…</Notice>}
       {state.status === 'load-failed' && (
         <>
-          <Notice tone="warn">
+          <Notice tone="warn" short="Tools did not load: read-only. Reload">
             The launch and trade tools did not load, so this page is read-only for now. Reload to try again.
+            <span className="block text-white/40 text-[10px] break-all">{state.detail}</span>
           </Notice>
-          <p className="text-white/40 text-[10px] break-all">{state.detail}</p>
         </>
       )}
       {state.status === 'ready' && state.gate.kind === 'off' && (
-        <Notice>Launching and trading are not set up on this site, so this page is read-only.</Notice>
+        <Notice short="Read-only: launching and trading not set up">
+          Launching and trading are not set up on this site, so this page is read-only.
+        </Notice>
       )}
       {state.status === 'ready' && state.gate.kind === 'blocked' && (
         <>
-          <Notice tone="warn">{BLOCK_COPY[state.gate.reason] ?? BLOCK_COPY.unreadable}</Notice>
-          {state.gate.detail && <p className="text-white/40 text-[10px] break-all">{state.gate.detail}</p>}
+          <Notice tone="warn" short={BLOCK_SHORT[state.gate.reason] ?? BLOCK_SHORT.unreadable}>
+            {BLOCK_COPY[state.gate.reason] ?? BLOCK_COPY.unreadable}
+            {state.gate.detail && <span className="block text-white/40 text-[10px] break-all">{state.gate.detail}</span>}
+          </Notice>
         </>
       )}
       {state.status === 'ready' && state.gate.kind === 'open' && (
         <>
-          <Notice tone="good">
+          <Notice tone="good" short="Open. All read from the network just now">
             Open. The launch program, its settings and its pool program were all read from the network just now.
           </Notice>
           {state.gate.paused && (
-            <Notice tone="warn">
+            <Notice tone="warn" short="Launches and buys paused. Selling still works">
               New launches, buys and graduation are paused. Selling and pool swaps still work, so nobody is stuck.
             </Notice>
           )}

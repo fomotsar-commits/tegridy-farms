@@ -4,13 +4,14 @@ import { toast } from 'sonner';
 import { useAccount, useReadContracts, useWriteContract, useWaitForTransactionReceipt } from 'wagmi';
 import type { Address } from 'viem';
 import { formatEther } from 'viem';
+import { localeCut } from '../../lib/formatting';
 import { LEGACY_STAKING_ADDRESSES, CHAIN_ID } from '../../lib/constants';
 import { TEGRIDY_STAKING_ABI } from '../../lib/contracts';
 import { useReceiptOutcome } from '../../hooks/useReceiptOutcome';
 import { ArtImg } from '../ArtImg';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
-import { noteReplacement } from '../../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 
 // The legacy deployments are the same TegridyStaking family as the live one, so
 // TEGRIDY_STAKING_ABI covers userTokenId/getPosition/withdraw/earlyWithdraw
@@ -67,7 +68,7 @@ export function LegacyStakingExit() {
   const { writeContract, data: txHash, isPending, reset } = useWriteContract();
   // Merge 2026-08-24: trunk's receipt-status derivation + the multichain
   // branch's chainId pin, both load-bearing.
-  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, chainId: CHAIN_ID, onReplaced: noteReplacement });
+  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, chainId: CHAIN_ID, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isLoading: isConfirming } = receiptQuery;
   // AUDIT (receipt-status, 2026-08-24): wagmi's isSuccess only means the receipt
   // was FETCHED. Gate so a reverted withdraw/earlyWithdraw doesn't silently clear
@@ -206,7 +207,7 @@ export function LegacyStakingExit() {
       <div className="flex flex-col gap-3">
         {positions.map((p) => {
           const busy = (isPending || isConfirming) && activeIdx === p.idx;
-          const amountLabel = `${Number(formatEther(p.amount)).toLocaleString()} TOWELI`;
+          const amountLabel = `${localeCut(formatEther(p.amount))} TOWELI`;
           return (
             <div
               key={p.contractAddr}

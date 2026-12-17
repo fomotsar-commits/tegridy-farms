@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PublicKey } from '@solana/web3.js';
 import { pairOf, rangePrices, type Pair } from '../../../lib/solana/clmm/rangeMath';
 import type { Read, WalletPosition, WalletPositionsRead } from '../../../lib/solana/clmm/read';
@@ -6,6 +6,7 @@ import { feeSplit, poolFeeCeiling } from '../../../lib/solana/clmm/feeText';
 import { formatSolPrice } from '../../../lib/solana/lp/format';
 import { priceNumber } from '../../../lib/solana/clmm/rangeMath';
 import { POOL_STATUS_BIT, poolAllows } from '../../../lib/solana/clmm/program';
+import { RANGE_POSITIONS_SECTION } from '../../../lib/solana/clmm/programId';
 import { CardArt } from '../../ui/CardArt';
 import { Card, Notice, Row, SlippagePicker } from '../curve/ui';
 import { DEFAULT_SLIPPAGE_BPS } from '../curve/uiFormat';
@@ -58,7 +59,7 @@ export function RangePositionsCard(p: {
   const list = p.read?.kind === 'ok' ? p.read.value : null;
 
   return (
-    <Card title="Your range positions" testId="range-positions" art={<CardArt pageId="range-pools" idx={3} />}>
+    <Card title="Your range positions" testId="range-positions" id={RANGE_POSITIONS_SECTION} art={<CardArt pageId="range-pools" idx={3} />}>
       {!connected ? (
         <>
           <p className="text-white/70">Connect a wallet to see the range positions it holds.</p>
@@ -166,7 +167,7 @@ function PositionRow(p: {
       <Row label="Position" value={id} />
       {w.nftProgram === 'token' ? (
         <Notice>
-          This position’s NFT is a classic SPL token, and this site takes out only positions whose NFT is a Token-2022 one, so it cannot collect from, remove or close this one yet. It is still yours: the range program takes it out for whoever holds the NFT.
+          This position’s NFT is a classic SPL token, and this site takes out only positions whose NFT is a Token-2022 one, so it does not collect from, remove or close this one yet. It is still yours: the range program takes it out for whoever holds the NFT.
         </Notice>
       ) : p.action ? (
         <ActionPanel
@@ -247,6 +248,16 @@ function ActionInner(p: {
       { repeatable: true },
     );
   };
+  // ONE PRESS for Collect (owner, 2026-11-19, on claiming yield: "3 different clicks just to
+  // harvest"): the row's Collect test-runs it at once and the wallet opens when it passes
+  // (TxFlowView `signWhenReady`). Remove and Close keep their Review: they pick an amount.
+  const collect = kind === 'collect';
+  const firstLook = useRef(true);
+  useEffect(() => {
+    if (!firstLook.current) return;
+    firstLook.current = false;
+    if (collect && can) review();
+  });
   if (flow.state.step !== 'idle') {
     return (
       <TxFlowView
@@ -256,7 +267,8 @@ function ActionInner(p: {
         decimals={p.pair?.tokenDecimals ?? null}
         signer={signer}
         coinName={p.nameOf}
-        preparingText="Reading the position again and test-running it on the network…"
+        preparingText={collect ? 'Reading the position again and test-running it on the network. Your wallet opens next…' : 'Reading the position again and test-running it on the network…'}
+        signWhenReady={collect}
       />
     );
   }
@@ -284,7 +296,7 @@ function ActionInner(p: {
       <WalletNeeded state={p.signerState} />
       <div className="flex flex-col sm:flex-row gap-2">
         <button ref={reviewRef} type="button" className="btn-primary w-full min-h-[44px] text-[13px] disabled:opacity-60 disabled:grayscale" disabled={!can} onClick={review}>
-          {kind === 'collect' ? 'Review: collect' : kind === 'close' ? 'Review: close the position' : 'Review: take out'}
+          {kind === 'collect' ? 'Open my wallet to collect' : kind === 'close' ? 'Review: close the position' : 'Review: take out'}
         </button>
         <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={p.onClose}>
           Back

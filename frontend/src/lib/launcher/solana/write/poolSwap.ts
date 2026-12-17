@@ -34,6 +34,7 @@ import { quoteOwnPool } from '../../../solana/cpswap/read';
 import { refreshLaunchPool, type LaunchPool } from '../discover/pool';
 import { MAX_OWN_PRIORITY_LAMPORTS } from './budget';
 import { bodySteps, buildAndSimulate, notSent } from './prepare';
+import { SOL_QUOTE, isWithdrawOnly, withdrawOnlyRefusal } from '../../../solana/lp/quotes';
 import { slippageProblem } from './trade';
 import type { OpenGate, Prepared, TxSummary, TxVersion, WriteRpc } from './types';
 import { closeWsolIxs, openWsolIx, syncCredit, wrapIxs, wsolPlanFrom, type WsolPlan } from './wsol';
@@ -55,6 +56,8 @@ export async function preparePoolSwap(
   const bad = slippageProblem(a.slippageBps);
   if (bad) return notSent('build', bad);
   if (a.amountIn <= 0n) return notSent('build', 'Enter an amount above zero.');
+  // A launch's own pool is priced in SOL: once SOL is delisted it is withdraw-only, like every pool priced in it (quotes.ts).
+  if (isWithdrawOnly(SOL_QUOTE)) return notSent('build', withdrawOnlyRefusal(SOL_QUOTE));
 
   const cp = gate.cfg.cpSwapProgram;
   const poolKey = a.pool.address;
@@ -76,7 +79,7 @@ export async function preparePoolSwap(
     return notSent('build', 'Could not read the network clock to check the pool is open.');
   }
   const quote = quoteOwnPool(pool.snapshot, pool.ammConfig, inputMint.toBase58(), a.amountIn, nowSecs ?? 0);
-  if (!quote) return notSent('build', 'The pool cannot price this trade right now.');
+  if (!quote) return notSent('build', 'This pool gives no price for this trade right now.');
   const minimumAmountOut = applySlippage(quote.outAmount, a.slippageBps);
   if (minimumAmountOut === null || minimumAmountOut <= 0n) {
     return notSent('build', 'That amount is too small to protect with a price limit.');

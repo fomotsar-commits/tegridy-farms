@@ -32,12 +32,12 @@ import {
 } from './fixtures/lp';
 import { SOL_COIN } from './fixtures/coins';
 import {
-  actor, addAndReview, closeAll, connect, depositPlan, ensureConnected, esc, openAdd, openPools, openRemove, pct, pendingNotes, poolCard, positionRow, press, pressable,
+  actor, addAndReview, closeAll, connect, depositPlan, ensureConnected, esc, openAdd, openPools, openRemove, openSlippage, pct, pendingNotes, poolCard, positionRow, press, pressable,
   reviewDeposit, reviewRows, shareRow, shareText, sidesOf, signConfirmed, signedSol, signedTok, solExact, tok, units, withdrawPlan, type Actor, type Prices,
 } from './fixtures/lpPage';
 // The market sums, worked out by hand (never the page's own): see fixtures/market.ts.
 import { gapCostOf, gapOf, lossAtMarketUp, priceOf, stubMid } from './fixtures/market';
-import { ui, expectNoWord, expectPressableAtSizes, guardText } from './fixtures/ui';
+import { ui, expectHeldSign, expectNoWord, expectPressableAtSizes, expectWarningsInView, guardText, holdToSign, openShare, tapHeldSign } from './fixtures/ui';
 import { formatSol, parseDecimalToBaseUnits } from '../src/lib/launcher/solana/curve/format';
 import { poolFeesOf } from '../src/lib/solana/lp/liquidityMath';
 import { classifyToken, decodeMintAccount } from '../src/lib/solana/lp/tokenSafety';
@@ -116,7 +116,9 @@ test.describe('group A (chromium and mobile-chrome)', () => {
     expect(rows['Pool kind']).toBe('Standard address for fee tier 1');
     expect(rows['Your share of the pool']).toBe(`none → ${shareText(pct(plan.lp, f.pool.lpSupply + plan.lp))}`);
     expect(rows['Pool fee to add']).toBe('none');
-    await expectPressableAtSizes(p, 'E1 review', [[ui.signButton(p), 'Sign in wallet']]);
+    await expectPressableAtSizes(p, 'E1 review', [[ui.heldSign(p), 'Hold to add liquidity']]);
+    await tapHeldSign(p);
+    expect(a.wallet.records, 'a tap asked the wallet for nothing').toEqual([]);
     const testRunSol = rows['Test run: your SOL changes by'];
     const before = await books(A.walletB.publicKey, f);
     expect(before.wsol, 'wallet B holds no wrapped-SOL account before').toBeNull();
@@ -180,7 +182,7 @@ test.describe('group A (chromium and mobile-chrome)', () => {
       expect(rows['You get at least']).toBe(`${solExact(plan.minSol)} and ${units(plan.minTok, DEC)} tokens`);
       expect(rows['You keep']).toBe(plan.keep > 0n ? `${units(plan.keep, 9)} pool shares` : 'none in this pool');
       if (label === 'All') await expect(ui.review(p)).toContainText('This is all of your share in this pool.');
-      else await expectPressableAtSizes(p, 'E2 review', [[ui.signButton(p), 'Sign in wallet']]);
+      else await expectPressableAtSizes(p, 'E2 review', [[await expectHeldSign(p), 'Hold to take it out']]);
 
       const before = await books(A.walletB.publicKey, f);
       await signConfirmed(a);
@@ -219,7 +221,7 @@ test.describe('group A (chromium and mobile-chrome)', () => {
 
     // From the moment it is signed, no status can be read until released.
     a.rpc.fail('getSignatureStatuses', 500, 10 * 60_000);
-    await press(ui.signButton(p), 'Sign in wallet');
+    await holdToSign(p);
     const out = ui.outcome(p);
     await expect(out).toBeVisible({ timeout: 5 * 60_000 });
     await expect(out).toHaveAttribute('data-status', 'unknown');
@@ -234,6 +236,7 @@ test.describe('group A (chromium and mobile-chrome)', () => {
     // landedTx): looked up by signature, a deposit that landed read "did not land".
     await expect.poll(async () => (await books(A.creator.publicKey, f)).lp - before.lp, { message: 'the deposit landed: its shares are on chain', timeout: 30_000 }).toBe(plan.lp);
 
+    const loadBefore = a.rpc.failedCount('getSignatureStatuses');
     await p.reload();
     const pending = ui.lp.pending(p);
     await expect(pending).toBeVisible({ timeout: 60_000 });
@@ -251,8 +254,12 @@ test.describe('group A (chromium and mobile-chrome)', () => {
     // The lock is per direction: the creator's share in pool A can still be taken out.
     await ensureConnected(p);
     await expect(positionRow(p, A.poolA.address)).toHaveAttribute('data-remove', 'offer', { timeout: 60_000 });
+    await openShare(positionRow(p, A.poolA.address));
     await pressable(ui.lp.removeButton(positionRow(p, A.poolA.address)), 'Remove liquidity on pool A');
 
+    // The reload checks the note once on its own; released before that check is refused,
+    // it settles the note and the card leaves before Check again can be pressed.
+    await expect.poll(() => a.rpc.failedCount('getSignatureStatuses'), { timeout: 60_000 }).toBeGreaterThan(loadBefore);
     a.rpc.release('getSignatureStatuses');
     await press(pending.getByRole('button', { name: 'Check again' }), 'Check again');
     await expect(pending).toHaveCount(0, { timeout: 60_000 });
@@ -275,6 +282,7 @@ test.describe('group A (chromium and mobile-chrome)', () => {
     const { panel } = await openAdd(p, A.poolA.address);
     await expect(ui.lp.solToAdd(panel)).toHaveValue('');
     await expect(ui.lp.tokensToAdd(panel)).toHaveValue('');
+    await openSlippage(panel);
     await expect(panel.getByRole('button', { name: '1%', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(panel.getByLabel('Other slippage percent')).toHaveValue('');
     await expect(ui.lp.reviewAdd(panel)).toBeDisabled();
@@ -636,7 +644,7 @@ test.describe('group B (chromium only)', () => {
     expect(loss > 0n).toBe(true);
     expect(rows['Price check']).toBe(`${gap} the outside price (Jupiter), read just now. That is off by more than 3%.`);
     expect(rows['Estimated cost of that gap']).toBe(`up to about ${solExact(loss)} of what you put in`);
-    await expect(ui.reviewWarnings(p)).toContainText('Read these warnings first. Nothing here stops you signing, and each one is a risk to what you put in:');
+    await expectWarningsInView(ui.reviewWarnings(p));
     await expect(ui.reviewWarnings(p)).toContainText(offLine(f));
     await expect(ui.reviewWarnings(p)).toContainText(lossLine(loss));
     const lpAcc = ata(s.lpMint, owner);
@@ -689,7 +697,7 @@ test.describe('group B (chromium only)', () => {
     // About 1% of the pool's SOL bought in: about 2% on the price (inside the 3% check), past 0.5%.
     const solReserve = sidesOf(f).solIs0 ? f.snapshot.reserve0 : f.snapshot.reserve1;
     await swapDirect(B.pusher, B.p8.address, WSOL, solReserve / 100n, { settle: 'finalized' });
-    await press(ui.signButton(p), 'Sign in wallet');
+    await holdToSign(p);
     const out = ui.outcome(p);
     await expect(out).toHaveAttribute('data-status', 'not-sent', { timeout: 120_000 });
     await expect(out).toContainText('Not sent. The network turned it away before running it.');
@@ -713,7 +721,7 @@ test.describe('group B (chromium only)', () => {
     const p = a.page;
     const owner = B.stranger.publicKey;
     const freezeOnPool =
-      'Its creator can freeze the vault of this pool, and while it is frozen nobody can take liquidity out, you included. They can also freeze your own account for the token.';
+      'Its creator can freeze it inside this pool, and while it is frozen nobody can take liquidity out, you included. They can also freeze your own account for the token.';
     // Still refused: the squat pool.
     await openPools(p, B.ts);
     const squat = poolCard(p, B.squat.address);
@@ -741,7 +749,7 @@ test.describe('group B (chromium only)', () => {
     const { panel } = await addAndReview(a, B.pf.address, '0.05');
     await expect(ui.lp.addWarnings(panel)).toContainText(freezeOnPool);
     const { plan, s } = await reviewDeposit(a, panel, B.pf.address, 'sol', sol(0.05));
-    await expect(ui.reviewWarnings(p)).toContainText('Read these warnings first. Nothing here stops you signing, and each one is a risk to what you put in:');
+    await expectWarningsInView(ui.reviewWarnings(p));
     await expect(ui.reviewWarnings(p)).toContainText(freezeOnPool);
     const lpF = ata(s.lpMint, owner);
     const heldF = (await tokenAmount(lpF))!;
@@ -776,7 +784,9 @@ test.describe('group B (chromium only)', () => {
     await connect(p);
     const row = positionRow(p, B.pf2.address);
     await expect(row).toHaveAttribute('data-remove', 'vault-frozen', { timeout: 60_000 });
-    await expect(row).toContainText("The token's issuer has frozen one of this pool's vaults, so nothing can move in or out, for anyone.");
+    await expect(row).toContainText("The token's issuer has frozen this pool's own account for one of its coins, so nothing can move in or out, for anyone.");
+    // On the long card itself, one tap in: a folded row hides every button, so a count there proves nothing.
+    await openShare(row);
     await expect(ui.lp.removeButton(row)).toHaveCount(0);
     await expect(ui.lp.reviewRemove(row)).toHaveCount(0);
     expect(a.wallet.records).toEqual([]);
@@ -838,7 +848,7 @@ test.describe('group B (chromium only)', () => {
     const { f } = await reviewDeposit(a, panel, B.a1.address, 'sol', sol(0.1));
     const before = await books(B.w13.publicKey, f);
     a.wallet.setMode('decline');
-    await press(ui.signButton(p), 'Sign in wallet');
+    await holdToSign(p);
     const out = ui.outcome(p);
     await expect(out).toHaveAttribute('data-status', 'not-sent', { timeout: 30_000 });
     await expect(out).toContainText('Not sent. Your wallet did not sign it.');
@@ -868,7 +878,9 @@ test.describe('group B (chromium only)', () => {
     await expect(ui.lp.reviewAdd(panel)).toBeEnabled({ timeout: 30_000 });
     // 0.001 SOL more: the rent-band line, and no Review.
     await ui.lp.solToAdd(panel).fill(formatSol(spendable + sol(0.001), 9));
-    await expect(panel.getByText('That would leave your wallet with too little SOL to stay open on the network.')).toBeVisible();
+    // The fact in view; the whole sentence one press away (Tell).
+    await expect(panel.getByText(/^Leaves too little SOL: most is /)).toBeVisible();
+    await expect(panel.getByText('That would leave your wallet with too little SOL to stay open on the network.')).toBeAttached();
     await expect(ui.lp.reviewAdd(panel)).toBeDisabled();
     // Max again, and it lands.
     await press(ui.lp.maxSol(panel), 'Max SOL');
@@ -894,16 +906,20 @@ test.describe('group B (chromium only)', () => {
     const row = positionRow(p, B.p15.address);
     await expect(row).toHaveAttribute('data-remove', 'dust', { timeout: 60_000 });
     await expect(row).toContainText("This share is too small to take out at the pool's current size: one side would round to zero (the pool program's rule).");
+    // On the long card itself, one tap in: a folded row hides every button, so a count there proves nothing.
+    await openShare(row);
     await expect(ui.lp.removeButton(row)).toHaveCount(0);
 
     await transferLp(B.creator15, B.b15.publicKey, B.p15.lpMint, 3_000n);
     await press(ui.lp.positions(p).getByRole('button', { name: 'Read my positions again' }), 'Read my positions again');
     const rpanel = await openRemove(row);
     await press(ui.lp.percent(rpanel, '50%'), '50%');
-    await expect(rpanel.getByText('Too small: one side would round to zero.')).toBeVisible();
+    await expect(rpanel.getByText('Too small: one side rounds to zero')).toBeVisible();
+    await expect(rpanel.getByText('Too small: one side would round to zero.')).toBeAttached();
     await expect(ui.lp.reviewRemove(rpanel)).toBeDisabled();
     await ui.lp.otherPercent(rpanel).fill('70');
-    await expect(rpanel.getByText('too few to ever take out')).toBeVisible();
+    await expect(rpanel.getByText(/^Would strand [\d.,]+ shares$/)).toBeVisible();
+    await expect(rpanel.getByText('too few to ever take out')).toBeAttached();
     await expect(ui.lp.reviewRemove(rpanel)).toBeDisabled();
     await press(rpanel.getByRole('button', { name: 'Take out all of it' }), 'Take out all of it');
     await expect(ui.lp.reviewRemove(rpanel)).toBeEnabled();
@@ -948,7 +964,7 @@ test.describe('group B (chromium only)', () => {
     const { rows, plan, s } = await reviewDeposit(a, panel, B.pu.address, 'sol', sol(0.05));
     expect(rows['Price check']).toBe('not checked against anything: Jupiter has no market price for this token');
     expect(rows['Estimated cost of that gap'], 'nothing to compare with, so no estimated cost').toBeUndefined();
-    await expect(ui.reviewWarnings(p)).toContainText('Read these warnings first. Nothing here stops you signing, and each one is a risk to what you put in:');
+    await expectWarningsInView(ui.reviewWarnings(p));
     await expect(ui.reviewWarnings(p)).toContainText(noMarket);
     const lpAcc = ata(s.lpMint, owner);
     const held = (await tokenAmount(lpAcc))!;
@@ -972,6 +988,7 @@ test.describe('group B (chromium only)', () => {
     for (const pool of [B.pu, B.pr]) {
       const row = positionRow(p, pool.address);
       await expect(row).toHaveAttribute('data-remove', 'offer', { timeout: 60_000 });
+      await openShare(row);
       await pressable(ui.lp.removeButton(row), 'Remove liquidity');
     }
     expect(a.wallet.signed()).toHaveLength(1);
@@ -996,7 +1013,7 @@ test.describe('group B (chromium only)', () => {
 
     const tierText = (f: PoolFacts) =>
       // The pool's own creator-fee switch decides whether the tier's creator fee is in the cost.
-      `${f.ammConfig.index}: traders pay ${tradeCostText(f.ammConfig, f.pool.enableCreatorFee)}; LPs keep ${feeSplit(f.ammConfig).lpKeepsPct.toFixed(3)}% of each trade`;
+      `Tier ${f.ammConfig.index}: traders pay ${tradeCostText(f.ammConfig, f.pool.enableCreatorFee)}; LPs keep ${feeSplit(f.ammConfig).lpKeepsPct.toFixed(3)}% of each trade, the venue ${feeSplit(f.ammConfig).venueTakesPct.toFixed(3)}%`;
     // Whole words, small print included, read without the addresses (guardText): a random
     // base58 address in the section can spell "apr" or "apy" (DYbyM8apn7KA5g1ApYWR… failed it once).
     const NO_YIELD = /\bAPR\b|\bAPY\b|yield of/i;

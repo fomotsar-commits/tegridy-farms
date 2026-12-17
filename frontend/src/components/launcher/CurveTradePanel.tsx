@@ -32,8 +32,9 @@ import {
 } from '../../lib/launcher/curveIdentity';
 import { useCurveIdentity } from '../../hooks/useCurveIdentity';
 import { useReceiptOutcome } from '../../hooks/useReceiptOutcome';
-import { noteReplacement } from '../../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 import { CardArt } from '../ui/CardArt';
+import { Tell } from '../ui/Tell';
 
 /** Completes "…before you send it again: if it landed, ___" per action. */
 const REPEAT_COST: Record<string, string> = {
@@ -291,11 +292,11 @@ export function CurveTradeView({
 
       {deferredGraduation && (
         <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(52,211,153,0.08)', border: '1px solid rgba(52,211,153,0.25)' }}>
-          <p className="text-emerald-200/90 text-[12px] leading-relaxed">
+          <Tell tone="good" short="Target hit. Buys closed, sells still work">
             The curve hit its raise target but graduation hasn't been finalized yet. Buys are
             closed (the contract rejects them); sells still work. Anyone may finalize —
             it seeds our own pool and burns the LP.
-          </p>
+          </Tell>
           {onFinalizeGraduation && (
             <button
               type="button"
@@ -393,10 +394,10 @@ export function CurveTradeView({
         {actionLabel}
       </button>
       {side === 'sell' && needsApproval && (
-        <p className="text-white/50 text-[11px] leading-snug">
+        <Tell short="One-time unlimited approval. Revoke any time">
           Approval grants the launcher an unlimited {tokenSymbol} allowance (one transaction,
           never repeated). Revoke any time from your wallet's token approvals.
-        </p>
+        </Tell>
       )}
     </m.div>
   );
@@ -494,6 +495,7 @@ export function CurveTradePanel({ launcher, token, chainId, tokenSymbol = 'TOKEN
     chainId,
     query: { enabled: tx !== null },
     onReplaced: noteReplacement,
+    timeout: RECEIPT_WAIT_TIMEOUT_MS,
   });
   // A buy the wallet cancelled or replaced is a fourth end: the wait resolves with
   // the cancel's success receipt, which said "Buy confirmed." (lib/txErrors.ts).
@@ -542,7 +544,7 @@ export function CurveTradePanel({ launcher, token, chainId, tokenSymbol = 'TOKEN
           <p className="text-white/85 text-sm font-semibold">No curve launch at this address.</p>
           <p className="text-white/55 text-[12px] mt-1 leading-relaxed">
             Nothing launched from this chain&apos;s Memetics curve lives at{' '}
-            <span className="font-mono break-all">{token}</span>. Double-check the address and the
+            <span className="font-mono [overflow-wrap:anywhere]">{token}</span>. Double-check the address and the
             chain.
           </p>
         </div>

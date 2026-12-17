@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PublicKey } from '@solana/web3.js';
 import { associatedTokenAddress } from '../../../lib/launcher/solana/curve/ix';
@@ -13,6 +13,10 @@ import type { Position } from '../../../lib/solana/lp/positions';
 import { quoteCoin } from '../../../lib/solana/lp/quotes';
 import { tokenTicker } from '../../../lib/solana/lp/identity';
 import { TOKEN_PROGRAM, type TokenSafety } from '../../../lib/solana/lp/tokenSafety';
+import { FinePrint } from '../../ui/FinePrint';
+import { Stat, StatGrid, Tell } from '../../ui/Tell';
+import { DrainTank } from '../../pour/DrainTank';
+import { coinPicture } from './coinPicture';
 import { Notice, Row, SlippagePicker } from '../curve/ui';
 import { DEFAULT_SLIPPAGE_BPS, sharePercent } from '../curve/uiFormat';
 import { TxFlowView } from '../curve/TxFlowView';
@@ -54,7 +58,9 @@ const BASE_FEE_LAMPORTS = 5_000n;
  * growth alone (liquidityMath.ts `claimableShares`, from the ledger's basis): no percent to
  * pick, and what was put in stays in the pool. The pool program has no claim step of its
  * own; this is its ordinary withdraw, sized so. Shares that changed since the ledger was
- * worked out are said, and nothing is offered for review.
+ * worked out are said, and nothing is offered for review. ONE PRESS: the row's Claim fees
+ * test-runs the claim at once and opens the wallet when it passes, the review on screen
+ * beside it; no Review or Sign press.
  */
 export function RemoveLiquidityPanel(p: {
   position: Position;
@@ -158,25 +164,33 @@ function RemoveInner({
   const tok = (v: bigint) => tokensAbout(v, decimals);
 
   let problemText = '';
+  // The fact in a few words, over the whole of `problemText`; empty when the whole line is already short.
+  let problemShort = '';
   let takeAll = false;
-  if (claimStale) problemText = 'Your pool shares changed since your fees were worked out. Work them out again, then claim.';
-  else if (claim && problem)
+  if (claimStale) {
+    problemText = 'Your pool shares changed since your fees were worked out. Work them out again, then claim.';
+    problemShort = 'Your shares changed: work fees out again';
+  } else if (claim && problem) {
     problemText =
       problem.problem === 'dust-remainder'
         ? 'Taking out just the fees would leave too few shares to ever take out at this pool’s size. Remove all of it instead.'
         : 'The fees in this position are too small to take out yet: one side would round to zero.';
-  else if (pct === 'bad') problemText = 'Enter a percent from 0.01 to 100.';
+    problemShort = problem.problem === 'dust-remainder' ? 'Would strand your last shares' : 'Fees too small to take out yet';
+  } else if (pct === 'bad') problemText = 'Enter a percent from 0.01 to 100.';
   else if (problem) {
     switch (problem.problem) {
       case 'dust-remainder':
         problemText = `That would leave ${shares(problem.keep)} pool shares, too few to ever take out at this pool’s size. Take out all of it instead?`;
+        problemShort = `Would strand ${shares(problem.keep)} shares`;
         takeAll = true;
         break;
       case 'too-small':
         problemText = 'Too small: one side would round to zero. Take out a larger share, or all of it.';
+        problemShort = 'Too small: one side rounds to zero';
         break;
       default:
         problemText = 'This could not be worked out from the pool as the page read it. Read your positions again.';
+        problemShort = 'Not worked out: read positions again';
     }
   }
   // Read out once typing settles, never on every keystroke (its numbers change with each digit).
@@ -241,7 +255,7 @@ function RemoveInner({
 
   const value = position.value;
   const holdText = value
-    ? `${shares(held)} pool shares, ${value.sharePct.toFixed(4)}% of the pool, worth about ${coinAbout(view.quoteIsToken0 ? value.token0 : value.token1, coin)} and ${tok(view.quoteIsToken0 ? value.token1 : value.token0)} now`
+    ? `${value.sharePct.toFixed(4)}% of the pool, worth about ${coinAbout(view.quoteIsToken0 ? value.token0 : value.token1, coin)} and ${tok(view.quoteIsToken0 ? value.token1 : value.token0)}`
     : `${shares(held)} pool shares`;
 
   const status = useDebounced(
@@ -260,6 +274,8 @@ function RemoveInner({
       pool: new PublicKey(view.address),
       tokenMint: new PublicKey(view.tokenMint),
       quoteMint: new PublicKey(view.quote.mint),
+      // A coin off the list is built only as this page read it (write/liquidity.ts). A listed coin is looked up there.
+      ...(view.quote.outside ? { shownCoin: view.quote } : {}),
       lpAccount: new PublicKey(position.lpAccount),
       slippageBps,
     };
@@ -267,6 +283,16 @@ function RemoveInner({
       claim ? api.prepareLpWithdraw(writes.rpc, gate, { ...base, claim }) : api.prepareLpWithdraw(writes.rpc, gate, { ...base, pctBps: pct as bigint });
     void flow.prepare(build, { repeatable: true });
   };
+  // ONE PRESS (owner, 2026-11-19): the row's Claim fees opens this panel already test-running
+  // the claim, and the wallet opens when it passes (TxFlowView `signWhenReady`). Only when it
+  // could go the moment the panel opened; otherwise the form says why, and its Claim fees
+  // button is the one press.
+  const firstLook = useRef(true);
+  useEffect(() => {
+    if (!firstLook.current) return;
+    firstLook.current = false;
+    if (claim && canReview) review();
+  });
 
   const callsItself = !setAside && safety?.kind === 'read' && (safety.name || safety.symbol)
     ? `${displaySafe(safety.name ?? '', 32)} (${displaySafe(safety.symbol ?? '', 12)})`
@@ -320,23 +346,19 @@ function RemoveInner({
 
   return (
     <PanelFrame testId={claim ? 'lp-claim-panel' : 'lp-remove-panel'} title={claim ? 'Claim fees from this pool' : 'Remove liquidity from this pool'} headingRef={headingRef}>
-      <div className="space-y-1.5">
+      <Tell
+        short={
+          <>
+            {tokenName && <b>{tokenName} </b>}
+            <span className="font-mono text-[10.5px] tracking-tight [overflow-wrap:anywhere]">{view.tokenMint}</span>
+          </>
+        }
+      >
         <Row label="Pool" value={view.address} />
-        <Row label="Token" value={view.tokenMint} />
         {callsItself && <Row label="Calls itself" value={callsItself} mono={false} />}
-        <Row label="You hold" value={holdText} mono={false} />
-        <Row
-          label="Network fee and account deposit"
-          value={
-            opens.length > 0 && !depositsKnown
-              ? `about ${solAbout(BASE_FEE_LAMPORTS)}, plus a deposit for ${opensText} it opens (the review shows ${opens.length > 1 ? 'them' : 'it'})`
-              : facts?.kind !== 'ok'
-                ? `about ${solAbout(BASE_FEE_LAMPORTS)}, plus a deposit if your token account${coin.native ? '' : ` or your ${coin.symbol} account`} is missing`
-                : `about ${solExact(BASE_FEE_LAMPORTS + deposits)}`
-          }
-          mono={false}
-        />
-      </div>
+        <Row label="Pool shares you hold" value={shares(held)} mono={false} />
+      </Tell>
+      {!claim && <DrainTank a={{ symbol: coin.symbol, logo: coinPicture(coin.mint) }} b={{ symbol: tokenName ?? '?' }} out={typeof pct === 'bigint' ? Number(pct) / 10_000 : 0} testId="lp-remove-tank" />}
       {flow.state.step !== 'idle' ? (
         <TxFlowView
           flow={flow}
@@ -344,37 +366,48 @@ function RemoveInner({
           cluster={gate.cfg.cluster}
           decimals={decimals}
           signer={signer}
-          preparingText={claim ? 'Reading the pool again and test-running your claim on the network…' : 'Reading the pool again and test-running your withdrawal on the network…'}
+          preparingText={
+            claim
+              ? 'Reading the pool again and test-running your claim on the network. Your wallet opens next…'
+              : 'Reading the pool again and test-running your withdrawal on the network…'
+          }
           afterConfirmed={removed}
+          signWhenReady={!!claim}
+          // Held to send, as every add and opening is. A claim opens the wallet from its one press.
+          hold={claim ? undefined : { label: 'Hold to take it out' }}
         />
       ) : (
         <>
           {claim ? (
             <div className="space-y-1">
-              <p className="text-white/70">Gives back just enough of your shares to pay out the fees they earned. The rest stay in the pool.</p>
+              <Row label="You hold" value={holdText} mono={false} />
+              <Tell short="Pays out fees; the rest stays in">Gives back just enough of your shares to pay out the fees they earned. The rest stay in the pool.</Tell>
               {claimAfterWithdrawal && (
-                <p className="text-white/55 text-[11px]" data-testid="lp-claim-after-withdrawal">
+                <Tell testId="lp-claim-after-withdrawal" short="Only fees still in the pool">
                   Fees earned also counts any fees your earlier withdrawals took out. This pays out only the ones still in the pool.
-                </p>
+                </Tell>
               )}
             </div>
           ) : (
-            <PercentPicker valueBps={typeof pct === 'bigint' ? pct : null} onChange={(v) => setPct(v.bad ? 'bad' : v.bps)} />
+            <>
+              <Row label="You hold" value={holdText} mono={false} />
+              <PercentPicker valueBps={typeof pct === 'bigint' ? pct : null} onChange={(v) => setPct(v.bad ? 'bad' : v.bps)} />
+            </>
           )}
-          <SlippagePicker valueBps={slippageBps} onChange={setSlippageBps} hint={REMOVE_HINT} />
           {plan && (
             <div className="space-y-1.5" data-testid={claim ? 'lp-claim-preview' : 'lp-remove-preview'}>
-              <p className="text-white/45 text-[10px]">Worked out from your position as the page read it; checked again on fresh reads when you press Review.</p>
-              <Row label="You give back" value={`${shares(plan.lp)} pool shares (${sharePercent(plan.lp, held) ?? sharePct(plan.lp, held)} of yours)`} mono={false} />
               <Row label="You get about" value={`${coinAbout(coinOut(plan).out, coin)} and ${tok(tokOut(plan).out)}`} mono={false} />
               <Row label="You get at least" value={`${coinExact(coinOut(plan).min, coin)} and ${unitsExact(tokOut(plan).min, decimals)} tokens`} mono={false} />
               {tokenFee && (
                 <Row
                   label="The token’s own transfer fee"
-                  value={`about ${tok(tokOut(plan).fee)} more (${feeRateText(tokenFee)}), kept by the token for its fee collector; the amounts above are after it`}
+                  value={`about ${tokensAbout(tokOut(plan).fee, decimals, true)} more (${feeRateText(tokenFee)}), kept by the token for its fee collector; the amounts above are after it`}
                   mono={false}
                 />
               )}
+              <FinePrint summary="Every detail">
+              <p>An estimate, from your position as the page read it. Review reads it all again.</p>
+              <Row label="You give back" value={`${shares(plan.lp)} pool shares (${sharePercent(plan.lp, held) ?? sharePct(plan.lp, held)} of yours)`} mono={false} />
               <Row label="You keep" value={plan.keep > 0n ? `${shares(plan.keep)} pool shares` : 'none in this pool'} mono={false} />
               {coin.native ? (
                 <Row label="The SOL arrives" value={solArrives} mono={false} />
@@ -405,39 +438,80 @@ function RemoveInner({
                 </>
               )}
               <Row label="Pool fee to take out" value="none" mono={false} />
+              </FinePrint>
             </div>
           )}
-          {swapsLine && <Notice tone="warn">{swapsLine}</Notice>}
-          {blockedLine && <Notice tone="warn">{blockedLine}</Notice>}
+          <StatGrid>
+            <Stat label="Slippage" value={slippageBps === null ? '–' : `${Number(slippageBps) / 100}%`} tone={slippageBps === null ? 'warn' : undefined}>
+              <SlippagePicker valueBps={slippageBps} onChange={setSlippageBps} hint={REMOVE_HINT} />
+            </Stat>
+            <Stat
+              testId="lp-remove-fee"
+              label={opens.length > 0 ? 'Fee and deposit' : 'Network fee'}
+              value={facts?.kind === 'ok' && depositsKnown ? solExact(BASE_FEE_LAMPORTS + deposits) : `from ${solAbout(BASE_FEE_LAMPORTS)}`}
+            >
+              <p>
+                {opens.length > 0 && !depositsKnown
+                  ? `About ${solAbout(BASE_FEE_LAMPORTS)}, plus a deposit for ${opensText} it opens (the review shows ${opens.length > 1 ? 'them' : 'it'}).`
+                  : facts?.kind !== 'ok'
+                    ? `About ${solAbout(BASE_FEE_LAMPORTS)}, plus a deposit if your token account${coin.native ? '' : ` or your ${coin.symbol} account`} is missing.`
+                    : opens.length > 0
+                      ? `The network fee, about ${solAbout(BASE_FEE_LAMPORTS)}, and a deposit for ${opensText} it opens.`
+                      : 'The pool takes no fee to leave.'}
+              </p>
+            </Stat>
+          </StatGrid>
+          {swapsLine && (
+            <Notice tone="warn" short={swapEnabled(pool) ? 'Swaps not open yet: you can still leave' : 'Swaps off: you can still leave'}>
+              {swapsLine}
+            </Notice>
+          )}
+          {blockedLine && (
+            <Notice tone="warn" short="No new deposits: you can still leave">
+              {blockedLine}
+            </Notice>
+          )}
           {/* A warning only. Review stays on: its own reads and its test run decide. */}
           {mayLackSol && (
             <div data-testid="lp-remove-may-lack-sol">
-              <Notice tone="warn">
+              <Notice tone="warn" short={`May be short of SOL: has ${solExact(mayLackSol.has)}`}>
                 {`This wallet may be short of SOL for this. It has ${solExact(mayLackSol.has)}. This withdrawal opens ${opensText}, ${
                   opens.length > 1 ? 'whose deposits come to' : 'whose deposit is'
                 } ${depositsKnown ? solExact(mayLackSol.deposits) : `at least ${solExact(mayLackSol.deposits)} (the review shows the exact figure)`}, and pays the network fee. You can still press Review: it test-runs the withdrawal and says for sure. If it is refused, send a little SOL to this wallet and try again.`}
               </Notice>
             </div>
           )}
-          <WalletNeeded state={writes.signerState} />
           <div className="space-y-2">
-            <p role="alert" className="text-rose-300/90">
-              {alertText}
-            </p>
+            <div role="alert" className="text-rose-300/90">
+              {alertText && alertText === problemText && problemShort ? (
+                <Tell tone="bad" short={problemShort}>
+                  {alertText}
+                </Tell>
+              ) : (
+                alertText
+              )}
+            </div>
             {takeAll && (
               <button type="button" className="btn-secondary w-full min-h-[44px] text-[12px]" onClick={() => setPct(ALL_BPS)}>
                 Take out all of it
               </button>
             )}
           </div>
+          {/* One big press: Connect until there is a wallet, then Review. */}
+          {!signer && <WalletNeeded state={writes.signerState} />}
           <div className="flex flex-col sm:flex-row gap-2">
-            <button ref={reviewRef} type="button" className="btn-primary w-full min-h-[44px] text-[13px] disabled:opacity-60 disabled:grayscale" disabled={!canReview} onClick={review}>
-              {claim ? 'Review: claim fees' : 'Review: remove liquidity'}
+            <button ref={reviewRef} type="button" className={`btn-primary w-full min-h-[48px] text-[14px] font-bold disabled:opacity-60 disabled:grayscale${signer ? '' : ' hidden'}`} disabled={!canReview} onClick={review}>
+              {claim ? 'Open my wallet to claim' : 'Review: remove liquidity'}
             </button>
             <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={onClose}>
               Close
             </button>
           </div>
+          {owner && (
+            <Tell short={`From ${owner.toBase58().slice(0, 4)}…${owner.toBase58().slice(-4)}`}>
+              <Row label="Your wallet" value={owner.toBase58()} />
+            </Tell>
+          )}
         </>
       )}
       <p role="status" className="sr-only">

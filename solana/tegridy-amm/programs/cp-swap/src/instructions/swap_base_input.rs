@@ -110,6 +110,12 @@ pub fn swap_base_input(ctx: Context<Swap>, amount_in: u64, minimum_amount_out: u
         ctx.accounts.input_vault.amount,
         ctx.accounts.output_vault.amount,
     )?;
+    // memetics.finance, 2026-11-24: the price booked for the time since the last swap is the
+    // one that swap left, not one read from the vaults now (states/pool.rs recorded_price_x32):
+    // coins sent straight into a vault since then are in no average.
+    let (token_0_price_x64, token_1_price_x64) = pool_state
+        .recorded_price_x32()
+        .unwrap_or((token_0_price_x64, token_1_price_x64));
     let constant_before = u128::from(total_input_token_amount)
         .checked_mul(u128::from(total_output_token_amount))
         .unwrap();
@@ -122,7 +128,7 @@ pub fn swap_base_input(ctx: Context<Swap>, amount_in: u64, minimum_amount_out: u
             pool_state.adjust_creator_fee_rate(ctx.accounts.amm_config.creator_fee_rate),
             is_creator_fee_on_input,
         );
-    let result = CurveCalculator::swap_base_input(
+    let mut result = CurveCalculator::swap_base_input(
         u128::from(actual_amount_in),
         u128::from(total_input_token_amount),
         u128::from(total_output_token_amount),
@@ -133,6 +139,22 @@ pub fn swap_base_input(ctx: Context<Swap>, amount_in: u64, minimum_amount_out: u
         creator_fee_taken_on_input,
     )
     .ok_or(ErrorCode::ZeroTradingTokens)?;
+
+    // memetics.finance, 2026-12-16: the fair price rule (states/fair_price.rs). Where it
+    // applies, the swap pays out no more than the reference pool's price allows (the rest stays
+    // in the reserves) and counts toward the pool's limit for these few slots. Where it does
+    // not (the tier's rule off, no reference named, or the tier's free keeper), nothing changes.
+    if let Some(rule) =
+        fair_price_for(&ctx.accounts.amm_config, pool_state, ctx.accounts.payer.key)
+    {
+        rule.apply_to_base_input(
+            pool_id,
+            pool_state,
+            ctx.remaining_accounts,
+            trade_direction,
+            &mut result,
+        )?;
+    }
 
     let constant_after = u128::from(result.new_input_vault_amount)
         .checked_mul(u128::from(result.new_output_vault_amount))
@@ -213,6 +235,14 @@ pub fn swap_base_input(ctx: Context<Swap>, amount_in: u64, minimum_amount_out: u
         output_transfer_amount,
         ctx.accounts.output_token_mint.decimals,
         &[&[crate::AUTH_SEED.as_bytes(), &[pool_state.auth_bump]]],
+    )?;
+
+    // memetics.finance, 2026-11-24: what this swap left in the two vaults, for the next one's
+    // price record. The vault gets the amount less the coin's own transfer fee.
+    pool_state.record_balances_after_swap(
+        trade_direction,
+        ctx.accounts.input_vault.amount.checked_add(actual_amount_in).ok_or(ErrorCode::MathOverflow)?,
+        ctx.accounts.output_vault.amount.checked_sub(output_transfer_amount).ok_or(ErrorCode::MathOverflow)?,
     )?;
 
     // update the previous price to the observation

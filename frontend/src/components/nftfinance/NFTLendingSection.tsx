@@ -39,6 +39,7 @@ import {
   type LoanOfferJson,
 } from '../../lib/gondi/loanOffer.js';
 import { interestFor } from '../../lib/gondi/loanMath';
+import { borrowerTakeoverLine, lenderTakeoverLine, takeoverWindow } from '../../lib/gondi/takeover';
 import { postOffer, recordLoanTx, syncOffer, useBookOffers, useRefreshBook, type BookOffer } from '../../lib/gondi/offerBook';
 import { InfoTooltip, HowItWorks, StepIndicator, RiskBanner, TxSummary } from '../ui/InfoTooltip';
 import { ART, pageArt, artStyle } from '../../lib/artConfig';
@@ -47,13 +48,14 @@ import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
 import { useTabListKeys } from '../../hooks/useTabListKeys';
 import { useSafeConnectModal } from '../../hooks/useSafeConnectModal';
-import { useReceiptOutcome } from '../../hooks/useReceiptOutcome';
-import { surfaceTxError, noteReplacement } from '../../lib/txErrors';
+import { readAgain, useReceiptOutcome, useRereadOnReturn } from '../../hooks/useReceiptOutcome';
+import { surfaceTxError, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
+import { useLoansOut, type LoanOut } from '../../lib/gondi/leftLoans';
 import { artImgProps } from '../../lib/artSrcSet';
 import { useWalletCollectionNfts } from '../../lib/gondi/walletNfts';
 import { FLOOR_SHARES, floorShareAmount, lendLinkCollection, lenderLink, rateRank, requestAsLendForm } from '../../lib/gondi/lendDesk';
 import { useLendingMarket } from '../../lib/gondi/lenderPitch';
-import { MyLoansTab } from './NFTLendingLoans';
+import { HeldNote, MyLoansTab, WaitingFor } from './NFTLendingLoans';
 import { LoanTimeline } from './LoanTimeline';
 import { LenderMarketPanel } from './LenderMarketPanel';
 import { LoanWall } from '../dwg/LoanWall';
@@ -76,6 +78,7 @@ import {
   bpsToPercent,
   collectionSymbol,
   fmtWeth,
+  fmtWethUp,
   formatDue,
   formatDuration,
   newOfferId,
@@ -97,6 +100,18 @@ const OPEN_PRESETS = [
 
 const TABS = ['Lend', 'Borrow', 'My Loans'] as const;
 type Tab = (typeof TABS)[number];
+
+/** When another lender may take a loan over, as the loan contract reads now (lib/gondi/takeover.ts). No read, no number. */
+function useTakeoverWindow() {
+  const { data, isLoading } = useReadContract({
+    address: GONDI_LOAN_ADDRESS,
+    abi: GONDI_LOAN_ABI,
+    functionName: 'getMinLockPeriod',
+    chainId: CHAIN_ID,
+    query: { enabled: LENDING_LIVE },
+  });
+  return takeoverWindow(data, isLoading);
+}
 
 /* ─── Main Component ────────────────────────────────────────────── */
 export function NFTLendingSection() {
@@ -128,9 +143,11 @@ export function NFTLendingSection() {
   const feeBps = protocolFee && typeof protocolFee.fraction === 'bigint' ? Number(protocolFee.fraction) : null;
   const feeUnread = LENDING_LIVE && !protocolFeeLoading && feeBps === null;
   const offerCount = book.data ? book.data.count : null;
+  const { loans: loansOut } = useLoansOut();
 
   return (
     <div className="space-y-6" data-dwg="lending">
+      {loansOut.map((loan) => (loan.hash && !loan.opened ? <LoanWatch key={loan.key} loan={loan} hash={loan.hash} /> : null))}
       <m.div data-dwg="head" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ ease: EASE }}>
         <h2 className="dwg-h2">NFT Lending</h2>
         <p className="text-white/70 text-[13px]">Borrow WETH against your NFT, or lend WETH and earn the interest.</p>
@@ -293,6 +310,9 @@ export function NFTLendingSection() {
 /* ═══════════════════════════════════════════════════════════════════
    LEND TAB
    ═══════════════════════════════════════════════════════════════════ */
+/** What a wrap or an approval had to reach, and the wallet that sent it. */
+type StepTarget = { amount: bigint; owner: Address };
+
 function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initialCollection?: Address }) {
   const { address, isConnected } = useAccount();
   // A disabled "Connect Wallet" button dispatches no click; it opens the modal instead.
@@ -312,6 +332,7 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
   // "Now" for the offer's preview timeline, fixed for the visit so a scrub does not slide.
   const [previewStart] = useState(() => Number(nowSeconds()));
   const selectedSymbol = collectionSymbol(selectedCollection);
+  const takeover = useTakeoverWindow();
 
   const principalWei = parseAmount(principal);
   const aprValue = parseAprPercent(aprPct);
@@ -348,44 +369,78 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
   // step on a read that did not come back.
   const step = wethShort === null || needsApproval === null ? 0 : wethShort > 0n ? 0 : needsApproval ? 1 : 2;
 
+  // What the WETH and the allowance had to reach when each step was pressed, and for which
+  // wallet. A step is done when THAT wallet's read reaches it, never the amount typed since.
+  // The reads follow the wallet on screen, so another wallet's WETH proves nothing, its wait
+  // holds no button, and a notice about the step names the wallet that sent it.
+  const [wrapTarget, setWrapTarget] = useState<StepTarget | null>(null);
+  const [approveTarget, setApproveTarget] = useState<StepTarget | null>(null);
+  const mine = (target: StepTarget): boolean => !!address && sameAddress(target.owner, address);
+  const reached = (target: StepTarget | null, read: unknown): boolean =>
+    target !== null && mine(target) && typeof read === 'bigint' && read >= target.amount;
+  const sentFrom = (target: StepTarget | null): string | null => (target !== null && !mine(target) ? shortenAddress(target.owner) : null);
+  const back = useRereadOnReturn(address, readAgain(refetchWeth, refetchAllowance));
+
   const { writeContract: wrap, data: wrapTx, isPending: wrapping, reset: resetWrap } = useWriteContract();
-  const wrapQuery = useWaitForTransactionReceipt({ hash: wrapTx, onReplaced: noteReplacement });
-  const { isSuccess: wrapOk, isReverted: wrapReverted } = useReceiptOutcome(wrapQuery, {
+  const wrapQuery = useWaitForTransactionReceipt({ hash: wrapTx, chainId: CHAIN_ID, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
+  // An unread wrap or approval may have landed: its read is made again, or the form still offers
+  // it. The form waits for that read, and a step it shows done draws no warning.
+  const { isSuccess: wrapOk, isReverted: wrapReverted, isRereading: wrapRereading, waitEnded: wrapEnded } = useReceiptOutcome(wrapQuery, {
     hash: wrapTx,
     chainId: CHAIN_ID,
     repeatCost: 'wrapping again turns more of your ETH into WETH, which you can unwrap.',
+    reread: refetchWeth,
+    landed: reached(wrapTarget, wethBalance),
+    sender: sentFrom(wrapTarget),
   });
   const { writeContract: approve, data: approveTx, isPending: approving, reset: resetApprove } = useWriteContract();
-  const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement });
-  const { isSuccess: approveOk, isReverted: approveReverted } = useReceiptOutcome(approveQuery, {
+  const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, chainId: CHAIN_ID, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
+  const { isSuccess: approveOk, isReverted: approveReverted, isRereading: approveRereading, waitEnded: approveEnded } = useReceiptOutcome(approveQuery, {
     hash: approveTx,
     chainId: CHAIN_ID,
     repeatCost: 'a second approval only costs gas.',
+    reread: refetchAllowance,
+    landed: reached(approveTarget, allowance),
+    sender: sentFrom(approveTarget),
   });
   const { signTypedDataAsync } = useSignTypedData();
 
+  const wrapFrom = sentFrom(wrapTarget);
+  const approveFrom = sentFrom(approveTarget);
+  const wrapDone = wrapFrom ? `ETH wrapped to WETH in wallet ${wrapFrom}.` : 'ETH wrapped to WETH.';
+  const approveDone = approveFrom ? `WETH approved in wallet ${approveFrom}.` : 'WETH approved. Now sign the offer.';
   useEffect(() => {
     if (wrapOk) {
-      toast.success('ETH wrapped to WETH.');
+      toast.success(wrapDone);
       void refetchWeth();
       resetWrap();
     }
-  }, [wrapOk, refetchWeth, resetWrap]);
+  }, [wrapOk, wrapDone, refetchWeth, resetWrap]);
   useEffect(() => {
-    if (wrapReverted) toast.error('Wrapping reverted on-chain. No ETH moved.');
+    if (wrapReverted) toast.error(wrapFrom ? `Wrapping in wallet ${wrapFrom} reverted on-chain. No ETH moved.` : 'Wrapping reverted on-chain. No ETH moved.');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per reverted wrap, not again on a wallet switch
   }, [wrapReverted]);
   useEffect(() => {
     if (approveOk) {
-      toast.success('WETH approved. Now sign the offer.');
+      toast.success(approveDone);
       void refetchAllowance();
       resetApprove();
     }
-  }, [approveOk, refetchAllowance, resetApprove]);
+  }, [approveOk, approveDone, refetchAllowance, resetApprove]);
   useEffect(() => {
-    if (approveReverted) toast.error('Approval reverted on-chain. Nothing was approved.');
+    if (approveReverted) toast.error(approveFrom ? `Approval in wallet ${approveFrom} reverted on-chain. Nothing was approved.` : 'Approval reverted on-chain. Nothing was approved.');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per reverted approval, not again on a wallet switch
   }, [approveReverted]);
 
-  const busy = wrapping || wrapQuery.isLoading || approving || approveQuery.isLoading || signing;
+  // A wait is over once answered: a tab back in front waits for an answered one's receipt again,
+  // and that holds no button, its sender's included.
+  const wrapWaits = wrapTarget !== null && mine(wrapTarget) && (wrapQuery.isLoading || wrapRereading) && !wrapEnded;
+  const approveWaits = approveTarget !== null && mine(approveTarget) && (approveQuery.isLoading || approveRereading) && !approveEnded;
+  // One wrap and one approval at a time: another wallet's press of the same step would replace
+  // the one still out, and every check on it, so that press waits and says for whom.
+  const wrapHeld = wrapFrom !== null && (wrapping || ((wrapQuery.isLoading || wrapRereading) && !wrapEnded));
+  const approveHeld = approveFrom !== null && (approving || ((approveQuery.isLoading || approveRereading) && !approveEnded));
+  const busy = (wrapping && !wrapFrom) || wrapWaits || (approving && !approveFrom) || approveWaits || signing || back.rereading;
 
   const preflight = (): boolean => {
     // Wrong chain: the loan contract only exists on Ethereum mainnet.
@@ -398,21 +453,25 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
   };
 
   const handleWrap = () => {
-    if (!preflight() || wethShort === null || wethShort === 0n) return;
+    if (!preflight() || !address || needed === null || wethShort === null || wethShort === 0n) return;
     if (ethBalance && ethBalance.value < wethShort) {
-      toast.error(`You need ${fmtWeth(wethShort)} more ETH to wrap.`);
+      toast.error(`You need ${fmtWethUp(wethShort)} more ETH to wrap.`);
       return;
     }
+    setWrapTarget({ amount: needed, owner: address });
+    back.noteSender(address);
     wrap(
-      { chainId: CHAIN_ID, address: WETH_ADDRESS, abi: WETH_DEPOSIT_ABI, functionName: 'deposit', value: wethShort },
+      { account: address, chainId: CHAIN_ID, address: WETH_ADDRESS, abi: WETH_DEPOSIT_ABI, functionName: 'deposit', value: wethShort },
       { onError: (err) => surfaceTxError(err, toast, { component: 'NFTLendingSection.wrap' }) },
     );
   };
 
   const handleApprove = () => {
-    if (!preflight() || needed === null) return;
+    if (!preflight() || !address || needed === null) return;
+    setApproveTarget({ amount: needed, owner: address });
+    back.noteSender(address);
     approve(
-      { chainId: CHAIN_ID, address: WETH_ADDRESS, abi: ERC20_ABI, functionName: 'approve', args: [GONDI_LOAN_ADDRESS, needed] },
+      { account: address, chainId: CHAIN_ID, address: WETH_ADDRESS, abi: ERC20_ABI, functionName: 'approve', args: [GONDI_LOAN_ADDRESS, needed] },
       { onError: (err) => surfaceTxError(err, toast, { component: 'NFTLendingSection.approveWeth' }) },
     );
   };
@@ -498,10 +557,18 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
 
   const primary = !isConnected
     ? { label: 'Connect Wallet', onClick: openConnectModal ?? (() => {}) }
+    : back.rereading
+    ? { label: 'Reading your WETH...', onClick: () => {} }
+    : back.unread
+    ? { label: 'Read your WETH again', onClick: back.retry }
+    : step === 0 && wethShort !== null && wethShort > 0n && wrapHeld
+    ? { label: <WaitingFor step="wrap" from={wrapFrom!} />, onClick: () => {} }
     : step === 0 && wethShort !== null && wethShort > 0n
-    ? { label: wrapping ? 'Confirm in Wallet...' : wrapQuery.isLoading ? 'Wrapping...' : `Wrap ${fmtWeth(wethShort)} ETH to WETH`, onClick: handleWrap }
+    ? { label: wrapping ? 'Confirm in Wallet...' : wrapWaits ? 'Wrapping...' : `Wrap ${fmtWethUp(wethShort)} ETH to WETH`, onClick: handleWrap }
+    : step === 1 && approveHeld
+    ? { label: <WaitingFor step="approval" from={approveFrom!} />, onClick: () => {} }
     : step === 1
-    ? { label: approving ? 'Confirm in Wallet...' : approveQuery.isLoading ? 'Approving...' : `Approve ${needed !== null ? fmtWeth(needed) : ''} WETH`, onClick: handleApprove }
+    ? { label: approving ? 'Confirm in Wallet...' : approveWaits ? 'Approving...' : `Approve ${needed !== null ? fmtWethUp(needed) : ''} WETH`, onClick: handleApprove }
     : { label: signing ? 'Sign in Wallet...' : 'Sign Offer (no gas)', onClick: () => void handleSign() };
   // Every box the offer needs holds a valid value: the button is faded until then, so a
   // full-colour button always means a click goes to the wallet, not to an error toast.
@@ -510,7 +577,7 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
     principalWei !== null && aprValue !== null && aprValue > 0n && loansN !== null &&
     (anyToken || (parsedTokenId !== null && parsedTokenId > 0n));
   const primaryDisabled = isConnected
-    ? busy || !formReady || (step < 2 && (wethShort === null || needsApproval === null))
+    ? !back.unread && (busy || !formReady || (step < 2 && (wethShort === null || needsApproval === null)) || (step === 0 && wrapHeld) || (step === 1 && approveHeld))
     : !openConnectModal;
 
   return (
@@ -718,11 +785,11 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
             {venueCut !== null ? fmtWeth(interestPerLoan - venueCut, 6) : fmtWeth(interestPerLoan, 6)} WETH
           </p>
           <p className="text-white/70 text-[11px] mt-1">
-            {fmtWeth(principalWei)} WETH at {bpsToPercent(Number(aprValue))}% APR for {formatDuration(duration)}
+            {fmtWethUp(principalWei)} WETH at {bpsToPercent(Number(aprValue))}% APR for {formatDuration(duration)}
             {venueCut !== null && feeBps !== null ? `, after the venue's ${bpsToPercent(feeBps)}% of the interest` : ''}
           </p>
           <p className="text-amber-300 text-[12px] mt-2" data-testid="lend-default-outcome">
-            Not repaid: you own {anyToken ? `a ${selectedSymbol}` : `${selectedSymbol} #${tokenId || '?'}`} for {fmtWeth(principalWei)} WETH, and no interest.
+            Not repaid: you own {anyToken ? `a ${selectedSymbol}` : `${selectedSymbol} #${tokenId || '?'}`} for {fmtWethUp(principalWei)} WETH, and no interest.
           </p>
           {/* The offer as a loan you can drag through. Only with the fee read: without it
               "you keep" would be a guess. */}
@@ -760,9 +827,9 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
 
       {needed !== null && (
         <TxSummary art={<CardArt pageId="nft-finance" idx={25} />}>
-          You offer <span className="font-mono text-white font-semibold">{fmtWeth(principalWei!)} WETH</span>
+          You offer <span className="font-mono text-white font-semibold">{fmtWethUp(principalWei!)} WETH</span>
           {anyToken ? <> to anyone holding a {selectedSymbol}</> : <> to whoever holds {selectedSymbol} #{tokenId || '?'}</>}
-          {loansN !== null && loansN > 1n ? <>, up to {loansN.toString()} loans ({fmtWeth(needed)} WETH in all)</> : null}. Your WETH stays in your
+          {loansN !== null && loansN > 1n ? <>, up to {loansN.toString()} loans ({fmtWethUp(needed)} WETH in all)</> : null}. Your WETH stays in your
           wallet until a borrower takes the offer; then the loan contract sends it to them.
         </TxSummary>
       )}
@@ -778,18 +845,21 @@ function LendTab({ feeBps, initialCollection }: { feeBps: number | null; initial
       >
         {primary.label}
       </button>
-      <FinePrint summary="About signed offers">
-        <p>
-          The offer is a signature: posting it costs no gas and moves no WETH. It is checked by Gondi&apos;s loan contract
-          when a borrower takes it. To withdraw it, cancel it on-chain from My Loans; that is the only cancel that binds.
-        </p>
-        {/* Offers signed here leave lenderRefinanceDisabled false: Gondi's refinanceFull lets a
-            new lender take the loan over, unlocked from 15% to 85% of the term. */}
-        <p className="mt-1">
-          From 15% to 85% of a loan&apos;s term, another lender can take the loan over at a lower rate without asking you or the borrower. You then get
-          your WETH back plus the interest so far, less the venue&apos;s share of that interest.
-        </p>
-      </FinePrint>
+      {isConnected && !back.rereading && !back.unread && ((step === 0 && wethShort !== null && wethShort > 0n && wrapHeld) || (step === 1 && approveHeld)) && <HeldNote />}
+      {/* A card like the ones above it, so the small print reads over the page's art. It reads as one
+          press, so its summary takes the card's whole width (FinePrint's own is inline). */}
+      <div className="relative isolate rounded-xl px-3 [&_summary]:flex [&_summary]:w-full" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }} data-testid="lend-about-offers">
+        <CardArt pageId="nft-finance" idx={30} />
+        <FinePrint summary="About signed offers">
+          <p>
+            The offer is a signature: posting it costs no gas and moves no WETH. It is checked by Gondi&apos;s loan contract
+            when a borrower takes it. To withdraw it, cancel it on-chain from My Loans; that is the only cancel that binds.
+          </p>
+          {/* Offers signed here leave lenderRefinanceDisabled false: Gondi's refinanceFull lets a
+              new lender take the loan over inside the window the loan contract reads now. */}
+          <p className="mt-1">{lenderTakeoverLine(takeover)}</p>
+        </FinePrint>
+      </div>
       {/* The wall: the picked collection hung, its levels and the typed loan as a level (aria-hidden). */}
       <LoanWall collection={selectedCollection} market={market.data} loading={market.isLoading} principalWei={principalWei} shares={shares} />
       </div>
@@ -892,7 +962,7 @@ function BorrowTab() {
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl px-4 py-2.5" data-dwg="highlights" style={{ background: 'rgba(16, 185, 129, 0.06)', border: '1px solid rgba(16, 185, 129, 0.12)' }}>
           <span className="text-[11px] text-white/85 uppercase tracking-wider">Highlights:</span>
           <span className="text-[12px] text-emerald-400 font-medium">Best APR: {bpsToPercent(bestApr)}%</span>
-          {largest !== null && <span className="text-[12px] text-blue-400 font-medium">Largest: {fmtWeth(largest, 2)} WETH</span>}
+          {largest !== null && <span className="text-[12px] text-blue-400 font-medium">Largest: {fmtWeth(largest)} WETH</span>}
         </div>
       )}
 
@@ -954,11 +1024,68 @@ function EmptyCard({ title, line, action }: { title: string; line: string; actio
   );
 }
 
+const LOAN_REPEAT_COST = 'borrowing again opens a second loan if the offer still has room, or reverts.';
+
+const loanReverted = (from: string | null) =>
+  from
+    ? `The loan from wallet ${from} reverted on-chain. No loan was opened, the NFT did not move and no WETH was paid out.`
+    : 'The loan reverted on-chain. No loan was opened, your NFT did not move and no WETH was paid out.';
+
+/**
+ * A loan that opened is said, and recorded so My Loans can show it (Gondi stores only the loan's
+ * hash): `mined`, the transaction that mined, which a speed-up changes. Then the offer is closed
+ * in the book if the chain says it is used up, and a request on the NFT the loan locked. Resolves
+ * once the book on screen has been read again.
+ */
+function loanOpened(mined: Hex, loan: Pick<LoanOut, 'tokenId' | 'offer'>, from: string | null, refreshBook: () => Promise<unknown>) {
+  toast.success(from ? `Loan opened. The WETH is in wallet ${from}.` : 'Loan opened. The WETH is in your wallet.');
+  return recordLoanTx(mined)
+    .catch(() => toast.error('Loan opened, but it could not be saved to My Loans. Add it there under "A loan is missing?" with the transaction hash.'))
+    .then(() => {
+      if (loan.tokenId !== null) void syncRequest(loan.offer.nftCollateralAddress, loan.tokenId.toString()).catch(() => undefined);
+      return syncOffer(loan.offer.lender, loan.offer.offerId).catch(() => undefined);
+    })
+    .then(refreshBook);
+}
+
+/**
+ * A loan sent from an offer card (lib/gondi/leftLoans), watched on Ethereum until it is answered,
+ * whether its card is on screen or not. Each answer is said naming the wallet that sent it to
+ * another, and takes its warning down; one that opens is recorded, and holds its offer until the
+ * book is read again. A wait that ends unread is warned, once, and frees the offer. Renders nothing.
+ */
+function LoanWatch({ loan, hash }: { loan: LoanOut; hash: Hex }) {
+  const { address } = useAccount();
+  const refreshBook = useRefreshBook();
+  const { end, open, forget } = useLoansOut();
+  const from = !(address && sameAddress(loan.by, address)) ? shortenAddress(loan.by) : null;
+  const query = useWaitForTransactionReceipt({ hash, chainId: CHAIN_ID, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
+  const { isSuccess, isReverted, isReplaced, waitEnded } = useReceiptOutcome(query, {
+    hash,
+    chainId: CHAIN_ID,
+    repeatCost: LOAN_REPEAT_COST,
+    sender: from,
+  });
+  useEffect(() => {
+    if (waitEnded) end(loan.key);
+  }, [waitEnded, end, loan.key]);
+  useEffect(() => {
+    if (isSuccess) {
+      open(loan.key);
+      void loanOpened(query.data?.transactionHash ?? hash, loan, from, refreshBook).finally(() => forget(loan.key));
+    } else if (isReverted || isReplaced) {
+      if (isReverted) toast.error(loanReverted(from));
+      forget(loan.key);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on its answer
+  }, [isSuccess, isReverted, isReplaced]);
+  return null;
+}
+
 /* ─── Offer Card ────────────────────────────────────────────────── */
 function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; status: OfferStatus; isExpanded: boolean; onToggle: () => void }) {
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
-  const refreshBook = useRefreshBook();
   const offer = row.offer;
   const symbol = collectionSymbol(offer.nftCollateralAddress);
   const anyToken = isWholeCollectionOffer(offer);
@@ -976,6 +1103,7 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   const collateralLabel = pledgedId !== null ? `${symbol} #${pledgedId.toString()}` : `your ${symbol}`;
   // The same words where they start a sentence ("your NAKA" before a token is picked).
   const collateralAtStart = collateralLabel.charAt(0).toUpperCase() + collateralLabel.slice(1);
+  const takeover = useTakeoverWindow();
 
   const ownerQuery = useReadContract({
     address: offer.nftCollateralAddress,
@@ -989,12 +1117,24 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   const ownsPledged = !!address && !!owner && sameAddress(owner, address);
   const knownNotOwned = !!address && !!owner && !ownsPledged;
 
+  // The wallet that sent each step: a notice about it names that wallet to another one, and
+  // another wallet's press of the same step waits for it (one approval, one loan at a time).
+  const [approveBy, setApproveBy] = useState<Address>();
+  const fromOther = (by: Address | undefined): string | null => (by && !(address && sameAddress(by, address)) ? shortenAddress(by) : null);
+  const approveFrom = fromOther(approveBy);
+  // This offer's loan, from the wallet's prompt until the book has read its answer, whichever
+  // wallet pressed it and whether this card was on screen (lib/gondi/leftLoans).
+  const { loans: loansOut, press, sent, forget } = useLoansOut();
+  const loanOut = loansOut.find((l) => !l.ended && sameAddress(l.offer.lender, offer.lender) && l.offer.offerId === offer.offerId);
+  const loanFrom = loanOut ? fromOther(loanOut.by) : null;
+
   const { writeContract: approveNft, data: approveTx, isPending: approving } = useWriteContract();
-  const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement });
-  const { isSuccess: approveOk, isReverted: approveReverted } = useReceiptOutcome(approveQuery, {
+  const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, chainId: CHAIN_ID, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
+  const { isSuccess: approveOk, isReverted: approveReverted, waitEnded: approveEnded } = useReceiptOutcome(approveQuery, {
     hash: approveTx,
     chainId: CHAIN_ID,
     repeatCost: 'a second approval only costs gas.',
+    sender: approveFrom,
   });
   const [approvedId, setApprovedId] = useState<bigint | null>(null);
   // Already approved on chain (an earlier visit, or another site): step 1 is done.
@@ -1011,38 +1151,16 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   // The borrower's own NFTs from this collection, to tap instead of typing an ID.
   const owned = useWalletCollectionNfts(address, offer.nftCollateralAddress, isExpanded && anyToken && LENDING_LIVE);
 
-  const { writeContract: emitLoan, data: borrowTx, isPending: borrowing } = useWriteContract();
-  const borrowQuery = useWaitForTransactionReceipt({ hash: borrowTx, onReplaced: noteReplacement });
-  const { isSuccess: borrowOk, isReverted: borrowReverted } = useReceiptOutcome(borrowQuery, {
-    hash: borrowTx,
-    chainId: CHAIN_ID,
-    repeatCost: 'borrowing again opens a second loan if the offer still has room, or reverts.',
-  });
+  const { writeContractAsync: emitLoan } = useWriteContract();
 
   useEffect(() => {
-    if (approveOk) toast.success('NFT approved. Now take the loan.');
+    if (approveOk) toast.success(approveFrom ? `NFT approved in wallet ${approveFrom}.` : 'NFT approved. Now take the loan.');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per confirmed approval, not again on a wallet switch
   }, [approveOk]);
   useEffect(() => {
-    if (approveReverted) toast.error('Approval reverted on-chain. The NFT was not approved.');
+    if (approveReverted) toast.error(approveFrom ? `Approval in wallet ${approveFrom} reverted on-chain. The NFT was not approved.` : 'Approval reverted on-chain. The NFT was not approved.');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per reverted approval, not again on a wallet switch
   }, [approveReverted]);
-  useEffect(() => {
-    if (borrowReverted) toast.error('The loan reverted on-chain. No loan was opened, your NFT did not move and no WETH was paid out.');
-  }, [borrowReverted]);
-  useEffect(() => {
-    if (!borrowOk || !borrowTx) return;
-    toast.success('Loan opened. The WETH is in your wallet.');
-    // Record it so My Loans can show it (Gondi stores only the loan's hash), then close
-    // the offer in the book if the chain says it is used up.
-    recordLoanTx(borrowTx)
-      .catch(() => toast.error('Loan opened, but it could not be saved to My Loans. Use "Find a loan" there with the transaction hash.'))
-      .finally(() => {
-        void syncOffer(offer.lender, offer.offerId).catch(() => undefined);
-        // The NFT is locked now, so a request the borrower had open on it is over.
-        if (pledgedId !== null) void syncRequest(offer.nftCollateralAddress, pledgedId.toString()).catch(() => undefined);
-        refreshBook();
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once per confirmed tx
-  }, [borrowOk, borrowTx]);
 
   const preflight = (): boolean => {
     if (chainId !== CHAIN_ID) { toast.error('Please switch to Ethereum Mainnet'); return false; }
@@ -1053,10 +1171,11 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   };
 
   const handleApprove = () => {
-    if (!preflight()) return;
+    if (!preflight() || !address) return;
     setApprovedId(pledgedId);
+    setApproveBy(address);
     approveNft(
-      { chainId: CHAIN_ID, address: offer.nftCollateralAddress, abi: ERC721_ABI, functionName: 'approve', args: [GONDI_LOAN_ADDRESS, pledgedId!] },
+      { account: address, chainId: CHAIN_ID, address: offer.nftCollateralAddress, abi: ERC721_ABI, functionName: 'approve', args: [GONDI_LOAN_ADDRESS, pledgedId!] },
       { onError: (err) => surfaceTxError(err, toast, { component: 'NFTLendingSection.approveNft' }) },
     );
   };
@@ -1064,39 +1183,49 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
   const handleBorrow = () => {
     if (!preflight() || !address) return;
     const message = offerToMessage(offer);
-    emitLoan(
-      {
-        chainId: CHAIN_ID,
-        address: GONDI_LOAN_ADDRESS,
-        abi: GONDI_LOAN_ABI,
-        functionName: 'emitLoan',
-        args: [
-          {
-            executionData: {
-              offerExecution: [{ offer: message, amount: principal, lenderOfferSignature: row.signature }],
-              loanId: 0n,
-              nftCollateralAddress: offer.nftCollateralAddress,
-              tokenId: pledgedId!,
-              duration,
-              // The borrower's own deadline for this call (Gondi's ExecutionData.expirationTime).
-              expirationTime: nowSeconds() + 900n,
-              principalReceiver: address,
-              callbackData: '0x' as Hex,
-            },
-            borrower: address,
-            borrowerOfferSignature: '0x' as Hex,
+    const key = press({ by: address, tokenId: pledgedId, offer });
+    // A promise, not callbacks: those stop with the card, and the wallet may send after it left.
+    emitLoan({
+      account: address,
+      chainId: CHAIN_ID,
+      address: GONDI_LOAN_ADDRESS,
+      abi: GONDI_LOAN_ABI,
+      functionName: 'emitLoan',
+      args: [
+        {
+          executionData: {
+            offerExecution: [{ offer: message, amount: principal, lenderOfferSignature: row.signature }],
+            loanId: 0n,
+            nftCollateralAddress: offer.nftCollateralAddress,
+            tokenId: pledgedId!,
+            duration,
+            // The borrower's own deadline for this call (Gondi's ExecutionData.expirationTime).
+            expirationTime: nowSeconds() + 900n,
+            principalReceiver: address,
+            callbackData: '0x' as Hex,
           },
-        ],
+          borrower: address,
+          borrowerOfferSignature: '0x' as Hex,
+        },
+      ],
+    }).then(
+      (hash) => sent(key, hash),
+      (err) => {
+        forget(key);
+        surfaceTxError(err, toast, { component: 'NFTLendingSection.emitLoan' });
       },
-      { onError: (err) => surfaceTxError(err, toast, { component: 'NFTLendingSection.emitLoan' }) },
     );
   };
 
   const atTerm = principal + interestFor(principal, apr, duration);
   const blocked = status !== 'live';
-  const stepDisabled =
-    !isConnected || blocked || pledgedId === null || knownNotOwned ||
-    (approvedForPledged ? borrowing || borrowQuery.isLoading : approving || approveQuery.isLoading);
+  // A step is out until answered: a tab back in front waits for an answered one's receipt again,
+  // and that holds nothing. Another wallet's step out holds this one, and says for whom.
+  const approveWaits = approveQuery.isLoading && !approveEnded;
+  const approveOut = approving || approveWaits;
+  const approveHeld = !!approveFrom && approveOut;
+  const held = approvedForPledged ? !!loanFrom : approveHeld;
+  const stepDisabled = !isConnected || blocked || pledgedId === null || knownNotOwned || (approvedForPledged ? !!loanOut : approveOut);
 
   return (
     <div
@@ -1133,7 +1262,7 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
           </div>
         </div>
         {status === 'checking' && <p className="text-white/70 text-[11px]">Checking this offer on chain...</p>}
-        {status === 'unknown' && <p className="text-yellow-300 text-[11px]">Couldn&apos;t check this offer on chain right now. Try again in a moment.</p>}
+        {status === 'unknown' && <p className="text-yellow-300 text-[11px]">Couldn&apos;t check this offer on chain. Try again shortly.</p>}
       </div>
 
       <AnimatePresence>
@@ -1221,7 +1350,7 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
               <TxSummary>
                 You lock <span className="font-mono text-white font-semibold">{collateralLabel}</span> and receive{' '}
                 <span className="font-mono text-white font-semibold">{fmtWeth(principal)} WETH</span>. Repaid at the end it costs{' '}
-                <span className="font-mono text-emerald-400 font-semibold">{fmtWeth(atTerm, 6)} WETH</span>, due about{' '}
+                <span className="font-mono text-emerald-400 font-semibold">{fmtWethUp(atTerm, 6)} WETH</span>, due about{' '}
                 <span className="text-white font-semibold">{formatDue(nowSeconds() + duration)}</span>.
                 <span className="block text-[11px] text-white/70 mt-1">Repay early to pay less: interest counts only the days you borrow.</span>
               </TxSummary>
@@ -1242,14 +1371,10 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
                 <span className="font-semibold">Miss the deadline and the lender keeps {collateralLabel} for good.</span>
                 <FinePrint summary="Details">
                   <p>
-                    {collateralAtStart} is locked in Gondi&apos;s loan contract for up to {formatDuration(Number(duration))}. If it is not
-                    repaid by then, the lender can take it, permanently.
+                    {collateralAtStart} is locked in Gondi&apos;s loan contract for up to {formatDuration(Number(duration))}. If the loan is
+                    not repaid before then, the lender can take {collateralLabel}, permanently.
                   </p>
-                  <p className="mt-1">
-                    From 15% to 85% of the term, another lender can take this loan over at a lower rate without asking you. The loan then
-                    has a new number and its deadline can only move later. If the new lender lends more, the extra WETH is sent to you
-                    and you owe it too.
-                  </p>
+                  <p className="mt-1">{borrowerTakeoverLine(takeover)}</p>
                 </FinePrint>
               </RiskBanner>
 
@@ -1264,9 +1389,10 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
                 style={stepDisabled ? FADED : undefined}
               >
                 {approvedForPledged
-                  ? borrowing ? 'Confirm...' : borrowQuery.isLoading ? 'Opening loan...' : 'Take Loan'
-                  : approving ? 'Confirm...' : approveQuery.isLoading ? 'Approving...' : 'Approve NFT'}
+                  ? loanFrom ? <WaitingFor step="loan" from={loanFrom} /> : loanOut ? (loanOut.hash ? 'Opening loan...' : 'Confirm...') : 'Take Loan'
+                  : approveHeld ? <WaitingFor step="approval" from={approveFrom!} /> : approveFrom ? 'Approve NFT' : approving ? 'Confirm...' : approveWaits ? 'Approving...' : 'Approve NFT'}
               </button>
+              {held && <HeldNote loan={approvedForPledged} />}
             </div>
           </m.div>
         )}

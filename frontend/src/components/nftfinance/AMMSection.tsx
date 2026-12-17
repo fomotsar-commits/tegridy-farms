@@ -24,7 +24,7 @@ import {
   TEGRIDY_NFT_POOL_FACTORY_ABI,
   TEGRIDY_NFT_POOL_ABI,
 } from '../../lib/contracts';
-import { formatTokenAmount, shortenAddress } from '../../lib/formatting';
+import { formatTokenAmount, formatTokenAmountNearest, formatTokenAmountUp, shortenAddress } from '../../lib/formatting';
 import { pageArt } from '../../lib/artConfig';
 import { InfoTooltip, HowItWorks, RiskBanner } from '../ui/InfoTooltip';
 import { isValidAddress as _isValidAddress } from '../../lib/tokenList';
@@ -34,7 +34,8 @@ import { useReceiptOutcome } from '../../hooks/useReceiptOutcome';
 import { artImgProps } from '../../lib/artSrcSet';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
-import { noteReplacement } from '../../lib/txErrors';
+import { Tell } from '../ui/Tell';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 
 // ─── Constants ────────────────────────────────────────────────────
 
@@ -572,7 +573,7 @@ function BuySellPanel({ deployed }: { deployed: boolean }) {
   const [approvalStep, setApprovalStep] = useState<'check' | 'approving' | 'approved'>('check');
 
   const { writeContract, data: txHash } = useWriteContract();
-  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement });
+  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isLoading: isConfirming } = receiptQuery;
   // AUDIT (receipt-status, 2026-08-24): wagmi's isSuccess only means the receipt
   // was FETCHED. 2026-09-17: and a revert never reaches it — wagmi THROWS on a
@@ -586,7 +587,7 @@ function BuySellPanel({ deployed }: { deployed: boolean }) {
   });
 
   const { writeContract: writeApproval, data: approvalTxHash } = useWriteContract();
-  const approvalQuery = useWaitForTransactionReceipt({ hash: approvalTxHash, onReplaced: noteReplacement });
+  const approvalQuery = useWaitForTransactionReceipt({ hash: approvalTxHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isLoading: isApproving } = approvalQuery;
   const {
     isSuccess: approvalSuccess,
@@ -969,14 +970,14 @@ function BuySellPanel({ deployed }: { deployed: boolean }) {
               <div className="flex justify-between text-sm">
                 <span className="text-white">{mode === 'buy' ? 'Total Cost' : 'Payout'}</span>
                 <span className="font-mono tabular-nums text-white font-semibold">
-                  {formatTokenAmount(formatEther(bestAmount), 6)} ETH
+                  {mode === 'buy' ? formatTokenAmountUp(formatEther(bestAmount), 6) : formatTokenAmount(formatEther(bestAmount), 6)} ETH
                 </span>
               </div>
               {protocolFee !== undefined && (
                 <div className="flex justify-between text-sm">
                   <span className="text-white">Protocol Fee</span>
                   <span className="font-mono tabular-nums text-white">
-                    {formatTokenAmount(formatEther(protocolFee), 6)} ETH
+                    {formatTokenAmountUp(formatEther(protocolFee), 6)} ETH
                   </span>
                 </div>
               )}
@@ -1185,7 +1186,7 @@ export function PoolAdminPanel({
 
   const chainId = useChainId();
   const { writeContract, data: txHash, isPending } = useWriteContract();
-  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement });
+  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isLoading: isConfirming } = receiptQuery;
   // AUDIT (receipt-status, 2026-08-24): raw isSuccess means "receipt FETCHED".
   // 2026-09-17: and wagmi THROWS on a reverted receipt, so the `status` gate
@@ -1319,20 +1320,20 @@ export function PoolAdminPanel({
         <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
           <div>
             <p className="text-[10px] uppercase tracking-wider text-white/55">Spot Price</p>
-            <p className="text-[13px] font-mono text-white">{formatTokenAmount(formatEther(spotPrice), 4)} ETH</p>
+            <p className="text-[13px] font-mono text-white">{formatTokenAmountNearest(formatEther(spotPrice), 4)} ETH</p>
           </div>
           {pendingSpotAfter !== null && pendingSpotAfter > 0 && (
             <div className="text-right">
-              <p className="text-[10px] uppercase tracking-wider text-yellow-300/80">Pending → {pendingSpot === null ? '–' : formatTokenAmount(formatEther(pendingSpot), 4)}</p>
+              <p className="text-[10px] uppercase tracking-wider text-yellow-300/80">Pending → {pendingSpot === null ? '\u2013' : formatTokenAmountNearest(formatEther(pendingSpot), 4)}</p>
               <p className="text-[11.5px] text-yellow-200">{spotReady ? 'Ready to execute' : `Unlocks in ${formatCountdown(nowSec, pendingSpotAfter)}`}</p>
             </div>
           )}
         </div>
         {pendingSpotAfter === null ? (
-          <p data-testid="spot-schedule-unread" className="text-[11.5px] text-amber-300">
+          <Tell tone="warn" testId="spot-schedule-unread" short="Queued price change not read: controls off. Reload">
             Unknown — whether a spot-price change is queued could not be read. Propose,
             Execute and Cancel stay disabled until it is; reload.
-          </p>
+          </Tell>
         ) : spotPending ? (
           <div className="flex gap-2">
             {/* Execute needs the queued VALUE as well: never sign a change you cannot see. */}
@@ -1363,20 +1364,20 @@ export function PoolAdminPanel({
         <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
           <div>
             <p className="text-[10px] uppercase tracking-wider text-white/55">Delta</p>
-            <p className="text-[13px] font-mono text-white">{formatTokenAmount(formatEther(delta), 4)} ETH</p>
+            <p className="text-[13px] font-mono text-white">{formatTokenAmountNearest(formatEther(delta), 4)} ETH</p>
           </div>
           {pendingDeltaAfter !== null && pendingDeltaAfter > 0 && (
             <div className="text-right">
-              <p className="text-[10px] uppercase tracking-wider text-yellow-300/80">Pending → {pendingDeltaVal === null ? '–' : formatTokenAmount(formatEther(pendingDeltaVal), 4)}</p>
+              <p className="text-[10px] uppercase tracking-wider text-yellow-300/80">Pending → {pendingDeltaVal === null ? '\u2013' : formatTokenAmountNearest(formatEther(pendingDeltaVal), 4)}</p>
               <p className="text-[11.5px] text-yellow-200">{deltaReady ? 'Ready to execute' : `Unlocks in ${formatCountdown(nowSec, pendingDeltaAfter)}`}</p>
             </div>
           )}
         </div>
         {pendingDeltaAfter === null ? (
-          <p data-testid="delta-schedule-unread" className="text-[11.5px] text-amber-300">
+          <Tell tone="warn" testId="delta-schedule-unread" short="Queued delta change not read: controls off. Reload">
             Unknown — whether a delta change is queued could not be read. Propose, Execute
             and Cancel stay disabled until it is; reload.
-          </p>
+          </Tell>
         ) : deltaPending ? (
           <div className="flex gap-2">
             {/* Execute needs the queued VALUE as well: never sign a change you cannot see. */}
@@ -1654,7 +1655,7 @@ function PoolCard({
   // isPending = wallet signing phase; isConfirming = on-chain confirmation.
   // Both must gate buttons to prevent double-submit during wallet prompt.
   const { writeContract, data: txHash, isPending } = useWriteContract();
-  const poolTxQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement });
+  const poolTxQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isLoading: isConfirming } = poolTxQuery;
   // AUDIT (receipt-status, 2026-08-24): raw isSuccess means "receipt FETCHED".
   // 2026-09-17: and wagmi THROWS on a reverted receipt, so the `status` gate never
@@ -1834,13 +1835,13 @@ function PoolCard({
             <div>
               <p className={`${labelClass} inline-flex items-center gap-1`}>Spot Price <InfoTooltip text="Current price for the next NFT buy or sell in this pool" /></p>
               <p className="text-sm font-mono tabular-nums text-white mt-0.5">
-                {formatTokenAmount(formatEther(spotPrice), 4)} ETH
+                {formatTokenAmountNearest(formatEther(spotPrice), 4)} ETH
               </p>
             </div>
             <div>
               <p className={`${labelClass} inline-flex items-center gap-1`}>Delta <InfoTooltip text="Price change after each trade. The bonding curve shifts by this amount per NFT." /></p>
               <p className="text-sm font-mono tabular-nums text-white mt-0.5">
-                {formatTokenAmount(formatEther(delta), 4)} ETH
+                {formatTokenAmountNearest(formatEther(delta), 4)} ETH
               </p>
             </div>
             <div>
@@ -2178,7 +2179,7 @@ function CreatePoolTab({ deployed }: { deployed: boolean }) {
   // one for the factory.createPool call. Keeping them separate means we
   // can watch receipts independently and react to each stage.
   const { writeContract: writeApprove, data: approveTx, isPending: isApprovePending } = useWriteContract();
-  const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement });
+  const approveQuery = useWaitForTransactionReceipt({ hash: approveTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isLoading: isApproveConfirming } = approveQuery;
   // AUDIT (receipt-status, 2026-08-24): raw isSuccess means "receipt FETCHED".
   // 2026-09-17: and wagmi THROWS on a reverted receipt, so the `status` gate on
@@ -2190,7 +2191,7 @@ function CreatePoolTab({ deployed }: { deployed: boolean }) {
   });
 
   const { writeContract: writeDeploy, data: deployTx, isPending: isDeployPending } = useWriteContract();
-  const deployQuery = useWaitForTransactionReceipt({ hash: deployTx, onReplaced: noteReplacement });
+  const deployQuery = useWaitForTransactionReceipt({ hash: deployTx, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { data: deployReceipt, isLoading: isDeployConfirming } = deployQuery;
   const { isSuccess: isDeploySuccess, isReverted: isDeployReverted } = useReceiptOutcome(deployQuery, {
     hash: deployTx,
@@ -2585,7 +2586,7 @@ function CreatePoolTab({ deployed }: { deployed: boolean }) {
                       {factoryPaused === true
                         ? 'Opening new pools is paused on this factory.'
                         : openingFee !== undefined
-                        ? `Opening a pool costs ${formatEther(openingFee)} ETH, paid to the Tegridy treasury on top of your deposit.`
+                        ? `Opening a pool costs ${formatEther(openingFee)} ETH, paid to the venue's treasury on top of your deposit.`
                         : openingFeeRead.isError
                           ? 'The pool-opening fee could not be read. Reload before deploying.'
                           : 'Reading the pool-opening fee…'}

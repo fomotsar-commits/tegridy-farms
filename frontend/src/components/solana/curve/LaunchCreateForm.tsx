@@ -12,6 +12,8 @@ import {
   type Read,
 } from '../../../lib/launcher/solana/curve';
 import { CardArt } from '../../ui/CardArt';
+import { FinePrint } from '../../ui/FinePrint';
+import { Tell } from '../../ui/Tell';
 import { Card, Field, Notice, Row } from './ui';
 import {
   DIVIDER,
@@ -160,9 +162,9 @@ function PublicForever({ copy, display }: { copy: PublicCopy; display: (s: strin
       )}
       <Row label="Creator wallet (you)" value={copy.creator} />
       <Row label="Token address (mint)" value={copy.mint} />
-      <p className="text-amber-100/90">
+      <Tell tone="warn" short="Name, symbol and picture are permanent">
         Name, symbol and picture can never be changed, and no more tokens can ever be made.
-      </p>
+      </Tell>
     </div>
   );
 }
@@ -569,7 +571,7 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
   if (!nameC.ok) missing.push(name.trim() === '' ? 'enter a name' : 'fix the name');
   if (!symbolC.ok) missing.push(symbol.trim() === '' ? 'enter a symbol' : 'fix the symbol');
   if (mode === 'checking') missing.push('wait for the picture upload check to finish');
-  if (mode === 'unreachable') missing.push('reach the picture upload service (try again above) or paste a details link');
+  if (mode === 'unreachable') missing.push('reach the upload service or paste a details link');
   if (mode === 'upload' && !image) missing.push(imageBusy ? 'wait for the picture to finish preparing' : 'add a picture');
   if (mode === 'upload' && signer && !signMessage) missing.push('use a wallet that can sign the upload request');
   if (mode === 'paste' && !uriC?.ok) missing.push('add a details link');
@@ -598,13 +600,13 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
             <>
               {publicCopy && <PublicForever copy={publicCopy} display={meta.displaySafe} />}
               {publicCopy && jsonMismatch && (
-                <Notice tone="warn">
+                <Notice tone="warn" short="Link's name or symbol differs from yours">
                   The name or symbol inside the link you pasted differs from what you typed. Buyers see the typed ones
                   on chain and the link&apos;s ones in some apps.
                 </Notice>
               )}
               {publicCopy && jsonOtherMint && (
-                <Notice tone="warn">
+                <Notice tone="warn" short="Link was made for another token">
                   The link you pasted was made for a different token. Every page on this site will show your launch
                   with a &ldquo;Copied details&rdquo; warning. Use a details file that does not name a token address.
                 </Notice>
@@ -651,14 +653,19 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
         >
           {earlier.map((e) => (
             <div key={e.signature} className="space-y-1">
-              <p role="status" className={e.state === 'landed' ? 'text-emerald-300/90' : 'text-amber-300/90'}>
-                {e.state === 'checking'
-                  ? 'Checking a launch you sent from this browser…'
-                  : e.state === 'landed'
-                    ? 'A launch you sent from this browser went through.'
-                    : 'A launch you sent from this browser may still be landing. Launching again now could make a second token, and you would pay for both.'}
-                {e.state === 'unknown' && e.message ? ` ${e.message}` : ''}
-              </p>
+              <div role="status" className={e.state === 'landed' ? 'text-emerald-300/90' : 'text-amber-300/90'}>
+                {e.state === 'checking' ? (
+                  'Checking a launch you sent from this browser…'
+                ) : e.state === 'landed' ? (
+                  'A launch you sent from this browser went through.'
+                ) : (
+                  <Tell tone="warn" short="Earlier launch may still be landing: do not launch again">
+                    A launch you sent from this browser may still be landing. Launching again now could make a second
+                    token, and you would pay for both.
+                    {e.message ? ` ${e.message}` : ''}
+                  </Tell>
+                )}
+              </div>
               <Row label="Its token address (mint)" value={e.mint} />
               <Link to={`/curve-launch/${e.mint}`} className="underline text-white/80 inline-flex items-center min-h-[44px]">
                 Open that launch&apos;s page
@@ -676,11 +683,13 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
           )}
         </div>
       )}
-      <p>One transaction creates your token, its details and its bonding curve. {supplySentence(g.platformReserveBps, treasury)}</p>
+      <Tell short="One transaction creates token, details and curve">
+        One transaction creates your token, its details and its bonding curve. {supplySentence(g.platformReserveBps, treasury)}
+      </Tell>
 
       <Field
         label="Name"
-        hint={`Up to ${meta.LIMITS.nameBytes} characters (emoji and accented letters count as more than one).`}
+        hint={`Up to ${meta.LIMITS.nameBytes} characters; emoji and accented letters count as more.`}
         error={err(nameC, name)}
       >
         {(a11y) => (
@@ -715,7 +724,9 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
       {mode === 'checking' && <Notice>Checking the picture upload service…</Notice>}
       {mode === 'unreachable' && (
         <div className="space-y-1.5" data-testid="upload-unreachable">
-          <Notice tone="warn">We could not reach the picture upload service. This is often a brief network problem.</Notice>
+          <Notice tone="warn" short="Picture upload service unreachable">
+            We could not reach the picture upload service. This is often a brief network problem.
+          </Notice>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -734,7 +745,7 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
         </div>
       )}
       {mode === 'upload' && (
-        <Field label="Picture" hint="Required. PNG, JPEG, WebP or GIF. Large photos are shrunk to fit 1 MB." error={imageError}>
+        <Field label="Picture" hint="Required. PNG, JPEG, WebP or GIF. Shrunk to fit 1 MB." error={imageError}>
           {(a11y) => (
             <>
               <input
@@ -758,7 +769,7 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
       )}
       {mode === 'upload' && signerState.kind === 'ready' && !signMessage && (
         <Notice tone="warn">
-          This wallet cannot sign the upload request, so the picture cannot be uploaded from it.{' '}
+          This wallet cannot sign the upload request.{' '}
           <button type="button" className="underline" onClick={() => setMode('paste')}>
             Paste a details link instead
           </button>
@@ -768,7 +779,7 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
       {mode === 'paste' && (
         <Field
           label="Details link"
-          hint={`${uploadsOff ? 'Picture uploads are not switched on for this site yet. ' : ''}Paste a link to your token's details file: ipfs://…, a gateway link with /ipfs/ in it, or https://arweave.net/…`}
+          hint={`${uploadsOff ? 'Picture uploads are off here for now. ' : ''}Your details file: ipfs://…, an /ipfs/ gateway link, or https://arweave.net/…`}
           error={uriC ? err(uriC, pastedUri) : null}
         >
           {(a11y) => (
@@ -829,15 +840,19 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
       <div className="pt-2 space-y-2" style={DIVIDER}>
         <label className="flex items-start gap-2 pt-2 text-white/80 cursor-pointer">
           <input type="checkbox" checked={buyOn} onChange={(e) => setBuyOn(e.target.checked)} className="mt-0.5" />
-          <span>
-            Your opening buy (optional). You buy first, in the same transaction, at the starting price. Everyone can see
-            the creator bought: it is shown on your launch page.
-          </span>
+          <span>Your opening buy (optional). Shown on your launch page.</span>
         </label>
+        <FinePrint summary="How it works">
+          <p>
+            You buy first, in the same transaction, at the starting price. Everyone can see the creator bought: it is
+            shown on your launch page.
+          </p>
+          <p>The trade fee comes out of this amount. No price tolerance applies: nothing can trade before it.</p>
+        </FinePrint>
         {buyOn && (
           <Field
             label="Opening buy (SOL)"
-            hint="The trade fee comes out of this amount. No price tolerance applies: nothing can trade before it."
+            hint="The trade fee comes out of this amount."
             error={buyAmountBad ? 'Enter an amount of SOL, like 0.5.' : null}
           >
             {(a11y) => (
@@ -863,9 +878,9 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
                 buyShareBps !== null ? ` (${sharePercent(buyQuote.value.tokensOut, g.tokenTotalSupply)} of supply)` : ''
               }`}
             />
-            <Row label="You pay" value={`${formatSol(buyQuote.value.lamportsIn)} SOL (fee ${formatSol(buyQuote.value.feeLamports)} SOL)`} />
+            <Row label="You pay" value={`${formatSol(buyQuote.value.lamportsIn, 4, { up: true })} SOL (fee ${formatSol(buyQuote.value.feeLamports, 4, { up: true })} SOL)`} />
             {buyShareBps !== null && buyShareBps > LARGE_OPENING_BUY_BPS && (
-              <Notice tone="warn">
+              <Notice tone="warn" short="Over 5% of supply: buyers will see it">
                 That is more than 5% of the supply. Buyers will see it, and a large creator stake makes people trust a
                 launch less.
               </Notice>
@@ -881,7 +896,7 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
         <Row label="Graduates at" value={`${formatSol(g.graduationTargetLamports + g.migrationReserveLamports)} SOL raised`} />
         <Row
           label="…of which migration reserve"
-          value={`${formatSol(g.migrationReserveLamports)} SOL, covers opening the pool; what is left goes to the platform`}
+          value={`${formatSol(g.migrationReserveLamports)} SOL: opens the pool, the rest to the platform`}
           mono={false}
         />
         <Row
@@ -889,7 +904,7 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
           value={
             g.platformReserveBps === 0n
               ? 'none'
-              : `${bpsPercent(g.platformReserveBps)} of supply, sent to ${treasury.name} when the token is created. You also pay the rent for the treasury's token account; the review shows it.`
+              : `${bpsPercent(g.platformReserveBps)} of supply, sent to ${treasury.name} when the token is created. You pay its token account rent (in review).`
           }
           mono={false}
         />
@@ -942,12 +957,12 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
       >
         Review launch
       </button>
-      <p className="text-white/35 text-[10px]">
+      <FinePrint summary="Nothing signed yet">
         {mode === 'upload'
           ? 'Review asks your wallet to sign a short upload request (not a transaction), uploads your picture and details, then builds the launch transaction and test-runs it.'
           : 'Review loads your details link, then builds the launch transaction and test-runs it.'}{' '}
         The launch is signed only when you press Sign in wallet on the next step.
-      </p>
+      </FinePrint>
     </Card>
   );
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The local page for the fee-tier proposal: http://127.0.0.1:<port>/ . It serves the page, relays a
-// short list of calls to the one network this folder is for (and reads only to a second, separate
-// RPC, so the page can check one against the other), serves the recorded fee notice, and asks the
+// short list of calls to the one network this folder is for (and to a second, separate RPC reads,
+// so the page can check one against the other, and the signed transaction, so it lands), serves the recorded fee notice, and asks the
 // website whether the position link answers for this program. It holds no key and signs nothing:
 // your wallet signs in the browser.
 //
@@ -22,6 +22,8 @@ const PORT = CFG.page.port;
 const ALLOWED = new Set(['getAccountInfo', 'getMultipleAccounts', 'getLatestBlockhash', 'simulateTransaction', 'sendTransaction',
   'getSignatureStatuses', 'getGenesisHash', 'getSlot', 'getBalance', 'getEpochInfo', 'getVersion', 'getMinimumBalanceForRentExemption', 'getBlockHeight']);
 const READS = new Set(['getAccountInfo', 'getMultipleAccounts', 'getGenesisHash', 'getSlot']);
+// The second RPC also takes the signed transaction, the very same bytes: two paths to the leader.
+const CHECK_CALLS = new Set([...READS, 'sendTransaction']);
 // What the browser may see of config.json: no file paths.
 const PUBLIC = { ...CFG, keyFiles: undefined, packages: undefined, solanaExe: undefined, poolPack: undefined };
 const FILES = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.bundle.js': ['app.bundle.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'] };
@@ -43,7 +45,8 @@ async function relay(res, send, body, to, allowed) {
   const calls = Array.isArray(msg) ? msg : [msg];
   const bad = calls.find((c) => !allowed.has(c?.method));
   if (bad) return send(403, 'application/json', JSON.stringify({ jsonrpc: '2.0', id: bad?.id ?? null, error: { code: -32601, message: `this page does not relay ${bad?.method}` } }));
-  for (const c of calls) if (c.method === 'sendTransaction') console.log(`${new Date().toISOString()}  relaying a signed transaction to ${NET}`);
+  // The page re-sends the same bytes every 2 s until they land: only the first send is written here.
+  for (const c of calls) if (c.method === 'sendTransaction' && c.params?.[1]?.skipPreflight !== true) console.log(`${new Date().toISOString()}  relaying a signed transaction to ${NET} (the page re-sends the same bytes, through both RPCs, until it lands or its time runs out)`);
   try {
     // What was checked is what is sent: the parsed calls, written out again.
     const r = await fetch(allowedUrl(to, { loopback: NET === 'local' }), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(msg) });
@@ -75,7 +78,7 @@ const server = http.createServer(async (req, res) => {
     if (req.headers.origin && req.headers.origin !== `http://127.0.0.1:${PORT}`) return send(403, 'text/plain', 'not from this page');
     let body = '';
     for await (const chunk of req) { body += chunk; if (body.length > 2_000_000) return send(413, 'text/plain', 'too large'); }
-    return url.pathname === '/rpc' ? relay(res, send, body, RPC, ALLOWED) : relay(res, send, body, CHECK_RPC, READS);
+    return url.pathname === '/rpc' ? relay(res, send, body, RPC, ALLOWED) : relay(res, send, body, CHECK_RPC, CHECK_CALLS);
   }
   send(404, 'text/plain', 'not here');
 });

@@ -207,8 +207,11 @@ export interface TxFlow {
    * Leave it off when the build asks the wallet or uploads anything (the launch).
    */
   prepare(build: () => Promise<Prepared>, opts?: { repeatable?: boolean }): Promise<void>;
-  /** Without `lines`, a review that was built again is always shown again, never signed unread. */
-  confirm(signer: TxSigner, lines?: ReviewLines): Promise<void>;
+  /**
+   * Without `lines`, a review that was built again is always shown again, never signed unread.
+   * Resolves true when the press reached the wallet or settled the flow, false when it did neither.
+   */
+  confirm(signer: TxSigner, lines?: ReviewLines): Promise<boolean>;
   recheck(): Promise<void>;
   reset(): void;
 }
@@ -298,13 +301,16 @@ export function useTxFlow(
     }
   }, []);
 
+  // True when the press reached the wallet or settled the flow (onSettled); false when it ended
+  // with neither (a review built again and shown, too old to sign, or a press already running),
+  // so a held press that started something on screen can settle it (HOLD THE FLOOR's pour).
   const confirm = useCallback(
-    async (signer: TxSigner, lines?: ReviewLines) => {
-      if (busy.current) return;
+    async (signer: TxSigner, lines?: ReviewLines): Promise<boolean> => {
+      if (busy.current) return false;
       const s = state;
-      if (s.step !== 'review') return;
+      if (s.step !== 'review') return false;
       const build = s.renewable ? again.current : null;
-      if (s.expired && !build) return;
+      if (s.expired && !build) return false;
       busy.current = true;
       const mine = ++press.current;
       const abandoned = () => press.current !== mine || !alive.current;
@@ -323,7 +329,7 @@ export function useTxFlow(
         setState((cur) =>
           cur.step === 'review' && cur.prepared === prepared ? { ...cur, expired: true, checking: false } : cur,
         );
-        return;
+        return false;
       }
       if (stale && build) {
         // Too old to sign as it is, and never signed: the build runs again on fresh
@@ -339,13 +345,13 @@ export function useTxFlow(
         } catch (e) {
           r = { ok: false, outcome: { status: 'not-sent', stage: 'build', message: clipDetail(e) } };
         }
-        if (abandoned()) return;
+        if (abandoned()) return false;
         if (!r.ok) {
           rebuilding.current = false;
           busy.current = false;
           setState({ step: 'outcome', outcome: r.outcome, prepared: null, rechecking: false });
           settledRef.current?.(r.outcome, null);
-          return;
+          return true;
         }
         const fresh = r.prepared;
         const review = { step: 'review' as const, prepared: fresh, expiresAt: startedAt + REVIEW_TTL_MS, renewable: true };
@@ -355,16 +361,16 @@ export function useTxFlow(
           rebuilding.current = false;
           busy.current = false;
           setState({ ...review, expired: false, replaced: { n: (s.replaced?.n ?? 0) + 1, ...compared.changed } });
-          return;
+          return false;
         }
         // The review that was read, on a newer blockhash: held to both clocks like any other.
         const height = await confirmedHeight(rpc);
-        if (abandoned()) return;
+        if (abandoned()) return false;
         rebuilding.current = false;
         if (Date.now() >= review.expiresAt || nearlyOver(height, fresh)) {
           busy.current = false;
           setState({ ...review, expired: true, ...(s.replaced ? { replaced: s.replaced } : {}) });
-          return;
+          return false;
         }
         prepared = fresh;
         if (compared.moved.now.length > 0 || compared.moved.gone.length > 0) moved = compared.moved;
@@ -403,6 +409,7 @@ export function useTxFlow(
       busy.current = false;
       setState({ step: 'outcome', outcome, prepared, rechecking: false, checks: 0 });
       settledRef.current?.(outcome, prepared, sentSignature);
+      return true;
     },
     [api, rpc, state],
   );

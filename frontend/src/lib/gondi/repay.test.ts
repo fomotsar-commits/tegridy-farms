@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseEther, type Address } from 'viem';
 import { owedAt, type Loan } from './loanMath';
-import { REPAY_COVER_SECONDS, REPAY_PAD_SECONDS, nextRepayStep, repayCovered, repayNeeded } from './repay';
+import { REPAY_COVER_SECONDS, REPAY_PAD_SECONDS, nextRepayStep, repayCovered, repayNeeded, repayStepPast } from './repay';
 
 const START = 1_800_000_000n;
 const LENDER = '0x4444444444444444444444444444444444444444' as Address;
@@ -66,5 +66,27 @@ describe('the repay ladder while the clock runs', () => {
     expect(step(parseEther('1'), bar - 1n, t0)).toBe('approve');
     expect(step(bar - 1n, parseEther('1'), t0)).toBe('wrap');
     expect(step(bar, bar, t0)).toBe('repay');
+  });
+});
+
+// An unread wrap or approval: the screen reads the WETH again, and the step that read makes due
+// says whether the one sent is done. Only a LATER step says so.
+describe('an unread step the chain shows done', () => {
+  it('a wrap is done once the approval or the repayment is due', () => {
+    expect(repayStepPast('wrap', 'approve')).toBe(true);
+    expect(repayStepPast('wrap', 'repay')).toBe(true);
+  });
+
+  it('an approval is done only once the repayment is due', () => {
+    expect(repayStepPast('approve', 'repay')).toBe(true);
+    expect(repayStepPast('approve', 'wrap')).toBe(false);
+  });
+
+  it('the same step still due, or no read at all, is not done', () => {
+    expect(repayStepPast('wrap', 'wrap')).toBe(false);
+    expect(repayStepPast('approve', 'approve')).toBe(false);
+    expect(repayStepPast('repay', 'repay')).toBe(false);
+    expect(repayStepPast('wrap', null)).toBe(false);
+    expect(repayStepPast('approve', undefined)).toBe(false);
   });
 });

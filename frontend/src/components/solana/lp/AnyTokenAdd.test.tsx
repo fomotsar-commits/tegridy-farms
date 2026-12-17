@@ -38,6 +38,12 @@ import { prepared } from '../curve/fakeWriteApi.fixture';
 import type { LpWriteApi } from '../curve/ports';
 import { fakeLpApi, lpDepositSummary, lpOpenGate, LP_PROGRAM, unusedGateRpc } from './fakeLpWriteApi.fixture';
 
+/** Every line of a warnings block, each whole: a folded line (Tell) by the words in its drop-down. */
+const linesOf = (el: Element) =>
+  Array.from(el.querySelectorAll(':scope > p, :scope > details')).map((n) => (n.matches('details') ? n.querySelector('.tell-full')!.textContent : n.textContent));
+/** The tone a line is said in, folded (Tell) or not. */
+const toneOf = (el: Element) => el.closest('.tell')?.getAttribute('data-tone');
+
 const OWNER = key();
 const wallet = vi.hoisted(() => ({
   publicKey: null as null | PublicKey,
@@ -85,7 +91,7 @@ const okToken: TokenSafety = {
 // What the token check says of a token that can be frozen and that copies a name: its own
 // sentences, with the codes the deposit check reads (poolHealth.ts `tokenReasons`).
 const FREEZE_TOKEN_LINE =
-  'Its creator can freeze any account that holds it (freeze authority 9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin), a pool’s own vault and your own account included. While a pool’s vault is frozen, nobody can take liquidity out of that pool.';
+  'Its creator can freeze any account that holds it (freeze authority 9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin), a pool’s own and yours included. While a pool’s account for it is frozen, nobody can take liquidity out of that pool.';
 const COPY_TOKEN_LINE = 'It calls itself USDC, but it is NOT the real USDC (whose mint is EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v). It is a different token that copied the name.';
 const freezableCopy: TokenSafety = {
   ...okToken,
@@ -189,7 +195,7 @@ async function openAdd(c: HTMLElement, coin: QuoteCoin) {
   const type = (value: string) => fireEvent.change(within(panel).getByLabelText(`${coin.symbol} to add`), { target: { value } });
   const review = () => within(panel).getByRole('button', { name: 'Review: add liquidity' });
   /** The lines under "Read these before you review", in order. */
-  const said = () => Array.from(within(panel).getByTestId('lp-add-warnings').querySelectorAll('p')).slice(1).map((p) => p.textContent);
+  const said = () => linesOf(within(panel).getByTestId('lp-add-warnings')).slice(1);
   return { panel, type, review, said };
 }
 
@@ -229,7 +235,7 @@ describe.each(CASES)('a %s pool whose price is 10%% above the outside price', (s
     expect(within(deposits).getByText('Deposits: the checks pass, with warnings')).toHaveClass('text-amber-300/90');
     expect(within(deposits).queryByText('Deposits: the checks pass')).toBeNull();
     expect(deposits).not.toHaveTextContent('refused');
-    expect(within(within(c).getByTestId('lp-pool-warnings')).getByText(PRICE_10_ABOVE)).toHaveClass('text-amber-300/90');
+    expect(toneOf(within(within(c).getByTestId('lp-pool-warnings')).getByText(PRICE_10_ABOVE))).toBe('warn');
     // Allowed: no lead-in that sets the warnings apart from a refusal.
     expect(deposits).not.toHaveTextContent('apart from that');
     // The price rows are in the pool's own coin, and the difference says which side of the line it is.
@@ -258,7 +264,7 @@ describe.each(CASES)('a %s pool whose price is 10%% above the outside price', (s
     type(typed);
     const LOSS_LINE = `At these amounts, a move back to the outside price would take up to about ${loss} of what you put in. That is an estimate.`;
     expect(said()).toEqual([PRICE_10_ABOVE, LOSS_LINE]);
-    for (const p of Array.from(warnings.querySelectorAll('p'))) expect(p).toHaveClass('text-amber-300/90');
+    for (const p of Array.from(warnings.querySelectorAll(':scope > details'))) expect(toneOf(p)).toBe('warn');
     // The review says the cost in the builder's words (write/liquidity.ts): the form's are the same.
     expect(LOSS_LINE).toBe(LP_COPY.priceGapLoss(loss, 'the outside price'));
     // Never the other coin's units: a coin's loss read as lamports is a thousand times too small.
@@ -507,7 +513,7 @@ describe('a USDC pool 10% off the market whose token is a freezable copy', () =>
     expect(health.deposits.warnings).toHaveLength(3);
     const [copy, freeze, gap] = health.deposits.warnings as [string, string, string];
     expect(copy).toMatch(/well-known token’s name but has a different mint/);
-    expect(freeze).toMatch(/freeze the vault of this pool/);
+    expect(freeze).toMatch(/freeze it inside this pool/);
     expect(gap).toBe(PRICE_10_ABOVE);
     const cost = LP_COPY.priceGapLoss('0.214427 USDC', 'the outside price');
     const summary = lpDepositSummary(new PublicKey(v.address), MINT, {
@@ -524,7 +530,7 @@ describe('a USDC pool 10% off the market whose token is a freezable copy', () =>
     // The card.
     const c = await cardWith('offer');
     expect(within(c).getByText('Deposits: the checks pass, with warnings')).toBeInTheDocument();
-    const onCard = Array.from(within(c).getByTestId('lp-pool-warnings').querySelectorAll('p')).map((p) => p.textContent);
+    const onCard = linesOf(within(c).getByTestId('lp-pool-warnings'));
     expect(onCard).toEqual([copy, freeze, gap]);
     expect(cardRow(c, 'Paired with')).toBe('USDC');
     expect(cardRow(c, 'Outside price (Jupiter)')).toBe('1 fake USDC = 0.009091 USDC');
@@ -547,9 +553,14 @@ describe('a USDC pool 10% off the market whose token is a freezable copy', () =>
     });
     await within(panel).findByRole('heading', { name: 'Review: add liquidity' });
     const top = within(panel).getByTestId('tx-review-warnings');
-    expect(Array.from(top.querySelectorAll('li')).map((li) => li.textContent)).toEqual([copy, freeze, gap, cost, USDC_QUOTE.risk]);
+    expect(linesOf(top)).toEqual([copy, freeze, gap, cost, USDC_QUOTE.risk]);
+    // Each is a warning with its drop-down closed too: its few words stand in view.
+    for (const line of Array.from(top.querySelectorAll('.tell'))) {
+      expect(line).toHaveAttribute('data-tone', 'warn');
+      expect(line).not.toHaveAttribute('open');
+      expect(line.querySelector('.tell-short')).toBeVisible();
+    }
     expect(within(panel).getAllByText(USDC_QUOTE.risk!)).toHaveLength(1);
-    expect(top).toHaveTextContent('Read these warnings first.');
     // Before the form's own notes about the pool program too, which every review carries.
     const follows = (el: Element) => top.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING;
     expect(follows(within(panel).getByTestId('lp-review-disclosure'))).toBeTruthy();
@@ -558,7 +569,7 @@ describe('a USDC pool 10% off the market whose token is a freezable copy', () =>
     expect(value('Price check')).toBe('10.0% above the outside price (Jupiter), read just now. That is off by more than 3%.');
     expect(value('Estimated cost of that gap')).toBe('up to about 0.214427 USDC of what you put in');
     expect(value('You put in about')).toBe('99.009 USDC and 9,900.9 tokens');
-    expect(top.compareDocumentPosition(within(panel).getByRole('button', { name: 'Sign in wallet' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(follows(within(panel).getByTestId('tx-sign-hold'))).toBeTruthy();
     // No amount on the coin's side of this review is in SOL.
     expect(top).not.toHaveTextContent('SOL');
   }, 30_000);
@@ -572,11 +583,11 @@ describe('a USDC pool 10% off the market whose token is a freezable copy', () =>
     expect(within(deposits).getByText('Deposits: refused here')).toHaveClass('text-rose-300/90');
     expect(deposits).not.toHaveTextContent('with warnings');
     // The reason that refuses it is said as a refusal, and the warnings as warnings, set apart.
-    expect(within(deposits).getByText('One of this pool’s vaults is frozen by the token’s issuer or USDC’s, so nothing can move in or out of it.')).toHaveClass('text-rose-300/90');
+    expect(toneOf(within(deposits).getByText('This pool’s own account for one of its coins is frozen by the token’s issuer or USDC’s, so nothing can move in or out of the pool.'))).toBe('bad');
     const warnings = within(c).getByTestId('lp-pool-warnings');
     expect(warnings).toHaveTextContent('Warnings about this pool, apart from that:');
-    expect(Array.from(warnings.querySelectorAll('p')).slice(1).map((p) => p.textContent)).toEqual(healthOf(v, o).deposits.warnings);
-    expect(warnings.querySelectorAll('p')).toHaveLength(4);
+    expect(linesOf(warnings).slice(1)).toEqual(healthOf(v, o).deposits.warnings);
+    expect(linesOf(warnings)).toHaveLength(4);
     expect(within(c).queryByRole('button', { name: 'Add liquidity' })).toBeNull();
     expect(screen.queryByTestId('lp-add-panel')).toBeNull();
   });
@@ -592,7 +603,7 @@ describe('a USDC pool 10% off the market whose token is a freezable copy', () =>
     expect(c).not.toHaveTextContent('Deposits: not checked');
     const warnings = within(c).getByTestId('lp-pool-warnings');
     // The copy and the freeze are known; the price is not, so nothing is said of a gap.
-    expect(warnings.querySelectorAll('p')).toHaveLength(2);
+    expect(linesOf(warnings)).toHaveLength(2);
     expect(warnings).not.toHaveTextContent('outside price');
     expect(within(c).getByRole('button', { name: 'Add liquidity' })).toBeInTheDocument();
   });
@@ -611,6 +622,7 @@ describe('a launch pool whose price is off its own average', () => {
       withdrawals: 'open',
       price: { state: 'disagrees', pool: 0.01, reference: 0.008, against: 'own-average', diff: 0.25 },
       deposits: { verdict: 'allowed', reasons: [], warnings: [OWN] },
+      restart: null,
     };
     const r = readers(v);
     render(
@@ -687,7 +699,7 @@ describe('a pool anyone could open whose price is off the launch pool’s', () =
       fireEvent.click(review());
     });
     await within(panel).findByRole('heading', { name: 'Review: add liquidity' });
-    expect(Array.from(within(panel).getByTestId('tx-review-warnings').querySelectorAll('li')).map((li) => li.textContent)).toEqual([GAP, COST]);
+    expect(linesOf(within(panel).getByTestId('tx-review-warnings'))).toEqual([GAP, COST]);
     expect(within(panel).getByText('Price check').nextElementSibling?.textContent).toBe('25.0% above the launch pool’s price, read just now. That is off by more than 3%.');
   }, 30_000);
 
@@ -729,7 +741,7 @@ describe('a pool anyone could open whose price is off the launch pool’s', () =
 const readAgain = () => fireEvent.click(within(screen.getByRole('button', { name: 'Find pools' }).parentElement!).getByRole('button', { name: 'Read again' }));
 /** The open Add form, and every line of its warnings block: the heading first. */
 const form = () => screen.getByTestId('lp-add-panel');
-const formLines = () => Array.from(within(form()).getByTestId('lp-add-warnings').querySelectorAll('p')).map((p) => p.textContent);
+const formLines = () => linesOf(within(form()).getByTestId('lp-add-warnings'));
 const NOT_NOW_HEAD = 'This pool’s checks no longer let a deposit through (its card above says why). Its warnings:';
 const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
@@ -814,7 +826,7 @@ describe('an Add form left open while its pool stops taking deposits', () => {
     await waitFor(() => expect(c).toHaveAttribute('data-deposits', 'unchecked'));
     expect(c).toContainElement(form());
     expect(formLines()).toEqual([NOT_NOW_ALONE]);
-    expect(within(form()).getByText(NOT_NOW_ALONE)).toHaveClass('text-amber-300/90');
+    expect(toneOf(within(form()).getByText(NOT_NOW_ALONE))).toBe('warn');
     expect(review()).toHaveAccessibleDescription(expect.stringContaining(NOT_NOW_ALONE));
     // Review itself is as it was: pressing it builds from fresh reads, and the builder refuses.
     expect(review()).toBeEnabled();
@@ -904,14 +916,14 @@ describe('where the warnings sit', () => {
     mount(readers(view(USDC_QUOTE), { token: tokenAt(USDC_QUOTE, 1.1), safety: freezableCopy }));
     const c = await cardWith('offer');
     const onCard = within(c).getByTestId('lp-pool-warnings');
-    expect(onCard.querySelectorAll('p')).toHaveLength(3);
+    expect(linesOf(onCard)).toHaveLength(3);
     expect(before(onCard, within(c).getByRole('button', { name: 'Add liquidity' }))).toBe(true);
 
     const { panel, review } = await openAdd(c, USDC_QUOTE);
     // The form opens under that button, so the card's warnings are above the form too.
     expect(before(onCard, panel)).toBe(true);
     const inForm = within(panel).getByTestId('lp-add-warnings');
-    expect(inForm.querySelectorAll('p')).toHaveLength(5);
+    expect(linesOf(inForm)).toHaveLength(5);
     expect(before(within(panel).getByLabelText('USDC to add'), inForm)).toBe(true);
     expect(before(within(panel).getByLabelText('Tokens to add'), inForm)).toBe(true);
     expect(before(inForm, review())).toBe(true);
@@ -965,11 +977,11 @@ describe('a frozen vault: who can have frozen it', () => {
     expect(c).toHaveAttribute('data-deposits', 'refused');
     expect(c).toHaveAttribute('data-withdrawals', 'vault-frozen');
     // Each is the whole sentence: nothing after "issuer" on a pool whose coin nobody can freeze.
-    expect(within(within(c).getByTestId('lp-pool-deposits')).getByText(`One of this pool’s vaults is frozen by ${who}, so nothing can move in or out of it.`)).toHaveClass('text-rose-300/90');
-    expect(cardRow(c, 'Withdrawals')).toBe(`Blocked: one of the pool’s vaults is frozen by ${who}`);
+    expect(toneOf(within(within(c).getByTestId('lp-pool-deposits')).getByText(`This pool’s own account for one of its coins is frozen by ${who}, so nothing can move in or out of the pool.`))).toBe('bad');
+    expect(cardRow(c, 'Withdrawals')).toBe(`Blocked: the pool’s own account for a coin is frozen by ${who}`);
     const row = await screen.findByTestId('lp-position');
     await waitFor(() => expect(row).toHaveAttribute('data-remove', 'vault-frozen'));
-    expect(within(row).getByText('Withdrawals').nextElementSibling?.textContent).toBe(`blocked: a pool vault is frozen by ${who}`);
+    expect(within(row).getByText('Withdrawals').nextElementSibling?.textContent).toBe(`blocked: the pool’s own account for a coin is frozen by ${who}`);
     // The coin is named as a possible freezer on the USDC pool only.
     for (const el of [c, row]) expect(/issuer or (SOL|USDC|BAYLA)’s/.test(el.textContent ?? '')).toBe(coin === USDC_QUOTE);
     // The notice right under that row says the same thing as the row. It was a fixed
@@ -977,8 +989,8 @@ describe('a frozen vault: who can have frozen it', () => {
     // contradicted the row one line above it (whole-change review, 2026-10-04). On a SOL
     // or a BAYLA pool it reads, to the letter, as it always did.
     const freezer = coin === USDC_QUOTE ? "The token's issuer or USDC's" : "The token's issuer";
-    expect(within(row).getByText(/has frozen one of this pool/).textContent).toBe(
-      `${freezer} has frozen one of this pool's vaults, so nothing can move in or out, for anyone. That is the issuer's doing, not the pool program's. Your pool shares stay in your wallet.`,
+    expect(within(row).getByText(/has frozen this pool/).textContent).toBe(
+      `${freezer} has frozen this pool's own account for one of its coins, so nothing can move in or out, for anyone. That is the issuer's doing, not the pool program's. Your pool shares stay in your wallet.`,
     );
   }, 20_000);
 });

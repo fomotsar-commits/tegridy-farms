@@ -91,11 +91,11 @@ export function dayTwoEconomyShortPhrase(phase: LpEmissionsPhase): string {
 export function farmCardStat(phase: LpEmissionsPhase): string {
   switch (phase) {
     case 'running':
-      return '2 pools';
-    case 'ended':
       return '1 paying';
+    case 'ended':
+      return 'Claim only';
     default:
-      return '1 + 1 unread';
+      return '1 unread';
   }
 }
 
@@ -103,10 +103,10 @@ export function farmCardStat(phase: LpEmissionsPhase): string {
 export function farmCardDesc(phase: LpEmissionsPhase): string {
   switch (phase) {
     case 'running':
-      return 'Stake TOWELI to earn now; the LP pool has a funded emissions period running too.';
+      return 'TOWELI staking is closing: claim what you earned. The LP pool has a funded emissions period running.';
     case 'ended':
-      return 'Stake TOWELI to earn now; the LP pool rejoins when its next emissions round is funded.';
+      return 'TOWELI staking is closing: claim what you earned. The LP pool rejoins when its next emissions round is funded.';
     default:
-      return 'Stake TOWELI to earn now; we could not read whether the LP pool has a funded emissions period.';
+      return 'TOWELI staking is closing: claim what you earned. We could not read whether the LP pool has a funded emissions period.';
   }
 }

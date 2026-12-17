@@ -11,7 +11,7 @@ import { SOL_COIN, coinAbout, coinExact, coinOfPool, type Coin } from './coins';
 import { installJupiterStub, installPoolIndex, type JupiterStub } from './lp';
 import { installRpcGuard, type RpcGuard } from './rpcGuard';
 import { installTestWallet, TEST_WALLET_NAME, type TestWallet } from './testWallet';
-import { ui, clickReal, connectWallet, expectClickable, signAndWait } from './ui';
+import { ui, clickReal, connectWallet, expectClickable, expectHeldSign, openShare, signAndWait } from './ui';
 import { formatSol, formatTokenAmount } from '../../src/lib/launcher/solana/curve/format';
 import { NO_FEES, isPlanProblem, planDeposit, planWithdraw, type DepositPlan, type PoolFees, type WithdrawPlan } from '../../src/lib/solana/lp/liquidityMath';
 
@@ -166,7 +166,7 @@ export async function press(loc: Locator, what: string): Promise<void> {
 export async function ensureConnected(p: Page): Promise<void> {
   const positions = ui.lp.positions(p);
   await expect(positions).toBeVisible({ timeout: 60_000 });
-  const ask = positions.getByText('Connect a Solana wallet to see the pool shares it holds');
+  const ask = positions.getByText('Connect a wallet to see your pool shares.');
   try {
     await expect(ask).toBeHidden({ timeout: 10_000 });
   } catch {
@@ -220,6 +220,7 @@ export async function openAdd(p: Page, pool: PublicKey, coin: Coin = SOL_COIN): 
 /** Open Remove on a position row; returns the panel. */
 export async function openRemove(row: Locator): Promise<Locator> {
   await expect(row).toHaveAttribute('data-remove', 'offer', { timeout: 60_000 });
+  await openShare(row);
   await press(ui.lp.removeButton(row), 'Remove liquidity');
   const panel = ui.lp.removePanel(row);
   await expect(panel).toBeVisible();
@@ -252,10 +253,21 @@ export async function signConfirmed(a: Actor) {
   return { signature, t };
 }
 
+/** The slippage choices are one press under their own number on the Add form. */
+export async function openSlippage(panel: Locator): Promise<void> {
+  const figure = panel.getByTestId('lp-add-figures').locator('details').filter({ has: panel.page().locator('.fig-label', { hasText: 'Slippage' }) });
+  if (await figure.evaluate((d) => (d as HTMLDetailsElement).open)) return;
+  await press(figure.locator('summary'), 'Slippage');
+  await expect(figure).toHaveAttribute('open', '');
+}
+
 /** Add `coinText` of the pool's coin to `pool` (typing the coin's box: SOL unless said), and wait for Review to be offered. */
 export async function addAndReview(a: Actor, pool: PublicKey, coinText: string, bps = 100n, coin: Coin = SOL_COIN) {
   const { card, panel } = await openAdd(a.page, pool, coin);
-  if (bps !== 100n) await press(panel.getByRole('button', { name: `${Number(bps) / 100}%`, exact: true }), 'slippage preset');
+  if (bps !== 100n) {
+    await openSlippage(panel);
+    await press(panel.getByRole('button', { name: `${Number(bps) / 100}%`, exact: true }), 'slippage preset');
+  }
   await ui.lp.coinToAdd(panel, coin.symbol).fill(coinText);
   await expect(ui.lp.reviewAdd(panel)).toBeEnabled({ timeout: 30_000 });
   return { card, panel };
@@ -269,6 +281,7 @@ export async function addAndReview(a: Actor, pool: PublicKey, coinText: string, 
 export async function reviewDeposit(a: Actor, panel: Locator, pool: PublicKey, driving: 'sol' | 'coin' | 'token', maxIn: bigint, bps = 100n, fees: PoolFees = NO_FEES) {
   await press(ui.lp.reviewAdd(panel), 'Review: add liquidity');
   const rows = await reviewRows(a.page);
+  await expectHeldSign(a.page);
   const f = await poolFacts(pool);
   const plan = depositPlan(f, driving, maxIn, bps, fees);
   const s = sidesOf(f);

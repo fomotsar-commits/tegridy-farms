@@ -3,9 +3,9 @@ import { formatSolPrice } from './format';
 import type { OutsidePrice } from './outsidePrice';
 
 /**
- * ONE READ FOR EVERYONE (island answer twenty-four, build 1b). api/outside-prices.js prices
- * every listed pool's token once, paced to the key's plan, and Vercel's edge keeps the
- * answer for ten minutes past its age; a page reads that list and never asks Jupiter for a
+ * ONE READ FOR EVERYONE (island answer twenty-four, build 1b). api/outside-prices-run.js prices
+ * every listed pool's token every three to four minutes, paced to the key's plan, and stores the list;
+ * api/outside-prices.js answers it at once. A page reads that list and never asks Jupiter for a
  * listed token itself (`readListedOrOutsidePrice`). A price up to ten minutes old is compared
  * with the pool's; an older one, or none, is one row and never a gate (answer twenty-seven
  * withdrew the hold). A token the list does not carry (a coin with no pool here yet), a list that

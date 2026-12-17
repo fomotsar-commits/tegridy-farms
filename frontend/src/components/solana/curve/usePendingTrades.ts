@@ -4,11 +4,11 @@ import { isLpKind } from '../../../lib/launcher/solana/write/lpKinds';
 import type { NoteBlockhash } from '../../../lib/solana/blockhashWindow';
 import {
   clearPendingTrade,
+  isNoteStorageKey,
   isSharedScope,
   noteKey,
   noteOf,
   noteTtl,
-  pendingStorageKey,
   readPendingTrades,
   savePendingTrade,
   type NewNote,
@@ -40,8 +40,14 @@ export interface PendingTradesState {
   /** Why the last check could not settle it, in plain words. */
   message: string | null;
   recheck(): void;
-  /** "I checked my wallet": drop every note in this scope. */
+  /** "I checked my wallet": drop every note in this scope; of a shared scope, every note on screen. */
   dismiss(): void;
+  /**
+   * What the chain answered for each note this hook let go, by its signature ('confirmed', 'reverted',
+   * 'expired'): a panel that is still waiting on one of them (the Add sheet's pour) hears it here.
+   * Optional: a state without it says nothing, and every existing fake still fits.
+   */
+  answered?: Readonly<Record<string, TxOutcome['status']>>;
   /** Feed every settled transaction here (a panel's onSettled). */
   record(outcome: TxOutcome, prepared: PreparedTx | null, sentSignature?: string | null): void;
   /** A trade is about to be sent (a panel's onSent): write its note now. */
@@ -122,6 +128,7 @@ export function usePendingTrades(
   const [notes, setNotes] = useState<PendingTrade[]>(() => (scope === null ? [] : readPendingTrades(scope)));
   const [checking, setChecking] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [answered, setAnswered] = useState<Readonly<Record<string, TxOutcome['status']>>>({});
   const busy = useRef(false);
   const autoChecked = useRef(false);
   const resolvedRef = useRef(onResolved);
@@ -142,9 +149,8 @@ export function usePendingTrades(
   // A scope every tab reads: a note another tab writes or clears is followed here, no reload.
   useEffect(() => {
     if (scope === null || !isSharedScope(scope)) return;
-    const key = pendingStorageKey(scope);
     const onStorage = (e: StorageEvent) => {
-      if (e.key === key || e.key === null) setNotes(current());
+      if (isNoteStorageKey(scope, e.key)) setNotes(current());
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -163,6 +169,7 @@ export function usePendingTrades(
       if (!quiet) setChecking(true);
       let resolved = false;
       let last: string | null = null;
+      const heard: Record<string, TxOutcome['status']> = {};
       for (const n of toCheck) {
         let ended: boolean;
         if (n.signature === null) {
@@ -183,6 +190,7 @@ export function usePendingTrades(
             o = { status: 'unknown', signature: n.signature, message: `Could not check just now (${clipDetail(e)}).` };
           }
           ended = o.status === 'confirmed' || o.status === 'reverted' || o.status === 'expired';
+          if (ended) heard[n.signature] = o.status;
           if (o.status === 'unknown') last = o.message;
         }
         if (ended && scope !== null) {
@@ -196,6 +204,7 @@ export function usePendingTrades(
       // A check of its own does not re-read the last answer out, unless it settled one.
       if (!quiet || resolved) setMessage(last);
       setNotes(current());
+      if (Object.keys(heard).length > 0) setAnswered((was) => ({ ...was, ...heard }));
       if (resolved) resolvedRef.current();
     },
     [check, scope, current, checkLost],
@@ -226,11 +235,14 @@ export function usePendingTrades(
 
   const dismiss = useCallback(() => {
     if (busy.current || scope === null) return;
-    clearPendingTrade(scope);
+    // A note another tab has just written was never on screen, so it was never checked: it stays.
+    const shared = isSharedScope(scope);
+    if (shared) notes.forEach((n) => clearPendingTrade(scope, noteKey(n)));
+    else clearPendingTrade(scope);
     written.current.delete(scope);
-    setNotes([]);
+    setNotes(shared ? current() : []);
     setMessage(null);
-  }, [scope]);
+  }, [scope, notes, current]);
 
   /** Live only: what this tab now holds, after a write to or a clear of a scope. */
   const follow = useCallback(
@@ -313,5 +325,5 @@ export function usePendingTrades(
     [scope, notesOf],
   );
 
-  return { notes, checking, message, recheck: () => void recheck(), dismiss, record, sent, hold, release, holdsNow };
+  return { notes, checking, message, answered, recheck: () => void recheck(), dismiss, record, sent, hold, release, holdsNow };
 }
