@@ -16,6 +16,7 @@ import './lib/solanaPolyfill';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
+import { countVisit } from './lib/visitCount';
 // The Solana wallet list's stylesheet rides the entry's own, ahead of index.css, where it sat in
 // the document before. It used to arrive with the lazy Solana chunk, and WebKit (the engine under
 // Safari and under every browser on an iPhone, a wallet app's own included) does not draw what a
@@ -66,3 +67,6 @@ createRoot(el).render(
     </ErrorBoundary>
   </StrictMode>,
 );
+
+// The visit total: one bare request per page load, with nothing in it (lib/visitCount.ts).
+setTimeout(() => countVisit(), 0);

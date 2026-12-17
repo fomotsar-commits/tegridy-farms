@@ -15,6 +15,23 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-17: a paid invoice read "not paid", and a lapsed one stayed payable, because two rules judged the same moment from different clocks
+
+**Believed:** a payment plan built when the page opened stays right while the page is open, and the
+lifecycle rule (an invoice dated up to 300 s ahead is payable) agrees with the proof rule (a receipt
+mined before the invoice's date is refused).
+
+**Measured** (Fable read of #1475, production build at 390 px, local chain, 2026-12-17): the plan read
+the clock once, so an open page kept a live Pay and a frozen countdown after the invoice lapsed, and
+a payment pressed then reached the merchant. An invoice dated 2 minutes ahead was payable; the money
+landed in a block dated before it, and the buyer was told "does NOT contain the transfer to you" with
+"let me pay again" under it. That sentence was the merchant's, printed to the buyer.
+
+**Do:** rebuild a time-dependent offer at the moments its answer changes, and check the clock again at
+the press. Where two rules judge one moment, walk the gap between them with a payment that really
+goes. The line under a payment speaks to whoever paid, and a payment the merchant has is never
+followed by an offer to pay again.
+
 ## 2026-12-16: a vite major forced under ponder 0.8's loader can be proved on a stand-in chain, handlers included
 
 **Believed:** an `overrides` entry that moves the indexer's vite across a major can only be judged
@@ -57,6 +74,12 @@ read the earlier call's files from there compared zero files and printed its all
 **Do:** run ponder in WSL, and judge it by the files it writes, not by its exit code. Keep anything
 one `wsl.exe` call leaves for the next under `~`. A comparison must refuse to report when it read
 nothing (law 8).
+
+## 2026-12-10: Swap's wait wording is right for any button that sends
+
+It says "if you confirmed it, wait until your wallet shows it confirmed before you swap again". A swap can
+be done twice on purpose. An invoice cannot: the same line under Pay tells a buyer who paid to pay again.
+Copy the mechanism from a sibling, then read every sentence against what a second press costs on this button.
 
 ## 2026-12-10: a sonner toast with a fixed id is not said once, the next poll draws it again
 
