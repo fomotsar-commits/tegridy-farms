@@ -563,7 +563,11 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
             Send rewards to {sym} stakers →
           </RewardsLink>
         ) : (
-          <StakerFundBox mint={bungalow.address ?? ''} />
+          // A div, not the box's own <section>: the staking sheet lays a card's direct <section>
+          // children edge to edge with no side padding, and stands a <div> in the content column.
+          <div data-staker-fund-slot="">
+            <StakerFundBox mint={bungalow.address ?? ''} />
+          </div>
         )}
 
         {!config.ok && (

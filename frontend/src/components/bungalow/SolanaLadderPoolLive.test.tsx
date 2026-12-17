@@ -1735,6 +1735,13 @@ describe('the staker fund on the card', () => {
     const heading = screen.getByRole('heading', { level: 2, name: /Lock BAYLA/ });
     expect(heading.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(box.compareDocumentPosition(ledger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The staking sheet (dwg-staking.css) lays a card's direct <section> children edge to edge
+    // with no side padding; the box stands in a <div> so it keeps the content column.
+    const layer = box.closest('[data-ladder-card="full"]')?.querySelector(':scope > .relative.z-10');
+    expect(layer).toBeTruthy();
+    expect(box.parentElement).not.toBe(layer);
+    expect(box.parentElement?.tagName).toBe('DIV');
+    expect(box.parentElement?.parentElement).toBe(layer);
     const text = document.body.textContent ?? '';
     expect(text).not.toContain(RV);
     expect(text).not.toContain(SV);
