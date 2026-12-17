@@ -7,6 +7,7 @@ import { previouslyAcceptedFor, recordAccepted } from '../../lib/commerce/accept
 import { useReceiptProof } from '../../hooks/useReceiptProof';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 
 // Reading a transaction hash back out of the chain and saying what it proves.
 //
@@ -95,10 +96,12 @@ export function ProofOfPaymentPanel({ invoice, txHash = null, merchant = null }:
       ) : null}
 
       {txHash === null && trimmed.length > 0 && hash === null ? (
-        <p className="mt-2 text-[12px] leading-relaxed text-amber-200/85">
-          That is not a 32-byte transaction hash, so nothing was looked up. This is a statement about what was
-          typed, not about any payment.
-        </p>
+        <div className="mt-2 text-[12px] leading-relaxed text-amber-200/85">
+          <Tell tone="warn" short="Not a transaction hash: nothing looked up">
+            That is not a 32-byte transaction hash, so nothing was looked up. This is a statement about what was
+            typed, not about any payment.
+          </Tell>
+        </div>
       ) : null}
 
       {hash !== null ? (
@@ -136,10 +139,12 @@ export function ProofOfPaymentPanel({ invoice, txHash = null, merchant = null }:
                   Mined after the invoice expired — the merchant decides whether a late payment counts.
                 </p>
               ) : null}
-              <p className="mt-2 text-[12px] leading-relaxed text-amber-200/85">
-                Not bound to invoice {invoice.id}: this same hash would confirm any invoice of yours for {owed}.
-                Accept each hash once and compare the sender.
-              </p>
+              <div className="mt-2 text-[12px] leading-relaxed text-amber-200/85">
+                <Tell tone="warn" short="Fits any invoice for this amount: accept it once">
+                  Not bound to invoice {invoice.id}: this same hash would confirm any invoice of yours for {owed}.
+                  Accept each hash once and compare the sender.
+                </Tell>
+              </div>
             </div>
           ) : null}
 
@@ -174,9 +179,11 @@ export function ProofOfPaymentPanel({ invoice, txHash = null, merchant = null }:
                 Accept for invoice {invoice.id}
               </button>
               {accepted.kind === 'refused' ? (
-                <p className="mt-2 text-[12px] leading-relaxed text-amber-200/85">
-                  This browser refused the write, so nothing was recorded. Write the hash down yourself.
-                </p>
+                <div className="mt-2 text-[12px] leading-relaxed text-amber-200/85">
+                  <Tell tone="warn" short="Not recorded: write the hash down">
+                    This browser refused the write, so nothing was recorded. Write the hash down yourself.
+                  </Tell>
+                </div>
               ) : null}
             </div>
           ) : null}

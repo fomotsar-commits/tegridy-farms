@@ -158,6 +158,8 @@ function draw(link: PaymentLinkState, invoiceId: string | null = null) {
 }
 
 beforeEach(() => {
+  // A payment a test sent is noted per invoice, and these tests share one invoice.
+  localStorage.clear();
   h.chainId = 1;
   h.code = '0x60006000';
   h.symbol = 'WETH';

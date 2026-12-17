@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { FinePrint } from "../../components/ui/FinePrint";
 import { Eth } from "./Icons";
 import NftImage from "./NftImage";
 import { fetchWalletNfts, shortenAddress, getProvider } from "../api";
@@ -744,11 +745,13 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
           ) : historyUnavailable ? (
             <div className="text-center py-8 px-4">
               <p className="text-sm text-gray-300">Bid history isn&rsquo;t available right now.</p>
-              <p className="text-xs text-gray-500 mt-1">
-                OpenSea stopped serving past orders through the API we read. This is us being
-                unable to ask &mdash; not a record that you have never had a bid expire. Your
-                live bids in the other tab are unaffected.
-              </p>
+              <FinePrint summary="Why">
+                <p className="text-xs text-gray-500 mt-1">
+                  OpenSea stopped serving past orders through the API we read. This is us being
+                  unable to ask &mdash; not a record that you have never had a bid expire. Your
+                  live bids in the other tab are unaffected.
+                </p>
+              </FinePrint>
             </div>
           ) : bidHistory.length === 0 ? (
             <EmptyState type="history" />

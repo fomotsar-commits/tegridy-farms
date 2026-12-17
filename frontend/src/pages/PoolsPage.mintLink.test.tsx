@@ -119,9 +119,11 @@ describe('/pools opens on the pool finder', () => {
     expect(screen.queryByRole('region', { name: 'Fee sheet' })).toBeNull();
     expect(screen.getAllByTestId('fee-tiers')).toHaveLength(1);
     expect(document.body.textContent).not.toContain('The full notice is below your positions.');
-    // The section is the hero's next neighbour: the one line on earning (fees need no claim), then
+    // The section comes next after the hero and its one row of networks: the one line on earning (fees need no claim), then
     // the finder; no risk line (owner, 2026-10-17). e2e/tab-target-size.spec.ts holds the finder on the first screen.
-    expect(h1.parentElement!.nextElementSibling!.firstElementChild).toBe(screen.getByTestId('lp-section'));
+    const networks = screen.getByTestId('pool-networks');
+    expect(h1.parentElement!.nextElementSibling).toBe(networks);
+    expect(networks.nextElementSibling!.firstElementChild).toBe(screen.getByTestId('lp-section'));
     expect(screen.queryByTestId('lp-risk-line')).toBeNull();
     expect(screen.getByTestId('lp-section').firstElementChild).toBe(screen.getByTestId('lp-earn-line'));
     expect(screen.getByTestId('lp-earn-line').nextElementSibling).toBe(screen.getByTestId('lp-finder'));

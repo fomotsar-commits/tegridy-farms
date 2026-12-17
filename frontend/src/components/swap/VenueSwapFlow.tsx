@@ -34,7 +34,7 @@ export default function VenueSwapFlow({ swap, extraReview, hold }: { swap: Venue
         title={signed ? 'A swap you sent is not confirmed yet' : LOST_HOLD_TITLE}
         lead={
           <>
-            <Notice tone="warn">It may still land. Buying again now could make you pay twice. Check it first.</Notice>
+            <Notice tone="warn">It may still land: buying again could pay twice. Check it first.</Notice>
             {signed && <Notice>{HELD_UNTIL}</Notice>}
             {lost && <Notice>{LOST_HELD_UNTIL}</Notice>}
           </>

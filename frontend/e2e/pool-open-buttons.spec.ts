@@ -68,9 +68,20 @@ for (const width of [undefined, 360] as const) {
       await expect(page).toHaveURL((u) => u.pathname === href, { timeout: 20_000 });
     });
 
-    test('/liquidity: every pool is provided to from a button on screen', async ({ page }) => {
+    test('/liquidity: every pool is added to, swapped and viewed from buttons on screen', async ({ page }) => {
       await page.goto('/liquidity');
-      await everyButtonOnScreen(page, page.getByRole('link', { name: 'Provide', exact: true }));
+      const list = page.getByTestId('lp-all-pools');
+      const row = list.getByTestId('lp-all-pools-row');
+      // The TOWELI / ETH pool's venue cut is on, so its row has its Add.
+      await expect(list.getByRole('button', { name: 'Add to TOWELI / ETH' })).toBeVisible({ timeout: 30_000 });
+      await everyButtonOnScreen(page, row.locator('button, a').filter({ hasText: /^(Add|Swap|View)$/ }));
+
+      // The visitor's own tap on Add brings the form to the top of the screen.
+      const form = page.getByRole('heading', { name: 'Start here', exact: true });
+      const at = await placeOf(list.getByRole('button', { name: 'Add to TOWELI / ETH' }));
+      await expect(form).not.toBeInViewport();
+      await tapAt(page, at.x, at.y);
+      await expect(form).toBeInViewport();
     });
   });
 }

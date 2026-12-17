@@ -5,6 +5,7 @@ import type { WizardState, WizardAction } from './wizardReducer';
 import { BTN_EMERALD, LABEL } from '../launchpadConstants';
 import { MetadataGrid } from './MetadataGrid';
 import { TraitEditor } from './TraitEditor';
+import { FinePrint } from '../../ui/FinePrint';
 
 export function Step3_Preview({
   state,
@@ -49,10 +50,13 @@ export function Step3_Preview({
         <label className={LABEL}>
           {state.rows.length} token{state.rows.length === 1 ? '' : 's'} · {mbTotal} MB total
         </label>
-        <p className="text-white/60 text-[11px] mt-1">
-          Click any token to edit its name, description, and traits. Upload size drives
-          Arweave cost — you'll get an exact quote in the next step.
-        </p>
+        <p className="text-white/60 text-[11px] mt-1">Click a token to edit it. Exact cost quoted next.</p>
+        <FinePrint summary="How it works">
+          <p>
+            Click any token to edit its name, description, and traits. Upload size drives
+            Arweave cost — you'll get an exact quote in the next step.
+          </p>
+        </FinePrint>
       </div>
 
       <MetadataGrid

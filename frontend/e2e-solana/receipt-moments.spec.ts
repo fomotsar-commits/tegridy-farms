@@ -127,8 +127,8 @@ async function signAndRaise(a: Actor): Promise<void> {
 }
 
 /**
- * The Buy sheet's buy through our own pool (THE HOLD; the owner's ruling 11-29): its review's Sign opens the wallet, so
- * it is held, never tapped. A tap first: refused in words, and nothing is signed.
+ * The Buy sheet's buy through our own pool (THE HOLD; the owner's ruling 11-29) and an add's deposit: the review's last
+ * press opens the wallet, so it is held, never tapped. A tap first: refused in words, and nothing is signed.
  */
 async function holdAndRaise(a: Actor): Promise<void> {
   const p = a.page;
@@ -347,7 +347,7 @@ for (const motion of MOTIONS) {
     await connect(p);
     const { panel } = await addAndReview(a, pool.address, '0.2');
     await press(ui.lp.reviewAdd(panel), 'Review: add liquidity');
-    await signAndRaise(a);
+    await holdAndRaise(a);
     // Paired with SOL: the clip names no pairing coin.
     await askedAtSigning(a, moments, `flash-${mint.toBase58()}.gif`);
 

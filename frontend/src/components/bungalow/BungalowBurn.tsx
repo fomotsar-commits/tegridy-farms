@@ -10,6 +10,7 @@ import {
 } from '../../lib/bungalowBurn';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import { HAIR, LEDGER_BG } from './ledger';
 
 const CHAIN_LABEL: Partial<Record<Bungalow['chain'], string>> = { ethereum: 'Ethereum', base: 'Base', solana: 'Solana' };
@@ -61,9 +62,11 @@ export function BungalowBurn({ bungalow }: { bungalow: Bungalow }) {
           The {symbol} burn could not be read. An outage, not a zero.
         </p>
       ) : (
-        <p role="status" className="text-[12px]" style={{ color: AMBER }}>
-          The {symbol} supply on chain does not match the record this card works from, so no burn figure is shown.
-        </p>
+        <div role="status">
+          <Tell tone="warn" short="Supply does not match the record: no burn figure">
+            The {symbol} supply on chain does not match the record this card works from, so no burn figure is shown.
+          </Tell>
+        </div>
       )}
     </section>
   );

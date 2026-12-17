@@ -1,5 +1,6 @@
 import { COST_BASIS_METHODS, methodInfo, type CostBasisMethod } from '../../lib/tax/methods';
 import { CardArt } from '../ui/CardArt';
+import { Tell } from '../ui/Tell';
 
 // The method picker.
 //
@@ -20,11 +21,11 @@ export function CostBasisPicker({
     <fieldset className="relative isolate rounded-xl border border-white/15 bg-white/[0.02] p-4">
       <CardArt pageId="tax" idx={2} />
       <legend className="px-1 text-sm font-semibold text-white">Cost-basis method</legend>
-      <p className="text-[12px] leading-relaxed text-white/65">
+      <Tell tone="warn" short="Methods differ, enough to flip a year. Stamped on every export.">
         These do not produce the same answer. On identical history they routinely differ by enough to change
         the sign of a year. Whichever you pick is stamped on every export, so a reader downstream can
         reproduce it — an unlabelled report is unusable.
-      </p>
+      </Tell>
 
       <div className="mt-3 space-y-2">
         {COST_BASIS_METHODS.map((m) => (

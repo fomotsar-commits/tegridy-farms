@@ -570,3 +570,125 @@ describe('the add\u2019s share link', () => {
     }
   });
 });
+
+// ── A TRADE'S SHARE LINK (/solana?out=<mint>), ROADMAP ITEM 16 ──────────────
+//
+// The swap page's "Trade link copied", a room's trade button and a buy's post for a coin with
+// no room all end in /solana?out=<mint>, and every one unfurled as the front page's card. The
+// card names the coin the link buys, by its ticker and its whole address, and nothing else: no
+// price, no route, no "beats Jupiter" (the honesty rule). A copy reads "fake X", as the screens
+// print it (src/lib/solana/lp/identity.ts).
+describe('the trade’s share link', () => {
+  const WIF = 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm';
+  const BAYLA = '7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump';
+  const VENUE = `${ORIGIN}/og.jpg`;
+  const meta = (html, prop) => {
+    const m = new RegExp(`<meta (?:property|name)="${prop}" content="([^"]*)">`).exec(html);
+    return m ? m[1] : null;
+  };
+  const card = async (path) => (await middleware(req(path))).text();
+  const identity = (attributes) => vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ data: { attributes } }) }));
+
+  it('the edge runs on the swap page, and on nothing that only starts like it', async () => {
+    const { config } = await import('./middleware.js');
+    expect(config.matcher).toContain('/solana');
+    expect(config.matcher.filter((m) => m.startsWith('/solana'))).toEqual(['/solana']);
+  });
+
+  it('BAYLA’s card: its ticker and its whole address, nothing read', async () => {
+    const html = await card(`/solana?out=${BAYLA}`);
+    expect(meta(html, 'og:title')).toBe('Buy $BAYLA on memetics.finance');
+    expect(meta(html, 'twitter:title')).toBe('Buy $BAYLA on memetics.finance');
+    expect(meta(html, 'og:description')).toBe(`$BAYLA on Solana. Mint: ${BAYLA}`);
+    expect(meta(html, 'twitter:description')).toBe(`$BAYLA on Solana. Mint: ${BAYLA}`);
+    expect(meta(html, 'og:image')).toBe(VENUE);
+    expect(meta(html, 'og:url')).toBe(`${ORIGIN}/solana?out=${BAYLA}`);
+    expect(meta(html, 'og:site_name')).toBe('memetics.finance');
+    expect(meta(html, 'twitter:card')).toBe('summary_large_image');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['SOL', 'So11111111111111111111111111111111111111112'],
+    ['USDC', 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'],
+    ['BOBO', '4nV5gNwwP68zUDat26ySChREqVaQaLudfJBkSgEzpump'],
+    ['RIZZ', '5ad4puH6yDBoeCcrQfwV5s9bxvPnAeWDoYDj3uLyBS8k'],
+  ])('a coin the venue names itself (%s) is named from its own list, nothing read', async (label, mint) => {
+    const html = await card(`/solana?out=${mint}`);
+    expect(meta(html, 'og:title')).toBe(`Buy $${label} on memetics.finance`);
+    expect(meta(html, 'og:description')).toBe(`$${label} on Solana. Mint: ${mint}`);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('any other coin is named from one identity read, with its whole address', async () => {
+    fetchMock = identity({ name: 'dogwifhat', symbol: '$WIF' });
+    vi.stubGlobal('fetch', fetchMock);
+    const html = await card(`/solana?out=${WIF}`);
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([`https://api.geckoterminal.com/api/v2/networks/solana/tokens/${WIF}`]);
+    expect(meta(html, 'og:title')).toBe('Buy $WIF on memetics.finance');
+    expect(meta(html, 'og:description')).toBe(`$WIF on Solana. Mint: ${WIF}`);
+    expect(meta(html, 'og:url')).toBe(`${ORIGIN}/solana?out=${WIF}`);
+  });
+
+  it.each(['BAYLA', 'bayla', '$BAYLA', 'BAYIA', '8AYLA', 'USDC', 'U5DC', 'SOL', 'WSOL', 'TOWELI', 'xTOWELI', 'BOBO', 'R1ZZ'])(
+    'a coin at another mint calling itself %s reads "fake" before its ticker, with its whole address',
+    async (symbol) => {
+      vi.stubGlobal('fetch', identity({ name: 'x', symbol }));
+      const html = await card(`/solana?out=${WIF}`);
+      const shown = symbol.replace(/^\$/, '');
+      expect(meta(html, 'og:title')).toBe(`fake ${shown} on memetics.finance`);
+      expect(meta(html, 'og:description')).toBe(`fake ${shown} on Solana. Its ticker copies another coin&#39;s. Mint: ${WIF}`);
+      // A copy is never offered to buy, and never wears the real coin's $ticker.
+      expect(meta(html, 'og:title')).not.toMatch(/Buy/);
+      expect(html).not.toContain('$');
+    },
+  );
+
+  it('the real BAYLA at its own mint is never "fake", whatever a read says', async () => {
+    vi.stubGlobal('fetch', identity({ name: 'BAYLA', symbol: 'BAYLA' }));
+    expect(meta(await card(`/solana?out=${BAYLA}`), 'og:title')).toBe('Buy $BAYLA on memetics.finance');
+  });
+
+  it.each([null, '<b>WIF</b>', 'WIF 🚀', 'W'.repeat(13), ''])('a coin with no plain ticker to print (%s) is named by its whole address alone', async (symbol) => {
+    vi.stubGlobal('fetch', symbol === null ? vi.fn(async () => { throw new Error('offline'); }) : identity({ name: 'x', symbol }));
+    const res = await middleware(req(`/solana?out=${WIF}`));
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(meta(html, 'og:title')).toBe('Buy this coin on memetics.finance');
+    expect(meta(html, 'og:description')).toBe(`On Solana. Mint: ${WIF}`);
+    expect(html).not.toContain('<b>');
+    expect(html).not.toContain('$');
+  });
+
+  it('the card is the coin’s: what it is paid with and how much leave its words and its address alone', async () => {
+    vi.stubGlobal('fetch', identity({ name: 'dogwifhat', symbol: 'WIF' }));
+    const plain = await card(`/solana?out=${WIF}`);
+    const full = await card(`/solana?in=So11111111111111111111111111111111111111112&out=${WIF}&amt=0.5`);
+    expect(full).toBe(plain);
+  });
+
+  it('a person falls through to the swap page, untouched, with nothing read', async () => {
+    const res = await middleware(req(`/solana?out=${WIF}`, HUMAN));
+    expect(res).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['/solana', '/solana?out=', '/solana?out=SOL', `/solana?out=${ADDR}`, '/solana?in=So11111111111111111111111111111111111111112', '/solana?out=%3Cscript%3E', `/solana?out=${WIF}0OIl`])(
+    'a link naming no coin (%s) keeps the site’s own card: nothing answered here, nothing read',
+    async (path) => {
+      expect(await middleware(req(path))).toBeUndefined();
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('no trade card prints a figure of the venue’s own, or an em dash', async () => {
+    vi.stubGlobal('fetch', identity({ name: 'dogwifhat', symbol: 'WIF', price_usd: '1.23' }));
+    for (const path of [`/solana?out=${BAYLA}`, `/solana?out=${WIF}`]) {
+      const html = await card(path);
+      expect(html, path).not.toMatch(/—/);
+      // Ticker and address only: no price, no "%", no route, no comparison with Jupiter.
+      expect(html, path).not.toMatch(/price|\d%|Jupiter|beat|cheaper|better|best/i);
+      expect(html, path).not.toContain('1.23');
+    }
+  });
+});

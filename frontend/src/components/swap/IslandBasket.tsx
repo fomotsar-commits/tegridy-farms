@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Modal } from '../ui/Modal';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell, type TellTone } from '../ui/Tell';
 import { pageArt } from '../../lib/artConfig';
 import { artSrcSet } from '../../lib/artSrcSet';
 import { BUNGALOWS } from '../../lib/bungalows';
@@ -50,6 +51,7 @@ const TONE: Record<RowTone, string> = {
   busy: 'text-[#f5e4b8]',
   muted: 'text-[#f5e4b8]/55',
 };
+const NOTICE_TELL: Record<RowTone, TellTone> = { ok: 'good', warn: 'warn', err: 'bad', busy: 'info', muted: 'info' };
 const TONE_INK: Record<RowTone, string> = { ok: GREEN, warn: '#f0b26b', err: '#ff8080', busy: EDITORIAL_INK, muted: INK_DIM };
 
 /** The tape's edges fade out, so a coin never sits cut in half. */
@@ -148,8 +150,10 @@ export function IslandBasketDialog(p: {
   rows: readonly BasketRow[];
   /** The visible line on what the venue takes. */
   feeLine: string;
-  /** A warning or the reason the button is off, said in view. */
-  notice?: { tone: RowTone; text: string; action?: { label: string; onClick: () => void } } | null;
+  /** What the venue takes in a few words, in view; `feeLine` is then one press away. */
+  feeShort?: string;
+  /** A warning or the reason the button is off, said in view: `short` in view and `text` one press away when set. */
+  notice?: { tone: RowTone; text: string; short?: string; action?: { label: string; onClick: () => void } } | null;
   cta: ReactNode;
   /** Under the button, e.g. "Stop after this coin". */
   after?: ReactNode;
@@ -182,7 +186,7 @@ export function IslandBasketDialog(p: {
           Island order · {p.chainName} · {pad2(p.rows.length)} coins
         </p>
         <p className="mt-1.5 text-[13px] leading-snug text-[#f5e4b8]/80">
-          {p.split ? `One amount, split across every island coin on ${p.chainName}. Slide a coin to change its share.` : `One amount, split evenly across every island coin on ${p.chainName}.`}
+          {p.split ? `One amount across every island coin on ${p.chainName}. Slide to change shares.` : `One amount, split evenly across every island coin on ${p.chainName}.`}
         </p>
 
         <label htmlFor="island-basket-usd" className="sr-only">Dollars to spend</label>
@@ -285,16 +289,18 @@ export function IslandBasketDialog(p: {
           ))}
         </ul>
 
-        <p className="mt-3 text-[12px] leading-snug text-[#f5e4b8]/80" data-testid="island-basket-fee">{p.feeLine}</p>
+        <div className="mt-3 text-[12px] leading-snug text-[#f5e4b8]/80" data-testid="island-basket-fee">
+          {p.feeShort ? <Tell short={p.feeShort}>{p.feeLine}</Tell> : p.feeLine}
+        </div>
         {p.notice && (
-          <p role="status" className={`mt-2 text-[12px] leading-snug ${TONE[p.notice.tone]}`} data-testid="island-basket-notice">
-            {p.notice.text}
+          <div role="status" className={`mt-2 text-[12px] leading-snug ${TONE[p.notice.tone]}`} data-testid="island-basket-notice">
+            {p.notice.short ? <Tell tone={NOTICE_TELL[p.notice.tone]} short={p.notice.short}>{p.notice.text}</Tell> : p.notice.text}
             {p.notice.action && (
               <button type="button" onClick={p.notice.action.onClick} className="ml-1.5 px-1 py-2 -my-2 underline underline-offset-4 font-semibold" style={{ color: EDITORIAL_INK }}>
                 {p.notice.action.label}
               </button>
             )}
-          </p>
+          </div>
         )}
         <div className="mt-4">{p.cta}</div>
         {p.after && <div className="mt-2 text-center">{p.after}</div>}

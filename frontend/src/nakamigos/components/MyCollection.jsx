@@ -392,8 +392,7 @@ export default function MyCollection({ wallet, onPick, onConnect, addToast, stat
       {listingsError && (
         <div className="error-banner" style={{ margin: "0 32px 16px" }}>
           <span>
-            Couldn{"’"}t load your active listings {"—"} the listings API did not
-            respond. Any live listings are unaffected and still on-chain.
+            Couldn{"’"}t load your listings. Live listings are unaffected, still on-chain.
           </span>
           <button onClick={handleRetry}>Retry</button>
         </div>

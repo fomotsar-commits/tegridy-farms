@@ -6,7 +6,6 @@ import { Link, useParams } from 'react-router-dom';
 import { useConnection } from '@solana/wallet-adapter-react';
 import { PublicKey } from '@solana/web3.js';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { trackPageView } from '../lib/analytics';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { SolanaProviders } from '../components/solana/SolanaProviders';
 import {
@@ -604,9 +603,6 @@ export default function CurveLaunchDetailPage() {
   const { mint: raw } = useParams<{ mint: string }>();
   const mint = useMemo(() => parseMint(raw), [raw]);
   usePageTitle('Solana launch', 'One launch on our own Solana bonding curve, read live from the chain.');
-  useEffect(() => {
-    trackPageView('curve-launch-mint');
-  }, []);
 
   return (
     <>

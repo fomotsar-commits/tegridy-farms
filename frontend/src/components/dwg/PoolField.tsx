@@ -31,13 +31,14 @@ function registryTanks(): FieldPool[] {
  * tank dry and dashed; once All pools lands, its pools (lib/solana/lp/fieldStore.ts): water on the
  * gauge where dollars were read, still hatched water where a pool holds coins not yet priced.
  * A pointer on a tank lights its row, and a press does what its View does.
+ * `registry`: the tanks to draw before a list lands, for a network that is not Solana (none: nothing is drawn).
  * Decoration to a reader: aria-hidden, every word drawn from data-t.
  */
-export function PoolField() {
+export function PoolField({ registry: given }: { registry?: readonly FieldPool[] } = {}) {
   const listed = useFieldPools();
   const hot = useFieldHot();
   const view = useFieldView();
-  const registry = useMemo(() => registryTanks(), []);
+  const registry = useMemo(() => given ?? registryTanks(), [given]);
   const pools = listed ?? registry;
   const farm = useMemo(() => tankFarm(pools), [pools]);
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');

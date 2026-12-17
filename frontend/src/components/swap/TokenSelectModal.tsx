@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { Tell } from '../ui/Tell';
 import { m, AnimatePresence } from 'framer-motion';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useReadContract } from 'wagmi';
@@ -118,7 +119,10 @@ export function TokenSelectModal({ open, onClose, onSelect, disabledAddress, cus
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      // Spoken for: a sheet this picker opened from stays, with its form.
+      e.preventDefault();
+      onClose();
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
@@ -507,13 +511,15 @@ export function TokenSelectModal({ open, onClose, onSelect, disabledAddress, cus
                         <span className="text-warning text-[13px]">&#9888;</span>
                         <p className="text-warning text-[11px] font-medium">This token has not been verified. Trade at your own risk.</p>
                       </div>
-                      <p className="text-white text-[10px] mb-2">Anyone can create a token with any name. Always do your own research.</p>
+                      <p className="text-white text-[10px] mb-2">Anyone can name a token anything.</p>
                       {isSpoofedSymbol && (
                         <div className="flex items-center gap-1.5 px-2.5 py-1.5 mb-2 rounded-lg" style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)' }}>
                           <span className="text-red-400 text-[13px]">&#128683;</span>
-                          <p className="text-red-400 text-[11px] font-semibold">
-                            SCAM WARNING: This token uses the symbol &quot;{importSymbol as string}&quot; but is NOT the real {importSymbol as string}. The contract address does not match the verified token. Import blocked.
-                          </p>
+                          <div className="text-red-400 text-[11px] font-semibold">
+                            <Tell tone="bad" short={`SCAM WARNING: fake ${importSymbol as string}, import blocked`}>
+                              SCAM WARNING: This token uses the symbol &quot;{importSymbol as string}&quot; but is NOT the real {importSymbol as string}. The contract address does not match the verified token. Import blocked.
+                            </Tell>
+                          </div>
                         </div>
                       )}
                       {!isSpoofedSymbol && (

@@ -103,8 +103,8 @@ afterEach(() => {
 describe('the door on the Solana rail', () => {
   it('with no wallet, asks for the Solana wallet that signs the launch, in the island words, and keeps the lane shut', () => {
     render(solanaDoor(null));
-    const words = screen.getByText(/Connect the Solana wallet/).closest('p')?.textContent?.replace(/\s+/g, ' ') ?? '';
-    expect(words).toContain('Connect the Solana wallet that will sign the launch, or read any address below.');
+    const words = screen.getByText(/Connect the Solana wallet/).closest('div')?.textContent?.replace(/\s+/g, ' ') ?? '';
+    expect(words).toContain('Connect the Solana wallet that will sign, or read any address.');
     expect(words).toContain('One person, every wallet. Link Ethereum and Base, link Solana, and the island reads you whole.');
     expect(words).not.toMatch(/Ethereum wallet that carries it|cannot yet be measured|—/);
     expect(screen.getByRole('button', { name: 'Connect Solana Wallet' })).toBeInTheDocument();
@@ -267,9 +267,9 @@ describe('the Solana door on a page where launching is off', () => {
     doorState.open = false;
 
     render(offDoor(null));
-    expect(door()).toHaveTextContent('Connect a Solana wallet to see its reading, or read any address below.');
+    expect(door()).toHaveTextContent('Connect a Solana wallet, or read any address.');
     expect(door()).toHaveTextContent(`A reading is not a key. ${OFF}`);
-    expect(door()).not.toHaveTextContent(/will sign the launch|lane opens/i);
+    expect(door()).not.toHaveTextContent(/that will sign|lane opens/i);
     await paste();
     expect(door()).not.toHaveTextContent(/can launch a token|lane is open|the moment you launch/i);
     expect(lane()).not.toBeInTheDocument();
@@ -362,8 +362,8 @@ describe('the door on the Ethereum rail', () => {
         <LaunchGate rail="ethereum" />
       </MemoryRouter>,
     );
-    const words = screen.getByText(/Connect the Ethereum wallet/).closest('p')?.textContent?.replace(/\s+/g, ' ') ?? '';
-    expect(words).toContain('Connect the Ethereum wallet that carries it, or read any address below.');
+    const words = screen.getByText(/Connect the Ethereum wallet/).closest('div')?.textContent?.replace(/\s+/g, ' ') ?? '';
+    expect(words).toContain('Connect the Ethereum wallet that carries it, or read any address.');
     expect(words).not.toContain('One person, every wallet.');
     expect(screen.getByText('A reading is not a key. The lane opens for a wallet that signs.')).toBeInTheDocument();
   });

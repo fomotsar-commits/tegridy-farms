@@ -1,6 +1,8 @@
 import { useCallback, useState } from 'react';
 import type { ApiStatusState } from './useApiPlatformStatus';
 import { CardArt } from '../ui/CardArt';
+import { Tell } from '../ui/Tell';
+import { FinePrint } from '../ui/FinePrint';
 
 interface KeyRow {
   id: string;
@@ -114,15 +116,17 @@ export function ApiKeyPanel({ status }: { status: ApiStatusState }) {
         because offering one would be a claim we could not make.
       */}
       {status.phase === 'unreachable' && (
-        <p
+        <div
           className="relative isolate text-sm rounded-xl px-4 py-3"
           style={{ border: '1px solid var(--color-purple-12)' }}
           data-testid="keys-unknown"
         >
           <CardArt pageId="developer" idx={11} />
-          Could not read this deployment&apos;s API status ({status.reason}), so whether key issuance
-          is enabled here is unknown. Reload to try again.
-        </p>
+          <Tell tone="warn" short="API status not read: keys unknown">
+            Could not read this deployment&apos;s API status ({status.reason}), so whether key issuance
+            is enabled here is unknown. Reload to try again.
+          </Tell>
+        </div>
       )}
 
       {status.phase === 'ready' && status.data.platform.keyIssuance === 'not_configured' && (
@@ -135,29 +139,36 @@ export function ApiKeyPanel({ status }: { status: ApiStatusState }) {
           <p className="mb-1">
             <strong>Key issuance is not enabled on this deployment.</strong>
           </p>
-          <p className="opacity-80">
-            The key store and the SIWE signing secret are unset here, so no key can be minted and
-            none could be checked if it were. This is a configuration state, not an outage.
-          </p>
+          <div className="opacity-80">
+            <Tell short="Not set up here, not an outage">
+              The key store and the SIWE signing secret are unset here, so no key can be minted and
+              none could be checked if it were. This is a configuration state, not an outage.
+            </Tell>
+          </div>
         </div>
       )}
 
       {status.phase === 'ready' && status.data.platform.metering === 'not_configured' && (
-        <p className="mt-3 text-sm opacity-80" data-testid="keys-metering-warning">
-          Usage metering is also unset here, so keyed requests would be refused with{' '}
-          <code>503 metering_not_configured</code> even with a valid key. Keyed calls are never
-          served unmetered.
-        </p>
+        <div className="mt-3 text-sm opacity-80" data-testid="keys-metering-warning">
+          <Tell tone="warn" short="No metering: keyed calls refused (503)">
+            Usage metering is also unset here, so keyed requests would be refused with{' '}
+            <code>503 metering_not_configured</code> even with a valid key. Keyed calls are never
+            served unmetered.
+          </Tell>
+        </div>
       )}
 
       {status.phase === 'ready' && status.data.platform.keyIssuance === 'configured' && (
         <div data-testid="keys-panel">
-          <p className="text-sm opacity-80 mb-3">
-            Sign in with your wallet first. Issuance is authed by your SIWE session, not by an
-            existing key, so a leaked key cannot mint successors that outlive its revocation. Every
-            key minted here is on the <strong>Free</strong> tier; paid tiers are granted by the
-            operator, and nothing on this page takes payment.
-          </p>
+          <p className="text-sm opacity-80">Sign in with your wallet first. Keys here are Free tier.</p>
+          <FinePrint summary="How keys are issued" className="mb-3">
+            <p>
+              Issuance is authed by your SIWE session, not by an existing key, so a leaked key cannot
+              mint successors that outlive its revocation. Every key minted here is on the{' '}
+              <strong>Free</strong> tier; paid tiers are granted by the operator, and nothing on this
+              page takes payment.
+            </p>
+          </FinePrint>
 
           <div className="flex flex-wrap gap-2 mb-3">
             <label className="sr-only" htmlFor="key-label">

@@ -23,7 +23,7 @@ import { FinePrint } from '../ui/FinePrint';
  * router, so it undercounts the pool's real activity on top of that.
  *
  * /liquidity took this decision first and wrote it up — see the block comment
- * at the top of `VenuePoolTable.tsx`, which dropped its APR column for exactly
+ * at the top of `VenuePoolTable.tsx` (since replaced by `pools/EvmPools.tsx`), which dropped its APR column for exactly
  * this reason and explicitly left this card "for the operator". This is that
  * follow-up. The RELABEL was chosen over reading a real LP-fee APR because the
  * real one is not a read: the pair exposes no accumulated-fee-per-LP-token

@@ -1,6 +1,4 @@
-import { useEffect } from 'react';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { trackPageView } from '../lib/analytics';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { CardArt } from '../components/ui/CardArt';
 import { FinePrint } from '../components/ui/FinePrint';
@@ -40,10 +38,6 @@ export default function AlertsPage() {
     'Alerts',
     'Watch a token, a wallet, a deployer or a pool and be told when something moves — reputation changes, launches going live, Heat tier changes, loan deadlines, and price crossings or large swaps on any GeckoTerminal pool.',
   );
-
-  useEffect(() => {
-    trackPageView('/alerts');
-  }, []);
 
   return (
     <>

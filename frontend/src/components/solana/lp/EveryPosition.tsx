@@ -9,6 +9,7 @@ import { quoteText, tokenText } from '../../../lib/solana/lp/format';
 import { pairLabel, siteNamed, tokenTicker } from '../../../lib/solana/lp/identity';
 import { Card, Notice } from '../curve/ui';
 import { CardArt } from '../../ui/CardArt';
+import { Tell } from '../../ui/Tell';
 import { FinePrint } from '../../ui/FinePrint';
 import type { LpReaders } from './readers';
 import { usePoolList } from './usePoolList';
@@ -36,7 +37,9 @@ export function EveryPosition({ readers, owner, reloadKey = 0 }: { readers: LpRe
         {list === null ? (
           <p className="text-white/70 text-[13px]">Reading the pools from the chain…</p>
         ) : list.kind === 'unread' ? (
-          <Notice tone="warn">Positions could not be read just now. That does not mean there are none.</Notice>
+          <Notice tone="warn" short="Positions not read">
+            Positions could not be read just now. That does not mean there are none.
+          </Notice>
         ) : !pools || pools.length === 0 ? (
           <p className="text-white/70 text-[13px]">No pools yet.</p>
         ) : (
@@ -83,7 +86,9 @@ function PoolHolders({ view, safety, read, me }: { view: PoolView; safety: Token
       {read === null ? (
         <p className="text-white/70 text-[12.5px] mt-1">Reading its holders…</p>
       ) : read.kind === 'unread' ? (
-        <p className="text-amber-300/90 text-[12.5px] mt-1">Its holders could not be read just now. That does not mean nobody holds a share.</p>
+        <Tell tone="warn" className="mt-1" short="Holders not read">
+          Its holders could not be read just now. That does not mean nobody holds a share.
+        </Tell>
       ) : read.holders.length === 0 ? (
         <p className="text-white/70 text-[12.5px] mt-1">Nobody holds a share yet.</p>
       ) : (

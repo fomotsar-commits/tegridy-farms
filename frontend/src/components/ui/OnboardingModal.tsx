@@ -25,20 +25,20 @@ const STORAGE_KEY = 'tegridy-onboarding-seen';
 const venueSteps = [
   {
     title: 'Welcome to memetics.finance',
-    body: 'The venue of Jungle Bay Island. Bungalows for meme communities, launches that open on Heat instead of hype, and staking and swaps with every fee routed on-chain where you can read it.',
+    body: 'The venue of Jungle Bay Island. Swap, stake, add to pools and launch. Every fee is on-chain, where you can read it.',
   },
   {
     title: 'Bungalows',
-    body: 'Every island community has a door here. Enter one and the whole venue wears its skin. TOWELI keeps its classic bungalow; Bayla holds the lighthouse.',
+    body: 'Every island community has a door here. Enter one and the whole venue wears its skin.',
   },
   {
     title: 'Heat',
     // Island voice law: island-authored venue strings carry no em dashes.
-    body: 'Heat is held time, read from the island\u2019s own instrument. Launches open at a floor of proven holding. No token lists, no calendars, no exceptions. The gate refuses before anything is broadcast.',
+    body: 'Heat is held time. Hold long enough and the launch lane opens. No lists, no exceptions.',
   },
   {
     title: 'Stay Safe',
-    body: 'This is an experimental DeFi venue. Smart contract risk exists. Never invest more than you can afford to lose. Review our Risk Disclosure and Security pages.',
+    body: 'This is experimental, and contracts can fail. Never put in more than you can afford to lose. Read our Risk and Security pages.',
   },
   {
     title: 'Your First Move',
@@ -55,7 +55,7 @@ const toweliSteps = [
   // (owner ruling 2026-11-15); no percentage the owner can retune is stated here.
   {
     title: 'Welcome to the TOWELI bungalow',
-    body: "An art-first protocol on Ethereum and Solana. On Ethereum, the venue's swap fees go on-chain, after a referral share, to its treasury. On Solana, swap in our own pools or through Jupiter and scan any token on either chain.",
+    body: "Scan any token on Ethereum or Solana. On Solana, swap in our own pools or through Jupiter. The venue's swap fees go to its treasury, after a referral share.",
   },
   {
     title: 'How It Works',
@@ -63,11 +63,11 @@ const toweliSteps = [
   },
   {
     title: 'Stay Safe',
-    body: 'This is an experimental DeFi protocol. Smart contract risk exists. Never invest more than you can afford to lose. Review our Risk Disclosure and Security pages.',
+    body: 'This is experimental, and contracts can fail. Never put in more than you can afford to lose. Read our Risk and Security pages.',
   },
   {
     title: 'Your First Move',
-    body: 'Head to Trade to buy TOWELI, or to Farm to claim what you staked. TOWELI staking takes no new stakes.',
+    body: 'Buy TOWELI on Trade, or claim what you staked on Farm. No new stakes.',
     cta: true,
   },
 ];

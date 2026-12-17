@@ -30,6 +30,7 @@ const SURFACES = [
   'components/swap/TwapOrderPanel.tsx',
   'components/swap/TriggerOrderTab.tsx',
   'components/swap/LiquidityTab.tsx',
+  'components/pools/EvmPools.tsx',
   'components/farm/LPFarmingSection.tsx',
   'components/farm/StakingCard.tsx',
   'components/ui/ConnectPrompt.tsx',

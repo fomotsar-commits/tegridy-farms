@@ -14,6 +14,7 @@ import {
 import { heatLaunchFloor } from '../../lib/heat/heatGateConfig';
 import { shortenAddress, formatTimeAgo } from '../../lib/formatting';
 import { CardArt } from '../ui/CardArt';
+import { Tell } from '../ui/Tell';
 
 /** Enough to cover a session's worth of doors without turning the panel into a log file. */
 const DEFAULT_LIMIT = 12;
@@ -119,15 +120,15 @@ export function GateAuditPanel({ address, onReRead, limit = DEFAULT_LIMIT }: Gat
           style={{ background: 'rgba(0,0,0,0.45)', border: '1px solid var(--color-purple-25)' }}
         >
           <CardArt pageId="gate-audit-panel" idx={0} />
-          <p className="text-[11.5px] text-white/55 leading-relaxed mb-3">
+          <Tell className="mb-3" short="Kept on this device only. Never sent.">
             Every decision this door takes is written down on this device, with the reading it used.
             It is kept here and nowhere else: it is never sent anywhere, and it is not analytics.
             Each row shows the floor <strong className="text-white/80">that decision</strong> was taken
             against, so a floor that moves later never rewrites what you were measured against.
-          </p>
+          </Tell>
 
           {view?.kind === 'unavailable' && (
-            <Notice tone="warn">
+            <Notice tone="warn" short="Storage blocked: no local record. The door still decided.">
               This browser is not letting the page keep a record: private mode, or site storage
               blocked. So there is nothing here to show. That is <strong>not</strong> the same as
               &ldquo;no decision was taken&rdquo;: the door still read you and still decided, the
@@ -136,7 +137,7 @@ export function GateAuditPanel({ address, onReRead, limit = DEFAULT_LIMIT }: Gat
           )}
 
           {view?.kind === 'unreadable' && (
-            <Notice tone="warn">
+            <Notice tone="warn" short="Stored record unreadable: ignored">
               The stored record is not in the shape this page writes, so this page does not read it
               back. Nothing is being guessed from it, and it is being ignored.
             </Notice>
@@ -145,7 +146,7 @@ export function GateAuditPanel({ address, onReRead, limit = DEFAULT_LIMIT }: Gat
           {/* `dropped` qualifies this one: if every stored row failed the shape check the
               record is damaged, not empty, and the notice below would be a false negative. */}
           {view?.kind === 'ok' && view.total === 0 && view.dropped === 0 && (
-            <Notice>
+            <Notice short="Nothing recorded in this browser yet">
               No gate decision has been recorded in this browser yet. An empty record is not a clean
               record: a decision taken on another device, or before this browser&apos;s storage was
               cleared, would not appear here.
@@ -187,7 +188,7 @@ export function GateAuditPanel({ address, onReRead, limit = DEFAULT_LIMIT }: Gat
                 Read the island again
               </button>
               <p className="text-[11px] text-white/40 mt-1.5 leading-relaxed">
-                Reads your warmth live and takes a fresh decision. It moves no funds and costs no gas.
+                Reads live, decides fresh. It moves no funds and costs no gas.
               </p>
             </div>
           )}
@@ -210,7 +211,13 @@ function DecisionRow({ row, floorNow }: { row: GateAuditRow; floorNow: number })
         </span>
       </div>
 
-      <p className="text-[12px] text-white/75 leading-relaxed mb-2">{replayLine(row)}</p>
+      {row.degrees === null ? (
+        <Tell tone="warn" className="mb-2" short="Not read: nothing measured, not a zero">{replayLine(row)}</Tell>
+      ) : row.verdict === 'STALE' ? (
+        <Tell tone="warn" className="mb-2" short={`${row.degrees.toFixed(2)}° read, too old: floor not applied`}>{replayLine(row)}</Tell>
+      ) : (
+        <p className="text-[12px] text-white/75 leading-relaxed mb-2">{replayLine(row)}</p>
+      )}
 
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
         <Field label="Degrees">
@@ -240,10 +247,10 @@ function DecisionRow({ row, floorNow }: { row: GateAuditRow; floorNow: number })
       </dl>
 
       {row.floor !== floorNow && (
-        <p className="text-[11px] mt-1.5 leading-relaxed" style={{ color: '#fbbf24' }}>
+        <Tell tone="warn" className="mt-1.5" short={`Floor today ${floorNow}°, taken against ${row.floor}°`}>
           The floor is {floorNow}° today. This decision was taken against {row.floor}° and is shown as
           it was taken.
-        </p>
+        </Tell>
       )}
     </li>
   );
@@ -258,8 +265,9 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function Notice({ children, tone = 'plain' }: { children: React.ReactNode; tone?: 'plain' | 'warn' }) {
+function Notice({ children, tone = 'plain', short }: { children: React.ReactNode; tone?: 'plain' | 'warn'; short?: string }) {
   const warn = tone === 'warn';
+  if (short) return <Tell tone={warn ? 'warn' : 'info'} short={short}>{children}</Tell>;
   return (
     <p
       className="rounded-lg px-3 py-2 text-[12px] leading-relaxed"

@@ -24,6 +24,7 @@ import {
 import { useIrysUpload } from '../../hooks/useIrysUpload';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import { assertMayLaunch } from '../../lib/heat/launchGate';
 import { getTxUrl } from '../../lib/explorer';
 import {
@@ -171,11 +172,11 @@ export function CurveCreateView({
       >
         <CardArt pageId="eth-curve" idx={4} />
         <p className="text-white/90 text-sm font-semibold">We couldn’t confirm your launch</p>
-        <p className="text-amber-300/90 text-[11px] leading-relaxed">
+        <Tell tone="warn" short="Sent, result not read: check before launching again">
           The create transaction was sent, but we couldn’t read its result, so we can’t tell whether your
           coin exists yet. Check it before you launch again: a second launch creates a second coin, with its
           own opening buy. {STILL_PENDING_ADVICE}
-        </p>
+        </Tell>
         {unconfirmedTx && (
           <a
             href={unconfirmedTx.url}

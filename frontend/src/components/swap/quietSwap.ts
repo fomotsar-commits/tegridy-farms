@@ -1,5 +1,6 @@
 import { OWN_ROUTE_COPY } from '../../lib/solana/swap/ownPoolRoute';
 import { DECLINED_IN_WALLET, HELD_NOT_SENT } from '../../lib/solana/swap/walletCopy';
+import { SPLIT_ROUTE_COPY } from '../../lib/solana/swap/splitCopy';
 import type { TxOutcome } from '../solana/curve/ports';
 
 // THE QUIET ENDING. Every swap in our own pool stops on its review before the wallet is
@@ -13,7 +14,7 @@ export type QuietEnding =
   /** The route was checked again at the press and is no longer our pool. */
   | { kind: 'route-changed'; message: string };
 
-const ROUTE_CHANGED: ReadonlySet<string> = new Set([OWN_ROUTE_COPY.routeMoved, OWN_ROUTE_COPY.underLastQuote, OWN_ROUTE_COPY.poolGone]);
+const ROUTE_CHANGED: ReadonlySet<string> = new Set([OWN_ROUTE_COPY.routeMoved, OWN_ROUTE_COPY.underLastQuote, OWN_ROUTE_COPY.poolGone, SPLIT_ROUTE_COPY.noLongerBetter]);
 
 /**
  * An ending that one line can say, so the form comes back by itself. Never `unknown`

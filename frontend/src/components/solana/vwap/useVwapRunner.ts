@@ -173,7 +173,7 @@ export function useVwapRunner(a: {
             { fresh, shown: fresh, inputMint: pinned.pay.mint, outputMint: pinned.buy.mint, amount, slippageBps: SLICE_SLIPPAGE_BPS, user: wallet, priority: live.current.priority },
           ),
         words: (paid, out) => `≈${amountText(out, pinned.buy.decimals)} ${pinned.buy.symbol} with ${amountText(paid, pinned.pay.decimals)} ${pinned.pay.symbol}`,
-        send: (b64, words, sign, onSent) =>
+        send: (b64, words, sign, onSent, amounts) =>
           sendWalletSwap(
             {
               rpc: connection,
@@ -187,7 +187,12 @@ export function useVwapRunner(a: {
               onSent,
             },
             VersionedTransaction.deserialize(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))),
-            { words, slippageBps: SLICE_SLIPPAGE_BPS, timeoutMs: SWAP_CONFIRM_TIMEOUT_MS },
+            {
+              words,
+              slippageBps: SLICE_SLIPPAGE_BPS,
+              timeoutMs: SWAP_CONFIRM_TIMEOUT_MS,
+              count: { route: 'vwap-slice', pay: pinned.pay, buy: pinned.buy, paid: amounts.paid, got: amounts.out },
+            },
           ),
       },
       settle: {

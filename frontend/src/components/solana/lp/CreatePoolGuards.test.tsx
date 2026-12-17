@@ -27,6 +27,9 @@ import { LP_PENDING_SCOPE, readPendingTrades } from '../curve/pendingTrade';
 import { prepared } from '../curve/fakeWriteApi.fixture';
 import type { LpWriteApi, Prepared, SubmitDeps, TxOutcome } from '../curve/ports';
 import { TIER1_ADDRESS, fakeLpApi, lpCreateSummary, lpDepositSummary, LP_PROGRAM, readyFacts, unusedGateRpc } from './fakeLpWriteApi.fixture';
+import { holdToSign } from '../../../test/holdPress';
+import { expectTold } from '../../../test/tell';
+import { expectTaken } from '../../../test/takenPair';
 
 vi.mock('../../../lib/solana/cpswap/program', async (orig) => {
   const { PublicKey: Key } = await import('@solana/web3.js');
@@ -141,17 +144,17 @@ async function openPanel() {
   return panel;
 }
 const sol = (p: HTMLElement) => within(p).getByLabelText('SOL to put in');
-const tokens = (p: HTMLElement) => within(p).getByLabelText('Tokens to put in');
+const tokens = (p: HTMLElement) => within(p).getByLabelText('CORN to put in');
 const reviewButton = (p: HTMLElement) => within(p).getByRole('button', { name: 'Review: open the pool' });
 const matchButton = (p: HTMLElement) => within(p).getByTestId('lp-create-match');
 const createCard = () => screen.getByTestId('lp-create');
 
-/** Type 1 SOL, match the market, review and sign; returns once the outcome is on screen. */
+/** Type 1 SOL, match the market, review and hold to open; returns once the outcome is on screen. */
 async function signOpening(panel: HTMLElement): Promise<HTMLElement> {
   fireEvent.change(sol(panel), { target: { value: '1' } });
   fireEvent.click(matchButton(panel));
   await act(async () => fireEvent.click(reviewButton(panel)));
-  await act(async () => fireEvent.click(await within(panel).findByRole('button', { name: 'Sign in wallet' })));
+  await holdToSign(panel);
   return within(panel).findByTestId('tx-outcome');
 }
 
@@ -168,7 +171,7 @@ beforeEach(() => {
 });
 
 describe('an open panel obeys the card', () => {
-  it("after its own confirmed opening and the outcome's Close: the boxes are empty, the pair is taken, and no second pool opens even with amounts typed again", async () => {
+  it("after its own confirmed opening and the outcome's Close: the pair is taken with nothing to type or press, and another pair starts with empty boxes", async () => {
     const prepareLpCreate = vi.fn(async (): Promise<Prepared> => ({ ok: true, prepared: prepared(lpCreateSummary(STANDARD, MINT)) }));
     const r = readers();
     mount(r, { prepareLpCreate, submitPrepared: sends(() => ({ status: 'confirmed', signature: SIG, slot: 7 })) });
@@ -180,29 +183,24 @@ describe('an open panel obeys the card', () => {
     await waitFor(() => expect(createCard()).toHaveAttribute('data-advice', 'opened-here'));
     expect(createCard()).toHaveAttribute('data-create', 'offer');
     const still = screen.getByTestId('lp-create-panel');
-    // The accident guard: the amounts are gone, so a stray press of Review opens nothing.
-    expect(sol(still)).toHaveValue('');
+    // One pool per pair and fee tier (owner ruling 2026-11-01): the pool just opened takes
+    // the SOL pair. The form stays on SOL and says so, with nothing to type and nothing to press again.
+    expectTaken(still, {
+      symbol: 'SOL',
+      says: `This token already has a SOL pool on the public fee tier that passes the checks: ${STANDARD}. One pool per pair and fee tier, so a second is not opened here`,
+    });
+    expect(still).not.toHaveTextContent('Review is off here');
+    // The accident guard: on a pair that is still free the amounts are gone, so a stray press of Review opens nothing.
+    fireEvent.click(within(still).getByRole('radio', { name: 'USDC' }));
+    expect(within(still).getByLabelText('USDC to put in')).toHaveValue('');
     expect(tokens(still)).toHaveValue('');
     expect(reviewButton(still)).toBeDisabled();
     fireEvent.click(reviewButton(still));
     expect(prepareLpCreate).toHaveBeenCalledTimes(1);
-    // One pool per pair and fee tier (owner ruling 2026-11-01): the pool just opened takes
-    // the SOL pair. The form stays on SOL and says so, instead of offering a second.
-    expect(within(still).getByTestId('lp-create-taken')).toHaveTextContent(
-      `This token already has a SOL pool on the public fee tier that passes the checks: ${STANDARD}. One pool per pair and fee tier, so a second is not opened here`,
-    );
-    expect(within(still).queryByTestId('lp-create-advice')).toBeNull();
-    expect(still).not.toHaveTextContent('Review is off here');
-    // Amounts typed again do not switch Review on.
-    fireEvent.change(sol(still), { target: { value: '1' } });
-    fireEvent.click(matchButton(still));
-    expect(reviewButton(still)).toBeDisabled();
-    fireEvent.click(reviewButton(still));
-    expect(prepareLpCreate).toHaveBeenCalledTimes(1);
-    // A whole flow (sign, close, type again): past the default 5 s on a loaded machine.
+    // A whole flow (sign, close, change the coin): past the default 5 s on a loaded machine.
   }, 20_000);
 
-  it('a stranger opens a passing tier-1 pool first: after Start over the panel names it and the pair is taken, so Review is off', async () => {
+  it('a stranger opens a passing tier-1 pool first: after Start over the panel names it and the pair is taken, so there is no Review', async () => {
     const prepareLpCreate = vi.fn(async (): Promise<Prepared> => ({ ok: true, prepared: prepared(lpCreateSummary(STANDARD, MINT)) }));
     const r = readers();
     mount(r, {
@@ -219,17 +217,17 @@ describe('an open panel obeys the card', () => {
     expect(createCard()).toHaveAttribute('data-create', 'offer');
     expect(within(createCard()).getByTestId('lp-create-refer')).toHaveTextContent(`The biggest is ${theirs.address}, holding 10 SOL.`);
     const still = screen.getByTestId('lp-create-panel');
-    // The boxes are kept (nothing was opened). The form stays on SOL and names the
-    // stranger's pool, which takes the pair (owner ruling 2026-11-01): Review is off.
-    expect(sol(still)).toHaveValue('1');
-    expect(within(still).getByTestId('lp-create-taken')).toHaveTextContent(
-      `This token already has a SOL pool on the public fee tier that passes the checks: ${theirs.address}. One pool per pair and fee tier, so a second is not opened here: add to that pool instead, from its card above.`,
-    );
-    expect(within(still).queryByTestId('lp-create-advice')).toBeNull();
+    // The form stays on SOL and names the stranger's pool, which takes the pair (owner ruling 2026-11-01).
+    expectTaken(still, {
+      symbol: 'SOL',
+      says: `This token already has a SOL pool on the public fee tier that passes the checks: ${theirs.address}. One pool per pair and fee tier, so a second is not opened here: add to that pool instead.`,
+    });
     expect(still).not.toHaveTextContent('Review is off here');
-    expect(reviewButton(still)).toBeDisabled();
+    // Nothing was opened, so the token amount is kept for a pair that is still free.
+    fireEvent.click(within(still).getByRole('radio', { name: 'USDC' }));
+    expect(tokens(still)).not.toHaveValue('');
     expect(prepareLpCreate).toHaveBeenCalledTimes(1);
-  });
+  }, 20_000);
 
   it("while the token and its pools are read again, Review waits for the new answer", async () => {
     const r = readers();
@@ -266,7 +264,7 @@ describe('the liquidity notes hold in this tab, not only after a reload', () => 
     await waitFor(() => expect(createCard()).toHaveAttribute('data-create', 'held'));
     expect(screen.getByTestId('lp-pending')).toBeInTheDocument();
     const still = screen.getByTestId('lp-create-panel');
-    expect(still).toHaveTextContent('A pool you opened is not confirmed yet');
+    expectTold(still, 'Your last pool is still landing', 'A pool you opened is not confirmed yet');
     expect(reviewButton(still)).toBeDisabled();
 
     // Another token, same tab: held there too.
@@ -276,7 +274,7 @@ describe('the liquidity notes hold in this tab, not only after a reload', () => 
     await waitFor(() => expect(screen.getByTestId('lp-create')).toHaveAttribute('data-create', 'held'));
     expect(within(screen.getByTestId('lp-create')).queryByRole('button', { name: 'Open a pool' })).toBeNull();
     expect(prepareLpCreate).toHaveBeenCalledTimes(1);
-  });
+  }, 20_000);
 
   it('an opening still waiting for its answer holds another token searched in the same tab, and the card at the top names it', async () => {
     const r = readers();
@@ -288,7 +286,7 @@ describe('the liquidity notes hold in this tab, not only after a reload', () => 
     fireEvent.change(sol(panel), { target: { value: '1' } });
     fireEvent.click(matchButton(panel));
     await act(async () => fireEvent.click(reviewButton(panel)));
-    await act(async () => fireEvent.click(await within(panel).findByRole('button', { name: 'Sign in wallet' })));
+    await holdToSign(panel);
     await waitFor(() => expect(readPendingTrades(LP_PENDING_SCOPE)).toMatchObject([{ kind: 'lp-create', signature: SIG }]));
     const finder = screen.getByTestId('lp-finder');
     fireEvent.change(within(finder).getByLabelText('Token mint address'), { target: { value: MB } });
@@ -296,7 +294,7 @@ describe('the liquidity notes hold in this tab, not only after a reload', () => 
     await waitFor(() => expect(screen.getByTestId('lp-create')).toHaveAttribute('data-create', 'held'));
     expect(screen.queryByTestId('lp-create-panel')).toBeNull();
     expect(screen.getByTestId('lp-pending')).toHaveTextContent(SIG);
-  });
+  }, 20_000);
 
   it('an unknown deposit, then "I checked my wallet: start over": Add stays held on that pool in this tab', async () => {
     const pool = tier1View(STANDARD);
@@ -313,11 +311,11 @@ describe('the liquidity notes hold in this tab, not only after a reload', () => 
     await within(panel).findByRole('button', { name: 'Max SOL' });
     fireEvent.change(within(panel).getByLabelText('SOL to add'), { target: { value: '0.5' } });
     await act(async () => fireEvent.click(within(panel).getByRole('button', { name: 'Review: add liquidity' })));
-    await act(async () => fireEvent.click(await within(panel).findByRole('button', { name: 'Sign in wallet' })));
+    await holdToSign(panel);
     expect(await within(panel).findByTestId('tx-outcome')).toHaveAttribute('data-status', 'unknown');
     await act(async () => fireEvent.click(within(panel).getByRole('button', { name: 'I checked my wallet: start over' })));
     await waitFor(() => expect(screen.getByTestId('lp-pool')).toHaveAttribute('data-add', 'held'));
     expect(screen.getByTestId('lp-pending')).toHaveTextContent('adding liquidity');
     expect(within(screen.getByTestId('lp-add-panel')).getByRole('button', { name: 'Review: add liquidity' })).toBeDisabled();
-  });
+  }, 20_000);
 });

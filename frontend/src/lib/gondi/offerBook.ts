@@ -108,11 +108,10 @@ export function useSyncClosedLoans(
 const rereadBook = (qc: QueryClient) =>
   Promise.all([qc.invalidateQueries({ queryKey: ['gondi-offers'] }), qc.invalidateQueries({ queryKey: ['gondi-loans'] })]);
 
+/** Reads the book on screen again; resolves once it is back. */
 export function useRefreshBook() {
   const qc = useQueryClient();
-  return () => {
-    void rereadBook(qc);
-  };
+  return () => rereadBook(qc);
 }
 
 /**

@@ -16,7 +16,8 @@ import { sheetRoom } from './sheet';
 export type MomentKind = 'shore' | 'flash';
 
 export interface MomentClip {
-  kind: MomentKind;
+  /** 'add' is an add's own picture (addClip). */
+  kind: MomentKind | 'add';
   /** This site's own path to the GIF (vercel.json rewrites /share/moment/:file to memetics.wtf). */
   url: string;
   /** The file's name, as the phone and X see it. */
@@ -176,4 +177,59 @@ export function saveMoment(file: File, doc: Document = document): void {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(href), 10_000);
+}
+
+/**
+ * The add's own picture (the island's answer forty-two): the island's drawing of this wallet's brick on this pool's
+ * floor, `add-<pool>-<wallet>.gif`. Its post's words, link and intent are the flash's; its file is the flash's name
+ * with its own kind, memetics-finance-add-<named>.gif. An add with no flash clip has none, nor does a receipt with no pool.
+ */
+export function addClip(receipt: Pick<Receipt, 'action' | 'wallet'> & Partial<Pick<Receipt, 'pool'>>, flash: MomentClip | null): MomentClip | null {
+  if (receipt.action !== 'added' || !receipt.pool || !flash || flash.kind !== 'flash') return null;
+  return { ...flash, kind: 'add', url: `${MOMENT_PATH}/add-${receipt.pool}-${receipt.wallet}.gif`, name: flash.name.replace('memetics-finance-flash-', 'memetics-finance-add-') };
+}
+
+/**
+ * The add's picture asked as the wallet signs, beside the flash's ask: it only starts the island's make, and its
+ * answer is let go (the brick is still dark then, and a 404 is fine). The name is the same for a wallet's every add
+ * to a pool, and vercel.json lets the browser keep anything under /share/ a week, so it goes to the network.
+ */
+export function warmAddMoment(clip: MomentClip | null, fetcher: typeof fetch = fetch): void {
+  if (!clip) return;
+  void fetcher(clip.url, { cache: 'reload' })
+    .then((res) => res.body?.cancel())
+    .catch(() => undefined);
+}
+
+/** A read on the venue can trail the chain by a moment: a 404 or a 503 is asked again after this, twice at most. */
+const ADD_AGAIN_MS = 3_000;
+const ADD_AGAIN_MOST = 2;
+
+/**
+ * The add's picture as a file, asked when the add's card rises, from the network every time; null when it ends with
+ * none. While the island makes it (202), asked again after its Retry-After, never past MOMENT_WAIT_MS.
+ */
+export async function fetchAddMoment(clip: MomentClip, fetcher: typeof fetch = fetch, wait: (ms: number) => Promise<void> = sleep, now: () => number = Date.now): Promise<File | null> {
+  const end = now() + MOMENT_WAIT_MS;
+  let again = 0;
+  try {
+    for (;;) {
+      const res = await fetcher(clip.url, { cache: 'reload' });
+      const type = res.headers.get('content-type') ?? '';
+      let after: number | null = null;
+      if (res.status === 202) after = Math.min(15, Math.max(2, Number(res.headers.get('retry-after')) || 8)) * 1000;
+      else if ((res.status === 404 || res.status === 503) && again < ADD_AGAIN_MOST) {
+        again++;
+        after = ADD_AGAIN_MS;
+      } else if (!res.ok || !(type === '' || type.startsWith('image/gif'))) return null;
+      if (after === null) {
+        const bytes = await res.arrayBuffer();
+        return bytes.byteLength > 0 ? new File([bytes], clip.name, { type: 'image/gif' }) : null;
+      }
+      if (now() + after > end) return null;
+      await wait(after);
+    }
+  } catch {
+    return null;
+  }
 }
