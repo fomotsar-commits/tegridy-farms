@@ -4,6 +4,7 @@ import type { CandleSeries } from '../../lib/chart/candles';
 import { NETWORK_LABELS, type ChartableMarket } from '../../lib/chart/markets';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 
 // What the chart is, in words, before a single candle is drawn.
 //
@@ -118,11 +119,15 @@ function IndexedStatusBanner({
       {detail ? <p className="mt-1.5 text-xs leading-relaxed text-white/80">{detail}</p> : null}
 
       {status === 'unavailable' ? (
-        <p className="mt-1.5 text-xs leading-relaxed text-white/70">{NOT_A_ZERO}</p>
+        <div className="mt-1.5 text-xs leading-relaxed text-white/70">
+          <Tell tone="warn" short="Not read: says nothing about the price">{NOT_A_ZERO}</Tell>
+        </div>
       ) : null}
 
       {status === 'backfilling' ? (
-        <p className="mt-1.5 text-xs leading-relaxed text-white/70">{BACKFILL_NO_CHART}</p>
+        <div className="mt-1.5 text-xs leading-relaxed text-white/70">
+          <Tell tone="warn" short="Indexer catching up: no candles yet">{BACKFILL_NO_CHART}</Tell>
+        </div>
       ) : null}
 
       {status === 'ready' || status === 'backfilling' ? (
@@ -263,6 +268,26 @@ function geckoReasonSentence(
   }
 }
 
+/** The refusal in a few words, in view; geckoReasonSentence is one press away. */
+function geckoReasonShort(state: GeckoCandlesState, timeframeLabel: string): string {
+  switch (state.reason) {
+    case 'network':
+      return 'GeckoTerminal did not answer';
+    case 'rate-limited':
+      return 'GeckoTerminal rate limit: read refused';
+    case 'not-found':
+      return 'Not indexed by GeckoTerminal';
+    case 'http':
+      return 'GeckoTerminal refused the read';
+    case 'off-schema':
+      return 'Answer not recognised: refused';
+    case 'off-grid':
+      return `Buckets off the ${timeframeLabel} grid: not drawn`;
+    default:
+      return 'No candles read';
+  }
+}
+
 function GeckoStatus({ state, market, timeframeLabel }: GeckoChartStatusProps) {
   const { status, series } = state;
   const pair = `${state.baseSymbol ?? market.label} / ${state.quoteSymbol ?? 'quote token (unnamed upstream)'}`;
@@ -329,12 +354,12 @@ function GeckoStatus({ state, market, timeframeLabel }: GeckoChartStatusProps) {
       </div>
 
       {status === 'unavailable' ? (
-        <>
-          <p className="mt-1.5 text-xs leading-relaxed text-white/80">
-            {geckoReasonSentence(state, market, timeframeLabel)}
-          </p>
-          <p className="mt-1.5 text-xs leading-relaxed text-white/70">{NOT_A_ZERO}</p>
-        </>
+        <div className="mt-1.5 text-xs leading-relaxed text-white/80">
+          <Tell tone="warn" short={geckoReasonShort(state, timeframeLabel)}>
+            <p>{geckoReasonSentence(state, market, timeframeLabel)}</p>
+            <p className="mt-1.5">{NOT_A_ZERO}</p>
+          </Tell>
+        </div>
       ) : null}
 
       {status === 'idle' ? (
@@ -349,10 +374,12 @@ function GeckoStatus({ state, market, timeframeLabel }: GeckoChartStatusProps) {
           priced here, buckets are read. So no plot mounts and this sentence
           stands in its place. */}
       {status === 'ready' && series && series.candleCount === 0 ? (
-        <p className="mt-1.5 text-xs leading-relaxed text-white/80">
-          GeckoTerminal returned no bucket for this window. This is the window being empty at the
-          source, not the price being zero.
-        </p>
+        <div className="mt-1.5 text-xs leading-relaxed text-white/80">
+          <Tell short="Empty window at the source, not a zero price">
+            GeckoTerminal returned no bucket for this window. This is the window being empty at the
+            source, not the price being zero.
+          </Tell>
+        </div>
       ) : null}
 
       {lines.length > 0 ? <CoverageList lines={lines} /> : null}

@@ -216,10 +216,12 @@ section[data-dwg='door'] .absolute.inset-0 > img.object-cover:not(.art-bright) {
 :is(.dwg-sheet[data-sheet='P'], section[data-dwg='door']) :is(.rounded, .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-full) { border-radius: 0; }
 /* A Row: label in mono caps, value in cream; still two sibling spans. */
 :is(.dwg-sheet[data-sheet='P'], section[data-dwg='door']) [data-ui-row] { padding: 6px 0; border-bottom: 1px solid var(--dwg-line); color: var(--dwg-ink); }
+/* A review is read once, right above its last press: its rows sit close, so the press is on the first screen. */
+:is(.dwg-sheet[data-sheet='P'], section[data-dwg='door']) [data-testid='tx-review'] [data-ui-row] { padding: 2px 0 4px; }
 :is(.dwg-sheet[data-sheet='P'], section[data-dwg='door']) [data-ui-row] > span:first-child {
   font: 500 10.5px/1.6 var(--font-family-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dwg-dim);
 }
-:is(.dwg-sheet[data-sheet='P'], section[data-dwg='door']) [data-ui-row] > span:last-child { color: var(--dwg-ink); }
+:is(.dwg-sheet[data-sheet='P'], section[data-dwg='door']) [data-ui-row] > span:last-child { color: var(--dwg-ink); text-align: left; }
 /* A field: its label in mono caps, its box a hard-cornered well. Inputs stay 16px. */
 :is(.dwg-sheet[data-sheet='P'], section[data-dwg='door']) [data-ui-field] > span:first-child,
 :is(.dwg-sheet[data-sheet='P'], section[data-dwg='door']) fieldset > legend {
@@ -414,6 +416,8 @@ section[data-dwg='door'] .btn-secondary { background: transparent; color: var(--
 .dwg-sheet[data-sheet='P'] .p01-manifold .p01-valve { fill: var(--dwg-bg); stroke: var(--dwg-ink); stroke-width: 1; }
 .dwg-sheet[data-sheet='P'] .p01-mcap { position: absolute; transform: translateY(-100%); white-space: nowrap; pointer-events: none; font: 500 9px/1 var(--font-family-mono); letter-spacing: 0.16em; color: var(--dwg-dim); }
 .dwg-sheet[data-sheet='P'] .p01-mcap[data-end] { transform: translate(-100%, -100%); }
+.dwg-sheet[data-sheet='P'] .p01-mcap[data-below] { transform: none; }
+.dwg-sheet[data-sheet='P'] .p01-mcap[data-end][data-below] { transform: translateX(-100%); }
 .dwg-sheet[data-sheet='P'] .p01-mcap::before { content: attr(data-t); content: attr(data-t) / ""; }
 /* A band 52rem wide: the sheet's inner width, so a 55.25rem screen (52rem + the column's padding and border). */
 @media (min-width: 55.25rem) {

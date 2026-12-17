@@ -205,3 +205,42 @@ describe('the door is not open yet (island answer twenty-six)', () => {
     expect(baylaLine(inputs).button).toEqual(button);
   });
 });
+
+// Island answer forty, §3 piece 2: "Bayla's line says 'Your brick in $COIN's floor is dark.'" The add road's
+// line: in a room with its pool on the venue, read for the connected wallet, which holds no share there. A lit
+// brick keeps the pool's own line (every day in it counts double), and a brick not read says nothing of it.
+describe('the brick: her line says a dark one, in a room', () => {
+  it('a wallet with no share in the room’s pool: its brick there is dark', () => {
+    expect(baylaLine(base({ reading: reading(), room: BAYLA, brick: 'dark' }))).toEqual({
+      text: "Your brick in $BAYLA's floor is dark.",
+      button: { label: 'Add BAYLA', to: TO.pools, move: 'add' },
+      sameMove: false,
+    });
+    expect(BAYLA_LINES.darkBrick('$SOY')).toBe("Your brick in $SOY's floor is dark.");
+  });
+
+  it('a lit brick, or one not read: the pool’s own line, as before', () => {
+    for (const brick of ['lit', null] as const) {
+      expect(baylaLine(base({ reading: reading(), room: BAYLA, brick })).text, String(brick)).toBe('12.34° Observer. Every day in this pool counts double.');
+    }
+  });
+
+  it('out of a room, or in one with no pool here: no floor to speak of', () => {
+    expect(baylaLine(base({ reading: reading(), brick: 'dark' })).text).toBe('12.34° Observer. Pick a bungalow and add to its pool.');
+    expect(baylaLine(base({ reading: reading(), room: { coin: 'PEPE', solanaPool: false }, brick: 'dark' })).button.label).toBe('Pick');
+  });
+
+  it('the moves that come first still do: a landed add, no wallet, a cold one, the pool’s own price, the launch door', () => {
+    expect(baylaLine(base({ reading: reading(), room: BAYLA, brick: 'dark', landed: 'add' })).text).toBe(BAYLA_LINES.done);
+    expect(baylaLine(base({ room: BAYLA, brick: 'dark' })).text).toBe(BAYLA_LINES.noWallet);
+    expect(baylaLine(base({ reading: reading({ isCold: true, degrees: 0, tier: 'Drifter' }), room: BAYLA, brick: 'dark' })).text).toBe(BAYLA_LINES.cold);
+    expect(baylaLine(base({ reading: reading(), room: BAYLA, brick: 'dark', slow: { price: '0.001 SOL', age: '4 min' } })).text).toMatch(/^Jupiter is slow\./);
+    expect(baylaLine(base({ reading: reading({ degrees: 41.2, tier: 'Observer' }), room: BAYLA, brick: 'dark', screenMove: 'door' })).text).toBe('41.20°. Every held day counts toward the door.');
+  });
+
+  it('on the sheet her button is quiet: the sheet’s own green button is the move', () => {
+    const line = baylaLine(base({ reading: reading(), room: BAYLA, brick: 'dark', screenMove: 'sheet' }));
+    expect(line.text).toBe("Your brick in $BAYLA's floor is dark.");
+    expect(line.sameMove).toBe(true);
+  });
+});

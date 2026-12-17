@@ -29,10 +29,10 @@ import {
 import type { RawAccount } from '../../../solana/lp/accounts';
 import { CLOCK_SYSVAR, chainTimeOf, tokenVault } from '../../../solana/lp/poolFinder';
 import { tokenAccountSize } from '../../../solana/lp/tokenAccountSize';
-import { readPair } from '../../../solana/lp/quotes';
+import { isWithdrawOnly, readPair, withdrawOnlyRefusal } from '../../../solana/lp/quotes';
 import { MAX_OWN_PRIORITY_LAMPORTS } from './budget';
 import { accountCheck, rentOf, toRaw } from './liquidity';
-import { bodySteps, buildAndSimulate, notSent } from './prepare';
+import { bodySteps, buildAndSimulate, notRead, notSent } from './prepare';
 import { RANGE_COPY, decodePool, deployed, poolLine, rangePins, readFresh, sideAccount, tokenAmountOf } from './range';
 import { slippageProblem } from './trade';
 import { VENUE_SWAP_COPY, type VenueSwapArgs } from './venueSwap';
@@ -43,9 +43,9 @@ export const RANGE_SWAP_COPY = {
   swapsPaused: 'Swaps in this range pool are switched off by the team’s vault right now.',
   notOpenYet: 'This range pool does not take swaps yet.',
   tooLarge: `This trade would walk through more than ${MAX_SWAP_BANDS} price bands of the pool, more than one swap here carries. Try a smaller amount.`,
-  partFill: 'This pool cannot fill the whole trade at any price. Try a smaller amount.',
+  partFill: 'This pool holds too little to fill this whole trade. Try a smaller amount.',
   bandUnread: 'A price band the pool marks as used did not read, so the swap could not be priced. Try again in a moment.',
-  dynamicFee: 'This range pool charges a fee that rises when the market moves fast, which this site cannot state before you sign yet, so it does not swap here.',
+  dynamicFee: 'This range pool charges a fee that rises when the market moves fast. This site does not yet say that fee before you sign, so it does not swap here.',
 } as const;
 
 export type RangeSwapArgs = VenueSwapArgs;
@@ -92,11 +92,13 @@ export async function prepareRangeSwap(rpc: WriteRpc, cfg: CurveWriteConfig, pro
   if (a.amountIn <= 0n) return notSent('build', 'Enter an amount above zero.');
   const pair = readPair(a.inputMint.toBase58(), a.outputMint.toBase58());
   if (!pair) return notSent('build', VENUE_SWAP_COPY.notOurPair);
+  // No swap in our pool when it is priced in a delisted coin: withdraw-only (quotes.ts).
+  if (isWithdrawOnly(pair.quote)) return notSent('build', withdrawOnlyRefusal(pair.quote));
 
   // 2. A first look at the pool, for its tier, mints and map; then ONE read of everything
   // the swap is priced and built from, the bands ahead of the price included.
   const first = await readFresh(rpc, programId, a.pool, null, null, []);
-  if (!first) return notSent('build', VENUE_SWAP_COPY.poolUnread);
+  if (!first) return notRead('build', VENUE_SWAP_COPY.poolUnread);
   if (!deployed(first.program)) return notSent('build', RANGE_COPY.notDeployed);
   const peek = decodePool(programId, a.pool, first.pool);
   if (typeof peek === 'string') return notSent('build', peek);
@@ -117,7 +119,7 @@ export async function prepareRangeSwap(rpc: WriteRpc, cfg: CurveWriteConfig, pro
       new PublicKey(peek.tokenVault1),
     ]);
   let fresh = await read(starts);
-  if (!fresh) return notSent('build', VENUE_SWAP_COPY.poolUnread);
+  if (!fresh) return notRead('build', VENUE_SWAP_COPY.poolUnread);
   let ext: BitmapExtensionView | null = null;
   if (extAddress) {
     const e = fresh.extra[1] ?? null;
@@ -134,12 +136,12 @@ export async function prepareRangeSwap(rpc: WriteRpc, cfg: CurveWriteConfig, pro
     // The map moved between the two reads, or the far-band map adds bands: read once more.
     starts = again;
     fresh = await read(starts);
-    if (!fresh) return notSent('build', VENUE_SWAP_COPY.poolUnread);
+    if (!fresh) return notRead('build', VENUE_SWAP_COPY.poolUnread);
   }
   if (!deployed(fresh.program)) return notSent('build', RANGE_COPY.notDeployed);
   const pool = decodePool(programId, a.pool, fresh.pool);
   if (typeof pool === 'string') return notSent('build', pool);
-  if (bandsAhead(pool, ext, zeroForOne).join() !== starts.join()) return notSent('build', VENUE_SWAP_COPY.poolUnread);
+  if (bandsAhead(pool, ext, zeroForOne).join() !== starts.join()) return notRead('build', VENUE_SWAP_COPY.poolUnread);
   const pinned = rangePins(programId, pool, fresh.config, fresh.mint0, fresh.mint1, [], false);
   if (typeof pinned === 'string') return notSent('build', pinned);
   const { pins, tier } = pinned;
@@ -147,13 +149,13 @@ export async function prepareRangeSwap(rpc: WriteRpc, cfg: CurveWriteConfig, pro
   // The review states the tier's rate; a dynamic fee charges more than that, up to 4%.
   if (pool.dynamicFeeInfo !== null) return notSent('build', RANGE_SWAP_COPY.dynamicFee);
   const chainNow = chainTimeOf(fresh.extra[0] ?? null);
-  if (chainNow === null) return notSent('build', VENUE_SWAP_COPY.noClock);
+  if (chainNow === null) return notRead('build', VENUE_SWAP_COPY.noClock);
   const bandsAt = extAddress ? 2 : 1;
   const bandRaw = fresh.extra.slice(bandsAt, bandsAt + starts.length);
   const [vault0, vault1] = fresh.extra.slice(bandsAt + starts.length);
   const v0 = tokenVault(vault0 ?? null, pins.token0Program.toBase58());
   const v1 = tokenVault(vault1 ?? null, pins.token1Program.toBase58());
-  if (!v0 || !v1) return notSent('build', RANGE_COPY.poolChanged('its vaults'));
+  if (!v0 || !v1) return notSent('build', RANGE_COPY.poolChanged('the accounts that hold its coins'));
   if (v0.frozen || v1.frozen) return notSent('build', RANGE_COPY.vaultFrozen);
   const bands = new Map<number, TickArrayView>();
   for (let i = 0; i < starts.length; i++) {
@@ -208,7 +210,7 @@ export async function prepareRangeSwap(rpc: WriteRpc, cfg: CurveWriteConfig, pro
     [tokenAcc, coinAcc] = toRaw([tokenIn.address, coinIn.address], await rpc.getMultipleAccountsInfo([tokenIn.address, coinIn.address], 'confirmed')) as [RawAccount | null, RawAccount | null];
     rentTokenAccount = rentOf(await rpc.getMinimumBalanceForRentExemption(outSize));
   } catch {
-    return notSent('build', VENUE_SWAP_COPY.poolUnread);
+    return notRead('build', VENUE_SWAP_COPY.poolUnread);
   }
   const tokenDecimals = pinned.pair.tokenDecimals;
   const inSide = paysCoin ? { ...coinIn, held: coinAcc, decimals: coin.decimals, name: coin.symbol } : { ...tokenIn, held: tokenAcc, decimals: tokenDecimals, name: 'tokens' };

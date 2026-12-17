@@ -9,11 +9,19 @@ export type Landed = { kind: 'trade' | 'add'; at: number };
 export const LANDED_FOR_MS = 60_000;
 
 let landed: Landed | null = null;
+// When an add last landed this session, kept past a later trade: a brick read before it is stale (lib/brick.ts).
+let addAt = 0;
 const listeners = new Set<() => void>();
 
 export function markLanded(kind: Landed['kind'], at = Date.now()): void {
   landed = { kind, at };
+  if (kind === 'add') addAt = at;
   for (const l of listeners) l();
+}
+
+/** When an add last landed this session; 0 before any. */
+export function lastAddAt(): number {
+  return addAt;
 }
 
 /** Tests only. */

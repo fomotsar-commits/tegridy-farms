@@ -1,4 +1,5 @@
 import { usePageTitle } from '../hooks/usePageTitle';
+import { FinePrint } from '../components/ui/FinePrint';
 import { PricingTiers } from '../components/developer/PricingTiers';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { EndpointReference } from '../components/developer/EndpointReference';
@@ -34,11 +35,14 @@ export default function DeveloperPage() {
       <div className="relative z-10 max-w-5xl mx-auto px-4 py-10 space-y-12">
         <header>
           <h1 className="text-4xl font-bold mb-3">Developer API</h1>
-          <p className="opacity-80 max-w-3xl">
-            The same holder-distribution read the scanner runs, served under a key with a per-tier
-            rate limit and a monthly quota. Responses state what was read and where it came from, and
-            a failed read is never dressed up as a clean one.
-          </p>
+          <p className="opacity-80 max-w-3xl">The scanner&apos;s holder read, under a key with a quota.</p>
+          <FinePrint summary="What it serves" className="max-w-3xl">
+            <p>
+              The same holder-distribution read the scanner runs, served under a key with a per-tier
+              rate limit and a monthly quota. Responses state what was read and where it came from, and
+              a failed read is never dressed up as a clean one.
+            </p>
+          </FinePrint>
         </header>
 
         {/*
@@ -59,19 +63,24 @@ export default function DeveloperPage() {
             Current limits of this deployment
           </h2>
           <ul className="list-disc pl-5 space-y-1">
-            <li>
+            <li>Ethereum ERC-20 holder distribution only.</li>
+            <li>Keyed calls need usage metering.</li>
+            <li>No payment processor: only the free tier is issued.</li>
+          </ul>
+          <FinePrint summary="Details">
+            <p>
               Scanning covers Ethereum ERC-20 holder distribution. Deployer reputation, wallet
               exposure and launch simulation run in the app and are not sold here yet.
-            </li>
-            <li>
+            </p>
+            <p>
               Keyed calls are refused unless usage metering is configured. There is no unmetered paid
               path, degraded or otherwise.
-            </li>
-            <li>
+            </p>
+            <p>
               No payment processor is connected. Paid tiers exist in the catalog so integrators can
               model cost; only the free tier can be issued.
-            </li>
-          </ul>
+            </p>
+          </FinePrint>
         </section>
       </div>
     </div>

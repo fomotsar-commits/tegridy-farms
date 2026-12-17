@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { PublicKey } from '@solana/web3.js';
 import { formatTokenAmount, type Read } from '../../../lib/launcher/solana/curve';
+import { Tell } from '../../ui/Tell';
 import { Notice, Row } from './ui';
 import { sharePercent } from './uiFormat';
 import type { LaunchLinks, MetadataApi, MetadataRead, TokenMetadata } from './ports';
@@ -91,11 +92,11 @@ export function LaunchIdentity({
       </div>
       <Row label="Token address (mint)" value={mint.toBase58()} />
       {plates}
-      <p className="text-amber-200/90 text-[11px]">
+      <Tell tone="warn" short="Not endorsed: check the full token address">
         Not endorsed by memetics.finance. A maker at Resident or better can grow a new token through the
         memetics.finance gate: the gate reads the maker&apos;s wallet at create. The program itself accepts any
         wallet, so check the full token address above before you buy.
-      </p>
+      </Tell>
       {warnings.map((w) => (
         <Notice key={w} tone="warn">
           {w}

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { m } from 'framer-motion';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { trackPageView } from '../lib/analytics';
 import { ArtImg } from '../components/ArtImg';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { FinePrint } from '../components/ui/FinePrint';
+import { Tell } from '../components/ui/Tell';
 import { CopyButton } from '../components/ui/CopyButton';
 import { ChainSwitch } from '../components/swap/ChainSwitch';
 import { CardanoWalletModal } from '../components/cardano/CardanoWalletModal';
@@ -15,6 +15,7 @@ import { isPoolShare, namesCoin, parseCoinInput, type CoinInput } from '../lib/c
 import { prepareSwap, quoteNow, signAndSend, type Prepared } from '../lib/cardano/swapFlow';
 import type { SwapQuote } from '../lib/cardano/quote';
 import { venueFeeAddress, venueFeeText } from '../lib/cardano/venueFee';
+import { decimalCommaToPoint } from '../lib/formatting';
 import { cardanoscanToken, cardanoscanTx, formatAda, formatAmount, LOVELACE_DECIMALS, parseAmount } from '../lib/cardano/format';
 import { dropOrderNote, markOrderSettled, pollDelayMs, readOrderNotes, readOrderStatus, settledStatus, type CoinLabel, type OrderStatus, type PendingOrder } from '../lib/cardano/orderWatch';
 import { restoreCardanoWallet, subscribeCardanoWalletList, takeCardanoWalletListRequest, useCardanoWallet } from '../lib/cardano/walletStore';
@@ -51,7 +52,7 @@ type Flow =
   | { kind: 'moved'; quote: SwapQuote }
   | { kind: 'stopped'; message: string; problems?: string[] }
   | { kind: 'signing'; labels: ReviewLabels }
-  | { kind: 'done'; message: string; tone: 'ok' | 'warn' };
+  | { kind: 'done'; message: string; tone: 'ok' | 'warn'; short?: string };
 
 const SLIPPAGES = [50, 100, 300] as const;
 /** "Expired" is believed only when this many polls in a row say so (orderWatch.ts EXPIRY_MARGIN_SLOTS). */
@@ -114,15 +115,16 @@ function Line({ label, value, note }: { label: string; value: string; note?: str
   );
 }
 
-function statusText(s: OrderStatus | undefined, order: PendingOrder, expiredPolls: number): { text: string; final: boolean } {
+/** An order's state: `short`, when set, is what is in view, and `text` is one press away. */
+function statusText(s: OrderStatus | undefined, order: PendingOrder, expiredPolls: number): { text: string; final: boolean; short?: string } {
   if (!s) return { text: 'Reading…', final: false };
   switch (s.kind) {
     case 'not-seen':
       return { text: order.submitted ? 'Sent. The chain has not shown it yet.' : 'Not seen on the chain yet; it may not have been sent.', final: false };
     case 'expired':
       return expiredPolls >= EXPIRED_POLLS
-        ? { text: 'Never placed: it is well past its expiry, so it can no longer land. Nothing left your wallet. Safe to try again.', final: true }
-        : { text: 'Not seen on the chain, and past its expiry. Checking once more before calling it.', final: false };
+        ? { text: 'Never placed: it is well past its expiry, so it can no longer land. Nothing left your wallet. Safe to try again.', final: true, short: 'Never placed: nothing left your wallet' }
+        : { text: 'Not seen on the chain, and past its expiry. Checking once more before calling it.', final: false, short: 'Past its expiry: checking once more' };
     case 'placed':
       return { text: `Order placed${s.depth > 0 ? ` (${s.depth} block${s.depth === 1 ? '' : 's'} deep)` : ''}. Waiting for Minswap’s batcher to fill it.`, final: false };
     case 'filled':
@@ -134,11 +136,11 @@ function statusText(s: OrderStatus | undefined, order: PendingOrder, expiredPoll
       };
     case 'returned':
       // The same status covers a batcher's return (it keeps its fee) and the trader's own cancel (no batcher fee).
-      return { text: 'Returned: your coins came back. If Minswap’s batcher returned it (the price moved past your minimum), it kept its fee of up to 2 ADA.', final: true };
+      return { text: 'Returned: your coins came back. If Minswap’s batcher returned it (the price moved past your minimum), it kept its fee of up to 2 ADA.', final: true, short: 'Returned: your coins came back' };
     case 'spent':
-      return { text: 'The order was spent, and this page could not tell how. Your wallet shows what arrived.', final: true };
+      return { text: 'The order was spent, and this page could not tell how. Your wallet shows what arrived.', final: true, short: 'Spent: check your wallet for what arrived' };
     case 'unknown':
-      return { text: `Could not read the chain just now (${s.reason}). The order may well have filled; this page keeps checking.`, final: false };
+      return { text: `Could not read the chain just now (${s.reason}). The order may well have filled; this page keeps checking.`, final: false, short: 'Chain not read: may have filled, still checking' };
   }
 }
 
@@ -333,8 +335,8 @@ function CardanoSwapInner({ csl, cslError, retryCsl }: { csl: Csl | null; cslErr
     const r = await signAndSend(csl, wallet.api, prepared, { inLabel: labels.inLabel, outLabel: labels.outLabel });
     const notKept = ' This browser will not keep a note of it, so after a reload it is not followed here: find it on Cardanoscan.';
     if (r.kind === 'sent' || r.kind === 'unsure') setSessionOrders((prev) => [r.order, ...prev.filter((o) => o.txHash !== r.order.txHash)]);
-    if (r.kind === 'sent') setFlow({ kind: 'done', tone: 'ok', message: `Order sent. Minswap’s batcher fills it a few blocks after it lands; it is followed below.${r.kept ? '' : notKept}` });
-    else if (r.kind === 'unsure') setFlow({ kind: 'done', tone: 'warn', message: `${r.message}${r.kept ? '' : notKept}` });
+    if (r.kind === 'sent') setFlow({ kind: 'done', tone: 'ok', short: 'Sent: Minswap fills it in a few blocks', message: `Order sent. Minswap’s batcher fills it a few blocks after it lands; it is followed below.${r.kept ? '' : notKept}` });
+    else if (r.kind === 'unsure') setFlow({ kind: 'done', tone: 'warn', short: 'It may have gone through: do not send again', message: `${r.message}${r.kept ? '' : notKept}` });
     else if (r.kind === 'declined') setFlow({ kind: 'done', tone: 'warn', message: 'You declined in the wallet. Nothing was sent.' });
     else setFlow({ kind: 'done', tone: 'warn', message: r.message });
   }, [csl, wallet, flow]);
@@ -363,7 +365,7 @@ function CardanoSwapInner({ csl, cslError, retryCsl }: { csl: Csl | null; cslErr
           <div className="flex items-start justify-between gap-3">
             <div>
               <h1 className="heading-luxury text-[18px] text-white">Cardano Swap</h1>
-              <p className="text-white/60 text-[11px]">ADA for a coin, or a coin for ADA, through its Minswap V2 pool.</p>
+              <p className="text-white/60 text-[11px]">ADA for a coin or back, via its Minswap V2 pool.</p>
             </div>
             {wallet.status === 'connected' && (
               <button type="button" onClick={() => setWalletOpen(true)} className="text-white/70 text-[11px] font-mono px-2 min-h-[44px] rounded-md" style={{ background: 'var(--color-purple-15)' }} title={wallet.address.bech32}>
@@ -414,9 +416,13 @@ function CardanoSwapInner({ csl, cslError, retryCsl }: { csl: Csl | null; cslErr
             />
             {(input?.kind === 'unknown' || namesPair) && (
               <>
-                <p className="mt-1 text-[11px] text-danger">
-                  {namesPair ? 'That names a trading pair, not a coin. Copy the coin’s own address instead.' : 'That isn’t a Cardano coin’s address.'}
-                </p>
+                <div className="mt-1 text-[11px] text-danger">
+                  {namesPair ? (
+                    <Tell tone="bad" short="That is a pair, not a coin">That names a trading pair, not a coin. Copy the coin’s own address instead.</Tell>
+                  ) : (
+                    <p>That isn’t a Cardano coin’s address.</p>
+                  )}
+                </div>
                 <FinePrint summary="What counts as its address">
                   <p className="text-[11px] text-white/65">
                     A Cardano coin has no contract of its own. Its address is its policy id, usually with its name added: DexScreener shows it that way. The policy id alone works too, and so do an asset1… id and a Cardanoscan, Cexplorer or pool.pm link to the coin.
@@ -428,9 +434,11 @@ function CardanoSwapInner({ csl, cslError, retryCsl }: { csl: Csl | null; cslErr
             {lookup?.status === 'unread' && <p className="mt-1 text-[11px] text-danger">The coin could not be looked up just now ({lookup.reason}).</p>}
             {fingerprintCoin === null && <p className="mt-1 text-[11px] text-danger">The chain has no record of that asset1… id yet. Check it.</p>}
             {policyList && policyList.coins.length === 0 && (
-              <p className="mt-1 text-[11px] text-danger">
-                {policyList.cut ? 'No coin among the first things listed under this id. Paste the coin’s whole address.' : 'The chain lists no coin under this id yet (NFTs aren’t listed). Check the id.'}
-              </p>
+              <div className="mt-1 text-[11px] text-danger">
+                <Tell tone="bad" short="No coin found under this id">
+                  {policyList.cut ? 'No coin among the first things listed under this id. Paste the coin’s whole address.' : 'The chain lists no coin under this id yet (NFTs aren’t listed). Check the id.'}
+                </Tell>
+              </div>
             )}
             {policyList && showPicks && (
               <div className="mt-2 space-y-1.5" role="group" aria-label="Coins under this id" data-testid="cardano-coin-picks">
@@ -459,14 +467,16 @@ function CardanoSwapInner({ csl, cslError, retryCsl }: { csl: Csl | null; cslErr
                     </button>
                   ))}
                 </div>
-                {policyList.cut && <p className="text-[11px] text-white/60">Not everything under this id is listed. If yours isn’t here, paste its whole address.</p>}
+                {policyList.cut && <div className="text-[11px] text-white/60"><Tell short="Not all listed">Not everything under this id is listed. If yours isn’t here, paste its whole address.</Tell></div>}
               </div>
             )}
             {token && (
               <div className="mt-2 rounded-xl p-3 space-y-1.5" style={FIELD} data-testid="cardano-coin-identity">
                 {tokenInfo === 'loading' && <p className="text-[12px] text-white/65">Reading the coin…</p>}
                 {tokenInfo !== null && tokenInfo !== 'loading' && tokenInfo.status === 'unread' && (
-                  <p className="text-[12px] text-danger">The coin could not be read just now ({tokenInfo.reason}). No price is shown for a coin this page cannot name.</p>
+                  <div className="text-[12px] text-danger">
+                    <Tell tone="bad" short="Coin not read: no price shown">The coin could not be read just now ({tokenInfo.reason}). No price is shown for a coin this page cannot name.</Tell>
+                  </div>
                 )}
                 {tokenInfo !== null && tokenInfo !== 'loading' && tokenInfo.status === 'ok' && tokenInfo.data === null && (
                   <p className="text-[12px] text-danger">The chain has no record of this coin yet. Check the id.</p>
@@ -488,7 +498,7 @@ function CardanoSwapInner({ csl, cslError, retryCsl }: { csl: Csl | null; cslErr
                         Coin on Cardanoscan <span aria-hidden="true">↗</span>
                       </a>
                     </div>
-                    <p className="text-[11px] text-white/60">Anyone can mint a coin with any name. The policy id is what makes it this coin.</p>
+                    <div className="text-[11px] text-white/60"><Tell tone="warn" short="Names can be copied: the policy id is the coin">Anyone can mint a coin with any name. The policy id is what makes it this coin.</Tell></div>
                     {info.decimals === null && <p className="text-[11px] text-white/60">No decimals on record: amounts are whole units.</p>}
                   </>
                 )}
@@ -509,7 +519,7 @@ function CardanoSwapInner({ csl, cslError, retryCsl }: { csl: Csl | null; cslErr
               value={amountInput}
               disabled={!tokenKnown || locked}
               onChange={(e) => {
-                setAmountInput(e.target.value);
+                setAmountInput(decimalCommaToPoint(e.target.value, amountInput));
                 toForm();
               }}
               className="w-full rounded-xl p-3 bg-transparent text-right text-white text-[20px] font-mono outline-none disabled:opacity-50"
@@ -540,7 +550,7 @@ function CardanoSwapInner({ csl, cslError, retryCsl }: { csl: Csl | null; cslErr
 
           {quote.kind === 'no-pool' && <p className="text-[12px] text-white/75">No Minswap V2 pool holds ADA and this coin.</p>}
           {quote.kind === 'refused' && <p className="text-[12px] text-danger">{quote.reason}</p>}
-          {quote.kind === 'unread' && <p className="text-[12px] text-danger">The pool could not be read just now ({quote.reason}). That does not mean there is none.</p>}
+          {quote.kind === 'unread' && <div className="text-[12px] text-danger"><Tell tone="bad" short="Pool not read">The pool could not be read just now ({quote.reason}). That does not mean there is none.</Tell></div>}
 
           {quote.kind === 'quote' && (
             <div className="rounded-xl p-3 space-y-2" style={FIELD} data-testid="cardano-quote">
@@ -558,7 +568,7 @@ function CardanoSwapInner({ csl, cslError, retryCsl }: { csl: Csl | null; cslErr
             </div>
           )}
 
-          {flow.kind === 'moved' && <p className="text-[12px] text-danger" role="alert">The pool moved: it now pays less than the minimum you saw. Nothing was built. The new price is above.</p>}
+          {flow.kind === 'moved' && <div className="text-[12px] text-danger" role="alert"><Tell tone="bad" short="Price moved: nothing built, new price above">The pool moved: it now pays less than the minimum you saw. Nothing was built. The new price is above.</Tell></div>}
           {flow.kind === 'stopped' && (
             <div role="alert" className="text-[12px] text-danger space-y-1">
               <p>{flow.message}</p>
@@ -585,9 +595,9 @@ function CardanoSwapInner({ csl, cslError, retryCsl }: { csl: Csl | null; cslErr
             </p>
           )}
           {flow.kind === 'done' && (
-            <p role="status" className={`text-[12px] ${flow.tone === 'ok' ? 'text-success' : 'text-white/85'}`}>
-              {flow.message}
-            </p>
+            <div role="status" className={`text-[12px] ${flow.tone === 'ok' ? 'text-success' : 'text-white/85'}`}>
+              {flow.short ? <Tell tone={flow.tone === 'ok' ? 'good' : 'warn'} short={flow.short}>{flow.message}</Tell> : <p>{flow.message}</p>}
+            </div>
           )}
 
           <FinePrint summary="How a Cardano swap works">
@@ -626,7 +636,7 @@ function CardanoSwapInner({ csl, cslError, retryCsl }: { csl: Csl | null; cslErr
                   <p className="font-mono text-[10px] text-white/55 break-all">
                     {(isAda(o.assetIn) ? o.outLabel : o.inLabel).ticker ?? 'Coin'}: {coin.policyId}.{coin.assetName || '(no name)'}
                   </p>
-                  <p>{s.text}</p>
+                  {s.short ? <Tell short={s.short}>{s.text}</Tell> : <p>{s.text}</p>}
                   <div className="flex flex-wrap gap-x-4">
                     <a href={cardanoscanTx(o.txHash)} target="_blank" rel="noopener noreferrer nofollow" className="min-h-[44px] inline-flex items-center underline">
                       Order on Cardanoscan <span aria-hidden="true">↗</span>
@@ -713,11 +723,13 @@ function ReviewCard({
       <p className="font-mono text-[10px] text-white/60 break-all" data-testid="cardano-review-paid-to">
         {prepared.plan.trader.bech32}
       </p>
-      <p className="text-[11px] text-white/60">
-        {c.venueFeeLovelace > 0n
-          ? 'Checked: apart from the venue fee above, nothing in this transaction pays anyone else, and nothing touches your stake.'
-          : 'Checked: nothing in this transaction pays anyone else or touches your stake.'}
-      </p>
+      <div className="text-[11px] text-white/60">
+        <Tell tone="good" short={c.venueFeeLovelace > 0n ? 'Checked: pays no one else but the venue fee' : 'Checked: pays no one else'}>
+          {c.venueFeeLovelace > 0n
+            ? 'Checked: apart from the venue fee above, nothing in this transaction pays anyone else, and nothing touches your stake.'
+            : 'Checked: nothing in this transaction pays anyone else or touches your stake.'}
+        </Tell>
+      </div>
       <div className="flex gap-2">
         <button type="button" onClick={onBack} className="flex-1 min-h-[48px] rounded-xl text-white text-[13px]" style={{ background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(255,255,255,0.18)' }}>
           Back
@@ -762,9 +774,6 @@ export function CardanoSwapCard() {
 
 export default function CardanoSwapPage() {
   usePageTitle('Cardano Swap', 'Swap Cardano coins on memetics.finance, through Minswap V2 pools.');
-  useEffect(() => {
-    trackPageView('cardano-swap');
-  }, []);
   return (
     <>
       <PageArtBackdrop pageId="cardano-swap" />

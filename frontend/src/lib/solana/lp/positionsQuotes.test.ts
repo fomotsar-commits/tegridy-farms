@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { readPositions, positionQuoteValue } from './positions';
 import { BAYLA_QUOTE, SOL_QUOTE, USDC_QUOTE, type QuoteCoin } from './quotes';
 import { TOKEN_PROGRAM } from './tokenSafety';
-import { CLOCK, LAUNCH, PROGRAM, buildPool, clockAccount, fakeIndex, fakeRpc, key, keyStartingWith, tokenAccountBytes, type FakeAccount } from './testkit.fixture';
+import { CLOCK, LAUNCH, PROGRAM, buildPool, clockAccount, fakeIndex, fakeRpc, key, keyStartingWith, mintBytes, tokenAccountBytes, type FakeAccount } from './testkit.fixture';
 
 const opts = (fetchImpl: typeof fetch) => ({ programId: PROGRAM, launchProgramId: LAUNCH, fetchImpl });
 
@@ -41,6 +41,26 @@ describe('readPositions: shares in pools paired with SOL, USDC and BAYLA', () =>
       ['BAYLA', 5n * 10n ** 14n],
       ['BAYLA', 10n ** 14n],
     ]);
+  });
+
+  it('a share in a pool priced in a coin off the list comes after every listed coin, however much it holds', async () => {
+    const wallet = key();
+    const off: QuoteCoin = { mint: keyStartingWith(1).toBase58(), symbol: 'X', decimals: 6, native: false, program: TOKEN_PROGRAM, risk: null, outside: true };
+    const specs: Array<[QuoteCoin, bigint]> = [
+      [off, 10n ** 16n],
+      [SOL_QUOTE, 10n ** 9n],
+    ];
+    const accounts: Record<string, FakeAccount> = { [CLOCK]: clockAccount(5n), [off.mint]: { owner: TOKEN_PROGRAM, data: mintBytes(null, 6) } };
+    const index: Record<string, string[]> = {};
+    for (const [quote, quoteReserve] of specs) {
+      const p = buildPool({ mint: keyStartingWith(250), quote, address: key(), quoteReserve, tokenReserve: 10n ** 9n, lpSupply: 1_000_000n });
+      Object.assign(accounts, p.accounts, { [key().toBase58()]: { owner: TOKEN_PROGRAM, data: tokenAccountBytes(p.lpMint, wallet, 500_000n) } });
+      index[`lpMint:${p.lpMint.toBase58()}`] = [p.address.toBase58()];
+    }
+    const r = await readPositions(fakeRpc(accounts), wallet, opts(fakeIndex(index)));
+    expect(r.kind).toBe('ok');
+    if (r.kind !== 'ok') return;
+    expect(r.positions.map((p) => p.pool?.kind === 'pool' && p.pool.view.quote.mint)).toEqual([SOL_QUOTE.mint, off.mint]);
   });
 
   it('a share in a USDC pool is valued on the USDC side, whichever side of the pool that is', async () => {

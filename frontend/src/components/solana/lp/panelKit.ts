@@ -4,6 +4,7 @@ import { formatSol, formatTokenAmount } from '../../../lib/launcher/solana/curve
 import { LOCKED_SHARES_TEXT } from '../../../lib/solana/lp/liquidityMath';
 import { SOL_QUOTE, type QuoteCoin } from '../../../lib/solana/lp/quotes';
 import type { WalletFacts } from '../../../lib/solana/lp/walletFacts';
+import { forgetBricks } from '../../../lib/brick';
 import type { TxFlowState } from '../curve/useTxFlow';
 import type { LpWrites } from './useLpWrites';
 
@@ -45,6 +46,11 @@ export const explorerOf =
 /** A bound or a share count, to its last digit: rounding "at most" or "you get" would misstate it. */
 export const solExact = (lamports: bigint) => `${formatSol(lamports, 9)} SOL`;
 export const unitsExact = (raw: bigint, decimals: number) => formatTokenAmount(raw, decimals, decimals).text;
+/** A balance to glance at: cut down, never up, so it never says more than is there. Max uses the exact one. */
+export const haveText = (raw: bigint, decimals: number) => {
+  const whole = raw / 10n ** BigInt(decimals);
+  return whole === 0n ? unitsExact(raw, decimals) : formatTokenAmount(raw, decimals, whole >= 1000n ? 2 : 4).text;
+};
 /** An amount said "about": four decimals is plenty for a preview the review restates exactly. `up` for one paid or taken out. */
 export const solAbout = (lamports: bigint, up = false) => `${formatSol(lamports, 4, { up })} SOL`;
 /**
@@ -135,22 +141,14 @@ export function priceGapLossText(loss: string | null, back: string): string {
 export { LOCKED_SHARES_TEXT };
 
 /**
- * Above Review on the Add and Open forms. The long notes sit under the form, where the
- * amount boxes used to be: on a phone they filled two screens before the first box, and
- * the form read as if it were not there (owner, 2026-10-03). They are still always on the
- * page, and the review repeats the main ones before the wallet is asked to sign.
- */
-export const NOTES_BELOW = 'Read the notes under this form before you review. The main ones are shown again before you sign.';
-
-/**
  * Why Review is greyed out, said right above it. On a phone the Connect button and the
  * "cannot ... yet" notice are a screen above the button they switch off, and a dimmed
  * Review read as a live button that ignored the press (phone walk, 2026-10-03). Only the
  * reasons that are NOT already said beside the button; an amount problem has its own line.
  */
 export function reviewOffWhy(a: { hasWallet: boolean; cannot: boolean; hasAmounts: boolean; amountsWord: string }): string | null {
-  if (!a.hasWallet) return 'Review needs a wallet: the Connect button is at the top of this form.';
-  if (a.cannot) return 'Review is off for this wallet: the top of this form says what it is short of.';
+  if (!a.hasWallet) return 'Connect a wallet to review.';
+  if (a.cannot) return 'This wallet is short: see above.';
   if (!a.hasAmounts) return `Type ${a.amountsWord} to review.`;
   return null;
 }
@@ -238,6 +236,9 @@ export function useFlowReports(writes: LpWrites, step: TxFlowState['step'], lock
   useEffect(() => {
     const was = prev.current;
     prev.current = step;
+    // The moment the outcome lands, not when the panel goes back to idle: a visitor can leave from the outcome
+    // ("Swap it", the bar) and never close it, and Bayla's line holds the wallet's brick (lib/brick.ts).
+    if (was !== 'outcome' && step === 'outcome') forgetBricks();
     if (was === 'outcome' && step === 'idle') {
       after.current();
       finished();

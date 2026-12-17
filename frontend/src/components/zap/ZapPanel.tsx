@@ -219,7 +219,7 @@ export function ZapPanel() {
           <h3 className="text-[13px] text-amber-200">This zap cannot be composed right now</h3>
           <p className="mt-1 text-[12px] text-amber-100/85">{result.detail}</p>
           <p className="mt-2 text-[12px] text-white/70">
-            The steps still work one at a time: the Trade page, the Liquidity tab and the Farm page.
+            The steps still work one at a time: Trade, Liquidity, Farm.
           </p>
         </section>
       ) : plan ? (
@@ -333,7 +333,7 @@ export function ZapPanel() {
           <h3 className="text-[13px] text-amber-200">An unfinished zap is saved for this wallet</h3>
           <p className="text-[12px] text-amber-100/90 font-mono break-words">{orphanedRun.summary}</p>
           <p className="text-[12px] text-white/70">
-            Put the amount and destination back to pick it up, or forget it. Forgetting undoes nothing on-chain.
+            Re-enter amount and destination to resume. Forgetting undoes nothing on-chain.
           </p>
           <button type="button" className="btn-secondary px-4 py-2 text-[12px]" onClick={discard}>
             Forget the saved zap

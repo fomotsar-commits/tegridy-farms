@@ -47,7 +47,8 @@ export interface PositionRow {
    * was read for every coin in it.
    */
   usd: number | null;
-  to: string;
+  /** Where the row opens; null for a row whose page is closed (a range position while the Range tab is). */
+  to: string | null;
 }
 
 /** A group of reads that land together: loading, read (possibly empty), or not read. */

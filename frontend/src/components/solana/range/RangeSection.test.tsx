@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { cleanup, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { act, cleanup, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
+import { useEffect } from 'react';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { PublicKey } from '@solana/web3.js';
 import * as validate from '../../../lib/launchMetadata/validate.js';
 import { BAYLA_MINT, WSOL_MINT, type TokenSafety } from '../../../lib/solana/lp/tokenSafety';
@@ -121,11 +122,23 @@ function readers(o: { tiers?: Read<AmmConfigView[]>; pools?: Read<RangePool[]>; 
   };
 }
 
+/** The page's address as it stands, for the tests that check what a reload would open; and Back. */
+let go: ((delta: number) => void) | null = null;
+function Where() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    go = (delta) => { void navigate(delta); };
+  });
+  return <output data-testid="where" hidden>{useLocation().search}</output>;
+}
+const where = () => new URLSearchParams(screen.getByTestId('where').textContent ?? '');
+
 function show(r: RangeReaders, api: RangeWriteApi | null = fakeApi(), mode: 'on' | 'withdraw-only' | 'off' = 'on', path = '/range-pools') {
   const load = vi.fn(async () => api!);
   render(
     <MemoryRouter initialEntries={[path]}>
       <RangeInner readers={r} load={load} mode={mode} />
+      <Where />
     </MemoryRouter>,
   );
   return load;
@@ -152,7 +165,7 @@ describe('how a range position earns', () => {
     show(readers());
     const card = await screen.findByTestId('range-earns');
     await waitFor(() => expect(card.textContent).toContain('pays a 1% fee'));
-    expect(card.textContent).toContain('share 84% of it (0.84% of the swap)');
+    expect(card.textContent).toContain('Positions in range share 84% of it (0.84% of the swap)');
     expect(card.textContent).toContain('The venue keeps 16% (0.16% of the swap)');
     // The venue's other take, the program's pool-opening fee: in plain sight, not in the fine print.
     const opening = within(card).getByText('Whoever opens a new range pool also pays the venue 0.5 SOL, to the team’s vault.');
@@ -221,6 +234,8 @@ describe('picking a pool', () => {
     const card = await screen.findByTestId('range-pools');
     await waitFor(() => expect(card.textContent).toContain('No range pool for BAYLA with SOL yet.'));
     expect(screen.queryByTestId('range-open')).toBeNull();
+    // With no pool to read a tier from, how a position earns is said without numbers.
+    expect(screen.getByTestId('range-earns')).toHaveTextContent('Each swap through your range pays the pool’s fee. Positions in range share most of it');
   });
 
   it('shows the pool’s fee and price now', async () => {
@@ -251,7 +266,7 @@ describe('opening a new pool', () => {
     expect(cost.closest('details')).toBeNull();
     const earns = within(card).getByTestId('range-create-earns');
     expect(earns.textContent).toBe(
-      'Positions whose range the price is in share 84% of each 1% swap fee (0.84% of the swap), split by how much liquidity each has there. The venue keeps 16% (0.16% of the swap).',
+      'Positions in range share 84% of each 1% swap fee (0.84% of the swap), split by how much liquidity each has at the current price. The venue keeps 16% (0.16% of the swap).',
     );
     expect(earns.closest('details')).toBeNull();
     expect(card.textContent).toMatch(/10\.4% of each fee \(0\.104% of the swap\) to the team’s vault, .* and 5\.6% of each fee \(0\.056% of the swap\) to the island’s Workshop/);
@@ -500,7 +515,7 @@ describe('picking a range', () => {
     show(readers({ market: { kind: 'no-route', detail: 'Jupiter has no route for this token' } }));
     const open = await screen.findByTestId('range-open');
     await waitFor(() => expect(open.textContent).toContain('Market price (Jupiter)none: Jupiter has no route for this pair'));
-    expect(open.textContent).toContain('so this pool’s price cannot be checked against a market price');
+    expect(open.textContent).toContain('so there is no market price to check this pool’s price against');
   });
 
   it('the TOKEN can be the freezable one: USDC as the token says Circle can freeze it, where it is picked', async () => {
@@ -515,7 +530,7 @@ describe('picking a range', () => {
     const auth = key(92).toBase58();
     show(readers({ freeze: { kind: 'ok', value: { kind: 'mint', freezeAuthority: auth, decimals: 6 } } }), fakeApi(), 'on', `/range-pools?mint=${freezable}`);
     const card = await screen.findByTestId('range-pools');
-    await waitFor(() => expect(within(card).getByTestId('range-token-freeze')).toHaveTextContent(`Its creator can freeze any account that holds it (freeze authority ${auth}), a pool’s own vault and your own account included.`));
+    await waitFor(() => expect(within(card).getByTestId('range-token-freeze')).toHaveTextContent(`Its creator can freeze any account that holds it (freeze authority ${auth}), a pool’s own and yours included.`));
   });
 
   it('an address that is not a token mint is said as that, apart from a check that failed', async () => {
@@ -661,6 +676,12 @@ describe('what you put in rounds up, for a token kept to nine decimals', () => {
 });
 
 describe('your positions', () => {
+  // The dashboard links a position whose pair this page cannot pick here (readSolanaRangePositions).
+  it('the card is where a link to your range positions lands (#your-range-positions)', async () => {
+    show(readers());
+    expect(await screen.findByTestId('range-positions')).toHaveAttribute('id', 'your-range-positions');
+  });
+
   it('asks for a wallet first', async () => {
     show(readers());
     const card = await screen.findByTestId('range-positions');
@@ -1053,6 +1074,53 @@ describe('picking the token (owner, 2026-11-11: the page was BAYLA only, with no
     expect(await screen.findByText(/That is SOL itself\./)).toBeInTheDocument();
     expect((r.pairPools as ReturnType<typeof vi.fn>).mock.calls.every((c) => c[0] === BAYLA_MINT)).toBe(true);
     expect(await pairedWith()).toEqual(['With SOL', 'With USDC']);
+  });
+
+  // The dashboard's range rows link to their own pair (roadmap item 18, PR #1454 review): a
+  // BRAINLET / USDC position opens BRAINLET / USDC, not BRAINLET / SOL.
+  it('a link that names the pairing coin opens that pair', async () => {
+    const r = readers({ pools: { kind: 'ok', value: [] } });
+    show(r, fakeApi(), 'on', `/range-pools?mint=${BRAINLET_QUOTE.mint}&quote=${USDC_QUOTE.mint}`);
+    expect(within(await screen.findByRole('group', { name: 'Paired with' })).getByRole('button', { name: 'With USDC' })).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect((r.pairPools as ReturnType<typeof vi.fn>).mock.calls.some((c) => c[0] === BRAINLET_QUOTE.mint && c[1] === USDC_QUOTE.mint)).toBe(true));
+  });
+
+  it('a link naming a coin the token does not pair with starts on SOL, as one naming none does', async () => {
+    // BAYLA pairs with SOL and USDC only: BRAINLET ranks below it.
+    show(readers({ pools: { kind: 'ok', value: [] } }), fakeApi(), 'on', `/range-pools?mint=${BAYLA_MINT}&quote=${BRAINLET_QUOTE.mint}`);
+    expect(await pairedWith()).toEqual(['With SOL', 'With USDC']);
+    expect(within(await screen.findByRole('group', { name: 'Paired with' })).getByRole('button', { name: 'With SOL' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  // PR #1454 review: from a linked BRAINLET / USDC, a press for BAYLA showed BAYLA / SOL but kept
+  // `&quote=USDC`, so a reload opened BAYLA / USDC.
+  it('a press for another token drops the linked pairing coin from the address', async () => {
+    show(readers({ pools: { kind: 'ok', value: [] } }), fakeApi(), 'on', `/range-pools?mint=${BRAINLET_QUOTE.mint}&quote=${USDC_QUOTE.mint}`);
+    fireEvent.click(within(await tokenGroup()).getByRole('button', { name: 'BAYLA' }));
+    await waitFor(() => expect(where().has('mint')).toBe(false));
+    expect(where().has('quote')).toBe(false);
+    expect(within(await screen.findByRole('group', { name: 'Paired with' })).getByRole('button', { name: 'With SOL' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('a press for another pairing coin drops the linked one too, and keeps the token', async () => {
+    show(readers({ pools: { kind: 'ok', value: [] } }), fakeApi(), 'on', `/range-pools?mint=${BRAINLET_QUOTE.mint}&quote=${USDC_QUOTE.mint}`);
+    fireEvent.click(within(await screen.findByRole('group', { name: 'Paired with' })).getByRole('button', { name: 'With SOL' }));
+    await waitFor(() => expect(where().has('quote')).toBe(false));
+    expect(where().get('mint')).toBe(BRAINLET_QUOTE.mint);
+    expect(within(await screen.findByRole('group', { name: 'Paired with' })).getByRole('button', { name: 'With SOL' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  // PR #1454 review: the coin was picked once, at mount, so Back to the linked address showed
+  // BRAINLET with SOL while the address said USDC.
+  it('Back to a linked pair opens that pair again, its pairing coin with it', async () => {
+    const r = readers({ pools: { kind: 'ok', value: [] } });
+    show(r, fakeApi(), 'on', `/range-pools?mint=${BRAINLET_QUOTE.mint}&quote=${USDC_QUOTE.mint}`);
+    fireEvent.click(within(await tokenGroup()).getByRole('button', { name: 'BAYLA' }));
+    await waitFor(() => expect(where().has('mint')).toBe(false));
+    act(() => go!(-1));
+    await waitFor(() => expect(where().get('quote')).toBe(USDC_QUOTE.mint));
+    expect(within(await screen.findByRole('group', { name: 'Paired with' })).getByRole('button', { name: 'With USDC' })).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect((r.pairPools as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.slice(0, 2)).toEqual([BRAINLET_QUOTE.mint, USDC_QUOTE.mint]));
   });
 
   it('the old "Back to BAYLA" link is gone: the BAYLA button does it', async () => {

@@ -18,6 +18,7 @@
 
 import type { AggregatorSource } from '../../lib/aggregator';
 import { AGGREGATOR_NAMES } from '../../lib/aggregator';
+import { Tell } from '../ui/Tell';
 
 export interface VenueFeeQuote {
   source: AggregatorSource;
@@ -86,9 +87,9 @@ export function VenueFeeLine({ quote, executes }: VenueFeeLineProps) {
         <span className="text-white">{label}</span>
         <span className={`font-mono ${charged ? 'text-amber-200' : 'text-white'}`}>{value}</span>
       </div>
-      <p className="mt-0.5 text-[10px] text-white/70" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.8)' }}>
-        {note}
-      </p>
+      <div className="mt-0.5 text-[10px] text-white/70" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.8)' }}>
+        <Tell short="Pool, aggregator and gas costs not included">{note}</Tell>
+      </div>
     </div>
   );
 }

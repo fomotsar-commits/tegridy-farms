@@ -89,6 +89,7 @@ const ARGS = {
   priority: 'high' as const,
   uncheckedBefore: 0,
   words: '≈10,000 BAYLA with 0.05 SOL',
+  names: { [SOL]: 'SOL', [BAYLA]: 'BAYLA' },
 };
 
 describe('sendJupiterLeg', () => {

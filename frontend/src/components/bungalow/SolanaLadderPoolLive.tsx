@@ -12,7 +12,7 @@ import { LADDER_FUNDING_LINES, type Bungalow } from '../../lib/bungalows';
 import {
   isLadderConfigured, ladderProgramId,
   boostBpsForLock, weightForStake, quoteExit, quoteExtend, checkDeposit, earnedNow, rewardRunwaySecs,
-  minWeightFloor,
+  minWeightFloor, keptFromEarlyExits,
   MAX_LOCK_SECS, MAX_POSITIONS, MAX_EARLY_EXIT_PENALTY_BPS, MIN_BOOST_BPS,
   penaltyFor, penaltyPct, sharePct, perDayAtTodaysRate, aprLabel,
   type LadderPoolView, type LadderPositionView,
@@ -34,6 +34,7 @@ import { Fact, HEAD, PANEL_BG, LEDGER_BG, HAIR, DIVIDED_BG } from './ledger';
 import { HeldTimeLine } from './HeldTimeLine';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import { rewardsEndedLine } from '../../lib/rewardsEnded';
 import { Reveal } from '../motion/Reveal';
 import { publishLadderPick, type LadderPick } from '../../lib/ladderPick';
@@ -547,9 +548,11 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
         </header>
 
         {!config.ok && (
-          <p role="alert" className="text-[13px] rounded-lg p-3 m-0" style={{ background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.4)', color: '#fca5a5' }}>
-            {config.reason}
-          </p>
+          <div role="alert">
+            <Tell tone="bad" short="Pool not configured: nothing will be sent">
+              {config.reason}
+            </Tell>
+          </div>
         )}
 
         {config.ok && poolRead === null && (
@@ -561,11 +564,13 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
         )}
 
         {identityMismatch && pool && (
-          <p role="alert" className="text-[13px] rounded-lg p-3 m-0" style={{ background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.4)', color: '#fca5a5' }}>
-            This pool does not stake {sym}: it reports {pool.mint.slice(0, 6)}…{pool.mint.slice(-4)} as its
-            staking mint. That is a configuration error, not a network problem, so no figures are shown and
-            nothing here will send a transaction.
-          </p>
+          <div role="alert">
+            <Tell tone="bad" short="Wrong staking token: nothing shown or sent">
+              This pool does not stake {sym}: it reports {pool.mint.slice(0, 6)}…{pool.mint.slice(-4)} as its
+              staking mint. That is a configuration error, not a network problem, so no figures are shown and
+              nothing here will send a transaction.
+            </Tell>
+          </div>
         )}
 
         {/* THE WAY IN when the body below cannot draw: the only other Connect lives in
@@ -681,8 +686,7 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
                         </p>
                       ) : positions.length === 0 ? (
                         <p role="alert" className="m-0 text-[12px]" style={{ color: '#f0b26b' }}>
-                          {openCount ?? 'Some'} open {openCount === 1 ? 'position' : 'positions'} could not be read, so
-                          no figure is shown.{' '}
+                          {openCount ?? 'Some'} open {openCount === 1 ? 'position' : 'positions'} not read: no figure shown.{' '}
                           <button type="button" onClick={reread} className="underline underline-offset-2">Try again</button>
                         </p>
                       ) : (
@@ -692,15 +696,15 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
                         </p>
                       )}
                       {walletPartial && positions.length > 0 && (
-                        <p className="m-0 text-[12px]" style={{ color: '#f0b26b' }}>
+                        <Tell tone="warn" short="Partial: the wallet has more positions">
                           This figure covers only the positions this view could read; the wallet has more.
-                        </p>
+                        </Tell>
                       )}
                       {vaultShort && vaults && (
-                        <p className="m-0 text-[12px]" style={{ color: '#f0b26b' }}>
+                        <Tell tone="warn" short={<>Vault holds {fmtRaw(vaults.rewardRaw, decimals)} {sym}: claims pay up to that</>}>
                           The reward vault holds {fmtRaw(vaults.rewardRaw, decimals)} {sym}; a claim pays up to that and the
                           rest stays owed to you.
-                        </p>
+                        </Tell>
                       )}
                     </>
                   )}
@@ -1053,10 +1057,12 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
                     Your positions
                   </p>
                   {walletView?.truncated && (
-                    <p role="alert" className="text-[12px] m-0" style={{ color: '#f0b26b' }}>
-                      One read could not cover every position, so the list below is partial. Nothing is missing
-                      from your account, only from this view.
-                    </p>
+                    <div role="alert">
+                      <Tell tone="warn" short="List is partial. Nothing is missing from your account.">
+                        One read could not cover every position, so the list below is partial. Nothing is missing
+                        from your account, only from this view.
+                      </Tell>
+                    </div>
                   )}
 
                   {walletUpdating ? (
@@ -1064,9 +1070,9 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
                   ) : walletEmpty ? (
                     <p className="text-white/60 text-[13px] m-0">No open positions in this pool.</p>
                   ) : positions.length === 0 ? (
-                    <p className="text-[13px] m-0" style={{ color: '#f0b26b' }}>
+                    <Tell tone="warn" short="Positions not read. Not an empty wallet.">
                       Your open positions could not be fully read, so none are listed. This is not an empty wallet.
-                    </p>
+                    </Tell>
                   ) : (
                     <ul className="space-y-3 list-none p-0 m-0">
                       {positions.map((p) => (
@@ -1129,6 +1135,15 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
                 ) : (
                   <Fact span2 label="Reward window" value={rewardWindow === 'ended' ? 'ended' : 'not started'} describedBy={`${fid}-window`} />
                 )}
+                {/* A full row at every width: the cells above always fill theirs (1 + 1 + 2 or
+                    four singles), so a fifth single cell would leave a blank tile beside it. */}
+                <Fact
+                  label="Kept from early exits"
+                  value={fmtRaw(keptFromEarlyExits(pool), decimals)}
+                  unit={sym}
+                  describedBy={`${fid}-kept`}
+                  className="@min-[30rem]:col-span-2 @min-[52rem]:col-span-4"
+                />
               </m.div>
               <FinePrint summary="Notes">
               <ul className="list-none m-0 p-0 flex flex-col gap-1 text-[11.5px] leading-relaxed" style={{ color: 'rgba(255,255,255,0.62)' }}>
@@ -1153,6 +1168,11 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
                       : 'no reward window has ever been scheduled, so no rewards are accruing'}.
                   </li>
                 )}
+                <li id={`${fid}-kept`}>
+                  <strong className="font-semibold" style={{ color: '#fff' }}>Kept from early exits:</strong>{' '}
+                  what stakers gave up by leaving before their lock ran out, all time. None of it can leave
+                  this pool except as rewards to stakers, paid out by a reward window.
+                </li>
                 <li id={`${fid}-min`}>
                   <strong className="font-semibold" style={{ color: '#fff' }}>Minimum stake:</strong>{' '}
                   the deployed program has no setter for it.
@@ -1223,7 +1243,7 @@ function CompactYou({ walletUnreadable, onReread, show, unreadPositions, earned,
   return (
     <p className="m-0 text-[12px] flex flex-wrap items-baseline gap-x-2" data-testid="ladder-compact-you" style={{ color: 'rgba(255,255,255,0.85)' }}>
       {unreadPositions ? (
-        <span style={{ color: '#f0b26b' }}>Your positions could not be fully read, so no figure is shown.</span>
+        <span style={{ color: '#f0b26b' }}>Positions not fully read: no figure shown.</span>
       ) : (
         <span>
           {earned === null ? 'Earned: not read' : `${earned} ${sym} earned`}
@@ -1488,7 +1508,7 @@ function PositionRow({
         <div className="mt-4" data-testid="ladder-extend">
           <p className="text-white text-[13px] font-semibold m-0">Extend lock</p>
           <p className="text-white/70 text-[12px] m-0 mt-0.5 mb-2">
-            Re-lock from today at a higher boost: a bigger share of the same {sym} rewards, no fee.
+            Re-lock from today for a bigger share. No fee.
           </p>
           <div role="group" aria-label="Extend this lock to" className="flex flex-wrap gap-2">
             {extendOptions.map((o) => (
@@ -1506,12 +1526,15 @@ function PositionRow({
             ))}
           </div>
           {armedExtend && (
-            <p role="note" className="text-[12px] m-0 mt-2" style={{ color: '#f0b26b' }}>
-              Locked until {dateOf(armedExtend.lockEnd)} at {boostLabel(armedExtend.boostBps)} (now {boostLabel(boost)}).
-              Leaving right after would cost{' '}
-              {penaltyPct(penaltyFor(position.amountRaw, armedExtend.lockEnd, BigInt(nowSec)), position.amountRaw)} of
-              this {sym}; the cost falls as the lock runs down.
-            </p>
+            <div role="note" className="mt-2">
+              <Tell tone="warn" short={<>Locked until {dateOf(armedExtend.lockEnd)} · leave right after −{penaltyPct(penaltyFor(position.amountRaw, armedExtend.lockEnd, BigInt(nowSec)), position.amountRaw)}</>}>
+                Locked until {dateOf(armedExtend.lockEnd)} at {boostLabel(armedExtend.boostBps)} (now {boostLabel(boost)}).
+                Re-locks from today: a bigger share of the same {sym} rewards, no fee.
+                Leaving right after would cost{' '}
+                {penaltyPct(penaltyFor(position.amountRaw, armedExtend.lockEnd, BigInt(nowSec)), position.amountRaw)} of
+                this {sym}; the cost falls as the lock runs down.
+              </Tell>
+            </div>
           )}
         </div>
       )}

@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, type ReactNode, type Ref } from 'react';
 import { describeTreasury, formatSol, formatTokenAmount } from '../../../lib/launcher/solana/curve';
 import { ExplorerLink, ImpactRows, Notice, Row } from './ui';
+import { HoldButton } from '../../HoldButton';
 import { DIVIDER, bpsPercent, fractionToBps, sharePercent } from './uiFormat';
+import { splitShares } from '../../../lib/solana/swap/split';
 import { CREATOR_FEE_SWITCH, feeSplit } from '../../../lib/solana/cpswap/venue';
 import { feeRateText, formatSolPrice, priceText as pricePerToken, tradeCostText, worthText } from '../../../lib/solana/lp/format';
 import { edgePercent } from '../../../lib/solana/route';
@@ -17,6 +19,10 @@ import { PLATFORM_TREASURY_VAULT } from '../../../lib/launcher/solana/curve/prog
 import type { ReviewState, TxFlow } from './useTxFlow';
 import { quoteCoin, type QuoteCoin } from '../../../lib/solana/lp/quotes';
 import { NOTHING_WHY, type PriceReference } from '../../../lib/solana/lp/poolHealth';
+import { holdPress } from '../../../lib/bringIntoView';
+import { shortCheckLine, shortTokenWarning } from '../../../lib/solana/lp/shortWords';
+import { shortLine } from '../../../lib/shortLine';
+import { FinePrint } from '../../ui/FinePrint';
 
 // What the user sees between pressing a Review button and the chain's answer.
 // Every word here is about THIS transaction, and the numbers come from the
@@ -52,6 +58,8 @@ function tradeLamports(s: TxSummary): bigint | null {
       return s.quote.outAmount;
     case 'venue-swap':
       return !s.coin.native ? null : s.paysCoin ? s.amountIn : s.quoted.outAmount;
+    case 'split-swap':
+      return !s.own.coin.native ? null : s.own.paysCoin ? s.own.amountIn + s.aggregator.amountIn : s.own.quoted.outAmount + s.aggregator.quotedOut;
     case 'range-swap':
       return !s.poolLine.quote.native ? null : s.paysCoin ? s.amountIn : s.quotedOut;
     case 'create':
@@ -79,12 +87,41 @@ function FeeSplitRows({ split }: { split: FeeSplitView }) {
     <>
       <Row label="…creator's share" value={SOL(split.creator)} />
       <Row label="…platform's share" value={SOL(split.platform)} />
-      <p className="text-white/40 text-[10px]">
+      <Notice short="Creator's share can go to the platform">
         If the creator&apos;s wallet holds too little SOL to receive its share, that share goes to the platform instead.
-      </p>
+      </Notice>
     </>
   );
 }
+
+/**
+ * The rest of a review (owner, 2026-12-15: text "absolutely minimized, or a drop down"). In view: what leaves the
+ * wallet, what comes back at least, the price, who is paid, and every warning. One press away: the addresses the
+ * program fixes, the fee's parts, where a rent goes. Every row stays in the DOM, so a review built again is still
+ * compared line by line (reviewLines.ts), and the held button lights only the rows in view (HoldButton).
+ */
+const More = ({ children }: { children: ReactNode }) => (
+  <FinePrint summary="Every detail" testId="tx-review-more">
+    {children}
+  </FinePrint>
+);
+
+/** One warning or notice: its few words in view, the whole of it one press away. A line that is already short stays whole. */
+function Folded({ lines, tone = 'warn' }: { lines: readonly string[]; tone?: 'info' | 'warn' }) {
+  return (
+    <>
+      {lines.map((n, i) => (
+        <Notice key={`${i}:${n}`} tone={tone} short={shortCheckLine(n) ?? shortLine(n) ?? undefined}>
+          {n}
+        </Notice>
+      ))}
+    </>
+  );
+}
+
+/** What LPs earn and what the venue keeps of every trade: in view on a review that puts money in (owner, 2026-10-09). */
+const EachTradeRow = ({ config }: { config: LpSummary['config'] }) =>
+  config ? <Row label="Each trade pays" value={`LPs ${Number(feeSplit(config).lpKeepsPct.toFixed(3))}%, the venue ${Number(feeSplit(config).venueTakesPct.toFixed(3))}%`} mono={false} /> : <Row label="Each trade pays" value="not read" mono={false} />;
 
 /** Takes `never`, so a summary kind with no rows below does not compile. */
 function noRowsFor(_summary: never): null {
@@ -139,7 +176,7 @@ export function SummaryRows({
         <>
           <Row label="Token address (mint)" value={summary.mint.toBase58()} />
           {summary.fillsCurve && (
-            <Notice tone="warn">
+            <Notice tone="warn" short={`Fills the curve: at most ${formatSol(summary.maxLamportsIn, 4, { up: true })} SOL is taken`}>
               This buy fills the curve, so this transaction can take at most {`${formatSol(summary.maxLamportsIn, 4, { up: true })} SOL`} of the{' '}
               {SOL(summary.requestedLamports)} you entered. The rest never leaves your wallet.
             </Notice>
@@ -169,7 +206,7 @@ export function SummaryRows({
         <>
           <Row label="Token address (mint)" value={summary.mint.toBase58()} />
           <Row label="Pool it opens" value={summary.pool.toBase58()} />
-          <Notice>
+          <Notice short="Anyone can do this; you pay only the fees below">
             Finishing graduation moves the curve&apos;s SOL and unsold tokens into the pool and burns the pool&apos;s
             LP tokens. Anyone can do it. You pay the transaction fees shown below. The rent for the accounts it opens
             for you is paid back to you inside the same transaction.
@@ -182,7 +219,6 @@ export function SummaryRows({
       return (
         <>
           <Row label="Token address (mint)" value={summary.mint.toBase58()} />
-          <Row label="Pool" value={summary.pool.toBase58()} />
           <Row label="You pay" value={buying ? `${formatSol(summary.amountIn, 4, { up: true })} SOL` : tok(summary.amountIn, decimals, true)} />
           <Row label="You receive (quoted)" value={buying ? tok(summary.quote.outAmount) : SOL(summary.quote.outAmount)} />
           <Row label="You receive at least" value={buying ? tok(summary.minimumAmountOut) : SOL(summary.minimumAmountOut)} />
@@ -192,6 +228,8 @@ export function SummaryRows({
           />
           <PoolCreatorFeeRow quote={summary.quote} buying={buying} sol={(v) => `${formatSol(v, 4, { up: true })} SOL`} tok={(v) => tok(v, decimals, true)} />
           <ImpactRows bps={fractionToBps(summary.quote.priceImpact)} />
+          <More>
+          <Row label="Pool" value={summary.pool.toBase58()} />
           <Notice>
             {buying
               ? 'Your SOL is wrapped into a token account for the swap'
@@ -200,11 +238,14 @@ export function SummaryRows({
               ? ', and that account is closed at the end, so you get plain SOL back.'
               : '. You already had a wrapped SOL account, so it is left open with its balance.'}
           </Notice>
+          </More>
         </>
       );
     }
     case 'venue-swap':
       return <VenueSwapRows summary={summary} />;
+    case 'split-swap':
+      return <SplitSwapRows summary={summary} />;
     case 'lp-deposit':
       return <LpDepositRows summary={summary} />;
     case 'lp-withdraw':
@@ -253,13 +294,13 @@ function CreateReserveRows({ summary }: { summary: Extract<TxSummary, { kind: 'c
       <Row label="Sent to (platform treasury)" value={r.recipient.toBase58()} />
       <Row label="Into its token account" value={r.treasuryToken.toBase58()} />
       <Row label="You pay for that token account" value={rentText} mono={false} />
-      <p className="text-white/55 text-[10px]">
+      <Notice short={treasury.multisig ? 'The treasury can sell its part at any time' : 'Treasury not confirmed as a multisig; it can sell its part'}>
         When this token is created, the platform receives {bpsPercent(r.bps)} of the supply, sent to {treasury.name}.
         {treasury.multisig
           ? ''
           : " This page cannot confirm that account is a multisig: it is not the platform's known Squads vault."}{' '}
         The program does not stop the treasury selling those tokens, including while the curve is live.
-      </p>
+      </Notice>
     </>
   );
 }
@@ -440,13 +481,8 @@ function reviewWarnings(s: TxSummary): string[] {
  */
 function ReviewWarnings({ id, warnings }: { id: string; warnings: string[] }) {
   return (
-    <div id={id} className="space-y-1" data-testid="tx-review-warnings" data-review-line="warning">
-      <Notice tone="warn">Read these warnings first. Nothing here stops you signing, and each one is a risk to what you put in:</Notice>
-      <ul className="list-disc pl-4 text-amber-300/90 space-y-0.5 [overflow-wrap:anywhere]">
-        {warnings.map((w, i) => (
-          <li key={`${i}:${w}`}>{w}</li>
-        ))}
-      </ul>
+    <div id={id} data-testid="tx-review-warnings" data-review-line="warning">
+      <Folded lines={warnings} />
     </div>
   );
 }
@@ -455,12 +491,13 @@ function ReviewWarnings({ id, warnings }: { id: string; warnings: string[] }) {
 const TRANSFER_FEE_LABEL = 'The token’s own transfer fee';
 const KEPT_BY_TOKEN = 'kept by the token for its fee collector, not by the pool or this site';
 
+/** The pool's own facts, in "Every detail": the token's address stays in view. */
 function LpPoolRows({ summary }: { summary: LpSummary }) {
   return (
     <>
       <Row label="Pool" value={summary.pool.toBase58()} />
       <Row label="Pool kind" value={poolKindText(summary)} mono={false} />
-      <Row label="Token (mint)" value={summary.tokenMint.toBase58()} />
+      <Row label="Paired with" value={summary.quote.symbol} mono={false} />
     </>
   );
 }
@@ -477,9 +514,7 @@ function LpDepositRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'lp
   const unused = s.max.quote > s.quoted.quote ? s.max.quote - s.quoted.quote : 0n;
   return (
     <>
-      <LpPoolRows summary={s} />
-      <Row label="Fee tier" value={<FeeTierValue config={s.config} enableCreatorFee={s.enableCreatorFee} />} mono={false} />
-      <Row label="Paired with" value={q.symbol} mono={false} />
+      <Row label="Token (mint)" value={s.tokenMint.toBase58()} />
       <Row label="You put in about" value={`${coinAbout(s.quoted.quote, q)} and ${tok(s.quoted.token)} tokens`} mono={false} />
       <Row label="At most" value={`${coinExact(s.max.quote, q)} and ${unitsExact(s.max.token, s.tokenDecimals)} tokens${limited}`} mono={false} />
       {s.transferFee && (
@@ -497,22 +532,13 @@ function LpDepositRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'lp
       <Row label="Your share of the pool" value={`${shareText(s.sharePct.before)} → ${shareText(s.sharePct.after)}`} />
       {!s.restart && <Row label="Price check" value={pricedText(s.price, q)} mono={false} line="market" />}
       {s.priceGap && <Row label="Estimated cost of that gap" value={gapCostText(s.priceGap, q)} mono={false} line="market" />}
+      <EachTradeRow config={s.config} />
+      <TokenWarnings warnings={s.tokenWarnings} />
+      <Folded lines={s.notices} />
+      <More>
+      <LpPoolRows summary={s} />
+      <Row label="Fee tier" value={<FeeTierValue config={s.config} enableCreatorFee={s.enableCreatorFee} />} mono={false} />
       <Row label="Pool fee to add" value="none" mono={false} />
-      {s.tokenWarnings.length > 0 && (
-        <div className="space-y-1">
-          <Notice tone="warn">Read these about this token first:</Notice>
-          <ul className="list-disc pl-4 text-amber-300/90 space-y-0.5 [overflow-wrap:anywhere]">
-            {s.tokenWarnings.map((w) => (
-              <li key={w.code}>{w.text}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {s.notices.map((n) => (
-        <Notice key={n} tone="warn">
-          {n}
-        </Notice>
-      ))}
       <Notice>
         {!q.native
           ? `Your ${q.symbol} is spent straight from your own ${q.symbol} account. Nothing is wrapped, and what the pool does not use never leaves that account.`
@@ -520,6 +546,7 @@ function LpDepositRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'lp
             ? 'Your SOL is wrapped into a token account for the deposit, and the account is closed at the end, so anything not used comes back as plain SOL.'
             : `You already hold ${formatSol(s.wsolHeldBefore, 9)} wrapped SOL. None of it is spent. Up to ${solExact(unused)} of this deposit that the pool does not use stays in that account as wrapped SOL; your wallet app can unwrap it.`}
       </Notice>
+      </More>
     </>
   );
 }
@@ -557,10 +584,7 @@ function LpWithdrawRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'l
   const q = s.quote;
   return (
     <>
-      <LpPoolRows summary={s} />
-      <Row label="Paired with" value={q.symbol} mono={false} />
-      <Row label="Pool shares you give back" value={`${shares(s.lpAmount)}${ofYours ? ` (${ofYours} of yours)` : ''}`} mono={false} />
-      {s.claim && <Notice>Just enough of your shares to pay out the fees they earned. The rest stay in the pool.</Notice>}
+      {s.claim && <Notice short="Only the fees come out; your stake stays in">Just enough of your shares to pay out the fees they earned. The rest stay in the pool.</Notice>}
       {s.all && <Notice>This is all of your share in this pool.</Notice>}
       <Row label="You get about" value={`${coinAbout(s.quoted.quote, q)} and ${tok(s.quoted.token)} tokens`} mono={false} />
       <Row label="You get at least" value={`${coinExact(s.min.quote, q)} and ${unitsExact(s.min.token, s.tokenDecimals)} tokens`} mono={false} />
@@ -571,7 +595,12 @@ function LpWithdrawRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'l
           mono={false}
         />
       )}
+      <Folded lines={s.notices} />
+      <More>
+      <Row label="Token (mint)" value={s.tokenMint.toBase58()} />
+      <Row label="Pool shares you give back" value={`${shares(s.lpAmount)}${ofYours ? ` (${ofYours} of yours)` : ''}`} mono={false} />
       <Row label="You keep" value={s.keep > 0n ? `${shares(s.keep)} pool shares` : 'none in this pool'} mono={false} />
+      <LpPoolRows summary={s} />
       <Row
         words
         label="The tokens arrive in"
@@ -596,11 +625,7 @@ function LpWithdrawRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'l
         <Row label={`The ${q.symbol} arrives in`} value={`your own ${q.symbol} account (its address was not read)`} mono={false} />
       )}
       <Row label="Pool fee to take out" value="none" mono={false} />
-      {s.notices.map((n) => (
-        <Notice key={n} tone="warn">
-          {n}
-        </Notice>
-      ))}
+      </More>
     </>
   );
 }
@@ -617,15 +642,29 @@ const mintAuthorityLine = (q: QuoteCoin) => `Whoever holds that mint authority c
 function openingPriceText(p: Extract<TxSummary, { kind: 'lp-create' }>['price'], q: QuoteCoin): string {
   if ((p.state === 'agrees' || p.state === 'disagrees') && p.against === 'outside') {
     const d = (Math.abs(p.diff) * 100).toFixed(1);
-    const line = `1 token = ${formatSolPrice(p.pool)} ${q.symbol}. Market (Jupiter, read just now): ${formatSolPrice(p.reference)} ${q.symbol}, ${d}% ${p.diff >= 0 ? 'above' : 'below'}`;
+    const line = `1 token = ${formatSolPrice(p.pool)} ${q.symbol}, ${d}% ${p.diff >= 0 ? 'above' : 'below'} the market`;
     return p.state === 'disagrees' ? `${line}. ${OFF_PRICE}` : line;
   }
   // The opening price is still said: with no market, it is the only price there is. It
   // names what has no price: the token, or the coin the pool is paired with.
   if (p.state === 'no-market') {
-    return `1 token = ${formatSolPrice(p.pool)} ${q.symbol}. ${noPriceClause(p.of, q)}, so there is nothing to compare it with: you are setting the price yourself`;
+    return `1 token = ${formatSolPrice(p.pool)} ${q.symbol}. No market price${p.of === 'coin' ? ` in ${q.symbol}` : ''}: you set it`;
   }
   return pricedText(p, q);
+}
+
+/** The token's own warnings, each in its few words. Opening a pool adds what a mint authority can do to it. */
+function TokenWarnings({ warnings, mintLine }: { warnings: Extract<TxSummary, { kind: 'lp-create' }>['tokenWarnings']; mintLine?: string }) {
+  return (
+    <>
+      {warnings.map((w) => (
+        <Notice key={w.code} tone="warn" short={shortTokenWarning(w.code) ?? shortLine(w.text) ?? undefined}>
+          {w.text}
+          {w.code === 'mint-authority' && mintLine ? ` ${mintLine}` : ''}
+        </Notice>
+      ))}
+    </>
+  );
 }
 
 /** Opening a pool. Every value from the prepared transaction: the amounts from its bytes, the fee and rents as read while preparing. */
@@ -636,24 +675,12 @@ function LpCreateRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'lp-
   const lockedShares = s.supply - s.lpAmount;
   const pct = s.supply > 0n ? Number((s.lpAmount * 1_000_000n) / s.supply) / 10_000 : 0;
   const q = s.quote;
+  const cost = s.createFee + s.rents.neverRefunded + s.rents.lpAccount + s.nameRecord.rent + s.nameRecord.metaplexFee;
   return (
     <>
-      <Row label="Pool" value={s.pool.toBase58()} />
-      <Row
-        label="Pool kind"
-        value={
-          s.origin === 'standard'
-            ? 'Standard address for fee tier 1'
-            : 'Its own address: the standard address is taken, so this pool gets a new address made in this browser'
-        }
-        mono={false}
-      />
-      <Row label="Token (mint)" value={s.tokenMint.toBase58()} />
-      <Row label="Paired with" value={q.symbol} mono={false} />
-      {/* Opened with cp-swap's `initialize`, which switches the new pool's creator fee off. */}
-      <Row label="Fee tier" value={<FeeTierValue config={s.config} enableCreatorFee={CREATOR_FEE_SWITCH.publicOpen} />} mono={false} />
-      {/* Sentences break only between words (mono={false}); only an address row breaks anywhere. */}
-      <Row label="You put in" value={`${coinExact(s.put.quote, q)} and ${unitsExact(s.put.token, s.tokenDecimals)} tokens, exactly`} mono={false} />
+      {/* Sentences break only between words (mono={false}); only an address row breaks anywhere.
+          The token's own address heads the form this review is in, and is in Every detail too. */}
+      <Row label="You put in" value={`${coinExact(s.put.quote, q)} and ${unitsExact(s.put.token, s.tokenDecimals)} tokens`} mono={false} />
       {s.transferFee && (
         <Row
           label={TRANSFER_FEE_LABEL}
@@ -663,59 +690,62 @@ function LpCreateRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'lp-
       )}
       <Row label="Opening price" value={openingPriceText(s.price, q)} mono={false} line="market" />
       {s.priceGap && <Row label="Estimated cost of that gap" value={gapCostText(s.priceGap, q)} mono={false} line="market" />}
-      <Row label="Opens for trading" value="At once (one second after it lands)" mono={false} />
-      <Row
-        label="Fee to open the pool"
-        value={`${solExact(s.createFee)}, paid to the team's vault (into ${s.feeReceiver.toBase58()}, the account the pool program fixes); not refundable`}
-        mono={false}
-      />
-      <Row
-        label="Account deposits that never come back"
-        value={`${solExact(s.rents.neverRefunded)} (the pool, its price record, its share token and its two vaults; none can be closed)`}
-        mono={false}
-      />
-      <Row
-        label="Name record of the pool share"
-        value={`${solExact(s.nameRecord.rent + s.nameRecord.metaplexFee)}: ${solExact(s.nameRecord.metaplexFee)} is Metaplex's fee for making it, ${solExact(s.nameRecord.rent)} stays in the record for good. It gives the share its name and picture in wallets; the team gets none of it`}
-        mono={false}
-      />
-      <Row label="Your pool-share account" value={`${solExact(s.rents.lpAccount)} (it comes back if you close that account later)`} mono={false} />
-      <Row label="You get" value={`${shares(s.lpAmount)} pool shares, exactly`} mono={false} />
-      <Row
-        label="Locked in the pool forever"
-        value={`${shares(lockedShares)} pool shares (${lockedShares.toString()} of the smallest unit), worth about ${coinAbout(s.locked.quote, q)} and ${tok(s.locked.token)} tokens at these amounts`}
-        mono={false}
-      />
+      {/* The one part that can come back (the share account's deposit) is its own row in Every detail. */}
+      <Row label="Costs to open" value={`${formatSol(cost, 4, { up: true })} SOL, not refundable`} mono={false} />
       <Row label="Your share of the pool" value={shareText(pct)} mono={false} />
-      {s.tokenWarnings.length > 0 && (
-        <div className="space-y-1">
-          <Notice tone="warn">Read these about this token first:</Notice>
-          <ul className="list-disc pl-4 text-amber-300/90 space-y-0.5 [overflow-wrap:anywhere]">
-            {s.tokenWarnings.map((w) => (
-              <li key={w.code}>{w.text}</li>
-            ))}
-            {s.tokenWarnings.some((w) => w.code === 'mint-authority') && <li>{mintAuthorityLine(q)}</li>}
-          </ul>
-        </div>
-      )}
-      {s.notices.map((n) => (
-        <Notice key={n} tone="warn">
-          {n}
-        </Notice>
-      ))}
-      <Notice>
-        {!q.native
-          ? `Your ${q.symbol} is spent straight from your own ${q.symbol} account. Nothing is wrapped. The fee to open, the account deposits and the name record are paid in SOL.`
-          : s.unwrapsWsol
-            ? 'Your SOL is wrapped into a token account for the opening, and that account is closed in the same transaction.'
-            : `You already hold ${formatSol(s.wsolHeldBefore, 9)} wrapped SOL. None of it is spent.`}
-      </Notice>
+      <EachTradeRow config={s.config} />
+      <TokenWarnings warnings={s.tokenWarnings} mintLine={mintAuthorityLine(q)} />
+      <Folded lines={s.notices} />
       {s.origin === 'other' && (
-        <Notice tone="warn">
+        <Notice tone="warn" short="Your wallet will show a second signature">
           Your wallet will show that this transaction needs a second signature. That is the new pool&apos;s own address: this
           page signs it after you, then forgets the key.
         </Notice>
       )}
+      <More>
+      <Row label="Token (mint)" value={s.tokenMint.toBase58()} />
+      <Row label="Pool" value={s.pool.toBase58()} />
+      {(s.price.state === 'agrees' || s.price.state === 'disagrees') && s.price.against === 'outside' && (
+        <Row label="Market price" value={`${formatSolPrice(s.price.reference)} ${q.symbol} (Jupiter, read just now)`} mono={false} line="market" />
+      )}
+      <Row
+        label="Pool kind"
+        value={
+          s.origin === 'standard'
+            ? 'Standard address for fee tier 1'
+            : 'Its own address: the standard address is taken, so this pool gets a new address made in this browser'
+        }
+        mono={false}
+      />
+      <Row label="Paired with" value={q.symbol} mono={false} />
+      {/* Opened with cp-swap's `initialize`, which switches the new pool's creator fee off. */}
+      <Row label="Fee tier" value={<FeeTierValue config={s.config} enableCreatorFee={CREATOR_FEE_SWITCH.publicOpen} />} mono={false} />
+      <Row label="Opens for trading" value="At once (one second after it lands)" mono={false} />
+      <Row
+        label="Fee to open the pool"
+        value={`${solExact(s.createFee)}, to the team's vault, not refundable`}
+        mono={false}
+      />
+      <Row label="Fee account of the team's vault" value={s.feeReceiver.toBase58()} />
+      <Row label="Account deposits that never come back" value={solExact(s.rents.neverRefunded)} mono={false} />
+      <Row
+        label="Name record of the pool share"
+        value={`${solExact(s.nameRecord.rent + s.nameRecord.metaplexFee)}, never returned (${solExact(s.nameRecord.metaplexFee)} is Metaplex's fee)`}
+        mono={false}
+      />
+      <Row label="Your pool-share account" value={`${solExact(s.rents.lpAccount)}, back if you close it later`} mono={false} />
+      <Row label="You get" value={`${shares(s.lpAmount)} pool shares`} mono={false} />
+      <Row
+        label="Locked in the pool forever"
+        value={`${shares(lockedShares)} pool shares, worth about ${coinAbout(s.locked.quote, q)} and ${tok(s.locked.token)} tokens`}
+        mono={false}
+      />
+      {!q.native ? (
+        <Notice>The fee to open, the account deposits and the name record are paid in SOL.</Notice>
+      ) : (
+        !s.unwrapsWsol && <Notice>You already hold {formatSol(s.wsolHeldBefore, 9)} wrapped SOL. None of it is spent.</Notice>
+      )}
+      </More>
     </>
   );
 }
@@ -772,10 +802,7 @@ function VenueSwapRows({ summary: s }: { summary: Extract<TxSummary, { kind: 've
   const coinUp = (v: bigint) => coinAbout(v, q, true);
   return (
     <>
-      <Row label="Pool" value={s.pool.toBase58()} />
-      <Row label="Pool kind" value={poolKindText(s)} mono={false} />
       <Row label="Token (mint)" value={s.tokenMint.toBase58()} />
-      <Row label="Paired with" value={q.symbol} mono={false} />
       <Row label="You pay" value={pay(s.amountIn, true)} />
       <Row label="You receive (quoted)" value={get(s.quoted.outAmount)} />
       <Row label="You receive at least" value={get(s.minimumAmountOut, true)} />
@@ -795,11 +822,11 @@ function VenueSwapRows({ summary: s }: { summary: Extract<TxSummary, { kind: 've
       {/* Measured against the pool's price before the trade, so the pool fee is inside it. */}
       <ImpactRows bps={fractionToBps(s.quoted.priceImpact)} label="Price impact (pool fee included)" />
       <Row label="Compared with Jupiter" value={venueRouteText(s)} mono={false} line="market" />
-      {s.notices.map((n) => (
-        <Notice key={n} tone="warn">
-          {n}
-        </Notice>
-      ))}
+      <Folded lines={s.notices} />
+      <More>
+      <Row label="Pool" value={s.pool.toBase58()} />
+      <Row label="Pool kind" value={poolKindText(s)} mono={false} />
+      <Row label="Paired with" value={q.symbol} mono={false} />
       <Notice>
         {!q.native
           ? s.paysCoin
@@ -811,6 +838,80 @@ function VenueSwapRows({ summary: s }: { summary: Extract<TxSummary, { kind: 've
                 : '. You already had a wrapped SOL account, so it is left open with its balance.'
             }`}
       </Notice>
+      </More>
+    </>
+  );
+}
+
+/**
+ * One order cut between one of our pools and Jupiter, in one transaction. Each part's
+ * amounts are decoded from the transaction; the comparison is with what each venue quoted
+ * for the whole order just before it was built. Both parts fill, or neither does.
+ */
+function SplitSwapRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'split-swap' }> }) {
+  const o = s.own;
+  const a = s.aggregator;
+  const q = o.coin;
+  const tokenName = quoteCoin(o.tokenMint.toBase58())?.symbol ?? 'tokens';
+  const tok = (v: bigint, exact = false) => `${exact ? unitsExact(v, o.tokenDecimals) : tokenText(v, o.tokenDecimals)} ${tokenName}`;
+  const coin = (v: bigint, exact = false) => (exact ? coinExact(v, q) : coinAbout(v, q));
+  const [pay, get] = o.paysCoin ? [coin, tok] : [tok, coin];
+  const tokUp = (v: bigint) => `${tokenText(v, o.tokenDecimals, undefined, true)} ${tokenName}`;
+  const coinUp = (v: bigint) => coinAbout(v, q, true);
+  const amountIn = o.amountIn + a.amountIn;
+  const quoted = o.quoted.outAmount + a.quotedOut;
+  const more = (than: bigint) => (than > 0n && quoted > than ? edgePercent(Number(quoted - than) / Number(than)) : null);
+  const thanOwn = more(s.ownOnly);
+  const thanJupiter = more(s.aggregatorOnly);
+  // Our best range pool, which takes no part in a split: as the form showed it, when one quoted.
+  const thanRange = s.rangeOnly > 0n ? more(s.rangeOnly) : null;
+  const range = s.rangeOnly > 0n ? `. ${thanRange ? `${thanRange} more` : 'More'} than all in our range pool, as the form showed it` : '';
+  return (
+    <>
+      <Row label="Route" value={`Split: ${splitShares(o.amountIn, a.amountIn)[0]} in our pool, ${splitShares(o.amountIn, a.amountIn)[1]} through ${a.label}`} mono={false} />
+      <Row label="Token (mint)" value={o.tokenMint.toBase58()} />
+      <Row label="You pay" value={pay(amountIn, true)} />
+      <Row label="You receive (quoted)" value={get(quoted)} />
+      <Row label="You receive at least" value={get(o.minimumAmountOut + a.minimumAmountOut, true)} />
+      <Row
+        label="Compared with one route"
+        value={`${thanOwn ? `${thanOwn} more than all in our pool` : 'more than all in our pool'}, and ${thanJupiter ? `${thanJupiter} more than all through ${a.label}` : `more than all through ${a.label}`}, as each quoted just before this was built${range}`}
+        mono={false}
+        line="market"
+      />
+      <Row
+        label={`${a.label}: site fee`}
+        value={a.feeBps > 0 ? `${bpsPercent(BigInt(a.feeBps))} of this part, to the venue's own fee account; what you receive is after it` : 'None on this pair'}
+        mono={false}
+      />
+      <Folded lines={s.notices} />
+      <More>
+      <Row label="Paired with" value={q.symbol} mono={false} />
+      <Row label="Our pool" value={o.pool.toBase58()} />
+      <Row label="Our pool: you pay" value={pay(o.amountIn, true)} />
+      <Row label="Our pool: you receive at least" value={get(o.minimumAmountOut, true)} />
+      <Row label="Our pool: pool fee (inside what you pay)" value={`${(o.paysCoin ? coinUp : tokUp)(o.quoted.result.tradeFee)} (${feeRateText(o.config.tradeFeeRate)})`} />
+      <PoolCreatorFeeRow quote={o.quoted} buying={o.paysCoin} sol={coinUp} tok={tokUp} />
+      <Row label={`${a.label}: you pay`} value={pay(a.amountIn, true)} />
+      <Row label={`${a.label}: you receive at least`} value={get(a.minimumAmountOut, true)} />
+      {a.via.length > 0 && <Row label={`${a.label}: through`} value={a.via.join(', ')} mono={false} />}
+      <Notice>Both parts are in one transaction: if either would pay less than its floor, neither fills, and only the network fee is spent.</Notice>
+      {/* What the route opens hangs on the chain when it runs (submit.ts): tested again, and what is left said. */}
+      <Notice>
+        After your wallet signs, the test is run once more just before sending, and if it no longer matches this screen, nothing is sent. Between that test and the network running it (a few seconds), only each part&apos;s floor still holds.
+      </Notice>
+      <Notice>
+        {!q.native
+          ? o.paysCoin
+            ? `Your ${q.symbol} is spent straight from your own ${q.symbol} account. Nothing is wrapped.`
+            : `The ${q.symbol} is paid straight into your own ${q.symbol} account. Nothing is wrapped.`
+          : `${o.paysCoin ? 'Your SOL is wrapped into a token account for both parts' : 'Both parts pay out wrapped SOL'}${
+              s.unwrapsWsol
+                ? ', and that account is closed at the end, so you get plain SOL back.'
+                : '. You already had a wrapped SOL account, so it is left open with its balance.'
+            }`}
+      </Notice>
+      </More>
     </>
   );
 }
@@ -830,7 +931,6 @@ function RangeSwapRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'ra
   const [pay, get] = s.paysCoin ? [coin, tok] : [tok, coin];
   return (
     <>
-      <Row label="Range pool" value={l.pool.toBase58()} />
       <Row label="Token (mint)" value={l.tokenMint.toBase58()} />
       <Row label="Paired with" value={q.symbol} mono={false} />
       <Row label="You pay" value={pay(s.amountIn, true)} />
@@ -846,11 +946,9 @@ function RangeSwapRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'ra
       {!venue.elsewhere && <Notice>{venue.where}</Notice>}
       <Row label="Price bands it may cross" value={String(s.bandsCrossed)} mono={false} />
       <Row label="Compared with Jupiter" value={routeText(s.aggregator, s.quotedOut)} mono={false} line="market" />
-      {s.notices.map((n) => (
-        <Notice key={n} tone="warn">
-          {n}
-        </Notice>
-      ))}
+      <Folded lines={s.notices} />
+      <More>
+      <Row label="Range pool" value={l.pool.toBase58()} />
       <Notice>
         {!q.native
           ? s.paysCoin
@@ -862,6 +960,7 @@ function RangeSwapRows({ summary: s }: { summary: Extract<TxSummary, { kind: 'ra
                 : '. You already had a wrapped SOL account, so it is left open with its balance.'
             }`}
       </Notice>
+      </More>
     </>
   );
 }
@@ -901,7 +1000,7 @@ function deltaRow(t: PreparedTx['simulated']['tokenDeltas'][number], prepared: P
   // both its name and its decimals come from the summary's coin. So a wrong or missing tag
   // cannot call it wrapped SOL, and a token with 9 decimals cannot make 250 USDC read as 0.25.
   // A swap from the swap page names its pool's coin the same way.
-  const poolCoin = isLpSummary(summary) ? summary.quote : summary.kind === 'venue-swap' ? summary.coin : 'poolLine' in summary ? summary.poolLine.quote : null;
+  const poolCoin = isLpSummary(summary) ? summary.quote : summary.kind === 'venue-swap' ? summary.coin : summary.kind === 'split-swap' ? summary.own.coin : 'poolLine' in summary ? summary.poolLine.quote : null;
   const coin = poolCoin && !poolCoin.native && t.mint.toBase58() === poolCoin.mint ? poolCoin : null;
   if (coin) return { label: `Test run: your ${coin.symbol} changes by`, value: `${sign}${tokenText(amount, coin.decimals)}` };
   // A range take-out watches a reward's own account untagged: named by the reward's coin. A coin
@@ -963,24 +1062,25 @@ const TEST_RUN_LABEL: Record<TokenRole, string> = {
 /** The test-run line for an account, said for what this kind of transaction does with it. */
 function testRunLabel(kind: TxKind, role: TokenRole): string {
   // An opening's `treasury` account is the pool program's fee account, owned by the team's vault.
-  if (kind === 'lp-create' && role === 'treasury') return "Test run: the team's vault account gains, in SOL (the fee, plus any SOL that account was already holding)";
+  if (kind === 'lp-create' && role === 'treasury') return "Test run: the team's vault gains, in SOL (the fee, plus any already there)";
   return TEST_RUN_LABEL[role];
 }
 
 /** What the one-time account rent line is called, per kind. A Record, so a new kind must say. */
 const RENT_ROW_LABEL: Record<TxKind, string> = {
-  create: "One-time account rent (your token, its curve and vault, the treasury's token account, any token account of yours)",
+  create: "One-time account rent (your token, its curve and the curve's token account, the treasury's token account, any token account of yours)",
   buy: 'One-time account rent',
   sell: 'One-time account rent',
   migrate: 'One-time account rent',
   'pool-buy': 'One-time account rent',
   'pool-sell': 'One-time account rent',
   'venue-swap': 'One-time deposit for your new token account (it stays in that account)',
+  'split-swap': 'One-time deposit for your new token account (it stays in that account)',
   'lp-deposit': 'One-time deposit for your new token account (it stays in that account)',
   'lp-withdraw': 'One-time deposit for your new token account (it stays in that account)',
   'lp-restart': 'One-time deposit for your new token account (it stays in that account)',
   'lp-create':
-    "One-time account deposits: the new pool's own accounts (never returned) and your pool-share account (yours to close later)",
+    "One-time deposits (only your share account's comes back)",
   'range-open': 'One-time deposits: your position and its NFT (back when you close it), and any new price band of the pool (never returned)',
   'range-remove': 'One-time deposit for a new token account of yours (it stays in that account)',
   'range-close': 'One-time deposit for a new token account of yours (it stays in that account)',
@@ -1001,6 +1101,14 @@ function rentRowLabel(prepared: PreparedTx): string {
       ? `One-time deposits for your new token account and your new ${s.quote.symbol} account (each stays in its own account)`
       : `One-time deposit for your new ${s.quote.symbol} account (it stays in that account)`;
   }
+  // A split: a venue on the aggregator's route may open an account for the wallet too. Its
+  // deposit is in the line's amount, as the test run measured it.
+  const theirs = (prepared.simulated.opened ?? []).reduce((n, o) => n + o.deposit, 0n);
+  if (s.kind === 'split-swap' && theirs > 0n) {
+    return prepared.fees.newAccountRentLamports > theirs
+      ? `One-time deposits for your new token account and for a new account ${s.aggregator.label}'s part opens (each stays in its own account)`
+      : `One-time deposit for a new account ${s.aggregator.label}'s part opens (it stays in that account)`;
+  }
   return RENT_ROW_LABEL[prepared.kind];
 }
 
@@ -1008,8 +1116,19 @@ export function FeeRows({ prepared, decimals, coinName }: { prepared: PreparedTx
   const f = prepared.fees;
   const base = tradeLamports(prepared.summary);
   const share = base !== null && base > 0n ? sharePercent(f.priorityLamports, base) : null;
+  // An opening's own "Costs to open" row is in view with the same figure: the test run's goes with the rest of it.
+  const solChange = <Row label="Test run: your SOL changes by" value={signedSol(prepared.simulated.signerLamportsDelta)} line="fee" />;
+  const folded = prepared.summary.kind === 'lp-create' && !prepared.summary.quote.native;
   return (
     <>
+      {!folded && solChange}
+      {!f.priorityFeeRead && (
+        <Notice tone="warn" line="fee" short="No priority fee: it may land slowly">
+          The current fee level could not be read, so no priority fee is added. It may take longer to land.
+        </Notice>
+      )}
+      <FinePrint summary="Fees and the test run" testId="tx-review-fees">
+      {folded && solChange}
       <Row label="Network fee" value={`${formatSol(f.baseLamports, 4, { up: true })} SOL`} line="fee" />
       <Row
         line="fee"
@@ -1020,11 +1139,6 @@ export function FeeRows({ prepared, decimals, coinName }: { prepared: PreparedTx
             : `${formatSol(f.priorityLamports, 4, { up: true })} SOL${share ? ` (${share} of this trade)` : ''}`
         }
       />
-      {!f.priorityFeeRead && (
-        <Notice tone="warn" line="fee">
-          The current fee level could not be read, so no priority fee is added. It may take longer to land.
-        </Notice>
-      )}
       {f.newAccountRentLamports > 0n && (
         <Row label={rentRowLabel(prepared)} value={solExact(f.newAccountRentLamports)} />
       )}
@@ -1034,7 +1148,6 @@ export function FeeRows({ prepared, decimals, coinName }: { prepared: PreparedTx
           test run below includes everything.
         </p>
       )}
-      <Row label="Test run: your SOL changes by" value={signedSol(prepared.simulated.signerLamportsDelta)} line="fee" />
       {prepared.simulated.tokenDeltas
         .filter((t) => t.delta !== 0n)
         .map((t) => (
@@ -1048,6 +1161,7 @@ export function FeeRows({ prepared, decimals, coinName }: { prepared: PreparedTx
           line="fee"
         />
       ))}
+      </FinePrint>
     </>
   );
 }
@@ -1060,6 +1174,7 @@ const TITLES: Record<PreparedTx['kind'], string> = {
   'pool-buy': 'Review your pool buy',
   'pool-sell': 'Review your pool sell',
   'venue-swap': 'Review your swap',
+  'split-swap': 'Review your split swap',
   'lp-deposit': 'Review: add liquidity',
   'lp-withdraw': 'Review: remove liquidity',
   'lp-create': 'Review: open a pool',
@@ -1110,7 +1225,9 @@ export function TxReview({
       <div className="pt-2 space-y-1.5" style={DIVIDER}>
         <FeeRows prepared={prepared} decimals={prepared.kind === 'create' ? 6 : decimals} coinName={coinName} />
       </div>
-      <Notice tone="good">Test run passed: the network ran this exact transaction without sending it.</Notice>
+      <Notice tone="good" short="Test run passed">
+        Test run passed: the network ran this exact transaction without sending it.
+      </Notice>
     </div>
   );
 }
@@ -1129,14 +1246,11 @@ function ReviewChanged({ changed, boxRef }: { changed: NonNullable<ReviewState['
   return (
     <div ref={boxRef} tabIndex={-1} role="alert" className="text-amber-300/90 space-y-1 outline-none" data-testid="tx-review-changed">
       {k === 0 && g === 0 ? (
-        <p>
-          This review was built again on fresh numbers, and this page cannot say it is the same as the one you were
-          reading. Read it through again before you sign.
-        </p>
+        <p>Built again on fresh numbers, and it may not be the same: read it through again before you sign.</p>
       ) : (
         <>
           <p>
-            This review was built again on fresh numbers.{' '}
+            Built again on fresh numbers.{' '}
             {k > 0
               ? `${k} ${k === 1 ? 'line reads' : 'lines read'} differently now:`
               : `${g === 1 ? 'This line is' : 'These lines are'} no longer on it:`}
@@ -1144,7 +1258,7 @@ function ReviewChanged({ changed, boxRef }: { changed: NonNullable<ReviewState['
           {k > 0 && list(changed.now)}
           {k > 0 && g > 0 && <p>In place of:</p>}
           {g > 0 && list(changed.gone)}
-          <p>Every other line reads as it did. Sign in wallet if this is still what you want.</p>
+          <p>Nothing else changed.</p>
         </>
       )}
     </div>
@@ -1159,13 +1273,13 @@ function ReviewChanged({ changed, boxRef }: { changed: NonNullable<ReviewState['
  */
 function signStatus(s: ReviewState): string {
   if (s.renewing) {
-    return 'Getting fresh numbers and test-running it again before your wallet opens. It opens unless something you would sign for has changed.';
+    return 'Getting fresh numbers. Your wallet opens unless something you would sign for has changed.';
   }
   if (s.checking) return 'Checking the network before your wallet opens…';
   if (s.expired) {
-    return 'Your wallet did not open: the network moved on while this was checked. Sign in wallet builds it again on fresh numbers.';
+    return 'Your wallet did not open: the network moved on. Press again for fresh numbers.';
   }
-  return 'Your wallet will show this transaction next. Sign only if it matches what is above.';
+  return 'Sign only if your wallet shows the same.';
 }
 
 /**
@@ -1182,7 +1296,7 @@ function MovedLines({ moved }: { moved: { now: string[]; gone: string[] } }) {
   );
   return (
     <div className="text-white/55 space-y-1" data-testid="tx-moved">
-      <p>Built again on fresh numbers before your wallet opened. These moved with the market, the network&apos;s fees or the chain&apos;s clock since you read the review; every other line, and every instruction, is the same:</p>
+      <p>Fresh numbers: only these moved, with the market, the fees or the clock:</p>
       {moved.now.length > 0 && list(moved.now)}
       {moved.gone.length > 0 && <p>{moved.now.length > 0 ? 'In place of:' : 'No longer on it:'}</p>}
       {moved.gone.length > 0 && list(moved.gone)}
@@ -1213,7 +1327,19 @@ function unknownLine(kind: TxKind | undefined): string {
   }
 }
 
-const EXPIRED_TEXT ='Did not go through, and it can no longer go through. Nothing was charged. It is safe to try again.';
+/** The same risk in a few words, in view. */
+function unknownShort(kind: TxKind | undefined): string {
+  switch (kind) {
+    case 'lp-withdraw':
+      return 'It may still land: a second one could take out more';
+    case 'lp-create':
+      return 'It may still land: a second one could open two pools';
+    default:
+      return 'It may still land: a second one could pay twice';
+  }
+}
+
+const EXPIRED_TEXT = 'Did not go through. Nothing was charged: it is safe to try again.';
 
 const NOT_SENT_COPY: Record<NotSent['stage'], string> = {
   gate: 'Not sent. The launch door did not open for this wallet, so nothing was uploaded, built or signed.',
@@ -1221,6 +1347,15 @@ const NOT_SENT_COPY: Record<NotSent['stage'], string> = {
   simulate: 'Not sent. A test run of this transaction was refused, so we did not ask your wallet to sign it.',
   sign: 'Not sent. Your wallet did not sign it.',
   send: 'Not sent. The network turned it away before running it.',
+};
+/** The same in a few words, in view: that nothing was sent, and what stopped it. */
+const NOT_SENT_SHORT: Record<NotSent['stage'] | 'retry', string> = {
+  gate: 'Not sent: the launch door did not open',
+  build: 'Not sent: it could not be built',
+  simulate: 'Not sent: its test run was refused',
+  sign: 'Not sent: your wallet did not sign it',
+  send: 'Not sent: the network turned it away',
+  retry: 'Not sent: a check could not run. Try again',
 };
 /** A not-sent whose check could not run (NotSent.retry): no verdict on the transaction. */
 const NOT_READ_COPY = 'Not sent. A check this transaction needs could not be run just now, so we did not ask your wallet to sign it. Asking again may work.';
@@ -1257,6 +1392,9 @@ export function TxOutcomeCard({
   /** Under "Done" on a confirmed one: what landed and where to go next, from a panel that says so. */
   confirmedNext?: ReactNode;
 }) {
+  // Every button here ends the outcome and the form is drawn where this card was: a double tap's
+  // second tap must not press what slides under the finger (often Review, which builds again).
+  const reset = () => { holdPress(); onReset(); };
   // Done is news; everything else needs the user to read it before acting.
   const a11y = {
     ref: boxRef,
@@ -1272,7 +1410,7 @@ export function TxOutcomeCard({
           {confirmedNext}
           <SignatureRow signature={outcome.signature} />
           {explorerUrl && <ExplorerLink href={explorerUrl} />}
-          <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
+          <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
             Close
           </button>
         </div>
@@ -1280,12 +1418,14 @@ export function TxOutcomeCard({
     case 'reverted':
       return (
         <div {...a11y} data-testid="tx-outcome" data-status="reverted">
-          <Notice tone="bad">It did not go through. The network ran it and the program refused it.</Notice>
-          {outcome.message && <Notice>{outcome.message}</Notice>}
+          <Notice tone="bad" short="It did not go through">
+            It did not go through. The network ran it and the program refused it.
+          </Notice>
+          {outcome.message && <Folded tone="info" lines={[outcome.message]} />}
           <Notice>{feesSpentText(fees)}</Notice>
           <SignatureRow signature={outcome.signature} />
           {explorerUrl && <ExplorerLink href={explorerUrl} />}
-          <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
+          <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
             Start over
           </button>
         </div>
@@ -1295,7 +1435,7 @@ export function TxOutcomeCard({
         <div {...a11y} data-testid="tx-outcome" data-status="expired">
           <Notice tone="warn">{EXPIRED_TEXT}</Notice>
           {outcome.signature && <SignatureRow signature={outcome.signature} />}
-          <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
+          <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
             Start over
           </button>
         </div>
@@ -1314,7 +1454,7 @@ export function TxOutcomeCard({
           <div className="space-y-1.5" data-testid="tx-outcome" data-status="unknown">
             <div ref={boxRef} tabIndex={-1} role="alert" className="space-y-1.5 outline-none">
               <Notice tone="warn">Sent, not confirmed yet. Do not retry until you check.</Notice>
-              <Notice>{unknownLine(kind)}</Notice>
+              <Notice short={unknownShort(kind)}>{unknownLine(kind)}</Notice>
               <SignatureRow signature={outcome.signature} />
               {explorerUrl && <ExplorerLink href={explorerUrl} />}
             </div>
@@ -1333,7 +1473,7 @@ export function TxOutcomeCard({
             >
               Check again
             </button>
-            <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px]">
+            <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px]">
               I checked my wallet: start over
             </button>
             {resetMeans && <p className="text-white/55">{resetMeans}</p>}
@@ -1343,8 +1483,8 @@ export function TxOutcomeCard({
       return (
         <div {...a11y} data-testid="tx-outcome" data-status="unknown">
           <Notice tone="warn">We cannot tell whether this was sent.</Notice>
-          <Notice>{outcome.message}</Notice>
-          <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
+          <Folded tone="info" lines={[outcome.message]} />
+          <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
             I checked my wallet: start over
           </button>
         </div>
@@ -1352,10 +1492,12 @@ export function TxOutcomeCard({
     case 'not-sent':
       return (
         <div {...a11y} data-testid="tx-outcome" data-status="not-sent">
-          <Notice tone="warn">{outcome.retry ? NOT_READ_COPY : NOT_SENT_COPY[outcome.stage]}</Notice>
-          {outcome.message && <Notice>{outcome.message}</Notice>}
+          <Notice tone="warn" short={NOT_SENT_SHORT[outcome.retry ? 'retry' : outcome.stage]}>
+            {outcome.retry ? NOT_READ_COPY : NOT_SENT_COPY[outcome.stage]}
+          </Notice>
+          {outcome.message && <Folded tone="info" lines={[outcome.message]} />}
           <Notice>Nothing was charged.</Notice>
-          <button type="button" onClick={onReset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
+          <button type="button" onClick={reset} className="btn-secondary min-h-[44px] w-full py-2 text-[12px] mt-1">
             Start over
           </button>
         </div>
@@ -1381,8 +1523,15 @@ export function TxFlowView({
   afterConfirmed,
   coinName,
   signWhenReady = false,
+  hold,
 }: {
   flow: TxFlow;
+  /**
+   * THE HOLD (the island, answer forty §1; the owner's ruling 11-29: the hold goes on the button that opens the
+   * wallet): Sign in wallet is held for one second, never tapped, with these words, and the review's rows light one
+   * by one as it fills. Only a flow that passes it changes (the Buy sheet's own-pool buy); every other Sign is a tap.
+   */
+  hold?: { label: string; onPress?: (what: 'begin' | 'abort' | 'sent') => void };
   /**
    * One press (owner, 2026-11-19: "claiming yield from lps is 3 different clicks just to
    * harvest"): a review whose test run passed goes to the wallet with no Sign press, and
@@ -1441,6 +1590,26 @@ export function TxFlowView({
   const lines = (p: PreparedTx) => reviewLines(<TxReview prepared={p} decimals={decimals} display={api.meta.displaySafe} coinName={coinName} />);
   // One press: each build's first review goes to the wallet by itself, once.
   const signedBy = useRef<PreparedTx | null>(null);
+  /** The review's rows, which a held Sign lights one by one. */
+  const holdRows = useRef<HTMLDivElement | null>(null);
+  /** Which held press is the latest, counted as each begins: an earlier one that ends late (Start over during its rebuild) settles nothing. */
+  const heldPress = useRef(0);
+  /** The held press whose answer is still out: settled as this review leaves the screen, which no later answer can reach. */
+  const awaitingPress = useRef<number | null>(null);
+  /** The latest `hold.onPress`, told as the review leaves (not bringIntoView's holdPress, which Cancel calls). */
+  const holdOnPress = useRef(hold?.onPress);
+  useEffect(() => {
+    holdOnPress.current = hold?.onPress;
+  });
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+      if (awaitingPress.current !== null) holdOnPress.current?.('abort');
+      awaitingPress.current = null;
+    };
+  }, []);
   const autoReview = signWhenReady && s.step === 'review' && !s.replaced && !s.expired && !s.checking && !s.renewing ? s.prepared : null;
   useEffect(() => {
     if (!autoReview || !signer || signedBy.current === autoReview) return;
@@ -1451,7 +1620,7 @@ export function TxFlowView({
   if (s.step === 'preparing') {
     return (
       <p ref={setFocus} tabIndex={-1} role="status" className="text-white/55 outline-none">
-        {preparingText ?? 'Building the transaction and test-running it on the network…'}
+        {preparingText ?? 'Building and test-running it…'}
       </p>
     );
   }
@@ -1460,7 +1629,7 @@ export function TxFlowView({
     const dead = s.expired && !s.renewable;
     const working = s.checking || s.renewing;
     return (
-      <div className="space-y-3">
+      <div ref={holdRows} className="space-y-3">
         <TxReview
           prepared={s.prepared}
           decimals={decimals}
@@ -1472,7 +1641,7 @@ export function TxFlowView({
         {s.replaced && <ReviewChanged changed={s.replaced} boxRef={changedRef} />}
         {dead ? (
           <p ref={staleRef} tabIndex={-1} role="alert" className="text-amber-300/90 outline-none">
-            This quote is too old to sign: the network would soon refuse it. Start over for a fresh one.
+            This quote is too old to sign. Start over for a fresh one.
           </p>
         ) : signer === null ? (
           <Notice tone="warn">Connect a wallet that can sign to continue.</Notice>
@@ -1485,6 +1654,39 @@ export function TxFlowView({
           </p>
         )}
         <div className="flex flex-col sm:flex-row gap-2">
+          {hold ? (
+            <div className="w-full">
+              <HoldButton
+                testId="tx-sign-hold"
+                label={hold.label}
+                disabled={dead || signer === null || working}
+                lines={holdRows}
+                onPress={(what) => {
+                  if (what === 'begin') {
+                    // An earlier press still unanswered (Start over during its rebuild) is settled first: this press pours its own.
+                    if (awaitingPress.current !== null) hold.onPress?.('abort');
+                    awaitingPress.current = null;
+                    heldPress.current += 1;
+                  }
+                  hold.onPress?.(what);
+                }}
+                // A held press the wallet never saw (the review built again and shown, or too old to sign) ended with
+                // nothing sent: said as a press let go early is, so what it started on screen settles (the floor's pour).
+                onHeld={() => {
+                  if (!signer) return undefined;
+                  const mine = heldPress.current;
+                  awaitingPress.current = mine;
+                  return flow.confirm(signer, lines).then((reached) => {
+                    if (awaitingPress.current === mine) awaitingPress.current = null;
+                    if (!reached && shown.current && heldPress.current === mine) hold.onPress?.('abort');
+                  });
+                }}
+                armedFor={signer ? signer.publicKey.toBase58() : null}
+                className="btn-primary min-h-[48px] w-full py-2.5 text-[14px] font-bold disabled:opacity-60"
+                style={{ borderRadius: 14 }}
+              />
+            </div>
+          ) : (
           <button
             type="button"
             className={`btn-primary min-h-[44px] w-full py-2.5 text-[13px] disabled:opacity-60 ${working ? 'opacity-60' : ''}`}
@@ -1494,7 +1696,8 @@ export function TxFlowView({
           >
             Sign in wallet
           </button>
-          <button type="button" className="btn-secondary min-h-[44px] w-full py-2.5 text-[13px]" onClick={flow.reset}>
+          )}
+          <button type="button" className="btn-secondary min-h-[44px] w-full py-2.5 text-[13px]" onClick={() => { holdPress(); flow.reset(); }}>
             {s.expired || s.renewing ? 'Start over' : 'Cancel'}
           </button>
         </div>
@@ -1505,8 +1708,8 @@ export function TxFlowView({
     const waiting = (
       <p ref={setFocus} tabIndex={-1} role="status" className="text-white/55 outline-none">
         {signWhenReady
-          ? 'Waiting for your wallet. Approve it there if it matches what is below.'
-          : 'Waiting for your wallet. Approve the transaction there to send it.'}
+          ? 'Approve it in your wallet if it matches what is below.'
+          : 'Approve it in your wallet.'}
       </p>
     );
     // One press: the review was not read before the wallet opened, so it stays beside it.
@@ -1525,8 +1728,8 @@ export function TxFlowView({
     const url = api.explorerTxUrl(s.signature, cluster);
     return (
       <div ref={setFocus} tabIndex={-1} role="status" className="space-y-1.5 outline-none" data-testid="tx-sent">
-        <Notice>Sent. Waiting for the network to confirm it. This can take up to two minutes.</Notice>
-        <Notice tone="warn">
+        <Notice>Sent. Confirming: up to two minutes.</Notice>
+        <Notice tone="warn" short="Do not send it again">
           Do not send it again. If you leave or reload, this browser keeps a note of it, and the page checks it when you
           come back.
         </Notice>

@@ -10,7 +10,7 @@ import {
   isC1UnsafeLadder,
 } from '../../lib/lighthouseLadder';
 import { fmtRaw, fmtRawUp, fmtRunway } from '../../lib/evmLighthouse';
-import { noteReplacement, receiptOutcome, surfaceTxError } from '../../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome, STILL_PENDING_ADVICE, surfaceTxError } from '../../lib/txErrors';
 import { getTxUrl, getAddressUrl } from '../../lib/explorer';
 import { LOCK_DURATIONS } from '../../lib/copy';
 import { CopyButton } from '../ui/CopyButton';
@@ -19,6 +19,7 @@ import { HeldTimeLine } from './HeldTimeLine';
 import { CardArt } from '../ui/CardArt';
 import { useOnStakesChanged } from '../../lib/harvest/stakesChanged';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import { rewardsEndedLine, rewardsHaveEnded, rewardsZeroLine } from '../../lib/rewardsEnded';
 
 import { PositionMark, positionHost } from '../ui/PositionMark';
@@ -185,7 +186,7 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
   // And a receipt is only proof of its OWN transaction: a deposit the wallet
   // cancelled resolves with the cancel's success receipt (see lib/txErrors.ts).
   const lastOutcome = receiptOutcome(
-    useWaitForTransactionReceipt({ hash: lastHash, chainId: poolChainId, onReplaced: noteReplacement }),
+    useWaitForTransactionReceipt({ hash: lastHash, chainId: poolChainId, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS }),
     lastHash,
   );
 
@@ -248,15 +249,15 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
         </div>
 
         {identityMismatch ? (
-          <p className="text-[13px] rounded-lg p-3" style={{ background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.4)', color: '#fca5a5' }}>
+          <Tell tone="bad" short="Wrong staking token: nothing shown or sent">
             This pool does not stake {bungalow.symbol}. It reports {shortenAddress(poolToken ?? '', 6)} as its staking
             token. That is a configuration error, not a network problem, so no figures are shown and nothing here
             will send a transaction.
-          </p>
+          </Tell>
         ) : !view.coreKnown && !isLoading ? (
-          <p className="text-[13px]" style={{ color: '#f0b26b' }}>
+          <Tell tone="warn" short="Pool not read: figures withheld">
             The pool could not be read just now. Figures are withheld rather than shown as zeros.
-          </p>
+          </Tell>
         ) : (
           <>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4" data-s01="stats">
@@ -373,7 +374,7 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                   <button type="button" className="text-[11px] text-white/60 hover:text-white underline underline-offset-2"
                     onClick={() => walletRaw !== null && setAmount(fmtRaw(walletRaw, decimals, 6).replace(/,/g, ''))}>max</button>
                 </div>
-                <p className="text-[11px] text-white/50 mb-3">
+                <p className={`text-[11px] text-white/50 ${amountRaw !== null && amountRaw > 0n && soloPool ? 'mb-1' : 'mb-3'}`}>
                   Wallet: {fmtRaw(walletRaw, decimals)} {bungalow.symbol}
                   {belowMin && (
                     <span
@@ -387,22 +388,37 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                     <>
                       {' · '}at {boostLabel(chosen.secs)}
                       {soloPool
-                        ? ', you would be the only staker, so you would earn the whole rate whatever you lock'
+                        ? ''
                         : projected !== null && projected > 0n
-                          ? `, about ${fmtRaw(projected * 86_400n, decimals)} ${bungalow.symbol}/day at today's total weight`
+                          ? `, about ${fmtRaw(projected * 86_400n, decimals)} ${bungalow.symbol}/day`
                           : ''}
                     </>
                   )}
                 </p>
+                {amountRaw !== null && amountRaw > 0n && soloPool && (
+                  <Tell tone="good" short="Only staker: you earn the whole rate" className="mb-3">
+                    At {boostLabel(chosen.secs)}, you would be the only staker, so you would earn the whole rate whatever you lock.
+                  </Tell>
+                )}
+                {amountRaw !== null && amountRaw > 0n && !soloPool && projected !== null && projected > 0n && (
+                  <FinePrint summary="Per day at today's total weight" className="mb-3">
+                    <p className="m-0">
+                      About {fmtRaw(projected * 86_400n, decimals)} {bungalow.symbol}/day at today's total weight. It moves as others stake and leave.
+                    </p>
+                  </FinePrint>
+                )}
                 </>)}
 
                 {depositsFrozen && (
                   <div className="rounded-xl p-3 mb-3 text-[12px]" style={{ background: 'rgba(120,20,20,0.30)', border: '1px solid rgba(255,120,120,0.40)' }}>
                     <p className="text-red-200/95">
-                      <strong>Deposits are closed on this pool.</strong> Nothing is stuck: claiming and
-                      withdrawing below are unaffected.
+                      <strong>Deposits closed.</strong> Claim and withdraw still work.
                     </p>
                     <FinePrint summary="Why">
+                      <p className="m-0">
+                        Deposits are closed on this pool. Nothing is stuck: claiming and
+                        withdrawing below are unaffected.
+                      </p>
                       <p className="m-0">
                         An internal audit found that this
                         deployment can pay rewards out of other stakers&rsquo; principal, so we are not taking
@@ -434,10 +450,10 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
 
                 {positionsUnread && (
                   <div className="rounded-xl p-3 text-[12px]" style={{ background: 'rgba(120,60,0,0.28)', border: '1px solid rgba(255,170,60,0.35)' }}>
-                    <p className="text-amber-200/95">
+                    <Tell tone="warn" short="Positions not read. Your stake is still staked.">
                       Your positions could not be read. Anything you staked is still staked.
                       Retry before acting on this panel.
-                    </p>
+                    </Tell>
                     <button type="button" className="btn-secondary mt-2 px-4 py-1.5 text-[12px]" onClick={() => { void refetch(); }}>
                       Retry
                     </button>
@@ -508,7 +524,8 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                 )}
 
                 {lastHash && (
-                  <p className="text-[11px] text-white/55 mt-3">
+                  <div className="text-[11px] text-white/55 mt-3">
+                  <p className="m-0">
                     Last tx:{' '}
                     <a href={getTxUrl(poolChainId, lastHash)} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
                       {shortenAddress(lastHash, 6)} ↗
@@ -518,7 +535,7 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                       : lastOutcome.isReverted
                         ? '· REVERTED on-chain'
                         : lastOutcome.isReceiptUnreadable
-                          ? "· couldn't read the result, so we can't tell whether it went through. Check the link before sending it again"
+                          ? '· result not read'
                           : lastOutcome.isReplaced
                             ? lastOutcome.replacement?.reason === 'cancelled'
                               ? '· cancelled in your wallet, so it did not happen'
@@ -527,6 +544,12 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                                 : '· another transaction from your wallet confirmed in its place. Check the link before sending it again'
                             : '· pending'}
                   </p>
+                  {lastOutcome.isReceiptUnreadable && (
+                    <Tell tone="warn" short="Sent. Check the link before sending again.">
+                      {`Couldn't read the result, so we can't tell whether it went through. Check the link before sending it again. ${STILL_PENDING_ADVICE}`}
+                    </Tell>
+                  )}
+                  </div>
                 )}
               </>
             ) : null}

@@ -5,7 +5,7 @@ import { encodeFunctionData } from 'viem';
 import { BUNGALOWS, type Bungalow } from '../bungalows';
 import { LIGHTHOUSE_LADDER_ABI } from '../contracts';
 import { callsId, sendCalls, type Eip1193Like } from '../eip5792';
-import { extractErrorMessage, isUserRejection, waitForReceiptOutcome, type DirectReceiptOutcome } from '../txErrors';
+import { extractErrorMessage, isUserRejection, STILL_PENDING_ADVICE, waitForReceiptOutcome, type DirectReceiptOutcome } from '../txErrors';
 import { fmtAmount } from '../wallet/walletRows';
 import { parseCallsStatus } from '../zap/batchStatus';
 import type { SendTogether } from './run';
@@ -91,7 +91,7 @@ export function receiptResult(outcome: DirectReceiptOutcome<unknown>, hash: `0x$
   if (outcome.kind === 'replaced') {
     return { kind: 'unconfirmed', reason: 'Your wallet replaced this transaction (a cancel, or another call), so this claim did not run.', tx: hash, stop: true };
   }
-  return { kind: 'unconfirmed', reason: 'Sent, but its receipt could not be read. Check it on the explorer before claiming again.', tx: hash, stop: true };
+  return { kind: 'unconfirmed', reason: `Sent, but its receipt could not be read. Check it on the explorer before claiming again. ${STILL_PENDING_ADVICE}`, tx: hash, stop: true };
 }
 
 export interface EvmBatchDeps {

@@ -192,6 +192,8 @@ for (const path of PAGES) {
 const MOST_AIR_PX = 80;
 // /pools: the status card. The LP section's own scroll targets carry no margin
 // (src/components/solana/lp/scrollTargets.test.ts), so they land 18px under the bar.
+// /liquidity: the form, which a pool's Add brings into view. It has no margin either since it is
+// drawn as Solana's (2026-12-15), so it is found by its id.
 const SCROLL_TARGETS: Record<string, number> = { '/pools': 1, '/liquidity': 1, '/privacy': 1 };
 
 for (const [path, atLeast] of Object.entries(SCROLL_TARGETS)) {
@@ -202,7 +204,7 @@ for (const [path, atLeast] of Object.entries(SCROLL_TARGETS)) {
       const frames = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
       const header = document.querySelector('header')!;
       const targets = [...document.querySelectorAll('main#main-content *')].filter(
-        (el) => parseFloat(getComputedStyle(el).scrollMarginTop) > 0,
+        (el) => parseFloat(getComputedStyle(el).scrollMarginTop) > 0 || el.id === 'provide',
       );
       const out: { what: string; gap: number; covered: boolean }[] = [];
       for (const el of targets) {
@@ -221,7 +223,7 @@ for (const [path, atLeast] of Object.entries(SCROLL_TARGETS)) {
       return out;
     });
 
-    expect(gaps.length, 'sections with a scroll margin of their own').toBeGreaterThanOrEqual(atLeast);
+    expect(gaps.length, 'sections that are scrolled to').toBeGreaterThanOrEqual(atLeast);
     const off = gaps
       .filter((g) => g.gap < 0 || g.gap > MOST_AIR_PX || g.covered)
       .map((g) => `${g.what} lands ${g.gap}px under the top bar${g.covered ? ', under the tab strip' : ''}`);

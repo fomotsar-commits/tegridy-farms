@@ -32,7 +32,7 @@ export function useShieldPositions(): ShieldPositionsSnapshot {
   // Not gated on the wallet's chain: useMyLoans reads mainnet from any chain, so a wallet on
   // Base or Robinhood sees its real deadlines here as on the loans tab. Repaying still needs
   // mainnet: prepareRepay refuses a wallet on another chain, and the send is pinned.
-  const { loans, isLoading, isError, loansUnread } = useMyLoans();
+  const { loans, isLoading, isError, loansUnread, readAt } = useMyLoans();
 
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -59,7 +59,7 @@ export function useShieldPositions(): ShieldPositionsSnapshot {
     const reads = loans
       .filter((l) => l.role === 'borrower')
       .map((l) => ({ loanId: l.id, venue: 'tegridy-nft-lending' as const, lendingContract: GONDI_LOAN_ADDRESS, loan: l.loan }));
-    return buildSnapshot(reads, Math.floor(Date.now() / 1000));
+    return { ...buildSnapshot(reads, Math.floor(Date.now() / 1000)), readAt };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- tick is the intentional time dep
-  }, [address, isError, loansUnread, isLoading, loans, tick]);
+  }, [address, isError, loansUnread, isLoading, loans, tick, readAt]);
 }

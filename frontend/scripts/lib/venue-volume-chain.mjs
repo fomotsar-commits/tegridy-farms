@@ -5,6 +5,8 @@
 // a swap it did not read. Keyless endpoints only; every address is pinned to
 // scripts/addresses.json by venue-volume.test.mjs.
 
+import { solanaRpcFetch } from "../../api/_lib/solanaUpstreams.js";
+
 export const VENUE_PROGRAM = "EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT";
 export const JUPITER_PROGRAM = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
 // The Squads vault's WSOL, USDC and USDT accounts: the site's Jupiter fee lands in one of
@@ -19,16 +21,20 @@ export const SOL_MINT = "So11111111111111111111111111111111111111112";
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 export const USDT_MINT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
 // The island's coins, the pairing coins after SOL and USDC (api/_lib/pool-index.js's
-// QUOTE_COINS; a test pins the two together), all with 6 decimals. A swap with no SOL, USDC
-// or USDT leg is valued on one of these, at its market price when it is counted.
+// QUOTE_COINS; a test pins the two together), each with its mint's own decimals (as
+// src/lib/solana/lp/quotes.ts has them; a test pins those too). A swap with no SOL, USDC or
+// USDT leg is valued on one of these, at its market price when it is counted.
 export const ISLAND_COINS = Object.freeze([
-  Object.freeze({ symbol: "BAYLA", mint: "7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump" }),
-  Object.freeze({ symbol: "BOBO", mint: "4nV5gNwwP68zUDat26ySChREqVaQaLudfJBkSgEzpump" }),
-  Object.freeze({ symbol: "SOY", mint: "8zsZESzrGoYVi1dVH4QNWXJ2EfW4v287aEGNiDvQpump" }),
-  Object.freeze({ symbol: "BRAINLET", mint: "4XKGjKaKowFvL5sYwh2AKx72vj9iwC8MNvpL44E9pump" }),
-  Object.freeze({ symbol: "RIZZ", mint: "5ad4puH6yDBoeCcrQfwV5s9bxvPnAeWDoYDj3uLyBS8k" }),
+  Object.freeze({ symbol: "BAYLA", mint: "7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump", decimals: 6 }),
+  Object.freeze({ symbol: "BOBO", mint: "4nV5gNwwP68zUDat26ySChREqVaQaLudfJBkSgEzpump", decimals: 6 }),
+  Object.freeze({ symbol: "SOY", mint: "8zsZESzrGoYVi1dVH4QNWXJ2EfW4v287aEGNiDvQpump", decimals: 6 }),
+  Object.freeze({ symbol: "BRAINLET", mint: "4XKGjKaKowFvL5sYwh2AKx72vj9iwC8MNvpL44E9pump", decimals: 6 }),
+  Object.freeze({ symbol: "RIZZ", mint: "5ad4puH6yDBoeCcrQfwV5s9bxvPnAeWDoYDj3uLyBS8k", decimals: 6 }),
 ]);
-export const ISLAND_DECIMALS = 6;
+// Jupiter's price read (price/v3) takes at most this many ids a call (the browser's
+// PRICE_IDS_MAX, src/lib/solana/lp/poolList.ts). Every server and script read of it asks in
+// turns of this many and puts the answers together.
+export const PRICE_IDS_MAX = 50;
 export const SOLANA_RPC = "https://api.mainnet-beta.solana.com";
 // Counted apart (bot_swaps, bot_usd) so a "without bots" figure needs no rescan: an outside
 // arbitrage wallet, and the venue's own price keeper (scripts/price-keeper.mjs).
@@ -37,6 +43,11 @@ export const SOLANA_BOTS = new Set([
   "9WAugU3g3YECwuEuoPy3NEH5Co475fHATGdjr2dy2Fcz",
 ]);
 const POOL_SIZE = 637;
+// Anchor's tags (the first 8 bytes of sha256 "account:<Name>" or "global:<call>"): a pool
+// account's, and the pool program's two swap calls, swap_base_input and swap_base_output.
+const POOL_TAG = "f7ede3f5d7c3de46";
+const SWAP_CALLS = new Set(["8fbe5adac41e33de", "37d96256a34ab4ad"]);
+const TOKEN_PROGRAMS = new Set(["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"]);
 
 export const EVM_SWAP_TOPIC = "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822";
 // Our factories on each chain: the first one, then the one that charges to open a pool
@@ -85,11 +96,15 @@ export const EVM_CHAINS = {
 // startBlock is the factory's deploy block (52,183,228, receipt status 1). Pools are found as the
 // site finds them: our factory's getPool for every pair of these coins at each fee tier. The
 // public RPC serves 1,000 blocks of logs a call (drpc's free plan 100), and the chain makes
-// about a block a second.
+// about a block a second. From 2026-12-10 ~16:55Z the public RPC answered every log read
+// "rate limited" (-32005, HTTP 200) and drpc refused 1,000 blocks, so each count waited out
+// its time and HyperEVM held the whole volume figure "not up to date". Hypurrscan's and
+// Stakely's RPCs serve 1,000 blocks; checked 2026-12-11, they gave the same logs as drpc.
+// The first that answers wins, so Hyperliquid's own is still read whenever it answers.
 export const HYPEREVM_V3 = Object.freeze({
   factory: "0xcaDc93E96De58EA554c71ca609974625615E046D",
   startBlock: 52183228,
-  rpcs: ["https://rpc.hyperliquid.xyz/evm", "https://hyperliquid.drpc.org"],
+  rpcs: ["https://rpc.hyperliquid.xyz/evm", "https://rpc.hypurrscan.io", "https://hyperliquid-json-rpc.stakely.io", "https://hyperliquid.drpc.org"],
   coins: Object.freeze([
     Object.freeze({ address: "0x5555555555555555555555555555555555555555", symbol: "WHYPE", decimals: 18, value: "HYPE" }),
     Object.freeze({ address: "0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb", symbol: "USD₮0", decimals: 6, value: "USD6" }),
@@ -213,10 +228,17 @@ export function unbase58(s) {
   return Buffer.from(out);
 }
 
+/** Whether a pool program account is a pool: its size and its tag. */
+export function isPoolAccount(base64) {
+  const d = Buffer.from(base64, "base64");
+  return d.length === POOL_SIZE && d.subarray(0, 8).toString("hex") === POOL_TAG;
+}
+
 /** One pool account (cp-swap layout, 637 bytes): its vaults, mints and decimals. */
 export function decodePool(address, base64) {
   const d = Buffer.from(base64, "base64");
   if (d.length !== POOL_SIZE) throw new Error(`pool ${address} is ${d.length} bytes, not ${POOL_SIZE}`);
+  if (d.subarray(0, 8).toString("hex") !== POOL_TAG) throw new Error(`account ${address} has no pool tag`);
   const pk = (o) => base58(d.subarray(o, o + 32));
   return { address, vault0: pk(72), vault1: pk(104), mint0: pk(168), mint1: pk(200), decimals0: d[331], decimals1: d[332] };
 }
@@ -237,23 +259,66 @@ function pickLeg(amounts) {
   return mint ? { mint, raw: amounts[mint] } : null;
 }
 
+const isSwapCall = (ix) =>
+  ix.programId === VENUE_PROGRAM && typeof ix.data === "string" && SWAP_CALLS.has(unbase58(ix.data).subarray(0, 8).toString("hex"));
+
 /**
- * A swap in one of our pools: one vault rose and the other fell. Deposits (both rise),
- * withdrawals (both fall) and fee collection are not swaps. Returns null for those, or
- * { leg, payer } where leg is the USDC, USDT or SOL side (null when the pool has none).
+ * The pool program's own swap calls, each at the top level or inside another program's call,
+ * as the token transfers each one made: only those one stack level below the call itself.
+ */
+function swapCalls(tx) {
+  const calls = [];
+  const inner = new Map((tx.meta.innerInstructions ?? []).map((g) => [g.index, g.instructions]));
+  tx.transaction.message.instructions.forEach((top, i) => {
+    const list = [{ ...top, stackHeight: 1 }, ...(inner.get(i) ?? [])];
+    list.forEach((ix, j) => {
+      if (!isSwapCall(ix)) return;
+      const transfers = [];
+      for (const c of list.slice(j + 1)) {
+        if (!Number.isInteger(ix.stackHeight) || !Number.isInteger(c.stackHeight)) {
+          throw new Error(`an instruction with no stack height: ${tx.transaction.signatures?.[0] ?? "?"}`);
+        }
+        if (c.stackHeight <= ix.stackHeight) break;
+        if (c.stackHeight !== ix.stackHeight + 1 || !TOKEN_PROGRAMS.has(c.programId) || c.parsed?.type !== "transferChecked") continue;
+        const { source, destination, tokenAmount } = c.parsed.info;
+        transfers.push({ source, destination, amount: BigInt(tokenAmount.amount) });
+      }
+      // The program moves both coins in every swap, each with one transferChecked. Any other
+      // count is an answer not read in full (no inner instructions, a transfer left unparsed):
+      // stop, rather than pass the swap as none and move the cursor past it.
+      if (transfers.length !== 2) {
+        throw new Error(`a swap call without its two transfers: ${tx.transaction.signatures?.[0] ?? "?"}`);
+      }
+      calls.push(transfers);
+    });
+  });
+  return calls;
+}
+
+/**
+ * A swap in one of our pools, read from the pool program's own swap calls alone: what this
+ * pool's own calls moved into and out of its vaults. A swap call is the pool's whose vault it
+ * pays out of (the program pays a swap only from the called pool's vaults). One vault in and
+ * the other out is a swap; a transaction with no swap call in this pool is not. Returns null,
+ * or { leg, payer } where leg is the USDC, USDT or SOL side (null when the pool has none).
  */
 export function poolSwap(tx, pool) {
   if (tx.meta.err) return null;
-  const keys = keysOf(tx);
-  const i0 = keys.indexOf(pool.vault0);
-  const i1 = keys.indexOf(pool.vault1);
-  if (i0 < 0 || i1 < 0) return null;
-  const d0 = tokenDelta(tx, i0);
-  const d1 = tokenDelta(tx, i1);
+  let d0 = 0n;
+  let d1 = 0n;
+  for (const transfers of swapCalls(tx)) {
+    if (!transfers.some((t) => t.source === pool.vault0 || t.source === pool.vault1)) continue;
+    for (const t of transfers) {
+      if (t.destination === pool.vault0) d0 += t.amount;
+      if (t.source === pool.vault0) d0 -= t.amount;
+      if (t.destination === pool.vault1) d1 += t.amount;
+      if (t.source === pool.vault1) d1 -= t.amount;
+    }
+  }
   if (!((d0 > 0n && d1 < 0n) || (d0 < 0n && d1 > 0n))) return null;
   const abs = (x) => (x < 0n ? -x : x);
   const amounts = { [pool.mint0]: abs(d0), [pool.mint1]: abs(d1) };
-  return { leg: pickLeg(amounts), payer: keys[0] };
+  return { leg: pickLeg(amounts), payer: keysOf(tx)[0] };
 }
 
 const EVENT_TAG = "e445a52e51cb9a1d"; // Anchor's self-CPI event instruction
@@ -346,15 +411,22 @@ async function postJson(fetchImpl, url, body, timeoutMs = 30_000) {
   return r;
 }
 
-/** Solana JSON-RPC with backoff on 429 and 5xx. Throws on an RPC error. */
-export function solanaRpc({ fetchImpl = globalThis.fetch, url = SOLANA_RPC, pauseMs = 250, wait = sleep } = {}) {
+/**
+ * Solana JSON-RPC with backoff on 429 and 5xx. Throws on an RPC error. `urls` are tried in
+ * order on each attempt, moving on when one cannot answer (api/_lib/solanaUpstreams.js); the
+ * hourly job passes none and reads the public endpoint alone, as it always has.
+ */
+export function solanaRpc({ fetchImpl = globalThis.fetch, url = SOLANA_RPC, urls = [url], pauseMs = 250, wait = sleep } = {}) {
   return async function call(method, params) {
     let last = "";
     for (let i = 0; i < 8; i++) {
       if (pauseMs) await wait(pauseMs);
       let r;
       try {
-        r = await postJson(fetchImpl, url, { jsonrpc: "2.0", id: 1, method, params });
+        r = await solanaRpcFetch(
+          { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) },
+          { fetchImpl, urls, timeoutMs: 30_000 },
+        );
       } catch (e) {
         last = e.message;
         await wait(2000 * (i + 1));
@@ -391,40 +463,104 @@ export async function newSignatures(call, address, until) {
 
 // Version 1 transactions are on mainnet (first in one of our pools 2026-11-05); a node
 // refuses any transaction newer than the version asked for, so a newer one stays loud.
-async function getTx(call, signature) {
-  const tx = await call("getTransaction", [
-    signature,
-    { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment: "finalized" },
-  ]);
-  if (!tx) throw new Error(`transaction ${signature} did not come back`);
-  return tx;
+// A finalized transaction the node listed and then did not give is its slip, not the chain's
+// (seen once in about 520 reads of the public node; the same transaction came back when asked
+// again later), so it is asked again, `pauseMs` more each time, before the read gives up.
+export async function getTx(call, signature, { tries = 3, pauseMs = 2000, wait = sleep } = {}) {
+  for (let i = 0; i < tries; i++) {
+    if (i) await wait(pauseMs * i);
+    const tx = await call("getTransaction", [
+      signature,
+      { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment: "finalized" },
+    ]);
+    if (tx) return tx;
+  }
+  throw new Error(`transaction ${signature} did not come back, asked ${tries} times`);
 }
 
 /** Walk one address's new transactions; `onTx` decides what each one is. */
-async function walk(call, address, until, onTx) {
+async function walk(call, address, until, onTx, txOpts) {
   const sigs = await newSignatures(call, address, until);
   for (const s of sigs) {
-    if (!s.err) onTx(await getTx(call, s.signature), s);
+    if (!s.err) onTx(await getTx(call, s.signature, txOpts), s);
   }
   return sigs.length ? sigs[sigs.length - 1].signature : until ?? null;
 }
 
-/** Our pools, listed live from the program, and each one's new swaps. */
-export async function readSolanaPools(call, cursor = {}) {
-  const countedTo = new Date().toISOString();
+/** Our pools, listed live from the program. */
+export async function listSolanaPools(call) {
   const accounts = await call("getProgramAccounts", [
     VENUE_PROGRAM,
     { encoding: "base64", commitment: "finalized", filters: [{ dataSize: POOL_SIZE }] },
   ]);
-  const next = { ...cursor };
-  const swaps = [];
+  const pools = [];
   for (const a of accounts) {
-    const pool = decodePool(a.pubkey, a.account.data[0]);
-    next[pool.address] = await walk(call, pool.address, cursor[pool.address], (tx, s) => {
-      const hit = poolSwap(tx, pool);
-      if (hit) swaps.push({ ...hit, id: s.signature });
-    });
+    // The node was asked for a pool's size only: another size is an answer that could not be
+    // read, and a run that passed it would say it counted that pool.
+    const size = Buffer.from(a.account.data[0], "base64").length;
+    if (size !== POOL_SIZE) throw new Error(`account ${a.pubkey} is ${size} bytes, not ${POOL_SIZE}`);
+    // A pool is known by its tag, not its size alone.
+    if (isPoolAccount(a.account.data[0])) pools.push(decodePool(a.pubkey, a.account.data[0]));
   }
+  return pools;
+}
+
+// The brick's count (api/_lib/brick.js) reads a row for each swap in our pools (migration 034).
+// The cursor's `kept` says, for each pool, since when every one of its swaps is a row: `from`
+// (unix seconds, 0 for the pool's whole life), through `at`, the pool's own cursor entry when
+// it was written. An entry that moved on without its swaps kept (a counter from before 034, or
+// a run with no table to keep them in) no longer matches its `at`, and the pool is marked again
+// from where its entry stands.
+export const KEPT = "kept";
+// Marking a pool again reads its entry's transaction for its time. At most this many a run, so
+// the first run after 034 still ends in its five minutes; the rest are marked on the next runs.
+export const MARKS_PER_RUN = 12;
+
+/** The cursor's marks, each one checked: `{ [pool]: { from, at } }`. */
+export function keptMarks(cursor) {
+  const kept = cursor?.[KEPT];
+  const out = {};
+  if (!kept || typeof kept !== "object" || Array.isArray(kept)) return out;
+  for (const [pool, m] of Object.entries(kept)) {
+    if (m && Number.isSafeInteger(m.from) && m.from >= 0 && typeof m.at === "string" && m.at) out[pool] = { from: m.from, at: m.at };
+  }
+  return out;
+}
+
+/**
+ * Our pools and each one's new swaps, each with its pool and its time (`at`, unix seconds), and
+ * the cursor with each pool's mark carried on (see KEPT).
+ */
+export async function readSolanaPools(call, cursor = {}, { marksPerRun = MARKS_PER_RUN, wait = sleep } = {}) {
+  const countedTo = new Date().toISOString();
+  const pools = await listSolanaPools(call);
+  const next = { ...cursor };
+  const kept = keptMarks(cursor);
+  const marks = {};
+  let looked = 0;
+  const swaps = [];
+  for (const pool of pools) {
+    const from = cursor[pool.address];
+    let timeless = false;
+    next[pool.address] = await walk(call, pool.address, from, (tx, s) => {
+      const hit = poolSwap(tx, pool);
+      if (!hit) return;
+      const at = Number.isSafeInteger(tx.blockTime) ? tx.blockTime : Number.isSafeInteger(s.blockTime) ? s.blockTime : null;
+      // A swap with no time cannot be kept, so its pool is not marked this run.
+      if (at === null) timeless = true;
+      swaps.push({ ...hit, id: s.signature, pool: pool.address, at });
+    }, { wait });
+    let since = null;
+    if (!from) since = 0; // read from its first transaction
+    else if (kept[pool.address]?.at === from) since = kept[pool.address].from;
+    else if (looked < marksPerRun) {
+      looked++;
+      const t = (await getTx(call, from, { wait })).blockTime;
+      since = Number.isSafeInteger(t) ? t : null;
+    }
+    if (since !== null && !timeless && next[pool.address]) marks[pool.address] = { from: since, at: next[pool.address] };
+  }
+  next[KEPT] = marks;
   return { swaps, cursor: next, countedTo };
 }
 

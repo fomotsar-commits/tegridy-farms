@@ -95,6 +95,7 @@ export const PAGE_ROUTES: Record<string, string> = {
   'bungalow-burn': '/dashboard',
   'bungalow-holders': '/dashboard',
   'bungalow-market': '/dashboard',
+  'bayla-liberation': '/bayla',
   'flames-board': '/',
   'island-strip': '/',
   'room-torches': '/bayla',
@@ -102,7 +103,6 @@ export const PAGE_ROUTES: Record<string, string> = {
   'three-paths': '/',
   'venue-doors': '/',
   'island-dashboard': '/',
-  'yield-calculator': '/',
   'bungalow-dashboard': '/dashboard',
   portfolio: '/dashboard',
   'position-health': '/dashboard',
@@ -285,7 +285,6 @@ export const SURFACES: Surface[] = [
 
   // Premium (3)
   { group: 'Premium', pageId: 'premium', idx: 0, label: 'PR1 — Page bg' },
-  { group: 'Premium', pageId: 'premium', idx: 2, label: 'PR3 — JBAC NFT thumb' },
 
   // History (3)
   { group: 'History', pageId: 'history', idx: 0, label: 'HI1 — BG disconnected' },
@@ -585,6 +584,7 @@ export const SURFACES: Surface[] = [
   { group: 'Home', pageId: 'bungalow-burn', idx: 0, label: 'Burn card (room with a token)' },
   { group: 'Home', pageId: 'bungalow-holders', idx: 0, label: 'Who holds her card (room with a token address)' },
   { group: 'Home', pageId: 'bungalow-market', idx: 0, label: 'Market card (room with a market pool)' },
+  { group: 'Home', pageId: 'bayla-liberation', idx: 0, label: "BAYLA's liberation bar (her room, above the market)" },
   { group: 'Home', pageId: 'flames-board', idx: 0, label: 'The board card (venue home and /island, when the island bo…)' },
   { group: 'Home', pageId: 'island-strip', idx: 0, label: 'The island today strip (venue home, under the doors, when the island is read)' },
   { group: 'Home', pageId: 'room-torches', idx: 0, label: "The island's torches card (every room's door, when the island is read)" },
@@ -596,7 +596,6 @@ export const SURFACES: Surface[] = [
   { group: 'Home', pageId: 'three-paths', idx: 2, label: 'Paths card 2 (Launch)' },
   { group: 'Home', pageId: 'venue-doors', idx: 0, label: 'Hall of doors panel (venue home)' },
   { group: 'Home', pageId: 'island-dashboard', idx: 0, label: 'Dashboard panel (venue home, above the three cards; also /dashboard)' },
-  { group: 'Home', pageId: 'yield-calculator', idx: 0, label: 'Yield calculator (TOWELI room, not connected)' },
 
   // Dashboard
   { group: 'Dashboard', pageId: 'bungalow-dashboard', idx: 2, label: 'At the lighthouse card (Solana room with an open stake pool)' },
@@ -670,22 +669,10 @@ export const SURFACES: Surface[] = [
   { group: 'Premium', pageId: 'premium', idx: 3, label: 'Connect your wallet card (not connected)' },
   { group: 'Premium', pageId: 'premium', idx: 4, label: 'Error loading data card (connected, error)' },
   { group: 'Premium', pageId: 'premium', idx: 5, label: 'Gold card active banner (connected, has a membership)' },
-  { group: 'Premium', pageId: 'premium', idx: 6, label: 'Gold Card stat tile 1' },
-  { group: 'Premium', pageId: 'premium', idx: 7, label: 'Gold Card stat tile 2' },
-  { group: 'Premium', pageId: 'premium', idx: 8, label: 'Gold Card stat tile 3' },
-  { group: 'Premium', pageId: 'premium', idx: 9, label: 'Gold Card stat tile 4' },
-  { group: 'Premium', pageId: 'premium', idx: 10, label: 'Gold Card benefit card 1' },
-  { group: 'Premium', pageId: 'premium', idx: 11, label: 'Gold Card benefit card 2' },
   { group: 'Premium', pageId: 'premium', idx: 12, label: 'Membership could not be read notice (connected, error)' },
-  { group: 'Premium', pageId: 'premium', idx: 13, label: 'Plan choice card 1' },
-  { group: 'Premium', pageId: 'premium', idx: 14, label: 'Plan choice card 2' },
-  { group: 'Premium', pageId: 'premium', idx: 15, label: 'Plan choice card 3' },
-  { group: 'Premium', pageId: 'premium', idx: 16, label: 'Plan choice card 4' },
-  { group: 'Premium', pageId: 'premium', idx: 17, label: 'Total cost and subscribe card (no membership yet)' },
-  { group: 'Premium', pageId: 'premium', idx: 18, label: 'Total distributed card' },
+  { group: 'Premium', pageId: 'premium', idx: 18, label: 'Paid to stakers card' },
   { group: 'Premium', pageId: 'premium', idx: 19, label: 'Your pending card' },
   { group: 'Premium', pageId: 'premium', idx: 20, label: 'Referral earnings card' },
-  { group: 'Premium', pageId: 'premium', idx: 21, label: 'JBAC holders card' },
 
   // Swap · Ethereum
   { group: 'Swap · Ethereum', pageId: 'clock-line', idx: 0, label: 'Your clock line card (after a buy is recorded)' },
@@ -703,15 +690,18 @@ export const SURFACES: Surface[] = [
   { group: 'Swap · Cardano', pageId: 'cardano-swap', idx: 2, label: 'Your order card (after an order is placed)' },
 
   // Pools · Cardano (hidden until the venue's own Cardano pools open)
-  { group: 'Pools · Cardano', pageId: 'cardano-pools', idx: 0, label: 'Page background' },
-  { group: 'Pools · Cardano', pageId: 'cardano-pools', idx: 1, label: 'Pools card (positions, add, remove, open a pool)' },
+  { group: 'Pools · Cardano', pageId: 'cardano-pools', idx: 0, label: 'How it works band, under the cards' },
+  { group: 'Pools · Cardano', pageId: 'cardano-pools', idx: 1, label: 'Start here card (open a pool, add, remove)' },
   { group: 'Pools · Cardano', pageId: 'cardano-pools', idx: 2, label: 'Your pool orders card (after an order is placed)' },
+  { group: 'Pools · Cardano', pageId: 'cardano-pools', idx: 3, label: 'Your positions card' },
+  { group: 'Pools · Cardano', pageId: 'cardano-pools', idx: 4, label: 'All pools card' },
 
   // Pools · Add / Remove
   { group: 'Pools · Add / Remove', pageId: 'il-calculator', idx: 0, label: 'Impermanent loss calculator card (calculator opened)' },
   { group: 'Pools · Add / Remove', pageId: 'liquidity', idx: 0, label: 'Page background' },
-  { group: 'Pools · Add / Remove', pageId: 'liquidity', idx: 1, label: 'Pools on this venue table' },
-  { group: 'Pools · Add / Remove', pageId: 'liquidity', idx: 2, label: 'New to this? primer' },
+  { group: 'Pools · Add / Remove', pageId: 'liquidity', idx: 1, label: 'All pools card' },
+  { group: 'Pools · Add / Remove', pageId: 'liquidity', idx: 2, label: 'No lock card (who earns what, the primer)' },
+  { group: 'Pools · Add / Remove', pageId: 'liquidity', idx: 3, label: 'Your positions card' },
   { group: 'Pools · Add / Remove', pageId: 'liquidity-tab', idx: 0, label: 'Add or remove liquidity card' },
 
   // Pools · Solana LP
@@ -1006,6 +996,7 @@ export const SURFACES: Surface[] = [
 
   // Legal · Privacy
   { group: 'Legal · Privacy', pageId: 'privacy', idx: 1, label: 'Error reports change notice' },
+  { group: 'Legal · Privacy', pageId: 'privacy', idx: 2, label: 'Solana liquidity-add count notice' },
   { group: 'Legal · Privacy', pageId: 'privacy-cards', idx: 0, label: 'Privacy section card 1' },
   { group: 'Legal · Privacy', pageId: 'privacy-cards', idx: 1, label: 'Privacy section card 2' },
   { group: 'Legal · Privacy', pageId: 'privacy-cards', idx: 2, label: 'Privacy section card 3' },
@@ -1063,10 +1054,10 @@ export const SURFACES: Surface[] = [
   { group: 'Home · TOWELI room', pageId: 'protocol-stats', idx: 3, label: 'Protocol stat tile 4' },
   { group: 'Home · TOWELI room', pageId: 'protocol-stats', idx: 4, label: 'Protocol stat tile 5' },
   { group: 'Home · TOWELI room', pageId: 'protocol-stats', idx: 5, label: 'Protocol stat tile 6' },
-  { group: 'Home · TOWELI room', pageId: 'real-yield-proof', idx: 0, label: 'Real yield status card (distribution read failed, or nothing paid…)' },
-  { group: 'Home · TOWELI room', pageId: 'real-yield-proof', idx: 1, label: 'Real yield stat tile 1' },
-  { group: 'Home · TOWELI room', pageId: 'real-yield-proof', idx: 2, label: 'Real yield stat tile 2' },
-  { group: 'Home · TOWELI room', pageId: 'real-yield-proof', idx: 3, label: 'Real yield stat tile 3' },
+  { group: 'Home · TOWELI room', pageId: 'real-yield-proof', idx: 0, label: 'Where swap fees go: notice card (stakers\' payout read failed, or nothing paid…)' },
+  { group: 'Home · TOWELI room', pageId: 'real-yield-proof', idx: 1, label: 'Where swap fees go: stakers\' payout tile 1' },
+  { group: 'Home · TOWELI room', pageId: 'real-yield-proof', idx: 2, label: 'Where swap fees go: stakers\' payout tile 2' },
+  { group: 'Home · TOWELI room', pageId: 'real-yield-proof', idx: 3, label: 'Where swap fees go: stakers\' payout tile 3' },
 
   // Admin
   { group: 'Admin', pageId: 'birth-queue-panel', idx: 0, label: 'Birth notifications card' },

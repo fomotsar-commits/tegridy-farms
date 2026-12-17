@@ -94,7 +94,7 @@ beforeEach(() => {
 describe('/curve-launch write mode: only the create form is behind the door', () => {
   it('no Solana wallet: the door offers the connect button, and there is no create form', () => {
     renderSection(false);
-    expect(door()).toHaveTextContent('Connect the Solana wallet that will sign the launch');
+    expect(door()).toHaveTextContent('Connect the Solana wallet that will sign, or read any address.');
     expect(door()).not.toHaveTextContent('Ethereum wallet that carries it');
     expect(screen.getByRole('button', { name: 'Connect Solana Wallet' })).toBeInTheDocument();
     expect(createForm()).not.toBeInTheDocument();

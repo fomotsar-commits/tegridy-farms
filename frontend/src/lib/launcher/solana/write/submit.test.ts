@@ -23,6 +23,10 @@ import { DECLINED_IN_WALLET } from '../../../solana/swap/walletCopy';
 import { prepareCurveBuy } from './trade';
 import { CPSWAP, FakeChain, LAUNCH, VAULT, addPlantAccounts, cfgLocal, freshCurve, globalValue, plantMoved, rent } from './testkit.fixture';
 import type { OpenGate, PreparedTx, TxOutcome, TxSigner, WriteRpc } from './types';
+import { track } from '../../../analytics';
+
+// The count of a landed swap (lib/solana/landedCounts.ts) is read here at track(); its words are pinned there.
+vi.mock('../../../analytics', async (orig) => ({ ...(await orig<typeof import('../../../analytics')>()), track: vi.fn() }));
 
 /** The fake answers every call the write path makes; Connection’s overloads are not worth re-typing. */
 const W = (c: FakeChain) => c as unknown as WriteRpc;
@@ -79,6 +83,17 @@ const clock = () => {
   let t = 0;
   return () => (t += 1_000);
 };
+
+/** From now on the test run shows `lamports` more SOL leaving the wallet (the signer is the first account watched). */
+const takesMore = (chain: FakeChain, lamports: number) => {
+  const before = chain.simulate;
+  chain.simulate = (v, config, c) => {
+    const r = before(v, config, c);
+    const [me, ...rest] = r.accounts ?? [];
+    return me ? { ...r, accounts: [{ ...me, lamports: me.lamports - lamports }, ...rest] } : r;
+  };
+};
+const CHANGED_TAKES_MORE = 'Blocked after your wallet changed it: the simulation shows more SOL leaving your wallet than this screen says. Nothing was sent.';
 
 const neverFailed = (o: TxOutcome) => {
   if (o.status === 'unknown') expect(o.message).not.toMatch(/fail/i);
@@ -238,6 +253,14 @@ describe('before anything is sent', () => {
     const o = await submitPrepared(W(chain), walletSigner((tx) => tx.add(guard)), p, deps);
     expect(o.status).toBe('confirmed');
     expect(chain.calls).toContain('simulateTransaction');
+  });
+
+  it('a guard whose re-simulation takes more SOL than the review is blocked, in the words for a wallet’s change', async () => {
+    const { chain, p } = await preparedBuy();
+    takesMore(chain, 1_000_000);
+    const guard = new TransactionInstruction({ programId: LIGHTHOUSE_PROGRAM_ID, keys: [], data: Buffer.from([7]) });
+    expect(await submitPrepared(W(chain), walletSigner((tx) => tx.add(guard)), p, deps)).toEqual({ status: 'not-sent', stage: 'sign', message: CHANGED_TAKES_MORE });
+    expect(chain.calls).not.toContain('sendRawTransaction');
   });
 
   it('a wallet returning an unsigned transaction is refused (signatures verified)', async () => {
@@ -790,6 +813,23 @@ describe('version 1 (SIMD-0385)', () => {
     expect(chain.calls).toContain('sendRawTransaction');
   });
 
+  it('a guarded transaction is re-simulated from the wallet as it is now: SOL it spent while signing is not counted as this one’s', async () => {
+    const { chain, p } = await preparedBuyV1();
+    chain.fund(ME, 10_000_000_000 - 50_000_000);
+    const guard = { programAddress: address(LIGHTHOUSE_PROGRAM_ID.toBase58()), accounts: [], data: new Uint8Array([1]) };
+    const o = await submitPrepared(W(chain), v1Wallet((m) => ({ ...m, instructions: [...m.instructions, guard] })), p, deps);
+    expect(o).toMatchObject({ status: 'confirmed' });
+  });
+
+  it('a Lighthouse guard whose re-simulation takes more SOL than the review is blocked, in the words for a wallet’s change', async () => {
+    const { chain, p } = await preparedBuyV1();
+    takesMore(chain, 1_000_000);
+    const guard = { programAddress: address(LIGHTHOUSE_PROGRAM_ID.toBase58()), accounts: [], data: new Uint8Array([1]) };
+    const o = await submitPrepared(W(chain), v1Wallet((m) => ({ ...m, instructions: [...m.instructions, guard] })), p, deps);
+    expect(o).toEqual({ status: 'not-sent', stage: 'sign', message: CHANGED_TAKES_MORE });
+    expect(chain.calls).not.toContain('sendRawTransaction');
+  });
+
   it('a wallet that raised the priority fee past the page cap is refused', async () => {
     const { chain, p } = await preparedBuyV1();
     const o = await submitPrepared(W(chain), v1Wallet((m) => setTransactionMessageConfig({ ...m.config, priorityFeeLamports: 1_000_001n }, m)), p, deps);
@@ -886,5 +926,34 @@ describe('version 1 (SIMD-0385)', () => {
       expect(sig).not.toBeNull();
       expect(ed25519.verify(sig as Uint8Array, new Uint8Array(tx.messageBytes), base58.decode(who))).toBe(true);
     }
+  });
+});
+
+// Every swap the write layer sends (our pools, a split, a range pool, a launch's pool) is
+// counted here once it lands, whichever screen sent it: a new one cannot forget it.
+describe('a swap that lands is counted once, and nothing else is', () => {
+  const tracked = vi.mocked(track);
+  const asPoolBuy = (p: PreparedTx): PreparedTx => ({
+    ...p,
+    summary: { kind: 'pool-buy', mint: MINT, pool: CREATOR, amountIn: 2_000_000_000n, minimumAmountOut: 1n, quote: { outAmount: 5n } as never, unwrapsWsol: false },
+  });
+
+  it('confirmed: one count, with the route its screen named', async () => {
+    const { chain, p } = await preparedBuy();
+    expect(await submitPrepared(W(chain), walletSigner(), asPoolBuy(p), { ...deps, count: { route: 'island-basket' } })).toMatchObject({ status: 'confirmed' });
+    expect(tracked.mock.calls).toEqual([['solana_swap', { pay: 'SOL', buy: 'unnamed', route: 'island-basket', size: 'sol:1-10' }]]);
+  });
+
+  it('a transaction that is not a swap (a curve buy) counts nothing', async () => {
+    const { chain, p } = await preparedBuy();
+    expect(await submitPrepared(W(chain), walletSigner(), p, deps)).toMatchObject({ status: 'confirmed' });
+    expect(tracked).not.toHaveBeenCalled();
+  });
+
+  it('a swap refused on chain counts nothing', async () => {
+    const { chain, p } = await preparedBuy();
+    chain.getSignatureStatuses = async () => ({ value: [{ err: { InstructionError: [3, { Custom: 6007 }] }, confirmationStatus: 'confirmed', slot: 3 }] });
+    expect((await submitPrepared(W(chain), walletSigner(), asPoolBuy(p), deps)).status).toBe('reverted');
+    expect(tracked).not.toHaveBeenCalled();
   });
 });

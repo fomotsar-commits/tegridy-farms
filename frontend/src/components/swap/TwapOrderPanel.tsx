@@ -260,7 +260,7 @@ export function TwapOrderPanel() {
         ) : !twap.isSupported ? (
           <div className="px-3 py-2.5 rounded-lg text-[10px]" style={{ background: 'rgba(255,178,55,0.10)', border: '1px solid rgba(255,178,55,0.35)' }}>
             <p className="text-amber-200 leading-snug">{twap.reason}</p>
-            <p className="text-white/60 mt-1.5">Prefer a single order? Use the CoW limit order above — it works from any wallet with one signature.</p>
+            <p className="text-white/60 mt-1.5">Any wallet: use the CoW limit order above.</p>
           </div>
         ) : (
           <>
@@ -274,7 +274,7 @@ export function TwapOrderPanel() {
               {twap.isSubmitting ? 'Registering TWAP…' : `Register TWAP (WETH → ${toToken.symbol})`}
             </button>
             <p className="mt-2 text-[9px] text-white/50 leading-snug">
-              Your Safe must have CoW’s ComposableCoW fallback handler enabled (the CoW Swap app sets this up).
+              Your Safe needs CoW’s fallback handler (the CoW Swap app sets it up).
             </p>
             {plan.valid && (
               <button

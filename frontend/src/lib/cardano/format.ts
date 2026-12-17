@@ -2,9 +2,12 @@
 
 export const LOVELACE_DECIMALS = 6;
 
-/** "12.5" with `decimals` → 12500000n; null for anything that is not a plain non-negative amount. */
+/**
+ * "12.5" with `decimals` → 12500000n; null for anything that is not a plain non-negative amount. A comma is refused: a pasted
+ * "1,000" must never be read as 1. The boxes turn a decimal comma into a point (`decimalCommaToPoint`).
+ */
 export function parseAmount(text: string, decimals: number): bigint | null {
-  const t = text.trim().replace(',', '.');
+  const t = text.trim();
   if (!/^\d*(?:\.\d*)?$/.test(t) || t === '' || t === '.') return null;
   const [whole = '', frac = ''] = t.split('.');
   if (frac.length > decimals) return null;

@@ -3,6 +3,7 @@ import type { AmmConfigView } from '../../../lib/solana/cpswap/program';
 import { chargedCreatorFeeRate, feeSplit } from '../../../lib/solana/cpswap/venue';
 import { feeRateText } from '../../../lib/solana/lp/format';
 import { SOL_QUOTE, type QuoteCoin } from '../../../lib/solana/lp/quotes';
+import { shortCheckLine } from '../../../lib/solana/lp/shortWords';
 import { Notice, Row } from '../curve/ui';
 import { DisclosureArrow, FinePrint } from '../../ui/FinePrint';
 import { LOCKED_SHARES_TEXT, solAbout, solExact } from './panelKit';
@@ -132,9 +133,9 @@ export function LpBeforeYouAdd({
  * A bordered LP drop-down's summary: the small print's arrow (FinePrint), so a closed one says
  * it opens, and the 44px press. A `flex` summary draws no marker of the browser's own.
  */
-export function LpSummary({ children, className = '' }: { children: ReactNode; className?: string }) {
+export function LpSummary({ children, className = '', testId }: { children: ReactNode; className?: string; testId?: string }) {
   return (
-    <summary className={`min-h-[44px] flex items-center gap-1.5 px-3 cursor-pointer text-white/75 list-none [&::-webkit-details-marker]:hidden ${className}`}>
+    <summary data-testid={testId} className={`min-h-[44px] flex items-center gap-1.5 px-3 cursor-pointer text-white/75 list-none [&::-webkit-details-marker]:hidden ${className}`}>
       <DisclosureArrow />
       {children}
     </summary>
@@ -145,10 +146,10 @@ export function LpSummary({ children, className = '' }: { children: ReactNode; c
  * The risks, one press away: the form's own lines (`children`) first, then the ones every form
  * shares. `anyonePool`: the form's own words for "anyone can open a pool", said in the list's place.
  */
-export function LpRisksDetails({ children, anyonePool }: { children?: ReactNode; anyonePool?: string }) {
+export function LpRisksDetails({ children, anyonePool, title = 'Risks' }: { children?: ReactNode; anyonePool?: string; title?: string }) {
   return (
     <details className="rounded-lg" style={{ border: '1px solid rgba(255,255,255,0.08)' }}>
-      <LpSummary>Risks</LpSummary>
+      <LpSummary>{title}</LpSummary>
       <ul className="list-disc pl-7 pr-3 pb-3 space-y-1 text-white/65">
         {children}
         <li>{anyonePool ?? 'Anyone can open a pool for any token, at any price, so being listed here does not make it "the" pool.'}</li>
@@ -170,7 +171,9 @@ export function CoinRiskNotice({ coin, id }: { coin: QuoteCoin; id?: string }) {
   if (!coin.risk) return null;
   return (
     <div id={id} data-testid="lp-coin-risk" data-coin={coin.symbol}>
-      <Notice tone="warn">{coin.risk}</Notice>
+      <Notice tone="warn" short={shortCheckLine(coin.risk) ?? undefined}>
+        {coin.risk}
+      </Notice>
     </div>
   );
 }
@@ -209,7 +212,7 @@ export function LpBeforeYouOpen({
         : 'account deposits that never come back (Rates, on this page, has their amount)';
   return (
     <div className="space-y-2" data-testid="lp-before-you-open">
-      <LpRisksDetails anyonePool={NOT_THE_POOL_LINE}>
+      <LpRisksDetails anyonePool={NOT_THE_POOL_LINE} title={reviewing ? 'More risks and costs' : 'Risks'}>
         {!reviewing && <li>{RISK_SHORT}</li>}
         {!reviewing && <li>{CREATE_VAULT_LINE}</li>}
         {!reviewing && <li>{FORK_LINE}</li>}
@@ -234,8 +237,6 @@ export function LpBeforeYouOpen({
 export function LpReviewDisclosure(p: { kind: 'add'; origin: 'launch-pool' | 'standard' | 'other' } | { kind: 'create' }) {
   return (
     <div className="space-y-1" data-testid="lp-review-disclosure" data-kind={p.kind}>
-      {/* On a phone the review is two screens long and its button is at the end of it. */}
-      <Notice>Read this through. The Sign in wallet button is at the end of it.</Notice>
       <FinePrint summary="Risks">
         <p>{RISK_SHORT}</p>
         <p>{p.kind === 'create' ? CREATE_VAULT_LINE : VAULT_LINE}</p>

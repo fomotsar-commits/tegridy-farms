@@ -1,22 +1,20 @@
 // @vitest-environment node
 //
-// NODE, not the project's jsdom default: the subject is a CLI-side HTTP relay.
-//
-// PINS FOR `startForkRelay`, the relay that retries the fork upstream's HTTP 408s below
-// anvil, because anvil will not (see the header of fork-relay.mjs for the measurement).
-//
-// Every case runs against a LOCAL fake upstream. The property under test is what the relay
-// does with each kind of ANSWER, and a live endpoint cannot be made to give a chosen answer
-// on demand. The two halves matter equally: a relay that retried too little would leave
-// the 408 that killed anvil mid-suite, and a relay that retried too much would sit on a
-// refused endpoint for 40s and bury the verdict the fork-handshake diagnosis prints.
+// Pins what `startForkRelay` does with each kind of upstream ANSWER, against a local fake
+// upstream (a live endpoint cannot be made to answer a chosen status on demand). Both halves
+// matter: too little retrying lets one 408 or 429 kill anvil mid-suite; too much sits on a
+// refused endpoint for 40s and buries the verdict.
 import { afterEach, describe, expect, it } from 'vitest';
 import { createServer } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 import { DEADLINE_MS, startForkRelay } from './fork-relay.mjs';
 
 // Verbatim from CI run 34558450845, job 103138223493 (drpc, free plan).
 const DRPC_408 =
   '{"id":443,"jsonrpc":"2.0","error":{"message":"Request timeout on the free plan, please upgrade to paid plan","code":30}}';
+// Verbatim from CI job 143930920396 (2026-12-03), where it killed anvil at genesis.
+const DRPC_429 =
+  '{"id":40,"jsonrpc":"2.0","error":{"message":"You reached Public endpoint rate limit, please upgrade to paid plan","code":15}}';
 // Verbatim from the 2026-09-09 publicnode archive gate.
 const PUBLICNODE_403 =
   '{"jsonrpc":"2.0","error":{"code":-32602,"message":"Archive requests require a personal token. Get one at: https://www.allnodes.com/publicnode"},"id":1}';
@@ -39,7 +37,7 @@ async function fakeUpstream(script) {
   const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
-    seen.push({ headers: req.headers, body: Buffer.concat(chunks).toString('utf8') });
+    seen.push({ at: Date.now(), headers: req.headers, body: Buffer.concat(chunks).toString('utf8') });
     const step = script[Math.min(seen.length - 1, script.length - 1)];
     if (step === 'drop') return req.socket.destroy();
     if (step === 'hang') return;
@@ -82,6 +80,70 @@ describe('startForkRelay', () => {
     expect(relay.stats).toMatchObject({ requests: 1, retried: 1, recovered: 1, exhausted: 0, answers: { 'HTTP 408': 2 } });
   });
 
+  it("retries the free plan's 429 rate limit until the read succeeds", async () => {
+    // anvil retries a 429 only ~5 times, about 1s apart, and a rate limit on CI's shared
+    // runner IPs outlasts that: anvil died at genesis, or panicked mid-block, on this body.
+    const up = await fakeUpstream([{ status: 429, body: DRPC_429 }, { status: 429, body: DRPC_429 }, { status: 200, body: OK }]);
+    const relay = await relayTo(up.url);
+    expect(await post(relay.url, CALL)).toEqual({ status: 200, body: OK });
+    expect(up.seen.map((s) => s.body)).toEqual([CALL, CALL, CALL]);
+    expect(relay.stats).toMatchObject({ requests: 1, retried: 1, recovered: 1, exhausted: 0, answers: { 'HTTP 429': 2 } });
+  });
+
+  it.each([
+    ['delay-seconds', () => '1', 950],
+    // An HTTP-date has 1s resolution, so 2s ahead is at least 1s ahead.
+    ['an HTTP-date', () => new Date(Date.now() + 2_000).toUTCString(), 950],
+  ])("waits at least as long as a 429's Retry-After (%s) before asking again", async (_label, value, minGap) => {
+    const up = await fakeUpstream([{ status: 429, body: DRPC_429, headers: { 'retry-after': value() } }, { status: 200, body: OK }]);
+    const relay = await relayTo(up.url, { deadlineMs: 4_000 });
+    expect(await post(relay.url, CALL)).toEqual({ status: 200, body: OK });
+    expect(up.seen).toHaveLength(2);
+    expect(up.seen[1].at - up.seen[0].at).toBeGreaterThanOrEqual(minGap);
+  });
+
+  it('never asks again faster than its own backoff, even when Retry-After says 0', async () => {
+    // A hint of 0 must not become a hot loop for 40s against a limit already refusing us.
+    const up = await fakeUpstream([{ status: 429, body: DRPC_429, headers: { 'retry-after': '0' } }, { status: 200, body: OK }]);
+    const relay = await relayTo(up.url, { backoffMs: [200] });
+    expect(await post(relay.url, CALL)).toEqual({ status: 200, body: OK });
+    expect(up.seen[1].at - up.seen[0].at).toBeGreaterThanOrEqual(90);
+  });
+
+  it('hands anvil the 429 at once when its Retry-After lies past the deadline', async () => {
+    const up = await fakeUpstream([{ status: 429, body: DRPC_429, headers: { 'retry-after': '120' } }, { status: 200, body: OK }]);
+    const relay = await relayTo(up.url, { deadlineMs: 2_000 });
+    const started = Date.now();
+    expect(await post(relay.url, CALL)).toEqual({ status: 429, body: DRPC_429 });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(up.seen).toHaveLength(1);
+    expect(relay.stats).toMatchObject({ exhausted: 1, answers: { 'HTTP 429': 1 } });
+  });
+
+  it.each([408, 502, 504])('keeps its own backoff on a %i, whatever Retry-After it carries', async (status) => {
+    // Retry-After means "slow down" on a 429. On a timeout or gateway answer it is not ours to
+    // obey: a long one would end a read the next attempt would have recovered.
+    const up = await fakeUpstream([{ status, body: 'later', headers: { 'retry-after': '120' } }, { status: 200, body: OK }]);
+    const relay = await relayTo(up.url);
+    expect(await post(relay.url, CALL)).toEqual({ status: 200, body: OK });
+    expect(up.seen).toHaveLength(2);
+  });
+
+  it('stops retrying a read once anvil has hung up on it', async () => {
+    // A read nobody waits for still spends the shared rate limit, for up to the whole deadline.
+    const up = await fakeUpstream([{ status: 429, body: DRPC_429 }]);
+    const relay = await relayTo(up.url, { deadlineMs: 5_000 });
+    const caller = new AbortController();
+    const pending = fetch(relay.url, { method: 'POST', body: CALL, signal: caller.signal }).catch(() => {});
+    await expect.poll(() => up.seen.length).toBeGreaterThan(0);
+    caller.abort();
+    await pending;
+    await expect.poll(() => relay.stats.retrying).toBe(0);
+    const asked = up.seen.length;
+    await delay(300);
+    expect(up.seen.length).toBeLessThanOrEqual(asked + 1);
+  });
+
   it.each([502, 504])('treats a gateway %i like the 408: no answer in time, so ask again', async (status) => {
     const up = await fakeUpstream([{ status, body: 'bad gateway' }, { status: 200, body: OK }]);
     const relay = await relayTo(up.url);
@@ -100,8 +162,8 @@ describe('startForkRelay', () => {
   it.each([
     ['the publicnode archive gate', 403, PUBLICNODE_403],
     ['a missing key', 401, '{"message":"api key required"}'],
+    ['a missing route', 404, 'not found'],
     ['a dead endpoint', 410, 'gone'],
-    ['a rate limit (anvil retries 429 itself)', 429, '{"jsonrpc":"2.0","id":7,"error":{"code":429,"message":"Too many requests"}}'],
     ['a 503 (anvil retries 503 itself)', 503, 'unavailable'],
   ])('never retries %s: it reaches anvil verbatim, on the first answer', async (_label, status, body) => {
     const up = await fakeUpstream([{ status, body }, { status: 200, body: OK }]);
@@ -112,14 +174,11 @@ describe('startForkRelay', () => {
   });
 
   it("gives up by the deadline, never after it, and hands anvil the upstream's own last answer", async () => {
+    // The second backoff overshoots the deadline, so the relay must stop rather than sleep
+    // through it. The answer is unchanged, so anvil still reads "HTTP error 408 … free plan".
     const up = await fakeUpstream([{ status: 408, body: DRPC_408 }]);
-    // The second backoff alone overshoots the deadline, so the relay must stop rather than
-    // sleep through it: an answer that lands after anvil's own timeout is an answer anvil
-    // never reads, and anvil then reports its clock instead of the upstream.
     const relay = await relayTo(up.url, { deadlineMs: 400, backoffMs: [50, 5_000] });
     const started = Date.now();
-    // Unchanged, so anvil's error still reads "HTTP error 408 … free plan": a dead upstream
-    // fails the run in its own words, exactly as it did before the relay existed.
     expect(await post(relay.url, CALL)).toEqual({ status: 408, body: DRPC_408 });
     expect(Date.now() - started).toBeLessThan(400);
     expect(up.seen).toHaveLength(2);
@@ -127,8 +186,7 @@ describe('startForkRelay', () => {
   });
 
   it("hands anvil the upstream's last real answer when the deadline cuts a retry short", async () => {
-    // 408, then a retry that never answers. The deadline aborts that retry, and what anvil
-    // hears must still be the 408 the upstream actually sent, not a 504 the relay made up.
+    // 408, then a retry that never answers: anvil must hear the real 408, not a relay-made 504.
     const up = await fakeUpstream([{ status: 408, body: DRPC_408 }, 'hang']);
     const relay = await relayTo(up.url, { deadlineMs: 300, backoffMs: [50] });
     expect(await post(relay.url, CALL)).toEqual({ status: 408, body: DRPC_408 });
@@ -146,9 +204,7 @@ describe('startForkRelay', () => {
   });
 
   it("keeps its deadline inside anvil's own 45s per-request timeout", () => {
-    // anvil --help (1.7.1): "--timeout <TIMEOUT>  Timeout in ms for requests sent to remote
-    // JSON-RPC server in forking mode. Default value 45000". Past it, anvil gives up first
-    // and reports its own timeout instead of the upstream's answer.
+    // anvil 1.7.1 `--timeout` defaults to 45000 ms; past it anvil reports its own clock.
     expect(DEADLINE_MS).toBeLessThan(45_000);
   });
 
@@ -174,10 +230,8 @@ describe('startForkRelay', () => {
   });
 
   it("passes the upstream's diagnostic headers back, so anvil's error still names the edge", async () => {
-    // anvil prints an "HTTP diagnostics" block built from the response headers. Reproduced on
-    // anvil 1.7.1: a fork read that fails ends in `HTTP diagnostics: cf-ray: … server: …`,
-    // which is what you quote to the provider. Dropping them would cost that on the one
-    // answer that matters — the one the relay gives up on.
+    // anvil 1.7.1 ends a failed fork read with `HTTP diagnostics: cf-ray: … server: …`, built
+    // from these headers: the ids to quote to the provider, on the answer the relay gave up on.
     const up = await fakeUpstream([{ status: 408, body: DRPC_408, headers: { 'cf-ray': 'a393ef9c5badc79e-SJC', server: 'cloudflare' } }]);
     const relay = await relayTo(up.url, { deadlineMs: 200, backoffMs: [50] });
     const res = await fetch(relay.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: CALL });
@@ -187,10 +241,10 @@ describe('startForkRelay', () => {
     expect(res.headers.get('server')).toBe('cloudflare');
   });
 
-  it('leaves a non-HTTP upstream alone', async () => {
-    const relay = await startForkRelay({ upstream: 'ws://127.0.0.1:1' });
-    expect(relay.url).toBe('ws://127.0.0.1:1');
-    expect(relay.bypassed).toBe(true);
+  it.each(['ws://127.0.0.1:1', 'wss://eth.example/v2/KEY', '/tmp/anvil.ipc'])('refuses a non-HTTP upstream (%s)', async (upstream) => {
+    // Handed back unrelayed, it would get no retries, and its URL would be shared, not this
+    // run's: the runner proves its anvil by the relay's per-run address.
+    await expect(startForkRelay({ upstream })).rejects.toThrow(/must be http\(s\)/);
   });
 });
 
@@ -220,6 +274,15 @@ describe('report', () => {
     expect(out).not.toMatch(/::error/);
   });
 
+  it('names the rate limit it rode out, so a slow run says why', async () => {
+    const up = await fakeUpstream([{ status: 429, body: DRPC_429 }, { status: 429, body: DRPC_429 }, { status: 200, body: OK }]);
+    const relay = await relayTo(up.url);
+    await post(relay.url, CALL);
+    const out = lines(relay).join('\n');
+    expect(out).toMatch(/1 retried, 1 recovered, 0 gave up \(HTTP 429 x2\)/);
+    expect(out).toMatch(/::warning title=Fork upstream flaked \(recovered\)::/);
+  });
+
   it('errors when it gave up, so a red run names the upstream before anyone debugs a spec', async () => {
     const up = await fakeUpstream([{ status: 408, body: DRPC_408 }]);
     const relay = await relayTo(up.url, { deadlineMs: 200, backoffMs: [50] });
@@ -228,8 +291,8 @@ describe('report', () => {
   });
 
   it('counts a read still being retried when the run ends as failing, not as nothing', async () => {
-    // A 408 storm at the fork handshake outlasts the orchestrator's 20s bind wait, so the run
-    // exits while the relay is still retrying. "0 gave up" would be a false all-clear.
+    // A storm at genesis can outlast the orchestrator's bind wait, so the run exits while
+    // the relay is still retrying. "0 gave up" would be a false all-clear.
     const up = await fakeUpstream([{ status: 408, body: DRPC_408 }]);
     const relay = await relayTo(up.url, { deadlineMs: 1_500, backoffMs: [50] });
     const inFlight = post(relay.url, CALL).catch(() => {});

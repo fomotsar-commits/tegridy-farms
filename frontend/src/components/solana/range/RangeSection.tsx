@@ -1,6 +1,6 @@
 // Polyfill MUST load before any @solana/* import, the same rule as SolanaProviders.
 import '../../../lib/solanaPolyfill';
-import { useCallback, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useConnection } from '@solana/wallet-adapter-react';
 import { PublicKey } from '@solana/web3.js';
@@ -23,6 +23,7 @@ import { siteNamed, tokenTicker } from '../../../lib/solana/lp/identity';
 import type { AmmConfigView } from '../../../lib/solana/clmm/program';
 import { feePaidIn, feeSplit, poolFeeCeiling } from '../../../lib/solana/clmm/feeText';
 import { RANGE_OPENING_FEE_TEXT, rangeVenueEarns } from '../../../lib/solana/clmm/venueEarns';
+import { browserRoomReaders, type RoomReaders } from '../../../lib/solana/clmm/roomRead';
 import { pairOf, priceAtSqrt, type Pair } from '../../../lib/solana/clmm/rangeMath';
 import { CardArt } from '../../ui/CardArt';
 import { FinePrint } from '../../ui/FinePrint';
@@ -41,6 +42,9 @@ import { RangePositionsCard } from './RangePositionsCard';
 import { loadRangeWriteApi } from './rangeWriteApi';
 import { priceText, tokenWord, withTokenLabel, type NamedPair } from './rangeText';
 import { useChainRead, useRangeWrites } from './useRangeData';
+
+// The Liquidity Room (a prototype): fetched, with three.js, only when `?room=1` asks for it.
+const LiquidityRoom = lazy(() => import('../room/LiquidityRoom'));
 
 /**
  * The Range tab's section: how a range position pays, the pools of one pair (one per fee
@@ -72,6 +76,8 @@ export interface RangeReaders {
   outsidePrice(mint: string, decimals: number, opts?: { fresh?: boolean }): Promise<OutsidePrice>;
   /** Each token's check (tokenSafety.ts), for the ticker every line names it by. */
   tokenSafety(mints: string[]): Promise<Map<string, TokenSafety>>;
+  /** What the Liquidity Room reads (roomRead.ts); absent where nothing draws it. */
+  room?: RoomReaders;
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
@@ -88,6 +94,7 @@ export function browserRangeReaders(rpc: SolanaRpc, programId: PublicKey): Range
       return (o?.fresh ? null : await listedOutsidePrice(mint, jupiter)) ?? readOutsidePrice(mint, decimals, { rpc, programId: ownPoolPrograms([programId.toBase58()]) }, jupiter, undefined, o);
     },
     tokenSafety: (mints) => readTokenSafety(rpc, mints),
+    room: browserRoomReaders(rpc, programId),
   };
 }
 
@@ -107,6 +114,8 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
 
   const [params, setParams] = useSearchParams();
   const raw = params.get('mint');
+  // The room is a prototype behind a switch only its link sets: nobody meets it by accident.
+  const roomOn = params.get('room') === '1';
   const parsed = raw ? parseMintInput(raw) : null;
   const tokenMint = parsed?.ok ? parsed.mint : BAYLA_MINT;
   // A coin pairs only with the coins ranked above it (quotesFor, as the Pools tab and the pool
@@ -114,8 +123,13 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
   // called both coins by this page's ticker. Only SOL has none above it, and parseMintInput
   // already turns a SOL link away.
   const coins = quotesFor(tokenMint);
+  // A link may name the pairing coin too (`&quote=`: the dashboard's range rows open their own
+  // pair). While the address names one it wins, so Back to a linked pair opens that pair again; a
+  // press takes it out of the address (pickCoin, pickToken), and then the coin picked here is the
+  // one. One the token does not pair with, or none, is the first, SOL.
   const [coinMint, setCoinMint] = useState(coins[0]!.mint);
-  const coin = coins.find((q) => q.mint === coinMint) ?? coins[0]!;
+  const linkedQuote = params.get('quote');
+  const coin = coins.find((q) => q.mint === (linkedQuote ?? coinMint)) ?? coins[0]!;
 
   const [nonce, setNonce] = useState(0);
   // One range transaction at a time: each card says when its own is under way.
@@ -174,12 +188,21 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
         : writes.status === 'failed'
           ? 'The deposit code did not load. Check your connection and reload the page.'
           : writes.status === 'ready' && !writes.cfg
-            ? 'This copy of the site cannot send transactions.'
+            ? 'This copy of the site does not send transactions.'
             : null;
 
+  // A pick, of a token or of its pairing coin, is no longer the pair a link named: its `&quote=`
+  // goes, or a reload would open the linked pair over the one picked here.
   const pickCoin = (mint: string) => {
     setCoinMint(mint);
     setChosen(null);
+    if (params.has('quote')) {
+      setParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('quote');
+        return next;
+      }, { replace: true });
+    }
   };
   // The token: one press for a coin with a room here (a phone has no address to paste), or any
   // coin by its mint address. Both write `?mint=` (BAYLA, the default, leaves the address bare),
@@ -190,11 +213,13 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
   const [typedError, setTypedError] = useState<string | null>(null);
   const pickToken = (mint: string) => {
     setTypedError(null);
-    pickCoin(quotesFor(mint)[0]!.mint);
+    setCoinMint(quotesFor(mint)[0]!.mint);
+    setChosen(null);
     setParams((prev) => {
       const next = new URLSearchParams(prev);
       if (mint === BAYLA_MINT) next.delete('mint');
       else next.set('mint', mint);
+      next.delete('quote');
       return next;
     });
   };
@@ -321,6 +346,12 @@ export function RangeInner({ readers, load, mode }: { readers: RangeReaders; loa
         {pools.reading && poolList && <p className="text-white/45 text-[10px]">Reading again…</p>}
         {pool && <Row label="Pool" value={pool.pool.address} />}
       </Card>
+
+      {roomOn && pool && named && readers.room && (
+        <Suspense fallback={null}>
+          <LiquidityRoom key={pool.pool.address} readers={readers.room} pool={pool} pair={named} positions={positions.read?.kind === 'ok' ? positions.read.value.positions : null} />
+        </Suspense>
+      )}
 
       {pool && pair && (
         <RangeOpenCard
@@ -450,11 +481,11 @@ function HowItPays({ pool, pair }: { pool: RangePool | null; pair: NamedPair | n
     <Card title="How a range position earns" testId="range-earns" art={<CardArt pageId="range-pools" idx={0} />}>
       {s ? (
         <p className="text-white/85">
-          {`Each swap through your range pays a ${s.fee} fee. Positions whose range the price is in share ${s.lpOfFee} of it (${s.lpOfSwap} of the swap), split by how much liquidity each has there. The venue keeps ${s.venueOfFee} (${s.venueOfSwap} of the swap). Both shares are read from this pool’s fee tier on the chain.`}
+          {`Each swap through your range pays a ${s.fee} fee. Positions in range share ${s.lpOfFee} of it (${s.lpOfSwap} of the swap), split by how much liquidity each has at the current price. The venue keeps ${s.venueOfFee} (${s.venueOfSwap} of the swap). Both shares are read from this pool’s fee tier on the chain.`}
         </p>
       ) : (
         <p className="text-white/85">
-          Each swap through your range pays the pool’s fee. Positions whose range the price is in share most of it, and the venue keeps a part; pick a pool to see both, read from its fee tier on the chain.
+          Each swap through your range pays the pool’s fee. Positions in range share most of it, and the venue keeps a part; pick a pool to see both, read from its fee tier on the chain.
         </p>
       )}
       <p className="text-white/85">{RANGE_OPENING_FEE_TEXT}</p>

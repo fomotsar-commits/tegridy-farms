@@ -10,6 +10,7 @@
 // at the button's centre.
 import { expect, type Locator, type Page } from '@playwright/test';
 import { TEST_WALLET_NAME } from './testWallet';
+import { HOLD_MS } from '../../src/lib/hold';
 
 /** The words under the /curve-launch door, written out (venueLaunchCopy.ts holds the source). */
 export const PLANT_LINE = 'A plant is 100,000 $BAYLA, half burned.';
@@ -53,6 +54,8 @@ export const ui = {
   connectButton: (scope: Page | Locator) => scope.getByRole('button', { name: 'Connect Solana Wallet' }).first(),
   walletModal: (p: Page) => p.getByRole('dialog'),
   signButton: (p: Page) => p.getByRole('button', { name: 'Sign in wallet' }),
+  /** A review's Sign where it is held (THE HOLD: the Buy sheet's buy through our own pool, opening a pool, adding liquidity). */
+  heldSign: (p: Page) => p.getByTestId('tx-sign-hold'),
   form: {
     // Each field is named by its visible label (WCAG 2.5.3), so these are the words on screen.
     name: (p: Page) => p.getByLabel('Name', { exact: true }),
@@ -97,8 +100,8 @@ export const ui = {
     solToAdd: (s: Page | Locator) => s.getByLabel('SOL to add', { exact: true }),
     /** The coin's box on an Add form, named after the pool's own coin: "SOL to add", "USDC to add", "BAYLA to add". */
     coinToAdd: (s: Page | Locator, symbol: string) => s.getByLabel(`${symbol} to add`, { exact: true }),
-    /** "Tokens to add", or "Tokens to add (base units)" when the token's decimals are unread. */
-    tokensToAdd: (s: Page | Locator) => s.getByLabel(/^Tokens to add( \(base units\))?$/),
+    /** The token's box, after the coin's: under its ticker ("EWRA to add"; "Tokens to add" with no name read), "(base units)" when its decimals are unread. */
+    tokensToAdd: (s: Page | Locator) => s.getByTestId('lp-amount-pair').getByRole('textbox', { name: /^.+ to add( \(base units\))?$/ }).nth(1),
     maxSol: (s: Page | Locator) => s.getByRole('button', { name: 'Max SOL', exact: true }),
     /** The coin's Max button: "Max SOL", "Max USDC", "Max BAYLA". */
     maxCoin: (s: Page | Locator, symbol: string) => s.getByRole('button', { name: `Max ${symbol}`, exact: true }),
@@ -127,7 +130,8 @@ export const ui = {
       solToPut: (p: Page) => p.getByTestId('lp-create-panel').getByLabel('SOL to put in', { exact: true }),
       /** The coin's box, named after the coin chosen under "Pair with": "USDC to put in", "BAYLA to put in". */
       coinToPut: (p: Page, symbol: string) => p.getByTestId('lp-create-panel').getByLabel(`${symbol} to put in`, { exact: true }),
-      tokensToPut: (p: Page) => p.getByTestId('lp-create-panel').getByLabel(/^Tokens to put in( \(base units\))?$/),
+      /** The token's box, after the coin's: under its ticker, "EF1231 to put in", "fake USDC to put in" for a copy. */
+      tokensToPut: (p: Page) => p.getByTestId('lp-create-panel').getByTestId('lp-amount-pair').getByRole('textbox', { name: /^.+ to put in( \(base units\))?$/ }).nth(1),
       maxSol: (p: Page) => p.getByTestId('lp-create-panel').getByRole('button', { name: 'Max SOL', exact: true }),
       maxCoin: (p: Page, symbol: string) => p.getByTestId('lp-create-panel').getByRole('button', { name: `Max ${symbol}`, exact: true }),
       /** The "Pair with" choice: a radio group, drawn only when the token can be paired with more than one coin. */
@@ -148,6 +152,21 @@ export const ui = {
   graduate: (p: Page) => p.getByRole('button', { name: 'Review: finish graduation' }),
   checkAgain: (p: Page) => p.getByRole('button', { name: 'Check again' }),
 };
+
+/**
+ * A position on /pools is one row, its long card one tap in (island answer forty, §3 piece 2): tap the row open,
+ * as a person does, before anything inside it is pressed or counted. A closed fold hides its controls from
+ * getByRole, so they can be neither found nor counted until it opens. Nothing for a row with no fold (a share
+ * not placed in a pool), or one already open.
+ */
+export async function openShare(row: Locator): Promise<void> {
+  const fold = row.getByTestId('lp-position-fold');
+  await expect(row).toBeAttached();
+  if ((await fold.count()) === 0) return;
+  if (await fold.evaluate((d) => (d as HTMLDetailsElement).open)) return;
+  await row.getByTestId('lp-position-row').click();
+  await expect(fold).toHaveAttribute('open', '');
+}
 
 /**
  * The element at the centre of `loc` must be `loc` or inside it. Returns nothing; fails
@@ -196,6 +215,71 @@ export async function clickReal(loc: Locator, what: string): Promise<void> {
 }
 
 /**
+ * THE HOLD (the island, answer forty; components/HoldButton.tsx): the button that opens the wallet is held one second,
+ * never tapped. A real press on the middle of the button, held past the second by the clock, then let go.
+ */
+export async function holdReal(loc: Locator, what: string, ms = 1_200): Promise<void> {
+  await expectClickable(loc, what);
+  await expect(loc, `${what} is not enabled`).toBeEnabled({ timeout: 30_000 });
+  const box = await loc.boundingBox();
+  if (!box) throw new Error(`${what} has no box to hold`);
+  const p = loc.page();
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await p.mouse.down();
+  await p.waitForTimeout(ms);
+  await p.mouse.up();
+}
+
+/**
+ * The last press of opening a pool and of adding liquidity (TxFlowView.tsx `hold`): held for its second, never
+ * tapped. The review then has no Sign in wallet to tap.
+ */
+export async function holdToSign(p: Page): Promise<void> {
+  const sign = await expectHeldSign(p);
+  await sign.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await holdReal(sign, 'the last press, held', HOLD_MS + 200);
+}
+
+/** The review ends on a held press, and on no button that a tap would sign with. Returns the held one. */
+export async function expectHeldSign(p: Page): Promise<Locator> {
+  const sign = ui.heldSign(p);
+  await expect(sign, 'the last press is a held one').toBeVisible({ timeout: 60_000 });
+  await expect(ui.signButton(p), 'nothing here signs on a tap').toHaveCount(0);
+  return sign;
+}
+
+/** A tap on the held press: refused in words, and the review is still there. The caller checks that the wallet was not asked. */
+export async function tapHeldSign(p: Page): Promise<void> {
+  await clickReal(await expectHeldSign(p), 'the last press, tapped');
+  await expect(p.getByTestId('tx-sign-hold-hint')).toContainText('Nothing was sent.');
+  // Past the second a hold takes: a tap that had started one would have signed by now.
+  await p.waitForTimeout(HOLD_MS + 500);
+  await expect(ui.review(p)).toBeVisible();
+}
+
+/**
+ * A line folded under its few words (components/ui/Tell.tsx): the few words are on screen with the drop-down
+ * closed, and the whole line is in the page, one press away. `whole` is the whole of it, not a part.
+ */
+export async function expectTold(scope: Locator, short: string | RegExp, whole: string): Promise<void> {
+  const tell = scope.locator('.tell').filter({ has: scope.page().locator('.tell-short', { hasText: short }) });
+  await expect(tell.locator('.tell-short')).toBeVisible();
+  await expect(tell.locator('.tell-full')).toHaveText(whole);
+}
+
+/** Every warning in `scope` has its few words in view, in the warning colour, with its drop-down closed. */
+export async function expectWarningsInView(scope: Locator): Promise<void> {
+  const lines = scope.locator('.tell');
+  await expect(lines.first()).toBeVisible();
+  for (const line of await lines.all()) {
+    await expect(line).toHaveAttribute('data-tone', 'warn');
+    const short = line.locator('.tell-short');
+    await expect(short).toBeVisible();
+    await expect(short).not.toHaveText('');
+  }
+}
+
+/**
  * No horizontal page scroll at this width (the sr-only / wrapper trap). Against `clientWidth`,
  * not `innerWidth`: the phone project widens its window to fit a page that is too wide.
  * Asked again for two seconds: just after `setViewportSize` a page is still styled for the window
@@ -233,8 +317,8 @@ export async function checkAtSizes(p: Page, label: string, pressable: Array<[Loc
   if (original) await p.setViewportSize(original);
 }
 
-/** Inputs a person types into: every input but a radio button or a checkbox. */
-const TYPED_INPUTS = 'input:not([type="radio"]):not([type="checkbox"])';
+/** Inputs a person types into: every input but a radio button, a checkbox or a slider (the tank's water levels). */
+const TYPED_INPUTS = 'input:not([type="radio"]):not([type="checkbox"]):not([type="range"])';
 
 /**
  * The LP section's layout rule, at a phone (390), an iPad (820) and a desktop (1280):
@@ -283,10 +367,15 @@ export async function expectConnected(scope: Page | Locator, address: string): P
   await expect(scope.getByText(address).first()).toBeVisible({ timeout: 15_000 });
 }
 
-/** Press Sign in wallet and wait for the outcome card. Returns its status. */
+/**
+ * Press the review's last button as it asks to be pressed (Sign in wallet tapped, an opening's or an add's held) and
+ * wait for the outcome card. Returns its status. Which of the two a review must have is checked where the review is
+ * read (expectHeldSign): here either will do.
+ */
 export async function signAndWait(p: Page, timeout = 120_000): Promise<string> {
   await expect(ui.review(p)).toBeVisible({ timeout: 60_000 });
-  await clickReal(ui.signButton(p), 'Sign in wallet');
+  if ((await ui.heldSign(p).count()) > 0) await holdToSign(p);
+  else await clickReal(ui.signButton(p), 'Sign in wallet');
   const out = ui.outcome(p);
   await expect(out).toBeVisible({ timeout });
   const status = (await out.getAttribute('data-status')) ?? '';

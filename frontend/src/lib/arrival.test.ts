@@ -140,11 +140,12 @@ describe('loaderIdentity -- the words the intro forms', () => {
     expect(id.gallery && id.gallery.length).toBeGreaterThan(0);
   });
 
-  it('keeps the classic TEGRIDY FARMS intro inside the TOWELI bungalow', () => {
+  it('keeps the classic farm intro inside the TOWELI bungalow, under its own name', () => {
     goto('/toweli');
     const id = loaderIdentity();
-    expect(id.main).toBe('TEGRIDY');
-    expect(id.sub).toBe('FARMS');
+    expect(id.main).toBe('TOWELI');
+    expect(id.sub).toBe('FARM');
+    expect(id.subliminal.join(' ')).not.toMatch(/TEGRIDY/i);
     expect(id.gallery).toBeNull();
   });
 

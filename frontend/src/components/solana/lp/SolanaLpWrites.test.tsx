@@ -23,10 +23,13 @@ import { prepared } from '../curve/fakeWriteApi.fixture';
 import type { LpWriteApi, Prepared, TxOutcome, TxSummary } from '../curve/ports';
 import { fakeLpApi, lpCfg, lpDepositSummary, lpOpenGate, lpWithdrawSummary, LP_PROGRAM, unusedGateRpc } from './fakeLpWriteApi.fixture';
 import { parsePercentBps } from './PercentPicker';
+import { holdToSign, tapPress } from '../../../test/holdPress';
 import { recordedTier } from '../../../lib/solana/cpswap/mainnetVenueReplay.fixture';
 import { isqrt } from '../../../lib/solana/lp/liquidityMath';
 import type { LedgerFigures, LedgerRead } from '../../../lib/solana/lp/ledger';
+import { coinArt } from '../../../lib/coinArt';
 import { claimSentOn, forgetClaimsSent } from '../../../lib/solana/lp/claimed';
+import { resetBricksForTests, setBrickReaderForTests, useBrick, type Brick } from '../../../lib/brick';
 
 const OWNER = key();
 const wallet = vi.hoisted(() => ({
@@ -199,6 +202,8 @@ describe('Add liquidity', () => {
     fireEvent.click(within(c).getByRole('button', { name: 'Add liquidity' }));
     const panel = await screen.findByTestId('lp-add-panel');
     await within(panel).findByRole('button', { name: 'Max SOL' });
+    // Both coins on the tank have their picture (owner, 2026-12-16: SOL had its logo and the other a letter).
+    expect([...within(panel).getByTestId('lp-add-pour').querySelectorAll('.pour-face img')].map((i) => i.getAttribute('src'))).toEqual(['/tokens/sol.svg', coinArt('solana', M)]);
     fireEvent.change(within(panel).getByLabelText('SOL to add'), { target: { value: '1' } });
     expect(within(panel).queryByTestId('lp-add-warnings')).toBeNull();
     expect(panel).not.toHaveTextContent(/Read these before you review|a move back to|could cost you/);
@@ -224,7 +229,12 @@ describe('Add liquidity', () => {
     const sol = within(panel).getByLabelText('SOL to add');
     const notes = within(panel).getByTestId('lp-before-you-add');
     expect(sol.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(panel).toHaveTextContent('Read the notes under this form before you review.');
+    // So does Review, and what the price can do to the position stands between it and the notes, in view.
+    const review = within(panel).getByRole('button', { name: 'Review: add liquidity' });
+    const loss = within(panel).getByTestId('lp-price-dial-headline');
+    expect(review.compareDocumentPosition(loss) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(loss.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(loss).toBeVisible();
   });
 
   it('chosen on the first card, then a typed address: the lookup ends in the Add form, and no pool form opens beside it', async () => {
@@ -287,7 +297,7 @@ describe('Add liquidity', () => {
     const deposits = within(c).getByTestId('lp-pool-deposits');
     expect(deposits).toHaveTextContent('Deposits: the checks pass, with warnings');
     expect(within(deposits).queryByText('Deposits: the checks pass')).toBeNull();
-    expect(within(deposits).getByText(POOL_LINE)).toHaveClass('text-amber-300/90');
+    expect(within(deposits).getByText(POOL_LINE).closest('.tell')).toHaveAttribute('data-tone', 'warn');
     expect(c).not.toHaveTextContent(/does not take deposits|refused here/);
     fireEvent.click(within(c).getByRole('button', { name: 'Add liquidity' }));
     const panel = await screen.findByTestId('lp-add-panel');
@@ -295,7 +305,7 @@ describe('Add liquidity', () => {
     expect(within(panel).getByText(TOKEN_LINE)).toBeInTheDocument();
     const warnings = within(panel).getByTestId('lp-add-warnings');
     expect(warnings).toHaveTextContent('Read these before you review. You can still add, and each one is a risk to what you put in:');
-    expect(within(warnings).getByText(POOL_LINE)).toHaveClass('text-amber-300/90');
+    expect(within(warnings).getByText(POOL_LINE).closest('.tell')).toHaveAttribute('data-tone', 'warn');
     const review = within(panel).getByRole('button', { name: 'Review: add liquidity' });
     expect(warnings.compareDocumentPosition(review) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // A warning never switches Review off.
@@ -391,7 +401,7 @@ describe('Add liquidity', () => {
     fireEvent.change(within(panel).getByLabelText('SOL to add'), { target: { value: '0.01' } });
     // The typed 0.01 SOL is the most that may leave, so the deposit costs 0.01 / 1.01 SOL (1% tolerance), as
     // every add: at Jupiter's 39.83 units a lamport about 394.4 tokens; at the pool's own 31.5 it would be 311.9.
-    const tokens = Number((within(panel).getByLabelText('Tokens to add') as HTMLInputElement).value);
+    const tokens = Number((within(panel).getByLabelText('CORN to add') as HTMLInputElement).value);
     expect(Math.abs(tokens / (398.3 / 1.01) - 1)).toBeLessThan(0.002);
     const preview = within(panel).getByTestId('lp-add-preview');
     expect(preview).toHaveTextContent('Restarts at');
@@ -422,7 +432,7 @@ describe('Add liquidity', () => {
     await waitFor(() => expect(within(panel).getByRole('button', { name: 'Max SOL' })).toBeInTheDocument());
     fireEvent.change(within(panel).getByLabelText('SOL to add'), { target: { value: '1' } });
     // 1 SOL into 10 SOL / 1,000 tokens / 1,000,000 shares at 1%: 99,009 shares, 99.009 tokens.
-    expect(within(panel).getByLabelText('Tokens to add')).toHaveValue('99.009');
+    expect(within(panel).getByLabelText('CORN to add')).toHaveValue('99.009');
     expect(within(panel).getByLabelText('SOL to add')).toHaveAttribute('data-driving', 'true');
     expect(within(panel).getByText('0.000099009 pool shares, exactly')).toBeInTheDocument();
     const review = within(panel).getByRole('button', { name: 'Review: add liquidity' });
@@ -449,14 +459,39 @@ describe('Add liquidity', () => {
     expect(await within(panel).findByTestId('tx-outcome')).toHaveAttribute('data-status', 'not-sent');
   });
 
+  // The last press of an add is held (owner, 2026-12-15): it cannot be sent by a brush of the thumb.
+  it('a tap on the last press sends nothing and says so; held for its second, it sends once', async () => {
+    const v = view();
+    const built = prepared(lpDepositSummary(new PublicKey(v.address), MINT));
+    const submitPrepared = vi.fn(async (): Promise<TxOutcome> => ({ status: 'confirmed', signature: SIG, slot: 1 }));
+    const api = fakeLpApi({ prepareLpDeposit: vi.fn(async () => ({ ok: true as const, prepared: built })), submitPrepared });
+    mount(readers({ findPools: vi.fn(async () => search([v])) }), { api });
+    fireEvent.click(await within(await card()).findByRole('button', { name: 'Add liquidity' }));
+    const panel = await screen.findByTestId('lp-add-panel');
+    await within(panel).findByRole('button', { name: 'Max SOL' });
+    fireEvent.change(within(panel).getByLabelText('SOL to add'), { target: { value: '0.1' } });
+    await act(async () => {
+      fireEvent.click(within(panel).getByRole('button', { name: 'Review: add liquidity' }));
+    });
+    const sign = await within(panel).findByTestId('tx-sign-hold');
+    expect(sign).toHaveTextContent('Hold to add liquidity');
+    expect(within(panel).queryByRole('button', { name: 'Sign in wallet' })).toBeNull();
+    await tapPress(sign);
+    expect(submitPrepared).not.toHaveBeenCalled();
+    expect(within(panel).getByTestId('tx-sign-hold-hint')).toHaveTextContent('Nothing was sent');
+    await holdToSign(panel);
+    expect(await within(panel).findByTestId('tx-outcome')).toHaveAttribute('data-status', 'confirmed');
+    expect(submitPrepared.mock.calls.map((c: unknown[]) => c[2])).toEqual([built]);
+  }, 20_000);
+
   it('Max tokens drives from the token side; an unread balance shows no Max and is never 0', async () => {
     const r = readers();
     mount(r);
     fireEvent.click(await within(await card()).findByRole('button', { name: 'Add liquidity' }));
     const panel = await screen.findByTestId('lp-add-panel');
     fireEvent.click(await within(panel).findByRole('button', { name: 'Max tokens' }));
-    expect(within(panel).getByLabelText('Tokens to add')).toHaveValue('500');
-    expect(within(panel).getByLabelText('Tokens to add')).toHaveAttribute('data-driving', 'true');
+    expect(within(panel).getByLabelText('CORN to add')).toHaveValue('500');
+    expect(within(panel).getByLabelText('CORN to add')).toHaveAttribute('data-driving', 'true');
     expect(r.wallet).toHaveBeenCalledWith(OWNER, M, 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', expect.any(String));
   });
 
@@ -531,7 +566,7 @@ describe('the URL selects a token and nothing else', () => {
     fireEvent.click(add);
     const panel = await screen.findByTestId('lp-add-panel');
     expect(within(panel).getByLabelText('SOL to add')).toHaveValue('');
-    expect(within(panel).getByLabelText('Tokens to add')).toHaveValue('');
+    expect(within(panel).getByLabelText('CORN to add')).toHaveValue('');
     expect(within(panel).getByRole('button', { name: '1%' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(panel).getByRole('button', { name: 'Review: add liquidity' })).toBeDisabled();
   });
@@ -569,6 +604,7 @@ describe('Remove liquidity', () => {
     const row = await screen.findByTestId('lp-position');
     fireEvent.click(await within(row).findByRole('button', { name: 'Remove liquidity' }));
     const panel = await screen.findByTestId('lp-remove-panel');
+    expect([...panel.querySelectorAll('.drain .coin-disc img')].map((i) => i.getAttribute('src'))).toEqual(['/tokens/sol.svg', coinArt('solana', M)]);
     expect(within(panel).getByRole('heading', { name: 'Remove liquidity from this pool' })).toHaveFocus();
     const review = within(panel).getByRole('button', { name: 'Review: remove liquidity' });
     expect(review).toBeDisabled();
@@ -864,7 +900,7 @@ describe('Claim fees', () => {
     });
     const panel = await screen.findByTestId('lp-claim-panel');
     await waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
-    expect(panel).toHaveTextContent('Waiting for your wallet. Approve it there if it matches what is below.');
+    expect(panel).toHaveTextContent('Approve it in your wallet if it matches what is below.');
     const review = await within(panel).findByTestId('tx-review');
     expect(within(review).getByRole('heading', { name: 'Review: claim fees' })).toBeInTheDocument();
     expect(review).toHaveTextContent('Just enough of your shares to pay out the fees they earned. The rest stay in the pool.');
@@ -1129,7 +1165,7 @@ describe('the review', () => {
 // A review read slowly on a phone outlives its blockhash. Adding and removing only read
 // the chain to prepare, so Sign prepares again and signs the fresh one (useTxFlow). Here
 // the block height says the first one's window is nearly over (the fixture's ends at 1234).
-describe('a review too old to sign when Sign in wallet is pressed', () => {
+describe('a review too old to sign when its last press is made', () => {
   const rpc = conn.connection as { getBlockHeight?: () => Promise<number> };
   beforeEach(() => {
     rpc.getBlockHeight = async () => 1234 - 5;
@@ -1155,13 +1191,11 @@ describe('a review too old to sign when Sign in wallet is pressed', () => {
     await act(async () => {
       fireEvent.click(within(panel).getByRole('button', { name: 'Review: add liquidity' }));
     });
-    await act(async () => {
-      fireEvent.click(await within(panel).findByRole('button', { name: 'Sign in wallet' }));
-    });
+    await holdToSign(panel);
     expect(await within(panel).findByTestId('tx-outcome')).toHaveAttribute('data-status', 'confirmed');
     expect(prepare).toHaveBeenCalledTimes(2);
     expect(submitPrepared.mock.calls.map((c: unknown[]) => c[2])).toEqual([fresh]);
-  });
+  }, 20_000);
 
   it('removing: it is prepared again and the wallet gets the fresh transaction', async () => {
     const v = view();
@@ -1176,9 +1210,7 @@ describe('a review too old to sign when Sign in wallet is pressed', () => {
     await act(async () => {
       fireEvent.click(within(panel).getByRole('button', { name: 'Review: remove liquidity' }));
     });
-    await act(async () => {
-      fireEvent.click(await within(panel).findByRole('button', { name: 'Sign in wallet' }));
-    });
+    await holdToSign(panel);
     expect(await within(panel).findByTestId('tx-outcome')).toHaveAttribute('data-status', 'confirmed');
     expect(prepare).toHaveBeenCalledTimes(2);
     expect(submitPrepared.mock.calls.map((c: unknown[]) => c[2])).toEqual([fresh]);
@@ -1205,9 +1237,7 @@ describe('after a confirmed withdrawal', () => {
     await act(async () => {
       fireEvent.click(within(panel).getByRole('button', { name: 'Review: remove liquidity' }));
     });
-    await act(async () => {
-      fireEvent.click(await within(panel).findByRole('button', { name: 'Sign in wallet' }));
-    });
+    await holdToSign(panel);
     const outcome = await within(panel).findByTestId('tx-outcome');
     expect(outcome).toHaveAttribute('data-status', 'confirmed');
     return { outcome, positions };
@@ -1224,6 +1254,50 @@ describe('after a confirmed withdrawal', () => {
     expect(screen.getByRole('region', { name: 'All pools' })).toHaveFocus();
     // The pools and positions are read again, as Close has them read.
     await waitFor(() => expect(positions.mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  // Review of #1400 (the add road): Bayla's line holds the wallet's brick in a room pool. A removal confirmed, then
+  // "Swap it", leaves the panel before it goes back to idle, so a drop on `finished` alone never ran: the brick read
+  // lit before the removal stayed lit when the visitor came back to the room. It is dropped when the outcome lands.
+  it('a confirmed removal left by "Swap it" still has the brick read again', async () => {
+    let answers: Brick[] = ['lit', 'dark'];
+    const read = vi.fn(async (): Promise<Brick> => answers.shift() ?? 'dark');
+    resetBricksForTests();
+    setBrickReaderForTests(read);
+    try {
+      // Her line in the room, before the removal: the share there is read lit.
+      function Line() {
+        return <p data-testid="room-brick">{useBrick('Upmhw8i6RSLXoj4yGzq9ZYLXb4UzZMRm7BSX8BxCdEd', 'ErvzV1NMZmcfAqZtGH4AQhYAjn77nJEworKK1mYPz5w4') ?? 'not read'}</p>;
+      }
+      render(<Line />);
+      await waitFor(() => expect(screen.getByTestId('room-brick')).toHaveTextContent('lit'));
+      const { outcome } = await removeHalf();
+      // Left by the swap link, with no Close and no return to idle.
+      fireEvent.click(within(outcome).getByRole('link', { name: 'Swap it' }));
+      await waitFor(() => expect(screen.getByTestId('room-brick')).toHaveTextContent('dark'));
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      answers = [];
+      setBrickReaderForTests(null);
+      resetBricksForTests();
+    }
+  });
+
+  it('a tap on the last press sends nothing: taking out is held, as adding is', async () => {
+    const v = view();
+    const p = position(v);
+    const submitPrepared = confirmed();
+    const api = fakeLpApi({ prepareLpWithdraw: vi.fn(async () => ({ ok: true as const, prepared: prepared(lpWithdrawSummary(new PublicKey(v.address), MINT, new PublicKey(p.lpAccount))) })), submitPrepared });
+    mount(readers({ positions: vi.fn(async () => ({ kind: 'ok' as const, chainNow: 5n, totalShares: 1, positions: [p] })) }), { api, path: '/pools' });
+    fireEvent.click(await within(await screen.findByTestId('lp-position')).findByRole('button', { name: 'Remove liquidity' }));
+    const panel = await screen.findByTestId('lp-remove-panel');
+    fireEvent.click(within(panel).getByRole('button', { name: '50%' }));
+    await act(async () => void fireEvent.click(within(panel).getByRole('button', { name: 'Review: remove liquidity' })));
+    const hold = await within(panel).findByTestId('tx-sign-hold');
+    expect(hold).toHaveTextContent('Hold to take it out');
+    expect(within(panel).queryByRole('button', { name: 'Sign in wallet' })).toBeNull();
+    await tapPress(hold);
+    expect(submitPrepared).not.toHaveBeenCalled();
   });
 
   it('a section with no pool list offers no "Add to another pool"', async () => {
@@ -1265,15 +1339,13 @@ describe('after a confirmed withdrawal', () => {
     await act(async () => {
       fireEvent.click(within(panel).getByRole('button', { name: 'Review: add liquidity' }));
     });
-    await act(async () => {
-      fireEvent.click(await within(panel).findByRole('button', { name: 'Sign in wallet' }));
-    });
+    await holdToSign(panel);
     const outcome = await within(panel).findByTestId('tx-outcome');
     expect(outcome).toHaveAttribute('data-status', 'confirmed');
     expect(within(outcome).queryByTestId('lp-removed')).toBeNull();
     expect(within(outcome).queryByRole('link', { name: 'Swap it' })).toBeNull();
     expect(within(outcome).queryByRole('button', { name: 'Add to another pool' })).toBeNull();
-  });
+  }, 20_000);
 });
 
 // A launch pool on tier 0 exactly as mainnet holds it (scripts/record-pools-venue-fixture.mjs):

@@ -1,11 +1,12 @@
 // "Pools" on a phone opens this page: the Ethereum form, under a tab named Add / Remove.
 // A visitor with a Solana token stopped here, because nothing on the screen said where
 // Solana liquidity is (owner on a phone and five phone walks of production, 2026-10-03).
-// The pointer is in the page's header, above its paragraph, so it is on the first screen,
-// and it promises only what LP's own switch allows on that tab.
+// The pointer was a line in the page's header; since 2026-12-15 it is the row of networks
+// under the heading (components/pools/PoolNetworks.tsx), still above the form and the list,
+// and it names the network only, so it promises nothing LP's own switch does not allow there.
 
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { LpWriteMode } from '../lib/launcher/solana/lpWriteFlag';
 
@@ -14,18 +15,22 @@ vi.mock('../lib/launcher/solana/lpWriteFlag', async (orig) => ({
   ...(await orig<typeof import('../lib/launcher/solana/lpWriteFlag')>()),
   lpWriteMode: () => lp.mode,
 }));
-vi.mock('wagmi', () => ({
-  useAccount: () => ({ isConnected: false }),
-  useChainId: () => 1,
-  useSwitchChain: () => ({ switchChain: vi.fn() }),
-  useChains: () => [],
-}));
+vi.mock('wagmi', async () => {
+  const f = await import('../test/fakeFactory');
+  return {
+    useAccount: () => ({ isConnected: false }),
+    useChainId: () => 1,
+    useSwitchChain: () => ({ switchChain: vi.fn() }),
+    useChains: () => [],
+    useReadContract: f.useReadContract,
+    useReadContracts: f.useReadContracts,
+  };
+});
+vi.mock('@rainbow-me/rainbowkit', () => ({ ConnectButton: { Custom: () => null } }));
 vi.mock('../hooks/usePageTitle', () => ({ usePageTitle: () => {} }));
-vi.mock('../hooks/usePoolTVL', () => ({ usePoolTVL: () => ({}) }));
-vi.mock('../components/swap/LiquidityTab', () => ({ LiquidityTab: () => null }));
+vi.mock('../components/swap/LiquidityTab', () => ({ LiquidityTab: () => <div data-testid="form" /> }));
 vi.mock('../components/farm/ILCalculator', () => ({ ILCalculator: () => null }));
 vi.mock('../components/liquidity/LiquidityPrimer', () => ({ LiquidityPrimer: () => null }));
-vi.mock('../components/liquidity/VenuePoolTable', () => ({ VenuePoolTable: () => <div data-testid="pool-table" /> }));
 
 import LiquidityPage from './LiquidityPage';
 
@@ -35,7 +40,7 @@ function mount() {
       <LiquidityPage />
     </MemoryRouter>,
   );
-  return screen.getByTestId('solana-lp-pointer');
+  return screen.getByTestId('pool-networks');
 }
 
 afterEach(() => {
@@ -44,32 +49,30 @@ afterEach(() => {
 });
 
 describe('/liquidity points a Solana visitor at the Solana pools (/pools)', () => {
-  it('with a link in its header, before the paragraph and the pool table', () => {
-    mount();
-    const link = screen.getByRole('link', { name: 'On Solana? Create, add or remove Solana pools' });
+  it('with a link right under its heading, before the form and the pool list', () => {
+    const link = within(mount()).getByRole('link', { name: 'Solana' });
+    expect(link).toBeVisible();
     expect(link).toHaveAttribute('href', '/pools');
-    const header = screen.getByRole('heading', { level: 1, name: 'Liquidity' }).parentElement!;
-    expect(header).toContainElement(link);
     const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(before(link, screen.getByText(/Pair two tokens into a pool/))).toBe(true);
-    expect(before(link, screen.getByTestId('pool-table'))).toBe(true);
+    expect(before(screen.getByRole('heading', { level: 1, name: 'Liquidity pools.' }), link)).toBe(true);
+    expect(before(link, screen.getByTestId('form'))).toBe(true);
+    expect(before(link, screen.getByTestId('lp-all-pools'))).toBe(true);
   });
 
-  // How the venue earns stays on screen (owner, 2026-10-09): its cut of the TOWELI/ETH pool
-  // fee (on since 2026-10-16), and the separate fee on swaps routed through this site.
-  it('says on screen what the venue takes from the TOWELI/ETH pool fee and that swaps through this site pay it a separate fee', () => {
+  // How the venue earns stays on screen (owner, 2026-10-09), in as few words as it takes (owner,
+  // 2026-12-15): both its part of the pool fee and its own swap fee are in the line, and one press away in full.
+  it('says on screen what the venue takes of a pool fee and that swaps made here pay it a fee of its own', () => {
     mount();
-    expect(screen.getByText(/On TOWELI\/ETH: 0\.25% to providers, 0\.05% to the venue's treasury \(read 17 October 2026\)/)).toBeVisible();
-    expect(screen.getByText(/Swaps made through this site pay the venue a separate fee/)).toBeVisible();
+    expect(screen.getByTestId('lp-earn-line')).toBeVisible();
+    expect(screen.getByTestId('lp-earn-line')).toHaveTextContent('You earn at least 0.25% of every trade. Venue: up to 0.05%, plus its own fee on swaps made here.');
+    expect(screen.getByText('Who earns what')).toBeVisible();
+    expect(screen.getByText('Who earns what').closest('details')).toHaveTextContent('The venue also earns its own fee on swaps made through this site.');
   });
 
-  it.each<[LpWriteMode, string, RegExp]>([
-    ['withdraw-only', 'On Solana? Take liquidity out of Solana pools', /create|add/i],
-    ['off', 'On Solana? Find a Solana pool', /create|add|remove|take/i],
-  ])('LP %s: the link promises only what that tab can do', (mode, text, never) => {
+  it.each<LpWriteMode>(['on', 'withdraw-only', 'off'])('LP %s: the link names the network and promises nothing that page may not do', (mode) => {
     lp.mode = mode;
-    const pointer = mount();
-    expect(screen.getByRole('link', { name: text })).toHaveAttribute('href', '/pools');
-    expect(pointer.textContent ?? '').not.toMatch(never);
+    const row = mount();
+    expect(within(row).getByRole('link', { name: 'Solana' })).toHaveAttribute('href', '/pools');
+    expect(row.textContent ?? '').not.toMatch(/create|add|remove|take|find|open/i);
   });
 });

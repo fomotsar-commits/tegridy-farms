@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { Tell } from '../ui/Tell';
 import type { CandleSeries } from '../../lib/chart/candles';
 import {
   DEFAULT_VIEWPORT,
@@ -75,10 +76,12 @@ export function CandleChart({ series, baseSymbol, quoteSymbol, newestMayBeOpen =
   // window held no priceable swap — which is a sentence, not a blank axis.
   if (!layout) {
     return (
-      <p className="rounded-lg border border-white/15 bg-white/[0.03] px-4 py-6 text-center text-xs text-white/75">
-        No priceable swap landed in this window, so there is no candle to draw. This is the
-        window being empty, not the price being zero.
-      </p>
+      <div className="rounded-lg border border-white/15 bg-white/[0.03] px-4 py-6 text-xs text-white/75">
+        <Tell short="No swap in this window, not a zero price">
+          No priceable swap landed in this window, so there is no candle to draw. This is the
+          window being empty, not the price being zero.
+        </Tell>
+      </div>
     );
   }
 

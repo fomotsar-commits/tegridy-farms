@@ -21,6 +21,7 @@ import { coinAbout, coinExact } from '../lp/panelKit';
 import { BAYLA_QUOTE, SOL_QUOTE, USDC_QUOTE, type QuoteCoin } from '../../../lib/solana/lp/quotes';
 import { noPriceClause } from '../../../lib/solana/lp/poolHealth';
 import type { PreparedTx, TxOutcome, TxSigner, TxSummary, WriteRpc } from './ports';
+import { expectTold, toldWarnings } from '../../../test/tell';
 
 const rpc = {} as WriteRpc;
 const signer: TxSigner = { publicKey: CREATOR, signTransaction: async (t) => t };
@@ -172,7 +173,9 @@ describe.each(COINS)('adding to a pool paired with $symbol: the review', (coin) 
     expect(value('Estimated cost of that gap')).toBe(`up to about 0.214427 ${C} of what you put in`);
     const box = screen.getByTestId('tx-review-warnings');
     // The builder's warnings, then what the coin itself adds to the risks (USDC's only).
-    expect(Array.from(box.querySelectorAll('li')).map((li) => li.textContent)).toEqual(coin.risk ? [...said, coin.risk] : said);
+    expect(toldWarnings(box)).toEqual(coin.risk ? [...said, coin.risk] : said);
+    // The number is in view, in the coin, with every drop-down closed.
+    expectTold(box, `Could lose up to about 0.214427 ${C}`, said[1]!);
     expect(box.textContent).not.toContain('SOL');
     expect(reviewText()).not.toContain('0.000214427');
     cleanup();
@@ -191,7 +194,8 @@ describe.each(COINS)('adding to a pool paired with $symbol: the review', (coin) 
     // The same clause as every other screen (poolHealth.ts `noPriceClause`).
     expect(value('Price check')).toBe(`not checked against anything: ${noPriceClause('coin', coin)}`);
     const box = screen.getByTestId('tx-review-warnings');
-    expect(Array.from(box.querySelectorAll('li')).map((li) => li.textContent)).toEqual(coin.risk ? [WARNING, coin.risk] : [WARNING]);
+    expect(toldWarnings(box)).toEqual(coin.risk ? [WARNING, coin.risk] : [WARNING]);
+    expectTold(box, `No ${C} price to check against`, WARNING);
     expect(reviewText()).not.toMatch(/for this token|this token has/);
     // Nothing to compare with, so no gap and no cost row. A warning is not a stop: Sign is on.
     expect(screen.queryByText('Estimated cost of that gap')).not.toBeInTheDocument();
@@ -385,19 +389,20 @@ describe.each(COINS)('opening a pool paired with $symbol: the review', (coin) =>
   it('what goes in is in the coin, to its last digit', async () => {
     await review(create(coin));
     expect(value('Paired with')).toBe(C);
-    expect(value('You put in')).toBe(`250.000001 ${C} and 10,000 tokens, exactly`);
+    expect(value('You put in')).toBe(`250.000001 ${C} and 10,000 tokens`);
   });
 
   it('250 of the coin reads as 250', async () => {
     await review(create(coin, { put: { quote: 250_000_000n, token: 10_000_000_000n } }));
-    expect(value('You put in')).toBe(`250 ${C} and 10,000 tokens, exactly`);
+    expect(value('You put in')).toBe(`250 ${C} and 10,000 tokens`);
     expect(reviewText()).not.toContain('0.25 ');
     expect(reviewText()).not.toContain('250 SOL');
   });
 
   it('the opening price and the market’s are said in the coin', async () => {
     await review(create(coin));
-    expect(value('Opening price')).toBe(`1 token = 0.025 ${C}. Market (Jupiter, read just now): 0.0249 ${C}, 0.4% above`);
+    expect(value('Opening price')).toBe(`1 token = 0.025 ${C}, 0.4% above the market`);
+    expect(value('Market price')).toBe(`0.0249 ${C} (Jupiter, read just now)`);
   });
 
   it('an opening price that is off the market, and what that may cost, are said in the coin', async () => {
@@ -408,7 +413,8 @@ describe.each(COINS)('opening a pool paired with $symbol: the review', (coin) =>
         priceGap: { diff: 0.25, lossQuote: 2_500_001n },
       }),
     );
-    expect(value('Opening price')).toBe(`1 token = 0.025 ${C}. Market (Jupiter, read just now): 0.02 ${C}, 25.0% above. That is off by more than 3%.`);
+    expect(value('Opening price')).toBe(`1 token = 0.025 ${C}, 25.0% above the market. That is off by more than 3%.`);
+    expect(value('Market price')).toBe(`0.02 ${C} (Jupiter, read just now)`);
     // 2,500,001 of the coin's smallest units, to the last digit. As lamports: 0.002500001 SOL.
     expect(value('Estimated cost of that gap')).toBe(`up to about 2.500001 ${C} of what you put in`);
     expect(reviewText()).not.toContain('0.002500001');
@@ -417,9 +423,8 @@ describe.each(COINS)('opening a pool paired with $symbol: the review', (coin) =>
   it('an opening with no market price still says its price, in the coin, written out', async () => {
     await review(create(coin, { price: { state: 'no-market', of: 'token', pool: 104_000, detail: 'Jupiter has no route for this token' }, warnings: ['Jupiter has no market price for this token.'] }));
     // 104,000 of the coin a token: never "1.040e+5".
-    expect(value('Opening price')).toBe(
-      `1 token = 104,000 ${C}. Jupiter has no market price for this token, so there is nothing to compare it with: you are setting the price yourself`,
-    );
+    expect(value('Opening price')).toBe(`1 token = 104,000 ${C}. No market price: you set it`);
+    expect(screen.queryByText('Market price')).not.toBeInTheDocument();
     expect(reviewText()).not.toMatch(/e\+/);
   });
 
@@ -429,9 +434,7 @@ describe.each(COINS)('opening a pool paired with $symbol: the review', (coin) =>
   it('an opening priced in a coin Jupiter has no price for: the row names the coin, never "this token"', async () => {
     const WARNING = `Jupiter has no price for ${C} right now, so there is nothing to compare your opening price in ${C} with. You are setting the price yourself: if it is off, the first trades take the difference out of what you put in.`;
     await review(create(coin, { price: { state: 'no-market', of: 'coin', pool: 2, detail: `Jupiter has no route for ${C}` }, warnings: [WARNING] }));
-    expect(value('Opening price')).toBe(`1 token = 2 ${C}. Jupiter has no price for ${C} right now, so there is nothing to compare it with: you are setting the price yourself`);
-    // The same clause as every other screen (poolHealth.ts `noPriceClause`).
-    expect(value('Opening price')).toContain(noPriceClause('coin', coin));
+    expect(value('Opening price')).toBe(`1 token = 2 ${C}. No market price in ${C}: you set it`);
     expect(within(screen.getByTestId('tx-review-warnings')).getByText(WARNING)).toBeInTheDocument();
     expect(reviewText()).not.toMatch(/for this token|this token has/);
     expect(screen.queryByText('Estimated cost of that gap')).not.toBeInTheDocument();
@@ -441,7 +444,7 @@ describe.each(COINS)('opening a pool paired with $symbol: the review', (coin) =>
   it('the locked shares are valued in the coin, and a real amount too small to show is not shown as nothing', async () => {
     await review(create(coin));
     expect(value('Locked in the pool forever')).toBe(
-      `0.0000001 pool shares (100 of the smallest unit), worth about <0.0001 ${C} and 0.0006 tokens at these amounts`,
+      `0.0000001 pool shares, worth about <0.0001 ${C} and 0.0006 tokens`,
     );
     cleanup();
     await review(create(coin, { locked: { quote: 2_500_000n, token: 632n } }));
@@ -450,25 +453,27 @@ describe.each(COINS)('opening a pool paired with $symbol: the review', (coin) =>
 
   it('the fee to open and the account deposits stay in SOL', async () => {
     await review(create(coin));
-    expect(value('Fee to open the pool')).toBe(
-      `0.15 SOL, paid to the team's vault (into ${FEE_RECEIVER.toBase58()}, the account the pool program fixes); not refundable`,
-    );
-    expect(value('Account deposits that never come back')).toBe('0.04 SOL (the pool, its price record, its share token and its two vaults; none can be closed)');
-    expect(value('Your pool-share account')).toBe('0.00203928 SOL (it comes back if you close that account later)');
+    expect(value('Costs to open')).toBe('0.2058 SOL, not refundable');
+    expect(value('Fee to open the pool')).toBe("0.15 SOL, to the team's vault, not refundable");
+    expect(value("Fee account of the team's vault")).toBe(FEE_RECEIVER.toBase58());
+    expect(value('Account deposits that never come back')).toBe('0.04 SOL');
+    expect(value('Your pool-share account')).toBe('0.00203928 SOL, back if you close it later');
     expect(value('Network fee')).toBe('<0.0001 SOL');
   });
 
-  it('nothing is wrapped, and the review says the costs are still paid in SOL', async () => {
+  it('no line talks of wrapped SOL, and the review says the costs are still paid in SOL', async () => {
     await review(create(coin, { unwrapsWsol: true, wsolHeldBefore: 500_000_000n }));
-    expect(
-      screen.getByText(`Your ${C} is spent straight from your own ${C} account. Nothing is wrapped. The fee to open, the account deposits and the name record are paid in SOL.`),
-    ).toBeInTheDocument();
+    expect(screen.getByText('The fee to open, the account deposits and the name record are paid in SOL.')).toBeInTheDocument();
     expect(reviewText()).not.toMatch(/wrapped into a token account|wrapped SOL|plain SOL/);
   });
 
   it('a token that can still be minted is sold into the pool for the coin, not for SOL', async () => {
     await review(create(coin, { tokenWarnings: [{ code: 'mint-authority', text: 'Its creator can still mint more.' }] }));
-    expect(screen.getByText(`Whoever holds that mint authority can make new tokens at any time and sell them into your pool for its ${C}.`)).toBeInTheDocument();
+    expectTold(
+      screen.getByTestId('tx-review'),
+      'Creator can mint more',
+      `Its creator can still mint more. Whoever holds that mint authority can make new tokens at any time and sell them into your pool for its ${C}.`,
+    );
     expect(reviewText()).not.toContain('for its SOL');
   });
 
@@ -496,7 +501,7 @@ describe.each(COINS)('opening a pool paired with $symbol: the review', (coin) =>
     );
     expect(value(`Test run: your ${C} changes by`)).toBe('-250');
     expect(value('Test run: your SOL changes by')).toBe('-0.1932 SOL');
-    expect(value("Test run: the team's vault account gains, in SOL (the fee, plus any SOL that account was already holding)")).toBe('+0.15');
+    expect(value("Test run: the team's vault gains, in SOL (the fee, plus any already there)")).toBe('+0.15');
     expect(screen.queryByText('Test run: your wrapped SOL changes by')).not.toBeInTheDocument();
   });
 });
@@ -512,7 +517,7 @@ describe('the coin’s own risk line', () => {
   const warningsBox = () => {
     const box = screen.getByTestId('tx-review-warnings');
     const heading = screen.getByRole('heading', { name: /^Review: / });
-    return { lines: Array.from(box.querySelectorAll('li')).map((li) => li.textContent), described: heading.getAttribute('aria-describedby') === box.id, box };
+    return { lines: toldWarnings(box), described: heading.getAttribute('aria-describedby') === box.id, box };
   };
 
   // Whole-change review 2026-10-04 (W5). The line was a plain notice far down the rows: a
@@ -527,7 +532,7 @@ describe('the coin’s own risk line', () => {
       const { lines, described, box } = warningsBox();
       expect(lines).toEqual([RISK]);
       expect(described).toBe(true);
-      expect(box.querySelector('ul')).toHaveClass('text-amber-300/90');
+      expectTold(box, /Circle can freeze/, RISK);
       expect(screen.getAllByText(RISK)).toHaveLength(1);
       cleanup();
     }
@@ -661,7 +666,7 @@ describe('the review prints a coin amount exactly as the forms do', () => {
       expect(after(remove, 'You get about').startsWith(`${about} and 3 tokens`), `remove, about, ${v}`).toBe(true);
       expect(after(remove, 'You get at least').startsWith(`${exact} and 2.970001 tokens`), `remove, at least, ${v}`).toBe(true);
       const open = summaryText(create(coin, { put: { quote: v, token: 10_000_000_000n }, locked: { quote: v, token: 632n } }));
-      expect(after(open, 'You put in').startsWith(`${exact} and 10,000 tokens, exactly`), `open, put in, ${v}`).toBe(true);
+      expect(after(open, 'You put in').startsWith(`${exact} and 10,000 tokens`), `open, put in, ${v}`).toBe(true);
       expect(after(open, 'Locked in the pool forever'), `open, locked, ${v}`).toContain(`worth about ${about} and `);
     }
   }, 30_000);
@@ -719,12 +724,16 @@ describe('a pool paired with SOL, through the same builders', () => {
     expect(value('The SOL arrives')).toBe('as plain SOL');
   });
 
-  it('opening says SOL in the price and the mint warning, and wraps', async () => {
+  it('opening says SOL in the price and the mint warning, and has no line for a coin that is not SOL', async () => {
     await review(create(SOL_QUOTE, { put: { quote: 250_000_000n, token: 10_000_000_000n }, tokenWarnings: [{ code: 'mint-authority', text: 'Its creator can still mint more.' }] }));
-    expect(value('You put in')).toBe('0.25 SOL and 10,000 tokens, exactly');
-    expect(value('Opening price')).toBe('1 token = 0.025 SOL. Market (Jupiter, read just now): 0.0249 SOL, 0.4% above');
-    expect(screen.getByText('Whoever holds that mint authority can make new tokens at any time and sell them into your pool for its SOL.')).toBeInTheDocument();
-    expect(screen.getByText(/wrapped into a token account for the opening/)).toBeInTheDocument();
+    expect(value('You put in')).toBe('0.25 SOL and 10,000 tokens');
+    expect(value('Opening price')).toBe('1 token = 0.025 SOL, 0.4% above the market');
+    expectTold(
+      screen.getByTestId('tx-review'),
+      'Creator can mint more',
+      'Its creator can still mint more. Whoever holds that mint authority can make new tokens at any time and sell them into your pool for its SOL.',
+    );
+    expect(screen.queryByText(/are paid in SOL\.$/)).not.toBeInTheDocument();
     expect(value('Priority fee')).toBe('0.0012 SOL (0.48% of this trade)');
   });
 

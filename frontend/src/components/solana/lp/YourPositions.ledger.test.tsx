@@ -155,8 +155,9 @@ const block = (r: HTMLElement) => within(r).getByTestId('lp-ledger');
 const state = (r: HTMLElement) => block(r).getAttribute('data-ledger');
 /** A Row's value: the text beside its label. */
 const value = (scope: HTMLElement, label: string) => within(scope).getByText(label, { exact: true }).nextElementSibling?.textContent ?? null;
-/** The sentence under an earnings line. */
-const note = (scope: HTMLElement, label: string) => within(scope).getByText(label, { exact: true }).parentElement?.nextElementSibling?.textContent ?? null;
+/** What an earnings line means: its sentence in the one fold under the figures. */
+const meaning = (scope: HTMLElement) => within(scope).getByTestId('lp-ledger-meaning');
+const note = (scope: HTMLElement, label: string) => within(meaning(scope)).getByText(`${label}:`, { exact: true }).parentElement!.textContent!.slice(label.length + 2);
 /** The block's one status line: always on the page, so a screen reader hears each answer when it arrives. */
 const status = (scope: HTMLElement) => within(scope).getByRole('status');
 /** The paragraphs of a scope, whole (a date inside a sentence is its own element, so it is never split across lines). */
@@ -175,14 +176,14 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('the row, top to bottom', () => {
-  it('is headed like its pool, says the share as a sentence, shows the pool short, and prints its worth to the unit', async () => {
+  it('is headed like its pool with the share beside it, prints its worth to the unit, and keeps the pool and its open switches in the fold', async () => {
     const v = view();
     const p = position(v);
     mount(readers({}, [p]));
     const li = await rowOf(p);
     // The registry names the pair, never the token's own metadata: this mint has no room, so its short address heads the row.
     expect(within(li).getByRole('heading', { level: 3 })).toHaveTextContent(`${TICKER} / SOL · 1% tier`);
-    expect(within(li).getByText('Your share: 10.0000% of the pool')).toBeInTheDocument();
+    expect(within(li).getByTestId('lp-position-row')).toHaveTextContent('10.0000%');
     const pool = within(li).getByRole('group', { name: 'Pool' });
     expect(pool).toHaveTextContent(shortAddress(v.address));
     expect(within(pool).queryByText(v.address)).toBeNull();
@@ -191,10 +192,11 @@ describe('the row, top to bottom', () => {
     fireEvent.click(within(pool).getByRole('button', { name: /Show full address/ }));
     expect(within(pool).getByText(v.address)).toBeInTheDocument();
     expect(value(li, 'Worth now')).toBe(`1 SOL and 100 ${TICKER}`);
-    expect(value(li, 'Pool swaps')).toBe('open');
-    expect(value(li, 'Withdrawals')).toBe('open');
-    // The rest is behind one fold, closed, with a 44px summary.
+    // The rest is behind one fold, closed, with a 44px summary. Open is the ordinary state, so it is in there too.
     const fold = within(li).getByText('More about this share').closest('details')!;
+    expect(fold).toContainElement(pool);
+    expect(value(fold, 'Pool swaps')).toBe('open');
+    expect(value(fold, 'Withdrawals')).toBe('open');
     expect(fold).not.toHaveAttribute('open');
     expect(within(fold).getByText('More about this share')).toHaveClass('min-h-[44px]');
     expect(within(fold).getByRole('group', { name: 'Pool share token' })).toHaveTextContent(shortAddress(p.lpMint));
@@ -205,6 +207,20 @@ describe('the row, top to bottom', () => {
     expect(value(fold, 'Token check')).toBe('no problems found');
     expect(within(li).getAllByText('Token check')).toHaveLength(1);
     expect(li.textContent).not.toMatch(/—/);
+  });
+
+  it('a pool whose swaps or withdrawals are not open says so on the row, not in the fold', async () => {
+    const open = view();
+    // Bit 1 is withdrawals, bit 2 is swaps (the pool program's status byte), and an open time still to come.
+    const off = { ...open, snapshot: { ...open.snapshot, pool: { ...open.snapshot.pool, status: 0b110 } } } as PoolView;
+    const p = position(off);
+    mount(readers({}, [p]));
+    const li = await rowOf(p);
+    const fold = within(li).getByText('More about this share').closest('details')!;
+    expect(value(li, 'Pool swaps')).toBe('switched off');
+    expect(fold).not.toContainElement(within(li).getByText('Pool swaps'));
+    expect(fold).not.toContainElement(within(li).getByText('Withdrawals'));
+    expect(value(li, 'Withdrawals')).not.toBe('open');
   });
 
   it('says with no press that fees grow the shares and come out with them: once on every share whose pool was read, set aside or not, and with no reader for history at all', async () => {
@@ -242,7 +258,8 @@ describe('the row, top to bottom', () => {
     const li = await rowOf(p);
     const check = within(li).getByText('Token check');
     expect(check.nextElementSibling).toHaveTextContent('allowed, with warnings');
-    expect(check.closest('details')).toBeNull();
+    // On the long card itself (its row's fold, one tap in: island answer forty), not in its small print.
+    expect(check.closest('details')).toHaveAttribute('data-testid', 'lp-position-fold');
     expect(within(li).getAllByText('Token check')).toHaveLength(1);
   });
 
@@ -464,14 +481,15 @@ describe('the earnings block, answered', () => {
     // The chain's clock at the read: 2026-10-10 02:31:00 UTC.
     const li = await shown(readers({ ledger: vi.fn(async () => read) }, [p], 1_791_599_460n), p);
     expect(within(li).getByRole('heading', { level: 3 })).toHaveTextContent('BAYLA / SOL · 1% tier');
-    expect(within(li).getByText('Your share: 22.2935% of the pool')).toBeInTheDocument();
+    expect(within(li).getByTestId('lp-position-row')).toHaveTextContent('22.2935%');
     expect(within(li).getByText(FEES)).toBeInTheDocument();
     const blk = block(li);
     // In reading order.
     const labels = ['Put in', 'Worth now', 'Fees earned', 'Versus just holding', 'Price effect'];
     const seen = labels.map((l) => within(blk).getByText(l, { exact: true }));
     for (let i = 1; i < seen.length; i++) expect(seen[i - 1]!.compareDocumentPosition(seen[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The figure alone beside its label; how and since when is the sentence under it, like every other line.
+    // The figure alone beside its label; what each one means is one press away, closed until then.
+    expect(meaning(blk)).not.toHaveAttribute('open');
     expect(value(blk, 'Put in')).toBe('5.603960397 SOL and 1,231,466.144058 BAYLA');
     expect(note(blk, 'Put in')).toBe('In 1 opening and 3 deposits, since 2026-10-03 19:18 UTC.');
     expect(value(blk, 'Worth now')).toBe('5.717756621 SOL and 1,207,160.127729 BAYLA');
@@ -480,7 +498,7 @@ describe('the earnings block, answered', () => {
     // 961,245 over 11,435,513,242 is 0.0084%; 544,377 seconds is 6.3 days; x 31,536,000 / 544,377 is 0.48% (pace.test.ts).
     const pace = within(blk).getByTestId('lp-pace');
     expect(pace).toHaveTextContent(/^0\.0084% of this position in 6\.3 days\. At that pace, about 0\.48% a year\. Past trades, not a forecast\.$/);
-    expect(within(blk).getByText('Fees earned').parentElement!.parentElement).toContainElement(pace);
+    expect(within(blk).getByText('Fees earned:').closest('div')).toContainElement(pace);
     expect(value(blk, 'Versus just holding')).toBe('-0.001330082 SOL');
     expect(note(blk, 'Versus just holding')).toBe(`${VERSUS} ${PRICE_DID_IT}`);
     expect(value(blk, 'Price effect')).toBe('-0.002291314 SOL');
@@ -553,8 +571,9 @@ describe('the earnings block, answered', () => {
     expect(value(b, 'Versus just holding')).toBe('-0.003 SOL');
     expect(note(b, 'Versus just holding')).toBe(`${VERSUS} ${PRICE_DID_IT}`);
     expect(value(b, 'Price effect')).toBe('-0.005 SOL');
-    expect(value(b, 'Put in')).toBe(`1 SOL and 100 ${TICKER}`);
-    expect(note(b, 'Put in')).toBe(`In 1 deposit, since ${AT_TEXT}. (not final yet)`);
+    // Not final yet is said beside the figure itself, with the fold closed.
+    expect(value(b, 'Put in')).toBe(`1 SOL and 100 ${TICKER} (not final yet)`);
+    expect(note(b, 'Put in')).toBe(`In 1 deposit, since ${AT_TEXT}.`);
     cleanup();
     // The same figures on a pool no trade has ever reached: the growth is not called fees, and no pace is drawn from it.
     const never = position(view());

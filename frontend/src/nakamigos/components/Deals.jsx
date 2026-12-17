@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { Tell } from "../../components/ui/Tell";
 import { formatListingPrice } from "../lib/formatPrice";
 import { useActiveCollection } from "../contexts/CollectionContext";
 import { OPENSEA_ITEM } from "../constants";
@@ -767,7 +768,9 @@ export default function Deals({
           <div style={S.subtitle}>Trait floor arbitrage scanner for {collection.name}</div>
         </div>
         <div style={S.emptyState}>
-          {`Deals compares listings with their trait floors. ${collection.name} has no traits in its metadata, so there is nothing to compare.`}
+          <Tell short={`${collection.name} has no traits to compare`}>
+            {`Deals compares listings with their trait floors. ${collection.name} has no traits in its metadata, so there is nothing to compare.`}
+          </Tell>
         </div>
       </section>
     );

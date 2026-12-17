@@ -81,19 +81,19 @@ const GROUPS: ContractGroup[] = [
     entries: [
       // The live token came from a token-generator template; the repo's Toweli.sol is not it.
       { label: 'TOWELI Token', address: TOWELI_ADDRESS, source: 'not in this repo (token-generator template)' },
-      { label: 'Tegridy Staking', address: TEGRIDY_STAKING_ADDRESS, source: 'contracts/src/TegridyStaking.sol' },
+      { label: 'TOWELI Staking', address: TEGRIDY_STAKING_ADDRESS, source: 'contracts/src/TegridyStaking.sol' },
       { label: 'Treasury', address: TREASURY_ADDRESS, source: 'external (Safe multisig)' },
       // Retired pre-relaunch staking deployments that still hold positions.
       // Withdraw-only: the Farm page shows an exit card to affected wallets,
       // and both are Etherscan-verified for direct withdraw(tokenId) calls.
       {
-        label: 'Tegridy Staking (retired — withdraw only)',
+        label: 'TOWELI Staking (retired, withdraw only)',
         address: LEGACY_STAKING_ADDRESSES[0],
         source: 'external (retired deployment)',
         status: 'deprecated',
       },
       {
-        label: 'Tegridy Staking (retired — withdraw only)',
+        label: 'TOWELI Staking (retired, withdraw only)',
         address: LEGACY_STAKING_ADDRESSES[1],
         source: 'external (retired deployment)',
         status: 'deprecated',
@@ -104,13 +104,13 @@ const GROUPS: ContractGroup[] = [
     title: 'DEX',
     description: 'Native UniswapV2-fork AMM and LP farming.',
     entries: [
-      { label: 'Tegridy Factory', address: TEGRIDY_FACTORY_ADDRESS, source: 'contracts/src/TegridyFactory.sol' },
-      { label: 'Tegridy Router', address: TEGRIDY_ROUTER_ADDRESS, source: 'contracts/src/TegridyRouter.sol' },
-      { label: 'Tegridy LP (TOWELI/WETH)', address: TEGRIDY_LP_ADDRESS, source: 'contracts/src/TegridyPair.sol' },
+      { label: 'Factory', address: TEGRIDY_FACTORY_ADDRESS, source: 'contracts/src/TegridyFactory.sol' },
+      { label: 'Router', address: TEGRIDY_ROUTER_ADDRESS, source: 'contracts/src/TegridyRouter.sol' },
+      { label: 'TOWELI/WETH LP', address: TEGRIDY_LP_ADDRESS, source: 'contracts/src/TegridyPair.sol' },
       { label: 'LP Farming', address: LP_FARMING_ADDRESS, source: 'contracts/src/TegridyLPFarming.sol' },
-      { label: 'Tegridy TWAP Oracle', address: TEGRIDY_TWAP_ADDRESS, source: 'contracts/src/TegridyTWAP.sol' },
+      { label: 'TWAP Oracle', address: TEGRIDY_TWAP_ADDRESS, source: 'contracts/src/TegridyTWAP.sol' },
       {
-        label: 'Tegridy Fee Hook (V4)',
+        label: 'Fee Hook (V4)',
         address: TEGRIDY_FEE_HOOK_ADDRESS,
         source: 'not in this repo (source removed after deploy)',
         note: 'Owner stranded on Arachnid CREATE2 proxy.',
@@ -157,13 +157,12 @@ const GROUPS: ContractGroup[] = [
   },
   {
     title: 'Revenue',
-    // "currently 100% to stakers" was the same overclaim corrected across the app on
-    // 2026-08-12 and missed here. stakerShareBps IS 10000 — but that is 100% of what
-    // REACHES the distributor, and ReferralSplitter carves 2000 bps off the top first
-    // and cannot be set to zero, so the end-to-end ceiling is ~80%.
-    description: 'Protocol swap fees route to stakers, POL, and treasury per the on-chain split. After the 20% referral carve, every remaining basis point is earmarked for stakers — none has been distributed yet.',
+    // Both routers pay the treasury Safe (owner ruling 2026-11-15); the referral share comes
+    // off first. The Revenue Distributor is the stakers' payout contract, which swap fees no
+    // longer reach.
+    description: "After the referral share, protocol swap fees go to the venue's treasury Safe, not to stakers.",
     entries: [
-      { label: 'Revenue Distributor', address: REVENUE_DISTRIBUTOR_ADDRESS, source: 'contracts/src/RevenueDistributor.sol' },
+      { label: 'Revenue Distributor', address: REVENUE_DISTRIBUTOR_ADDRESS, source: 'contracts/src/RevenueDistributor.sol', note: 'The stakers’ payout contract. Swap fees no longer reach it.' },
       { label: 'Swap Fee Router', address: SWAP_FEE_ROUTER_ADDRESS, source: 'contracts/src/SwapFeeRouter.sol' },
       { label: 'POL Accumulator', address: POL_ACCUMULATOR_ADDRESS, source: 'contracts/src/POLAccumulator.sol' },
     ],
@@ -205,7 +204,7 @@ const GROUPS: ContractGroup[] = [
     description: 'NFT-collateralized lending, bonding-curve pools, and launchpad.',
     entries: [
       {
-        label: 'Tegridy Launchpad',
+        label: 'Launchpad',
         address: TEGRIDY_LAUNCHPAD_V2_ADDRESS,
         source: 'contracts/src/TegridyLaunchpadV2.sol',
         status: isDeployed(TEGRIDY_LAUNCHPAD_V2_ADDRESS) ? undefined : 'pending',

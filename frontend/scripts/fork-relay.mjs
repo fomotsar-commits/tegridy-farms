@@ -1,41 +1,15 @@
-/**
- * A retrying relay between anvil and its fork upstream.
- *
- * WHY THIS EXISTS. Measured 2026-09-11 on the e2e-anvil job (anvil 1.7.1, forking
- * https://eth.drpc.org on a free plan): drpc intermittently answers a fork read with
- *   HTTP 408 {"message":"Request timeout on the free plan, please upgrade to paid plan","code":30}
- * and anvil does not retry it, whatever it is told. anvil's fork provider retries through
- * alloy's RetryBackoffLayer, and that layer's predicate (alloy-transport
- * `TransportErrorKind::is_retry_err`, identical in 1.1.1 and 2.0.1, the versions behind anvil
- * 1.5.1 and 1.7.1) accepts HTTP 429 and 503 and no other status. So `--retries` and
- * `--fork-retry-backoff` never engage on a 408. `--compute-units-per-second` and
- * `--no-rate-limit` only size the sleep BETWEEN those retries; they never slow a first
- * attempt. The unretried 408 reached CI two ways:
- *   - fixture setup: `anvil_setBalance` failed with "failed to get account … HTTP error 408";
- *   - block building: the EIP-2935 history-contract read failed inside
- *     `apply_pre_execution_changes().expect(…)`, which PANICS. anvil died with SIGABRT, and
- *     every test after it failed in ~150ms.
- * The retry therefore lives here, BELOW anvil, where it covers every read anvil makes:
- * fixture cheatcodes, the app's own reads, and block building alike. Everything that crosses
- * this relay is a read. anvil executes transactions locally and never sends a write to its
- * fork upstream, so asking again is safe.
- *
- * WHAT IT RETRIES, AND WHAT IT MUST NOT.
- *   retried  HTTP 408 / 502 / 504 (the upstream did not answer in time), and a keep-alive
- *            socket the upstream dropped under us (nothing was answered).
- *   passed   everything else, byte-for-byte, on the FIRST answer. A 401/403/404/410 is the
- *            endpoint refusing us: retrying it only delays the verdict and buries it (the
- *            publicnode archive gate was a 403). 429 and 503 are anvil's own retry layer's
- *            job. A refused connection or an unknown host is a wrong URL; it fails at once.
- * It gives up at DEADLINE_MS, inside anvil's own 45s per-request timeout, and hands anvil the
- * upstream's LAST answer unchanged. So a dead upstream still fails the run exactly as loudly
- * as before, in the upstream's own words. This makes a flaky upstream survivable; it must
- * never make a dead one invisible.
- */
+// A retrying relay between anvil and its fork upstream: `anvil --fork-url` points here.
+// anvil never retries a 408 and retries a 429 only ~5 times, ~1s apart; either one, unridden,
+// fails a cheatcode, kills genesis or panics a block (NOTES.md, 2026-09-11 and 2026-12-03).
+// Everything crossing is a read, so asking again is safe. 401/403/404/410, 503 (anvil's own
+// retry), a refused connection and an unknown host pass through on the first answer: a dead
+// upstream still fails at once, in its own words.
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const RETRY_STATUSES = new Set([408, 502, 504]);
+// 408/502/504: no answer in time. 429: a rate limit, which on CI's shared runner IPs can
+// outlast anvil's own retries by tens of seconds.
+const RETRY_STATUSES = new Set([408, 429, 502, 504]);
 const RETRY_SOCKET_CODES = new Set(['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET']);
 // Connection- and framing-scoped headers. They describe ONE hop and must not be copied onto
 // the next. accept-encoding goes too, so fetch negotiates (and decodes) its own.
@@ -43,11 +17,9 @@ const HOP_BY_HOP = new Set([
   'host', 'connection', 'keep-alive', 'proxy-connection', 'content-length',
   'transfer-encoding', 'te', 'trailer', 'upgrade', 'expect', 'accept-encoding',
 ]);
-// Response headers NOT passed back to anvil: framing and encoding belong to this hop (fetch
-// has already decoded the body), and a cookie has no business in a JSON-RPC answer.
-// Everything else IS passed back, because anvil prints an "HTTP diagnostics" block built
-// from these headers — on a real 408 that is the provider's `cf-ray` and `server`, the ids
-// you quote when you ask them why. Measured on anvil 1.7.1.
+// Response headers NOT passed back: framing and encoding belong to this hop (fetch decoded
+// the body), and a cookie has no place in a JSON-RPC answer. The rest go back, because anvil
+// prints its "HTTP diagnostics" (cf-ray, server) from them: the ids the provider asks for.
 const SKIP_RESPONSE_HEADERS = new Set([
   'content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive', 'set-cookie',
 ]);
@@ -59,24 +31,34 @@ const BACKOFF_MS = [250, 500, 1_000, 2_000, 4_000, 8_000];
 const rpcError = (message) =>
   Buffer.from(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message } }));
 
+/** `Retry-After` in ms (delay-seconds or an HTTP-date), or 0 when absent or unreadable. */
+function retryAfterMs(value) {
+  if (!value) return 0;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1_000);
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? 0 : Math.max(0, at - Date.now());
+}
+
 /**
  * Start the relay. Returns `{ url, stats, report, close }`: point `anvil --fork-url` at
- * `url`. A non-HTTP upstream (ws://, ipc) is handed back untouched, unrelayed.
+ * `url`, which is unique to this relay. A non-HTTP upstream (ws://, ipc) is refused: it could
+ * not be retried, and the runner proves its anvil by this per-run address.
  */
 export async function startForkRelay({ upstream, deadlineMs = DEADLINE_MS, backoffMs = BACKOFF_MS }) {
-  const stats = { requests: 0, retried: 0, recovered: 0, exhausted: 0, retrying: 0, answers: {} };
   if (!/^https?:\/\//i.test(upstream)) {
-    return { url: upstream, stats, report: () => {}, close: async () => {}, bypassed: true };
+    throw new Error('fork relay: the fork upstream must be http(s); use the https form of the provider URL');
   }
+  const stats = { requests: 0, retried: 0, recovered: 0, exhausted: 0, retrying: 0, answers: {} };
   const host = new URL(upstream).host; // never the path or query: that is where keys live
 
-  async function attempt(body, headers, deadline) {
+  async function attempt(body, headers, deadline, gone) {
     try {
       const res = await fetch(upstream, {
         method: 'POST',
         headers,
         body,
-        signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+        signal: AbortSignal.any([AbortSignal.timeout(Math.max(1, deadline - Date.now())), gone]),
       });
       const buf = Buffer.from(await res.arrayBuffer());
       const answerHeaders = {};
@@ -119,28 +101,42 @@ export async function startForkRelay({ upstream, deadlineMs = DEADLINE_MS, backo
       if (!HOP_BY_HOP.has(name) && value !== undefined) headers[name] = Array.isArray(value) ? value.join(', ') : value;
     }
 
+    // anvil hanging up (its own timeout, or its exit) ends the read: a retry nobody waits for
+    // still spends the shared rate limit.
+    const gone = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) gone.abort();
+    });
+
     const deadline = Date.now() + deadlineMs;
     stats.requests++;
     let answer;
     let attempts = 0;
     let retrying = false;
     for (;;) {
-      const next = await attempt(body, headers, deadline);
+      const next = await attempt(body, headers, deadline, gone.signal);
       attempts++;
+      if (gone.signal.aborted) break;
       // The deadline cutting a RETRY short says nothing new about the upstream. Hand anvil
       // the last answer the upstream actually gave, in its own words, not a relay-made 504.
       if (next.why === 'deadline' && answer) break;
       answer = next;
       if (!answer.retry) break;
       stats.answers[answer.why] = (stats.answers[answer.why] ?? 0) + 1;
-      // Counted while it lasts: a run can end mid-retry (a 408 storm at the fork handshake
-      // outlasts the orchestrator's 20s bind wait), and the report must still see it.
+      // Counted while it lasts: the run can end mid-retry, and the report must still see it.
       if (!retrying) { retrying = true; stats.retrying++; }
-      const wait = backoffMs[Math.min(attempts - 1, backoffMs.length - 1)];
+      // Jittered, so reads refused together do not all ask again together. A 429's Retry-After
+      // is a floor, never a ceiling: a "0" must not become a hot loop. On 408/502/504 it is not
+      // ours to obey: a long one would end a read the next attempt would have recovered.
+      const step = backoffMs[Math.min(attempts - 1, backoffMs.length - 1)];
+      const hint = answer.status === 429 ? retryAfterMs(answer.headers['retry-after']) : 0;
+      const wait = Math.max(hint, step * (0.5 + Math.random() / 2));
       if (Date.now() + wait >= deadline) break;
-      await delay(wait);
+      await delay(wait, undefined, { signal: gone.signal }).catch(() => {});
+      if (gone.signal.aborted) break;
     }
     if (retrying) stats.retrying--;
+    if (gone.signal.aborted) return; // nobody left to answer
     if (attempts > 1) stats.retried++;
     if (answer.retry) stats.exhausted++;
     else if (attempts > 1) stats.recovered++;

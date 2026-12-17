@@ -16,14 +16,16 @@ import { DEFAULT_SLIPPAGE_BPS } from '../curve/uiFormat';
 import { poolDays } from '../../../lib/solana/lp/poolDays';
 import { TRENCHER_WORDS } from '../../../lib/arrival';
 import { bungalowByAddress } from '../../../lib/bungalows';
+import { hueOf } from '../../../lib/floorMoment';
 import { tradesExplain } from '../../../lib/solana/lp/poolGrowth';
 import { lastTrade } from '../../../lib/solana/lp/poolPast';
-import { QUOTE_COINS_OR } from '../../../lib/solana/lp/quotes';
+import { WITHDRAW_ONLY_LINE, isWithdrawOnly, withdrawOnlyWhy } from '../../../lib/solana/lp/quotes';
 import { HISTORY_PAGES_MAX } from '../../../lib/solana/lp/txHistory';
 import { SolanaConnectButton } from '../SolanaConnectButton';
 import { WalletAppHint } from '../curve/WalletNeeded';
 import { Card, Notice, Row } from '../curve/ui';
 import { CardArt } from '../../ui/CardArt';
+import { Tell } from '../../ui/Tell';
 import { FinePrint } from '../../ui/FinePrint';
 import { AddressRow } from './AddressRow';
 import { LeaveWithoutThisSite, LpSummary } from './LpDisclosures';
@@ -85,7 +87,7 @@ function usePositions(readers: LpReaders, owner: PublicKey | null, nonce: number
 const VERDICT_WORD = { blocked: 'this site does not open or add to pools for it', warn: 'allowed, with warnings', ok: 'no problems found' } as const;
 const withdrawalsWord = (view: PoolView): string => {
   const state = withdrawalsState(view);
-  return state === 'open' ? 'open' : state === 'switched-off' ? 'switched off' : `blocked: a pool vault is frozen by ${vaultFreezer(view.quote)}`;
+  return state === 'open' ? 'open' : state === 'switched-off' ? 'switched off' : `blocked: the pool’s own account for a coin is frozen by ${vaultFreezer(view.quote)}`;
 };
 
 /**
@@ -95,7 +97,7 @@ const withdrawalsWord = (view: PoolView): string => {
  */
 function setAsideReason(p: Position, safety: TokenSafety | null): string | null {
   if (p.pool?.kind === 'pool' && safety?.kind === 'read' && safety.verdict === 'blocked') return 'this site does not open or add to pools for its token';
-  if (p.pool?.kind === 'other-pair') return `its pool is not paired with ${QUOTE_COINS_OR}`;
+  if (p.pool?.kind === 'other-pair') return 'its pool is priced in a coin this site never prices a pool in';
   if (p.pool?.kind === 'absent' || p.pool?.kind === 'not-a-pool') return 'its pool could not be confirmed on chain';
   return null;
 }
@@ -146,6 +148,30 @@ function useTurns(): InTurn {
 
 const HEAD = 'text-white font-semibold text-[12px]';
 const HINT = 'text-white/70';
+
+/** The hue a share's brick is lit in: an island coin's own (Bayla's green on hers), any other coin's from its mint, so a copy never wears a real coin's colour. */
+const brickSeed = (view: PoolView) => bungalowByAddress('solana', view.tokenMint)?.symbol ?? view.tokenMint;
+
+/** The wallet's brick in a pool's floor, lit: the island's drawing of a share (answer forty), 17 by 9, in the coin's hue. */
+function Brick({ seed }: { seed: string }) {
+  const rgb = hueOf(seed).rgb.join(',');
+  return (
+    <i
+      aria-hidden="true"
+      data-testid="lp-brick"
+      data-lit="true"
+      className="inline-block shrink-0"
+      style={{
+        width: 17,
+        height: 9,
+        borderRadius: 2,
+        border: '1px solid rgba(255,255,255,0.85)',
+        background: `linear-gradient(90deg, rgb(20,241,149), #fff 50%, rgb(${rgb}))`,
+        boxShadow: `0 0 10px rgba(${rgb},0.7)`,
+      }}
+    />
+  );
+}
 
 export function YourPositions({
   readers,
@@ -212,7 +238,9 @@ export function YourPositions({
           <p>Reading your wallet’s pool shares…</p>
         ) : state.read.kind === 'unread' ? (
           <>
-            <Notice tone="warn">We could not read your wallet ({state.read.detail}). That does not mean it holds none.</Notice>
+            <Notice tone="warn" short="Wallet not read">
+              We could not read your wallet ({state.read.detail}). That does not mean it holds none.
+            </Notice>
             <ReadAgain onClick={() => setNonce((n) => n + 1)} />
           </>
         ) : (
@@ -304,8 +332,8 @@ function PositionsList({
         <details data-testid="lp-positions-set-aside" className="rounded-lg" style={{ border: '1px solid rgba(255,255,255,0.08)' }}>
           <LpSummary>{plural(aside.length, 'other pool share', 'other pool shares')}, set aside</LpSummary>
           <p className="px-3 text-white/70">
-            Set aside without their names: tokens this site does not open or add to pools for, pools that are not paired with{' '}
-            {QUOTE_COINS_OR}, or pools we could not confirm.
+            Set aside without their names: tokens this site does not open or add to pools for, pools priced in a coin this site never
+            prices a pool in, or pools we could not confirm.
           </p>
           <ul className="space-y-3 p-3">
             {aside.map((p) => (
@@ -327,7 +355,7 @@ function PositionsList({
       )}
       {more > 0 && (
         <div data-testid="lp-positions-more" className="space-y-2">
-          <Notice tone="warn">
+          <Notice tone="warn" short={`${plural(more, 'share', 'shares')} not looked up yet`}>
             This wallet holds {plural(more, 'more pool share', 'more pool shares')} that {more === 1 ? 'is' : 'are'} not looked up yet. Anyone
             can send pool shares to any wallet, so some of them may be junk.
           </Notice>
@@ -422,7 +450,9 @@ function PositionRow({
         mono={false}
       />
     ) : p.tooSmall ? (
-      <Notice tone="warn">Too small to take out at the pool&apos;s current size: one side would round to zero.</Notice>
+      <Notice tone="warn" short="Too small to take out now">
+        Too small to take out at the pool&apos;s current size: one side would round to zero.
+      </Notice>
     ) : (
       <Notice tone="warn">Its value could not be worked out.</Notice>
     );
@@ -433,6 +463,15 @@ function PositionRow({
       mono={false}
     />
   );
+  const swapsWord = !view
+    ? null
+    : !swapEnabled(view.snapshot.pool)
+      ? 'switched off'
+      : chainNow === null
+        ? 'not checked'
+        : chainNow < view.snapshot.pool.openTime
+          ? `blocked until ${formatWhen(view.snapshot.pool.openTime)}`
+          : 'open';
   // A token with nothing against it keeps its check in the fold; anything else is said on the row.
   const checkedClean = safety?.kind === 'read' && safety.verdict === 'ok';
   const shareRows = (
@@ -441,26 +480,9 @@ function PositionRow({
       <Row label="You hold" value={tokenText(p.lpAmount, view ? view.snapshot.pool.lpMintDecimals : null, 'shares')} mono={false} />
     </>
   );
-  return (
-    <m.li
-      initial={landed ? { opacity: 0, y: 24, scale: 0.97 } : false}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-      className="rounded-lg p-3 space-y-1.5"
-      style={{
-        background: 'rgba(0,0,0,0.35)',
-        border: landed ? '1px solid rgba(49,208,170,0.65)' : '1px solid rgba(255,255,255,0.08)',
-        boxShadow: landed ? '0 0 24px rgba(49,208,170,0.25)' : undefined,
-      }}
-      data-testid="lp-position"
-      data-landed={landed ? 'true' : undefined}
-      data-pool={view?.address ?? ''}
-      data-lp-mint={p.lpMint}
-      data-placement={p.placement}
-      data-pool-kind={pool?.kind ?? 'none'}
-      data-remove={offer}
-    >
-      {view ? <h3 className={HEAD}>{pairLabel(view, safety)}</h3> : shareRows}
+  // The long card: everything about the share below its row (island answer forty, one tap in).
+  const card = (
+    <>
       {/* Day 0 is the deposit's own day: the doubling starts tomorrow, so there is nothing to say yet. */}
       {warmed && days !== null && days >= 1 && (
         <p className="text-[12.5px] font-semibold" style={{ color: '#31d0aa' }} data-testid="lp-double-days">
@@ -469,23 +491,31 @@ function PositionRow({
       )}
       {setAside && <Notice tone="warn">Set aside: {setAside}.</Notice>}
       {p.placement === 'index-unread' && (
-        <Notice tone="warn">
+        <Notice tone="warn" short="Pool index not read">
           Our pool index could not be read{p.placementDetail ? ` (${p.placementDetail})` : ''}, so we cannot say which pool this share belongs to yet.
         </Notice>
       )}
-      {p.placement === 'not-found' && <Notice tone="warn">Our pool index has no pool for this share. It may be very new; read again in a minute.</Notice>}
+      {p.placement === 'not-found' && (
+        <Notice tone="warn" short="Pool not in our index yet">
+          Our pool index has no pool for this share. It may be very new; read again in a minute.
+        </Notice>
+      )}
       {pool?.kind === 'unread' && <Notice tone="warn">The pool could not be read ({pool.detail}).</Notice>}
       {pool?.kind === 'other-pair' && (
         <>
           <Row label="Pool" value={pool.address} />
           <Row label="Its two tokens" value={`${pool.token0Mint} and ${pool.token1Mint}`} />
-          <Notice>Neither side of this pool is {QUOTE_COINS_OR}. This site does not show those pools, so nothing about it is checked here.</Notice>
+          <Notice short="Priced in a coin we do not list">
+            This pool is priced in a coin this site never prices a pool in (one that keeps back part of every transfer, say). This site does not show those pools, so nothing about it is checked here.
+          </Notice>
         </>
       )}
       {pool?.kind === 'absent' && (
         <>
           <Row label="Pool" value={pool.address} />
-          <Notice tone="warn">There is no account at the pool address for this share. The pool for this share could not be confirmed on chain.</Notice>
+          <Notice tone="warn" short="Its pool is not on chain">
+            There is no account at the pool address for this share. The pool for this share could not be confirmed on chain.
+          </Notice>
         </>
       )}
       {pool?.kind === 'not-a-pool' && (
@@ -496,10 +526,7 @@ function PositionRow({
       )}
       {view && (
         <>
-          {p.value && <p className={HINT}>Your share: {p.value.sharePct.toFixed(4)}% of the pool</p>}
-          <AddressRow label="Pool" value={view.address} explorer={explorer(view.address, 'activity')} />
           {!checkedClean && tokenCheck}
-          <p data-testid="lp-fees-in-shares">{LEDGER_COPY.feesInShares}</p>
           {!setAside && readers.ledger ? (
             <LedgerBlock
               p={p}
@@ -519,6 +546,9 @@ function PositionRow({
           ) : (
             worth
           )}
+          <Tell testId="lp-fees-in-shares" short="Fees grow your shares">
+            <p>{LEDGER_COPY.feesInShares}</p>
+          </Tell>
           {claimOpen && claimFor && writes && (
             <RemoveLiquidityPanel
               position={p}
@@ -532,20 +562,9 @@ function PositionRow({
               claimAfterWithdrawal={claimFor.afterWithdrawal}
             />
           )}
-          <Row
-            label="Pool swaps"
-            value={
-              !swapEnabled(view.snapshot.pool)
-                ? 'switched off'
-                : chainNow === null
-                  ? 'not checked'
-                  : chainNow < view.snapshot.pool.openTime
-                    ? `blocked until ${formatWhen(view.snapshot.pool.openTime)}`
-                    : 'open'
-            }
-            mono={false}
-          />
-          <Row label="Withdrawals" value={withdrawalsWord(view)} mono={false} />
+          {/* Open is the ordinary state: said in the fold. Anything else is said on the row. */}
+          {swapsWord !== 'open' && <Row label="Pool swaps" value={swapsWord} mono={false} />}
+          {withdrawalsState(view) !== 'open' && <Row label="Withdrawals" value={withdrawalsWord(view)} mono={false} />}
         </>
       )}
       <RemoveBlock
@@ -565,6 +584,9 @@ function PositionRow({
       <details className="rounded-lg" style={{ border: '1px solid rgba(255,255,255,0.08)' }}>
         <LpSummary>More about this share</LpSummary>
         <div className="space-y-1.5 px-3 pb-3">
+          {view && <AddressRow label="Pool" value={view.address} explorer={explorer(view.address, 'activity')} />}
+          {view && swapsWord === 'open' && <Row label="Pool swaps" value={swapsWord} mono={false} />}
+          {view && withdrawalsState(view) === 'open' && <Row label="Withdrawals" value={withdrawalsWord(view)} mono={false} />}
           {view && shareRows}
           {locked && <Row label={LEDGER_LABELS.locked} value={locked} mono={false} />}
           <AddressRow label="Share account" value={p.lpAccount} explorer={explorer(p.lpAccount, 'balance')} />
@@ -579,28 +601,72 @@ function PositionRow({
           )}
         </div>
       </details>
+    </>
+  );
+  return (
+    <m.li
+      initial={landed ? { opacity: 0, y: 24, scale: 0.97 } : false}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ type: 'spring', stiffness: 260, damping: 22 }}
+      className={view ? 'rounded-lg px-0.5 py-0.5' : 'rounded-lg p-3 space-y-1.5'}
+      style={{
+        background: 'rgba(0,0,0,0.35)',
+        border: landed ? '1px solid rgba(49,208,170,0.65)' : '1px solid rgba(255,255,255,0.08)',
+        boxShadow: landed ? '0 0 24px rgba(49,208,170,0.25)' : undefined,
+      }}
+      data-testid="lp-position"
+      data-landed={landed ? 'true' : undefined}
+      data-pool={view?.address ?? ''}
+      data-lp-mint={p.lpMint}
+      data-placement={p.placement}
+      data-pool-kind={pool?.kind ?? 'none'}
+      data-remove={offer}
+    >
+      {view ? (
+        // One short row: the brick, lit (the share is the wallet's own), the pair and the share. The rest is one tap in.
+        <details data-testid="lp-position-fold">
+          <LpSummary testId="lp-position-row" className="gap-2 text-white">
+            <Brick seed={brickSeed(view)} />
+            <h3 className={`${HEAD} min-w-0 truncate`}>{pairLabel(view, safety)}</h3>
+            {p.value && <span className="ml-auto shrink-0 text-[12px] text-white/70 tabular-nums">{p.value.sharePct.toFixed(4)}%</span>}
+          </LpSummary>
+          <div className="space-y-1.5 px-2.5 pb-2.5">{card}</div>
+        </details>
+      ) : (
+        <>
+          {shareRows}
+          {card}
+        </>
+      )}
     </m.li>
   );
 }
 
-/** One earnings line: the figure beside its label, then its sentence (and the pace) under it, read as prose. */
-function LedgerLineRow({ label, line, pace = null }: { label: string; line: LedgerLine; pace?: string | null }) {
+interface Earning {
+  label: string;
+  line: LedgerLine;
+  pace?: string | null;
+}
+
+/** What each earnings figure means, one line each, behind one press under the figures (owner, 2026-12-15: numbers with a drop-down explaining). */
+function LedgerMeaning({ lines, children }: { lines: readonly Earning[]; children?: ReactNode }) {
   return (
-    <div className="space-y-0.5">
-      <Row label={label} value={line.figure} mono={false} />
-      {line.note && (
-        <p className={HINT}>
-          <WholeDates text={line.note} />
-        </p>
+    <FinePrint summary="What these numbers mean" testId="lp-ledger-meaning">
+      {lines.map(({ label, line, pace }) =>
+        line.note || pace ? (
+          <div key={label}>
+            <p>
+              <b>{label}:</b> {line.note && <WholeDates text={line.note} />}
+            </p>
+            {pace && <p data-testid="lp-pace">{pace}</p>}
+          </div>
+        ) : null,
       )}
-      {pace && (
-        <p className={HINT} data-testid="lp-pace">
-          {pace}
-        </p>
-      )}
-    </div>
+      {children}
+    </FinePrint>
   );
 }
+const LedgerRow = ({ label, line }: Earning) => <Row label={label} value={line.figure} mono={false} />;
 
 /** What Claim fees was pressed with: the ledger's basis, and whether Fees earned also counts fees a withdrawal already took out. */
 interface ClaimPress {
@@ -792,19 +858,30 @@ function LedgerBlock({
       })?.figures ?? null;
   // A deposit or withdrawal the chain has not finalized yet is said so on its own line.
   const notFinal = (line: LedgerLine, kinds: LedgerEntry['kind'][]): LedgerLine =>
-    shown?.entries.some((e) => kinds.includes(e.kind) && 'final' in e && !e.final) ? { ...line, note: `${line.note} ${LEDGER_COPY.notFinal}` } : line;
+    shown?.entries.some((e) => kinds.includes(e.kind) && 'final' in e && !e.final) ? { ...line, figure: `${line.figure} ${LEDGER_COPY.notFinal}` } : line;
   const takenOut = r?.kind === 'ok' ? ledgerText.takenOut(r.figures, u) : null;
+  const lines =
+    r?.kind !== 'ok'
+      ? null
+      : {
+          putIn: { label: LEDGER_LABELS.putIn, line: notFinal(ledgerText.putIn(r.figures, u), ['deposit', 'opening']) },
+          takenOut: takenOut && { label: LEDGER_LABELS.takenOut, line: notFinal(takenOut, ['withdrawal']) },
+          growth: { label: LEDGER_LABELS.growth, line: ledgerText.growth(r.figures, u, trade), pace: ledgerText.pace(r.figures, trade, chainNow, tradesExplain(view)) },
+          versus: { label: LEDGER_LABELS.versusHolding, line: ledgerText.versusHolding(r.figures, u) },
+          price: { label: LEDGER_LABELS.priceEffect, line: ledgerText.priceEffect(r.figures, u) },
+        };
+  const windowLine = r && (r.kind === 'ok' || r.kind === 'worth-only') && r.window.count > 0 ? <WholeDates text={ledgerText.window(r)} /> : null;
   const canPage = r !== null && (r.kind === 'ok' || r.kind === 'worth-only') && r.window.more;
   // What a screen reader hears when the read ends: that it is worked out, or why it is not.
   const said = !r ? '' : moreProblem ?? (r.kind === 'ok' ? LEDGER_COPY.workedOut : r.kind === 'worth-only' ? ledgerText.worthOnly(r) : r.kind === 'unread' ? ledgerText.unread(r.detail) : ledgerText.paused());
   return (
     <div className="relative space-y-1.5" data-testid="lp-ledger" data-ledger={r ? r.kind : working ? 'reading' : 'idle'}>
-      {r?.kind === 'ok' ? (
+      {r?.kind === 'ok' && lines ? (
         <>
-          <LedgerLineRow label={LEDGER_LABELS.putIn} line={notFinal(ledgerText.putIn(r.figures, u), ['deposit', 'opening'])} />
-          {takenOut && <LedgerLineRow label={LEDGER_LABELS.takenOut} line={notFinal(takenOut, ['withdrawal'])} />}
+          <LedgerRow {...lines.putIn} />
+          {lines.takenOut && <LedgerRow {...lines.takenOut} />}
           {worth}
-          <LedgerLineRow label={LEDGER_LABELS.growth} line={ledgerText.growth(r.figures, u, trade)} pace={ledgerText.pace(r.figures, trade, chainNow, tradesExplain(view))} />
+          <LedgerRow {...lines.growth} />
           {(claimable || claimOpen) && writes && (
             <button
               type="button"
@@ -821,23 +898,28 @@ function LedgerBlock({
               {LEDGER_COPY.claim}
             </button>
           )}
-          <LedgerLineRow label={LEDGER_LABELS.versusHolding} line={ledgerText.versusHolding(r.figures, u)} />
-          <LedgerLineRow label={LEDGER_LABELS.priceEffect} line={ledgerText.priceEffect(r.figures, u)} />
-          {r.figures.otherShares && <Notice>{ledgerText.otherShares(r.figures, u)}</Notice>}
+          <LedgerRow {...lines.versus} />
+          <LedgerRow {...lines.price} />
+          {r.figures.otherShares && <Notice short="Some shares arrived another way">{ledgerText.otherShares(r.figures, u)}</Notice>}
+          <LedgerMeaning lines={[lines.putIn, ...(lines.takenOut ? [lines.takenOut] : []), lines.growth, lines.versus, lines.price]}>{windowLine && <p>{windowLine}</p>}</LedgerMeaning>
         </>
       ) : (
         <>
           {worth}
           {/* No figure for a read that returned none: the reason, never a zero. */}
-          {r?.kind === 'worth-only' && <Notice tone="warn">{ledgerText.worthOnly(r)}</Notice>}
-          {r?.kind === 'unread' && <Notice tone="warn">{ledgerText.unread(r.detail)}</Notice>}
+          {r?.kind === 'worth-only' && (
+            <Notice tone="warn" short="What you earned could not be worked out">
+              <p>{ledgerText.worthOnly(r)}</p>
+              {windowLine && <p>{windowLine}</p>}
+            </Notice>
+          )}
+          {r?.kind === 'unread' && (
+            <Notice tone="warn" short="Your history was not read">
+              {ledgerText.unread(r.detail)}
+            </Notice>
+          )}
           {r?.kind === 'paused' && <Notice>{ledgerText.paused()}</Notice>}
         </>
-      )}
-      {r && (r.kind === 'ok' || r.kind === 'worth-only') && (
-        <p className={HINT}>
-          <WholeDates text={ledgerText.window(r)} />
-        </p>
       )}
       {canPage && shown && shown.pages < HISTORY_PAGES_MAX && (
         <button
@@ -929,8 +1011,10 @@ function RemoveBlock({
   // is let in who cannot be let out), so the row that says so does not offer to add. Nor
   // does a pool on the launch tier that is not the launch pool: the row says that instead.
   const launchTier = view?.launchTierWithoutLaunch === true;
+  // Nor does a pool priced in a delisted coin: withdraw-only (quotes.ts), and the row says that instead.
+  const withdrawOnly = view ? isWithdrawOnly(view.quote) : false;
   const addMore =
-    onAddMore && !setAside && view && !launchTier && view.snapshot.pool.lpMint === p.lpMint && withdrawalsState(view) === 'open' && addingOpen(writes) ? (
+    onAddMore && !setAside && view && !launchTier && !withdrawOnly && view.snapshot.pool.lpMint === p.lpMint && withdrawalsState(view) === 'open' && addingOpen(writes) ? (
       <button
         type="button"
         className="btn-secondary w-full sm:w-auto min-h-[44px] px-4 text-[13px] disabled:opacity-60"
@@ -999,7 +1083,7 @@ function RemoveBlock({
       break;
     case 'switched-off':
       line = (
-        <Notice tone="warn">
+        <Notice tone="warn" short="Withdrawals switched off by the team's vault">
           Withdrawals are switched off on this pool by the pool program&apos;s admin (the team&apos;s vault). Only the vault can switch them
           back on. Your pool shares stay in your wallet and keep their claim on the pool.
         </Notice>
@@ -1013,8 +1097,8 @@ function RemoveBlock({
       // whose coin nobody can freeze it reads to the letter as it always did.
       const who = view ? vaultFreezer(view.quote).replace(/’/g, "'") : 'an issuer';
       line = (
-        <Notice tone="warn">
-          {who.charAt(0).toUpperCase() + who.slice(1)} has frozen one of this pool&apos;s vaults, so nothing can move in or out, for anyone. That is the
+        <Notice tone="warn" short="Pool account frozen by an issuer">
+          {who.charAt(0).toUpperCase() + who.slice(1)} has frozen this pool&apos;s own account for one of its coins, so nothing can move in or out, for anyone. That is the
           issuer&apos;s doing, not the pool program&apos;s. Your pool shares stay in your wallet.
         </Notice>
       );
@@ -1022,14 +1106,18 @@ function RemoveBlock({
     }
     case 'dust':
       line = (
-        <Notice tone="warn">
+        <Notice tone="warn" short="Too small to take out now">
           This share is too small to take out at the pool&apos;s current size: one side would round to zero (the pool program&apos;s rule).
           Nothing is lost by waiting; if the pool grows, it may become possible.
         </Notice>
       );
       break;
     case 'other-pair':
-      line = <Notice>Neither side of this pool is {QUOTE_COINS_OR}. This site cannot build a withdrawal for it. The pool program still lets you withdraw.</Notice>;
+      line = (
+        <Notice short="Withdraw it outside this site">
+          This pool is priced in a coin this site never prices a pool in, so it cannot build a withdrawal for it. The pool program still lets you withdraw.
+        </Notice>
+      );
       break;
     case 'unplaced':
       line = <FindOnChain readers={readers} p={p} disabled={blockedByOther} onPlaced={onReadAgain} />;
@@ -1042,11 +1130,15 @@ function RemoveBlock({
       );
       break;
     case 'held':
-      line = <Notice tone="warn">A withdrawal you sent from this pool is not confirmed yet (see the top of this section).</Notice>;
+      line = (
+        <Notice tone="warn" short="Your withdrawal is not confirmed yet">
+          A withdrawal you sent from this pool is not confirmed yet (see the top of this section).
+        </Notice>
+      );
       break;
     case 'gate':
       line = (
-        <Notice>
+        <Notice short="Pool program not reached">
           Removing liquidity needs this page to reach the pool program, and it cannot right now (see the note at the top of this section).
         </Notice>
       );
@@ -1055,7 +1147,7 @@ function RemoveBlock({
       // Said only where there is a share to leave with: an unplaced row has its own lines.
       line =
         placedAt !== null ? (
-          <Notice>
+          <Notice short="Removing is off on this site">
             Removing liquidity from this site is switched off right now. The pool program still lets you withdraw, and your shares are safe
             in your wallet.
           </Notice>
@@ -1066,6 +1158,13 @@ function RemoveBlock({
     <p className="text-amber-300/90 [overflow-wrap:anywhere]">
       <strong>{LAUNCH_TIER_POOL}</strong>
     </p>
+  ) : withdrawOnly && view ? (
+    <div data-testid="lp-position-withdraw-only" className="space-y-1">
+      <p className="text-amber-300/90 [overflow-wrap:anywhere]">{WITHDRAW_ONLY_LINE}</p>
+      <FinePrint summary="Why">
+        <p className="[overflow-wrap:anywhere]">{withdrawOnlyWhy(view.quote)}</p>
+      </FinePrint>
+    </div>
   ) : null;
   if (!tierLine && !line && !buttons && !leaving && !panel) return null;
   return (
@@ -1114,15 +1213,21 @@ function FindOnChain({ readers, p, disabled, onPlaced }: { readers: LpReaders; p
         Find this share&apos;s pool on the chain
       </button>
       {/* Always there, so each answer is read out when it arrives. */}
-      <p role="status" className="text-white/70">
-        {state.status === 'searching'
-          ? 'Looking for this share’s pool on the chain…'
-          : state.status === 'not-found'
-            ? 'We could not find this share’s pool from its recent history. Your shares are safe in your wallet. Read again later.'
-            : state.status === 'unread'
-              ? `We could not read the chain just now (${state.detail}). Your shares are safe in your wallet. Try again.`
-              : ''}
-      </p>
+      <div role="status" className="text-white/70">
+        {state.status === 'searching' ? (
+          'Looking for this share’s pool on the chain…'
+        ) : state.status === 'not-found' ? (
+          <Tell short="Pool not found; shares are safe">
+            We could not find this share’s pool from its recent history. Your shares are safe in your wallet. Read again later.
+          </Tell>
+        ) : state.status === 'unread' ? (
+          <Tell tone="warn" short="Chain not read; shares are safe">
+            {`We could not read the chain just now (${state.detail}). Your shares are safe in your wallet. Try again.`}
+          </Tell>
+        ) : (
+          ''
+        )}
+      </div>
     </div>
   );
 }

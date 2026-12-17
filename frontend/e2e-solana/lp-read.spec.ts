@@ -19,7 +19,7 @@ import { getAssociatedTokenAddressSync } from '@solana/spl-token';
 import { CP_SWAP_PROGRAM, chain, fundedKeypair, sol, tokenAmount } from './fixtures/chain';
 import { installRpcGuard, type RpcGuard } from './fixtures/rpcGuard';
 import { installTestWallet, type TestWallet } from './fixtures/testWallet';
-import { ui, SHOT_SIZES, clickReal, connectWallet, expectClickable, expectNoSidewaysScroll } from './fixtures/ui';
+import { ui, SHOT_SIZES, clickReal, connectWallet, expectClickable, expectNoSidewaysScroll, openShare } from './fixtures/ui';
 import {
   CREATE_POOL_FEE_RECEIVER, createClassicToken, createSolPool, createTransferHookToken, installJupiterStub, installPoolIndex, type CreatedPool,
 } from './fixtures/lp';
@@ -180,7 +180,7 @@ test('a freezable token is allowed with a warning, on the token and on its pool,
   await expect(ui.lp.safety(p)).toHaveAttribute('data-verdict', 'warn');
   // The freeze authority is named, and what it can do to a pool is said.
   await expect(ui.lp.safety(p)).toContainText(
-    `Its creator can freeze any account that holds it (freeze authority ${stranger.publicKey.toBase58()}), a pool’s own vault and your own account included. While a pool’s vault is frozen, nobody can take liquidity out of that pool.`,
+    `Its creator can freeze any account that holds it (freeze authority ${stranger.publicKey.toBase58()}), a pool’s own and yours included. While a pool’s account for it is frozen, nobody can take liquidity out of that pool.`,
   );
   const card = poolCard(p, freezePool.address);
   await expect(card).toContainText('At the standard address for its fee tier');
@@ -190,7 +190,7 @@ test('a freezable token is allowed with a warning, on the token and on its pool,
   // Never a clean pass: the heading says there are warnings, and the pool's own is listed under it.
   await expect(card).toContainText('Deposits: the checks pass, with warnings');
   await expect(ui.lp.poolWarnings(card)).toContainText(
-    'Its creator can freeze the vault of this pool, and while it is frozen nobody can take liquidity out, you included. They can also freeze your own account for the token.',
+    'Its creator can freeze it inside this pool, and while it is frozen nobody can take liquidity out, you included. They can also freeze your own account for the token.',
   );
   await expect(ui.lp.status(p)).toHaveText('One pool found for this token.');
   expect(a.jup.asked, 'its price is checked against Jupiter now').toContain(freezable.toBase58());
@@ -232,6 +232,14 @@ test('your positions: the wallet’s own pool share, read from its token account
   await expect(row).toContainText('no problems found');
   // Every coin is named by its own ticker (owner, 2026-10-22), a token the site has no room for too.
   await expect(row.getByRole('heading', { level: 3 })).toHaveText('ECLEAN / SOL · 1% tier');
+  // One short row (island answer forty, §3 piece 2): its brick lit, the share on it, the long card one tap in.
+  const fold = row.getByTestId('lp-position-fold');
+  await expect(row.getByTestId('lp-brick')).toHaveAttribute('data-lit', 'true');
+  await expect(row.getByTestId('lp-position-row')).toContainText(`${pct}%`);
+  await expect(fold).not.toHaveAttribute('open', '');
+  await expect(row.getByTestId('lp-fees-in-shares')).toBeHidden();
+  await openShare(row);
+  await expect(row.getByTestId('lp-fees-in-shares')).toBeVisible();
   expect(a.wallet!.records, 'reading positions put nothing in front of the wallet').toEqual([]);
   expect(a.rpc.violations).toEqual([]);
   await a.ctx.close();

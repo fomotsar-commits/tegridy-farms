@@ -1,6 +1,6 @@
 # Deployment Runbook
 
-How to deploy or redeploy Tegridy Farms contracts and ship the resulting addresses to production.
+How to deploy or redeploy the venue's contracts and ship the resulting addresses to production.
 
 ## Prerequisites
 

@@ -1,7 +1,5 @@
-import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { trackPageView } from '../lib/analytics';
 import { LaunchSimulator } from '../components/launchSim/LaunchSimulator';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { CardArt } from '../components/ui/CardArt';
@@ -19,9 +17,6 @@ import { FinePrint } from '../components/ui/FinePrint';
  */
 export default function LaunchSimulatorPage() {
   usePageTitle('Launch Simulator', 'Preview your token’s distribution band and Fact-Sheet tier before launching — and fix concentration first.');
-  useEffect(() => {
-    trackPageView('/launch-simulator');
-  }, []);
 
   return (
     <>

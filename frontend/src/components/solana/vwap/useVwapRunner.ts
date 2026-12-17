@@ -78,6 +78,21 @@ export function useVwapOrder(wallet: string | null): VwapOrder | null {
 /** 'here': this tab runs it · 'elsewhere': another tab does · 'no-signer' / 'no-lock': it cannot run in this browser. */
 export type RunnerWhere = 'here' | 'elsewhere' | 'no-signer' | 'no-lock' | 'idle';
 
+// The runs a runner on this page holds the lock for. Two forms can be up on one page (/solana and the quick card
+// over it), each with its runner; the lock lets one run, and the other's view says it runs in this tab, which it
+// does. Only what is said changes: who runs is still the lock's.
+const heldHere = new Set<string>();
+const heldListeners = new Set<() => void>();
+function holdHere(run: string, on: boolean): void {
+  if (on) heldHere.add(run);
+  else heldHere.delete(run);
+  for (const l of heldListeners) l();
+}
+function subscribeHeld(onChange: () => void): () => void {
+  heldListeners.add(onChange);
+  return () => heldListeners.delete(onChange);
+}
+
 /** The page's swap notes for this wallet (useVenueSwap), so a slice and the Instant swap hold each other. */
 export interface RunnerNotes {
   holdsNow(): boolean;
@@ -109,12 +124,14 @@ export function useVwapRunner(a: {
   const orderId = order?.id ?? null;
   const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
   const run = a.enabled && wallet && orderId && needed ? `${wallet}:${orderId}` : null;
+  const onThisPage = useSyncExternalStore(subscribeHeld, () => run !== null && heldHere.has(run), () => false);
+  const lockWhere = lockSaid?.run === run ? lockSaid.where : 'elsewhere';
   const where: RunnerWhere =
     run === null ? 'idle'
     : !signTransaction ? 'no-signer'
     : !locks?.request ? 'no-lock'
-    : lockSaid?.run === run ? lockSaid.where
-    : 'elsewhere';
+    : lockWhere === 'elsewhere' && onThisPage ? 'here'
+    : lockWhere;
 
   useEffect(() => {
     // The pair is the order's own for as long as its id is: read once here.
@@ -156,7 +173,7 @@ export function useVwapRunner(a: {
             { fresh, shown: fresh, inputMint: pinned.pay.mint, outputMint: pinned.buy.mint, amount, slippageBps: SLICE_SLIPPAGE_BPS, user: wallet, priority: live.current.priority },
           ),
         words: (paid, out) => `≈${amountText(out, pinned.buy.decimals)} ${pinned.buy.symbol} with ${amountText(paid, pinned.pay.decimals)} ${pinned.pay.symbol}`,
-        send: (b64, words, sign, onSent) =>
+        send: (b64, words, sign, onSent, amounts) =>
           sendWalletSwap(
             {
               rpc: connection,
@@ -170,7 +187,12 @@ export function useVwapRunner(a: {
               onSent,
             },
             VersionedTransaction.deserialize(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))),
-            { words, slippageBps: SLICE_SLIPPAGE_BPS, timeoutMs: SWAP_CONFIRM_TIMEOUT_MS },
+            {
+              words,
+              slippageBps: SLICE_SLIPPAGE_BPS,
+              timeoutMs: SWAP_CONFIRM_TIMEOUT_MS,
+              count: { route: 'vwap-slice', pay: pinned.pay, buy: pinned.buy, paid: amounts.paid, got: amounts.out },
+            },
           ),
       },
       settle: {
@@ -211,7 +233,12 @@ export function useVwapRunner(a: {
           .request(`vwap-order:${wallet}`, { ifAvailable: true }, async (lock) => {
             if (!lock || stop.signal.aborted) return false;
             setLockSaid({ run, where: 'here' });
-            await runOrder(env, orderId);
+            holdHere(run, true);
+            try {
+              await runOrder(env, orderId);
+            } finally {
+              holdHere(run, false);
+            }
             return true;
           })
           .catch(() => null);

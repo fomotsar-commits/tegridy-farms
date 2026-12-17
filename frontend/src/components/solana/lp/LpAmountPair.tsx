@@ -38,6 +38,7 @@ export function LpAmountPair({
   canMax,
   labels = { quote: `${coin.symbol} to add`, token: 'Tokens to add' },
   extra,
+  pour = false,
 }: {
   /** The pool's pairing coin: it names the coin's box and its Max button. */
   coin: QuoteCoin;
@@ -58,6 +59,8 @@ export function LpAmountPair({
   labels?: { quote: string; token: string };
   /** What goes with a box, outside its label: under it on a phone, beside it on a wider screen (Add: the parts of what that side can put in). */
   extra?: { quote?: ReactNode; token?: ReactNode };
+  /** Under a tank (components/pour): the two boxes side by side, each below its own water, Max on the line under its box. */
+  pour?: boolean;
 }) {
   const box = (side: LpSide) => {
     const label = side === 'quote' ? labels.quote : tokenDecimals === null ? `${labels.token} (base units)` : labels.token;
@@ -65,7 +68,7 @@ export function LpAmountPair({
     return (
       <Field key={side} label={label} hint={hints[side]} error={errors?.[side] ?? null}>
         {(a11y) => (
-          <div className="flex gap-1.5 items-stretch">
+          <div className={pour ? 'flex flex-col' : 'flex gap-1.5 items-stretch'}>
             <input
               {...a11y}
               className={`${inputCls} flex-1 min-w-0 disabled:opacity-50`}
@@ -82,8 +85,8 @@ export function LpAmountPair({
             {canMax[side] && (
               <button
                 type="button"
-                className={`${TOGGLE_CLS} !flex-none min-w-[56px] px-3 disabled:opacity-50`}
-                style={{ background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(255,255,255,0.12)' }}
+                className={pour ? 'self-start min-h-[44px] -mb-3 pr-3 text-[12px] font-bold text-white/85 underline underline-offset-4 disabled:opacity-50' : `${TOGGLE_CLS} !flex-none min-w-[56px] px-3 disabled:opacity-50`}
+                style={pour ? undefined : { background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(255,255,255,0.12)' }}
                 aria-label={side === 'quote' ? `Max ${coin.symbol}` : 'Max tokens'}
                 onClick={() => onMax(side)}
                 disabled={disabled}
@@ -100,7 +103,12 @@ export function LpAmountPair({
   // In the row the box's bottom margin is taken back and given to the row itself: kept
   // inside, it could not fold into the gap below and the form grew 12px (measured).
   const row = (side: LpSide) =>
-    extra?.[side] ? (
+    pour ? (
+      <div key={side} className="min-w-0">
+        {box(side)}
+        {extra?.[side]}
+      </div>
+    ) : extra?.[side] ? (
       <div key={side} className="sm:flex sm:items-start sm:gap-3 sm:mb-3">
         <div className="sm:flex-1 sm:min-w-0 sm:-mb-3">{box(side)}</div>
         {extra[side]}
@@ -109,7 +117,7 @@ export function LpAmountPair({
       box(side)
     );
   return (
-    <div data-testid="lp-amount-pair">
+    <div data-testid="lp-amount-pair" className={pour ? 'pour-boxes' : undefined}>
       {row('quote')}
       {row('token')}
     </div>

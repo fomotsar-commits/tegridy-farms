@@ -7,6 +7,7 @@ import { jupiterLastValidAtMost } from './jupiterNote';
 import { HELD_NOT_SENT, lostAnswerCopy } from './walletCopy';
 import { solShortCopy, solShortfall, testBeforeWallet } from '../walletWrite';
 import type { TestRun } from '../v1Send';
+import { countLandedSwap, type SwapCount } from '../landedCounts';
 
 /**
  * A Jupiter swap from the wallet to the chain: the swap page's Buy, step 1 of "Add with one
@@ -76,6 +77,8 @@ export interface WalletSwapArgs {
   /** The slippage the swap was built with, for a refusal on it. */
   slippageBps: number;
   timeoutMs: number;
+  /** What the analytics count says of it once it lands (lib/solana/landedCounts.ts). Required: no swap goes uncounted. */
+  count: SwapCount;
 }
 
 export type WalletSwapEnd =
@@ -207,6 +210,7 @@ export async function sendWalletSwap(d: WalletSwapDeps, tx: VersionedTransaction
   }
   // Landed or refused: the chain answered. Unread: the note stays and holds.
   if (r.outcome !== 'unknown') d.release(signature);
+  if (r.outcome === 'confirmed') countLandedSwap(a.count);
   return { kind: 'sent', signature, outcome: r.outcome };
 }
 
@@ -242,5 +246,6 @@ async function viaWalletSend(d: WalletSwapDeps, tx: VersionedTransaction, a: Wal
   d.onSent?.(signature);
   const outcome = d.confirm ? await d.confirm(signature) : (await pollConfirm(d.rpc, signature, a.timeoutMs)).outcome;
   if (outcome !== 'unknown') d.release(signature);
+  if (outcome === 'confirmed') countLandedSwap(a.count);
   return { kind: 'sent', signature, outcome };
 }

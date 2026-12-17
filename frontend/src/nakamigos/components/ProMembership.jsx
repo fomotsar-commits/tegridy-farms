@@ -18,13 +18,13 @@ import { TEGRIDY_PRO_PASS_ADDRESS } from "../../lib/constants";
 
 // Additive perks only — Pro NEVER paywalls a feature that's free today; it adds
 // flair, a referral cut, early access, and a tradeable membership NFT whose mint
-// proceeds are real ETH to the treasury (funding real-yield staking, not emissions).
+// proceeds are ETH to the venue's treasury. Stakers earn TOWELI only (owner ruling 2026-11-15).
 const PERKS = [
   ["✦", "Pro flair across the app", "A Pro badge on your profile, chat handle, and listings."],
   ["⇄", "Earn on who you bring", "A share of the platform fee on every buyer you refer."],
   ["⚡", "Early access to new tools", "Automation, smarter alerts, and Pro-only analytics first."],
   ["🪙", "A tradeable membership", "The Pass is an NFT — resell it anytime on the native book."],
-  ["♺", "Funds real yield, not inflation", "Mint proceeds are ETH to the treasury → staker yield, not TOWELI emissions."],
+  ["♺", "Funds the treasury, not inflation", "Mint proceeds are ETH to the venue's treasury, not new TOWELI."],
 ];
 
 function StatusPill({ isPro, loading }) {
@@ -67,13 +67,13 @@ export default function ProMembership({ wallet, onConnect }) {
     <section style={{ maxWidth: 760, margin: "0 auto", padding: "32px 16px" }}>
       <div style={{ textAlign: "center", marginBottom: 28 }}>
         <div style={{ fontFamily: "var(--pixel)", fontSize: 16, color: "var(--gold)", letterSpacing: "0.1em", marginBottom: 10 }}>
-          TEGRIDY PRO
+          MEMETICS PRO
         </div>
         <div style={{ fontFamily: "var(--display)", fontSize: 15, color: "var(--text-dim)", maxWidth: 480, margin: "0 auto 14px", lineHeight: 1.5 }}>
           {/* Tense matters more than wording here: unqualified, this sentence
               describes a product you could go buy. The copy itself is untouched. */}
           {!PRO_PASS_LIVE && <strong style={{ color: "var(--text-muted)" }}>The plan: </strong>}
-          A membership Pass for the power users — flair, a referral cut, early tools, and a stake in a protocol funded by real fees, not inflation.
+          A membership Pass for the power users: flair, a referral cut and early tools, in a protocol funded by real fees, not inflation.
         </div>
         <StatusPill isPro={isPro} loading={loading} />
       </div>
@@ -102,7 +102,7 @@ export default function ProMembership({ wallet, onConnect }) {
             intended design, not shipped behaviour — no Pro badge, referral payout, or
             Pro-only tool exists in the app today. Nothing here is for sale, and we
             are not taking deposits, allowlist spots, or pre-orders. If you are asked
-            to pay for a &ldquo;Tegridy Pro Pass&rdquo; anywhere right now, it is not us.
+            to pay for a Pro Pass under any name anywhere right now, it is not us.
           </div>
         </div>
       )}

@@ -89,6 +89,13 @@ vi.mock('../lib/jupiter', async (importOriginal) => ({
 import { SolanaSwapInner } from './SolanaSwapPage';
 import { SheetContext, type SheetPlace } from '../components/sheet/sheetContext';
 import { BUNGALOWS } from '../lib/bungalows';
+import { HOLD_MS } from '../lib/hold';
+/** THE HOLD: a press held a whole second by the clock, then let go (components/HoldButton.tsx). */
+async function holdFor(el: HTMLElement): Promise<void> {
+  fireEvent.pointerDown(el, { button: 0, pointerId: 1 });
+  await new Promise((r) => setTimeout(r, HOLD_MS + 60));
+  fireEvent.pointerUp(el, { button: 0, pointerId: 1 });
+}
 
 // The first render of this page takes seconds on a busy machine (SolanaSwapPage.confirm.test.tsx).
 vi.setConfig({ testTimeout: 30_000 });
@@ -173,7 +180,7 @@ describe('the sheet’s Buy', () => {
     for (const chip of ['0.05 SOL', '0.5 SOL', 'Max SOL']) expect(within(buy).getByRole('button', { name: chip })).toBeInTheDocument();
     expect(within(buy).getByTestId('her-line')).toBeInTheDocument();
     expect(buy.querySelectorAll('.btn-primary')).toHaveLength(1);
-    expect(within(buy).getByRole('button', { name: 'Buy BAYLA' })).toHaveClass('btn-primary');
+    expect(within(buy).getByRole('button', { name: 'Hold to buy BAYLA' })).toHaveClass('btn-primary');
     // Both coins are presses that pick them (owner, 2026-11-05): what is paid, in the amount box; what is bought,
     // on the sheet's one coin chip (owner, 2026-11-11), so You get names its coin without a second press.
     expect(within(buy).getByRole('button', { name: 'Pay with SOL' })).toHaveAttribute('aria-haspopup', 'dialog');
@@ -204,9 +211,17 @@ describe('the sheet’s Buy', () => {
     expect(got).toHaveTextContent(/You get\s*≈ 668\.5\s*BAYLA/);
     // Jupiter's route, and this build has no fee account: the venue's take from this trade, none.
     expect(screen.getByTestId('sheet-fee-line')).toHaveTextContent(/^The venue takes no fee on this trade\.$/);
-    const go = await screen.findByRole('button', { name: 'Buy BAYLA' });
+    // THE HOLD (the island, answer forty; the owner's ruling 11-29): this press opens the wallet, so it is held. A click sends nothing.
+    const go = await screen.findByRole('button', { name: 'Hold to buy BAYLA' });
     await waitFor(() => expect(go).toBeEnabled(), { timeout: 5_000 });
+    // A finger's tap: its press, let go at once, then its click.
+    fireEvent.pointerDown(go, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(go, { button: 0, pointerId: 1 });
     fireEvent.click(go);
+    await new Promise((r) => setTimeout(r, 1_200));
+    expect(wallet.sendTransaction).not.toHaveBeenCalled();
+    expect(screen.getByTestId('sheet-go-hint')).toHaveTextContent('Nothing was sent.');
+    await holdFor(go);
     await waitFor(() => expect(wallet.sendTransaction).toHaveBeenCalledTimes(1));
     expect(jup.buildSwapTransaction).toHaveBeenCalledWith(expect.objectContaining({ quote: expect.objectContaining({ outputMint: BAYLA_MINT }) }));
   });
@@ -244,7 +259,7 @@ describe('the sheet’s Buy', () => {
     const list = await screen.findByRole('dialog', { name: 'Buy' });
     fireEvent.click(list.querySelector<HTMLElement>(`[data-token-row="${USDC_MINT}"] > button`)!);
     expect(await screen.findByRole('button', { name: 'Coin: USDC. Pick another' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Buy USDC' })).toHaveClass('btn-primary');
+    expect(screen.getByRole('button', { name: 'Hold to buy USDC' })).toHaveClass('btn-primary');
     fireEvent.click(screen.getByRole('button', { name: '0.5 SOL' }));
     await waitFor(() => expect(jup.getQuote).toHaveBeenCalledWith(expect.objectContaining({ inputMint: SOL_MINT, outputMint: USDC_MINT, amount: '500000000' })), { timeout: 5_000 });
     expect(await screen.findByTestId('sheet-you-get', {}, { timeout: 5_000 })).toHaveTextContent(/You get\s*≈ 75\s*USDC/);
@@ -352,9 +367,9 @@ describe('the sheet’s coin row', () => {
     expect(within(screen.getByTestId('sheet-buy')).getByRole('button', { name: `USDC: copy its address ${USDC_MINT}` })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '0.5 SOL' }));
     await waitFor(() => expect(jup.getQuote).toHaveBeenCalledWith(expect.objectContaining({ inputMint: SOL_MINT, outputMint: USDC_MINT, amount: '500000000' })), { timeout: 5_000 });
-    const go = await screen.findByRole('button', { name: 'Buy USDC' });
+    const go = await screen.findByRole('button', { name: 'Hold to buy USDC' });
     await waitFor(() => expect(go).toBeEnabled(), { timeout: 5_000 });
-    fireEvent.click(go);
+    await holdFor(go);
     await waitFor(() => expect(wallet.sendTransaction).toHaveBeenCalledTimes(1));
     expect(jup.buildSwapTransaction).toHaveBeenCalledWith(expect.objectContaining({ quote: expect.objectContaining({ inputMint: SOL_MINT, outputMint: USDC_MINT }) }));
   });
@@ -367,7 +382,7 @@ describe('the sheet’s coin row', () => {
     fireEvent.click(chip('Sell: flip pay and receive tokens'));
     expect(chip('Sell')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('sheet-coin-chip'), 'the chip is still the coin, now the one sold').toHaveTextContent(/^BAYLA$/);
-    expect(screen.getByTestId('sheet-go')).toHaveTextContent(/^Sell BAYLA$/);
+    expect(screen.getByTestId('sheet-go')).toHaveTextContent(/^Hold to sell BAYLA$/);
     const shares = within(screen.getByTestId('sheet-sell-chips')).getAllByRole('button').map((b) => b.textContent);
     expect(shares).toEqual(['25%', '50%', '75%', 'Max']);
     expect(screen.queryByRole('button', { name: '0.05 SOL' })).toBeNull();
@@ -377,7 +392,7 @@ describe('the sheet’s coin row', () => {
     await waitFor(() => expect(jup.getQuote).toHaveBeenCalledWith(expect.objectContaining({ inputMint: BAYLA_MINT, outputMint: SOL_MINT })), { timeout: 5_000 });
     // And back: Buy is the pair the sheet opened on.
     fireEvent.click(chip('Buy: flip pay and receive tokens'));
-    expect(screen.getByTestId('sheet-go')).toHaveTextContent(/^Buy BAYLA$/);
+    expect(screen.getByTestId('sheet-go')).toHaveTextContent(/^Hold to buy BAYLA$/);
     expect(screen.getByRole('button', { name: '0.05 SOL' })).toBeInTheDocument();
   });
 
@@ -406,7 +421,7 @@ describe('the sheet’s coin row', () => {
     fireEvent.click(screen.getByTestId('sheet-coin-chip'));
     await pickInPicker(USDC_MINT);
     expect(screen.getByTestId('sheet-coin-chip')).toHaveTextContent(/^USDC$/);
-    expect(screen.getByTestId('sheet-go')).toHaveTextContent(/^Buy USDC$/);
+    expect(screen.getByTestId('sheet-go')).toHaveTextContent(/^Hold to buy USDC$/);
     await waitFor(() => expect(jup.getQuote).toHaveBeenCalledWith(expect.objectContaining({ inputMint: SOL_MINT, outputMint: USDC_MINT })), { timeout: 5_000 });
   });
 

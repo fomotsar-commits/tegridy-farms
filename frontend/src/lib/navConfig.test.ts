@@ -511,7 +511,7 @@ describe('tradeRoute', () => {
     const word = (label: string) => BAR_NAV.find((w) => w.label === label)?.to;
     expect(word('Swap')).toBe('/?sheet=buy');
     expect(opensSheet(word('Swap')!), 'a press on it is the sheet’s, so its Back pops back').toBe(true);
-    expect(readSheet('?sheet=buy'), 'no coin named: the row, nothing lit').toEqual({ kind: 'buy', coin: null, net: null, all: false });
+    expect(readSheet('?sheet=buy'), 'no coin named: the row, nothing lit').toEqual({ kind: 'buy', coin: null, net: null, all: false, vwap: false });
     expect(word('Add')).toBe('/pools');
     expect(word('Island')).toBe('/');
   });

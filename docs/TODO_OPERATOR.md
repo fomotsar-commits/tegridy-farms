@@ -29,6 +29,96 @@ stop and say so — a surprise is information.
 
 ---
 
+## 🔴 2026-12-09: the brick's count of trades (island answer forty-two): one database file and one button, free
+
+The island's brick picture needs how many trades crossed a wallet's pool since its shares went in. The
+count's pull request (`feat/island-answer-42-count`) has the volume counter keep a row for each swap in
+our Solana pools as it reads them, and the brick's read (`/brick/<pool>-<wallet>.json`) counts them.
+It carries #1440, so it merges with or after #1440. No money moves; nothing on memetics.finance changes.
+
+1. 034 first, then the merge. Paste `frontend/supabase/migrations/034_venue_pool_swaps.sql` in the
+   Supabase SQL editor. Merged before it, every count reads old transactions it cannot use until 034
+   is in. Until both are in, the volume counts as always and the brick's read says its trades are
+   not counted (`trades: null`). Check: `select filename from public.schema_migrations
+   where filename = '034_venue_pool_swaps.sql';` gives one row.
+2. Your word on the merge, once 034 is in and #1440's own steps (its two Vercel settings) are done.
+3. About 15 minutes after the merge (three five-minute counts mark every pool): Actions >
+   "Venue pool swaps backfill" > Run workflow. It reads each pool's whole history from the public
+   node, one transaction at a time (about 9,000 on 2026-12-09, a few hundred more each day: three
+   to six hours), and keeps every swap from before the counter began, so a brick lit before then
+   gets its count too. Green: every pool is whole. Red: a pool was left for a later run, or the run
+   reached its six-hour limit; run it again. It passes over each pool already whole.
+4. Check: `select cursor->'kept' from venue_volume where source = 'solana-pools';` shows every pool
+   with `"from": 0`.
+
+---
+
+## ✅ 2026-11-28: community pairing coins, phase 1 (PR #1245): merged and live, nothing for you to do
+
+On 2026-11-28 you chose to merge #1245 without asking the island first ("Skip the island: merge"), so
+the island message is no longer needed. It merged on 2026-11-29 at 00:16 UTC (`e4edcc383`) after every
+check passed, and Vercel deployed it.
+
+Read live after the deploy (2026-11-29, 00:21 UTC): the total value read every Solana pool (35, none
+left out, every island coin over the $5,000 bar). The BAYLA bar read 12,371,842 of ours against
+62,844,513 in her pump.fun pool, about 20%. A shared `/pools?priced=<BAYLA's address>` link opened on
+"Priced in BAYLA" at phone size, with her whole address, "Every pool", the earn line once and the oldest
+pool first.
+
+Your answers stand: taxed-coin pools stay open (your 2026-10-29 ruling, #1053), the $5,000 bar, 120
+pool lookups a minute per visitor, and the leak line in the Rates card's closed Details.
+
+**Money leak, live and tiny.** Our SOL/GROYPER pool `9wNsvpuV94Jc8BaSk25SHahzmrDs8DKqgVMm1AjeGVnQ`
+holds GROYPER, which takes 3% of every transfer, so collecting the venue's GROYPER-side cut pays 3% to
+GROYPER's fee authority `5KXDF6QnqhBj72hDtJNkkpFaQVUfbFXNybMsp3DiK6tD`, which can raise the fee to
+100%. On 2026-11-28 that was about 1 cent. New pools of such coins stay open, so a bigger one can appear.
+
+**Later, not now:** phase 2 adds up to three outside coins as pairing coins, each only with its own
+ruling from you.
+
+## 🔴 2026-11-28: our two Solana programs' names on Solscan (one sitting, about 10 minutes; the pack is ready, nothing sent)
+
+On 2026-11-27 you asked for our pool swaps to stop showing up with no name on Solscan. On
+2026-11-28 you asked for it on this list. Your paper is `START-HERE.md` in
+`C:\Users\jimbo\OneDrive\Desktop\tegriddy farms\IDL-PUBLISH-2026-11-27` (on this PC only, not in
+git).
+
+**Not done yet (read on mainnet 2026-11-28 07:09 UTC).** Both programs' list spots are still empty,
+and the paying wallet holds 0.057 SOL.
+
+**What it is.** Solscan can't read our pool program, so it names our swaps after something else in
+the same transaction: "Raydium", pump.fun's "AMM", or the price robot's safety check. The pack
+publishes each program's instruction list (its "IDL") at the one address Solscan reads it from: the
+pool program `EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT` as `memetics_amm`, and the launch
+program `64WBTeNcrSHfmBpiqymyifW6FUNNLvJcuiqF9rXmz4q2` as `memetics_launch`. Each list is read
+back, then handed to the vault `GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd`, which already
+controls both programs. No vault proposal and no 48-hour wait. Nothing about swaps, prices, fees or
+pools changes: the programs never read these lists.
+
+**Why it is red.** Until it runs, anyone can claim either spot first and then decide what Solscan
+shows for our swaps. A simulation on real mainnet state (2026-11-27, nothing sent) showed an outside
+arbitrage wallet could do it.
+
+**The SOL.** The BAYLA deployer `Fu7mNAv67sRbKynEp7gpPLaaEGHcE2R5Sq89AMTEtTb6` pays about 0.18 SOL.
+About 0.179 SOL of it is rent that stays inside the two list accounts (it comes back only if the
+vault ever closes a list); network fees come to under 0.001 SOL. **Send it 0.2 SOL.** No venue,
+treasury or pool money is touched.
+
+1. From Phantom, send 0.2 SOL to `Fu7mNAv67sRbKynEp7gpPLaaEGHcE2R5Sq89AMTEtTb6`. Paste it from this
+   page, never from a wallet's history, and compare the whole address.
+2. Double-click `1-DRYRUN.cmd`. It sends nothing, and must end with `PREFLIGHT PASS`.
+3. Double-click `2-SEND.cmd` and type `SEND`. It takes a few minutes and ends with `ALL DONE.`
+   Every stop starts with `STOP:` and says what to do; the paper's table covers each one. If it says
+   **someone else holds this list's spot**, send nothing more and tell a session.
+4. A session reads both lists back from the chain and checks Solscan.
+5. Send the note in `SOLSCAN-MESSAGE.md` to Solscan, through the X, Telegram or Discord links on
+   solscan.io itself, so their team puts "Memetics AMM" in front of our swaps. 🚨 Anyone in a DM who
+   asks for SOL or a "listing fee" for this is a scammer.
+
+**After the fee-sweep upgrade below executes**, the pool list needs one refresh to name
+`sweep_fees` and the other new instructions. Because the vault holds the list, that refresh is a
+vault proposal.
+
 ## 🔴 2026-11-26: the fee sweep, so the venue's fees reach the vault by themselves (two sittings; the pack is ready, nothing sent)
 
 Your word on 2026-11-15: "all funds for the venue land in the treasury". On 2026-11-24 and again
@@ -1321,6 +1411,12 @@ nothing is lost.
   written at once instead of at the next hourly run; check with
   `select source, swaps, usd, counted_to, last_error from venue_volume order by source;`
   (a `hyperevm` row, 0 swaps until a pool trades).
+- ⬜ **HyperEVM: deploy the pool opener** (one transaction, a few cents of HYPE; owner, 2026-11-26:
+  anyone opens a pool for 0.23 HYPE, paid to the treasury Safe). In the deploy pack:
+  `wsl.exe -e bash /mnt/c/Users/jimbo/hyperevm-deploy-2026-11/9-deploy-opener.sh`, then the
+  keystore password. It records the address and reads it back (fee 0.23 HYPE, paid to `0x796c…38C0`).
+  Then one small site change puts the address in `frontend/src/lib/chains/hyperEvmDeployment.ts`
+  (`poolOpener`), and the open form appears on HyperEVM pools. Until then nothing changes.
 - ⬜ **One sitting with real phones** [was O-1009-8], now with #722 (the Solana wallet list on a
   phone): on Android, does Phantom open its app, and does it connect by itself inside Phantom; in
   Trust's own browser, is Trust listed once; does the list fit a small phone. On a 320 by 568

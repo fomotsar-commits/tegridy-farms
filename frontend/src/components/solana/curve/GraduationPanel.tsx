@@ -9,6 +9,7 @@ import {
 } from '../../../lib/launcher/solana/curve';
 import { CardArt } from '../../ui/CardArt';
 import { DisclosureArrow } from '../../ui/FinePrint';
+import { Tell } from '../../ui/Tell';
 import { Card, Notice, Row } from './ui';
 import { TxFlowView } from './TxFlowView';
 import { WalletNeeded } from './WalletNeeded';
@@ -94,15 +95,21 @@ export function GraduationPanel({
     const e = migrationEligibility(gate.global, curve, rentFloor);
     return (
       <Card title="Finish graduation" testId="graduation-panel" headingRef={headingRef} art={<CardArt pageId="curve-launch" idx={20} />}>
-        <p>
+        <Tell short="Fully raised. Graduation opens its pool and burns the LP">
           This launch has raised everything it needs. Finishing graduation opens its pool with the curve&apos;s SOL and
           unsold tokens, and burns the pool&apos;s LP tokens so that liquidity can never be pulled.
-        </p>
+        </Tell>
         {e.eligible === true && <Notice tone="good">Ready to finish now.</Notice>}
-        {e.eligible === false && <Notice tone="warn">{BLOCKED_COPY[e.blockedBy]}</Notice>}
+        {e.eligible === false && (
+          <Notice tone="warn" short={e.blockedBy === 'reserve-too-low' ? 'Just short of what graduation needs' : undefined}>
+            {BLOCKED_COPY[e.blockedBy]}
+          </Notice>
+        )}
         {e.eligible === null && <Notice tone="warn">Could not check whether it is ready: {e.detail}.</Notice>}
         {(gate.graduation.permission === false || gate.graduation.createPoolFeeReceiver === false) && (
-          <Notice tone="warn">Graduation cannot succeed until the pool side is set up. Not a problem with this launch.</Notice>
+          <Notice tone="warn" short="Pool side not set up yet">
+            Graduation cannot succeed until the pool side is set up. Not a problem with this launch.
+          </Notice>
         )}
         <details className="text-white/60">
           <summary className="cursor-pointer min-h-[44px] flex items-center gap-1.5 list-none [&::-webkit-details-marker]:hidden">
@@ -127,10 +134,10 @@ export function GraduationPanel({
         >
           Review: finish graduation
         </button>
-        <p className="text-white/35 text-[10px]">
+        <Tell short="Anyone can do this. You pay the network fees">
           Anyone can do this. You pay the transaction fees (the network fee and any priority fee). The account rent it
           needs is paid back to you in the same transaction. The exact change to your SOL is shown before you sign.
-        </p>
+        </Tell>
       </Card>
     );
   }
@@ -144,11 +151,13 @@ export function GraduationPanel({
       ) : (
         <>
           <Row label={`Platform reserve${reserve.isBaseUnits ? ' (base units)' : ''}`} value={reserve.text} />
-          <p>
-            {c.platformReserveReleased
-              ? `Paid when this token was created, to ${treasury.name}. Graduation did not touch it.`
-              : 'This launch’s account does not record the platform reserve as paid, so this page does not say where it is.'}
-          </p>
+          {c.platformReserveReleased ? (
+            <p>{`Paid when this token was created, to ${treasury.name}. Graduation did not touch it.`}</p>
+          ) : (
+            <Tell tone="warn" short="Reserve not recorded as paid">
+              This launch’s account does not record the platform reserve as paid, so this page does not say where it is.
+            </Tell>
+          )}
         </>
       )}
     </Card>

@@ -1,5 +1,6 @@
 import { SolanaConnectButton } from '../SolanaConnectButton';
 import { CopyButton } from '../../ui/CopyButton';
+import { FinePrint } from '../../ui/FinePrint';
 import { Notice, Row } from './ui';
 import type { CurveSignerState } from './useCurveSigner';
 
@@ -27,7 +28,9 @@ export function WalletNeeded({ state }: { state: CurveSignerState }) {
   return (
     <div className="space-y-2">
       <SolanaConnectButton />
-      <WalletAppHint />
+      <FinePrint summary="No wallet here?">
+        <WalletAppHint />
+      </FinePrint>
     </div>
   );
 }

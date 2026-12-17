@@ -4,6 +4,8 @@ import { INCOMPLETE_REASON_TEXT } from '../../lib/tax/lots';
 import { NOT_TAX_ADVICE } from '../../lib/tax/methods';
 import { reportStandingText, type TaxReport } from '../../lib/tax/report';
 import { CardArt } from '../ui/CardArt';
+import { Tell } from '../ui/Tell';
+import { FinePrint } from '../ui/FinePrint';
 
 // The report, on screen, with the same qualifiers the file carries.
 //
@@ -82,7 +84,7 @@ export function TaxReportPanel({ report }: { report: TaxReport }) {
             {report.coverage.gaps.length === 1 ? '' : 'es'} of this period could not be read
           </h2>
           <p className="mt-1 text-[12px] leading-relaxed text-white/60">
-            Each of these is written onto the export itself, above the data, so it travels with the file.
+            Each is written onto the export, above the data.
           </p>
           <ul className="mt-3 space-y-2">
             {report.coverage.gaps.map((g) => (
@@ -142,10 +144,10 @@ export function TaxReportPanel({ report }: { report: TaxReport }) {
         </p>
 
         {cg.disposals.length === 0 ? (
-          <p className="mt-3 text-[13px] leading-relaxed text-white/70">
+          <Tell className="mt-3" short="No disposals read for this period">
             No disposals were read for this period. Read the standing line above before taking that as "there
             were none".
-          </p>
+          </Tell>
         ) : (
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[44rem] text-left text-[12px]">
@@ -235,10 +237,10 @@ export function TaxReportPanel({ report }: { report: TaxReport }) {
           <h2 className="text-sm font-semibold text-white">
             Recorded, but not classified — {report.informational.length} row(s)
           </h2>
-          <p className="mt-1 text-[12px] leading-relaxed text-white/60">
+          <Tell className="mt-1" short="All in the income export. Read, not missed.">
             Every one of these is in the income export in full, with its legs. They are transactions this
             venue read and refused to turn into a trade, which is not the same as transactions it missed.
-          </p>
+          </Tell>
           <ul className="mt-3 space-y-2 text-[12px] leading-relaxed text-white/75">
             {report.informational.slice(0, INFORMATIONAL_ON_SCREEN).map((i) => (
               <li key={i.id}>
@@ -254,10 +256,10 @@ export function TaxReportPanel({ report }: { report: TaxReport }) {
             ))}
           </ul>
           {report.informational.length > INFORMATIONAL_ON_SCREEN ? (
-            <p className="mt-3 text-[12px] leading-relaxed text-white/60">
+            <Tell className="mt-3" short={`${report.informational.length - INFORMATIONAL_ON_SCREEN} more row(s) in the income export`}>
               {report.informational.length - INFORMATIONAL_ON_SCREEN} more row(s) are not drawn here. They are
               NOT missing: every one is in the income export, which is where a list this long is readable.
-            </p>
+            </Tell>
           ) : null}
         </section>
       ) : null}
@@ -266,10 +268,15 @@ export function TaxReportPanel({ report }: { report: TaxReport }) {
         <CardArt pageId="tax" idx={11} />
         <h2 className="text-sm font-semibold text-white">Export</h2>
         <p className="mt-1 text-[12px] leading-relaxed text-white/60">
-          Every file starts with the method, the period, each coverage gap and this notice, above the header
-          row — and every money column has a source column beside it, so the chain scope and where each
-          figure came from travel in the file. A CSV outlives the screen it was made on.
+          Method, period and gaps travel in every file.
         </p>
+        <FinePrint summary="What each file carries">
+          <p>
+            Every file starts with the method, the period, each coverage gap and this notice, above the header
+            row — and every money column has a source column beside it, so the chain scope and where each
+            figure came from travel in the file. A CSV outlives the screen it was made on.
+          </p>
+        </FinePrint>
         <div className="mt-3 flex flex-wrap gap-2">
           <button
             type="button"

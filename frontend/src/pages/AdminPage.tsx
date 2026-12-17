@@ -26,7 +26,7 @@ import { IntegratorFeesPanel } from '../components/launcher/IntegratorFeesPanel'
 import { BirthQueuePanel } from '../components/BirthQueuePanel';
 import { LAUNCHER_INTEGRATOR_ADDRESS } from '../lib/launcher/config';
 import { lpEmissionsPhase } from '../lib/lpEmissions';
-import { noteReplacement } from '../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../lib/txErrors';
 
 // Minimal ABI fragments for owner/admin reads not in the shared ABIs
 const OWNER_ABI = [
@@ -113,7 +113,7 @@ function PauseControls({
   refetchReads: () => Promise<unknown>;
 }) {
   const { writeContract, data: txHash, isPending: isSigning, error: writeError } = useWriteContract();
-  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement });
+  const receiptQuery = useWaitForTransactionReceipt({ hash: txHash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isLoading: isConfirming } = receiptQuery;
   // AUDIT (receipt-status, 2026-08-24): wagmi's isSuccess only means the receipt
   // was FETCHED. 2026-09-17: and a revert never reaches it — wagmi THROWS on a

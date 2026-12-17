@@ -8,11 +8,13 @@ import { toast } from 'sonner';
 import { PublicKey, VersionedTransaction, type Connection, type Transaction } from '@solana/web3.js';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { trackPageView } from '../lib/analytics';
+import { momentWanted } from '../hooks/useMomentShare';
+import { askMoment, momentClip } from '../lib/momentShare';
 import { ArtImg } from '../components/ArtImg';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { FeatureNotDeployed } from '../components/ui/FeatureNotDeployed';
 import { FinePrint } from '../components/ui/FinePrint';
+import { Tell } from '../components/ui/Tell';
 import { CoinName } from '../components/ui/CoinName';
 import { tick } from '../lib/tick';
 import { SolanaProviders } from '../components/solana/SolanaProviders';
@@ -20,9 +22,12 @@ import { SheetBodyOutlet } from '../components/sheet/SheetOutlet';
 import { useSheet, type SheetPlace } from '../components/sheet/sheetContext';
 import { SheetBuyRow } from '../components/sheet/SheetBuyRow';
 import { sheetRoom } from '../lib/sheet';
+import { useSheetOpen } from '../lib/sheetStore';
 import { SheetPickLine } from '../components/sheet/SheetBaylaRow';
 import { useSolanaConnect } from '../components/solana/useSolanaConnect';
 import { SHEET_WORDS } from '../lib/arrival';
+import { HOLD_WORDS } from '../lib/hold';
+import { HoldButton } from '../components/HoldButton';
 import { feeSplitText } from '../lib/solana/cpswap/venue';
 import { poolPricePerToken } from '../lib/solana/lp/poolHealth';
 import { formatSolPrice } from '../lib/solana/lp/format';
@@ -30,15 +35,23 @@ import { SolanaConnectButton } from '../components/solana/SolanaConnectButton';
 import { ChainSwitch } from '../components/swap/ChainSwitch';
 import { SolanaRouteLine } from '../components/swap/SolanaRouteLine';
 import { IslandBasketSolana } from '../components/swap/IslandBasketSolana';
-import { isRangeCandidate, useSolanaRoute } from '../components/swap/useSolanaRoute';
+import { isRangeCandidate, useSolanaRoute, type RemainderQuote } from '../components/swap/useSolanaRoute';
+import { splitFloor, splitImpact, type SplitOffer } from '../lib/solana/swap/splitRoute';
+import { splitShares } from '../lib/solana/swap/split';
+import { SPLIT_ROUTE_COPY } from '../lib/solana/swap/splitCopy';
+import { ownPoolSwapsOn } from '../lib/solana/swap/ownPoolSwapFlag';
+import { v1SignerOf } from '../lib/solana/v1Signer';
 import type { TxSummary } from '../components/solana/curve/ports';
-import { useVenueSwap } from '../components/swap/useVenueSwap';
-import { useReturnFocus, type OnSettled } from '../components/solana/curve/useTxFlow';
+import { NOTE_RECHECK_MS, useVenueSwap } from '../components/swap/useVenueSwap';
+import {
+  endSwapWaitedOn, keepReceiptAsk, keptReceiptAsk, keptReceipts, markSwapWaitedOn, receiptReadEnded, swapWaitedOnHere, takeReceiptAsk, type ReceiptAsk,
+} from '../components/swap/swapReceiptAsks';
+import { useReturnFocus, type OnSent, type OnSettled } from '../components/solana/curve/useTxFlow';
 import { holdReload } from '../lib/reloadHold';
 import { isSolanaFeeConfigured, isSolanaSwapLive, SOLANA_FEE_ACCOUNT, SOLANA_MAJOR_PAIR_FEE_BPS, SOLANA_PLATFORM_FEE_BPS, SOL_MINT, USDC_MINT } from '../lib/solana';
-import { clockFor, holdersFor, raiseReceipt } from '../lib/receipt';
+import { beginReceiptRead, clockFor, endReceiptRead, holdersFor, raiseReceipt } from '../lib/receipt';
 import { lastReading } from '../lib/heat/heatStore';
-import { amountText, settleSwapReceipt, type FeeRoute } from '../lib/solana/receiptRead';
+import { amountText, settleSwapReceipt } from '../lib/solana/receiptRead';
 import {
   PAY_WITH_TOKENS,
   BUY_TOKENS,
@@ -80,6 +93,8 @@ import {
   getQuote,
   NoRouteError,
   buildSwapTransaction,
+  buildSwapInstructions,
+  SPLIT_MAX_ACCOUNTS,
   pickFeeMint,
   platformFeeBpsFor,
   getUsdPrices,
@@ -107,6 +122,7 @@ import {
   type TriggerOrder,
 } from '../lib/jupiter';
 import { prepareJupiterSwap, refusalWhy, refusedSaid, NO_SITE_FEE_ROUTE_COPY, NOT_TEST_RUN_COPY, type PreparedJupiterSwap } from '../lib/solana/swap/jupiterFeeRetry';
+import { JupiterTxRefused } from '../lib/solana/swap/jupiterTxGuard';
 import { OWN_ROUTE_COPY, freshDecision, ownPoolNowWins, prepareOwnPoolSwap, within } from '../lib/solana/swap/ownPoolRoute';
 import { whileJupiterBusy } from '../lib/solana/swap/jupiterBusy';
 import { tokenFromChain } from '../lib/solana/swap/chainToken';
@@ -114,7 +130,7 @@ import { browserRpc } from '../lib/launcher/solana/curve/rpc';
 import { withReadCommitment } from '../components/solana/curve/confirmedRpc';
 import { applySlippage } from '../lib/launcher/solana/curve/math';
 import { tradeCostText } from '../lib/solana/lp/format';
-import { siteNamed } from '../lib/solana/lp/identity';
+import { ownTickerOf, siteNamed } from '../lib/solana/lp/identity';
 import { perMillionPercent } from '../lib/solana/clmm/feeText';
 import { isFeeOnInput } from '../lib/solana/clmm/program';
 import { quietEnding } from '../components/swap/quietSwap';
@@ -159,8 +175,12 @@ const SHOWN_QUOTE_FRESH_MS = 10_000;
 // A press's quote and build, each asked again while Jupiter refuses the call (jupiterBusy.ts).
 const pressQuote = whileJupiterBusy((p: Parameters<typeof getQuote>[0]) => getQuote(p));
 const pressBuild = whileJupiterBusy((p: Parameters<typeof buildSwapTransaction>[0]) => buildSwapTransaction(p));
+const pressSwapInstructions = whileJupiterBusy((p: Parameters<typeof buildSwapInstructions>[0]) => buildSwapInstructions(p));
 
 const SLIPPAGE_PRESETS = [50, 100, 300]; // bps
+
+/** A split's figure is its worse part's: said as that, never as the larger part's (which may be the other one). */
+const SPLIT_IMPACT_LABEL = 'Higher price impact of the two parts';
 
 /** The pay field's amounts in one press when SOL is paid, beside MAX (island answer twenty-four). */
 const SOL_CHIPS = ['0.05', '0.5'] as const;
@@ -285,25 +305,30 @@ const MAJORS: readonly SolToken[] = [SOL, USDC, USDT];
 const CASH_MINTS: ReadonlySet<string> = new Set(MAJORS.map((t) => t.mint));
 
 /** A token paid for cash is a sale of that token. Everything else is a buy of what is received. */
+type SwapReceiptRpc = Parameters<typeof settleSwapReceipt>[0];
+
 /**
  * A swap that landed ends on the receipt card, not a toast (island answer twenty-five, build 6):
  * it rises at once, and its figures are then read from the signature (lib/solana/receiptRead.ts).
  */
-function raiseSwapReceipt(
-  rpc: Parameters<typeof settleSwapReceipt>[0],
-  signature: string,
-  a: { wallet: string; done: 'Bought' | 'Sold'; pay: { mint: string; symbol: string; decimals: number }; buy: { mint: string; symbol: string; decimals: number }; sent: bigint; route: FeeRoute },
-): void {
+function raiseSwapReceipt(rpc: SwapReceiptRpc, signature: string, a: ReceiptAsk): void {
+  if (raiseSwapCard(signature, a)) void readSwapReceipt(rpc, signature, a);
+}
+
+/** The card, raised: false when this signature's card rose in this tab already (raiseReceipt). */
+function raiseSwapCard(signature: string, a: ReceiptAsk): boolean {
   const action = a.done === 'Bought' ? 'bought' : 'sold';
   const coin = action === 'bought' ? a.buy : a.pay;
   const island = bungalowByAddress('solana', coin.mint) !== null;
-  raiseReceipt({
+  return raiseReceipt({
     signature,
     explorerUrl: `https://solscan.io/tx/${signature}`,
     wallet: a.wallet,
     action,
     coin: { symbol: coin.symbol, mint: coin.mint },
     island,
+    // The moment for every coin: a ticker that is not the coin's own ("fake BAYLA", none) is no name to post it under.
+    unnamed: ownTickerOf(coin.mint, coin.symbol) === null,
     title: null,
     under: null,
     fee: { kind: 'reading' },
@@ -311,7 +336,45 @@ function raiseSwapReceipt(
     holders: holdersFor(coin.mint, a.wallet, lastReading()),
     lps: null,
   });
-  void settleSwapReceipt(rpc, signature, { wallet: a.wallet, action, paid: a.pay, got: { ...a.buy, native: a.buy.mint === SOL_MINT }, sent: a.sent, route: a.route, coin: coin.symbol });
+}
+
+/** Its figures, read from the signature into its card: true when the transaction was read. */
+function readSwapReceipt(rpc: SwapReceiptRpc, signature: string, a: ReceiptAsk): Promise<boolean> {
+  const action = a.done === 'Bought' ? 'bought' : 'sold';
+  const coin = action === 'bought' ? a.buy : a.pay;
+  return settleSwapReceipt(rpc, signature, { wallet: a.wallet, action, paid: a.pay, got: { ...a.buy, native: a.buy.mint === SOL_MINT }, sent: a.sent, route: a.route, coin: coin.symbol });
+}
+
+/**
+ * A swap in our own pool, or a split, that landed, with what its receipt is read by kept under
+ * its signature (swapReceiptAsks.ts): its card rises once in this tab, whichever form hears it
+ * land first. What it is read by stays kept until its transaction is read, so a reload during
+ * the read, or a read the network could not answer yet, is read again on the next pass: into
+ * its card (settleReceipt touches no later one), never by raising it again.
+ */
+function deliverSwapReceipt(rpc: SwapReceiptRpc, signature: string, a: ReceiptAsk): void {
+  raiseSwapCard(signature, a);
+  if (!beginReceiptRead(signature)) return;
+  // A read that throws, however it throws, ends as one that found nothing.
+  void Promise.resolve()
+    .then(() => readSwapReceipt(rpc, signature, a))
+    .catch(() => false)
+    .then((read) => {
+      endReceiptRead(signature);
+      receiptReadEnded(signature, read === true);
+    });
+}
+
+/** What a swap in our own pool, or a split, has its receipt read by: the trade as pressed and the pool it was built in. */
+function ownReceiptAsk(t: {
+  owner: string; done: 'Bought' | 'Sold'; payCoin: ReceiptAsk['pay']; buyCoin: ReceiptAsk['buy']; sent: bigint;
+  pool: string | null; rates: { protocolFeeRate: bigint; fundFeeRate: bigint } | null; split?: true;
+}): ReceiptAsk {
+  const rates = t.rates ?? { protocolFeeRate: 0n, fundFeeRate: 0n };
+  return {
+    wallet: t.owner, done: t.done, pay: t.payCoin, buy: t.buyCoin, sent: t.sent,
+    route: t.split ? { kind: 'split', pool: t.pool ?? '', rates, feeOwner: SOLANA_FEE_ACCOUNT || null } : { kind: 'pool', pool: t.pool ?? '', rates },
+  };
 }
 
 function sideWords(pay: SolToken, buy: SolToken): { verb: 'Buy' | 'Sell'; done: 'Bought' | 'Sold'; symbol: string } {
@@ -841,7 +904,7 @@ function EarnRail({ onPick }: { onPick: (t: SolToken) => void }) {
       </div>
       {/* One line: how the holder earns, and what the venue takes. The rest is small print. */}
       <p className="text-white/55 text-[11px] mt-1.5">
-        Its SOL value is built to rise with staking rewards.{' '}
+        SOL value built to rise with staking rewards.{' '}
         {isSolanaFeeConfigured() ? `Platform fee: ${SOLANA_MAJOR_PAIR_FEE_BPS / 100}% via Jupiter.` : 'No platform fee.'}
       </p>
       <FinePrint summary="Details">
@@ -900,9 +963,11 @@ function ActivityRail() {
               </div>
             ))
           )}
-          <p className="text-white/55 text-[9px] px-1">
-            Stored in this browser only — trades this venue submitted for this wallet, not full on-chain history.
-          </p>
+          <div className="text-white/55 text-[9px] px-1">
+            <Tell short="This browser only">
+              Stored in this browser only: trades this venue submitted for this wallet, not full on-chain history.
+            </Tell>
+          </div>
         </div>
       )}
     </div>
@@ -1121,7 +1186,7 @@ function DcaTab({ payToken, buyToken, payUsd, shieldWarnings, needsAck, ack, set
         <label className="flex items-start gap-2 mb-3 px-3 py-2.5 rounded-lg cursor-pointer" style={{ background: 'rgba(150,40,40,0.20)', border: '1px solid rgba(255,90,90,0.35)' }}>
           <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} className="mt-0.5 flex-shrink-0" />
           <span className="text-[11px] text-red-200">
-            This pair carries a risk warning (an unverified token, or flagged by Jupiter Shield above). I understand and want to DCA into it anyway.
+            Risky pair (unverified, or flagged by Jupiter Shield above). DCA into it anyway.
           </span>
         </label>
       )}
@@ -1135,7 +1200,7 @@ function DcaTab({ payToken, buyToken, payUsd, shieldWarnings, needsAck, ack, set
       )}
 
       <p className="mt-3 text-center text-white/60 text-[10px]">
-        Deposited up front. Cancel anytime; unspent funds come back. Jupiter requires at least ${DCA_MIN_PER_BUY_USD} per buy.
+        Deposited up front · cancel anytime, unspent comes back · Jupiter min ${DCA_MIN_PER_BUY_USD} per buy
       </p>
       <FinePrint summary="How it works">
         <p>
@@ -1357,7 +1422,7 @@ function LimitTab({ payToken, buyToken, shieldWarnings, needsAck, ack, setAck, o
         <label className="flex items-start gap-2 mb-3 px-3 py-2.5 rounded-lg cursor-pointer" style={{ background: 'rgba(150,40,40,0.20)', border: '1px solid rgba(255,90,90,0.35)' }}>
           <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} className="mt-0.5 flex-shrink-0" />
           <span className="text-[11px] text-red-200">
-            This pair carries a risk warning (an unverified token, or flagged by Jupiter Shield above). I understand and want to place this order anyway.
+            Risky pair (unverified, or flagged by Jupiter Shield above). Place this order anyway.
           </span>
         </label>
       )}
@@ -1432,7 +1497,7 @@ function LimitTab({ payToken, buyToken, shieldWarnings, needsAck, ack, setAck, o
  */
 export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolean; sheet?: boolean } = {}) {
   const { connection } = useConnection();
-  const { publicKey, sendTransaction, signTransaction } = useWallet();
+  const { publicKey, sendTransaction, signTransaction, wallet } = useWallet();
   // Inside the sheet (island answer twenty-five, build 3): opens on SOL to the room's coin, drawn as the
   // island drew it; either coin is a press that picks another from the page's own lists (owner, 2026-11-05).
   const sheetPlace = useSheet();
@@ -1520,6 +1585,15 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   // trade (useSolanaRoute). `why`: the cause that test run gave (refusalWhy). Dropped only
   // when a later test run of it answers and passes.
   const [refusedTrade, setRefusedTrade] = useState<{ key: string; why: string | null } | null>(null);
+  // The trade (as refusedTrade's key) whose split was refused at the press: by its builder, or
+  // because Jupiter's part failed this site's checks. That trade is not split again; its next
+  // press goes to the best single route. A changed amount, slippage or wallet is another trade.
+  // A check that could not run (NotSent.retry, or Jupiter not answering) refuses nothing, once.
+  const [refusedSplit, setRefusedSplit] = useState<string | null>(null);
+  // Presses in a row, on one trade (key), whose split could not be prepared for a reason that
+  // may pass. The proxy answers every Jupiter error alike, so a part Jupiter keeps turning down
+  // reads as one it could not answer: from the second in a row, that trade is not split again.
+  const splitMisses = useRef<{ key: string; n: number }>({ key: '', n: 0 });
   // Presses in a row whose Jupiter test run could not run (a run that answers resets it). From
   // the second, the trade pressed (key) and Jupiter's quote for it (out) are kept: when one of
   // our pools quotes that trade, its review is offered (owner, 2026-10-14, D2).
@@ -1541,6 +1615,8 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   // When Jupiter answered each quote the form asked for (SHOWN_QUOTE_FRESH_MS).
   const quoteSeenAt = useRef(new WeakMap<JupiterQuote, number>());
   const [swapping, setSwapping] = useState(false);
+  /** The sheet's lines a held Buy lights one by one (THE HOLD, the island's answer forty). */
+  const holdLines = useRef<HTMLFieldSetElement | null>(null);
   const [picker, setPicker] = useState<'pay' | 'buy' | null>(null);
   const [mode, setMode] = useState<'swap' | 'limit' | 'dca' | 'vwap'>('swap');
   const [ack, setAck] = useState(false);
@@ -1702,9 +1778,22 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   // What a refusal of Jupiter's transaction is kept for: that trade, at that slippage, for
   // that wallet. Each is an input of the test run: with another, nothing was found.
   const refusalKey = `${formKey}|${slippageBps}|${publicKey?.toBase58() ?? ''}`;
+  // A split is built only as a version 1 transaction (launcher/solana/write/venueSwap.ts
+  // prepareSplitSwap): it is looked for only for a wallet that signs one.
+  const signsV1 = useMemo(() => publicKey !== null && v1SignerOf(wallet?.adapter, publicKey) !== null, [wallet, publicKey]);
+  // Jupiter's quote for its part of a split, fitted to sit beside our pool's swap in one
+  // transaction. Not on a pair whose site fee Jupiter's route could not take: its part would carry it.
+  const quoteRemainder = useCallback(
+    async (amountIn: bigint): Promise<RemainderQuote | null> =>
+      noFeePairs.current.has(`${payToken.mint}|${buyToken.mint}`)
+        ? null
+        : getQuote({ inputMint: payToken.mint, outputMint: buyToken.mint, amount: amountIn.toString(), slippageBps, maxAccounts: SPLIT_MAX_ACCOUNTS, split: true }),
+    [payToken.mint, buyToken.mint, slippageBps],
+  );
   const route = useSolanaRoute({
     inputMint: payToken.mint, outputMint: buyToken.mint, amountInRaw, aggregatorQuote,
     aggregatorPending: quoteLoading, aggregatorRefused: refusedTrade?.key === refusalKey, retry: quoteAttempt,
+    splitOk: signsV1 && ownPoolSwapsOn(), quoteRemainder,
   });
   const forgetPools = route.forget;
 
@@ -1716,11 +1805,39 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
     owner: string; pay: string; buy: string; buyMint: string; amount: string; outDecimals: number; done: 'Bought' | 'Sold'; symbol: string;
     payCoin: { mint: string; symbol: string; decimals: number }; buyCoin: { mint: string; symbol: string; decimals: number }; sent: bigint;
     pool: string | null; rates: { protocolFeeRate: bigint; fundFeeRate: bigint } | null;
+    /** Cut between that pool and Jupiter in one transaction. */
+    split?: true;
   } | null>(null);
   // The same, for the page to draw: the words of the trade pressed.
   const [pressed, setPressed] = useState<{ pay: string; buy: string; amount: string; outDecimals: number } | null>(null);
+  // The signature this form sent and still waits on: its own ending raises its receipt, so the
+  // kept receipts' check of every form in this tab (below) leaves it be until that ending, which
+  // counts `liveEnded`, or until this form goes.
+  const liveSent = useRef<string | null>(null);
+  const [liveEnded, setLiveEnded] = useState(0);
+  useEffect(() => {
+    const sent = liveSent;
+    return () => {
+      if (sent.current) endSwapWaitedOn(sent.current);
+    };
+  }, []);
+  // Sent: what its receipt is read by is kept under its signature, so a reload before the
+  // chain answers still ends on the receipt (swapReceiptAsks.ts).
+  const onOwnSent = useCallback<OnSent>((signature, prepared) => {
+    liveSent.current = signature;
+    markSwapWaitedOn(signature);
+    const t = ownTrade.current;
+    if (t) keepReceiptAsk(signature, ownReceiptAsk(t), Date.now(), prepared.lastValidBlockHeight);
+  }, []);
   const onOwnSettled = useCallback<OnSettled>(
-    (outcome, prepared) => {
+    (outcome, prepared, sentSignature) => {
+      if (liveSent.current) endSwapWaitedOn(liveSent.current);
+      liveSent.current = null;
+      setLiveEnded((n) => n + 1);
+      // Refused or not sent: its reading goes. Landed: its delivery takes it once it is read.
+      // Unknown: it stays, for the chain's answer to it.
+      const sig = ('signature' in outcome && outcome.signature) || sentSignature || '';
+      if (sig && outcome.status !== 'unknown' && outcome.status !== 'confirmed') takeReceiptAsk(sig);
       const t = ownTrade.current;
       const sent = outcome.status === 'confirmed' || (outcome.status === 'unknown' && outcome.signature !== '');
       // Recorded for the wallet that signed it, whichever is connected when the chain answers.
@@ -1728,7 +1845,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
       const ownGot = ownSwapOut(prepared?.summary);
       if (ownGot !== null && t && wallet && sent) {
         const got = prettyAmount(fromBaseUnits(ownGot.toString(), t.outDecimals));
-        const words = `≈${got} ${t.buy} with ${t.amount} ${t.pay}, in our own pool`;
+        const words = `≈${got} ${t.buy} with ${t.amount} ${t.pay}, ${t.split ? 'split between our pool and Jupiter' : 'in our own pool'}`;
         // Kept in "Your recent activity", as a Jupiter swap is, so the signature outlives the page.
         recordActivity(wallet, { sig: outcome.signature, ts: Date.now(), kind: 'swap', summary: outcome.status === 'confirmed' ? `Bought ${words}` : `Sent, not confirmed: ${words}` });
         // Bayla's line says "Done." for a minute (answer twenty-four, build 4).
@@ -1752,12 +1869,55 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   // The island order was opened: it buys a coin our pool wins in our pool, so it needs the swap code too.
   const [islandWantsOwn, setIslandWantsOwn] = useState(false);
   const wantOwnForIsland = useCallback(() => setIslandWantsOwn(true), []);
+  // A swap in our pools is counted once it lands (write/submit.ts) by the tickers this form showed.
+  const ownCount = useCallback(() => {
+    const t = ownTrade.current;
+    return t ? { names: { [t.payCoin.mint]: t.payCoin.symbol, [t.buyCoin.mint]: t.buyCoin.symbol } } : undefined;
+  }, []);
   const venueSwap = useVenueSwap({
     wanted: route.own === 'quoted' || islandWantsOwn,
     programId: route.venue?.kind === 'live' ? route.venue.programId : null,
     onSettled: onOwnSettled,
+    onSent: onOwnSent,
     onResolved: requote,
+    count: ownCount,
   });
+  // A swap this tab sent whose receipt was kept and that this page is not waiting on (sent
+  // before a reload, or its own wait ran out) is asked of the chain by its own signature: on
+  // arrival, when the page's own wait ends, and every NOTE_RECHECK_MS while one is kept. Not
+  // through its note, which the note's recheck or another tab may clear before this tab
+  // hears the answer. Landed: its receipt (deliverSwapReceipt), once in this tab. Refused, or
+  // past its last block: the reading goes. No answer yet: it stays, until its ten minutes end.
+  // A swap another form in this tab still waits on is that form's to end.
+  const checkSignature = venueSwap.checkSignature;
+  useEffect(() => {
+    let stopped = false;
+    const recover = async () => {
+      for (const k of keptReceipts()) {
+        if (stopped) return;
+        if (swapWaitedOnHere(k.signature)) continue;
+        let o: Awaited<ReturnType<typeof checkSignature>>;
+        try {
+          o = await checkSignature(k.signature, k.lastValidBlockHeight);
+        } catch {
+          continue;
+        }
+        if (stopped) return;
+        if (o.status === 'confirmed') {
+          const ask = keptReceiptAsk(k.signature);
+          if (ask) deliverSwapReceipt(connection, k.signature, ask);
+        } else if (o.status === 'reverted' || o.status === 'expired') {
+          takeReceiptAsk(k.signature);
+        }
+      }
+    };
+    void recover();
+    const t = setInterval(() => void recover(), NOTE_RECHECK_MS);
+    return () => {
+      stopped = true;
+      clearInterval(t);
+    };
+  }, [checkSignature, connection, liveEnded]);
   const flowState = venueSwap.flow.state;
   // Every swap in our pool stops on its review before the wallet is asked (owner, 2026-10-13).
   // An ending one line can say returns to the form by itself (components/swap/quietSwap.ts).
@@ -1789,6 +1949,15 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   const inFlightTx = flowState.step === 'review' || flowState.step === 'submitting' || flowState.step === 'sent' ? flowState.prepared : null;
   const inFlight = inFlightTx ? ownSwapView(inFlightTx.summary) : null;
 
+  // The moment for every coin (the island, 11-19): the review signed in our own pool, the buy's clip is asked of the island.
+  useEffect(() => {
+    if (flowState.step !== 'submitting') return;
+    const t = ownTrade.current;
+    if (t?.done === 'Bought' && momentWanted()) {
+      askMoment(momentClip({ action: 'bought', coin: { symbol: t.buyCoin.symbol, mint: t.buyCoin.mint }, island: bungalowByAddress('solana', t.buyCoin.mint) !== null, unnamed: ownTickerOf(t.buyCoin.mint, t.buyCoin.symbol) === null }));
+    }
+  }, [flowState.step]);
+
   const { reset: resetOwn } = venueSwap.flow;
   useEffect(() => {
     if (flowState.step !== 'outcome') return;
@@ -1797,12 +1966,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
     const t = ownTrade.current;
     if (ending.kind === 'confirmed') {
       // The receipt card, not a toast (island answer twenty-five): the fee read from the pool's own event.
-      if (t) {
-        raiseSwapReceipt(connection, ending.signature, {
-          wallet: t.owner, done: t.done, pay: t.payCoin, buy: t.buyCoin, sent: t.sent,
-          route: { kind: 'pool', pool: t.pool ?? '', rates: t.rates ?? { protocolFeeRate: 0n, fundFeeRate: 0n } },
-        });
-      }
+      if (t) deliverSwapReceipt(connection, ending.signature, ownReceiptAsk(t));
     } else if (ending.kind === 'not-signed') {
       toast.info('Not sent', { description: ending.message });
     } else {
@@ -1823,6 +1987,8 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   // the home card). Its slices are Jupiter swaps under this wallet's swap notes, so a slice
   // and the Instant swap hold each other (components/solana/vwap/useVwapRunner.ts).
   const vwapScope = publicKey ? swapPendingScope(publicKey.toBase58()) : null;
+  // The quick card is up, over this page or with this form in it: a receipt would close it (ActionSheet).
+  const cardUp = useSheetOpen() !== null;
   const vwapWhere = useVwapRunner({
     enabled: !home,
     priority: speed,
@@ -1834,8 +2000,12 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
     },
     onLanded: (sig, o, paid) => {
       const done = CASH_MINTS.has(o.buy.mint) && !CASH_MINTS.has(o.pay.mint) ? 'Sold' : 'Bought';
-      raiseSwapReceipt(connection, sig, { wallet: o.wallet, done, pay: o.pay, buy: o.buy, sent: paid, route: { kind: 'site', feeOwner: SOLANA_FEE_ACCOUNT || null } });
-      recordActivity(o.wallet, { sig, ts: Date.now(), kind: 'swap', summary: `VWAP slice: ${amountText(paid, o.pay.decimals)} ${o.pay.symbol} → ${o.buy.symbol}` });
+      const summary = `VWAP slice: ${amountText(paid, o.pay.decimals)} ${o.pay.symbol} → ${o.buy.symbol}`;
+      // While the quick card is up a receipt would close it, and with it the card's runner on a page that has none of its
+      // own: the card stays, its VWAP tab counts the slice, and a toast says it landed. With no card up, the receipt card.
+      if (cardUp) toast.success('VWAP slice landed', { description: `${amountText(paid, o.pay.decimals)} ${o.pay.symbol} → ${o.buy.symbol}` });
+      else raiseSwapReceipt(connection, sig, { wallet: o.wallet, done, pay: o.pay, buy: o.buy, sent: paid, route: { kind: 'site', feeOwner: SOLANA_FEE_ACCOUNT || null } });
+      recordActivity(o.wallet, { sig, ts: Date.now(), kind: 'swap', summary });
     },
   });
   // A note that stands up while a review is open (another tab sent from this wallet) closes
@@ -1858,30 +2028,36 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   // Our pool takes the trade when the decision names it AND a swap in it can be
   // prepared here. When it cannot, the trade goes through Jupiter and the line says why.
   const ownChosen = route.decision?.chosen?.venue === 'own-pool' ? route.decision.chosen : null;
+  // THE SPLIT (lib/solana/swap/splitRoute.ts): the order cut between our best pool and
+  // Jupiter, in one transaction, pays more than either alone. It then takes the press,
+  // whichever single route the decision named, a tie in our pool's favour included.
+  const splitOn = route.split && refusedSplit !== refusalKey && !venueSwap.unavailable && !swapping ? route.split : null;
   // While Jupiter's transaction is being prepared or is at the wallet (`swapping`), the page
   // describes that trade: a pool read landing meanwhile does not turn the screen to our pool.
-  const ownBest = ownChosen && !venueSwap.unavailable && !swapping ? (route.candidates.find((c) => c.poolAddress === ownChosen.poolAddress) ?? null) : null;
+  // Our pool takes the WHOLE trade only when no split is on.
+  const ownBest = !splitOn && ownChosen && !venueSwap.unavailable && !swapping ? (route.candidates.find((c) => c.poolAddress === ownChosen.poolAddress) ?? null) : null;
   // The swap code or its gate is still on its way.
-  const ownPreparing = ownBest !== null && venueSwap.ready === null;
+  const ownPreparing = (ownBest !== null || splitOn !== null) && venueSwap.ready === null;
 
   // A figure only when a quote answered with one. A quote that was asked for
   // and did not come back is a dash (the same mark as an unread balance),
   // never a 0, which reads as "you would receive nothing". With no amount
-  // typed nothing was asked, and the 0 stands. The figure is the route's: our
-  // pool's quote when our pool takes the trade, Jupiter's otherwise.
-  const shownOut = ownBest ? ownBest.outAmount.toString() : quote ? quote.outAmount : null;
+  // typed nothing was asked, and the 0 stands. The figure is the route's: the two
+  // parts' together on a split, our pool's quote when our pool takes the trade,
+  // Jupiter's otherwise.
+  const shownOut = splitOn ? splitOn.total.toString() : ownBest ? ownBest.outAmount.toString() : quote ? quote.outAmount : null;
   const outputDisplay = shownOut !== null
     ? prettyAmount(fromBaseUnits(shownOut, buyToken.decimals))
     : quoteFail ? '–' : '0';
-  const rawImpact = ownBest ? ownBest.quote.priceImpact : Number(quote?.priceImpactPct);
+  const rawImpact = splitOn ? (splitImpact(splitOn) ?? Number.NaN) : ownBest ? ownBest.quote.priceImpact : Number(quote?.priceImpactPct);
   const priceImpact = Number.isFinite(rawImpact) ? Math.abs(rawImpact * 100) : null;
-  const ownFloor = ownBest ? applySlippage(ownBest.outAmount, BigInt(slippageBps)) : null;
+  const ownFloor = splitOn ? splitFloor(splitOn, BigInt(slippageBps)) : ownBest ? applySlippage(ownBest.outAmount, BigInt(slippageBps)) : null;
   // Said in view, never only inside the Details fold: a large move is not a detail.
-  const impactNote = (quote || ownBest) && priceImpact !== null ? impactWarning(fractionToBps(priceImpact / 100)) : null;
+  const impactNote = (quote || ownBest || splitOn) && priceImpact !== null ? impactWarning(fractionToBps(priceImpact / 100)) : null;
   // The trade beside the 24h average: only figures for THIS amount (a same-pair re-quote keeps
   // the last amount's numbers on screen while it is asked for).
   const quoteIsForm = quote !== null && !quoteLoading && quote.inputMint === payToken.mint && quote.outputMint === buyToken.mint && quote.inAmount === baseAmount;
-  const comparedOut = ownBest ? ownBest.outAmount.toString() : quoteIsForm ? quote.outAmount : null;
+  const comparedOut = splitOn ? splitOn.total.toString() : ownBest ? ownBest.outAmount.toString() : quoteIsForm ? quote.outAmount : null;
   const averageTrade: PairAverageTrade = {
     payMint: payToken.mint,
     buyMint: buyToken.mint,
@@ -2037,7 +2213,9 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
         aggregator,
       };
       // A range pool (shown only once the range program is deployed) has its own builder.
-      return route.isRangePool(pool) ? ready.api.prepareRangeSwap(venueSwap.rpc, ready.gate, args) : ready.api.prepareVenueSwap(venueSwap.rpc, ready.gate, args);
+      // Our pool's coin as the page read it: one off the list is built only for the coin shown (write/venueSwap.ts).
+      const shownCoin = built && !isRangeCandidate(built) && built.view.quote.outside ? built.view.quote : undefined;
+      return route.isRangePool(pool) ? ready.api.prepareRangeSwap(venueSwap.rpc, ready.gate, args) : ready.api.prepareVenueSwap(venueSwap.rpc, ready.gate, { ...args, ...(shownCoin ? { shownCoin } : {}) });
     };
     void venueSwap.flow.prepare(
       async () => {
@@ -2132,6 +2310,99 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
     );
   }
 
+  /**
+   * The trade cut between our pool and Jupiter (lib/solana/swap/splitRoute.ts), built as ONE
+   * transaction: both parts fill or neither does. The cut is the one on screen. Jupiter is
+   * asked again for the whole order and for its part, the builder reads our pool again, and
+   * it builds nothing unless the split still pays more than each route alone: our pool and
+   * Jupiter on those reads, and our best range pool as the form showed it. Its review shows
+   * both parts before the wallet is asked.
+   */
+  function startSplitSwap(offer: SplitOffer<RemainderQuote>) {
+    const ready = venueSwap.ready;
+    if (!publicKey || !baseAmount || !ready) return;
+    const amountIn = BigInt(baseAmount);
+    if (offer.ownIn + offer.otherIn !== amountIn) return;
+    setOwnOffer(null);
+    const owner = publicKey;
+    const [inputMint, outputMint, bps] = [payToken.mint, buyToken.mint, slippageBps];
+    const said = sideWords(payToken, buyToken);
+    void loadVenueSwapFlow().catch(() => {});
+    setPressed({ pay: payToken.symbol, buy: buyToken.symbol, amount: prettyAmount(tokenAmount), outDecimals: buyToken.decimals });
+    const user = owner.toBase58();
+    const pool = offer.pool.poolAddress;
+    const config = offer.pool.view.config;
+    ownTrade.current = {
+      owner: user, pay: payToken.symbol, buy: buyToken.symbol, buyMint: outputMint, amount: prettyAmount(tokenAmount), outDecimals: buyToken.decimals, done: said.done, symbol: said.symbol,
+      payCoin: { mint: payToken.mint, symbol: payToken.symbol, decimals: payToken.decimals }, buyCoin: { mint: buyToken.mint, symbol: buyToken.symbol, decimals: buyToken.decimals }, sent: amountIn,
+      pool, rates: config ? { protocolFeeRate: config.protocolFeeRate, fundFeeRate: config.fundFeeRate } : null,
+      split: true,
+    };
+    const label = route.aggregatorLabel;
+    // The trade pressed, whatever the form shows by the time its build answers.
+    const pressedKey = refusalKey;
+    // A failure that may pass, counted for this trade: true when it is the second in a row,
+    // and the trade is then not split again.
+    const missedAgain = (): boolean => {
+      const n = splitMisses.current.key === pressedKey ? splitMisses.current.n + 1 : 1;
+      splitMisses.current = { key: pressedKey, n };
+      if (n < 2) return false;
+      setRefusedSplit(pressedKey);
+      return true;
+    };
+    void venueSwap.flow.prepare(
+      async () => {
+        let whole: JupiterQuote;
+        let part: JupiterQuote;
+        let leg: Awaited<ReturnType<typeof buildSwapInstructions>>;
+        try {
+          // One after another: the site's Jupiter allowance is shared by every visitor. Each is
+          // spent from the split's own share of it (`split`), as its instruction is.
+          whole = await pressQuote({ inputMint, outputMint, amount: baseAmount, slippageBps: bps, split: true });
+          part = await pressQuote({ inputMint, outputMint, amount: offer.otherIn.toString(), slippageBps: bps, maxAccounts: SPLIT_MAX_ACCOUNTS, split: true });
+          leg = await pressSwapInstructions({ quote: part, userPublicKey: user });
+        } catch (e) {
+          // Jupiter's part failed this site's checks, or Jupiter has no route: asking again gets
+          // the same answer. Any other failure (no answer, a busy allowance) learned nothing
+          // about the split, unless it is the second in a row on this trade.
+          if (e instanceof JupiterTxRefused || e instanceof NoRouteError) {
+            setRefusedSplit(pressedKey);
+            return { ok: false, outcome: { status: 'not-sent', stage: 'build', message: e instanceof JupiterTxRefused ? SPLIT_ROUTE_COPY.jupiterRefused : SPLIT_ROUTE_COPY.jupiterNoRoute } };
+          }
+          const message = missedAgain() ? `${SPLIT_ROUTE_COPY.jupiterUnasked} ${SPLIT_ROUTE_COPY.notSplitAgain}` : SPLIT_ROUTE_COPY.jupiterUnasked;
+          return { ok: false, outcome: { status: 'not-sent', stage: 'build', message, retry: true as const } };
+        }
+        const built = await ready.api.prepareSplitSwap(venueSwap.rpc, ready.gate, {
+          owner,
+          txVersion: 1,
+          pool: new PublicKey(pool),
+          inputMint: new PublicKey(inputMint),
+          outputMint: new PublicKey(outputMint),
+          amountIn,
+          slippageBps: BigInt(bps),
+          ownIn: offer.ownIn,
+          rangeOnly: offer.rangeOnly,
+          aggregator: {
+            leg: { quote: { inputMint, outputMint, inAmount: part.inAmount, outAmount: part.outAmount, slippageBps: part.slippageBps }, feeBps: leg.feeBps, feeAccount: leg.feeAccount },
+            ix: leg.ix,
+            label,
+            via: routeLabels(part),
+            whole: BigInt(whole.outAmount),
+          },
+        });
+        if (built.ok) splitMisses.current = { key: '', n: 0 };
+        else if (built.outcome.status === 'not-sent') {
+          // Refused on what it read and built: this trade is not split again. A read that
+          // failed refuses nothing, unless it is the second failure in a row on this trade.
+          if (!built.outcome.retry) setRefusedSplit(pressedKey);
+          else if (missedAgain()) return { ok: false, outcome: { ...built.outcome, message: `${built.outcome.message} ${SPLIT_ROUTE_COPY.notSplitAgain}` } };
+        }
+        return built;
+      },
+      { repeatable: true },
+    );
+  }
+
   // Whether a press on Jupiter's route may end on our pool. Not when our pools were found
   // to hold nothing for this pair, and not when a swap in them cannot be prepared here:
   // the route would change to one that cannot run.
@@ -2192,6 +2463,11 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
 
   async function handleSwap() {
     if (!publicKey || !baseAmount) return;
+    // Cut between our pool and Jupiter, the trade pays more than either alone: it goes there.
+    if (splitOn) {
+      startSplitSwap(splitOn);
+      return;
+    }
     // Our own pool pays at least as much as Jupiter: the trade goes there.
     if (ownBest) {
       startOwnSwap();
@@ -2377,6 +2653,11 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
       const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
       const tx = VersionedTransaction.deserialize(bytes);
       const tradeWords = `≈${prettyAmount(fromBaseUnits(sent.outAmount, buyToken.decimals))} ${buyToken.symbol} with ${prettyAmount(tokenAmount)} ${payToken.symbol}${feeWaivedOnSend ? ' (no site fee on this route)' : ''}`;
+      // The moment for every coin (the island, 11-19): a buy's clip is asked of the island as the wallet opens,
+      // so the receipt's first tap carries the GIF even when the island is making it for the first time.
+      if (sideWords(payToken, buyToken).done === 'Bought' && momentWanted()) {
+        askMoment(momentClip({ action: 'bought', coin: { symbol: buyToken.symbol, mint: buyToken.mint }, island: bungalowByAddress('solana', buyToken.mint) !== null, unnamed: ownTickerOf(buyToken.mint, buyToken.symbol) === null }));
+      }
       // The wallet signs; this page sends, sends again until the chain answers, and says
       // a refusal in the network's words with nothing spent (lib/solana/swap/walletSwapSend.ts).
       // A signature's note holds Buy for this wallet, in every tab of this site, until the
@@ -2393,7 +2674,12 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
           release: (s) => releaseNote(s, noteScope),
         },
         tx,
-        { words: tradeWords, slippageBps, timeoutMs: SWAP_CONFIRM_TIMEOUT_MS },
+        {
+          words: tradeWords,
+          slippageBps,
+          timeoutMs: SWAP_CONFIRM_TIMEOUT_MS,
+          count: { route: 'jupiter', pay: payToken, buy: buyToken, paid: baseAmount, got: sent.outAmount },
+        },
       );
       if (end.kind === 'not-sent') {
         // Nothing reached the network: the form stands, as the person left it.
@@ -2486,7 +2772,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   const actionDisabled = (!quote && !ownBest) || quoteLoading || swapping || sameToken || (needsAck && !ack) || insufficient || ownPreparing || pendingNote || ownBusy !== null || linkPending > 0;
   // Jupiter's test run could not run press after press on this trade, and one of our pools
   // quotes it: its review is offered. The review runs its own test run before Sign.
-  const offerOwn = ownOffer !== null && ownOffer.key === refusalKey && !ownBest && venueSwap.ready !== null
+  const offerOwn = ownOffer !== null && ownOffer.key === refusalKey && !ownBest && !splitOn && venueSwap.ready !== null
     && route.own === 'quoted' && route.candidates.length > 0 && !actionDisabled;
   // What the buy button says. "No route" only when the quote service said it AND our pools
   // were found to have nothing (none deployed, none for this pair, or none that can trade):
@@ -2515,8 +2801,10 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
     {sameToken && <p className="text-amber-300">Pick two different tokens.</p>}
     {quoteFail === 'no-route' && !sameToken && ownNone && <p className="text-amber-300">No route for this pair / amount.</p>}
     {quoteFail === 'no-route' && !sameToken && route.own === 'error' && (
-      <p className="text-amber-300">
-        Our pools could not be read just now, so this is not a statement that the pair cannot be traded.
+      <div className="text-amber-300 flex flex-wrap items-start gap-x-1">
+        <Tell tone="warn" short="Our pools not read">
+          Our pools could not be read just now, so this is not a statement that the pair cannot be traded.
+        </Tell>
         <button
           type="button"
           onClick={() => {
@@ -2528,14 +2816,16 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
         >
           Try again
         </button>
-      </p>
+      </div>
     )}
     {quoteFail === 'unavailable' && !sameToken && (
-      <p className="text-amber-300" data-testid="solana-quote-unavailable">
+      <div className="text-amber-300 flex flex-wrap items-start gap-x-1" data-testid="solana-quote-unavailable">
         {/* With our pool quoting, the trade CAN go ahead: what is missing is the comparison. */}
-        {ownBest
-          ? 'Jupiter could not be asked for a quote just now, so our pool was not compared with it.'
-          : 'Could not get a quote just now. This is not a statement that the pair cannot be traded.'}
+        <Tell tone="warn" short={ownBest ? 'Jupiter not asked: not compared' : 'Quote not read'}>
+          {ownBest
+            ? 'Jupiter could not be asked for a quote just now, so our pool was not compared with it.'
+            : 'Could not get a quote just now. This is not a statement that the pair cannot be traded.'}
+        </Tell>
         <button
           type="button"
           onClick={() => setQuoteAttempt((n) => n + 1)}
@@ -2543,14 +2833,16 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
         >
           Try again
         </button>
-      </p>
+      </div>
     )}
     {amount.trim() !== '' && !baseAmount && !sameToken && <p className="text-amber-300">Enter a valid amount.</p>}
     {insufficient && <p className="text-amber-300">Insufficient {payToken.symbol} balance.</p>}
     {publicKey && payBalance.unread && (
-      <p className="text-amber-300" data-testid="solana-balance-unread">
-        Your {payToken.symbol} balance could not be read just now. This is not a statement that you hold none.
-      </p>
+      <div className="text-amber-300" data-testid="solana-balance-unread">
+        <Tell tone="warn" short={`${payToken.symbol} balance not read`}>
+          Your {payToken.symbol} balance could not be read just now. This is not a statement that you hold none.
+        </Tell>
+      </div>
     )}
     {shieldWarnings.map((w, i) => (
       <p key={`sh-${i}`} className={`flex items-start gap-1 ${shieldIsAlarming(w, w.mint) ? 'text-red-300' : 'text-white/50'}`}>
@@ -2581,6 +2873,28 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
         />
       )}
     </>
+  );
+  // The VWAP order form, on the page's VWAP tab and in the sheet's (owner, 2026-11-28): one form, one order per wallet.
+  const vwapTab = (
+    <VwapOrderTab
+      payToken={payToken}
+      buyToken={buyToken}
+      payBalance={payBalance.raw}
+      feePct={feePct}
+      feeMintSymbol={feeMintSymbol}
+      warnings={shieldWarnings.map((w, i) => (
+        <p key={`vsh-${i}`} className={`flex items-start gap-1 ${shieldIsAlarming(w, w.mint) ? 'text-red-300' : 'text-white/50'}`}>
+          <span aria-hidden="true">⚠</span><span>{w.message}</span>
+        </p>
+      ))}
+      needsAck={needsAck}
+      ack={ack}
+      setAck={onAck}
+      onPickPay={() => setPicker('pay')}
+      onPickBuy={() => setPicker('buy')}
+      where={vwapWhere}
+      inCard={inSheet !== null}
+    />
   );
 
   // Slippage and speed, the same control on the page and in the sheet (owner, 2026-11-11: the sheet is the whole swap).
@@ -2652,6 +2966,19 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   // and the signing are the form's own, unchanged; its notes are said whenever they apply. Above
   // the amount, the bungalow row picks the coin (answer twenty-seven).
   if (look) {
+    // The sheet's VWAP tab: the page's VWAP form under the sheet's network drop-down. The runner is this form's
+    // (useVwapRunner above), so a press back to Swap keeps a running order going. Never on the home's card.
+    if (inSheet?.vwap) {
+      return (
+        <div data-testid="sheet-vwap" className="text-white/75 text-[12px]">
+          <div className="flex justify-end mt-2 mb-3">
+            <ChainSwitch at="/solana" align="end" />
+          </div>
+          {vwapTab}
+          {pickers}
+        </div>
+      );
+    }
     const own = ownBest && !isRangeCandidate(ownBest) ? ownBest : null;
     const room = look.room;
     // The drawn first row, Pool price, whichever route wins: the room's own pool, as it quoted this amount.
@@ -2688,14 +3015,19 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
     );
     const quoted = shownOut !== null && !quoteLoading;
     const row = (label: string, value: ReactNode, testId?: string) => (
-      <div className="flex items-baseline justify-between gap-3 min-h-[24px] text-[13px]" data-testid={testId}>
+      <div className="flex items-baseline justify-between gap-3 min-h-[24px] text-[13px]" data-testid={testId} data-hold-line="">
         <span className="shrink-0" style={{ color: 'var(--color-text-secondary)' }}>{label}</span>
         <span className="text-right [overflow-wrap:anywhere]" style={{ color: 'var(--color-text-primary)' }}>{value}</span>
       </div>
     );
     // The fee this trade pays: our pool's split read from its config, or on Jupiter's route the venue's
     // own take from this trade, in the coin it is taken in (the page's Platform fee row says the same).
-    const feeLine = own?.view.config
+    // A split pays each: our pool's split on our part, the venue's take on Jupiter's.
+    const splitConfig = splitOn?.pool.view.config ?? null;
+    const jupiterPart = `On ${route.aggregatorLabel}'s part, ${feeMintSymbol ? `the venue takes ${feePct}%, in ${feeMintSymbol}.` : 'the venue takes no fee.'}`;
+    const feeLine = splitOn
+      ? `${splitConfig ? `On our pool's part, ${feeSplitText(splitConfig, splitOn.pool.view.snapshot.pool.enableCreatorFee)}. ` : ''}${jupiterPart}`
+      : own?.view.config
       ? `${feeSplitText(own.view.config, own.view.snapshot.pool.enableCreatorFee)}.`
       : quote && !ownBest
         ? feeWaived ? 'The venue takes no fee on this route.' : feeMintSymbol ? `The venue takes ${feePct}% of this trade, in ${feeMintSymbol}.` : 'The venue takes no fee on this trade.'
@@ -2738,15 +3070,20 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
       const part = (payBalance.raw * BigInt(pct)) / 100n;
       setAmount(part > 0n ? fromBaseUnits(part.toString(), payToken.decimals) : '');
     };
+    // The held press's words, and where it is held: here when this button opens the wallet (a wallet, a coin, Jupiter's route).
+    // A split opens its review first, as our pool's route does: the review's Sign is the held press.
+    const holdLabel = selling ? HOLD_WORDS.sell(payToken.symbol) : HOLD_WORDS.buy(buyToken.symbol);
+    const holdHere = !!publicKey && !unpicked && !ownBest && !splitOn;
     const go = selling ? { background: 'linear-gradient(135deg, #e5484d 0%, #b4232a 100%)', boxShadow: '0 8px 24px rgba(229,72,77,0.28)' } : { boxShadow: '0 8px 24px rgba(76,175,80,0.28)' };
     const form = (
       <div data-testid="sheet-buy" className="space-y-3 text-white/75 text-[12px]">
         {ownFlowOpen ? (
           <Suspense fallback={<p role="status" className="text-white/55 text-[11px]">One moment…</p>}>
-            <VenueSwapFlow swap={venueSwap} extraReview={reviewAverage} />
+            {/* The own pool's review opens the wallet, so its Sign is the held press (the owner's ruling 11-29). */}
+            <VenueSwapFlow swap={venueSwap} extraReview={reviewAverage} hold={{ label: holdLabel }} />
           </Suspense>
         ) : (
-          <fieldset disabled={held} className="border-0 p-0 m-0 min-w-0 space-y-3">
+          <fieldset ref={holdLines} disabled={held} className="border-0 p-0 m-0 min-w-0 space-y-3">
             {/* The row's last item, where "Any coin" stood (owner, 2026-11-07): the home card's network drop-down, its list opening leftward. */}
             <SheetBuyRow
               coin={sheetCoin}
@@ -2836,6 +3173,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
                   className="flex items-center gap-3 min-h-[64px] pl-4 pr-2.5 mb-2 rounded-2xl"
                   style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--color-border)' }}
                   data-testid="sheet-you-get"
+                  data-hold-line=""
                 >
                   <div className="flex-1 min-w-0">
                     <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>{SHEET_WORDS.youGet}</div>
@@ -2849,15 +3187,15 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
                 </div>
               )}
               {quoted && (
-                <div className="text-[12px]">
-                  <SolanaRouteLine route={route} ownUnavailable={venueSwap.unavailable} aggregatorFail={quoteFail} refusedWhy={route.aggregatorRefused ? (refusedTrade?.why ?? null) : null} />
+                <div className="text-[12px]" data-hold-line="">
+                  <SolanaRouteLine route={route} split={splitOn} ownUnavailable={venueSwap.unavailable} aggregatorFail={quoteFail} refusedWhy={route.aggregatorRefused ? (refusedTrade?.why ?? null) : null} />
                 </div>
               )}
             </div>
             {/* What the page says under its quote, said here too: the trade's own price impact. */}
-            {quoted && priceImpact !== null && row('Price impact', `${priceImpact < 0.01 ? '<0.01' : priceImpact.toFixed(2)}%`, 'sheet-impact')}
+            {quoted && priceImpact !== null && row(splitOn ? SPLIT_IMPACT_LABEL : 'Price impact', `${priceImpact < 0.01 ? '<0.01' : priceImpact.toFixed(2)}%`, 'sheet-impact')}
             {feeLine && (
-              <p data-testid="sheet-fee-line" className="text-[12px]" style={{ color: 'var(--color-text-secondary)' }}>
+              <p data-testid="sheet-fee-line" data-hold-line="" className="text-[12px]" style={{ color: 'var(--color-text-secondary)' }}>
                 {feeLine}
               </p>
             )}
@@ -2866,8 +3204,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
               <label className="flex items-start gap-2 px-3 py-2.5 rounded-lg cursor-pointer" style={{ background: 'rgba(150,40,40,0.20)', border: '1px solid rgba(255,90,90,0.35)' }}>
                 <input type="checkbox" checked={ack} onChange={(e) => onAck(e.target.checked)} className="mt-0.5 flex-shrink-0" />
                 <span className="text-[11px] text-red-200">
-                  This pair carries a risk warning (an unverified token, or flagged by Jupiter Shield above).
-                  It could be a scam or have transfer restrictions. I understand and want to swap anyway.
+                  Risky pair (unverified, or flagged by Jupiter Shield above): may be a scam or block transfers. Swap anyway.
                 </span>
               </label>
             )}
@@ -2878,7 +3215,25 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
             )}
             {!unpicked && <div data-testid="sheet-settings" className="[&>details]:mb-0">{settings}</div>}
             {unpicked ? <SheetPickLine /> : look.bayla}
-            {/* The green button, 20 px under her line: with a wallet it buys, as Buy does on the page; without one it connects. Off until a coin is picked. */}
+            {/* The green button, 20 px under her line: with a wallet it buys, as Buy does on the page; without one it connects. Off until a coin is picked.
+                THE HOLD (the island, answer forty; the owner's ruling 11-29): when this press opens the wallet (a buy through
+                Jupiter) it is held for one second, never tapped. A buy through our own pool opens its review first, and the
+                review's Sign is the held one; connecting a wallet stays a tap. */}
+            {holdHere ? (
+              <HoldButton
+                ref={buyRef}
+                testId="sheet-go"
+                label={holdLabel}
+                busyLabel={swapping ? 'Swapping…' : ownBusy}
+                disabled={actionDisabled}
+                lines={holdLines}
+                onHeld={() => handleSwap()}
+                armedFor={`${refusalKey}|${speed}|${feeWaived ? 'waived' : 'fee'}`}
+                wrapClassName="!mt-5"
+                className="btn-primary w-full disabled:opacity-50"
+                style={{ height: 56, fontSize: 16, fontWeight: 800, borderRadius: 16, ...go }}
+              />
+            ) : (
             <button
               ref={buyRef}
               type="button"
@@ -2894,6 +3249,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
             >
               {buyLabel}
             </button>
+            )}
           </fieldset>
         )}
         {pickers}
@@ -2957,10 +3313,12 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
               )}
               {/* A coin that neither Jupiter nor the chain could name: the form is on another pair, and says so. */}
               {!home && linkMissed && (
-                <p role="status" data-testid="solana-link-miss" className="text-amber-300/90 text-[11px] [overflow-wrap:anywhere]">
-                  {linkMissed.from === 'link' ? 'The coin in this link' : 'This room’s coin'} ({linkMissed.mint}) could not be looked up on Jupiter or on the chain, so this form
-                  opened on {payToken.symbol} / {buyToken.symbol}.
-                </p>
+                <div role="status" data-testid="solana-link-miss" className="text-amber-300/90 text-[11px] [overflow-wrap:anywhere]">
+                  <Tell tone="warn" short={`Coin not found: showing ${payToken.symbol} / ${buyToken.symbol}`}>
+                    {linkMissed.from === 'link' ? 'The coin in this link' : 'This room’s coin'} ({linkMissed.mint}) could not be looked up on Jupiter or on the chain, so this form
+                    opened on {payToken.symbol} / {buyToken.symbol}.
+                  </Tell>
+                </div>
               )}
             </div>
             {publicKey ? (
@@ -3182,13 +3540,22 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
               {`Through ${route.aggregatorLabel}: ${throughJupiter}.`}
             </p>
           ) : (
-            <SolanaRouteLine route={route} ownUnavailable={venueSwap.unavailable} aggregatorFail={quoteFail} refusedWhy={route.aggregatorRefused ? (refusedTrade?.why ?? null) : null} />
+            <SolanaRouteLine route={route} split={splitOn} ownUnavailable={venueSwap.unavailable} aggregatorFail={quoteFail} refusedWhy={route.aggregatorRefused ? (refusedTrade?.why ?? null) : null} />
           )}
 
           {/* Quote details */}
           <div className="mb-4 text-[11px] space-y-1">
             {!sameToken && <PairAverageLine trade={averageTrade} />}
-            {ownBest ? (
+            {splitOn ? (
+              // A split: our pool's fee on our part, the platform fee on Jupiter's part only.
+              <>
+                <div className="flex items-center justify-between text-white/70" data-testid="own-pool-fee">
+                  <span>Pool fee on our part (inside the quote)</span>
+                  <span className="font-mono">{splitOn.pool.view.config ? tradeCostText(splitOn.pool.view.config, splitOn.pool.view.snapshot.pool.enableCreatorFee) : '–'}</span>
+                </div>
+                <SiteFeeRow label={`Platform fee on ${route.aggregatorLabel}'s part`} feePct={feePct} feeMintSymbol={feeMintSymbol} waived={feeWaived} />
+              </>
+            ) : ownBest ? (
               // Our own pool: no platform fee is added. Its own fee is inside the quote.
               <div className="flex items-center justify-between text-white/70" data-testid="own-pool-fee">
                 <span>Pool fee (inside the quote)</span>
@@ -3211,11 +3578,11 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
             {priceImpact !== null && (
               <div className="flex items-center justify-between text-white/70">
                 {/* Our pool's figure is worked out from its reserves, so its fee is in it. */}
-                <span>{ownBest ? 'Price impact (pool fee included)' : 'Price impact'}</span>
+                <span>{splitOn ? SPLIT_IMPACT_LABEL : ownBest ? 'Price impact (pool fee included)' : 'Price impact'}</span>
                 <span className="font-mono">{priceImpact < 0.01 ? '<0.01' : priceImpact.toFixed(2)}%</span>
               </div>
             )}
-            {ownBest ? (
+            {splitOn || ownBest ? (
               ownFloor !== null && (
                 <div className="flex items-center justify-between text-white/70">
                   <span>Minimum received</span>
@@ -3228,13 +3595,21 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
                 <span className="font-mono">{prettyAmount(fromBaseUnits(quote.otherAmountThreshold, buyToken.decimals))} {buyToken.symbol}</span>
               </div>
             )}
-            {ownBest && (
+            {splitOn && (
+              <div className="flex items-center justify-between text-white/70" data-testid="split-route">
+                <span>Route</span>
+                <span className="font-mono truncate ml-2" title={splitOn.pool.poolAddress}>
+                  {`${splitShares(splitOn.ownIn, splitOn.otherIn)[0]} our pool ${splitOn.pool.poolAddress.slice(0, 4)}…${splitOn.pool.poolAddress.slice(-4)} · ${splitShares(splitOn.ownIn, splitOn.otherIn)[1]} via ${route.aggregatorLabel}`}
+                </span>
+              </div>
+            )}
+            {!splitOn && ownBest && (
               <div className="flex items-center justify-between text-white/70">
                 <span>Route</span>
                 <span className="font-mono truncate ml-2" title={ownBest.poolAddress}>via our pool {ownBest.poolAddress.slice(0, 4)}…{ownBest.poolAddress.slice(-4)}</span>
               </div>
             )}
-            {!ownBest && quote && routeLabels(quote).length > 0 && (
+            {!splitOn && !ownBest && quote && routeLabels(quote).length > 0 && (
               <div className="flex items-center justify-between text-white/70">
                 <span>Route</span>
                 <span className="font-mono truncate ml-2" title={routeLabels(quote).join(' / ')}>via {routeLabels(quote).join(' / ')}</span>
@@ -3254,8 +3629,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
             >
               <input type="checkbox" checked={ack} onChange={(e) => onAck(e.target.checked)} className="mt-0.5 flex-shrink-0" />
               <span className="text-[11px] text-red-200">
-                This pair carries a risk warning (an unverified token, or flagged by Jupiter Shield above).
-                It could be a scam or have transfer restrictions. I understand and want to swap anyway.
+                Risky pair (unverified, or flagged by Jupiter Shield above): may be a scam or block transfers. Swap anyway.
               </span>
             </label>
           )}
@@ -3305,40 +3679,24 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
           <ClockLine />
 
           <p className="mt-3 text-center text-white/60 text-[10px]" data-testid="swap-footer">
-            {/* On our own pool's route the fee sentences below are not this trade's. */}
+            {/* On our own pool's route the fee sentences below are not this trade's. On a split, only Jupiter's part pays one. */}
             {ownBest ? 'No platform fee on a swap in our own pool.' : (
               <>
+            {splitOn && "No platform fee on our pool's part of a split. "}
             {/* While the no-fee re-quote is on screen the standing sentence
                 would contradict the notice a few rows above it. */}
             {!isSolanaFeeConfigured()
               ? 'No platform fee is charged here today.'
               : feeWaived
                 ? 'No platform fee on this route.'
-                : `A ${SOLANA_PLATFORM_FEE_BPS / 100}% platform fee applies on pairs that include SOL, USDC or USDT, and ${SOLANA_MAJOR_PAIR_FEE_BPS / 100}% between SOL, USDC, USDT and staked SOL.`}
+                : `Platform fee: ${SOLANA_PLATFORM_FEE_BPS / 100}% on pairs with SOL, USDC or USDT; ${SOLANA_MAJOR_PAIR_FEE_BPS / 100}% among those and staked SOL.`}
               </>
             )}
           </p>
             </fieldset>
             </>
           ) : mode === 'vwap' ? (
-            <VwapOrderTab
-              payToken={payToken}
-              buyToken={buyToken}
-              payBalance={payBalance.raw}
-              feePct={feePct}
-              feeMintSymbol={feeMintSymbol}
-              warnings={shieldWarnings.map((w, i) => (
-                <p key={`vsh-${i}`} className={`flex items-start gap-1 ${shieldIsAlarming(w, w.mint) ? 'text-red-300' : 'text-white/50'}`}>
-                  <span aria-hidden="true">⚠</span><span>{w.message}</span>
-                </p>
-              ))}
-              needsAck={needsAck}
-              ack={ack}
-              setAck={onAck}
-              onPickPay={() => setPicker('pay')}
-              onPickBuy={() => setPicker('buy')}
-              where={vwapWhere}
-            />
+            vwapTab
           ) : mode === 'limit' ? (
             <LimitTab payToken={payToken} buyToken={buyToken} shieldWarnings={shieldWarnings} needsAck={needsAck} ack={ack} setAck={onAck} onPickPay={() => setPicker('pay')} onPickBuy={() => setPicker('buy')} />
           ) : (
@@ -3369,12 +3727,19 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
 }
 
 /**
- * A swap in one of our pools, either kind, as the page says it: what is paid and what comes
- * out, from the prepared transaction's own summary. Null for any other transaction.
+ * A swap in one of our pools, either kind, or a split between one and Jupiter, as the page
+ * says it: what is paid and what comes out, from the prepared transaction's own summary.
+ * Null for any other transaction.
  */
 function ownSwapView(s: TxSummary | undefined) {
   if (s?.kind === 'venue-swap') {
     return { paysCoin: s.paysCoin, coin: s.coin, tokenMint: s.tokenMint, tokenDecimals: s.tokenDecimals, amountIn: s.amountIn, minimumAmountOut: s.minimumAmountOut, outAmount: s.quoted.outAmount };
+  }
+  if (s?.kind === 'split-swap') {
+    // Both parts together: what the trader paid and gets in all.
+    const o = s.own;
+    const a = s.aggregator;
+    return { paysCoin: o.paysCoin, coin: o.coin, tokenMint: o.tokenMint, tokenDecimals: o.tokenDecimals, amountIn: o.amountIn + a.amountIn, minimumAmountOut: o.minimumAmountOut + a.minimumAmountOut, outAmount: o.quoted.outAmount + a.quotedOut };
   }
   if (s?.kind === 'range-swap') {
     const l = s.poolLine;
@@ -3386,7 +3751,6 @@ const ownSwapOut = (s: TxSummary | undefined): bigint | null => ownSwapView(s)?.
 
 export default function SolanaSwapPage() {
   usePageTitle('Solana Swap', 'Swap Solana tokens on memetics.finance, through our own pools or Jupiter.');
-  useEffect(() => { trackPageView('solana-swap'); }, []);
 
   // The surface is gated on the SWAP being available, not on the venue having
   // somewhere to send a fee — see isSolanaSwapLive(). The branch is kept (rather

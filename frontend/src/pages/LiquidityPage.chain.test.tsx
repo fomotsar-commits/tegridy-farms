@@ -1,22 +1,29 @@
 // The add / remove page names the chain its form is on: the network drop-down's pick (`?c=`),
 // else the wallet's chain. The pick wins over a connected wallet, and a wallet left on another
-// network is told to switch (every write names the page's chain, so it cannot sign there). Off
-// mainnet that chain's own pool list replaces the Ethereum table, and the money line says how
-// the venue earns there.
+// network is told to switch (every write names the page's chain, so it cannot sign there). Every
+// network draws the one sheet (owner, 2026-12-15), so the chain shows in what is read: the list is
+// that chain's own factories, and the networks row marks it.
 import { beforeEach, describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { fake, resetFake } from '../test/fakeFactory';
+import { resetField } from '../lib/solana/lp/fieldStore';
 
 const wallet = vi.hoisted(() => ({ isConnected: false, chainId: 1 }));
 const formMounts = vi.hoisted(() => ({ count: 0 }));
-vi.mock('wagmi', () => ({
-  useAccount: () => ({ isConnected: wallet.isConnected }),
-  useChainId: () => wallet.chainId,
-  useChains: () => [{ id: 1, name: 'Ethereum' }, { id: 8453, name: 'Base' }, { id: 4663, name: 'Robinhood Chain' }],
-  useSwitchChain: () => ({ switchChain: () => {}, isPending: false }),
-}));
+vi.mock('wagmi', async () => {
+  const f = await import('../test/fakeFactory');
+  return {
+    useAccount: () => ({ isConnected: wallet.isConnected }),
+    useChainId: () => wallet.chainId,
+    useChains: () => [{ id: 1, name: 'Ethereum' }, { id: 8453, name: 'Base' }, { id: 4663, name: 'Robinhood Chain' }],
+    useSwitchChain: () => ({ switchChain: () => {}, isPending: false }),
+    useReadContract: f.useReadContract,
+    useReadContracts: f.useReadContracts,
+  };
+});
+vi.mock('@rainbow-me/rainbowkit', () => ({ ConnectButton: { Custom: () => null } }));
 vi.mock('../hooks/usePageTitle', () => ({ usePageTitle: () => {} }));
-vi.mock('../hooks/usePoolTVL', () => ({ usePoolTVL: () => ({}) }));
 vi.mock('../components/swap/LiquidityTab', async () => {
   const { useEffect } = await import('react');
   return {
@@ -28,84 +35,83 @@ vi.mock('../components/swap/LiquidityTab', async () => {
 });
 vi.mock('../components/farm/ILCalculator', () => ({ ILCalculator: () => null }));
 vi.mock('../components/liquidity/LiquidityPrimer', () => ({ LiquidityPrimer: () => null }));
-vi.mock('../components/liquidity/VenuePoolTable', () => ({ VenuePoolTable: () => <div data-testid="pool-table" /> }));
-vi.mock('../components/liquidity/ChainPoolTable', () => ({
-  ChainPoolTable: ({ chainId }: { chainId: number }) => <div data-testid="chain-pools">{chainId}</div>,
-}));
 
 import LiquidityPage from './LiquidityPage';
 
-const at = (url: string) =>
-  render(
-    <MemoryRouter initialEntries={[url]}>
-      <LiquidityPage />
-    </MemoryRouter>,
-  );
+const page = (url: string) => (
+  <MemoryRouter initialEntries={[url]}>
+    <LiquidityPage />
+  </MemoryRouter>
+);
+const at = (url: string) => render(page(url));
+
+/** The network marked in the row under the heading. */
+const network = () => within(screen.getByTestId('pool-networks')).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent);
+/** Whose pools the list says it is reading. */
+const list = () => screen.getByTestId('lp-all-pools');
+/** Every chain a read was made on. */
+const chainsRead = () => [...new Set(fake.calls.map((c) => c.chainId))];
 
 beforeEach(() => {
   wallet.isConnected = false;
   wallet.chainId = 1;
   formMounts.count = 0;
+  resetFake();
+  resetField();
 });
 
 describe('/liquidity on the picked chain', () => {
-  it('is Ethereum by default, with its pool table and its own money line', () => {
+  it("is Ethereum by default: its own factories' pools, and the line that says who earns what", () => {
     at('/liquidity');
-    expect(screen.getByText(/^Ethereum pools\./)).toBeInTheDocument();
-    expect(screen.getByTestId('pool-table')).toBeInTheDocument();
-    expect(screen.queryByTestId('chain-pools')).toBeNull();
-    expect(screen.getByTestId('form')).toHaveTextContent('1');
+    expect(network()).toEqual(['Ethereum']);
+    expect(list()).toHaveTextContent('Reading Ethereum pools');
+    expect(chainsRead()).toEqual([1]);
+    expect(screen.getByTestId('form')).toHaveTextContent(/^1$/);
+    expect(screen.getByTestId('lp-earn-line')).toHaveTextContent('You earn at least 0.25% of every trade. Venue: up to 0.05%, plus its own fee on swaps made here.');
   });
 
-  // Opening a pool pays the factory's POOL_OPENING_FEE (0.006 ETH) to the treasury Safe: the
-  // money line says it before any wallet is asked (law-25 read of #1169, 2026-11-09), in 8
-  // words, since /liquidity sits at its 140-word ceiling (e2e/word-budget.spec.ts); How it
-  // works says where it goes and that adding costs nothing extra.
-  it.each([
-    ['/liquidity', /^Ethereum pools\./],
-    ['/liquidity?c=8453', /^Base pools\./],
-    ['/liquidity?c=4663', /^Robinhood Chain pools\./],
-  ])('%s: the money line says what opening a pool costs and who gets it; How it works says the rest', (path, line) => {
+  // Opening a pool pays the factory's POOL_OPENING_FEE (0.006 ETH) to the treasury Safe. The form
+  // says the price in view once the pair has no pool (LiquidityTab.openingFee.test.tsx); the page
+  // says it under Who earns what, before any wallet is asked, with where it goes and that adding
+  // costs nothing extra.
+  it.each(['/liquidity', '/liquidity?c=8453', '/liquidity?c=4663'])('%s: says what opening a pool costs, who gets it, and that adding costs nothing extra', (path) => {
     at(path);
-    expect(screen.getByText(line)).toHaveTextContent('Opening a pool pays the venue 0.006 ETH.');
-    expect(screen.getByText(/^Opening a new pool pays 0\.006 ETH/)).toHaveTextContent(
-      "Opening a new pool pays 0.006 ETH to the venue's treasury, on top of the deposit and not part of your liquidity. Adding to a pool already open costs nothing extra.",
+    expect(screen.getByText('Who earns what').closest('details')).toHaveTextContent(
+      "Opening a new pool pays 0.006 ETH to the venue's treasury, on top of the deposit and not part of it. Adding to an open pool costs nothing extra.",
     );
   });
 
-  it('follows ?c= with no wallet: Base names Base, hides the Ethereum table and says where the venue cut goes', () => {
+  it('follows ?c= with no wallet: Base names Base, reads only Base and says where the venue cut goes', () => {
     at('/liquidity?c=8453');
-    // The chain is named in the money line, not an eyebrow (owner, 2026-10-14).
-    // A new pair starts with kLast = 0, so a Base pool's cut is off until the venue switches
-    // it on; the line may not claim it is on (it did until 2026-10-17). A pool on the old
-    // factory pays that cut to the fee-remittance Safe, one opened since 2026-11-08 to the
-    // treasury Safe: the line names neither, only the venue.
-    expect(screen.getByText(/^Base pools\./)).toHaveTextContent(/all to providers until the venue switches on its one-sixth cut for that pool, which goes to the venue as new pool shares/);
-    expect(screen.getByText(/^Base pools\./)).not.toHaveTextContent(/fee Safe/);
-    expect(screen.getByText(/The venue can take one sixth of it/)).toHaveTextContent('paid to the venue as new pool shares');
-    expect(screen.queryByText(/TOWELI\/ETH/)).toBeNull();
-    expect(screen.queryByTestId('pool-table')).toBeNull();
-    expect(screen.getByTestId('chain-pools')).toHaveTextContent('8453');
-    expect(screen.getByTestId('form')).toHaveTextContent('8453');
-    // ...and the fine print under it says the same, not Ethereum's TOWELI/ETH split. Whether a
-    // pool has the cut on is that pool's own kLast, which its row in the list reads.
-    expect(screen.getByText(/only on a pool where it has switched that on\. Each pool in the list says whether it has/)).toBeInTheDocument();
-    expect(screen.queryByText(/since 16 October 2026/)).toBeNull();
+    expect(network()).toEqual(['Base']);
+    expect(list()).toHaveTextContent('Reading Base pools');
+    expect(chainsRead()).toEqual([8453]);
+    expect(screen.getByTestId('form')).toHaveTextContent(/^8453$/);
+    // A new pair starts with kLast = 0, so a Base pool's cut is off until the venue switches it
+    // on; the page may not claim it is on (it did until 2026-10-17). Both factories pay it to the
+    // chain's treasury Safe (owner ruling 2026-11-15).
+    expect(screen.getByTestId('lp-earn-line')).toHaveTextContent('Venue: up to 0.05%');
+    const words = screen.getByText('Who earns what').closest('details')!;
+    expect(words).toHaveTextContent(
+      "Once the venue switches a pool on, one sixth of that (0.05%) goes to the venue's treasury as new pool shares, and providers keep 0.25%. Until then they keep all of it.",
+    );
+    expect(document.body).not.toHaveTextContent(/fee Safe|TOWELI|since 16 October 2026/);
   });
 
   it('refuses a ?c= with no venue on it', () => {
     at('/liquidity?c=42161');
-    expect(screen.getByText(/^Ethereum pools\./)).toBeInTheDocument();
-    expect(screen.getByTestId('form')).toHaveTextContent('1');
+    expect(network()).toEqual(['Ethereum']);
+    expect(chainsRead()).toEqual([1]);
+    expect(screen.getByTestId('form')).toHaveTextContent(/^1$/);
   });
 
-  it('keeps the Ethereum header and table for a wallet on a chain we run no venue on', () => {
+  it("keeps Ethereum's pools for a wallet on a chain we run no venue on", () => {
     wallet.isConnected = true;
     wallet.chainId = 42161;
     at('/liquidity');
-    expect(screen.getByText(/^Ethereum pools\./)).toBeInTheDocument();
-    expect(screen.getByTestId('pool-table')).toBeInTheDocument();
-    expect(screen.queryByText(/until the venue switches on its one-sixth cut for that pool/)).toBeNull();
+    expect(network()).toEqual(['Ethereum']);
+    expect(list()).toHaveTextContent('Reading Ethereum pools');
+    expect(chainsRead()).toEqual([1]);
     // The form gets the wallet's chain and refuses it there, as before.
     expect(screen.getByTestId('form')).toHaveTextContent('42161');
   });
@@ -118,11 +124,7 @@ describe('/liquidity on the picked chain', () => {
     const view = at('/liquidity');
     expect(formMounts.count).toBe(1);
     wallet.chainId = 8453;
-    view.rerender(
-      <MemoryRouter initialEntries={['/liquidity']}>
-        <LiquidityPage />
-      </MemoryRouter>,
-    );
+    view.rerender(page('/liquidity'));
     expect(screen.getByTestId('form')).toHaveTextContent('8453');
     expect(formMounts.count).toBe(2);
   });
@@ -133,10 +135,10 @@ describe('/liquidity on the picked chain', () => {
     wallet.isConnected = true;
     wallet.chainId = 4663;
     at('/liquidity?c=8453');
-    expect(screen.getByText(/^Base pools\./)).toBeInTheDocument();
-    expect(screen.getByTestId('chain-pools')).toHaveTextContent('8453');
+    expect(network()).toEqual(['Base']);
+    expect(list()).toHaveTextContent('Reading Base pools');
     expect(screen.getByTestId('form')).toHaveTextContent('8453');
-    expect(screen.getByRole('alert')).toHaveTextContent(/Your wallet is on another network\. Switch it to add or remove here\./);
+    expect(screen.getByRole('alert')).toHaveTextContent('Your wallet is on another network.');
     expect(screen.getByRole('button', { name: 'Switch to Base' })).toBeInTheDocument();
   });
 
@@ -144,7 +146,7 @@ describe('/liquidity on the picked chain', () => {
     wallet.isConnected = true;
     wallet.chainId = 8453;
     const view = at('/liquidity?c=8453');
-    expect(screen.getByText(/^Base pools\./)).toBeInTheDocument();
+    expect(network()).toEqual(['Base']);
     expect(screen.queryByRole('alert')).toBeNull();
     view.unmount();
     wallet.isConnected = false;

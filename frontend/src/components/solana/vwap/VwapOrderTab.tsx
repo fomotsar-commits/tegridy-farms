@@ -65,13 +65,18 @@ export interface VwapOrderTabProps {
   onPickPay: () => void;
   onPickBuy: () => void;
   where: RunnerWhere;
+  /** Drawn in the quick card (the sheet) rather than on the page: the order runs while the card is open. */
+  inCard?: boolean;
 }
+
+/** What has to stay open for the order to run: the page, or the quick card over it. */
+const keepOpen = (inCard?: boolean) => (inCard ? 'card' : 'page');
 
 export function VwapOrderTab(p: VwapOrderTabProps) {
   const { publicKey } = useWallet();
   const wallet = publicKey?.toBase58() ?? null;
   const order = useVwapOrder(wallet);
-  if (order) return <OrderView o={order} where={p.where} feePct={p.feePct} feeMintSymbol={p.feeMintSymbol} />;
+  if (order) return <OrderView o={order} where={p.where} feePct={p.feePct} feeMintSymbol={p.feeMintSymbol} inCard={p.inCard} />;
   return <OrderForm {...p} wallet={wallet} />;
 }
 
@@ -135,7 +140,7 @@ function OrderForm(p: VwapOrderTabProps & { wallet: string | null }) {
         toast.error('Not started', { description: 'This browser would not keep the order, so nothing was started.' });
         return;
       }
-      toast.success('VWAP order started', { description: 'Your wallet asks you to approve the first slice now. Keep this page open.' });
+      toast.success('VWAP order started', { description: `Your wallet asks you to approve the first slice now. Keep this ${keepOpen(p.inCard)} open.` });
     } finally {
       setStarting(false);
     }
@@ -219,7 +224,7 @@ function OrderForm(p: VwapOrderTabProps & { wallet: string | null }) {
       )}
 
       <p className="mt-3 text-center text-white/60 text-[10px]">
-        One slice about every {gapMin} minutes. Your wallet approves each one, so keep this page open.
+        One slice about every {gapMin} minutes. Your wallet approves each one, so keep this {keepOpen(p.inCard)} open.
       </p>
       <FinePrint summary="How it works">
         <p>
@@ -254,15 +259,30 @@ function useNow(everyMs: number): number {
   return now;
 }
 
-function sliceLine(o: VwapOrder, s: VwapSlice): string {
+function sliceLine(o: VwapOrder, s: VwapSlice, last: boolean): string {
   if (s.state === 'filled') return `${amountText(BigInt(s.paid ?? '0'), o.pay.decimals)} ${o.pay.symbol} → ${s.gotExact ? '' : '≈'}${amountText(BigInt(s.got ?? '0'), o.buy.decimals)} ${o.buy.symbol}`;
-  if (s.state === 'missed') return 'skipped, its part went on to the next';
+  if (s.state === 'missed') return last ? 'skipped' : 'skipped, its part went on to the next';
   if (s.state === 'unconfirmed') return 'sent, not confirmed yet';
   if (s.state === 'sending') return 'checking the price…';
   return `${amountText(BigInt(s.planned), o.pay.decimals)} ${o.pay.symbol} planned`;
 }
 
-function OrderView({ o, where, feePct, feeMintSymbol }: { o: VwapOrder; where: RunnerWhere; feePct: string; feeMintSymbol: string | null }) {
+/**
+ * Why a skipped slice did not go, from its own record: what the page said at its last try, or,
+ * never tried, what the order needs to run. A finished order otherwise said only "skipped"
+ * (owner's first real order, 2026-11-28: 0 of 8 slices and no reason on the page).
+ */
+function skippedWhy(s: VwapSlice, prev: VwapSlice | undefined, inCard?: boolean): string | null {
+  if (s.state !== 'missed') return null;
+  if (s.triedAt === undefined) {
+    // A closed page skips every slice in a row: the rule is said once, at the first of them.
+    if (prev?.state === 'missed' && prev.triedAt === undefined) return 'Not tried in its window.';
+    return `Not tried in its window: the order only runs while this ${keepOpen(inCard)} is open with your wallet connected.`;
+  }
+  return s.why ? `Last try ${clock(s.triedAt)}: “${s.why}”` : null;
+}
+
+function OrderView({ o, where, feePct, feeMintSymbol, inCard }: { o: VwapOrder; where: RunnerWhere; feePct: string; feeMintSymbol: string | null; inCard?: boolean }) {
   const { paid, got, filled, exact } = filledTotals(o);
   const live = needsRunner(o);
   const now = useNow(30_000);
@@ -272,10 +292,10 @@ function OrderView({ o, where, feePct, feeMintSymbol }: { o: VwapOrder; where: R
   const ending =
     o.stoppedAt !== undefined ? 'Stopped. Nothing more is sent.'
     : act.kind === 'done' && act.why === 'filled' ? 'Done: the whole total was spent.'
-    : act.kind === 'done' ? `Time is up. ${amountText(BigInt(o.total) - paid, o.pay.decimals)} ${o.pay.symbol} was not spent and stays in your wallet.`
+    : act.kind === 'done' ? `Time is up. ${amountText(BigInt(o.total) - paid, o.pay.decimals)} ${o.pay.symbol} was not spent and stays in your wallet.${o.slices.some((s) => s.state === 'missed') ? ' Slices below says why.' : ''}`
     : null;
   const whereLine =
-    where === 'here' ? 'Running in this tab. Keep this page open.'
+    where === 'here' ? `Running in this tab. Keep this ${keepOpen(inCard)} open.`
     : where === 'elsewhere' ? 'Running in another tab of this site.'
     : where === 'no-signer' ? 'This wallet cannot approve a slice without sending it, so the order cannot run with it.'
     : where === 'no-lock' ? 'This browser cannot keep the order to one tab, so it does not run here.'
@@ -333,20 +353,26 @@ function OrderView({ o, where, feePct, feeMintSymbol }: { o: VwapOrder; where: R
 
       <FinePrint summary="Slices">
         <ol className="space-y-1">
-          {o.slices.map((s, i) => (
-            <li key={s.dueAt} className="flex items-center justify-between gap-2">
-              <span className="font-mono text-white/60">{i + 1} · {clock(s.dueAt)}</span>
-              <span className="text-right">
-                {sliceLine(o, s)}
-                {s.sig && (
-                  <>
-                    {' '}
-                    <a href={`https://solscan.io/tx/${s.sig}`} target="_blank" rel="noopener noreferrer" className="underline">View</a>
-                  </>
-                )}
-              </span>
-            </li>
-          ))}
+          {o.slices.map((s, i) => {
+            const why = skippedWhy(s, o.slices[i - 1], inCard);
+            return (
+              <li key={s.dueAt}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-white/60">{i + 1} · {clock(s.dueAt)}</span>
+                  <span className="text-right">
+                    {sliceLine(o, s, i === o.slices.length - 1)}
+                    {s.sig && (
+                      <>
+                        {' '}
+                        <a href={`https://solscan.io/tx/${s.sig}`} target="_blank" rel="noopener noreferrer" className="underline">View</a>
+                      </>
+                    )}
+                  </span>
+                </div>
+                {why && <p className="text-white/50" data-testid="vwap-slice-why">{why}</p>}
+              </li>
+            );
+          })}
         </ol>
         <p>
           Sized {o.sizing === 'volume' ? 'by when this pair traded over the last 7 days' : 'evenly (the pair’s last 7 days could not be read)'}.
