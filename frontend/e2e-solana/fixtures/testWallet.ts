@@ -13,6 +13,7 @@
 // Node through an exposed binding; Node runs walletGuard.checkTransaction on the exact
 // bytes, signs only if it passes, and records everything (signed or refused) so a spec
 // can prove what was signed, and that nothing was asked for when nothing should have been.
+import { UPLOAD_AUTH_HEAD } from '../../src/lib/launchMetadata/validate.js';
 import crypto from 'node:crypto';
 import type { BrowserContext } from '@playwright/test';
 import { Keypair, VersionedTransaction } from '@solana/web3.js';
@@ -22,7 +23,7 @@ export const TEST_WALLET_NAME = 'E2E Test Wallet';
 const BINDING = '__tegridyE2eWalletSign';
 const MESSAGE_BINDING = '__tegridyE2eWalletSignMessage';
 /** The only message this wallet signs: src/lib/launchMetadata/validate.js uploadAuthMessage. */
-const UPLOAD_MESSAGE_HEAD = 'Tegridy launch upload v1\n';
+const UPLOAD_MESSAGE_HEAD = `${UPLOAD_AUTH_HEAD}\n`;
 const CHAINS = ['solana:mainnet', 'solana:devnet', 'solana:localnet'];
 // A plain square; Wallet Standard requires a data: URI icon.
 const ICON = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#3b7a57"/><text x="16" y="21" font-size="12" text-anchor="middle" fill="#fff">E2E</text></svg>').toString('base64')}`;

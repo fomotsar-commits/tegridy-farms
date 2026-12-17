@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { CoinName } from '../ui/CoinName';
 import { HYPEREVM_TOKENS, hyperEvmAddressUrl, hyperEvmTxUrl, type HyperEvmToken } from '../../lib/chains/hyperEvm';
 import type { SendState } from './useHyperEvm';
 
@@ -26,6 +27,11 @@ export function CoinLine({ token }: { token: HyperEvmToken }) {
       {token.lookalike && <span className="block text-amber-300/90">Its ticker looks like {token.lookalike}, but it is not the {token.lookalike} the site lists.</span>}
     </p>
   );
+}
+
+/** A pool's coin in a list: one on the site's list copies its address from its ticker, one off it is written out whole. */
+export function PoolCoin({ token }: { token: HyperEvmToken }) {
+  return token.unlisted || token.lookalike || token.isNative ? <CoinLine token={token} /> : <CoinName name={token.symbol} address={token.address} />;
 }
 
 export function CoinSelect({ label, value, onChange, tokens = HYPEREVM_TOKENS }: { label: string; value: HyperEvmToken; onChange: (t: HyperEvmToken) => void; tokens?: readonly HyperEvmToken[] }) {

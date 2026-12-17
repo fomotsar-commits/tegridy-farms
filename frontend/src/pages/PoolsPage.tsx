@@ -5,7 +5,6 @@ import { useSearchParams } from 'react-router-dom';
 import { m } from 'framer-motion';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { useVenueStatus } from '../hooks/useVenueStatus';
-import { trackPageView } from '../lib/analytics';
 import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
 import { FinePrint } from '../components/ui/FinePrint';
@@ -14,6 +13,7 @@ import { VenueProgramCard } from '../components/solana/VenueProgramCard';
 import { LpDoorFrame } from '../components/solana/lp/LpDoorFrame';
 import type { LpDoorAnchor } from '../components/solana/lp/lpDoor';
 import { PoolField } from '../components/dwg/PoolField';
+import { PoolNetworks } from '../components/pools/PoolNetworks';
 import { SheetRuler } from '../components/dwg/SheetRuler';
 import { lpWriteMode } from '../lib/launcher/solana/lpWriteFlag';
 import { poolsFrameOnScreen, poolsFrameReplaced } from '../lib/poolsFrame';
@@ -37,7 +37,6 @@ export default function PoolsPage() {
     'Solana liquidity pools',
     'Provide liquidity on the venue’s own Solana AMM: what it charges, what LPs keep, and its live deployment status.',
   );
-  useEffect(() => { trackPageView('pools'); }, []);
   // Opened on /pools itself, the static frame already shows the heading (lib/poolsFrame.ts):
   // it does not fade in over itself. Only that first mount; a later one is a navigation.
   const [headingOnScreen] = useState(poolsFrameOnScreen);
@@ -115,6 +114,8 @@ export default function PoolsPage() {
                   : null}
             </p>
           </m.div>
+
+          <PoolNetworks active="solana" />
 
           {venueIsOpen && (
             <div className="mt-2" data-dwg="slot">

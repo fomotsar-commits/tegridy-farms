@@ -404,10 +404,15 @@ export function pairFacts(a: {
   healths: ReadonlyMap<string, PoolHealth>;
   openedHere: (pool: string) => boolean;
   advise: boolean;
+  /** A coin off the list the visitor chose (outsideCoin.ts `choosePair` 'here'): its own entry, after the listed ones. */
+  extra?: QuoteCoin | null;
 }): PairFacts[] {
   const paired = new Set(a.search.kind === 'ok' ? a.search.search.pools.flatMap((e) => (e.kind === 'pool' ? [e.view.quote.mint] : [])) : []);
   // A delisted coin is offered for no new pool: its pools are withdraw-only (quotes.ts).
-  return quotesFor(a.tokenMint).filter((coin) => !isWithdrawOnly(coin)).map((coin) => {
+  const listed = quotesFor(a.tokenMint).filter((coin) => !isWithdrawOnly(coin));
+  const extra = a.extra;
+  const coins = extra && !listed.some((c) => c.mint === extra.mint) ? [...listed, extra] : listed;
+  return coins.map((coin) => {
     const advice: CreateAdvice = a.advise ? createAdvice({ gate: a.gate, search: a.search, healths: a.healths, openedHere: a.openedHere, quote: coin }) : { kind: 'none' };
     // `createAdvice` names the taking pool itself ('exists'), unless this tab opened one,
     // and names none when there is none: so it is looked for again only after an opening

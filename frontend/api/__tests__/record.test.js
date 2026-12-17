@@ -612,10 +612,18 @@ describe("REGRESSION: bytes alone must not make an account a mint", () => {
 describe("a Solana host that stops part-way through its answer", () => {
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("is given up after 6 s, and the route answers 502 with nothing cached", async () => {
     vi.useFakeTimers();
+    // Each upstream try's deadline is AbortSignal.timeout (api/_lib/solanaUpstreams.js), which
+    // Node arms on the real clock: put it on the fake one, as solrpc.stall.test.js does.
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const ctrl = new AbortController();
+      setTimeout(() => ctrl.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError")), ms);
+      return ctrl.signal;
+    });
     const start = Date.now();
     let askedAfterMs = -1;
     vi.stubGlobal("fetch", (_url, init) => {

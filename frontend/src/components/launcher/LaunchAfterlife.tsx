@@ -22,6 +22,7 @@ import {
 import type { OutcomeRecord } from '../../lib/launcher/outcomes';
 import { ArtCard } from '../ui/ArtCard';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 
 export interface LaunchAfterlifeProps {
   /** Tracked-launch outcome records (parent-supplied; this component never fetches). */
@@ -112,11 +113,14 @@ export function LaunchAfterlife({ outcomes }: LaunchAfterlifeProps) {
           </div>
 
           {summary.unavailable > 0 && (
-            <p className="text-white/35 text-[11px] mt-3">
+            <Tell
+              short={`${summary.unavailable.toLocaleString()} launch${summary.unavailable === 1 ? '' : 'es'} not in the tallies: data not read`}
+              className="mt-3"
+            >
               {summary.unavailable.toLocaleString()} launch{summary.unavailable === 1 ? '' : 'es'} had
               market data unavailable at the last check and are excluded from the outcome tallies
               above (counted only under &ldquo;tracked&rdquo;).
-            </p>
+            </Tell>
           )}
 
           {asOf && <p className="text-white/35 text-[11px] mt-3">As of {asOf}.</p>}

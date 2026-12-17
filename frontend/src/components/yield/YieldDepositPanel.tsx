@@ -132,7 +132,7 @@ export function YieldDepositPanel({ venue, rocket, depositFee1e18, block }: Yiel
         </ol>
       )}
 
-      <PlanControl plan={plan} venue={venue} busy={busy} onSubmit={deposit.submit} onSwitch={() => switchChain({ chainId: YIELD_CHAIN_ID })} />
+      <PlanControl plan={plan} venue={venue} busy={busy} sent={deposit.phase === 'confirming'} onSubmit={deposit.submit} onSwitch={() => switchChain({ chainId: YIELD_CHAIN_ID })} />
 
       {deposit.receiptBalances !== null && (
         <p className="text-[11px] text-text-secondary mt-2 leading-relaxed">
@@ -203,12 +203,15 @@ function PlanControl({
   plan,
   venue,
   busy,
+  sent,
   onSubmit,
   onSwitch,
 }: {
   plan: ReturnType<typeof useYieldDeposit>['plan'];
   venue: YieldVenue;
   busy: boolean;
+  /** The wallet has answered: the step is on the chain, and the wallet has nothing left to do. */
+  sent: boolean;
   onSubmit: () => void;
   onSwitch: () => void;
 }) {
@@ -276,7 +279,7 @@ function PlanControl({
       return (
         <>
           <button type="button" onClick={onSubmit} disabled={busy} className="btn-primary w-full min-h-11 text-[13px] disabled:opacity-70">
-            {busy ? 'Waiting for your wallet…' : `Step 1 of 2 — approve ${formatUnits(plan.amount, plan.asset.decimals)} ${plan.asset.symbol}`}
+            {busy ? (sent ? 'Waiting for confirmation…' : 'Waiting for your wallet…') : `Step 1 of 2 — approve ${formatUnits(plan.amount, plan.asset.decimals)} ${plan.asset.symbol}`}
           </button>
           <p className="text-[11px] text-text-muted mt-1.5 leading-snug">
             Lets {plan.spender} move exactly this amount, no more. The deposit is the second signature.

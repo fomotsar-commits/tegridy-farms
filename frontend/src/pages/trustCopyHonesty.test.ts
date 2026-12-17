@@ -72,7 +72,9 @@ describe('audit evidence links', () => {
 describe('the Home Farm card', () => {
   it('never claims two pools once the LP emissions period has ended', () => {
     expect(farmCardStat('ended')).not.toContain('2 pools');
-    expect(farmCardStat('running')).toBe('2 pools');
+    // TOWELI staking v1 pays nothing now, so a running LP period is the one pool paying.
+    expect(farmCardStat('running')).toBe('1 paying');
+    expect(farmCardStat('ended')).toBe('Claim only');
   });
 
   it('gives an unread period its own answer rather than borrowing "ended"', () => {

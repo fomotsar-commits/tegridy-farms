@@ -669,6 +669,9 @@ body {
 .floor-ring[data-floor="lit"] .floor-orb { opacity: 1; }
 /* Over the whole screen, above the receipt layer (z 85): the pour from above the card and the flash spilling past it. */
 .receipt-floor-fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 86; }
+/* HOLD THE FLOOR (island answer forty §3): on the Add sheet the pool stands at the head of step 2; room under it for its ring. */
+.receipt-floor.sheet-floor { margin: 0 0 36px; border-radius: 16px; }
+.receipt-floor.sheet-floor canvas { border-radius: 16px; }
 /* The add's card edge: as it was while the moment plays, the token's hue from the flash on, white for the flash itself, flaring on each beat. */
 /* The venue's: this rule outranks the card's own `motion-safe:transition-[opacity,transform]`, so its list carries the card's 300 ms rise too (without them the add's card snaps up). */
 .receipt-card[data-floor] { border: 1px solid rgba(139,92,246,0.45); box-shadow: 0 24px 64px rgba(0,0,0,0.65); transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1), transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.6s ease, box-shadow 0.6s ease; }

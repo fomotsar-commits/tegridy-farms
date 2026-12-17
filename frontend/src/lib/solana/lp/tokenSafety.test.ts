@@ -380,12 +380,12 @@ describe('classifyToken', () => {
   it('warns on a live mint authority and on a name that can change (either kind of record)', () => {
     const s1 = classifyToken(mint.toBase58(), acct(mint, TOKEN_PROGRAM, classicMint({ mintAuthority: key() })), immutableName());
     expect(reasons(s1)).toEqual({ blocks: [], warnings: ['mint-authority'], verdict: 'warn' });
-    // A pool is paired with any of the pairing coins (quotes.ts), and this sentence is printed on
+    // A pool may be paired with any coin (owner, 2026-12-15), and this sentence is printed on
     // the review of every one: it must not tell the holder of a USDC pool that SOL is what is at
-    // risk, and it names every coin the list holds, not the first three it once held.
+    // risk, nor name a list of coins when the pool may hold one off it.
     const said = s1.kind === 'read' ? s1.warnings[0]!.text : '';
-    expect(said).toContain('New tokens sold into a pool take out what it is paired with (SOL, USDC, BAYLA, BOBO, SOY, BRAINLET or RIZZ).');
-    for (const q of QUOTE_COINS) expect(said).toContain(q.symbol);
+    expect(said).toContain('New tokens sold into a pool take out whatever it is paired with.');
+    for (const q of QUOTE_COINS) expect(said).not.toContain(`${q.symbol},`);
     expect(said).not.toMatch(/take SOL out/);
     const s2 =classifyToken(mint.toBase58(), acct(mint, TOKEN_PROGRAM, classicMint()), acct(metadataPda(mint), METAPLEX_TOKEN_METADATA_ID.toBase58(), metaplexRecord(mint, true)));
     expect(reasons(s2)).toEqual({ blocks: [], warnings: ['metadata-mutable'], verdict: 'warn' });

@@ -109,7 +109,7 @@ describe("the words", () => {
     expect(res).toMatchObject({ error: "unconfirmed", hash: SENT });
     expect(res.message).toContain("0x11111111…11111111");
     expect(res.message).toMatch(/can't tell whether it went through/);
-    expect(res.message).toMatch(/before you send it again: if it landed, it is already done\.$/);
+    expect(res.message).toMatch(/before you send it again: if it landed, it is already done\. If your wallet or the explorer still shows it pending, don't send it again: speed it up or cancel it in your wallet\.$/);
     expect(res.message).not.toMatch(/fail|revert|succe/i);
   });
 

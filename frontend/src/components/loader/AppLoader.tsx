@@ -121,10 +121,16 @@ export function AppLoader({
   const initAudio = useCallback(() => {
     if (stateRef.current.audioInitialized) return;
     stateRef.current.audioInitialized = true;
-    const audio = new AudioEngine();
-    audio.init();
-    audioRef.current = audio;
-    audio.playAmbient('/audio/ambient-loop.mp3');
+    // Sound is optional. Skip, Escape and a tap all start it before they act, so a browser
+    // with no Web Audio threw here and the film could not be left.
+    try {
+      const audio = new AudioEngine();
+      audio.init();
+      audioRef.current = audio;
+      audio.playAmbient('/audio/ambient-loop.mp3');
+    } catch {
+      audioRef.current = null;
+    }
   }, []);
 
   const handleClick = useCallback((e: React.MouseEvent) => {

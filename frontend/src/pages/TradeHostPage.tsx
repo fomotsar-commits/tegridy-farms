@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
+import { PageSuspense } from '../components/PageSuspense';
 import { useLocation } from 'react-router-dom';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { SWAP_SECTION } from '../lib/navConfig';
@@ -23,8 +24,8 @@ export default function TradeHostPage() {
   const active = items.find((i) => pathname === i.to || pathname.startsWith(`${i.to}/`))?.to ?? items[0]?.to ?? '/swap';
   const Panel = PANELS[active] ?? TradePage;
   return (
-    <Suspense fallback={<PageSkeleton />}>
+    <PageSuspense fallback={<PageSkeleton />}>
       <Panel />
-    </Suspense>
+    </PageSuspense>
   );
 }

@@ -33,7 +33,7 @@ import { ProtocolStats } from './ProtocolStats';
 const LIVE_LABELS = [
   /Total Volume/i,
   /Protocol Fees Collected/i,
-  /Reward Pool/i,
+  /Rewards Funded/i,
   /Daily Emissions/i,
   /Total Staked/i,
 ];
@@ -67,7 +67,7 @@ describe('ProtocolStats', () => {
     wagmiMock.setReadResult({ functionName: 'totalETHFees', result: 0n });
     wagmiMock.setReadResult({ functionName: 'feeBps', result: 50n });
     render(<ProtocolStats />);
-    expect(screen.getByText(/Reward Pool/i)).toBeTruthy();
+    expect(screen.getByText(/Rewards Funded/i)).toBeTruthy();
     expect(screen.getByText(/Total Staked/i)).toBeTruthy();
     // Volume is derived from fees ÷ feeRate; zero fees must stay off the wall
     // rather than render "$0 all-time volume".

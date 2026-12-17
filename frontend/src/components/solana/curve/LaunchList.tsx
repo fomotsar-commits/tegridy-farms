@@ -13,6 +13,7 @@ import {
   type SolanaRpc,
 } from '../../../lib/launcher/solana/curve';
 import { CardArt } from '../../ui/CardArt';
+import { Tell } from '../../ui/Tell';
 import { Card, Notice } from './ui';
 import { TOGGLE_CLS, sharePercent } from './uiFormat';
 import { CreatorStakeFacts, LaunchImage } from './LaunchIdentity';
@@ -137,10 +138,10 @@ export function LaunchList({
         ))}
       </div>
       {view === 'recent' ? (
-        <p>
+        <Tell tone="warn" short="Anyone can appear here: compare the full address">
           Recent launches. Listed automatically from the network. Anyone can appear here, and this list cannot tell
           which makers came through the gate. Always compare the full token address before you buy.
-        </p>
+        </Tell>
       ) : (
         <p>Launches your connected wallet created, read from its own history.</p>
       )}
@@ -153,7 +154,7 @@ export function LaunchList({
       )}
       {state.status === 'loading' && <Notice>Reading launches…</Notice>}
       {state.status === 'unreadable' && (
-        <Notice tone="warn">
+        <Notice tone="warn" short="List not read. Launches still open by address">
           The list could not be read right now ({state.detail}). This says nothing about any launch. Any launch still
           opens by its address.
         </Notice>

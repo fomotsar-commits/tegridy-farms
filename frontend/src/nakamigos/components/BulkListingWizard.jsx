@@ -458,7 +458,7 @@ function StepReview({ selectedNfts, getPrice, duration }) {
         </div>
         {HAS_PLATFORM_FEE && (
           <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)", marginTop: 8, lineHeight: 1.5 }}>
-            One flat {PLATFORM_FEE_BPS / 100}% fee, routed to the Tegridy treasury. Listings fill on-chain via Seaport.
+            One flat {PLATFORM_FEE_BPS / 100}% fee, routed to the venue's treasury. Listings fill on-chain via Seaport.
           </div>
         )}
       </div>

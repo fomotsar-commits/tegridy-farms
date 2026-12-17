@@ -1,5 +1,15 @@
 # Price keeper (week 1: watch only)
 
+> **Status, 2026-12-05.** This folder is still the watch-only tool described below: it holds no
+> key and sends nothing. The robot that trades is
+> [`frontend/scripts/price-keeper.mjs`](../frontend/scripts/price-keeper.mjs). Since the pool
+> program's upgrade of 2026-11-17, the vault's proposal #34 names that robot's wallet,
+> `9WAugU3g3YECwuEuoPy3NEH5Co475fHATGdjr2dy2Fcz`, keeper of both fee tiers, and a tier's keeper
+> pays no trade fee and no creator fee on its own swaps
+> ([`TEGRIDY_FORK.md`](../solana/tegridy-amm/TEGRIDY_FORK.md), "The keeper's fee"). The fee sums
+> further down were written in October, before that, so they describe a keeper that pays our
+> pool's 1% fee.
+
 Our own pools drift away from the outside price, because no outside bot watches them
 (Jupiter does not route to our pool program). On 2026-10-16 BAYLA/SOL had drifted 21.6%
 below pump.fun, and one trader made 0.243 SOL closing the gap.

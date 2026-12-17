@@ -125,6 +125,8 @@ function OpenReceipt({ receipt }: { receipt: Receipt }) {
   const clip = momentClip(receipt);
   // An add's GIF says what went in, once its transaction is read (the owner's word, 11-28): no wallet, the two figures.
   const amounts: MomentAmounts = clip?.kind !== 'flash' ? null : receipt.fee.kind === 'reading' ? 'reading' : amountsLine(receipt);
+  // An add's Share hands the flash, always (the owner's word, 12-09; the island's answer forty-four). The add's own
+  // picture (lib/momentShare.ts addClip) is not asked for here and never takes the flash's place.
   const moment = useMomentShare(clip, amounts);
 
   return createPortal(
@@ -311,10 +313,11 @@ function FeeRows({ receipt }: { receipt: Receipt }) {
   if (f.kind === 'site') return <Row label={RECEIPT_WORDS.toVenue}>{f.venue ?? 'nothing on this route'}</Row>;
   return (
     <>
-      <Row label={RECEIPT_WORDS.fee}>{f.fee}</Row>
+      <Row label={f.site === undefined ? RECEIPT_WORDS.fee : RECEIPT_WORDS.splitPoolFee}>{f.fee}</Row>
       <Row label={RECEIPT_WORDS.toLps}>{f.lps}</Row>
       <Row label={RECEIPT_WORDS.toVenue}>{f.venue}</Row>
       {f.creator && <Row label="To the pool's creator">{f.creator}</Row>}
+      {f.site !== undefined && <Row label={RECEIPT_WORDS.splitSiteFee}>{f.site ?? 'none on this route'}</Row>}
     </>
   );
 }

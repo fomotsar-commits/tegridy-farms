@@ -33,7 +33,7 @@
 >     // this fork's diff-audit is PENDING; the upstream audit does NOT cover it, so
 >     // claiming it on-chain would be false. Every link above is on our own domain:
 >     // never put a git-host URL in this macro (docs/TODO_OPERATOR.md O-0929-10).
-21a38,86
+21a38,95
 > // ─── TEGRIDY FORK CHANGES (2026-07-11) ────────────────────────────────────────
 > // The ENTIRE code delta from upstream raydium-cp-swap (Apache-2.0) is 4 authority/
 > // identity constants (3 here + create_support_mint_associated_owner in
@@ -70,6 +70,15 @@
 > //     own token accounts, each owner's in a call of its own (`sweep_fees`, the third instruction
 > //     this fork adds, at the bottom of this file). The program derives every destination itself,
 > //     so the caller chooses only the owner; the hand collects are untouched.
+> //   - 2026-12-16, the fair price rule (states/fair_price.rs): on a tier the admin has switched
+> //     it on for (update_config.rs params 10-13), a pool that names an outside price reference
+> //     (`set_price_reference`, after `update_amm_config` below) pays no swap a better price
+> //     than that pool's own at that moment (what it would have paid over stays in the pool), and lets only a limited flow
+> //     through it in each few slots; the keeper is free of both unless the tier says otherwise.
+> //     A swap then hands the reference's three accounts after its own. Off on every tier, and
+> //     on every pool with no reference, until then: the swap is upstream's to the unit. The
+> //     curve and fee arithmetic is not touched: the rule lowers what the curve pays out (or
+> //     raises what it takes in) after it has run.
 > // The security.txt above is ours too, on our own domain since 2026-10-06. Every line of
 > // swap/curve/fee arithmetic is byte-identical to the audited upstream; since 2026-11-11 the
 > // swaps hand it rates of 0 when a tier's keeper signs. The per-swap
@@ -83,15 +92,15 @@
 > // mistake that shipped 2026-08-08 and bricked graduation. The authoritative
 > // guidance is the admin module's own comment below: the constant must be a
 > // SIGNABLE, SYSTEM-OWNED, rent-paying account, never the Squads multisig account.)
-23c88
+23c97
 < declare_id!("DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb");
 ---
 > declare_id!("BvBkt84ZiKmiPSuWrdefxbxPTX5YiLnU6YEGtY6pDodL");
-25c90
+25c99
 < declare_id!("CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C");
 ---
 > declare_id!("EKS4C6xvV9A5DMWaWtVnFvi7ru78EhqRAoddEMpQ2BtT");
-28a94,123
+28a103,132
 >     // Admin authority: create_config / update_config / update_pool_status AND a
 >     // fallback collector on collect_protocol_fee (can sweep accrued protocol fees to any
 >     // recipient) — a fund-touching, top-tier key. Since 2026-11-03 it is not one on
@@ -122,48 +131,73 @@
 >     // it is resolved at compile time. Before moving it, hand over every tier whose fund
 >     // owner is still this key: update_config.rs lets only the running build's admin hand
 >     // a fund fee over, so a tier left on the old key could not be handed over again.
-30c125
+30c134
 <     pub const ID: Pubkey = pubkey!("DRayqG9RXYi8WHgWEmRQGrUWRWbhjYWYkCRJDd6JBBak");
 ---
 >     pub const ID: Pubkey = pubkey!("GgE6AfEH2AVSrKGckyKMzC6mhtXWiAn39EzAikAsWq5a");
-32c127
+32c136
 <     pub const ID: Pubkey = pubkey!("GThUX1Atko4tqhN2NaiTazWSeFWMuiUvfFnyJyUghFMJ");
 ---
 >     pub const ID: Pubkey = pubkey!("GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd");
-36a132,136
+36a141,145
 >     // Flat pool-creation fee recipient. This account is consumed as a native-SOL
 >     // (WSOL) SPL TOKEN ACCOUNT — the create path deserializes it as
 >     // InterfaceAccount<TokenAccount> and calls sync_native — so it MUST be a WSOL
 >     // token account (e.g. the treasury's WSOL ATA), NOT a wallet. Devnet = the
 >     // treasury/admin's WSOL ATA (created before deploy; see deploy-devnet.sh).
-38c138
+38c147
 <     pub const ID: Pubkey = pubkey!("3oE58BKVt8KuYkGxx8zBojugnymWmBiyafWgMrnb6eYy");
 ---
 >     pub const ID: Pubkey = pubkey!("27AC7YwwAULHQcQXGErV7rHMsLZAUBWF6ozDNhSpTQE9");
-40c140
+40c149
 <     pub const ID: Pubkey = pubkey!("DNXgeM9EiiaAbaWvwjHj9fQQLAX5ZsfHyvmYUNRAdNC8");
 ---
 >     pub const ID: Pubkey = pubkey!("2sa31zceMSTAAbSu5wfSnNA6sBYzS7r97nvZYaQouEXa");
-67c167,170
+67c176,179
 <         assert!(trade_fee_rate + creator_fee_rate < FEE_RATE_DENOMINATOR_VALUE);
 ---
 >         // memetics.finance: a trade fee of 0 makes every swap into a public pool revert
 >         // (split_creator_fee divides by the two rates' sum), so it is refused.
 >         assert!(trade_fee_rate > 0);
 >         assert!(trade_fee_rate + creator_fee_rate <= MAX_FEE_RATE_NUMERATOR);
-70c173,174
+70c182,183
 <         assert!(fund_fee_rate + protocol_fee_rate <= FEE_RATE_DENOMINATOR_VALUE);
 ---
 >         assert!(fund_fee_rate + protocol_fee_rate <= MAX_PROTOCOL_AND_FUND_FEE_RATE);
 >         assert!(create_pool_fee <= MAX_CREATE_POOL_FEE);
-93a198,203
+93a207,216
 >     /// * memetics.finance, 2026-11-10: `param` 8 sets the tier's swap guard to `value` (0 off,
 >     ///   1 on, anything else is refused); `param` 9 sets the tier's keeper to the first
 >     ///   remaining account (the System Program's address clears it). Since 2026-11-11 the
 >     ///   keeper also swaps on the tier free of the trade and creator fees. Since 2026-11-14 a
 >     ///   keeper must be a wallet's key (a program's address is refused, 6017
 >     ///   `KeeperNotAWallet`), and params 8 and 9 log `SwapGuardChanged` and `KeeperChanged`
-297a408,885
+>     /// * memetics.finance, 2026-12-16: `param` 10 sets the tier's fair price rule (0 off, 1 on
+>     ///   for all but the keeper, 2 on for all; it turns on only once 12 and 13 are set), 11 its
+>     ///   band and 12 its limit's factor (millionths), 13 its window in slots (4 to 148, a
+>     ///   whole number of the chain's 4-slot leader groups)
+109a233,252
+>     /// memetics.finance, 2026-12-16: names a pool's price reference for the fair price rule,
+>     /// or clears it (`venue` 0). Admin only.
+>     ///
+>     /// # Arguments
+>     ///
+>     /// * `ctx`- The admin, the pool, and the reference pool with its vault of the pool's token 0
+>     ///   and of its token 1
+>     /// * `venue` - 1 PumpSwap, 2 Raydium AMM v4; 0 clears the reference
+>     /// * `outside_fee_rate` - the reference pool's fee, millionths, never above its real fee
+>     /// * `depth_ceiling` - the most of the reference's token-1 reserve the limit counts
+>     ///
+>     pub fn set_price_reference(
+>         ctx: Context<SetPriceReference>,
+>         venue: u64,
+>         outside_fee_rate: u64,
+>         depth_ceiling: u64,
+>     ) -> Result<()> {
+>         instructions::set_price_reference(ctx, venue, outside_fee_rate, depth_ceiling)
+>     }
+> 
+297a441,918
 >     }
 > 
 >     /// Create the Metaplex name record of a pool's lp token mint. Anyone may call it and
@@ -643,7 +677,7 @@
 >             assert_eq!(after, keeper, "the tier keeps its keeper");
 >         }
 === src/error.rs ===
-42a43,71
+42a43,85
 >     /// memetics.finance: the tier's swap guard is on and another program called the swap
 >     /// (states/config.rs refuses_swap). Last, so every code above keeps its number.
 >     #[msg("This pool's swaps must be sent directly, not called by another program")]
@@ -673,6 +707,20 @@
 >     /// above keeps its number.
 >     #[msg("A swept fee goes only to a token account with no delegate and no close authority")]
 >     FeeAccountNotOwnerOnly,
+>     /// memetics.finance, 2026-12-16: the fair price rule is on for this pool and the swap did
+>     /// not hand its price reference (the reference pool, then its vault of the pool's token 0,
+>     /// then of token 1) as its first remaining accounts (states/fair_price.rs). After
+>     /// FeeAccountNotOwnerOnly, so every code above keeps its number.
+>     #[msg("This pool's swap needs its price reference accounts after its own")]
+>     FairPriceReferenceMissing,
+>     /// memetics.finance, 2026-12-16: the pool's price reference is not its venue's pool, does not
+>     /// name its vaults, or holds nothing on one side, so it gives no price (states/fair_price.rs).
+>     #[msg("This pool's price reference cannot be read")]
+>     FairPriceReferenceUnreadable,
+>     /// memetics.finance, 2026-12-16: the swap would take this pool's flow past what the fair
+>     /// price rule allows in the current few slots (states/fair_price.rs `window_limit`).
+>     #[msg("This pool's swap limit for this moment is used up: trade less, or a moment later")]
+>     FairPriceLimit,
 === src/instructions/admin/collect_fund_fee.rs ===
 11,12c11,12
 <     /// Only admin or fund_owner can collect fee now
@@ -728,6 +776,11 @@
 <     pub const ID: Pubkey = pubkey!("Rayv2LG4tFSMizZhMP8aSUYxDPjV8qJtx2NQY9RKYZy");
 ---
 >     pub const ID: Pubkey = pubkey!("GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd");
+=== src/instructions/admin/mod.rs ===
+26a27,29
+> 
+> pub mod set_price_reference;
+> pub use set_price_reference::*;
 === src/instructions/admin/update_config.rs ===
 32c32,36
 <         Some(5) => amm_config.create_pool_fee = value,
@@ -737,7 +790,7 @@
 >             assert!(value <= MAX_CREATE_POOL_FEE);
 >             amm_config.create_pool_fee = value
 >         }
-34a39,45
+34a39,56
 >         // memetics.finance: the tier's swap guard, off (0) or on (1), and the one signer it
 >         // lets through (states/config.rs). The System Program's address, all zeros, is nobody.
 >         Some(8) => set_swap_guard(amm_config, value)?,
@@ -745,7 +798,18 @@
 >             let keeper = ctx.remaining_accounts.iter().next().ok_or(ErrorCode::InvalidInput)?;
 >             set_keeper(amm_config, *keeper.key)?;
 >         }
-40a52,79
+>         // memetics.finance, 2026-12-16: the tier's fair price rule (states/fair_price.rs):
+>         // 10 = off (0), on for all but the keeper (1), on for all (2); 11 = the band, 12 = the
+>         // limit's factor (both millionths), 13 = the window in slots (a multiple of 4).
+>         Some(param @ 10..=13) => {
+>             set_fair_price_setting(amm_config, param, value)?;
+>             emit!(FairPriceSettingChanged {
+>                 amm_config: amm_config.key(),
+>                 param,
+>                 value,
+>             });
+>         }
+40a63,90
 > fn set_swap_guard(amm_config: &mut Account<AmmConfig>, swap_guard: u64) -> Result<()> {
 >     require!(swap_guard <= 1, ErrorCode::InvalidInput);
 >     amm_config.swap_guard = swap_guard;
@@ -774,29 +838,29 @@
 >     Ok(())
 > }
 > 
-43c82
+43c93
 <     assert!(protocol_fee_rate + amm_config.fund_fee_rate <= FEE_RATE_DENOMINATOR_VALUE);
 ---
 >     assert!(protocol_fee_rate + amm_config.fund_fee_rate <= MAX_PROTOCOL_AND_FUND_FEE_RATE);
-48c87,89
+48c98,100
 <     assert!(trade_fee_rate + amm_config.creator_fee_rate < FEE_RATE_DENOMINATOR_VALUE);
 ---
 >     // memetics.finance: never 0, as in create_amm_config (lib.rs).
 >     assert!(trade_fee_rate > 0);
 >     assert!(trade_fee_rate + amm_config.creator_fee_rate <= MAX_FEE_RATE_NUMERATOR);
-54c95
+54c106
 <     assert!(fund_fee_rate + amm_config.protocol_fee_rate <= FEE_RATE_DENOMINATOR_VALUE);
 ---
 >     assert!(fund_fee_rate + amm_config.protocol_fee_rate <= MAX_PROTOCOL_AND_FUND_FEE_RATE);
-59c100
+59c111
 <     assert!(creator_fee_rate + amm_config.trade_fee_rate < FEE_RATE_DENOMINATOR_VALUE);
 ---
 >     assert!(creator_fee_rate + amm_config.trade_fee_rate <= MAX_FEE_RATE_NUMERATOR);
-75a117,119
+75a128,130
 >     // memetics.finance: the admin hands a tier's fund fee over once, while it still holds it
 >     // (create_amm_config makes it the fund owner); after that only a program upgrade can move it.
 >     require_keys_eq!(amm_config.fund_owner, crate::admin::ID, ErrorCode::InvalidOwner);
-84a129,426
+84a140,437
 > }
 > 
 > /// A fee tier as the update helpers take it.
@@ -1120,9 +1184,10 @@
 >     let (token_0_price_x64, token_1_price_x64) = pool_state
 >         .recorded_price_x32()
 >         .unwrap_or((token_0_price_x64, token_1_price_x64));
-108,109c123,130
+108,110c123,131
 <     let creator_fee_rate =
 <         pool_state.adjust_creator_fee_rate(ctx.accounts.amm_config.creator_fee_rate);
+<     let result = CurveCalculator::swap_base_input(
 ---
 >     // memetics.finance, 2026-11-11: the tier's keeper swaps free of the trade and creator fees
 >     // (states/config.rs swap_fee_rates); everyone else pays both, as upstream.
@@ -1132,6 +1197,7 @@
 >             pool_state.adjust_creator_fee_rate(ctx.accounts.amm_config.creator_fee_rate),
 >             is_creator_fee_on_input,
 >         );
+>     let mut result = CurveCalculator::swap_base_input(
 114c135
 <         ctx.accounts.amm_config.trade_fee_rate,
 ---
@@ -1140,7 +1206,24 @@
 <         is_creator_fee_on_input,
 ---
 >         creator_fee_taken_on_input,
-200a222,229
+121a143,158
+>     // memetics.finance, 2026-12-16: the fair price rule (states/fair_price.rs). Where it
+>     // applies, the swap pays out no more than the reference pool's price allows (the rest stays
+>     // in the reserves) and counts toward the pool's limit for these few slots. Where it does
+>     // not (the tier's rule off, no reference named, or the tier's free keeper), nothing changes.
+>     if let Some(rule) =
+>         fair_price_for(&ctx.accounts.amm_config, pool_state, ctx.accounts.payer.key)
+>     {
+>         rule.apply_to_base_input(
+>             pool_id,
+>             pool_state,
+>             ctx.remaining_accounts,
+>             trade_direction,
+>             &mut result,
+>         )?;
+>     }
+> 
+200a238,245
 >     )?;
 > 
 >     // memetics.finance, 2026-11-24: what this swap left in the two vaults, for the next one's
@@ -1166,9 +1249,10 @@
 >     let (token_0_price_x64, token_1_price_x64) = pool_state
 >         .recorded_price_x32()
 >         .unwrap_or((token_0_price_x64, token_1_price_x64));
-46,47c60,67
+46,48c60,68
 <     let creator_fee_rate =
 <         pool_state.adjust_creator_fee_rate(ctx.accounts.amm_config.creator_fee_rate);
+<     let result = CurveCalculator::swap_base_output(
 ---
 >     // memetics.finance, 2026-11-11: the tier's keeper swaps free of the trade and creator fees
 >     // (states/config.rs swap_fee_rates); everyone else pays both, as upstream.
@@ -1178,6 +1262,7 @@
 >             pool_state.adjust_creator_fee_rate(ctx.accounts.amm_config.creator_fee_rate),
 >             is_creator_fee_on_input,
 >         );
+>     let mut result = CurveCalculator::swap_base_output(
 52c72
 <         ctx.accounts.amm_config.trade_fee_rate,
 ---
@@ -1186,7 +1271,23 @@
 <         is_creator_fee_on_input,
 ---
 >         creator_fee_taken_on_input,
-142a163,170
+59a80,94
+>     // memetics.finance, 2026-12-16: the fair price rule, as in swap_base_input.rs: where it
+>     // applies, the swap takes in at least what the reference pool's price asks (what it takes
+>     // over the curve's price stays in the reserves) and counts toward the pool's limit.
+>     if let Some(rule) =
+>         fair_price_for(&ctx.accounts.amm_config, pool_state, ctx.accounts.payer.key)
+>     {
+>         rule.apply_to_base_output(
+>             pool_id,
+>             pool_state,
+>             ctx.remaining_accounts,
+>             trade_direction,
+>             &mut result,
+>         )?;
+>     }
+> 
+142a178,185
 >     )?;
 > 
 >     // memetics.finance, 2026-11-24: what this swap left in the two vaults, for the next one's
@@ -1550,6 +1651,11 @@
 >         // 99 units in on the 1% tier: a 1-unit fee (rounded up), and neither share reaches a unit.
 >         assert_eq!(split(99, 10_000, 0, 104_000, 56_000), (1, 0, 0, 0));
 >     }
+=== src/states/mod.rs ===
+17a18,20
+> 
+> pub mod fair_price;
+> pub use fair_price::*;
 === src/states/pool.rs ===
 127a128,132
 >     ///

@@ -32,7 +32,7 @@ async function seedOverlays(page: Page) {
 async function visitTheFarm(page: Page) {
   await seedOverlays(page);
   await page.goto('/toweli');
-  await expect(page.locator('h1.heading-luxury:has-text("Farm TOWELI.")')).toHaveCount(1, { timeout: 20_000 });
+  await expect(page.locator('h1.heading-luxury:has-text("TOWELI.")')).toHaveCount(1, { timeout: 20_000 });
   expect(await stored(page)).toBe('toweli');
   await expect(towelie(page)).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('footer')).toContainText(FARM_SENTENCE);

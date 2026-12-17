@@ -18,7 +18,7 @@ import { signerScope, type VenueSwap } from './useVenueSwap';
  * connected wallet sent from this browser, by either route, that is not confirmed yet.
  * Its own chunk: the page asks for it only when one of those is on screen.
  */
-export default function VenueSwapFlow({ swap, extraReview, hold }: { swap: VenueSwap; extraReview?: ReactNode; hold?: { label: string } }) {
+export default function VenueSwapFlow({ swap, extraReview, hold }: { swap: VenueSwap; extraReview?: ReactNode; hold?: { label: string; onPress?: (what: 'begin' | 'abort' | 'sent') => void } }) {
   const { flow, api, cfg, signerState, pending } = swap;
   const cluster = cfg?.cluster ?? 'mainnet';
   const s = flow.state;
@@ -34,7 +34,7 @@ export default function VenueSwapFlow({ swap, extraReview, hold }: { swap: Venue
         title={signed ? 'A swap you sent is not confirmed yet' : LOST_HOLD_TITLE}
         lead={
           <>
-            <Notice tone="warn">It may still land. Buying again now could make you pay twice. Check it first.</Notice>
+            <Notice tone="warn">It may still land: buying again could pay twice. Check it first.</Notice>
             {signed && <Notice>{HELD_UNTIL}</Notice>}
             {lost && <Notice>{LOST_HELD_UNTIL}</Notice>}
           </>

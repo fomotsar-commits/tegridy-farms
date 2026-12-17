@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { isCreatedPool, type PoolEntry, type PoolView } from '../../../lib/solana/lp/poolFinder';
 import { REFERENCE_NAME, formatWhen, vaultFreezer, type PoolHealth, type PriceReference, type WithdrawalsState } from '../../../lib/solana/lp/poolHealth';
 import { feeRateText, formatSolPrice, priceText, quoteText, tokenText, tradeCostText, turnedDiff } from '../../../lib/solana/lp/format';
@@ -29,6 +29,8 @@ import { Notice, Row } from '../curve/ui';
 import { CARD, CARD_STYLE, DIVIDER, SHADOW } from '../curve/uiFormat';
 import { CardArt } from '../../ui/CardArt';
 import { FinePrint } from '../../ui/FinePrint';
+import { Tell } from '../../ui/Tell';
+import { shortCheckLine } from '../../../lib/solana/lp/shortWords';
 import { PoolTradeDialWhenOpen } from './PoolTradeDial';
 import { CoinName } from '../../ui/CoinName';
 import { AddLiquidityPanel } from './AddLiquidityPanel';
@@ -156,7 +158,7 @@ function PriceRows({ price, quote, unit }: { price: PoolHealth['price']; quote: 
       return (
         <>
           <Row label="Price here" value={here(price.pool)} mono={false} />
-          <Row label="Checked against" value="Nothing needed: nobody has traded since the launch program opened this pool at this price" mono={false} />
+          <Row label="Checked against" value="Nothing needed: untraded since launch, at its launch price" mono={false} />
         </>
       );
     case 'skipped':
@@ -267,15 +269,15 @@ function SheetPoolRows({ price, quote, unit, split }: { price: PoolHealth['price
 }
 
 /**
- * A wish that names this pool and cannot end in its Add form (PoolFinder `LpWish.pool`:
- * the pool refuses deposits, could not be checked or read, has a deposit pending, or
- * adding is paused). The card comes onto the screen and its heading takes focus, once,
- * so this pool's own reason is what the visitor reads, by eye, keyboard or screen
- * reader. Nothing else opens in its place.
+ * A wish naming this pool that cannot end in its Add form (PoolFinder `LpWish.pool`: refused,
+ * unchecked, unread, a deposit pending, or adding paused): nothing opens; the heading takes focus
+ * and the card comes onto the screen, once, so the visitor reads its reason by eye, keyboard or
+ * screen reader. In a layout effect, so both land in the commit that draws the reason; the ref
+ * keeps a Suspense boundary's re-show from repeating it (NOTES 2026-10-10).
  */
 function useShownOnce(showNow: number, onActed: ((n: number) => void) | undefined, card: RefObject<HTMLLIElement | null>, heading: RefObject<HTMLHeadingElement | null>, atTop = false) {
   const shown = useRef(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!showNow || shown.current === showNow) return;
     shown.current = showNow;
     heading.current?.focus({ preventScroll: true });
@@ -554,7 +556,9 @@ export function PoolCard({
             <p className={`text-[12px] font-semibold ${depositsHead.tone}`}>{depositsHead.title}</p>
             <div id={reasonsId}>
               {health.deposits.reasons.map((r) => (
-                <Notice key={r} tone={health.deposits.verdict === 'refused' && !health.restart ? 'bad' : 'warn'}>{r}</Notice>
+                <Notice key={r} tone={health.deposits.verdict === 'refused' && !health.restart ? 'bad' : 'warn'} short={shortCheckLine(r) ?? undefined}>
+                  {r}
+                </Notice>
               ))}
             </div>
             {/* Withdraw only (quotes.ts): its one line is among the reasons above; why, in the small print. */}
@@ -569,7 +573,9 @@ export function PoolCard({
               <div data-testid="lp-pool-warnings" className="space-y-1">
                 {health.deposits.verdict !== 'allowed' && <p className="text-amber-300/90 font-semibold">Warnings about this pool, apart from that:</p>}
                 {cardWarnings.map((w) => (
-                  <Notice key={w} tone="warn">{w}</Notice>
+                  <Notice key={w} tone="warn" short={shortCheckLine(w) ?? undefined}>
+                    {w}
+                  </Notice>
                 ))}
               </div>
             )}
@@ -795,14 +801,18 @@ function DepositOfferBlock({
               </button>
             )}
           </div>
-          {oneCoinOff && <p className="text-white/45 text-[11px]">Add with one coin is not offered for a token with a transfer fee: add both sides.</p>}
+          {oneCoinOff && (
+            <Tell short="No one-coin add: transfer fee">Add with one coin is not offered for a token with a transfer fee: add both sides.</Tell>
+          )}
           {(blockedByOther || blockedOne) && <Notice>Finish or close the open liquidity panel first.</Notice>}
           {/* The checks run again at Review, where they are said; nothing about them here (owner, 2026-10-17). */}
         </>
       )}
       {offer === 'restart' && (
         <>
-          <p className="text-white/75 text-[12px]">{RESTART_LINE}</p>
+          <Tell tone="warn" short="Pool emptied: restart at market price">
+            {RESTART_LINE}
+          </Tell>
           <button
             ref={addButton}
             type="button"
@@ -836,7 +846,11 @@ function OfferLine({ offer, health }: { offer: DepositOffer; health: PoolHealth 
     case 'paused-here':
       return <Notice>Adding liquidity from this site is paused. Removing it still works.</Notice>;
     case 'held':
-      return <Notice tone="warn">A deposit you sent to this pool is not confirmed yet (see the top of this section).</Notice>;
+      return (
+        <Notice tone="warn" short="Your deposit here is not confirmed yet">
+          A deposit you sent to this pool is not confirmed yet (see the top of this section).
+        </Notice>
+      );
     case 'checks':
       // Not about the outside price alone any more: a pool with no market price at all is
       // offered, with a warning. What stops it here is a check that could not be RUN (the
@@ -874,7 +888,9 @@ export function UnreadPoolCard({
       {shownFor > 0 && <WishWhy id={whyId} why="this pool could not be read just now. Press Add more liquidity on your position again in a minute." />}
       <div className="text-white/60 text-[11px] leading-relaxed space-y-2">
         <Row label="Pool address" value={entry.address} />
-        <Notice tone="warn">We could not read this pool ({entry.detail}). Nothing about it is checked.</Notice>
+        <Notice tone="warn" short="Pool not read: nothing checked">
+          We could not read this pool ({entry.detail}). Nothing about it is checked.
+        </Notice>
       </div>
     </li>
   );

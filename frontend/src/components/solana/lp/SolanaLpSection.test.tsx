@@ -330,7 +330,7 @@ describe('your positions', () => {
     mount(r, '/pools');
     const row = await screen.findByTestId('lp-position');
     expect(row).toHaveAttribute('data-pool', v.address);
-    expect(within(row).getByText('Your share: 25.0000% of the pool')).toBeInTheDocument();
+    expect(within(row).getByTestId('lp-position-row')).toHaveTextContent('25.0000%');
     // To the unit, whichever side of the pool SOL sorts to: one lamport and two token units, or two and one.
     expect(within(row).getByText('Worth now').nextElementSibling?.textContent).toMatch(/^0\.00000000[12] SOL and 0\.00000[12] \S+$/);
     expect(within(row).getByText('no problems found')).toBeInTheDocument();
@@ -367,7 +367,7 @@ describe('your positions', () => {
     const aside = await screen.findByTestId('lp-positions-set-aside');
     const rows = within(aside).getAllByTestId('lp-position');
     expect(rows.map((r) => r.getAttribute('data-pool-kind'))).toEqual(['other-pair', 'absent', 'not-a-pool']);
-    expect(rows[0]).toHaveTextContent(`Neither side of this pool is ${QUOTE_COINS_OR}. This site does not show those pools, so nothing about it is checked here.`);
+    expect(rows[0]).toHaveTextContent('This pool is priced in a coin this site never prices a pool in (one that keeps back part of every transfer, say). This site does not show those pools, so nothing about it is checked here.');
     expect(rows[0]).toHaveTextContent(t0);
     expect(rows[1]).toHaveTextContent(/could not be confirmed on chain/);
     expect(rows[2]).toHaveTextContent(/not owned by the pool program/);

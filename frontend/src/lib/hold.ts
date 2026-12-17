@@ -36,6 +36,10 @@ export const HOLD_WORDS = {
   sell: (coin: string) => `Hold to sell ${coin}`,
   /** Before a coin is picked: the button is off, and says what it will be. */
   buyNone: 'Hold to buy',
+  /** The add's last press, the deposit: the island's floor page (HOLD THE FLOOR, the owner's go 11-28). */
+  floor: 'Hold the floor',
+  /** An add with one coin is two signatures: step 1 swaps half of it. Said as what it is (step 2a's ruling 11-29: the press that opens the wallet). */
+  swapStep: 'Hold to swap, step 1 of 2',
   keep: 'Keep holding',
   letGo: 'Let go',
   opening: 'Opening your wallet',

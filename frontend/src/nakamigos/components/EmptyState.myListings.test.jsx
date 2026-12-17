@@ -39,6 +39,6 @@ describe("myListings empty state", () => {
     expect(text).not.toMatch(/list .*on opensea/i);
 
     // ...and it names the source it actually queries.
-    expect(text).toMatch(/tegridy order book/i);
+    expect(text).toMatch(/our order book/i);
   });
 });

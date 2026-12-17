@@ -12,6 +12,7 @@ import {
 } from '../../../lib/launcher/solana/curve';
 import { CardArt } from '../../ui/CardArt';
 import { FinePrint } from '../../ui/FinePrint';
+import { Tell } from '../../ui/Tell';
 import { Card, Row } from './ui';
 import { feeSplitLabel } from './uiFormat';
 
@@ -19,35 +20,41 @@ import { feeSplitLabel } from './uiFormat';
 // here from CurveLaunchPage so the per-launch page draws the same card. The words
 // and the numbers are unchanged.
 
-const PHASE_COPY: Record<LaunchPhase['kind'], { label: string; line: string }> = {
+const PHASE_COPY: Record<LaunchPhase['kind'], { label: string; line: string; short?: string }> = {
   'not-deployed': { label: 'Not deployed', line: 'The program does not exist on chain.' },
   'not-a-program': {
     label: 'Not a program',
+    short: 'Nothing deployed at this address',
     line: 'Something occupies the program address but is not executable. Nothing has been deployed, so there is nothing to look up.',
   },
   closed: {
     label: 'Program closed',
+    short: 'Program closed: its launches are unreachable',
     line: 'The program that ran at this address has been closed and its bytecode deleted. Any launch it held is unreachable — not empty, unreachable.',
   },
   unreadable: { label: "Couldn't read", line: 'A read failed. This is not a statement about the launch.' },
   'protocol-not-initialized': {
     label: 'Protocol not initialised',
+    short: 'Program not set up yet',
     line: 'The program exists but has not been set up yet. Not a problem with this token.',
   },
   'pre-launch': {
     label: 'No curve for this mint',
+    short: 'Nothing launched on this mint',
     line: 'Nothing has been launched on this mint. That is different from a launch that has raised nothing.',
   },
   trading: { label: 'Bonding', line: 'Buys and sells both run against the curve.' },
   'at-target': {
     label: 'At target, still raising the migration reserve',
+    short: 'Target met. Buys and sells still work',
     line: 'The graduation target is met but the reserve that pays for migration is not yet full. Buys and sells both still work.',
   },
   'awaiting-migration': {
     label: 'Fully funded — awaiting migration',
+    short: 'Buys finished, sells work. Not graduated yet',
     line: 'Buys are finished. Selling still works, and anyone may call migration. It has NOT graduated yet.',
   },
-  graduated: { label: 'Graduated', line: 'Liquidity has moved to the AMM pool. The curve is closed; trade the pool instead.' },
+  graduated: { label: 'Graduated', short: 'Curve closed: trade the pool instead', line: 'Liquidity has moved to the AMM pool. The curve is closed; trade the pool instead.' },
 };
 
 const NOT_LOOKED_UP = { label: 'Not looked up yet', line: 'Look up a launch by its token address to read its curve.' };
@@ -87,7 +94,7 @@ export function CurveStateCard({
           </span>
         )}
       </div>
-      <p>{p.line}</p>
+      {'short' in p && typeof p.short === 'string' ? <Tell short={p.short}>{p.line}</Tell> : <p>{p.line}</p>}
       {phase.kind === 'unreadable' && !notYet && <p className="text-amber-300/90 break-all">{phase.detail}</p>}
 
       {curve ? (
@@ -129,6 +136,7 @@ function CurveNumbers({
   const reserveStatus = curve.platformReserveReleased
     ? `paid when this token was created, to ${treasury.name}`
     : 'this curve account does not record it as paid';
+  const reserveShort = curve.platformReserveReleased ? 'Platform reserve: paid at creation' : 'Platform reserve: not recorded as paid';
   const split = feeSplitLabel(curve.creatorFeeShareBps);
   // Spot is an exact numerator/denominator pair so nothing is rounded on the way
   // out. `spotPriceLabel` decides the UNIT, and refuses to assume 9 decimals.
@@ -144,10 +152,10 @@ function CurveNumbers({
     // a stale virtual price next to the live pool. Show the terms only.
     return (
       <div className="space-y-2 pt-1" data-testid="curve-closed">
-        <p className="text-white/70">
+        <Tell short="Curve closed: the price is the pool's now">
           The curve closed at graduation. Its reserves moved to the pool, so the price is the pool&apos;s, not the
           curve&apos;s.
-        </p>
+        </Tell>
         <Row label="Graduation target" value={`${formatSol(curve.graduationTargetLamports)} SOL`} />
         <Row label="Trade fee (on the curve)" value={`${(Number(curve.tradeFeeBps) / 100).toFixed(2)}%`} />
         <Row label="Fee split (on the curve)" value={split ?? '—'} mono={false} />
@@ -156,10 +164,10 @@ function CurveNumbers({
           value={curve.platformReserveTokens === 0n ? 'none' : reserve.text}
         />
         {curve.platformReserveTokens > 0n && (
-          <p className="text-white/40 text-[10px]">
+          <Tell short={reserveShort}>
             Platform reserve: {reserveStatus}. It was never part of what the curve sells, and it never goes into the
             pool.
-          </p>
+          </Tell>
         )}
       </div>
     );
@@ -183,10 +191,10 @@ function CurveNumbers({
           </span>
         </div>
         {progress === null ? (
-          <p className="text-amber-300/90 text-[10px]">
+          <Tell tone="warn" short="Progress not computed: not 0%">
             Progress could not be computed from this curve&apos;s own terms, so none is shown. That is a refusal, not
             0%.
-          </p>
+          </Tell>
         ) : (
           <>
             <div
@@ -198,10 +206,10 @@ function CurveNumbers({
             >
               <div className="h-full bg-[var(--color-stan)]" style={{ width: `${Math.min(100, progress * 100)}%` }} />
             </div>
-            <p className="text-white/40 text-[10px] mt-1">
+            <Tell short={`${formatSol(curve.realSolReserves)} of ${ceiling.ok ? formatSol(ceiling.value) : '—'} SOL. Buying stops there`} className="mt-1">
               {formatSol(curve.realSolReserves)} of {ceiling.ok ? formatSol(ceiling.value) : '—'} SOL. Buying stops there:
               the graduation target plus a small amount that pays for opening the pool.
-            </p>
+            </Tell>
           </>
         )}
       </div>
@@ -217,10 +225,10 @@ function CurveNumbers({
         value={curve.platformReserveTokens === 0n ? 'none' : reserve.text}
       />
       {curve.platformReserveTokens > 0n && (
-        <p className="text-white/40 text-[10px]">
+        <Tell short={reserveShort}>
           Platform reserve: {reserveStatus}. It was never part of what the curve sells, and it never goes into the
           pool.
-        </p>
+        </Tell>
       )}
       <Row label="Spot price" value={spot === null ? '—' : `${spot.value} ${spot.unit}`} />
       <FinePrint>

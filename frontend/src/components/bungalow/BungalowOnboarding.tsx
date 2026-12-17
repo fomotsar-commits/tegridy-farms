@@ -4,6 +4,7 @@ import { Modal } from '../ui/Modal';
 import type { Bungalow, BungalowIdentity } from '../../lib/bungalows';
 import { stakePoolMembersOnly } from '../../lib/bungalows';
 import { pageArt } from '../../lib/artConfig';
+import { FinePrint } from '../ui/FinePrint';
 
 /**
  * First-visit welcome for a token-first bungalow (Bayla). Replaces the
@@ -52,23 +53,29 @@ export function BungalowOnboarding({
   };
 
   const membersOnly = stakePoolMembersOnly(bungalow);
-  const steps = [
+  // `short`: the step in a line, in view; its full body one press away (owner, 2026-12-15).
+  const steps: { title: string; body: string; short?: string }[] = [
     {
       title: `Welcome to the ${bungalow.name} bungalow`,
       body: `${bungalow.identity.heroCopy}`,
     },
     {
       title: 'Live today',
+      short: `Trade ${bungalow.symbol}, scan it, and check any wallet's heat.`,
       body: `Trade ${bungalow.symbol}, scan it on the two-chain scanner, and check any wallet's heat — the island's held-time oracle. Time held is what counts.`,
     },
     membersOnly ? {
       title: 'The lock ladder',
+      short: `${bungalow.symbol} stakes on the venue's lock ladder. Rewards shown only if on-chain.`,
       body: `${bungalow.symbol} staking runs on the venue's own lock ladder, and the farm page reads it directly. A dry vault reads as a real zero, so nothing here will ever advertise rewards that are not already on-chain.`,
     } : {
       title: 'The lighthouse pool',
       // Branch on the same registry fact that flips the farm page live —
       // "being built" was still showing in prod after the pool shipped
       // (2026-08-27 audit).
+      short: bungalow.stakePool
+        ? `${bungalow.symbol} staking is live in the lighthouse pool.`
+        : `${bungalow.symbol} staking ships once its pool is funded.`,
       body: bungalow.stakePool
         ? `${bungalow.symbol} staking is live — the lighthouse pool is on-chain and the farm page reads it directly. A dry vault reads as a real zero, so nothing here will ever advertise rewards that are not already on-chain.`
         : `${bungalow.symbol} staking is being built. It ships only when its pool is deployed, verified and funded — a dry pool must read as a real zero, so nothing here will ever advertise rewards that are not already on-chain.`,
@@ -79,7 +86,16 @@ export function BungalowOnboarding({
 
   return (
     <Modal open={open} onClose={close} title={current.title} art={pageArt('bungalow-lore', 0).src}>
-      <p className="text-white/90 text-[13px] leading-relaxed whitespace-pre-line mb-5">{current.body}</p>
+      {current.short ? (
+        <div className="mb-5">
+          <p className="text-white/90 text-[13px] leading-relaxed m-0">{current.short}</p>
+          <FinePrint summary="More">
+            <p className="whitespace-pre-line">{current.body}</p>
+          </FinePrint>
+        </div>
+      ) : (
+        <p className="text-white/90 text-[13px] leading-relaxed whitespace-pre-line mb-5">{current.body}</p>
+      )}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5" aria-label={`Step ${step + 1} of ${steps.length}`}>
           {steps.map((_, i) => (

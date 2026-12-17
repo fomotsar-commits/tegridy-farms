@@ -13,6 +13,7 @@ import { OwnerAdminPanelV2 } from './OwnerAdminPanelV2';
 // `javascript:` / `file:` / `data:text/html` URI never lands as a clickable href.
 import { resolveSafeUrl } from '../../lib/imageSafety';
 import { IpfsImg } from '../IpfsImg';
+import { Tell } from '../ui/Tell';
 
 /// Detail view for TegridyDropV2 clones — mirrors the legacy v1
 /// `CollectionDetail` layout but consumes `useNFTDropV2`, renders the
@@ -307,11 +308,11 @@ export function CollectionDetailV2({
                 </svg>
                 <div className="flex-1">
                   <p className="text-red-200 text-sm font-semibold mb-1">Sale cancelled {'\u2014'} refunds are open</p>
-                  <p className="text-red-100/80 text-xs leading-relaxed">
+                  <Tell tone="bad" short="Minting is off. Refunds cannot be blocked">
                     The creator ended this drop. Minting is disabled. If you previously paid in, you can
                     pull your funds back now. Refunds are pull-pattern (non-custodial) and cannot be
                     blocked.
-                  </p>
+                  </Tell>
                   {drop.canRefund ? (
                     <div className="mt-3 flex items-center gap-3 flex-wrap">
                       <span className="text-red-100 text-xs font-mono">
@@ -460,10 +461,10 @@ export function CollectionDetailV2({
                         placeholder="10"
                         className={`${INPUT} font-mono text-xs`}
                       />
-                      <span className="text-[10px] text-white mt-1 block">
+                      <Tell short="Must match the cap in your proof" className="mt-1">
                         Per-wallet cap encoded into your merkle leaf. Must match the value
                         the project used when generating your proof.
-                      </span>
+                      </Tell>
                     </div>
                   </m.div>
                 )}
@@ -483,18 +484,18 @@ export function CollectionDetailV2({
                   role="status"
                 >
                   {drop.priceUnread && (
-                    <p>
+                    <Tell tone="warn" short="Mint price not read. Minting held">
                       The mint price could not be read — the network did not answer. This is
                       not a statement that this mint is free. Reload before minting; the
                       button stays disabled until the price is known.
-                    </p>
+                    </Tell>
                   )}
                   {drop.saleStateUnread && (
-                    <p data-testid="collection-detail-v2-state-unread">
+                    <Tell tone="warn" testId="collection-detail-v2-state-unread" short="Sale state not read. Minting held">
                       The sale's state — its phase, pause switch, supply and per-wallet cap —
                       could not be read. This is not a statement that minting is closed, open,
                       paused or sold out. The button stays disabled until it is known.
-                    </p>
+                    </Tell>
                   )}
                   <button
                     type="button"

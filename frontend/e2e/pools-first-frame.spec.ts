@@ -253,7 +253,7 @@ for (const address of [PLAIN, LP_DOOR]) {
   });
 }
 
-/** HTML frame, the route's fallback, the host's fallback, then the page: nothing moves at any swap. */
+/** HTML frame, the route's fallback, then the page, the host drawing nothing of its own: nothing moves at any swap. */
 async function expectHandoffHolds(page: Page, address: string) {
   const door = address === LP_DOOR;
   await holdTheChain(page);
@@ -276,13 +276,16 @@ async function expectHandoffHolds(page: Page, address: string) {
   near(await rect(page, `${busy} h1`), heading, "the route's fallback moved the heading");
   if (line) near(await rect(page, `${busy} [role="status"]`), line, "the route's fallback moved the door's line");
 
-  // The host arrives with its strip; the page's own chunk has not.
+  // The host arrives and asks for the page's chunk. It has no fallback of its own (PageSuspense.tsx): the route's
+  // stays, with no strip yet, and the strip comes with the page (island answer forty §6 D: one swap fewer).
+  const pageAsked = page.waitForRequest('**/assets/PoolsPage-*.js', { timeout: 60_000 });
   releaseHost();
-  const panel = 'main#main-content [role="tabpanel"] [aria-busy="true"]';
-  await expect(page.locator(`${panel} h1`)).toHaveText(HEADING, { timeout: 60_000 });
-  await expect(page.getByRole('tab', { name: 'Add / Remove', exact: true })).toBeVisible();
-  near(await rect(page, `${panel} h1`), heading, "the host's fallback moved the heading");
-  if (line) near(await rect(page, `${panel} [role="status"]`), line, "the host's fallback moved the door's line");
+  await pageAsked;
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await expect(page.locator(`${busy} h1`)).toHaveText(HEADING);
+  await expect(page.locator('main#main-content [role="tabpanel"]')).toHaveCount(0);
+  near(await rect(page, `${busy} h1`), heading, "the host moved the heading");
+  if (line) near(await rect(page, `${busy} [role="status"]`), line, "the host moved the door's line");
 
   // The page.
   releasePage();
@@ -295,13 +298,13 @@ async function expectHandoffHolds(page: Page, address: string) {
 
   await expect.poll(async () => (await readWatch(page)).done, { timeout: 15_000 }).toBe(true);
   const w = await readWatch(page);
-  expect(w.gaps, 'moments with no heading on screen across the three swaps').toEqual([]);
+  expect(w.gaps, 'moments with no heading on screen across the two swaps').toEqual([]);
   expect(w.loading, 'a skeleton or "Loading" entered the page').toEqual([]);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 }
 
 for (const [name, address] of [['/pools', PLAIN], ['/pools with a coin in the address', WITH_COIN], ['the LP door', LP_DOOR]] as const) {
-  test(`the handoff keeps ${name} where it was, from HTML to fallback to host to page`, async ({ page }) => {
+  test(`the handoff keeps ${name} where it was, from HTML to fallback to page`, async ({ page }) => {
     test.slow();
     await expectHandoffHolds(page, address);
   });
@@ -376,17 +379,26 @@ test("on the phone throttle, a room's add link paints its heading under 1 s and 
   expect(w.paint!, 'the heading painted too late').toBeLessThan(1_000);
 });
 
-test('a later visit to /pools is a navigation: the skeleton it always had, never the frame', async ({ page }) => {
+test('a later visit to /pools is a navigation: the page you were on stays until /pools is here, never the frame', async ({ page }) => {
   await holdTheChain(page);
   const releaseHost = await hold(page, '**/assets/PoolsHostPage-*.js');
   await page.goto('/swap');
-  await expect(page.locator('main#main-content')).toBeVisible({ timeout: 30_000 });
+  // /swap is all here first: a skeleton still up from its own first load is not this test's.
+  await expect(page.locator('main#main-content [data-route-loading]')).toHaveCount(0, { timeout: 30_000 });
+  const before = page.locator('main#main-content').locator('h1, h2, [role="tablist"]').first();
+  await expect(before).toBeVisible();
+  const swapMark = await before.evaluate((el) => el.outerHTML.slice(0, 200));
+  const hostAsked = page.waitForRequest('**/assets/PoolsHostPage-*.js', { timeout: 30_000 });
   await page.evaluate(() => {
     window.history.pushState({}, '', '/pools');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
-  await expect(page.locator('main#main-content [aria-label="Loading swap"]')).toBeVisible({ timeout: 30_000 });
+  await hostAsked;
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  // Island answer forty §6 D: no skeleton, no frame, and the /swap page itself still on screen.
+  await expect(page.locator('main#main-content [data-route-loading]')).toHaveCount(0);
   await expect(page.locator('main#main-content [aria-busy="true"] h1')).toHaveCount(0);
+  expect(await before.evaluate((el) => el.outerHTML.slice(0, 200))).toBe(swapMark);
   releaseHost();
   await expect(page.locator('main#main-content h1').first()).toHaveText(HEADING, { timeout: 60_000 });
 });

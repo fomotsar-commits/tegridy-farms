@@ -26,6 +26,7 @@ import { key } from '../../../lib/solana/lp/testkit.fixture';
 import type { LpWriteApi, Prepared } from '../curve/ports';
 import { TIER1_ADDRESS, fakeLpApi, LP_PROGRAM, readyFacts, unusedGateRpc } from './fakeLpWriteApi.fixture';
 import { realToken, reasonText } from './anyToken.fixture';
+import { expectTold, figure } from '../../../test/tell';
 
 // web3's address derivation cannot run under jsdom: the public tier's address is the fixture's fixed key.
 vi.mock('../../../lib/solana/cpswap/program', async (orig) => {
@@ -70,19 +71,19 @@ const freezableCopy = realToken(MINT, { freeze: FREEZER, name: 'BOBO', symbol: '
 const feeToken = realToken(MINT, { transferFee: true });
 const hookToken = realToken(MINT, { transferHook: true });
 
-const STANDARD = Object.fromEntries(QUOTE_COINS.map((q) => [q.symbol, key().toBase58()])) as Record<QuoteSymbol, string>;
+const STANDARD = Object.fromEntries(QUOTE_COINS.map((q) => [q.symbol, key().toBase58()])) as Record<string, string>;
 function noPools(): PoolSearchRead {
   const coins = quotesFor(M);
   return {
     kind: 'ok',
     search: {
       mint: M,
-      known: { launchPool: key().toBase58(), standard: coins.map((q) => ({ index: 1, config: TIER1_ADDRESS.toBase58(), address: STANDARD[q.symbol], quote: q.mint })) },
+      known: { launchPool: key().toBase58(), standard: coins.map((q) => ({ index: 1, config: TIER1_ADDRESS.toBase58(), address: STANDARD[q.symbol as QuoteSymbol], quote: q.mint })) },
       index: { kind: 'ok', pools: [], truncated: false },
       pools: [],
       otherPairs: 0,
       launchTierPools: [],
-      knownState: Object.fromEntries(coins.map((q) => [STANDARD[q.symbol], 'absent' as const])),
+      knownState: Object.fromEntries(coins.map((q) => [STANDARD[q.symbol as QuoteSymbol], 'absent' as const])),
       chainNow: 1_000n,
     },
   };
@@ -146,7 +147,8 @@ async function pair(panel: HTMLElement, symbol: QuoteSymbol) {
 }
 
 const coinBox = (p: HTMLElement, symbol: QuoteSymbol) => within(p).getByLabelText(`${symbol} to put in`);
-const tokens = (p: HTMLElement) => within(p).getByLabelText('Tokens to put in');
+// The token's own box: CORN, or "fake BOBO" for a copy (identity.ts `tokenTicker`), never the real one's name.
+const tokens = (p: HTMLElement) => within(p).getByLabelText(/^(CORN|fake BOBO) to put in$/);
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
 const reviewButton = (p: HTMLElement) => within(p).getByRole('button', { name: 'Review: open the pool' });
 const market = (p: HTMLElement) => within(p).getByTestId('lp-create-market');
@@ -183,9 +185,9 @@ describe('the token’s own card', () => {
     expect(within(card).getByTestId('token-safety-verdict')).toHaveTextContent(/^Allowed, with warnings$/);
     expect(card).not.toHaveTextContent(/blocked/i);
     const sentence = within(card).getByText(reasonText(freezable, 'freeze-authority'));
-    // Amber is a warning; rose is a block.
-    expect(sentence).toHaveClass('text-amber-300/90');
-    expect(sentence).not.toHaveClass('text-rose-300/90');
+    // Warn is a warning; bad is a block. Folded under its short line (shortWords.ts), which says the fact.
+    expect(sentence.closest('.tell')).toHaveAttribute('data-tone', 'warn');
+    expect(sentence.closest('.tell')).toHaveTextContent('Creator can freeze it');
   });
 
   // Owner ruling 2026-10-07: "Blocked on this site" was the wrong wording. The token is not
@@ -196,7 +198,7 @@ describe('the token’s own card', () => {
     const card = await screen.findByTestId('token-safety');
     expect(card).toHaveAttribute('data-verdict', 'blocked');
     expect(within(card).getByTestId('token-safety-verdict')).toHaveTextContent(/^This site does not open or add to pools for this token$/);
-    expect(within(card).getByText(reasonText(hookToken, 'extension'))).toHaveClass('text-rose-300/90');
+    expect(within(card).getByText(reasonText(hookToken, 'extension')).closest('.tell')).toHaveAttribute('data-tone', 'bad');
     // No sentence a visitor reads on the page calls the token blocked: the card, the
     // Open-a-pool card under it, and the line a screen reader is read.
     expect(card).not.toHaveTextContent(/blocked/i);
@@ -213,7 +215,7 @@ describe('all of it at once: a freezable copy with no market price, paired with 
     const outsidePrice = vi.fn((mint: string) => (mint === M ? Promise.resolve(NO_ROUTE) : new Promise<OutsidePrice>(() => {})));
     const r = readers(freezableCopy, { outsidePrice });
     mount(r, { prepareLpCreate });
-    const { card, panel } = await openPanel();
+    const card = await settled('offer');
 
     // ── the card: each warning, before any button ──
     const cautions = within(card).getByTestId('lp-create-cautions');
@@ -221,17 +223,23 @@ describe('all of it at once: a freezable copy with no market price, paired with 
     const freezeWarning = reasonText(freezableCopy, 'freeze-authority');
     expect(copyWarning).toContain(`NOT the real BOBO (whose mint is ${BOBO_REAL_MINT})`);
     expect(freezeWarning).toContain(`freeze authority ${FREEZER.toBase58()}`);
-    expect(cautions).toHaveTextContent(copyWarning);
-    expect(cautions).toHaveTextContent(freezeWarning);
-    expect(cautions).toHaveTextContent(
+    // Each says its fact in view, with its whole sentence one press away.
+    expectTold(cautions, 'Copies a well-known name', copyWarning);
+    expectTold(cautions, 'Creator can freeze it', freezeWarning);
+    expectTold(
+      cautions,
+      /No market price/,
       'Jupiter has no market price for this token, so there is nothing to compare an opening price with. If you open a pool, you set its first price yourself.',
     );
-    expect(after(cautions, within(card).getByRole('button', { name: 'Open a pool' }))).toBe(true);
+    const open = within(card).getByRole('button', { name: 'Open a pool' });
+    expect(after(cautions, open)).toBe(true);
     expect(card).not.toHaveTextContent(/does not open pools|opens pools only for tokens/);
     // The token's own card does not call it blocked either.
     expect(screen.getByTestId('token-safety')).toHaveAttribute('data-verdict', 'warn');
 
     // ── the form, on USDC ──
+    fireEvent.click(open);
+    const panel = await screen.findByTestId('lp-create-panel');
     await pair(panel, 'USDC');
     // The coin's price was not asked for at all: there is nothing to compare.
     expect(outsidePrice).not.toHaveBeenCalledWith(USDC, expect.anything());
@@ -248,22 +256,26 @@ describe('all of it at once: a freezable copy with no market price, paired with 
     expect(copyLine).toContain('It calls itself by a well-known token’s name but has a different mint');
     expect(freezeLine).toContain('Its creator can freeze it inside the pool you open');
     const early = within(panel).getByTestId('lp-create-warnings');
-    expect(early).toHaveTextContent(copyLine!);
-    expect(early).toHaveTextContent(freezeLine!);
+    expectTold(early, 'Copies a well-known name', copyLine!);
+    expectTold(early, 'Creator can freeze it in the pool', freezeLine!);
     expect(early).not.toHaveTextContent(NO_MARKET_FORM);
 
     type(coinBox(panel, 'USDC'), '50');
     type(tokens(panel), '25');
     expect(price(panel)).toHaveAttribute('data-price', 'no-market');
     expect(price(panel)).toHaveTextContent('Your opening price: 1 token = 2 USDC. There is no market price to compare it with.');
+    // In view: the price, in the copy's own name, and that nothing checks it.
+    expect(within(price(panel)).getByText('1 fake BOBO = 2 USDC')).toBeVisible();
+    expect(within(price(panel)).getByText('No market price: you set the first price')).toBeVisible();
     const warnings = within(panel).getByTestId('lp-create-warnings');
     expect(warnings).toHaveTextContent(copyLine!);
     expect(warnings).toHaveTextContent(freezeLine!);
     expect(warnings).toHaveTextContent(NO_MARKET_FORM);
     // Three warnings, each its own notice, each a warning in tone.
-    const notices = [...warnings.querySelectorAll('p')];
-    expect(notices.map((p) => p.textContent)).toEqual([copyLine, freezeLine, NO_MARKET_FORM]);
-    for (const p of notices) expect(p).toHaveClass('text-amber-300/90');
+    const notices = [...warnings.querySelectorAll('.tell')];
+    expect(notices.map((p) => p.querySelector('.tell-full')!.textContent)).toEqual([copyLine, freezeLine, NO_MARKET_FORM]);
+    for (const p of notices) expect(p).toHaveAttribute('data-tone', 'warn');
+    expectTold(warnings, 'No market price to check against', NO_MARKET_FORM);
     // Under the boxes and above Review.
     expect(after(tokens(panel), warnings)).toBe(true);
     expect(after(warnings, reviewButton(panel))).toBe(true);
@@ -272,7 +284,7 @@ describe('all of it at once: a freezable copy with no market price, paired with 
     expect(warnings).not.toHaveTextContent('SOL');
 
     // A warning never switches Review off.
-    expect(within(panel).getByRole('alert')).toHaveTextContent('');
+    expect(within(panel).getByRole('alert')).toBeEmptyDOMElement();
     expect(within(panel).queryByTestId('lp-review-why')).toBeNull();
     expect(reviewButton(panel)).toBeEnabled();
     await act(async () => {
@@ -312,14 +324,18 @@ describe('a freezable copy that HAS a market price, opened off the market in USD
     expect(price(panel)).toHaveAttribute('data-price', 'disagrees');
     const warnings = within(panel).getByTestId('lp-create-warnings');
     const [copyLine, freezeLine] = tokenReasons(freezableCopy, 'pools').warned;
-    expect([...warnings.querySelectorAll('p.text-amber-300\\/90')].map((p) => p.textContent)).toEqual([
+    for (const t of warnings.querySelectorAll('.tell')) expect(t).toHaveAttribute('data-tone', 'warn');
+    expect([...warnings.querySelectorAll('.tell-full')].map((p) => p.textContent)).toEqual([
       copyLine,
       freezeLine,
       'Your opening price is 50.0% above the market price (Jupiter). The first trades would move it to the market price, at your cost.',
       // (√75 − √(25 × 2))² USDC = 2.525512… USDC, rounded up to USDC's smallest unit.
       'At these amounts, a move back to the market price would take up to about 2.525513 USDC of what you put in. That is an estimate.',
     ]);
-    expect(within(warnings).getByRole('button', { name: 'Match the market price' })).toBeEnabled();
+    // In view: how far off, and what it could cost, in USDC.
+    expect(within(warnings).getByText('Opening 50.0% above market')).toBeVisible();
+    expect(within(warnings).getByText(/^That could cost you up to about 2\.52\d* USDC$/)).toBeVisible();
+    expect(within(panel).getByRole('button', { name: 'Match the market price' })).toBeEnabled();
     expect(reviewButton(panel)).toBeEnabled();
     await act(async () => {
       fireEvent.click(reviewButton(panel));
@@ -338,26 +354,31 @@ describe('one warning at a time, on SOL', () => {
       'Its creator can freeze it inside the pool you open, and while it is frozen nobody can take liquidity out, you included. They can also freeze your own account for the token.',
     );
     const warnings = within(panel).getByTestId('lp-create-warnings');
-    expect(warnings).toHaveTextContent(freezeLine!);
+    expectTold(warnings, 'Creator can freeze it in the pool', freezeLine!);
     expect(after(coinBox(panel, 'SOL'), warnings)).toBe(true);
     type(coinBox(panel, 'SOL'), '1');
     type(tokens(panel), '100');
     expect(price(panel)).toHaveAttribute('data-price', 'agrees');
     // At the market there is no price warning and no Match in the warnings: only the token's line.
-    expect([...within(panel).getByTestId('lp-create-warnings').querySelectorAll('p')].map((p) => p.textContent)).toEqual([freezeLine]);
+    expect([...within(panel).getByTestId('lp-create-warnings').querySelectorAll('.tell-full')].map((p) => p.textContent)).toEqual([freezeLine]);
     expect(within(within(panel).getByTestId('lp-create-warnings')).queryByRole('button')).toBeNull();
     expect(reviewButton(panel)).toBeEnabled();
   });
 
-  it('a copy of a well-known name: the same, and the form still asks to check the address', async () => {
+  it('a copy of a well-known name: the same, the form names it "fake BOBO" wherever it names it, and still asks to check the address', async () => {
     mount(readers(copy));
     const { panel } = await openPanel();
     await within(panel).findByRole('button', { name: 'Max SOL' });
     expect(within(panel).getByText('Calls itself').nextElementSibling).toHaveTextContent('BOBO (BOBO)');
     expect(panel).toHaveTextContent('Check this is the token you mean: compare the address with the one its project publishes. Names can be copied.');
     const [copyLine] = tokenReasons(copy, 'pools').warned;
-    expect(within(panel).getByTestId('lp-create-warnings')).toHaveTextContent(copyLine!);
+    expectTold(within(panel).getByTestId('lp-create-warnings'), 'Copies a well-known name', copyLine!);
+    // Its own box, its side of the tank and its price: never "BOBO" alone, which is the real one's name.
+    expect(within(panel).getByLabelText('fake BOBO to put in')).toBeVisible();
+    expect(within(panel).queryByLabelText('BOBO to put in')).toBeNull();
+    expect(within(panel).getByTestId('lp-create-pour-tap-b')).toHaveAccessibleName('Hold to pour fake BOBO');
     type(coinBox(panel, 'SOL'), '1');
+    expect(within(price(panel)).getByText('1 fake BOBO = 0.01 SOL')).toBeVisible();
     type(tokens(panel), '100');
     expect(reviewButton(panel)).toBeEnabled();
   });
@@ -391,7 +412,7 @@ describe('Review is described by the warnings above it', () => {
     expect(reviewButton(panel)).toHaveAttribute('aria-describedby', warnings.id);
     // What a screen reader says with the button: the block's own words.
     const [freezeLine] = tokenReasons(freezable, 'pools').warned;
-    expect(reviewButton(panel)).toHaveAccessibleDescription(freezeLine!);
+    expect(reviewButton(panel)).toHaveAccessibleDescription(`Creator can freeze it in the pool ${freezeLine}`);
   });
 
   it('a clean token: described by nothing; a price typed off the market brings the block and the description, and back at the market both go', async () => {
@@ -425,7 +446,7 @@ describe('a token that charges a transfer fee', () => {
     expect(card).toHaveAttribute('data-verdict', 'warn');
     expect(within(card).getByTestId('token-safety-verdict')).toHaveTextContent(/^Allowed, with warnings$/);
     for (const code of ['transfer-fee', 'transfer-fee-mutable']) {
-      expect(within(card).getByText(reasonText(feeToken, code))).toHaveClass('text-amber-300/90');
+      expect(within(card).getByText(reasonText(feeToken, code)).closest('.tell')).toHaveAttribute('data-tone', 'warn');
     }
   });
 
@@ -436,14 +457,16 @@ describe('a token that charges a transfer fee', () => {
     const lines = tokenReasons(feeToken, 'pools').warned;
     expect(lines).toHaveLength(2);
     const warnings = within(panel).getByTestId('lp-create-warnings');
-    for (const line of lines) expect(warnings).toHaveTextContent(line);
+    expectTold(warnings, 'Keeps part of every transfer', lines[0]!);
+    expectTold(warnings, 'Its transfer fee can be raised', lines[1]!);
     type(coinBox(panel, 'SOL'), '1');
     type(tokens(panel), '100');
     // 5 of the 100 typed are kept: the pool opens with 95, so at 1 SOL it opens above the market's 0.01.
+    expect(figure(panel, 'CORN transfer fee')).toBe('5%');
     expect(within(panel).getByTestId('lp-create-preview')).toHaveTextContent(/5 of those tokens \(5%\), kept by the token for its fee collector; the pool starts with 95/);
     expect(price(panel)).toHaveAttribute('data-price', 'disagrees');
     // Matching the market keeps the tokens typed last and prices what REACHES the pool: 95 tokens at 0.01 is 0.95 SOL, not 1.
-    fireEvent.click(within(within(panel).getByTestId('lp-create-warnings')).getByRole('button', { name: 'Match the market price' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Match the market price' }));
     expect(tokens(panel)).toHaveValue('100');
     expect(coinBox(panel, 'SOL')).toHaveValue('0.95');
     expect(price(panel)).toHaveAttribute('data-price', 'agrees');
@@ -483,6 +506,8 @@ describe('what still stops an opening', () => {
     // The token's own warnings are still said. The unread price is not one of them.
     const warnings = within(panel).getByTestId('lp-create-warnings');
     expect(warnings).not.toHaveTextContent(/no market price|market price \(Jupiter\)/);
-    expect(warnings.querySelectorAll('p')).toHaveLength(2);
+    expect(warnings.querySelectorAll('.tell')).toHaveLength(2);
+    // And it is said in view, beside the price.
+    expect(within(price(panel)).getByText('Market price not read')).toBeVisible();
   }, LONG);
 });

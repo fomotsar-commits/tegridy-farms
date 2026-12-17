@@ -15,6 +15,422 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-10: a step sent from one wallet was judged by whichever wallet was on screen
+
+**Believed:** a form's pending wrap or approval belongs to the form, so after a wallet switch the
+wallet on screen can wait on it, prove it and be told about it.
+
+**Measured** (NFT lending, #1448 and #1463: vitest with the wagmi double, and a read-only walk
+at 390 on `vite preview` with a stub wallet): the other wallet's WETH was taken as proof the step
+landed, its button was held as "Wrapping..." for a step it never sent, the notices spoke to it,
+and back on the sender within the app's 30 s read cache the same step was offered again. Freed,
+the other wallet's press of the same step replaced the first one's transaction in wagmi's one
+write slot, and nothing more was said about it. A card listed per wallet left with the switch.
+
+**Do:** new forms copy this policy: keep the earlier wallet's transaction through a switch and tie
+everything about it to its sender. Only the sender's read proves it and only its screen shows the
+wait; another wallet's press that would reuse the same `useWriteContract` slot waits and names
+the sender. A notice or warning shown to another wallet names the sender by short address. A card
+listed per wallet stays while its step is out (`useCarriedRows`), and the sender's reads run
+again when it is back, a new card included (`useRereadOnReturn`, `useStepSenders`).
+
+## 2026-12-10: the Upstash client sends every command to `/pipeline`, and a call its signal cuts off does not always throw
+
+**Believed:** `@upstash/redis` makes one REST call a command (`["SET", key, value]` to `/`), so
+a small local server answering that shape stands in for Upstash. And a call the abort signal
+cuts off rejects, so "it did not throw" means the store took the write.
+
+**Measured** (`@upstash/redis` 1.38.4, the real client over HTTP to a local Node server,
+2026-12-10): every command went to `/pipeline` as a list of commands, names and options in lower
+case (`[["set","k","v","nx","px",100000]]`), with `Upstash-Encoding: base64`: a string comes back
+in base64, except `"OK"`. Against a server that took only `/`, every call threw, and an empty
+store read as "could not be read". Once the server spoke `/pipeline`: `get` of a missing key is
+`null`; `set(k, v, { nx: true, px })` is `"OK"`, then `null` while the key is held; an `eval` of
+compare-and-delete is `0` or `1`; a value written with `JSON.stringify` comes back from `get`
+parsed, an object and not a string. A call cut off by `signal: AbortSignal.timeout(300)` threw
+`TypeError: res.map is not a function`: the client answers its own cut-off call with a made-up
+200, `{ result: <the abort reason> }`, and the pipeline code wanted a list. On the path for a
+single command that made-up answer is returned as the result (read in `request()`, not run).
+With `signal: () => AbortSignal.timeout(300)`, a function, the same call threw `TimeoutError`
+after 306 ms. A plain signal is also built once: a timeout made with the client is spent that
+long after the cold start, and every later call on the instance is cut off by it.
+
+**Do:**
+
+- Give the client its signal as a function, so each call gets its own limit and a cut-off call
+  throws.
+- Count a lock or a write as done only on the exact reply (`"OK"`), never on "it did not throw".
+- Race each call against a timer of your own as well, and say which call ran out.
+- Build a stand-in on `/pipeline` with base64, and prove it with one real-client call before
+  measuring anything through it. A fake with the client's methods cannot show any of the above.
+
+## 2026-12-10: `vi.fn(aMock)` hands back the same mock, so "the second caller asked nothing" fails on the first caller's calls
+
+**Believed:** `vi.fn(w.fetchImpl)` makes a new spy that calls through to `w.fetchImpl`, so
+`expect(spy).not.toHaveBeenCalled()` says whether this caller used it.
+
+**Measured** (vitest 5.0.3): with `inner = vi.fn(...)` already called twice,
+`outer = vi.fn(inner)` gave `outer === inner`, and `outer.mock.calls.length` was 2 before
+anything called `outer`. `vi.fn((x) => inner(x))` was a new mock with 0 calls. A test of two
+runs behind a lock failed with "called 2 times" on the run that had made no call at all.
+
+**Do:** wrap an existing mock in an arrow function when a second, separate record is wanted.
+
+## 2026-12-10: "the Pay button is gone" passed before the page had drawn the Pay button
+
+**Believed:** `expect(payButton()).toBeNull()` after the receipt text had appeared proved that a
+paid invoice offers nothing.
+
+**Found:** the receipt box draws before the token check answers, and the button only after it.
+Mutants that brought Pay back stayed green. Wait for something the button depends on ("what
+you will sign") before saying it is absent. And a component's own `isPending` dies on a tab
+switch: what the wallet is being asked has to live outside the component.
+
+## 2026-12-10: a checkout that shows the confirmed receipt can still be offering the same payment right above it
+
+**Believed:** the checkout was done with a payment once its receipt box said confirmed, so its
+tests only read the box.
+
+**Found:** Pay was off only while `isPending || isConfirming`, so it came back enabled the
+moment the receipt landed, and after a reload nothing remembered the payment at all. A test of
+a send has to say what the send button does after the answer, after an unmount and after a
+remount. `writeContractAsync().then()` still runs once the component is gone; a per-call
+`mutate` callback does not.
+
+## 2026-12-10: splitting one storage write into one per item kept the fallback for saving and lost it for removing
+
+**Believed:** the per-entry store handled a browser that refuses storage as the single list
+had: its test made `setItem` throw, and held, learned and let go all passed.
+
+**Measured:** that note lived only in memory. For a note already stored, a refused `setItem`
+or `removeItem` left it there and Release did nothing. The one `write` it replaced had caught
+both and kept the shorter list in memory (found in review).
+
+**Do:** when one write becomes several, test each operation refusing AFTER the data is stored.
+
+## 2026-12-10: a test that reads one storage key keeps passing after the data moves, when it asserts there is nothing there
+
+**Believed:** the tests that read the pending-swap key would go red when notes moved to one key
+each (`<key>:<hash>`, so no tab's write can drop another's).
+
+**Measured:** only the three expecting something went red. A removal in a `beforeEach` still
+passes (it removes nothing), and so would `expect(localStorage.getItem(key)).toBeNull()`.
+
+**Do:** assert over every key under the prefix, or read through the store's own reader. Where a
+test removes a seeded entry, first assert that it was there.
+
+## 2026-12-09: a failed contract write that viem calls "reverted" may be a wallet timeout, and the swap may still be sent
+
+**Believed:** a `ContractFunctionRevertedError` from `writeContract` means the chain refused the
+call, so an error from the wallet can be read by its viem class.
+
+**Measured** (viem 2.58.8, its real `writeContract` and `sendTransaction` over a transport that
+throws the wallet's answer): any `-32603` from a contract write comes back as
+`ContractFunctionRevertedError`, a bare "Internal JSON-RPC error." and "request timed out"
+included; the toast said the swap had reverted. A `-32000` "Request expired" is
+`InvalidInputRpcError`, and viem first asks the wallet again as `wallet_sendTransaction`.
+MetaMask puts the node's real refusal inside `data.message`, where no viem class sees it. On a
+mainnet fork a swap the page was told had expired was then sent and confirmed.
+
+**Do:** treat a send as not sent only on proof: the wallet's refusal, an error thrown before the
+wallet was asked, or the node's own words (`ExecutionRevertedError.nodeMessage`,
+`InsufficientFundsError.nodeMessage`). `lib/evm/nothingSent.ts`; its test builds every error
+through viem, never by hand.
+
+## 2026-12-09: a swap held only from the moment the wallet gives back its hash is blind to a reload under the open prompt
+
+**Believed:** noting a swap when its hash arrives is enough to keep Swap off across a reload
+(#1429): from then on the note survives leaving the page, a reload and another tab.
+
+**Measured** (the Fable read of #1429, mainnet fork on Anvil, 390 px, Chromium and iPhone
+WebKit, step 10): press Swap, reload while the wallet still asks, say yes in the wallet, press
+Swap again on the new page. Both swaps landed, 0.020019 ETH left the wallet for one intended
+0.01 ETH trade. Before the hash there is nothing in storage, and the answer goes to a page
+that no longer exists.
+
+**Measured, the fix** (2026-12-09, the same kind of walk on a production build, wagmi 3.7.11,
+@tanstack/query-core 5.103.1): the mark is already in localStorage while the prompt is open,
+because TanStack awaits a mutation's `onMutate` before it calls the wallet
+(`mutation.js`, `onMutate` then `retryer.start()`). A reloaded page holds Swap and draws its
+own notice; a forced press sent nothing. A "no" from the wallet leaves nothing behind.
+
+**Do:** mark in `onMutate`, convert in `onSuccess`, clear in `onError` only when the error proves
+nothing was sent (the entry above): all three run even when
+the page that pressed is gone, as long as the JS context lives. When it does not, nothing can
+clear the mark but the person ("I checked my wallet"), and that is the design: the page cannot
+know whether the wallet sent anything. A hold that waits for the hash is a hold for the
+visits that did not reload.
+
+## 2026-12-07: a Jupiter swap instruction can open an account with the wallet's SOL, so a strict "SOL out" check refuses a good trade
+
+**Believed:** once the site opens the wallet's own token accounts itself, the only SOL a Jupiter
+swap instruction (`swap-instructions`) takes from the wallet is the amount in. A simulation
+check that refuses any other SOL leaving the wallet is then strict and still lets every good
+trade through.
+
+**Measured** (mainnet `simulateTransaction`, read-only, nothing signed: one version 1
+transaction holding our pool's swap and Jupiter's swap instruction, BAYLA bought with SOL,
+Jupiter's part routed through Pump.fun's AMM, from a wallet that had never traded there): inside
+Jupiter's instruction, the Pump.fun AMM program (`pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA`)
+ran a System `createAccount` paid by the wallet: 137 bytes, owned by that program, 1,346,200
+lamports. The check refused the trade as more SOL leaving the wallet than the screen said.
+(Not measured: a wallet that already holds that account should not pay this again, so a walk
+with a wallet that has traded there before would miss it. Walk with a fresh wallet.)
+
+**Do:** don't raise the SOL-out ceiling to make room. Hold the extra narrowly instead:
+
+- Watch the accounts the third party's instruction names, and count SOL as a deposit only
+  where it lands in an account that held none before the run.
+- Cap those deposits on their own (we allow two token accounts' rent, read live). Before the
+  wallet signs, pin the cap to the exact figure the simulation showed, so the check after
+  signing allows not a lamport more.
+- Show it on the review as a one-time deposit of the wallet's own SOL, held in the new account.
+  It is not a fee, and nobody else receives it.
+
+### Mainnet rent is no longer 6,960 lamports a byte
+
+**Believed:** a token account's rent deposit is 2,039,280 lamports (0.00203928 SOL).
+
+**Measured** (2026-12-07, `getMinimumBalanceForRentExemption` on api.mainnet-beta): 137 bytes
+cost 1,346,200; 165 bytes (an SPL token account) 1,488,440; 170 bytes 1,513,840. That is 5,080
+lamports a byte, counting the 128-byte account header. 2,039,280 is the old 6,960 a byte. The
+simulation above opened the wallet's 170-byte Token-2022 account at exactly 1,513,840.
+
+**Do:** read rent from the chain, never from a constant. A fixture that still holds 2,039,280
+keeps passing, because it tests the arithmetic, not the network, so a green test run won't
+catch a stale figure.
+
+## 2026-12-04: a test row typed from memory kept a dead field green, because the code was written from the same memory
+
+**Believed:** OpenSea marks a trait bid with `criteria.trait = { type, value }`. The reading code's comment said so, and
+the test built its trait bid the same way and passed, so the trait panels were known to read trait bids.
+
+**Measured** (`offers/collection/nakamigos/all` through `/api/opensea`, one request, 2026-12-04): 32 of 50 rows were
+trait bids, each `criteria.traits: [{ type: "Type", value: "Ghost" }]` with `numeric_traits` and `encoded_token_ids`
+beside it. No row carried `criteria.trait`. A collection bid read `traits: null, numeric_traits: null,
+encoded_token_ids: "*"`. So the trait panels had said "No trait offers" against live bids, while the test agreed with
+the code. A second check written the same way, `numericTraits`, had matched nothing either: the field is
+`numeric_traits`. Fixed in #1433.
+
+**Do:** build a fixture for another company's API from a saved live response, cut down but never retyped, and say in
+the file when and how it was read (`frontend/src/nakamigos/__fixtures__/openseaOfferRows.js`). A test and the code
+agreeing on a field name proves nothing about the service: read it once. Copied rows carry real end times (these bids
+ended 7 minutes after the read), so a test that uses them holds the clock at the read time (`vi.setSystemTime`).
+
+## 2026-12-03: a Toaster `offset` that puts toasts under the header does it on a phone too
+
+**Believed:** `<Toaster offset="calc(4.5rem + env(safe-area-inset-top, 0px))">` (sonner) holds every toast below
+the fixed header.
+
+**Measured** (sonner 2.0.8, production build, Chromium at 390 x 844, the "couldn't confirm" warning): the toast's
+top was at 16 px and the header's bottom at 57, so it lay 41 px into the header, over the wallet button. At 600 px
+and under, sonner's stylesheet reads only `--mobile-offset-*`, which come from a second prop, `mobileOffset`
+(16 px by default). With `mobileOffset={{ top: ... }}` the same toast's top moved to 65. The same sheet draws a
+toast's action button at `height: 24px`, so a 44 px target needs `min-height`;
+`toastOptions.classNames.actionButton` carries it.
+
+**Do:** set `mobileOffset` beside `offset`, as an object (a bare string is applied to all four sides; an object
+leaves the unnamed sides at the default). Assert the toast's box against the header's box at 390: the prop reading
+right proves nothing.
+
+## 2026-12-03: a callback on whoever deletes a shared record is not told to everyone who read it
+
+**Believed:** when a pending swap is answered, the form that holds is told, because dropping the note calls `onCleared`.
+
+**Measured** (the read of #1429, mainnet fork, 390 px): the Ethereum form and the island order inside it each run
+`useSwapHold` over one note. The child's look ran first and dropped it, so the form's `onCleared` never ran. Its
+allowance read has no timer: after an exact approval was spent, the button still read Swap, and the next sale went to
+the wallet and reverted on chain. Every unit test had one instance, and passed.
+
+**Do:** each reader of a shared store derives "it ended" from the store (what this instance showed against what is
+there now), never from having done the delete. Test with two instances over one record.
+
+## 2026-12-03: vitest's testTimeout does not end a test whose component re-renders for ever
+
+**Believed:** a test that never finishes is failed at `testTimeout`, 5 s by default, so a hung run is a slow machine.
+
+**Measured** (`HyperEvmSwapCard.pendingHold.test.tsx`, first draft): the `usePools` mock returned a new object, with a
+new `pools` array, on every call. The card's quote effect depends on the pools and sets state, so every render
+scheduled the next. The run passed 300 s with no verdict and was stopped by hand. With one hoisted object returned
+from the mock, the file passed.
+
+**Do:** a mocked hook whose result an effect depends on returns the same object every call (`vi.hoisted`). Run a new
+test file under an outer limit (`timeout 200 npx vitest run <file>`), and after stopping one, check that no `node`
+process of that worktree is left.
+
+## 2026-12-04: a focus check right after `findBy` races the effect that moves focus, and `waitFor` around it hides the race
+
+**Believed:** the refused-pool cases of `LpDoor.test.tsx` failed now and then on CI (#1109, #1159,
+2026-11-08) because the runner was slow, so waiting for the heading to take focus
+(`await waitFor(() => expect(heading).toHaveFocus())`, #1107) fixed them.
+
+**Measured** (React 19.3.1, scheduler 0.28.0, @testing-library/react 16.3.3, jsdom 30.1.1, Node 24;
+the file run 24 times, 6 at a time, on an 18-core PC): the card moved focus in a `useEffect`. A
+commit that no click caused (here, the answer to the lookup the press starts) runs its passive
+effects in a later scheduler task, a `setImmediate` under Node. `findBy*` resolves in an observer
+callback right after the commit, then RTL's `asyncWrapper` waits a `setTimeout(0)` before the test
+goes on; which fires first depends on load. The check without `waitFor` failed 7 of 24 runs, six
+different cases, focus on `<body>` each time. With `waitFor` it passed 24 of 24, while the card
+still drew its reason a task before its heading took focus. A `MutationObserver` that reads
+`document.activeElement` when the reason lands failed 24 of 24 on that card (all 12 cases) and
+passed 24 of 24 once the move was a `useLayoutEffect`.
+
+**Do:** move focus, and scroll, in `useLayoutEffect`, with a ref so one request acts once. Test
+it with the observer (the 2026-10-10 entry below), never with `waitFor` on focus: that passes on
+code that moves focus late. A click is not the risk: RTL fires it inside `act()`, so its effects
+have run when `fireEvent` returns. The risk is the effects of an async answer.
+
+## 2026-12-03: a line added to a warning was not read as long as the warning lasted
+
+**Believed:** a long-lived toast with a "Check on Explorer" button stays while the visitor checks, and the callers of
+the shared receipt helpers are all the screens that word an unread receipt.
+
+**Measured** (sonner 2.0.8 rendered for real, and a phone-width walk on a production build, 2026-12-03):
+- sonner closes a toast when its action button is pressed unless the handler calls `event.preventDefault()`. The press
+  that went to the explorer threw away the advice and the hash. A fake toast in a unit test cannot show this.
+- `useHyperEvm.ts` waits through the shared helper but writes its own failure line, so it never raised the shared
+  warning. A sweep for the helper's warning callers missed it; its words were "could not be confirmed yet".
+
+**Do:** render the real toaster for anything about what survives a press, and when changing what a warning says,
+search for the words an outcome is told in (`unreadable`, "could not be confirmed"), not only for the helper.
+
+**Also believed:** an unread warning ends a transaction's story. It does not: a return to the tab starts the wait
+again. `useYieldDeposit` marked the hash settled when it warned, so the later success was thrown away. **Do:** give
+"warned unread" its own marker, and test unread followed by a receipt, not only unread on its own.
+
+## 2026-12-03: a free RPC's 429 on CI is the runner IP's budget, not our burst, and it outlasts anvil's retries
+
+**Believed:** anvil rides out a 429 itself (alloy's retry layer accepts 429), so the fork relay need only retry
+what anvil will not; and anvil's genesis burst (ten dev accounts read at once) is what trips drpc's free limit,
+so capping concurrency would stop it.
+
+**Measured:**
+- 150 concurrent `eth_getBalance` reads at eth.drpc.org from a home connection: 150 answered 200, none 429. On CI
+  the 429 (`You reached Public endpoint rate limit`, code 15) also came mid-suite, at about 5 reads/s: job
+  144063338235 lost anvil to SIGABRT on the EIP-2935 read 3.5 minutes in. The budget is spent by the shared
+  runner IP, so a concurrency cap would not have helped.
+- anvil 1.5.1 forking a fake upstream that answered drpc's verbatim 429 for 15 s: dead at 5.3 s after 6 requests,
+  `Max retries exceeded HTTP error 429`. On CI, anvil 1.7.1 died at genesis about 10 s after spawn. anvil's 429
+  retries last about 5 s.
+- The same storm through the relay retrying 429 (jittered backoff 250 ms to 8 s, `Retry-After` as a floor, 40 s
+  deadline): anvil bound at 19.8 s and served real WETH state. A 50 s storm: the relay gave up at 40 s, anvil's
+  own retry went back through it, and anvil bound at 57.9 s.
+- With the relay on CI (job 144356094110, 15:12Z): 76 reads, 543 attempts in 90 s, 498 of them 429 (92%), at
+  about 6 attempts/s. drpc's docs put the per-IP floor at about 40 eth_call/s, so that refusal was not this run's
+  rate, and no retry policy rides it. The same job on another branch 10 minutes earlier met no 429. anvil, still
+  waiting on refused reads, printed nothing: the failure box said "cause: unknown" above the relay's 429 count.
+
+**Do:**
+- A client that retries a status may still give up long before the upstream relents. Measure the client's retry
+  budget against how long the refusal lasts.
+- Before capping concurrency against a rate limit, burst the endpoint from another IP. If it does not trip, the
+  limit is other people's traffic and only waiting helps.
+- A startup wait in front of a retrying dependency must outlast its retry budget: derive it from that deadline.
+- A process waiting on a retrying middleman says nothing while it waits. Name the cause from the middleman's count.
+
+## 2026-12-02: an RPC quota running out is not a blip the indexer rides out on its fallback list
+
+**Believed:** with `PONDER_RPC_URL_1..3` set, a provider that stops answering costs the EVM indexer a few
+retries, then viem's `fallback` moves on and the service stays up.
+
+**Measured** (Railway logs of the 2026-09-04 build, ponder 0.8.33, viem 2.48.1; read 2026-12-02): on
+2026-11-30 at 14:57Z every call in the log came back "Monthly capacity limit exceeded" from Alchemy. Ponder
+retries a request 10 times (`RETRY_COUNT = 9` in `src/utils/requestQueue.ts`), then treats the error as
+uncaught and exits with code 1. Railway restarted it at 14:58Z, it died the same way at 15:01Z, and the card
+has read "Crashed" ever since. The final error named the Alchemy URL, and viem's fallback throws the last provider's error, so
+the list never reached a provider that answered. nginx stayed up: it refused `/metrics` itself in 3.6 s,
+while `/health`, `/ready` and `/graphql` hung 120 s and then returned nginx's own 504. With no
+`pollingInterval`, Ponder asks for the head every 1 s (`?? 1_000` in `src/build/configAndIndexingFunctions.ts`),
+twelve times per 12 s mainnet block.
+
+**Do:** when `/ready` times out, look past nginx first: a fast 404 on `/metrics` next to a slow 504 on
+`/health` means nginx is up and Ponder did not answer in time. Only the Railway service card and its
+logs tell a stopped process from a hung one. Keep one RPC in the list on a different provider or
+account from the others, and set `pollingInterval` per network.
+
+## 2026-12-02: with a page change held, the browser's history is already one entry ahead, and a state reset can be dropped
+
+**Believed:** while the old page is held (the note below), the router's location and the browser agree, so a press on
+the page on screen can replace its address, and a press record cleared on `popstate` with `setPressed(null)` is gone.
+
+**Measured** (review of #1416; React 19.3.1, react-router 7.18.3, jsdom and Chromium/WebKit builds): `BrowserRouter`
+calls `pushState` AT the press and commits the location later, in the transition. A take-back by `replace` overwrote
+the pushed entry with the old page's address: two entries of one page, and the next Back seemed dead. And the bar's
+render-phase reset (`if (pressed.at !== key) setPressed(null)`) ran inside the HELD render for the next page; React
+then kept null as the hook's last rendered value, so the `popstate` handler's `setPressed(null)` was bailed out as no
+change and the pressed word stayed lit after Back.
+
+**Do:** take back a change on its way through history (`navigate(here - now)`, the slots from `history.state.idx`;
+`hooks/useStayHere.ts`), and replace only when no entry is ahead. To end a state on an outside event, change something
+that always differs (a counter), never a set-to-null that a held render may already have set.
+
+## 2026-12-02: a router that navigates in a transition keeps the old page only if the boundary that suspends was already on screen
+
+**Believed:** React Router 7's `BrowserRouter` applies each navigation inside `startTransition`, so a lazy page
+never blanks the screen: React holds the old page until the new chunk is here.
+
+**Measured** (island answer forty §6 D; React 19.3.1, react-router 7.18.3; production build on `vite preview`, 390x844,
+each new JS/CSS file held 500 ms after the home settled): from the home, a tap on Add showed a skeleton for 1,145 ms
+(WebKit) and 1,027 ms (Chromium), then the strip over a loading ring, then the page. Every route wore its own
+`<Suspense>` under `PageTransition`'s `m.div key={pathname}`, so each navigation mounted a FRESH boundary, and a fresh
+boundary shows its fallback at once even in a transition. In jsdom the same two routes held the old page: both route
+elements were `<Suspense>` at one position with no key above, so React reused the boundary, already on screen. With no
+boundary of the page's own after the tab's first page (one boundary in the layout, outside the keyed wrapper), the
+time with no page on screen went to 0 in both engines. The page's own fade from opacity 0 then showed one dark frame
+(Chromium) to five (WebKit video) at the swap.
+
+**Do:** a boundary that should hold the old page must sit ABOVE whatever is keyed by the route. A jsdom test of it
+must key the page by path as the app does, or it passes on the broken code. And with the old page held, show the press
+at once (a pressed tab in local state) and do not start the new page from opacity 0. Any scroll the arriving page
+needs (its top, a `#section`) goes in a LAYOUT effect: a transition's passive effects can run after its first paint,
+and a passive one drew the home at the farm page's old place for a frame or two, then jumped (section-links.spec).
+
+## 2026-12-02: `page.screenshot` in a loop stops a WebKit page, and the run then measures nothing
+
+**Believed:** screenshots taken as fast as Playwright returns them are a frame record of a page change.
+
+**Measured** (same walk, Playwright WebKit 26.5 on Windows): a loop of `page.screenshot` after the tap took 2 shots in
+3 s, the page drew 2 frames, and the route handler holding the chunks was never called: the tap had not even reached
+the page (the click was queued behind the shots). Without the loop, the same tap reached /pools at 831 ms with 5 chunk
+files held. `recordVideo` does not stop the page; Playwright's own ffmpeg (ms-playwright/ffmpeg-*) decodes its VP8 to
+PNG with `-r 25` (it has no `fps` filter). The video runs a few hundred ms behind the page's clock.
+
+**Do:** record video for pictures and log frames in the page (rAF, or a MutationObserver for commits) for timings.
+
+## 2026-12-01: a minor viem bump with one red test was one assertion to re-pin
+
+**Believed:** Dependabot's viem 2.56.8 to 2.58.8 (wagmi 3.7.7 to 3.7.11) changed one error shape, so one of the
+14 tests in `lib/txErrors.receipt.test.ts` needed a new expectation.
+
+**Measured** (the real actions against a scripted EIP-1193 provider, and `config.getClient()` per chain, 2026-12-01):
+- A mined transaction whose receipt reads `null`: 2.56.8 threw `TransactionReceiptNotFoundError`; 2.58.8 keeps
+  polling. wagmi's action passes `timeout: 0` unless told, which is no timer, so a hook wait had no end.
+- A `timeout` is per attempt: with a TanStack client on `retry: 2` the timed-out wait ran three times
+  (`failureCount` 3).
+- viem reads the receipt again only when the head moves. A scripted node with a fixed `eth_blockNumber` read it
+  twice in 600 ms and looks like a wait that stopped; with an advancing head, more than ten times.
+- Base's client polling went from 1000 ms to 500 ms (the chain gained `blockTime: 200`). Nothing failed over it.
+- `package-lock.json` is marked `binary` in `.gitattributes`, so a rebase conflicts on it even when the two sides
+  touch different packages. `git merge-file -p trunk base theirs` merged it, with the same changed lines as the bump.
+- Green unit tests, red fork job (2026-12-02): three specs in `e2e/` pin "could not confirm" for a mined
+  transaction whose receipt reads `null`. A timeout in minutes never showed it in their window. The unit pin had
+  been re-pinned to the library's new behaviour, which hid that the site's own behaviour had moved.
+- A warning at about 30 s still failed the swap spec's second half: a quote older than 30 s only refreshes on the
+  next press, so "press Swap again" sent nothing. Locally, `CI=1 npm run e2e` is the run to believe: without it
+  the specs share one fork in parallel and fail for reasons of their own.
+- A 180 s bound also reached merely pending transactions, and handlers treat that as final: read in the code,
+  seven screens would not show a later landing. Screens now wait 30 minutes; `lib/minedUnread.ts` ends only the
+  mined-and-unread wait early. It overrides the client's `waitForTransactionReceipt`, which wagmi calls and
+  `client.extend(publicActions)` keeps.
+- That watch passed its tests and was wrong twice: one empty or refused read ended a wait, and a receipt it read
+  one look late was thrown away while viem waited for a new block. A fault pin that answers `null` forever sees
+  neither; script the node to answer late, empty once, and refused. Base's `cacheTime` had moved too (1000 to 100).
+
+**Do:** on a viem or wagmi bump, read `waitForTransactionReceipt`'s diff, print each chain's
+`pollingInterval` and `cacheTime` before and after, and run the fork specs (`CI=1 npm run e2e`) before calling it safe.
+Bound a wait where it is made, check the query client's retry, and ask what a caller does at the bound for a
+pending one.
+
 ## 2026-12-01: the advisory gate's "none published" does not mean no release fixes it
 
 **Believed:** a blocking row whose fix column reads `none published` names an advisory with no patched release, so
@@ -30,6 +446,20 @@ the gate passed.
 **Do:** before writing that an advisory has no fix, read its `first_patched_version` from the advisory. If a patched
 release exists, an `overrides` entry on the exact pin is usually the whole fix (read 2026-10-06 below first when it
 crosses a major).
+
+## 2026-12-01: a mutant that does not compile reads RED, so a red is not a catch
+
+**Believed:** a mutation run that exits non-zero on the mutant's test file proves the test caught the defect.
+
+**Measured** (island answer forty §7 E and F, 25 mutants, a runner keyed on vitest's exit code): the mutant
+"the mark is a link" swapped `<span ...>` for `<a ...>` and left `</span>`. The file did not parse, vitest
+exited 1 with `Tests  no tests`, and the runner printed RED. Rewritten with both tags swapped, the same defect
+went red for its own reason: `1 failed | 10 passed`. This is the 2026-11-29 entry below turned over: there a
+mutant that never ran read STILL-GREEN.
+
+**Do:** count a mutant red only when the output names a failed test (a `×` line, or `FAIL <file> > <test name>`)
+and its `Tests` line counts at least one failed; that line only counts, it names nothing. `no tests`, or a
+`FAIL <file> [ <file> ]` with no test name, is a mutant that never ran: fix the mutant and run it again.
 
 ## 2026-11-29: a Playwright count of zero inside a closed details means the button is gone
 

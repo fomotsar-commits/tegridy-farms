@@ -6,6 +6,7 @@
 
 # Not run here (the test holds the reasons): codeql.yml (GitHub-only SARIF and licence),
 # gitleaks.yml (replaced by the gitleaks job), release.yml (GitHub Releases API),
+# venue-pool-swaps-backfill.yml (dispatch only, run once by hand, holds the service key),
 # solana-deploy-artifact.yml (manual mainnet builds), the schedule-only
 # arb-linkage-monitor.yml, revenue-watch.yml, synthetic-monitor.yml and supabase-backup.yml
 # (off GitHub the ops scheduler runs them), error-retention.yml (schedule only, holds the

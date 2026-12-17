@@ -74,13 +74,13 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
   },
   {
     keywords: ['lock', 'duration', 'period'],
-    answer: "Lock from 7 days to 4 years. 4 years = 4× boost on rewards. Math checks out.",
+    answer: "TOWELI staking is closing, so it takes no new locks. Locks ran from 7 days to 4 years, and a longer one earned a bigger boost, up to 4×.",
   },
   {
     // AUDIT R073: clarified — boost floor is 0.4× (not 1×), max is 4×, and
     // a JBAC NFT applies a flat +0.5× as a binary attribute (not stackable).
     keywords: ['boost', 'multiplier'],
-    answer: "Lock longer, earn more. Boost ranges 0.4× (sub-week) to 4.0× (4-year max). A JBAC NFT adds a flat +0.5× boost — binary, only one applies, no stacking.",
+    answer: "A longer lock earned more: the boost ran from 0.4× (sub-week) to 4.0× (4-year max), and a JBAC NFT added a flat +0.5×, one only. Staking is closing now and takes no new locks.",
   },
   {
     // AUDIT R073: prior copy said the early-withdrawal penalty "scales with
@@ -91,7 +91,7 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
   },
   {
     keywords: ['extend', 'top', 'increase', 'add', 'position'],
-    answer: "You can extend lock or add to your stake from /earn/toweli. New deposits inherit your current unlock date.",
+    answer: "TOWELI staking is closing: it takes no new stakes and no lock extensions.",
   },
   {
     keywords: ['claim', 'rewards', 'harvest'],
@@ -100,11 +100,11 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
   },
   {
     keywords: ['apr', 'apy', 'yield', 'returns', 'earn'],
-    answer: "APR depends on TVL + your lock duration + boost. Check the Farm page for the live rate. Not financial advice — I'm a towel.",
+    answer: "TOWELI staking rewards have stopped. /earn/toweli shows what you can claim. Not financial advice: I'm a towel.",
   },
   {
     keywords: ['compound', 'reinvest', 'restake'],
-    answer: "Claim, then re-stake. There is no auto-compound vault.",
+    answer: "Claim what you earned. Staking takes no new stakes, and there is no auto-compound vault.",
   },
   {
     keywords: ['math', 'calculation', 'formula'],
@@ -323,18 +323,17 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
     answer: "Smart-contract risk, market risk, IL risk for LPs. /risks has the honest version. Read it.",
   },
   {
-    // PremiumAccess is live. The fee is in TOWELI, read from the contract (never hardcode
-    // it: it is timelock-mutable), and there is no points multiplier or fee discount. Swap
-    // fees go to the treasury Safe (owner ruling 2026-11-15), so it carries no fee share.
+    // The Gold Card is no longer sold (2026-11-28): no fee share (swap fees go to the treasury
+    // Safe), nothing gated. A holder ends a paid term at /premium for a pro-rata TOWELI refund.
     keywords: ['premium', 'gold', 'card', 'subscription'],
-    answer: "Randy's Gold Card is live at /premium. You pay in TOWELI; the monthly fee is read straight off the contract and shown on the page. It carries no share of swap fees: those go to the venue's treasury. It has no other benefit today. JBAC holders get it free for life. Internally reviewed, no third-party audit yet.",
+    answer: "Randy's Gold Card is no longer sold. It carried no share of swap fees, which go to the venue's treasury, and nothing on the site needs it. Holding one? /premium lets you end it and get back the TOWELI for the time it has left.",
   },
   {
     // AUDIT R073: prior copy said "no refund mid-period" — wrong. PremiumAccess
     // implements pull-payment pro-rata refunds: cancel mid-window and the
     // unspent fraction is credited as a pull-pattern claim you withdraw.
     keywords: ['cancel', 'unsubscribe', 'refund'],
-    answer: "Cancel from /premium → Manage. You get a pro-rata refund on the unused portion as a pull-payment credit — claim it from the same screen after you cancel.",
+    answer: "End it at /premium. The contract sends the TOWELI for the time left to your wallet in the same transaction.",
   },
   {
     // HONESTY PASS 2026-08-28: "you both earn bonus" was the joiner-bonus
@@ -342,7 +341,7 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
     // splitter credits the REFERRER only (ReferralSplitter.sol). This was the
     // last surface still promising the friend a cut.
     keywords: ['referral', 'invite', 'friend', 'code'],
-    answer: "Dashboard has your referral link. When someone you refer trades, the referral share of their fee is credited to YOU — the joiner gets no discount or bonus, and /referrals says so up front. Tegridy through community.",
+    answer: "Dashboard has your referral link. When someone you refer trades, the referral share of their fee is credited to you. The joiner gets no discount or bonus, and /referrals says so up front.",
   },
 
   // ── Misc ────────────────────────────────────────────────────
@@ -352,7 +351,7 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
   },
   {
     keywords: ['lore', 'story'],
-    answer: "/lore has the whole saga — how Tegridy was lost, found, lost again, then locked down on-chain.",
+    answer: "/lore has the whole saga: how the farm was lost, found, lost again, then locked down on-chain.",
   },
   {
     keywords: ['changelog', 'updates', 'shipped', 'recent'],
@@ -376,7 +375,7 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
   // ── South Park easter eggs ─────────────────────────────────
   {
     keywords: ['randy', 'marsh'],
-    answer: "Randy. He's the patron saint of Tegridy. Inspired the Gold Card. Don't ask too many questions.",
+    answer: "Randy. He's the patron saint of the farm. Don't ask too many questions.",
   },
   {
     keywords: ['stan', 'kyle', 'cartman', 'kenny', 'south', 'park'],

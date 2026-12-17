@@ -219,6 +219,37 @@ describe('a swap in a range pool', () => {
     const noClock = chainWith();
     setClock(noClock, null);
     expect(await msg(noClock)).toBe(VENUE_SWAP_COPY.noClock);
+    // A read that could not run is no verdict on the pool: asking again may work.
+    const outcome = async (c: FakeChain) => {
+      const r = await prepareRangeSwap(W(c), cfgLocal, PROG, sell());
+      if (r.ok) throw new Error('it prepared');
+      return r.outcome;
+    };
+    expect(await outcome(noClock)).toMatchObject({ message: VENUE_SWAP_COPY.noClock, retry: true });
+    // Each account read, failing in turn; then the rent read.
+    let reads = 0;
+    for (let k = 1; ; k++) {
+      const c = chainWith();
+      const real = c.getMultipleAccountsInfo.bind(c);
+      let n = 0;
+      c.getMultipleAccountsInfo = async (...args: Parameters<FakeChain['getMultipleAccountsInfo']>) => {
+        if (++n === k) throw new Error('HTTP 502');
+        return real(...args);
+      };
+      const r = await prepareRangeSwap(W(c), cfgLocal, PROG, sell());
+      if (r.ok) break;
+      // The builder's own reads say the pool was not read; the build's later read says so in its own words.
+      expect(r.outcome, `read ${k}`).toMatchObject({ status: 'not-sent', retry: true });
+      if (k === 1) expect(r.outcome.message).toBe(VENUE_SWAP_COPY.poolUnread);
+      reads = k;
+    }
+    expect(reads).toBeGreaterThanOrEqual(3);
+    const noRent = chainWith();
+    noRent.getMinimumBalanceForRentExemption = async () => {
+      throw new Error('HTTP 502');
+    };
+    expect(await outcome(noRent)).toMatchObject({ message: VENUE_SWAP_COPY.poolUnread, retry: true });
+    expect((await outcome(chainWith({ status: 1 << POOL_STATUS_BIT.swap }))).retry).toBeUndefined();
   });
 
   it('refuses a pool with a dynamic fee: the review states the tier’s rate, and it would charge more', async () => {

@@ -107,7 +107,7 @@ export const PENALTY_COPY = {
 export const FAQ_INTRO = {
   headline: 'Questions about the farm',
   subheading:
-    "Look. We're not gonna bullshit you. This is a real farm. Its rewards are earned with held time. Below are the questions we hear most.",
+    "Look. We're not gonna bullshit you. This is a real farm. Its rewards were earned with held time. Below are the questions we hear most.",
 } as const;
 
 /**
@@ -127,10 +127,10 @@ export const VENUE_FAQ_INTRO = {
 
 export const TOWELIE_QUOTES = [
   "Don't forget to bring a towel.",
-  "Wanna get high? Oh wait, wrong farm. Wanna get yield?",
+  "Wanna get high? Oh wait, wrong farm.",
   "You ever stake your TOWELI... on weed?",
   "I have no idea what's going on.",
-  "I'm just a towel, but these rewards look real.",
+  "I'm just a towel. Claim what you earned.",
   "Remember: always bring a towel. And your LP tokens.",
   "This farm has receipts. I'm pretty sure.",
 ] as const;

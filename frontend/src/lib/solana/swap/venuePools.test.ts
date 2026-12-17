@@ -7,7 +7,8 @@
 import { describe, it, expect } from 'vitest';
 import { PublicKey } from '@solana/web3.js';
 import { AMM_CONFIG_OFFSETS, CREATOR_FEE_ON_BOTH, POOL_STATE_OFFSETS, POOL_STATUS_DISABLE_SWAP } from '../cpswap/program';
-import { BAYLA_QUOTE, SOL_QUOTE, USDC_QUOTE } from '../lp/quotes';
+import { BAYLA_QUOTE, SOL_QUOTE, USDC_QUOTE, type QuoteCoin } from '../lp/quotes';
+import { shortAddress } from '../lp/format';
 import { whileDelisted } from '../lp/delisted.fixture';
 import { BAYLA_MINT, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, WSOL_MINT } from '../lp/tokenSafety';
 import {
@@ -227,14 +228,21 @@ describe('what was not found is said as what it is', () => {
     expect(quoteVenuePools(r, WSOL_MINT, SOL).state).toBe('error');
   });
 
-  it('a pair with no pairing coin is not searched, and no read is made for it', async () => {
+  it('a pair of two coins that are not there is not searched: one read of their mints, and no pool search', async () => {
     const calls: [string, unknown[]][] = [];
     const indexCalls: string[] = [];
     const r = await readVenuePools(fakeRpc({}, { calls }), key().toBase58(), key().toBase58(), { ...OPTS, fetchImpl: fakeIndex({}, { calls: indexCalls }) });
     expect(r).toEqual({ kind: 'not-searched' });
-    expect(calls).toEqual([]);
+    expect(calls).toHaveLength(1);
     expect(indexCalls).toEqual([]);
     expect(quoteVenuePools(r, WSOL_MINT, SOL).state).toBe('not-searched');
+  });
+
+  it('one mint twice is not searched, and no read is made for it', async () => {
+    const calls: [string, unknown[]][] = [];
+    const m = key().toBase58();
+    expect(await readVenuePools(fakeRpc({}, { calls }), m, m, { ...OPTS, fetchImpl: fakeIndex({}) })).toEqual({ kind: 'not-searched' });
+    expect(calls).toEqual([]);
   });
 
   it('the token’s pool with ANOTHER coin is not this pair’s pool', async () => {
@@ -491,5 +499,40 @@ describe('a search that did not finish is never "cannot be traded"', () => {
     if (r.kind !== 'ok') throw new Error(r.kind);
     expect(r.complete).toBe(false);
     expect(quoteVenuePools(r, WSOL_MINT, SOL).state).toBe('unquotable');
+  });
+});
+
+describe('a pair of two coins off the list (owner, 2026-12-15: any token with any token)', () => {
+  // Sorts below any random key: with both under the classic program, it prices the pool.
+  const LOW = new PublicKey(Uint8Array.from({ length: 32 }, (_, i) => (i === 31 ? 7 : 0)));
+  const q: QuoteCoin = { mint: LOW.toBase58(), symbol: shortAddress(LOW.toBase58()), decimals: 6, native: false, program: TOKEN_PROGRAM, risk: null, outside: true };
+
+  it('finds its pool, priced in the coin the side rule gives, whichever of the two is paid in', async () => {
+    const mint = key();
+    const pool = buildPool({ mint, quote: q, configIndex: 1, quoteReserve: 10_000n * TOK, tokenReserve: 1_000_000n * TOK });
+    const accounts = base(mint, { ...pool.accounts, [LOW.toBase58()]: classicMint() });
+    for (const [a, b] of [[LOW.toBase58(), mint.toBase58()], [mint.toBase58(), LOW.toBase58()]] as const) {
+      const r = await readVenuePools(fakeRpc(accounts), a, b, { ...OPTS, fetchImpl: fakeIndex({}) });
+      expect(r.kind).toBe('ok');
+      if (r.kind !== 'ok') return;
+      expect(r.quote).toEqual(q);
+      expect(r.tokenMint).toBe(mint.toBase58());
+      expect(r.pools.map((p) => p.address)).toEqual([pool.address.toBase58()]);
+      const quoted = quoteVenuePools(r, a, 100n * TOK);
+      expect(quoted.state).toBe('quoted');
+      expect(quoted.candidates[0]!.outAmount).toBe(
+        a === LOW.toBase58() ? expectedOut(100n * TOK, 10_000n * TOK, 1_000_000n * TOK, 10_000n) : expectedOut(100n * TOK, 1_000_000n * TOK, 10_000n * TOK, 10_000n),
+      );
+    }
+  });
+
+  it('is not searched when the coin that would price it keeps back part of every transfer', async () => {
+    const mint = key();
+    const taxed = { owner: TOKEN_2022_PROGRAM, data: writeTransferFee(encodeMint2022([[EXT.TransferFeeConfig, 108]]), { basisPoints: 500 }) };
+    const newer = { owner: TOKEN_2022_PROGRAM, data: encodeMint2022([]) };
+    const indexCalls: string[] = [];
+    const r = await readVenuePools(fakeRpc({ [LOW.toBase58()]: taxed, [mint.toBase58()]: newer }), mint.toBase58(), LOW.toBase58(), { ...OPTS, fetchImpl: fakeIndex({}, { calls: indexCalls }) });
+    expect(r).toEqual({ kind: 'not-searched' });
+    expect(indexCalls).toEqual([]);
   });
 });

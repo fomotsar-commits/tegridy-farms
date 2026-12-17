@@ -6,7 +6,7 @@
 // that drains more than the screen says is BLOCKED), the compute limit and capped
 // priority fee, and that the summary equals what the bytes encode.
 import { describe, it, expect } from 'vitest';
-import { Keypair, type PublicKey } from '@solana/web3.js';
+import { Keypair, PublicKey } from '@solana/web3.js';
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, WSOL_MINT, globalPda, poolStatePda } from '../curve/program';
 import { associatedTokenAddress } from '../curve/ix';
 import { quoteBuyOnCurve, quoteSellOnCurve } from '../curve/math';
@@ -21,7 +21,7 @@ import { BAYLA_MINT, WORKSHOP_BAYLA_ACCOUNT, WORKSHOP_WALLET, baylaAccountOf } f
 import { preparePoolSwap } from './poolSwap';
 import { SOL_QUOTE, withdrawOnlyRefusal } from '../../../solana/lp/quotes';
 import { whileDelisted } from '../../../solana/lp/delisted.fixture';
-import { TX_SIZE_LIMIT, checkEffect } from './prepare';
+import { TX_SIZE_LIMIT, checkEffect, rentPerByteOf, simulatedEffect } from './prepare';
 import { prepareCurveBuy, prepareCurveSell, priceImpactBps } from './trade';
 import {
   AMM_CONFIG,
@@ -956,6 +956,66 @@ describe('the balance check only passes rows it watched', () => {
 
   it('the same band on an account it watched still passes', () => {
     expect(checkEffect(effect, band(watched), 0n)).toBeNull();
+  });
+});
+
+// A split's aggregator part may open an account for the wallet (Pump.fun's AMM does on a
+// first buy). Its deposit is allowed on top of what the screen says, under its own ceiling.
+describe('the balance check and deposits for accounts a step opened', () => {
+  // As Pump.fun's AMM opens one: a program's account, at an address only it signs for.
+  const PROGRAM = new PublicKey('pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA');
+  const opened = PublicKey.findProgramAddressSync([Buffer.from('user_volume_accumulator'), ME.toBuffer()], PROGRAM)[0];
+  const D = 1_346_200n;
+  const SIZE = 137;
+  const program = (lamports: number) => ({ lamports, data: [Buffer.alloc(SIZE).toString('base64')], owner: PROGRAM.toBase58() });
+  const buy = { maxSolOut: 5n, tokens: [] };
+  const sell = { maxSolOut: 0n, minSolIn: 100n, tokens: [] };
+  const took = (signerLamportsDelta: bigint, deposit: bigint) => ({ signerLamportsDelta, tokenDeltas: [], opened: [{ account: opened, deposit }] });
+
+  it('a deposit under the ceiling is allowed on top of what goes out, and not a lamport more', () => {
+    expect(checkEffect(took(-5n - D, D), { ...buy, maxOpened: D }, 0n)).toBeNull();
+    expect(checkEffect(took(-5n - D - 1n, D), { ...buy, maxOpened: D }, 0n)).toMatch(/more SOL leaving your wallet/);
+  });
+
+  it('a deposit over the ceiling, or with no ceiling, is refused', () => {
+    expect(checkEffect(took(-5n - D, D), { ...buy, maxOpened: D - 1n }, 0n)).toMatch(/new accounts taking more SOL/);
+    expect(checkEffect(took(-5n - D, D), buy, 0n)).toMatch(/new accounts taking more SOL/);
+  });
+
+  it('only an account that held no SOL before can take a deposit: SOL reaching one that existed is a payment', () => {
+    // It existed by the time the balances were read (opened between the split's own read and this one).
+    const watch = { signer: ME, tokenAccounts: [], mayOpen: [opened] };
+    const post = (lamports: number) => [{ lamports: 1, data: [''] }, program(lamports)];
+    const was = (lamports: bigint) => ({ signerLamports: 1n, tokens: new Map(), sol: new Map([[opened.toBase58(), lamports]]) });
+    const fresh = simulatedEffect(watch, was(0n), post(Number(D)));
+    const existed = simulatedEffect(watch, was(5n), post(Number(D) + 5));
+    if (typeof fresh === 'string' || typeof existed === 'string') throw new Error('unread');
+    expect(fresh.opened).toEqual([{ account: opened, deposit: D, size: SIZE }]);
+    expect(existed.opened).toEqual([{ account: opened, deposit: 0n }]);
+  });
+
+  it('a new account the network does not say the program of takes no deposit, and the check refuses it', () => {
+    const watch = { signer: ME, tokenAccounts: [], mayOpen: [opened] };
+    const was = { signerLamports: 1n, tokens: new Map(), sol: new Map([[opened.toBase58(), 0n]]) };
+    const { owner: _owner, ...unsaid } = program(Number(D));
+    const effect = simulatedEffect(watch, was, [{ lamports: 1, data: [''] }, unsaid]);
+    if (typeof effect === 'string') throw new Error('unread');
+    expect(effect.opened).toEqual([{ account: opened, deposit: 0n, notOpened: 'the network did not say what it is' }]);
+    expect(checkEffect({ ...effect, signerLamportsDelta: -5n - D }, { ...buy, maxOpened: D }, 0n)).toMatch(/not opened for your wallet \(the network did not say/);
+  });
+
+  it("each deposit is held to its own account's rent, header counted", () => {
+    const perByte = rentPerByteOf({ tokenAccount: (128n + 165n) * 5_080n } as Parameters<typeof rentPerByteOf>[0]);
+    expect(perByte).toBe(5_080n);
+    const rentOf = perByte * BigInt(128 + SIZE);
+    const sized = (deposit: bigint) => ({ signerLamportsDelta: -5n - deposit, tokenDeltas: [], opened: [{ account: opened, deposit, size: SIZE }] });
+    expect(checkEffect(sized(rentOf), { ...buy, maxOpened: 2n * D, rentPerByte: perByte }, 0n)).toBeNull();
+    expect(checkEffect(sized(rentOf + 1n), { ...buy, maxOpened: 2n * D, rentPerByte: perByte }, 0n)).toMatch(/more SOL than its rent/);
+  });
+
+  it('on a sell, the deposit comes off what arrives, and nothing else may', () => {
+    expect(checkEffect(took(100n - D, D), { ...sell, maxOpened: D }, 0n)).toBeNull();
+    expect(checkEffect(took(99n - D, D), { ...sell, maxOpened: D }, 0n)).toMatch(/less SOL arriving/);
   });
 });
 

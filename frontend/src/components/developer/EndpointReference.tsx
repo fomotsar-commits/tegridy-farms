@@ -15,9 +15,8 @@ export function EndpointReference() {
         Endpoints
       </h2>
       <p className="text-sm opacity-80 mb-4">
-        Send your key as <code>X-API-Key</code> (or <code>Authorization: Bearer mtk_…</code>).
-        Server-side only — a key in a browser bundle is a key anyone can read, and CORS on this
-        host admits the venue&apos;s own origins only.
+        Send your key as <code>X-API-Key</code> (or <code>Authorization: Bearer mtk_…</code>), from a server: in a
+        browser anyone can read it.
       </p>
 
       <ul className="space-y-3" data-testid="endpoint-list">

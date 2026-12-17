@@ -16,6 +16,7 @@
 // accident — see `CurveChartState`, which has no default and no zero-value fallback.
 
 import { useId, useMemo } from 'react';
+import { FinePrint } from '../ui/FinePrint';
 // 2026-08-28 (bundle audit): import the PURE halves directly, not the
 // `…/solana/curve` barrel. The barrel also re-exports program/ix/read/rpc,
 // which statically import @solana/web3.js + buffer — harmless while this
@@ -290,6 +291,10 @@ export function CurveChart({ state, tokenDecimals, className }: CurveChartProps)
       </dl>
 
       <p className="text-[11px] leading-relaxed mt-3" style={{ color: 'var(--color-text-muted)' }}>
+        Graduates at {formatSol(g.ceiling.raisedLamports)} SOL. Shape, not history.
+      </p>
+      <FinePrint summary="How it is measured">
+      <p className="text-[11px] leading-relaxed mt-3" style={{ color: 'var(--color-text-muted)' }}>
         Graduation needs {formatSol(g.ceiling.raisedLamports)} SOL on the curve —{' '}
         {formatSol(g.target.raisedLamports)} SOL that seeds the pool plus{' '}
         {formatSol(g.ceiling.raisedLamports - g.target.raisedLamports)} SOL held back to pay for the
@@ -301,6 +306,7 @@ export function CurveChart({ state, tokenDecimals, className }: CurveChartProps)
         trade moves it, and the price you get is the one the program quotes at signing time.
         {g.pastCeiling && ' This curve holds more than the amount needed, so the plot extends past the graduation line.'}
       </p>
+      </FinePrint>
     </Frame>
   );
 }
@@ -324,9 +330,11 @@ function Notice({ title, body }: { title: string; body: string }) {
       <p className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>
         {title}
       </p>
-      <p className="text-xs mt-1 max-w-prose leading-relaxed" style={{ color: 'var(--color-text-muted)' }}>
-        {body}
-      </p>
+      <FinePrint summary="Why">
+        <p className="text-xs mt-1 max-w-prose leading-relaxed" style={{ color: 'var(--color-text-muted)' }}>
+          {body}
+        </p>
+      </FinePrint>
     </div>
   );
 }

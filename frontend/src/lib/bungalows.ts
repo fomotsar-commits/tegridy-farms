@@ -113,7 +113,7 @@ export const DEFAULT_BUNGALOW_ID = 'toweli';
  *  static frame (scripts/render-bungalow-doors.mjs) and React fallback (DoorFrame) read
  *  the same two lines. Not an `identity`: one would swap that cluster for BungalowHero. */
 export const TOWELI_HERO: Pick<BungalowIdentity, 'heroTitle' | 'heroLine'> = {
-  heroTitle: 'Farm TOWELI.',
+  heroTitle: 'TOWELI.',
   heroLine: 'Check our work.',
 };
 
@@ -226,7 +226,7 @@ export const BUNGALOWS: Bungalow[] = [
     chain: 'ethereum',
     address: TOWELI_ADDRESS,
     status: 'SETTLED',
-    tagline: 'The original bungalow. Classic Tegridy art.',
+    tagline: 'The original bungalow. Classic TOWELI art.',
     accent: '#6fd9a8',
     swapUrl: `https://app.uniswap.org/swap?outputCurrency=${TOWELI_ADDRESS}&chain=mainnet`,
     thumb: '/art/bobowelie.jpg',

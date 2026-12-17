@@ -1,12 +1,18 @@
+import { PublicKey } from '@solana/web3.js';
 import { BAYLA_MINT, BOBO_MINT, BRAINLET_MINT, RIZZ_MINT, SOY_MINT, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, WSOL_MINT } from './mints';
 
 /**
- * The coins a pool on this site may pair a token with: SOL, USDC and the island's five
- * Solana coins, BAYLA, BOBO, SOY, BRAINLET and RIZZ (owner rulings: 2026-10-03 for SOL,
- * USDC and BAYLA; 2026-11-07 for the other four bungalow coins). A fixed list on purpose,
- * not "any coin with any coin": the price check, the pool index and the transaction
- * checker each know these seven and nothing else, so a pool of two unknown tokens is
- * still `other-pair` and is never written to.
+ * The LISTED pairing coins: SOL, USDC and the island's five Solana coins, BAYLA, BOBO, SOY,
+ * BRAINLET and RIZZ (owner rulings: 2026-10-03 for SOL, USDC and BAYLA; 2026-11-07 for the
+ * other four bungalow coins). They are named by the site itself, ranked, and decide how
+ * every pool that holds one of them reads (below).
+ *
+ * ANY OTHER COIN (owner, 2026-12-15: "pair any token with any token"). A pool of two coins
+ * that are neither listed is read too, with an OUTSIDE pairing coin (`outsideSideOf`,
+ * outsideCoin.ts): nothing about it is taken from this file, it is read from its own mint
+ * every time, and its name is its own claim. Without the two token programs such a pool
+ * still has no reading (`readPair` returns null), so a caller that cannot say them never
+ * guesses.
  *
  * ONE ROW PER COIN, APPENDED, NEVER DELETED. A new coin goes after every row, never
  * between two: a row's place decides how every existing pool reads (below), so today's
@@ -45,7 +51,12 @@ export type QuoteSymbol = 'SOL' | 'USDC' | 'BAYLA' | 'BOBO' | 'SOY' | 'BRAINLET'
 export interface QuoteCoin {
   /** The mint a pool holds for it: wrapped SOL for SOL. */
   mint: string;
-  symbol: QuoteSymbol;
+  /**
+   * A listed coin's symbol (`QuoteSymbol`). An outside coin's is the ticker its own mint
+   * claims, cleaned for the screen and "fake X" for a copy of a well-known name, else its
+   * short address (outsideCoin.ts): a claim, so its whole address is shown beside it.
+   */
+  symbol: string;
   decimals: number;
   /**
    * SOL goes in and out through the wallet's wrapped-SOL account, opened and closed
@@ -68,6 +79,12 @@ export interface QuoteCoin {
    * builder and again by the transaction checker (intent.ts). No row is delisted today.
    */
   delisted?: true;
+  /**
+   * Set on a coin that is NOT on the list (outsideCoin.ts builds it from the coin's own
+   * mint). Never found by `quoteCoin`, never ranked above a listed coin, never delisted.
+   * The builders read its mint again on every Review and refuse when anything differs.
+   */
+  outside?: true;
 }
 
 /**
@@ -111,7 +128,7 @@ export const QUOTE_COINS_OR = orList(QUOTE_COINS.map((q) => q.symbol));
  */
 export const QUOTE_COINS_IN_TURN = `${QUOTE_COINS[0]!.symbol} pools first, then ${QUOTE_COINS.slice(1)
   .map((q) => q.symbol)
-  .join(', then ')}`;
+  .join(', then ')}, then any other coin`;
 
 const rankOf = (mint: string): number => QUOTE_COINS.findIndex((q) => q.mint === mint);
 
@@ -140,8 +157,48 @@ export const withdrawOnlyRefusal = (coin: Pick<QuoteCoin, 'symbol'>): string =>
   `Pools priced in ${coin.symbol} are withdraw-only: ${coin.symbol} is no longer a pairing coin on this site. Nothing was built.`;
 
 /**
+ * A coin's place in the pools' order: a listed coin's rank, and every outside coin after
+ * all of them (lists keep each coin's pools together, listed coins first).
+ */
+export const quoteRank = (mint: string): number => {
+  const r = rankOf(mint);
+  return r < 0 ? QUOTE_COINS.length : r;
+};
+
+/** Is `a` token0 of a pool holding `a` and `b`? The pool program keeps token0 < token1, byte by byte. */
+function isToken0(a: string, b: string): boolean {
+  const x = new PublicKey(a).toBytes();
+  const y = new PublicKey(b).toBytes();
+  for (let i = 0; i < 32; i++) if (x[i] !== y[i]) return x[i]! < y[i]!;
+  return false;
+}
+
+/**
+ * Which coin of a pool of two OUTSIDE coins (neither listed) is its pairing coin, from the
+ * two mints and their token programs alone: token0 (the lower address, as the pool program
+ * sorts them), except when token0 is under Token-2022 and token1 under the classic
+ * program, where token1 is. A classic mint cannot charge a fee on transfers, so this rule
+ * never makes a coin that could charge one the pairing coin when the other side cannot;
+ * the builders refuse a pairing coin that does charge one (two Token-2022 coins can still
+ * meet that).
+ *
+ * The two coins may be given in either order: every reader gets the same answer. Null
+ * when either coin is listed (`readPair` decides those pools), when both are the same
+ * mint, and when a program is neither token program.
+ */
+export function outsideSideOf(a: { mint: string; program: string }, b: { mint: string; program: string }): { quoteMint: string; tokenMint: string } | null {
+  if (a.mint === b.mint || rankOf(a.mint) >= 0 || rankOf(b.mint) >= 0) return null;
+  const known = (p: string) => p === TOKEN_PROGRAM || p === TOKEN_2022_PROGRAM;
+  if (!known(a.program) || !known(b.program)) return null;
+  const [t0, t1] = isToken0(a.mint, b.mint) ? [a, b] : [b, a];
+  const quote = t0.program === TOKEN_2022_PROGRAM && t1.program === TOKEN_PROGRAM ? t1 : t0;
+  return { quoteMint: quote.mint, tokenMint: quote === t0 ? t1.mint : t0.mint };
+}
+
+/**
  * How a pool of these two mints is read: its quote coin, which side that is, and the
- * token priced in it. Null when neither side is a pairing coin (`other-pair`), and when
+ * token priced in it. Null when neither side is a LISTED pairing coin (`other-pair` here:
+ * a pool of two outside coins is read by `outsideSideOf`, with its programs), and when
  * both sides are the same mint.
  */
 export function readPair(token0Mint: string, token1Mint: string): { quote: QuoteCoin; quoteIsToken0: boolean; tokenMint: string } | null {
@@ -153,6 +210,19 @@ export function readPair(token0Mint: string, token1Mint: string): { quote: Quote
   const quoteIsToken0 = r1 < 0 || (r0 >= 0 && r0 < r1);
   const quote = QUOTE_COINS[quoteIsToken0 ? r0 : r1]!;
   return { quote, quoteIsToken0, tokenMint: quoteIsToken0 ? token1Mint : token0Mint };
+}
+
+/**
+ * `readPair`, or, for a pool of two outside coins, its reading by the pairing coin this
+ * page already read for it (`coin`, the pool's own `PoolView.quote`, which `poolFinder`
+ * read from its mint). Null when `coin` is not an outside coin or is neither side.
+ */
+export function readPairWith(token0Mint: string, token1Mint: string, coin: QuoteCoin | null | undefined): { quote: QuoteCoin; quoteIsToken0: boolean; tokenMint: string } | null {
+  const listed = readPair(token0Mint, token1Mint);
+  if (listed || !coin?.outside || token0Mint === token1Mint) return listed;
+  if (token0Mint === coin.mint) return { quote: coin, quoteIsToken0: true, tokenMint: token1Mint };
+  if (token1Mint === coin.mint) return { quote: coin, quoteIsToken0: false, tokenMint: token0Mint };
+  return null;
 }
 
 /**
@@ -194,12 +264,21 @@ export function lowerCoins(tokenMint: string): QuoteCoin[] {
  */
 export function otherSideLine(tokenMint: string): string | null {
   const own = quoteCoin(tokenMint);
-  const lower = lowerCoins(tokenMint).map((q) => q.symbol);
-  if (!own || lower.length === 0) return null;
-  return `To find or open a pool of ${own.symbol} with ${orList(lower)}, look up ${lower.length === 1 ? lower[0] : 'that coin'} and pair it with ${own.symbol}.`;
+  if (!own) return null;
+  // Every coin off the list is ranked below every listed one, so its pool with this coin is
+  // read from its side too (owner, 2026-12-15: any coin may be paired with any coin).
+  const lower = [...lowerCoins(tokenMint).map((q) => q.symbol), 'any other coin'];
+  return `To find or open a pool of ${own.symbol} with ${orList(lower)}, look up that coin and pair it with ${own.symbol}.`;
 }
 
-/** Is a `tokenMint`/`quote` pool one this site reads that way round? */
-export function canPair(tokenMint: string, quote: QuoteCoin): boolean {
-  return quotesFor(tokenMint).some((q) => q.mint === quote.mint);
+/**
+ * Is a `tokenMint`/`quote` pool one this site reads that way round? A listed coin, as its
+ * rank says. An outside coin (`outside`), only when the token is not listed either and
+ * `outsideSideOf` makes THIS coin the pool's pairing coin, which needs the token's program:
+ * without it, no.
+ */
+export function canPair(tokenMint: string, quote: QuoteCoin, tokenProgram?: string): boolean {
+  if (!quote.outside) return quotesFor(tokenMint).some((q) => q.mint === quote.mint);
+  if (tokenProgram === undefined || quoteCoin(quote.mint) !== null) return false;
+  return outsideSideOf({ mint: tokenMint, program: tokenProgram }, { mint: quote.mint, program: quote.program })?.quoteMint === quote.mint;
 }

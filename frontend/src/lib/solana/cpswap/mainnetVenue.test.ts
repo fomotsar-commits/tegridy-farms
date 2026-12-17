@@ -24,7 +24,7 @@ describe('the recorded mainnet venue, through the read path', () => {
     expect(v.kind).toBe('live');
     if (v.kind !== 'live') return;
     expect(v.config).toEqual(recordedTier(0));
-    // The probe followed the program stub to its ProgramData, then read the tier.
+    // The program, the ProgramData its stub points to, then the tier: asked in that order, in one round (venueOneTrip.test.ts).
     expect(calls).toEqual([
       `getAccountInfo:${RECORDING.program}`,
       `getAccountInfo:${RECORDING.programData}`,

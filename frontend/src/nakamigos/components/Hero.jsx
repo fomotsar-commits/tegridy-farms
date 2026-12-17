@@ -4,6 +4,7 @@ import { useActiveCollection } from "../contexts/CollectionContext";
 import { COLLECTION_LORE } from "../constants";
 import { descriptionSourceTag } from "../lib/venue";
 import Usd from "./Usd";
+import HeatMark from "./HeatMark";
 import { FinePrint } from "../../components/ui/FinePrint";
 import { artImgProps } from "../../lib/artSrcSet";
 
@@ -87,6 +88,7 @@ export default function Hero({ stats, tokens, onPick }) {
             {(collection.tags || ["ERC-721", "ETHEREUM"]).map(tag => (
               <span key={tag} className="pixel-badge blue">{tag}</span>
             ))}
+            <HeatMark collection={collection} className="pixel-badge" />
           </div>
           <h1 className="hero-title">
             <span className="hero-title-accent">{supply?.toLocaleString() || ""}</span>{" "}

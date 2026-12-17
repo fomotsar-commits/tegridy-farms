@@ -222,6 +222,9 @@ export async function readOpenedSlots(reader: HyperEvmReader, opener: `0x${strin
   return out;
 }
 
+/** "WHYPE / USDC": a pool by its two coins' own tickers. */
+export const pairName = (p: Pick<V3Pool, 'token0' | 'token1'>) => `${p.token0.symbol} / ${p.token1.symbol}`;
+
 /** A pool fee in percent, as Uniswap prints it: 3000 is 0.3%. */
 export function feeTierText(fee: number): string {
   return `${(fee / 10_000).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`;
@@ -236,4 +239,12 @@ export function feeSplitText(fee: number, share: number): { lps: string; venue: 
   const venue = fee / share;
   const pct = (bp100: number) => `${(bp100 / 10_000).toLocaleString('en-US', { maximumFractionDigits: 4 })}%`;
   return { lps: pct(fee - venue), venue: pct(venue) };
+}
+
+/** The same for a pool as a whole. Its two directions can keep different parts: then the least a provider keeps and the most the venue does. */
+export function poolSplitText(pool: Pick<V3Pool, 'fee' | 'venueShare0' | 'venueShare1'>): { lps: string; venue: string | null } {
+  const { fee, venueShare0: a, venueShare1: b } = pool;
+  if (a === b) return feeSplitText(fee, a);
+  const most = feeSplitText(fee, a === 0 ? b : b === 0 ? a : Math.min(a, b));
+  return { lps: `at least ${most.lps}`, venue: `up to ${most.venue}` };
 }

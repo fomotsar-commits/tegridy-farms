@@ -156,11 +156,11 @@ describe('Priced in X: /pools?priced=<a pairing coin>', () => {
   it('a cut-short index never says there is none: it says one priced in the coin may be missing', async () => {
     const cut = /^The pool index could not hold every pool, so one priced in BAYLA may be missing\. Search its token above\.$/;
     mount(readers(ok([pool(STRANGER, SOL_QUOTE, 1n)], SAFETY, { truncated: true })), `/pools?priced=${BAYLA_MINT}`);
-    expect(await within(list()).findByTestId('lp-all-pools-truncated')).toHaveTextContent(cut);
+    expect((await within(list()).findByTestId('lp-all-pools-truncated')).querySelector('.tell-full')).toHaveTextContent(cut);
     expect(within(list()).queryByTestId('lp-priced-in-none')).toBeNull();
     mount(readers(ok(venue(), SAFETY, { truncated: true })), `/pools?priced=${BAYLA_MINT}`);
     const second = (await screen.findAllByTestId('lp-all-pools'))[1]!;
-    expect(await within(second).findByTestId('lp-all-pools-truncated')).toHaveTextContent(cut);
+    expect((await within(second).findByTestId('lp-all-pools-truncated')).querySelector('.tell-full')).toHaveTextContent(cut);
     expect(second).not.toHaveTextContent('There are more pools');
   });
 

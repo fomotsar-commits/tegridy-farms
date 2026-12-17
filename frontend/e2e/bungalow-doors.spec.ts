@@ -45,7 +45,7 @@ test.describe('bungalow doors', () => {
       if (pinned) expect(s.src, `${s.surface} should draw the piece her studio pinned`).toContain(pinned);
       else expect(s.src, `${s.surface} should draw from her pool`).toContain('/art/bayla/');
     }
-    await expect(page.locator('h1:has-text("Farm TOWELI.")')).toHaveCount(0);
+    await expect(page.locator('h1:has-text("TOWELI.")')).toHaveCount(0);
   });
 
   test('/towelie aliases the toweli slug back to the default skin', async ({ page }) => {
@@ -64,7 +64,7 @@ test.describe('bungalow doors', () => {
     });
     await page.goto('/towelie');
     // The hero's own class: the door's static frame and busy fallback read the same words first.
-    await expect(page.locator('h1.heading-luxury:has-text("Farm TOWELI.")')).toHaveCount(1, { timeout: 20_000 });
+    await expect(page.locator('h1.heading-luxury:has-text("TOWELI.")')).toHaveCount(1, { timeout: 20_000 });
     expect(new URL(page.url()).pathname).toBe('/towelie');
     expect(await page.evaluate(() => localStorage.getItem('tegridy-bungalow'))).toBe('toweli');
   });
@@ -83,7 +83,7 @@ test.describe('bungalow doors', () => {
     await gotoRoute(page, '/drb');
     // The door switches the skin in place, same mechanic as /bayla.
     await expect(page.locator('h1').first()).toContainText('DRB', { timeout: 20_000 });
-    await expect(page.locator('h1:has-text("Farm TOWELI.")')).toHaveCount(0);
+    await expect(page.locator('h1:has-text("TOWELI.")')).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem('tegridy-bungalow'))).toBe('drb');
     // Classic art holds the walls — nothing borrows another resident's pool.
     const srcs = await page.$$eval('img[data-art-surface]', (imgs) =>

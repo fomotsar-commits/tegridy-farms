@@ -59,7 +59,7 @@ export function truncatedLinkLabel(address: string): string {
  * link receives nothing extra — no discount, no bonus, no rebate. Any copy here
  * that implies a joiner-side benefit is false about the deployed contract.
  */
-export const SHARE_TEXT = "I'm farming on @TegridyFarms \u{1F33F} join me with my referral link";
+export const SHARE_TEXT = "I trade on memetics.finance \u{1F33F} join me with my referral link";
 
 export function tweetIntentUrl(link: string): string {
   return `https://twitter.com/intent/tweet?text=${encodeURIComponent(SHARE_TEXT)}&url=${encodeURIComponent(link)}`;

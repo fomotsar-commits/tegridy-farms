@@ -1,4 +1,6 @@
-import { Suspense, type ComponentType, type ReactNode } from 'react';
+import { type ComponentType, type ReactNode } from 'react';
+import { PageSuspense } from '../components/PageSuspense';
+import { useStayHere } from '../hooks/useStayHere';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { RouteTabs } from '../components/layout/RouteTabs';
@@ -46,11 +48,12 @@ export function SectionHost({ section, idPrefix, ariaLabel, panels, chains, tabT
   // The active tab comes from the URL, off entries included; the first is the hub's landing tab.
   const active = items.find((i) => matchesRoute(location.pathname, i.to))?.to ?? items[0]?.to ?? '';
 
-  // A no-op only ON the tab's own address. Under it (/earn/<id> lights the
-  // /earn tab) a click goes back up to it: that tab is the way out of a pool.
+  // Under the tab's own address (/earn/<id> lights the /earn tab) a click goes back up to it: the way out of a pool.
+  // ON it, the click goes nowhere new; it only takes back a change still on its way (useStayHere).
+  const stayHere = useStayHere();
   const handleTab = (to: string) => {
     const target = tabTo ? tabTo(to) : to;
-    if (location.pathname === target) return;
+    if (location.pathname === target) return stayHere();
     navigate(target, { replace: false });
   };
 
@@ -82,14 +85,14 @@ export function SectionHost({ section, idPrefix, ariaLabel, panels, chains, tabT
         id={`${idPrefix}-panel`}
         aria-labelledby={tabDomId(idPrefix, active)}
       >
-        <Suspense fallback={fallbacks?.[active] ?? <PageSkeleton />}>
+        <PageSuspense fallback={fallbacks?.[active] ?? <PageSkeleton />}>
           {/* pt-14: the strip lies over this padding, then scrolls away with it. */}
           {Panel && (
             <div className="pt-14">
               <Panel />
             </div>
           )}
-        </Suspense>
+        </PageSuspense>
       </div>
     </>
   );
@@ -115,10 +118,11 @@ function ChainStrip({
   chains: SectionChainCopy & { label: string };
 }) {
   const navigate = useNavigate();
+  const stayHere = useStayHere();
   const network = useSectionChain(items, active, chains);
   // As SectionHost's own handler, with the network riding along on the way.
   const handleTab = (to: string) => {
-    if (pathname === to) return;
+    if (pathname === to) return stayHere();
     navigate(network.tabHref(to), { replace: false });
   };
   return (

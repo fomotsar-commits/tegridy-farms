@@ -21,6 +21,7 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { base58 } from "@scure/base";
 import { readBoundedText } from "./bodycap.js";
 import { logSafe } from "./logSafe.js";
+import { solanaRpcFetch } from "./solanaUpstreams.js";
 import { isPubkeyString, ipfsUri } from "../../src/lib/launchMetadata/validate.js";
 
 const PINATA_API = "https://api.pinata.cloud";
@@ -42,9 +43,6 @@ export function launchProgramId() {
   return isPubkeyString(v) ? v : DEFAULT_LAUNCH_PROGRAM_ID;
 }
 
-export function solanaRpcUrl() {
-  return process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
-}
 
 // ── program-derived addresses ───────────────────────────────────────────────
 
@@ -197,16 +195,20 @@ export async function launchedMints(mints, fetchImpl = fetch) {
     const curves = chunk.map((m) => curveAddress(m, program));
     let body;
     try {
-      const res = await fetchImpl(solanaRpcUrl(), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "getMultipleAccounts",
-          params: [curves, { encoding: "base64", dataSlice: { offset: 0, length: 0 }, commitment: "confirmed" }],
-        }),
-      });
+      // The keyed upstream, then the spares when it cannot answer (solanaUpstreams.js).
+      const res = await solanaRpcFetch(
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "getMultipleAccounts",
+            params: [curves, { encoding: "base64", dataSlice: { offset: 0, length: 0 }, commitment: "confirmed" }],
+          }),
+        },
+        { fetchImpl },
+      );
       const { text, truncated } = await readBoundedText(res, 1_000_000);
       body = res.ok && !truncated ? JSON.parse(text) : null;
     } catch (err) {

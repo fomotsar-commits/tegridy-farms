@@ -7,8 +7,8 @@ import { TEGRIDY_STAKING_ADDRESS, TOWELI_ADDRESS, REVENUE_DISTRIBUTOR_ADDRESS, C
 import { trackStake } from '../lib/analytics';
 import { getTxUrl } from '../lib/explorer';
 import { safeParseEtherPositive } from '../lib/safeParseEther';
-import { surfaceTxError, surfaceUnconfirmedTx, receiptOutcome, noteReplacement } from '../lib/txErrors';
-import { useReplacedTxNotice } from './useReceiptOutcome';
+import { surfaceTxError, surfaceUnconfirmedTx, receiptOutcome, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../lib/txErrors';
+import { useReplacedTxNotice, useWithdrawOnAnswer } from './useReceiptOutcome';
 
 export function useFarmActions() {
   const chainId = useChainId();
@@ -56,6 +56,7 @@ export function useFarmActions() {
     chainId: CHAIN_ID,
     hash,
     onReplaced: noteReplacement,
+    timeout: RECEIPT_WAIT_TIMEOUT_MS,
   });
   const { data: receipt, isLoading: isConfirming } = receiptQuery;
   // AUDIT (receipt-status): wagmi's `isSuccess` only means "the receipt was
@@ -72,6 +73,8 @@ export function useFarmActions() {
   const outcome = receiptOutcome(receiptQuery, hash);
   const { isSuccess, isReverted, isReceiptUnreadable, isReplaced } = outcome;
   useReplacedTxNotice(outcome, hash, chainId);
+  // A receipt read after the unread warning is announced below, so that warning comes down.
+  useWithdrawOnAnswer(isSuccess || isReverted || isReplaced, hash);
   /** Not a confirmed success: it reverted, we never found out, or it was replaced. */
   const isTxError = isReceiptUnreadable || isReverted || isReplaced;
 

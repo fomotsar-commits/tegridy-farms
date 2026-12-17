@@ -28,10 +28,10 @@ interface ConnectPromptProps {
 
 const DEFAULTS: Record<Surface, { title: string; description: string }> = {
   farm: {
-    title: 'Connect to farm with held time',
+    title: 'Connect to claim or withdraw',
     description:
       // TOWELI staking v1 is closing (lib/stakingBetaOver.ts): no new stakes, rewards stopped.
-      'TOWELI staking is closing. Connect to see and claim what you staked.',
+      'TOWELI staking is closing. Connect to claim what you earned and withdraw what you staked.',
   },
   trade: {
     title: 'Connect to swap on the native DEX',

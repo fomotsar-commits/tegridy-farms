@@ -40,7 +40,7 @@ export function ProtocolStats() {
   // Collected router fees, named for what they measure. After the referral share they go to
   // the treasury Safe (owner ruling 2026-11-15), not to stakers.
   if (s.feesUsd > 0) live.push({ l: 'Protocol Fees Collected', v: fmtUsd(s.feesUsd), sub: 'in ETH: a referral share, the rest to the treasury', icon: '💸' });
-  if (s.rewardPoolToweli > 0) live.push({ l: 'Reward Pool', v: fmtToken(s.rewardPoolToweli), sub: 'TOWELI staking rewards', icon: '💰' });
+  if (s.rewardPoolToweli > 0) live.push({ l: 'Rewards Funded', v: fmtToken(s.rewardPoolToweli), sub: 'TOWELI staking, all time', icon: '💰' });
   if (s.dailyEmissionToweli > 0) live.push({ l: 'Daily Emissions', v: `${fmtToken(s.dailyEmissionToweli)}/day`, sub: 'to stakers', icon: '⚡' });
   // Below ~$1k the USD figure undersells the position — show the token count.
   if (s.stakedToweli > 0) live.push({ l: 'Total Staked', v: s.stakedUsd >= 1000 ? fmtUsd(s.stakedUsd) : fmtToken(s.stakedToweli), sub: 'TOWELI locked', icon: '🔒' });

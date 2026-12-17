@@ -13,22 +13,29 @@
 // coins are read from that account. The words follow the committed files exactly (a test holds
 // every committed pool share file to what this builds from its two coins):
 //   - the pair reads the pool's own coin first and the coin it is paired with last (quotes.ts
-//     `readPair`; SOL/USDC reads SOL first, as the site shows it);
+//     `readPair`; SOL/USDC reads SOL first, as the site shows it). A pool of two coins that are
+//     not pairing coins (owner, 2026-12-15: "pair any token with any token") is read by
+//     quotes.ts `outsideSideOf`, from the two mints and the token program the pool records for each;
 //   - the site names its own coins (scripts/lib/mint-identity.mjs COINS and the pairing coins).
 //     Any other coin shows the ticker it gives itself, cleaned for the screen, and one that
 //     reads as a well-known coin at another address is "fake SOY" (owner ruling 2026-10-22,
-//     the same rule as the site's identity.ts `claimedTicker`). The whole address of every
-//     coin that is not a pairing coin is in the words;
+//     the same rule as the site's identity.ts `claimedTicker`). A coin that gives itself no
+//     ticker is named by its short address, as the site names it (outsideCoin.ts), so a pool
+//     of ours never answers the generic name (owner, 2026-12-17: "ensure this never happens
+//     in the future"). The whole address of every coin that is not a pairing coin is in the words;
 //   - the picture is chosen only from the generator's own files, by the paired coin's ring.
 //     A coin's own picture link is never used.
-// Anything that is not one of our pool shares, or that names nothing, answers the default file,
-// byte for byte public/mint/default.json, as every unknown link did before this function.
+// Anything that is not one of our pool shares answers the default file, byte for byte
+// public/mint/default.json, as every unknown link did before this function. The synthetic
+// monitor (scripts/monitoring/venueHealth.mjs `pool-names`) asks for every pool's share file
+// and opens an incident when one answers the generic name.
 // A failed read is a 503, never the default file a wallet would keep.
 
 import { base58 } from "@scure/base";
 import { checkGlobalLimit, checkRateLimit } from "./ratelimit.js";
 import { findProgramAddress } from "./launch-pins.js";
 import { logSafe } from "./logSafe.js";
+import { solanaRpcFetch } from "./solanaUpstreams.js";
 import { CP_SWAP_PROGRAM, OFFSETS, POOL_DISCRIMINATOR_B58, POOL_STATE_LEN, QUOTE_COINS, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, WSOL_MINT, parseKey } from "./pool-index.js";
 import { displaySafe, foldForCompare, foldedForms, impersonatesAll } from "../../src/lib/launchMetadata/validate.js";
 import { COINS, DEFAULT_TOKEN, GENERIC_PICTURES, metadataFor, serialize, shareDescription } from "../../scripts/lib/mint-identity.mjs";
@@ -78,53 +85,86 @@ export function claimedTicker(mint, symbol, claims) {
   return copiedWellKnownName(mint, [...claims, shown]) ? `fake ${shown}` : shown;
 }
 
-/** The pool's own coin and the coin it is paired with (quotes.ts readPair; SOL/USDC reads SOL first). */
-export function pairOf(token0, token1) {
+/** Is `a` token0 of a pool holding `a` and `b`? The pool program keeps token0 < token1, byte by byte (quotes.ts isToken0). */
+function isToken0(a, b) {
+  const x = base58.decode(a);
+  const y = base58.decode(b);
+  for (let i = 0; i < 32; i++) if (x[i] !== y[i]) return x[i] < y[i];
+  return false;
+}
+
+/**
+ * quotes.ts `outsideSideOf`, line for line: which coin of a pool of two coins that are not
+ * pairing coins prices it. token0, except when token0 is under Token-2022 and token1 under
+ * the classic program, where token1 does. Null when either coin is a pairing coin, both are
+ * the same, or a program is neither token program.
+ */
+export function outsideSideOf(a, b) {
+  if (a.mint === b.mint || PAIRING.has(a.mint) || PAIRING.has(b.mint)) return null;
+  const known = (p) => p === TOKEN_PROGRAM || p === TOKEN_2022_PROGRAM;
+  if (!known(a.program) || !known(b.program)) return null;
+  const [t0, t1] = isToken0(a.mint, b.mint) ? [a, b] : [b, a];
+  const quote = t0.program === TOKEN_2022_PROGRAM && t1.program === TOKEN_PROGRAM ? t1 : t0;
+  return { quoteMint: quote.mint, tokenMint: quote === t0 ? t1.mint : t0.mint };
+}
+
+/**
+ * The pool's own coin and the coin it is paired with (quotes.ts readPair; SOL/USDC reads SOL
+ * first). A pool of two coins off the list is read by `outsideSideOf`, which needs the token
+ * program the pool records for each side.
+ */
+export function pairOf(token0, token1, program0, program1) {
   if (token0 === token1) return null;
   const pair = new Set([token0, token1]);
   if (pair.has(WSOL_MINT) && pair.has(USDC_MINT)) return { own: WSOL_MINT, paired: USDC_MINT };
   const rank = (m) => QUOTE_COINS.findIndex((q) => q.mint === m);
   const r0 = rank(token0);
   const r1 = rank(token1);
-  if (r0 < 0 && r1 < 0) return null;
+  if (r0 < 0 && r1 < 0) {
+    const side = outsideSideOf({ mint: token0, program: program0 }, { mint: token1, program: program1 });
+    return side ? { own: side.tokenMint, paired: side.quoteMint } : null;
+  }
   const quoteIsToken0 = r1 < 0 || (r0 >= 0 && r0 < r1);
   return quoteIsToken0 ? { own: token1, paired: token0 } : { own: token0, paired: token1 };
 }
 
-/** The file for a pool share, from its two coins and the own coin's ticker (null when it has none). */
-export function shareFile({ own, paired }, ownTicker) {
-  const pairedName = SITE_NAMES.get(paired);
-  if (!ownTicker || !pairedName) return DEFAULT_BYTES;
-  const ownWords = PAIRING.has(own) ? ownTicker : `${ownTicker} (${own})`;
-  const pair = `${ownTicker}/${pairedName}`;
-  // The symbol a committed file would carry, when it fits Metaplex's 10 bytes as it is. A
-  // longer one, and a copy's, stays the program's own MEM-LP: a short form is the owner's to pick.
-  const letters = ownTicker.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  const symbol = !ownTicker.startsWith("fake ") && letters !== "" && `${letters}-${pairedName}`.length <= 10 ? `${letters}-${pairedName}` : DEFAULT_TOKEN.symbol;
-  const ring = paired === WSOL_MINT ? "sol" : paired === USDC_MINT ? "usdc" : "moonlight";
-  return serialize(metadataFor({ name: `${pair} LP`, symbol, description: shareDescription(pair, ownWords, pairedName) }, GENERIC_PICTURES[ring]));
-}
+/** format.ts `shortAddress`: how the site names a coin that gives itself no ticker. */
+export const shortAddress = (a) => (a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a);
 
-function rpcUrl() {
-  return process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
+/**
+ * The file for a pool share, from its two coins and each one's ticker (null when it has none,
+ * and then its short address names it). A pairing coin's ticker is the site's own; any other
+ * coin's words carry its whole address.
+ */
+export function shareFile({ own, paired }, ownTicker, pairedTicker = SITE_NAMES.get(paired) ?? null) {
+  const ownName = ownTicker || shortAddress(own);
+  const pairedName = pairedTicker || shortAddress(paired);
+  const words = (mint, name) => (PAIRING.has(mint) ? name : `${name} (${mint})`);
+  const pair = `${ownName}/${pairedName}`;
+  // The symbol a committed file would carry, when it fits Metaplex's 10 bytes as it is. A
+  // longer one, a copy's, and one for a coin with no ticker stay the program's own MEM-LP: a
+  // short form is the owner's to pick.
+  const letters = (name) => name.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const tag = `${letters(ownName)}-${letters(pairedName)}`;
+  const named = Boolean(ownTicker) && Boolean(pairedTicker) && !ownName.startsWith("fake ") && !pairedName.startsWith("fake ");
+  const symbol = named && letters(ownName) !== "" && letters(pairedName) !== "" && tag.length <= 10 ? tag : DEFAULT_TOKEN.symbol;
+  const ring = paired === WSOL_MINT ? "sol" : paired === USDC_MINT ? "usdc" : "moonlight";
+  return serialize(metadataFor({ name: `${pair} LP`, symbol, description: shareDescription(pair, words(own, ownName), words(paired, pairedName)) }, GENERIC_PICTURES[ring]));
 }
 
 async function rpc(method, params) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), RPC_TIMEOUT_MS);
-  let json;
-  try {
-    const res = await fetch(rpcUrl(), {
+  // The keyed upstream, then the spares when it cannot answer (solanaUpstreams.js). Each
+  // try's deadline covers its body too.
+  const res = await solanaRpcFetch(
+    {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-      signal: ctrl.signal,
-    });
-    if (!res.ok) throw new Error(`solana rpc ${res.status}`);
-    json = await res.json();
-  } finally {
-    clearTimeout(timer);
-  }
+    },
+    { timeoutMs: RPC_TIMEOUT_MS },
+  );
+  if (!res.ok) throw new Error(`solana rpc ${res.status}`);
+  const json = await res.json();
   if (!json || json.error || !("result" in json)) throw new Error("solana rpc did not answer");
   return json.result;
 }
@@ -134,22 +174,29 @@ const dataOf = (v) => {
   return Uint8Array.from(Buffer.from(v.data[0], "base64"));
 };
 
-/** The pools of our program whose share mint is `mint`: each pool's two coins. */
+/**
+ * What the scan reads of each pool: its two mints, then the token program it records for each
+ * (bytes 168 to 296; cpswap/program.ts POOL_STATE_OFFSETS token0Program 232, token1Program 264).
+ */
+export const POOL_SLICE = Object.freeze({ offset: OFFSETS.token0Mint, length: 128 });
+
+/** The pools of our program whose share mint is `mint`: each pool's two coins and their token programs. */
 async function poolsOfShare(mint) {
   const result = await rpc("getProgramAccounts", [
     CP_SWAP_PROGRAM,
     {
       encoding: "base64",
       commitment: "confirmed",
-      dataSlice: { offset: OFFSETS.token0Mint, length: 64 },
+      dataSlice: { ...POOL_SLICE },
       filters: [{ dataSize: POOL_STATE_LEN }, { memcmp: { offset: 0, bytes: POOL_DISCRIMINATOR_B58 } }, { memcmp: { offset: OFFSETS.lpMint, bytes: mint } }],
     },
   ]);
   if (!Array.isArray(result)) throw new Error("solana rpc answered no list");
   return result.map((item) => {
     const d = dataOf(item?.account);
-    if (d.length !== 64) throw new Error("solana rpc answered a pool slice of the wrong size");
-    return { token0: base58.encode(d.subarray(0, 32)), token1: base58.encode(d.subarray(32, 64)) };
+    if (d.length !== POOL_SLICE.length) throw new Error("solana rpc answered a pool slice of the wrong size");
+    const key = (i) => base58.encode(d.subarray(i * 32, i * 32 + 32));
+    return { token0: key(0), token1: key(1), program0: key(2), program1: key(3) };
   });
 }
 
@@ -251,9 +298,12 @@ export async function handleShareName(req, res) {
     const pools = await poolsOfShare(mint);
     // No pool: not a share of ours, or a pool opened a moment ago the RPC has not seen. A short cache.
     if (pools.length !== 1) return sendFile(res, DEFAULT_BYTES, 60);
-    const pair = pairOf(pools[0].token0, pools[0].token1);
+    const { token0, token1, program0, program1 } = pools[0];
+    const pair = pairOf(token0, token1, program0, program1);
     if (!pair) return sendFile(res, DEFAULT_BYTES, 3600);
-    return sendFile(res, shareFile(pair, await tickerOf(pair.own)), 3600);
+    // A coin the site names (every pairing coin) costs no read; an outside pairing coin is read like the own coin.
+    const [ownTicker, pairedTicker] = await Promise.all([tickerOf(pair.own), tickerOf(pair.paired)]);
+    return sendFile(res, shareFile(pair, ownTicker, pairedTicker), 3600);
   } catch (err) {
     console.error("share-name:", logSafe(err));
     res.setHeader("Cache-Control", "no-store");
