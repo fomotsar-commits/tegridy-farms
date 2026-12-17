@@ -40,7 +40,7 @@ import { Stat, StatGrid } from '../../ui/Tell';
 import { bringIntoView } from '../../../lib/bringIntoView';
 import { poolPricePerToken } from '../../../lib/solana/lp/poolHealth';
 import { pourLevels, type PourSide, type PourState } from '../../../lib/pour/pourMath';
-import { coinPicture } from './coinPicture';
+import { coinArt } from '../../../lib/coinArt';
 
 const ADD_HINT = 'If the pool’s price moves more than this before your deposit runs, it is refused and only the network fees are spent.';
 /** The words while the review is read and test-run: the form's own, and the wait before a review that opens by itself. */
@@ -510,8 +510,8 @@ function AddInner({
   const tank = (
     <Pour
       state={pourState}
-      a={{ symbol: coin.symbol, logo: coinPicture(coin.mint), amount: boxes.quote.trim() === '' ? `No ${coin.symbol}` : `${boxes.quote} ${coin.symbol}` }}
-      b={{ symbol: ticker, amount: boxes.token.trim() === '' ? `No ${ticker}` : `${boxes.token} ${ticker}` }}
+      a={{ symbol: coin.symbol, logo: coinArt('solana', coin.mint), amount: boxes.quote.trim() === '' ? `No ${coin.symbol}` : `${boxes.quote} ${coin.symbol}` }}
+      b={{ symbol: ticker, logo: coinArt('solana', view.tokenMint), amount: boxes.token.trim() === '' ? `No ${ticker}` : `${boxes.token} ${ticker}` }}
       gate={gateAt}
       kept={step === 'idle' ? null : (kept ?? pourLevels(pourState))}
       onAmounts={onPour}

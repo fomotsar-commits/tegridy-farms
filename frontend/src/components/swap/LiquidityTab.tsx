@@ -497,7 +497,7 @@ export function LiquidityTab({
         aria-label={t ? `${t.symbol}: change this coin` : 'Pick the other coin'}
         data-testid={`liquidity-coin-${side}`}
       >
-        {t && <CoinDisc symbol={t.symbol} logo={tokenArt(t) || null} />}
+        {t && <CoinDisc symbol={t.symbol} logo={tokenArt(t, chainId) || null} />}
         <span>{t ? t.symbol : 'Pick a coin'}</span>
         <span aria-hidden="true" className="opacity-60">
           ▾
@@ -696,8 +696,8 @@ export function LiquidityTab({
         <>
           {hasLP && (
             <DrainTank
-              a={{ symbol: symA, logo: tokenArt(tokenA) || null }}
-              b={{ symbol: tokenB?.symbol ?? '?', logo: tokenB ? tokenArt(tokenB) || null : null }}
+              a={{ symbol: symA, logo: tokenArt(tokenA, chainId) || null }}
+              b={{ symbol: tokenB?.symbol ?? '?', logo: tokenB ? tokenArt(tokenB, chainId) || null : null }}
               out={removeBps.bps === null ? 0 : Number(removeBps.bps) / 10_000}
               testId="liquidity-drain"
             />
@@ -722,8 +722,8 @@ export function LiquidityTab({
       <Pour
         tall
         state={pourState}
-        a={{ symbol: symA, logo: tokenArt(tokenA) || null, amount: boxes.a === '' ? `No ${symA}` : `${boxes.a} ${symA}` }}
-        b={{ symbol: tokenB?.symbol ?? '?', logo: tokenB ? tokenArt(tokenB) || null : null, amount: boxes.b === '' ? `No ${symB}` : `${boxes.b} ${symB}` }}
+        a={{ symbol: symA, logo: tokenArt(tokenA, chainId) || null, amount: boxes.a === '' ? `No ${symA}` : `${boxes.a} ${symA}` }}
+        b={{ symbol: tokenB?.symbol ?? '?', logo: tokenB ? tokenArt(tokenB, chainId) || null : null, amount: boxes.b === '' ? `No ${symB}` : `${boxes.b} ${symB}` }}
         gate={gate}
         kept={landed || busy ? ((landed || act === 'add' ? kept : null) ?? pourLevels(pourState)) : null}
         onAmounts={onPour}

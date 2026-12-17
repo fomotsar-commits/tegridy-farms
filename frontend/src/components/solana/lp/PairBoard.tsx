@@ -8,7 +8,7 @@ import type { PoolView } from '../../../lib/solana/lp/poolFinder';
 import { shortPriceState } from '../../../lib/solana/lp/shortWords';
 import { priceWarned, type PairFacts } from './offers';
 import { coinAbout } from './panelKit';
-import { coinPicture } from './coinPicture';
+import { coinArt } from '../../../lib/coinArt';
 
 /** A tile's press: the whole tile. One with nothing to do is not a button. */
 function Tile({
@@ -101,7 +101,7 @@ export function PairBoard({
       {pairs.map((x) => {
         const { coin } = x;
         const pool = poolOf(x);
-        const face = { symbol: coin.symbol, picture: coinPicture(coin.mint) };
+        const face = { symbol: coin.symbol, picture: coinArt('solana', coin.mint) };
         if (pool) {
           const health = healths.get(pool.address);
           // A price that is off, or that was checked against nothing, is said on the tile itself: its Add is one press away.
