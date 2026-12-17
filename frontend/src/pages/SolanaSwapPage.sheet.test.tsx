@@ -396,6 +396,24 @@ describe('the sheet’s coin row', () => {
     expect(screen.getByRole('button', { name: '0.05 SOL' })).toBeInTheDocument();
   });
 
+  // Seen at 390 × 664, 2026-12-16: over the button, the tank pushed Buy off the first screen.
+  it('the tank stands under the green button on a phone, and over it where there is room', async () => {
+    const was = window.matchMedia;
+    const order = () => screen.getByTestId('sheet-go').compareDocumentPosition(document.querySelector('.stank')!) & Node.DOCUMENT_POSITION_FOLLOWING;
+    try {
+      for (const phone of [true, false]) {
+        window.matchMedia = ((q: string) => ({ matches: phone && q.includes('max-width'), media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+        const { unmount } = inSheet();
+        await screen.findByTestId('sheet-buy');
+        expect(Boolean(order()), phone ? 'phone' : 'wide').toBe(phone);
+        expect(document.querySelectorAll('.stank')).toHaveLength(1);
+        unmount();
+      }
+    } finally {
+      window.matchMedia = was;
+    }
+  });
+
   it('with no room: the chip reads “Pick a coin”, her line reads “Pick a coin.”, and the one green button is off until a coin is picked from the list', async () => {
     jup.getQuote.mockResolvedValue(quote);
     inSheet(null, '/?sheet=buy');

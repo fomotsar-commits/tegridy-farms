@@ -67,6 +67,10 @@ export const ISLAND_BOX = (() => {
 })();
 /** Past the full picture's own sharpness by a little, no further. */
 const ZOOM_MAX = (RENDER.full.k * 1.3) / UNIT;
+/** How much closer than the closest zoom a dive ends, and how long down and up take (styles/dwg-city.css times the close-up by the first). */
+const DIVE_ZOOM = 1.5;
+const DIVE_MS = 950;
+const SURFACE_MS = 700;
 
 const convexHull = (points: Pt[]): Pt[] => {
   const p = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -123,7 +127,9 @@ export function createScene(opts: { ctx: CanvasRenderingContext2D; plan: Plan; m
   /** The nearest a visitor may zoom out on this sheet: the whole island, a little smaller. */
   let zoomFloor = ZOOM_MIN;
   let doorPulse = 0;
-  let fly: { from: Cam; to: Cam; t0: number; dur: number } | null = null;
+  let fly: { from: Cam; to: Cam; t0: number; dur: number; dive?: boolean } | null = null;
+  /** Where the camera stood before a dive, to come back up to. Null when it is not down. */
+  let above: Cam | null = null;
   let dirty = true;
   const walkers: Walker[] = [];
   /** Seconds until each paying room's next person sets off. */
@@ -516,11 +522,26 @@ export function createScene(opts: { ctx: CanvasRenderingContext2D; plan: Plan; m
     fly = { from: { ...cam }, to, t0: now, dur: instant ? 1 : 650 };
     dirty = true;
   }
+  /** Down to a building, closer than the zoom buttons go: its close-up opens over the drawing on the way. */
+  function diveTo(b: Plot, now: number, instant: boolean): void {
+    above ??= { ...cam };
+    const to = centerOn(b.cx, b.cy, topOf(b) * 0.5, ZOOM_MAX * DIVE_ZOOM);
+    fly = { from: { ...cam }, to, t0: now, dur: instant ? 1 : DIVE_MS, dive: true };
+    dirty = true;
+  }
+  /** Back up to where the dive began. */
+  function surface(now: number, instant: boolean): void {
+    if (!above) return;
+    fly = { from: { ...cam }, to: above, t0: now, dur: instant ? 1 : SURFACE_MS, dive: true };
+    above = null;
+    dirty = true;
+  }
   /** Carry a flight on. True while one is under way. */
   function flyStep(now: number): boolean {
     if (!fly) return false;
     const t = Math.min(1, (now - fly.t0) / fly.dur);
-    const e = 1 - Math.pow(1 - t, 3);
+    // A dive gathers speed and slows into the door; a plain move only slows.
+    const e = fly.dive ? (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2) : 1 - Math.pow(1 - t, 3);
     cam.x = fly.from.x + (fly.to.x - fly.from.x) * e;
     cam.y = fly.from.y + (fly.to.y - fly.from.y) * e;
     cam.z = fly.from.z + (fly.to.z - fly.from.z) * e;
@@ -553,7 +574,7 @@ export function createScene(opts: { ctx: CanvasRenderingContext2D; plan: Plan; m
   }
 
   return {
-    cam, render, advance, setData, setBackdrop, resize, fit, zoomAt, panBy, flyTo, flyStep, hit, select, hover, setHint,
+    cam, render, advance, setData, setBackdrop, resize, fit, zoomAt, panBy, flyTo, diveTo, surface, isDown: () => above !== null, flyStep, hit, select, hover, setHint,
     /** Something changed since the last frame was drawn. */
     isDirty: () => dirty,
     markDirty: () => { dirty = true; },

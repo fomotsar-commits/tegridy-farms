@@ -21,6 +21,7 @@ import { useOnStakesChanged } from '../../lib/harvest/stakesChanged';
 import { FinePrint } from '../ui/FinePrint';
 import { Tell } from '../ui/Tell';
 import { rewardsEndedLine, rewardsHaveEnded, rewardsZeroLine } from '../../lib/rewardsEnded';
+import { publishRewardLevel, windowRewardLevel } from '../../lib/rewardLevel';
 
 import { PositionMark, positionHost } from '../ui/PositionMark';
 import { RoomTorches } from '../RoomTorches';
@@ -226,6 +227,10 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
   const rewardsEnded = rewardsHaveEnded(periodFinishRaw, nowSecs);
   const paysNothing = !rewardsEnded && view.payingNowRawPerSec === 0n;
   const stakeClosed = depositsFrozen || rewardsEnded || paysNothing || periodFinishRaw === null || big(3) === null;
+  // What the page's big word is filled to: how much of the funded window is still ahead.
+  const rewardLevel = identityMismatch ? null : windowRewardLevel({ rateRaw: big(3), finishSecs: big(4), durationSecs: big(5) }, Number(nowSecs));
+  useEffect(() => publishRewardLevel(bungalow.id, rewardLevel));
+  useEffect(() => () => publishRewardLevel(bungalow.id, null), [bungalow.id]);
 
   return (
     <div className={positionHost('relative isolate overflow-hidden rounded-2xl glass-card-animated', positions.length > 0)} data-ladder-card="evm" style={{ border: '1px solid var(--color-purple-75)' }}>

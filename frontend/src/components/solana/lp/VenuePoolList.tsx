@@ -2,8 +2,9 @@ import { useEffect, type Ref } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import type { PoolView } from '../../../lib/solana/lp/poolFinder';
 import type { TokenSafety } from '../../../lib/solana/lp/tokenSafety';
-import { LITTLE_MONEY_TEXT, byWorth, marketGap, offersRestart, pairSwapLink, poolTags, poolWorthUsd, refusesDeposits, shownPools, tokenDecimalsOf, type MarketPrices, type PoolListRead } from '../../../lib/solana/lp/poolList';
+import { JUPITER_SIZE_USD, LITTLE_MONEY_TEXT, byWorth, marketGap, offersRestart, pairSwapLink, poolTags, poolWorthUsd, refusesDeposits, shownPools, tokenDecimalsOf, type MarketPrices, type PoolListRead } from '../../../lib/solana/lp/poolList';
 import { PRICE_TOLERANCE, poolPricePerToken } from '../../../lib/solana/lp/poolHealth';
+import { FillWord } from '../../ui/FillWord';
 import { quoteText, tokenText, turnedDiff, usdText } from '../../../lib/solana/lp/format';
 import { pairLabel, siteNamed, tokenTicker } from '../../../lib/solana/lp/identity';
 import { QUOTE_COINS_IN_TURN, searchedCoinsOr, type QuoteCoin } from '../../../lib/solana/lp/quotes';
@@ -255,6 +256,11 @@ function PoolRows({
         unread === 0 &&
         !truncated &&
         (pricedIn ? <p data-testid="lp-priced-in-none">No pool is priced in {pricedIn.symbol} yet.</p> : <p data-testid="lp-all-pools-none">No pools yet.</p>)}
+      {pools.length > 0 && usd && (
+        <p data-testid="lp-fill-key" className="text-white/60 text-[12px]">
+          Names fill to {usdText(JUPITER_SIZE_USD)}, about the size Jupiter looks for.
+        </p>
+      )}
       {pools.length > 0 && (
         <ul className="space-y-2" aria-label={named}>
           {pools.map((view) => (
@@ -340,7 +346,10 @@ function PoolRow({
       {/* Where the buttons do not fit beside 280px of text, they wrap below it: by the card's width, as the home's column is narrow on a desktop too. */}
       <div className="min-w-0 grow basis-[280px] space-y-0.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-          <p className="text-white font-semibold text-[14px]">{label}</p>
+          {/* The name fills toward the size Jupiter looks for (poolList.ts); with no dollars read it stands whole. */}
+          <p className="text-white font-semibold text-[20px] leading-[1.2]" style={{ fontFamily: 'var(--font-family-heading)' }}>
+            <FillWord text={label} level={worth === null ? null : worth / JUPITER_SIZE_USD} className="fillw-name" />
+          </p>
           {worth !== null && (
             <span data-testid="lp-all-pools-worth" className="ml-auto text-white/85 text-[13px] font-semibold tabular-nums" title="In the pool, at Jupiter’s listed prices">
               {usdText(worth)}

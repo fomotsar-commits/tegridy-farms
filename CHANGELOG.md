@@ -11,7 +11,10 @@ The site's Changelog tab shows both files.
 
 - Reward funds: two public addresses anyone can send any Solana coin to, one for stakers and one for LPs, on a new Rewards tab under Earn. Each month what they hold is paid out in the coin that was given, by a claim list: stakers by boosted stake × hours staked, LPs by pool share × hours, split between pools by the fees each earned. The page shows what each fund holds, read from the chain, and your own claims. The venue takes no cut.
 - Every Solana staking pool's card (BAYLA, BOBO, SOY, BRAINLET, RIZZ, and btrumpet's Call to Arms) now shows "Send rewards to stakers" near its top: the staker fund's whole address, a copy button and a QR code. A coin sent there goes to its own pool's stakers, any other to BAYLA stakers; BAYLA and btrumpet go into their own pool's rewards. A pool's own reward account is no longer offered as a place to send.
-
+- Swap on Solana, on its page and the quick card: the trade is drawn as water. Hold the tap to pour your coin in, or type the amount as before. The height is how far the trade moves our pool's price, what Jupiter takes runs over into the sea, and the scratch is where the swap cancels itself. It stays dashed until the chain confirms it. The review before you sign is the same.
+- Staking pages: the big word fills to the share of rewards still to be paid, and a line says how much is left and until when.
+- Pools on Solana: a pool's name fills as it grows toward $4,000, about the size Jupiter looks for.
+- City: press a building and the view flies down to it, with Buy, Add to the pool, Stake and Go in where they apply. Back returns you to the same spot.
 - Checkout: if the page is reloaded while your wallet is still asking you to pay, or your wallet errors without saying whether it sent, Pay now waits until you say you checked your wallet. A second tab waits the same way.
 - Checkout: an invoice that expires while its page is open stops offering Pay at that moment, and the time left counts down instead of standing still.
 - Checkout: an invoice dated ahead of your device's clock waits until the clocks agree before it offers Pay, so a payment is never read as older than its invoice.
