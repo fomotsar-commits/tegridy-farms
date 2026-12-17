@@ -51,9 +51,10 @@ The fixtures are committed, so the tests run offline:
 - It is no longer the live build. Mainnet has run
   `9f0150e3349cc415a23c37185ee77f17667b0d433b2ccf7506a9a2e814666146` (715,224 bytes) since
   proposal #35 executed on 2026-11-17; for a swap it differs only in giving the tier's keeper
-  zero rates. The upgrade not yet made installs trunk's
-  `4082fcfbdab6fab9e84af2d0aa6c91cbed680a7e5fa36e7f7ef15dee67429022` (749,000 bytes), which
-  adds `sweep_fees` and a price record the swap writes in the pool's `padding[0..1]`.
+  zero rates. The upgrade not yet made installs trunk's source built as SBPF v3 (since
+  2026-12-10 mainnet takes no other), `7c4616cfa0393fa1f0cbeda58a7a41bfe1b39de464d63e54be0fac2f2966a52b`
+  (652,736 bytes), which adds `sweep_fees` and a price record the swap writes in the pool's
+  `padding[0..1]`.
 - Parity still holds: neither build changes a router's swap amount, the fee split, the 13
   accounts or the layout this crate reads. With either in place of the fixture, every test
   passes but the pin in `tests/parity.rs`. The fixtures are taken again in that upgrade's

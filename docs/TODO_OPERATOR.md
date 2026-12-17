@@ -123,16 +123,18 @@ vault proposal.
 
 Your word on 2026-11-15: "all funds for the venue land in the treasury". On 2026-11-24 and again
 on 2026-11-26 you asked for it on this list. Your paper is `START-HERE.md` in
-`C:\Users\jimbo\solana-launch-release-2026-09-26\pool-sweep-fees-upgrade-2026-11`.
+`C:\Users\jimbo\solana-launch-release-2026-09-26\pool-sweep-fees-upgrade-2026-11`. Its top says to
+**wait for a session's go before you send any SOL**.
 
-**Not done yet (read on mainnet 2026-11-26 03:15 UTC).** The vault's newest proposal is still #35,
-the upgrade of 2026-11-17. The pool program has not changed since then (last deploy slot
-470,581,826), and its account is still 725,221 bytes, too small for this build.
+**Not done yet (read on mainnet 2026-12-16).** The pool program has not changed since #35, the
+upgrade of 2026-11-17 (last deploy slot 470,581,826; its account is 725,221 bytes). The next vault
+proposal will be #40.
 
-**What it is.** One vault proposal: upgrade the pool program to `4082fcfb…` (749,000 bytes), the
-build of pull requests #1309 (merged 2026-11-21, `c6332412f`) and #1321 (merged 2026-11-27,
-`566da5ee7`; your word on 2026-11-26: "Yes, include it"). The program is enlarged by 23,824 bytes
-first. Everything #35 installed stays: the swap guard, the fee rules, the price robot's free
+**What it is.** One vault proposal: upgrade the pool program to `7c4616cf…` (652,736 bytes). It is
+the build of pull requests #1309 (merged 2026-11-21, `c6332412f`) and #1321 (merged 2026-11-27,
+`566da5ee7`; your word on 2026-11-26: "Yes, include it"), made again on 2026-12-11 as the new kind
+of file (SBPF v3): since 2026-12-10 mainnet refuses the old kind (SIMD-0500), so the earlier
+`4082fcfb…` can never be installed. Nothing is enlarged. Everything #35 installed stays: the swap guard, the fee rules, the price robot's free
 swaps. New: anyone may call `sweep_fees`, which moves the venue's share of a pool's fees (10.4% of
 each trade fee) to the vault's own accounts, and the island's share (5.6%) to the Workshop's own
 accounts. Nobody can point a share anywhere else. The caller pays 5,000 lamports a sweep. About
@@ -141,21 +143,26 @@ $14.25 of the venue's and $7.29 of the island's shares were waiting on 2026-11-2
 #1321's: a pool's price record can no longer be set by sending coins straight into the pool. The
 price a trade gets does not change.
 
-**The SOL.** The paying wallet `CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg` needs 3.931 SOL at
-its peak: 0.1210 SOL locked in the program for good (the enlarge), 3.806 SOL parked for the upload
-and returned to it when the upgrade executes, and about 0.004 SOL of network fees. It held 3.692 SOL
-on 2026-11-26, and that day you chose to send 3.68 SOL of it to the price robot
-`9WAugU3g3YECwuEuoPy3NEH5Co475fHATGdjr2dy2Fcz`. After that send, it holds 0.0124: **send the paying
-wallet 3.93 SOL** (not the paper's 0.25). Member A `5QHzAqbGk3W8qGRBHCMyWjhLXf8YJcs3yPEh14Ymcwgz` needs
-**0.01 SOL**. Step 2's check prints what each still lacks: trust it over these figures.
+**The SOL.** The paying wallet `CqcVvaMvesrSKrUSbqBqr9mLjKLJuYqhaXg1gXpR41cg` needs 1.685 SOL at
+its peak: 1.681 SOL parked for the upload and about 0.003 SOL of network fees. When the upgrade
+executes, **3.685 SOL comes back to it**: the buffer's 1.681 SOL and 2.004 SOL from the program
+account, which a network rule (SIMD-0433, since 2026-12-11) cuts to the new file's size. It held
+0.0109 SOL on 2026-12-16: **send the paying wallet 1.69 SOL**. This wallet also pays the range
+upgrade. If you upload both in the same window, send both amounts (about 4.71 SOL in all). If the
+range upgrade goes first, its 7.79 SOL refund covers this one. Member A
+`5QHzAqbGk3W8qGRBHCMyWjhLXf8YJcs3yPEh14Ymcwgz` needs **0.01 SOL** (the proposal's records cost
+0.0023 SOL and are never refunded). The vault pays nothing. Step 2's check prints what each still
+lacks: trust it over these figures.
 
-**Sitting 1, about an hour:** the paper's steps 1 to 13. One `REFUSED` line is expected in step 2,
-about your own #30. Do not execute #30 between step 11 and step 14. Never approve or execute any of
-it in the Squads app, and read back the proposal number on the page before every press (the next
-one is #36 unless another proposal takes it first).
+**Sitting 1, about an hour:** the paper's steps 1 to 13. Steps 5, 6 and 8 run the Solana tool inside
+Linux on this computer (WSL), as you chose on 2026-12-15: paste each line into PowerShell as it is.
+In step 2 the only `REFUSED` lines expected are the paying wallet and member A holding too little,
+until you have sent the SOL. Never approve or execute any of it in the Squads app, and read back the
+proposal number on the page before every press.
 
 **Sitting 2, 48 hours after member B's approval:** steps 14 to 19. Step 15's first line must name
-`4082fcfb`. Step 18 is the site's release the same day: a session opens it, you merge it.
+the program's first 652,736 bytes. Step 18 is the site's release the same day: a session opens it,
+you merge it.
 
 **Only after both sittings AND your merge of pull request #1316** (the daily job's own fix, a
 draft): switch the daily sweep on. Send about 0.05 SOL to its gas wallet
@@ -163,9 +170,6 @@ draft): switch the daily sweep on. Send about 0.05 SOL to its gas wallet
 `VENUE_SWEEPER_KEYPAIR`, run the job once by hand without "live" and read its summary with a
 session, then set `VENUE_SWEEP_LIVE` to `true`. Until then keep `VENUE_SWEEP_LIVE` off, and make no
 change of the venue's owner (`update_amm_config` param 3).
-
-**If draft pull request #1321 merges first**, it changes this build's bytes: the pack must be
-remade before Sitting 1.
 
 ## 🔴 2026-11-14: the robot's zero fee, sitting 2 (from 2026-11-16 05:14 UTC)
 

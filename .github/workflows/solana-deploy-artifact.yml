@@ -38,6 +38,9 @@ permissions:
 env:
   SOLANA_VERSION: v2.3.0
   ANCHOR_VERSION: 0.32.1
+  # Every build here is SBPF v3 with platform-tools v1.54 (`--tools-version v1.54 --arch v3`):
+  # since 2026-12-10 (SIMD-0500) mainnet refuses to deploy or upgrade a v0, v1 or v2 program.
+  # cargo build-sbf 2.3.0 with these flags built the fee-sweep and ladder upgrade packs' files.
 
 jobs:
   build-deployable:
@@ -153,9 +156,9 @@ jobs:
           rm -f "$SO"
           build() {
             if [ "$CLUSTER" = "devnet" ]; then
-              cargo build-sbf --features devnet -- --locked 2>&1 | tee -a /tmp/build.log
+              cargo build-sbf --tools-version v1.54 --arch v3 --features devnet -- --locked 2>&1 | tee -a /tmp/build.log
             else
-              cargo build-sbf -- --locked 2>&1 | tee -a /tmp/build.log
+              cargo build-sbf --tools-version v1.54 --arch v3 -- --locked 2>&1 | tee -a /tmp/build.log
             fi
           }
           : > /tmp/build.log
@@ -172,6 +175,8 @@ jobs:
             grep -B3 "exceeded max offset" /tmp/build.log
             exit 1
           fi
+          FLAGS=$(od -An -t u4 -j 48 -N 4 "$SO" | tr -d ' ')
+          [ "$FLAGS" = "3" ] || { echo "::error::$SO is SBPF v$FLAGS (e_flags at byte 48), not v3: mainnet refuses it"; exit 1; }
           ls -l "$SO"
 
       - name: Report what a deployer must check
@@ -184,10 +189,10 @@ jobs:
           SO=../../target/deploy/${{ inputs.program == 'cp-swap' && 'raydium_cp_swap' || 'tegridy_launch' }}.so
           SIZE=$(stat -c%s "$SO")
           # The program's data account is the file plus a 45-byte header, and rent is
-          # charged on that size plus 128 bytes. 5080 lamports a byte is what mainnet
-          # and devnet served on 2026-10-09; the summary says to ask the chain again.
+          # charged on that size plus 128 bytes. 2575 lamports a byte is what mainnet
+          # served on 2026-12-12; the summary says to ask the chain again.
           PROGRAMDATA=$((SIZE + 45))
-          RENT_PER_BYTE=5080
+          RENT_PER_BYTE=2575
           RENT_LAMPORTS=$(( (PROGRAMDATA + 128) * RENT_PER_BYTE ))
           RENT_SOL=$(printf '%d.%09d' $((RENT_LAMPORTS / 1000000000)) $((RENT_LAMPORTS % 1000000000)))
           echo "### Deployable artifact" >> $GITHUB_STEP_SUMMARY
@@ -204,7 +209,7 @@ jobs:
           echo "| size | $SIZE bytes |" >> $GITHUB_STEP_SUMMARY
           echo "| sha256 | \`$(sha256sum "$SO" | cut -d' ' -f1)\` |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Rent: budget about one copy of this file's rent, not two. A first deploy puts it in the program's data account, which is the file plus a 45-byte header: $PROGRAMDATA bytes. An upgrade parks about the same in a buffer and gets it back when it executes; a file too large for the account on chain also pays to enlarge it first. Ask the chain on the day, on the cluster you will deploy to: \`solana rent $PROGRAMDATA\`. Mainnet and devnet charged (bytes + 128) x $RENT_PER_BYTE lamports when read on 2026-10-09, which is $RENT_SOL SOL for this file. The rate has been cut before, so trust the chain over this figure. Keep \`--max-len\` at $SIZE: a data account sized larger than the file is what costs more." >> $GITHUB_STEP_SUMMARY
+          echo "Rent: budget about one copy of this file's rent, not two. A first deploy puts it in the program's data account, which is the file plus a 45-byte header: $PROGRAMDATA bytes. An upgrade parks about the same in a buffer and gets it back when it executes. Since SIMD-0433 (on mainnet from 2026-12-11) an upgrade also resizes the data account to the 45-byte header plus the new file, keeps the rent for that size and refunds the rest to the spill wallet. Through a Squads multisig the execute may grow the account by at most 10,240 bytes: a file that needs more must get the room first with \`solana program extend\`. Ask the chain on the day, on the cluster you will deploy to: \`solana rent $PROGRAMDATA\`. Mainnet charged (bytes + 128) x $RENT_PER_BYTE lamports when read on 2026-12-12, which is $RENT_SOL SOL for this file. The rate has been cut before, so trust the chain over this figure. Keep \`--max-len\` at $SIZE: a data account sized larger than the file is what costs more." >> $GITHUB_STEP_SUMMARY
           sha256sum "$SO" | tee "$SO.sha256"
 
       - uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
@@ -334,10 +339,15 @@ jobs:
           # ran. This workflow publishes what it finds.
           rm -f "$SO" "$IDL"
           : > /tmp/build.log
+          # anchor hands the words after -- to its IDL step (a host cargo test) too, which refuses
+          # --arch: the program builds with --no-idl, and the IDL on its own.
+          mkdir -p target/idl
           if [ "$CLUSTER" = "devnet" ]; then
-            anchor build -p bayla_ladder -- --features devnet 2>&1 | tee -a /tmp/build.log
+            anchor build -p bayla_ladder --no-idl -- --tools-version v1.54 --arch v3 --features devnet 2>&1 | tee -a /tmp/build.log
+            anchor idl build -p bayla_ladder -o "$IDL" -- --features devnet 2>&1 | tee -a /tmp/build.log
           else
-            anchor build -p bayla_ladder 2>&1 | tee -a /tmp/build.log
+            anchor build -p bayla_ladder --no-idl -- --tools-version v1.54 --arch v3 2>&1 | tee -a /tmp/build.log
+            anchor idl build -p bayla_ladder -o "$IDL" 2>&1 | tee -a /tmp/build.log
           fi
           test -f "$SO"  || { echo "::error::no $SO - the program was NOT compiled"; exit 1; }
           test -f "$IDL" || { echo "::error::no $IDL - a client cannot be written without it"; exit 1; }
@@ -348,6 +358,8 @@ jobs:
             grep -B3 "exceeded max offset" /tmp/build.log
             exit 1
           fi
+          FLAGS=$(od -An -t u4 -j 48 -N 4 "$SO" | tr -d ' ')
+          [ "$FLAGS" = "3" ] || { echo "::error::$SO is SBPF v$FLAGS (e_flags at byte 48), not v3: mainnet refuses it"; exit 1; }
           ls -l "$SO" "$IDL"
 
       - name: Assert the artifact's identity is what was ASKED for
@@ -400,9 +412,9 @@ jobs:
           SO=target/deploy/bayla_ladder.so
           SIZE=$(stat -c%s "$SO")
           # Same rent arithmetic as the job above: file plus a 45-byte header, plus 128
-          # bytes, at the 5080 lamports a byte both clusters served on 2026-10-09.
+          # bytes, at the 2575 lamports a byte mainnet served on 2026-12-12.
           PROGRAMDATA=$((SIZE + 45))
-          RENT_PER_BYTE=5080
+          RENT_PER_BYTE=2575
           RENT_LAMPORTS=$(( (PROGRAMDATA + 128) * RENT_PER_BYTE ))
           RENT_SOL=$(printf '%d.%09d' $((RENT_LAMPORTS / 1000000000)) $((RENT_LAMPORTS % 1000000000)))
           sha256sum "$SO" | tee "$SO.sha256"
@@ -420,7 +432,7 @@ jobs:
             echo "| .so sha256 | \`$(sha256sum "$SO" | cut -d' ' -f1)\` |"
             echo "| idl sha256 | \`$(sha256sum target/idl/bayla_ladder.json | cut -d' ' -f1)\` |"
             echo ""
-            echo "Rent: budget about one copy of this file's rent, not two. A first deploy puts it in the program's data account, which is the file plus a 45-byte header: $PROGRAMDATA bytes. An upgrade parks about the same in a buffer and gets it back when it executes; a file too large for the account on chain also pays to enlarge it first. Ask the chain on the day, on the cluster you will deploy to: \`solana rent $PROGRAMDATA\`. Mainnet and devnet charged (bytes + 128) x $RENT_PER_BYTE lamports when read on 2026-10-09, which is $RENT_SOL SOL for this file. The rate has been cut before, so trust the chain over this figure. Keep \`--max-len\` at $SIZE: a data account sized larger than the file is what costs more."
+            echo "Rent: budget about one copy of this file's rent, not two. A first deploy puts it in the program's data account, which is the file plus a 45-byte header: $PROGRAMDATA bytes. An upgrade parks about the same in a buffer and gets it back when it executes. Since SIMD-0433 (on mainnet from 2026-12-11) an upgrade also resizes the data account to the 45-byte header plus the new file, keeps the rent for that size and refunds the rest to the spill wallet. Through a Squads multisig the execute may grow the account by at most 10,240 bytes: a file that needs more must get the room first with \`solana program extend\`. Ask the chain on the day, on the cluster you will deploy to: \`solana rent $PROGRAMDATA\`. Mainnet charged (bytes + 128) x $RENT_PER_BYTE lamports when read on 2026-12-12, which is $RENT_SOL SOL for this file. The rate has been cut before, so trust the chain over this figure. Keep \`--max-len\` at $SIZE: a data account sized larger than the file is what costs more."
             echo ""
             echo "#### Deploy"
             echo ""

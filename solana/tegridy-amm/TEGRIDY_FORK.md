@@ -780,6 +780,8 @@ build named above for the one swap-pool upgrade (`3f36e8ad…`, 747,272 bytes) i
 one to deploy once this is merged: built on the operator's machine this source is 749,000 bytes
 (`4082fcfb…`; CI's deploy artifact is the one that counts). The upgrade pack, its "grow the
 program first" step and its rehearsal must be made again from the new build before any sitting.
+Since 2026-12-10 mainnet takes only SBPF v3 (SIMD-0500): the same source built with platform-tools
+v1.54 and `--arch v3` is `7c4616cf…` (652,736 bytes, no enlarge needed), the file the pack uploads.
 
 ### The fair price rule (2026-12-16; off on every tier)
 

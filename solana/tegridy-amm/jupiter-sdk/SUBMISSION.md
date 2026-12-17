@@ -17,7 +17,7 @@ page. The owner sends the form. Nothing in this folder sends anything.
    proposal, 48 hours), or a program change that lets Jupiter's program through
    (`../TEGRIDY_FORK.md`, "The swap guard").
 2. The fixtures are taken again from the program then on mainnet, in the same-day release of
-   the upgrade to `4082fcfb…` (`../TEGRIDY_FORK.md` lists it; `README.md`, under the
+   the upgrade to `7c4616cf…` (`../TEGRIDY_FORK.md` lists it; `README.md`, under the
    fixtures): `node scripts/take-fixtures.mjs`, which pins the hash in `tests/parity.rs` only
    when it is the registry's, then write `tests/fixtures/quote_vectors.json` again, with the
    site's `frontend/src/lib/solana/cpswap/jupiterSdkParity.test.ts`. Every test passes.
