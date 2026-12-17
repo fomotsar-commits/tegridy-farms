@@ -20,6 +20,10 @@ export interface CityHandle {
   fit: () => void;
   /** Bring a plot to the middle. */
   show: (plotId: string) => void;
+  /** Fly down to a plot, for its close-up to open over the drawing. */
+  dive: (plotId: string) => void;
+  /** Fly back up to where the dive began. */
+  surface: () => void;
 }
 interface Props {
   plan: Plan;
@@ -65,7 +69,8 @@ export const CityCanvas = forwardRef<CityHandle, Props>(function CityCanvas({ pl
     };
     load('half');
     const sharpen = (): void => {
-      if (full !== 'no' || scene.pixelsPerUnit() * Math.min(2, window.devicePixelRatio || 1) <= RENDER.half.k) return;
+      // Down at a building its close-up is over the drawing: no bigger picture is fetched for that.
+      if (full !== 'no' || scene.isDown() || scene.pixelsPerUnit() * Math.min(2, window.devicePixelRatio || 1) <= RENDER.half.k) return;
       full = 'loading';
       load('full');
     };
@@ -209,6 +214,13 @@ export const CityCanvas = forwardRef<CityHandle, Props>(function CityCanvas({ pl
     show(plotId) {
       const plot = plan.byId.get(plotId);
       if (plot) sceneRef.current?.flyTo(plot, performance.now(), reducedMotion());
+    },
+    dive(plotId) {
+      const plot = plan.byId.get(plotId);
+      if (plot) sceneRef.current?.diveTo(plot, performance.now(), reducedMotion());
+    },
+    surface() {
+      sceneRef.current?.surface(performance.now(), reducedMotion());
     },
   }), [plan]);
 

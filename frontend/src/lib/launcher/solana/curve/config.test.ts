@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  MAX_TRADE_FEE_BPS,
   MIN_MIGRATION_RESERVE_LAMPORTS,
   checkLaunchEconomics,
   checkUpdateGlobal,
@@ -130,8 +131,14 @@ describe('checkLaunchEconomics — pre-flight for initialize_global', () => {
     expect(r.continuityTarget).toBe(11_685_689_681n);
   });
 
-  it('rejects a fee above MAX_FEE_BPS', () => {
-    expect(checkLaunchEconomics({ ...good, tradeFeeBps: 1_001n }).problems.join()).toMatch(
+  // The pools' 4%, as lib.rs checks it. Not the curve maths' MAX_FEE_BPS (5000), which
+  // is the opening fee's start: a launch configured at 10% would run its curve and then
+  // fail to open its pool.
+  it('rejects a fee above MAX_TRADE_FEE_BPS, the pools\' 4%', () => {
+    expect(MAX_TRADE_FEE_BPS).toBe(400n);
+    expect(checkLaunchEconomics({ ...good, tradeFeeBps: 400n }).problems).toEqual([]);
+    expect(checkLaunchEconomics({ ...good, tradeFeeBps: 1_000n }).problems.join()).toMatch(/FeeTooHigh/);
+    expect(checkLaunchEconomics({ ...good, tradeFeeBps: 401n }).problems.join()).toMatch(
       /FeeTooHigh/,
     );
   });
@@ -179,7 +186,7 @@ describe('checkUpdateGlobal — the guards update_global actually applies', () =
   // ⚠ THE DEFECT THIS EXISTS FOR. The operator harness gated its whole pre-flight
   // behind `target || reserve || virtual-sol`, so `--fee-bps` on its own reached no
   // ceiling check: `--fee-bps 5000` printed a complete transaction carrying
-  // `tradeFeeBps: 5000` while lib.rs:288-291 requires `f <= MAX_FEE_BPS` (1000).
+  // `tradeFeeBps: 5000` while lib.rs requires `f <= MAX_TRADE_FEE_BPS` (400).
   it('catches an over-ceiling fee when the fee is the ONLY thing being changed', () => {
     const r = checkUpdateGlobal({ tradeFeeBps: 5_000n }, current);
     expect(r.problems.join()).toMatch(/FeeTooHigh/);
@@ -188,8 +195,8 @@ describe('checkUpdateGlobal — the guards update_global actually applies', () =
   });
 
   it('catches it at the boundary, and only past the boundary', () => {
-    expect(checkUpdateGlobal({ tradeFeeBps: 1_000n }, current).problems).toEqual([]);
-    expect(checkUpdateGlobal({ tradeFeeBps: 1_001n }, current).problems.join()).toMatch(/FeeTooHigh/);
+    expect(checkUpdateGlobal({ tradeFeeBps: 400n }, current).problems).toEqual([]);
+    expect(checkUpdateGlobal({ tradeFeeBps: 401n }, current).problems.join()).toMatch(/FeeTooHigh/);
   });
 
   it('still catches it when other fields move too', () => {
@@ -227,6 +234,29 @@ describe('checkUpdateGlobal — the guards update_global actually applies', () =
     // target is proportional to it — so moving it without moving the target gaps.
     const r = checkUpdateGlobal({ newInitialVirtualSol: 60_000_000_000n }, current);
     expect(r.problems.join()).toMatch(/GraduationPriceGap/);
+  });
+
+  // The steeper curve (owner, 2026-12-07). `update_global` can now set the virtual
+  // tokens, and the program checks the new shape with the same economics guards.
+  it('checks a new curve shape: refused against the old target, passed with its own', () => {
+    const steep = 70_306_300_000_000n;
+    const target = checkLaunchEconomics({ ...current, initialVirtualToken: steep }).continuityTarget!;
+    const alone = checkUpdateGlobal({ newInitialVirtualToken: steep }, current);
+    // Checked against the NEW shape: its continuity target is the steep book's.
+    expect(alone.economics?.continuityTarget).toBe(target);
+    expect(alone.problems.join()).toMatch(/GraduationPriceGap/);
+
+    const paired = checkUpdateGlobal(
+      { newInitialVirtualToken: steep, graduationTargetLamports: target },
+      current,
+    );
+    expect(paired.problems).toEqual([]);
+    expect(paired.economics?.graduationPriceRatioBps).toBeGreaterThanOrEqual(9_500n);
+  });
+
+  it('carries the chain\'s virtual tokens through when the shape is not being changed', () => {
+    const r = checkUpdateGlobal({ graduationTargetLamports: 11_685_689_681n }, current);
+    expect(r.economics?.continuityTarget).toBe(11_685_689_681n);
   });
 });
 

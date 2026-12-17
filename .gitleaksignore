@@ -97,3 +97,9 @@ f0e23d57fad9d1faa8cf2b10b1ab76682ab75d33:frontend/src/lib/solana/keeper/rule.tes
 # time, so the branch head has nothing for the rule to read.
 fa4f4594f2b208637800f5ce5188dcfa29e10b3c:frontend/src/lib/solana/keeper/heartbeat.test.ts:generic-api-key:20
 fa4f4594f2b208637800f5ce5188dcfa29e10b3c:frontend/api/__tests__/keeper-heartbeat.test.js:generic-api-key:18
+#
+# 2026-12-16, PR #1498. A made-up Supabase publishable key ("sb_publishable_TEST…", not the
+# live one) in a test constant named KEY, read by `generic-api-key` as a credential. A
+# publishable key is public by design anyway (it ships in the site's bundle). From the
+# commit that adds this line the test builds its fake key at run time.
+b54ef245c2fd4b80415a79cc26d13e15cdd492fe:scripts/monitoring/lib/anonWrites.test.mjs:generic-api-key:24

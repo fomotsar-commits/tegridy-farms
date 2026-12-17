@@ -45,6 +45,8 @@ import { EDITORIAL_GREEN, pad2 } from '../../lib/editorial';
 import { rowTerms, venuePoolRows } from '../../lib/venuePools';
 import { SheetRuler } from '../dwg/SheetRuler';
 import { LadderHouse } from '../dwg/LadderHouse';
+import { FillWord } from '../ui/FillWord';
+import { useRewardLevel } from '../../lib/rewardLevel';
 
 /**
  * The Farm while a room with its own token is active. The room's pool cards lead, picked
@@ -94,6 +96,7 @@ export function BungalowFarmPanel({ bungalow }: { bungalow: Bungalow }) {
   const poolOf = rowAt < 0 ? null : `${pad2(rowAt + 1)} / ${pad2(rows.length)}`;
   // One string, so the heading holds one text node and its echo repeats it exactly.
   const word = `Stake ${bungalow.symbol}.`;
+  const rewards = useRewardLevel(bungalow.id);
 
   return (
     <div className="relative min-h-screen dwg" data-sheet="S">
@@ -117,12 +120,14 @@ export function BungalowFarmPanel({ bungalow }: { bungalow: Bungalow }) {
         <span className="s01-door" aria-hidden="true"><i /><b data-t="Fig. 02" /></span>
         <p className="dwg-cap s01-kicker" aria-hidden="true"><span className="dwg-t" data-t={poolOf ? `Sheet S-01 · Pool ${poolOf}` : 'Sheet S-01'} /></p>
         <h1 className="dwg-word s01-word" data-break style={{ '--sym': bungalow.symbol.length } as CSSProperties}>
-          <span data-echo={word}>{word}</span>
+          <FillWord text={word} level={rewards?.left ?? null} />
         </h1>
         <p className="dwg-lede">
           {poolIsLive
             ? <>{liveName} is live for {bungalow.symbol} on {chainLabel}.</>
             : <>The lighthouse pool is being built for {bungalow.symbol} on {chainLabel}.</>}
+          {/* What the word's water is: the share of the pool's rewards still to be paid, once its card has read it. */}
+          {rewards && <span className="s01-left" data-testid="reward-level">{rewards.text}</span>}
         </p>
         <FinePrint summary="About" className="max-w-lg">
           <p className="text-[11px] uppercase tracking-[0.2em]">

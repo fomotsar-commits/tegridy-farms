@@ -15,6 +15,72 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-17: a paid invoice read "not paid", and a lapsed one stayed payable, because two rules judged the same moment from different clocks
+
+**Believed:** a payment plan built when the page opened stays right while the page is open, and the
+lifecycle rule (an invoice dated up to 300 s ahead is payable) agrees with the proof rule (a receipt
+mined before the invoice's date is refused).
+
+**Measured** (Fable read of #1475, production build at 390 px, local chain, 2026-12-17): the plan read
+the clock once, so an open page kept a live Pay and a frozen countdown after the invoice lapsed, and
+a payment pressed then reached the merchant. An invoice dated 2 minutes ahead was payable; the money
+landed in a block dated before it, and the buyer was told "does NOT contain the transfer to you" with
+"let me pay again" under it. That sentence was the merchant's, printed to the buyer.
+
+**Do:** rebuild a time-dependent offer at the moments its answer changes, and check the clock again at
+the press. Where two rules judge one moment, walk the gap between them with a payment that really
+goes. The line under a payment speaks to whoever paid, and a payment the merchant has is never
+followed by an offer to pay again.
+
+## 2026-12-16: a vite major forced under ponder 0.8's loader can be proved on a stand-in chain, handlers included
+
+**Believed:** an `overrides` entry that moves the indexer's vite across a major can only be judged
+on a synced mainnet database. A stand-in RPC with no events runs no indexing handler, so a clean
+`ponder start` against one proves the loader and says nothing about the handlers.
+
+**Measured** (ponder 0.8.33, vite 5.0.7 against 6.4.6, both under vite-node 1.0.2, node 24.13 in
+WSL, 2026-12-16; trunk's tree against the override's):
+1. A hook on `fetchModule` in a copy of `dist/bin/ponder.js` saved the code vite handed ponder for
+   each of the 10 modules it loaded. The 6 that vite transforms itself differed, in five vite 6
+   ssrTransform rewrites that keep every value: an imported binding read as `(0,ns.x)`, export
+   getters hoisted and wrapped in try/catch, the default export held in a const, `exportAll` moved
+   onto its import's line, and blank lines dropped. With those undone and both sides reprinted
+   by one esbuild (0.25.12), all 10 were the same program. The last differences were 4 empty
+   statements (`};`) and the layout of esbuild 0.19 against 0.25.
+2. A stand-in RPC served one synthetic log for every event in the config's ABIs: 49 logs, the
+   factory's `PairCreated` first, with `eth_call` answering TOWELI so the pair counts as allowed.
+   All 48 handlers ran and `/ready` came up in about a minute. All 15 app tables (54 rows) matched
+   across the two trees. Only `ponder_sync`'s cached head blocks and the migration timestamps
+   differed.
+
+**Do:** prove a loader bump under ponder with both checks: the transformed code through one
+printer, then every handler on synthetic logs, with the rows compared table by table. `ponder
+start` opens its port only after its RPC answers, so even a health check needs the stand-in.
+Its blocks must list each log's transaction, under the log's `blockHash`.
+
+## 2026-12-16: on this PC `ponder codegen` exits 0 having written nothing, and WSL's /tmp is gone by the next call
+
+**Believed:** a ponder command that exits 0 has run. And a file one `wsl.exe` call writes to
+`/tmp` is still there for the next call.
+
+**Measured** (2026-12-16): on Windows with node 24.13, ponder 0.8.33's `codegen` and `start`
+printed only `Failed to find Response internal state key` and exited 0. They wrote no
+`generated/` and logged nothing. That line is a harmless @hono/node-server warning. vite-node's
+first `fetchModule` (of `ponder.config.ts`) never settled, and the event loop drained. It did so
+on vite 5.0.7 and on 6.4.6 alike. Both run in WSL (Ubuntu, node 24.13 at `~/node24`). Between two
+`wsl.exe` calls a few minutes apart, the distro restarted and emptied `/tmp`. A comparison that
+read the earlier call's files from there compared zero files and printed its all-clear.
+
+**Do:** run ponder in WSL, and judge it by the files it writes, not by its exit code. Keep anything
+one `wsl.exe` call leaves for the next under `~`. A comparison must refuse to report when it read
+nothing (law 8).
+
+## 2026-12-10: Swap's wait wording is right for any button that sends
+
+It says "if you confirmed it, wait until your wallet shows it confirmed before you swap again". A swap can
+be done twice on purpose. An invoice cannot: the same line under Pay tells a buyer who paid to pay again.
+Copy the mechanism from a sibling, then read every sentence against what a second press costs on this button.
+
 ## 2026-12-10: a step sent from one wallet was judged by whichever wallet was on screen
 
 **Believed:** a form's pending wrap or approval belongs to the form, so after a wallet switch the
@@ -160,6 +226,28 @@ the page that pressed is gone, as long as the JS context lives. When it does not
 clear the mark but the person ("I checked my wallet"), and that is the design: the page cannot
 know whether the wallet sent anything. A hold that waits for the hash is a hold for the
 visits that did not reload.
+
+## 2026-12-07: on a local validator, a send can check its blockhash or its accounts at a later commitment than it fetched them
+
+**Believed:** an Anchor `.rpc()` or `sendAndConfirm` after a confirmed send just works on
+`solana-test-validator`, since each call confirms before the next begins.
+
+**Measured** (`solana/tegridy-amm/tests/tegridy-launch-opening.test.ts`, Solana 2.3.0, Anchor
+0.32.1, local validator, 2026-12-07; the suite waits out a 60-second window between sends, which
+is when it showed up):
+
+- A send whose blockhash was fetched at `processed` and whose preflight ran at `confirmed` failed
+  `Blockhash not found`: the blockhash was newer than any confirmed slot.
+- An account created by a send confirmed at `processed` (spl-token `createMint`'s default), then
+  used by a send whose preflight simulated at `confirmed`, failed `AccountNotInitialized` (3012):
+  the simulation's bank did not have the account yet.
+- The cure is per pair, not global: in the migration rehearsal, forcing `confirmed` preflight on a
+  buy right after a `processed` token-account creation produced the same 3012 there.
+
+**Do:** confirm a write at least at the commitment the next send's preflight reads. For Anchor
+sends that is `.rpc({ commitment: "confirmed", preflightCommitment: "confirmed" })`; for an
+spl-token helper that creates an account the next send uses, pass
+`{ commitment: "confirmed", preflightCommitment: "processed" }` as its confirm options.
 
 ## 2026-12-07: a Jupiter swap instruction can open an account with the wallet's SOL, so a strict "SOL out" check refuses a good trade
 

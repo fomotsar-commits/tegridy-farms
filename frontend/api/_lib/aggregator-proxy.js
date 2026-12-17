@@ -26,6 +26,7 @@
 // own config. Tests mock checkRateLimit + globalThis.fetch.
 
 import { checkRateLimit, checkGlobalLimit } from "./ratelimit.js";
+import { bumpUsageCount } from "./usageCount.js";
 import { readBoundedText, MAX_RESPONSE_BYTES } from "./bodycap.js";
 import { logSafe } from "./logSafe.js";
 
@@ -243,6 +244,33 @@ function extractCatchAllPath(query) {
  *   provider's: per IP (`limit`) and in total (`globalLimit`), each a window of
  *   `windowSec`. Null: the provider's alone.
  */
+/** Why a trade call failed, as the day's totals name it: a status class, never upstream text. */
+export function failReason(status) {
+  if (status === 429) return "http-429";
+  if (status >= 500) return "http-5xx";
+  if (status >= 400) return "http-4xx";
+  return "http-other";
+}
+
+/** A thrown fetch: the 8-second budget ran out, or the network failed. */
+export function thrownReason(err) {
+  return err?.name === "TimeoutError" || err?.name === "AbortError" ? "timeout" : "network";
+}
+
+// The day's totals (usage_counts, _lib/usageCount.js): each failed trade call by provider, call
+// and reason ("proxy-fail"), and each build asked for, with or without the venue's fee
+// ("proxy-build"). cfg.tradeCall names a trade call; anything else is not counted. A count is
+// waited on for at most 800 ms, and only on a failure or a build.
+const COUNT_WAIT_MS = 800;
+function tradeCallOf(cfg, segments, method, query, body) {
+  if (!cfg.tradeCall) return null;
+  try {
+    return cfg.tradeCall(segments, method, query || {}, body) || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function runProxy(req, res, cfg) {
   setCors(req, res);
   if (req.method === "OPTIONS") return res.status(200).end();
@@ -273,10 +301,14 @@ export async function runProxy(req, res, cfg) {
   // Its bucket is a share of the provider's plan, which every instance spends together:
   // only the shared store holds it (sharedOnly), so with Upstash missing or failing the
   // path is refused rather than counted per instance (_lib/ratelimit.js refuseUnshared).
-  const own = cfg.pathLimit ? cfg.pathLimit(extractCatchAllPath(req.query).split("/").filter(Boolean), req.query || {}) : null;
+  const askedPath = extractCatchAllPath(req.query).split("/").filter(Boolean);
+  let call = tradeCallOf(cfg, askedPath, req.method, req.query, undefined);
+  const countFail = (reason) =>
+    call ? bumpUsageCount("proxy-fail", `${cfg.identifier}:${call.call}:${reason}`, { timeoutMs: COUNT_WAIT_MS }) : Promise.resolve();
+  const own = cfg.pathLimit ? cfg.pathLimit(askedPath, req.query || {}) : null;
   if (own) {
-    if (!(await checkRateLimit(req, res, { limit: own.limit, windowSec: own.windowSec, identifier: own.identifier, sharedOnly: true }))) return;
-    if (!(await checkGlobalLimit(res, { limit: own.globalLimit, windowSec: own.windowSec, identifier: own.identifier, sharedOnly: true }))) return;
+    if (!(await checkRateLimit(req, res, { limit: own.limit, windowSec: own.windowSec, identifier: own.identifier, sharedOnly: true }))) return countFail("limited");
+    if (!(await checkGlobalLimit(res, { limit: own.globalLimit, windowSec: own.windowSec, identifier: own.identifier, sharedOnly: true }))) return countFail("busy");
   }
 
   // Rate limit (Upstash). Fails closed in production via _lib/ratelimit.js.
@@ -285,7 +317,7 @@ export async function runProxy(req, res, cfg) {
     windowSec: cfg.rateWindowSec ?? 60,
     identifier: cfg.identifier,
   });
-  if (!allowed) return;
+  if (!allowed) return countFail("limited");
 
   // AUDIT 2026-07-25: global circuit-breaker. Per-IP limits don't stop a
   // distributed flood from draining a provider's quota or poisoning our
@@ -297,7 +329,7 @@ export async function runProxy(req, res, cfg) {
     windowSec: cfg.rateWindowSec ?? 60,
     identifier: cfg.identifier,
   });
-  if (!underGlobalCap) return;
+  if (!underGlobalCap) return countFail("busy");
 
   // Path allowlist
   const rawPath = extractCatchAllPath(req.query);
@@ -318,6 +350,18 @@ export async function runProxy(req, res, cfg) {
   if (parseError) {
     return res.status(400).json({ error: "Malformed JSON body" });
   }
+
+  // With the body read, a build says whether it carries the venue's fee. Counted while the
+  // upstream answers, so the swap waits on nothing extra.
+  call = tradeCallOf(cfg, segments, req.method, req.query, reqBody);
+  const asked =
+    call && call.fee !== undefined
+      ? bumpUsageCount("proxy-build", `${cfg.identifier}:${call.call}:${call.fee === true ? "fee" : call.fee === false ? "no-fee" : "na"}`, { timeoutMs: 1500 })
+      : Promise.resolve();
+  const failed = async (reason) => {
+    await asked;
+    await countFail(reason);
+  };
 
   // Host and extra headers: fixed per provider, or chosen per request by
   // cfg.resolveUpstream (Jupiter: keyed host when its server-only key is set).
@@ -371,6 +415,7 @@ export async function runProxy(req, res, cfg) {
     }
   } catch (err) {
     console.error(`[${cfg.identifier}] proxy fetch error:`, logSafe(err));
+    await failed(thrownReason(err));
     return res.status(502).json({ error: "Upstream service error" });
   }
 
@@ -380,11 +425,13 @@ export async function runProxy(req, res, cfg) {
     const { text, truncated } = await readBoundedText(upstreamRes, MAX_RESPONSE_BYTES);
     if (truncated) {
       console.error(`[${cfg.identifier}] upstream over-cap`);
+      await failed("too-large");
       return res.status(502).json({ error: "Upstream response too large" });
     }
     bodyText = text;
   } catch (err) {
     console.error(`[${cfg.identifier}] read error:`, logSafe(err));
+    await failed("read-error");
     return res.status(502).json({ error: "Upstream service error" });
   }
 
@@ -410,11 +457,14 @@ export async function runProxy(req, res, cfg) {
     // outage, and a caller that cannot tell the two apart treats a down aggregator as
     // "this token has no market". Only a fixed string goes back, never upstream text.
     if (upstreamRes.status === 400 && cfg.noRouteErrorCodes && noRouteCode(bodyText, cfg.noRouteErrorCodes)) {
+      await failed("no-route");
       return res.status(404).json({ error: "No route", code: "NO_ROUTE" });
     }
+    await failed(failReason(upstreamRes.status));
     return res.status(502).json({ error: "Upstream service error" });
   }
 
+  await asked;
   return res.status(200).send(bodyText);
 }
 

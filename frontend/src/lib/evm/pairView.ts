@@ -58,9 +58,9 @@ function sideOf(chainId: number, weth: string, t: VenuePairToken | null, reserve
   return {
     label,
     address: t.address,
-    logo: tokenArt(listed ?? { address: t.address }),
+    logo: tokenArt(listed ?? { address: t.address }, chainId),
     amount: read ? Number(formatUnits(reserve, t.decimals)) : null,
-    form: listed ?? (t.decimals === null || unsupported ? null : { address: t.address, symbol: label, name: label, decimals: t.decimals, logoURI: tokenArt({ address: t.address }) }),
+    form: listed ?? (t.decimals === null || unsupported ? null : { address: t.address, symbol: label, name: label, decimals: t.decimals, logoURI: tokenArt({ address: t.address }, chainId) }),
     listed: listed !== undefined,
     unsupported,
     native,

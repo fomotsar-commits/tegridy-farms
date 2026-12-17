@@ -586,12 +586,17 @@ export interface UpdateGlobalArgs {
    */
   newCreatorFeeShareBps?: bigint | null;
   /**
-   * The ELEVENTH and last `Option`: the platform reserve for launches created from
-   * now on. A live launch keeps the amount it was created with. Changing it moves
-   * the listing price, so the program re-runs its economics check, and so does
+   * The ELEVENTH `Option`: the platform reserve for launches created from now on.
+   * A live launch keeps the amount it was created with. Changing it moves the
+   * listing price, so the program re-runs its economics check, and so does
    * `checkUpdateGlobal`.
    */
   newPlatformReserveBps?: bigint | null;
+  /**
+   * The TWELFTH and last `Option`: the curve's shape (virtual tokens) for launches
+   * created from now on. Checked by the same economics guards as the target.
+   */
+  newInitialVirtualToken?: bigint | null;
 }
 
 export function updateGlobalIx(
@@ -616,6 +621,7 @@ export function updateGlobalIx(
       .optU64(args.newInitialVirtualSol, 'newInitialVirtualSol')
       .optU64(args.newCreatorFeeShareBps, 'newCreatorFeeShareBps')
       .optU64(args.newPlatformReserveBps, 'newPlatformReserveBps')
+      .optU64(args.newInitialVirtualToken, 'newInitialVirtualToken')
       .finish(),
   });
 }

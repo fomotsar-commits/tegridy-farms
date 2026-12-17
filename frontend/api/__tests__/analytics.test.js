@@ -6,11 +6,18 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { analyticsRetentionCutoff } from "../_lib/errorPolicy.js";
+import { ANALYTICS_CHANGE_STARTS_AT_MS } from "../_lib/analyticsPolicy.js";
+import { checkGlobalLimit, checkRateLimit } from "../_lib/ratelimit.js";
 
-vi.mock("../_lib/ratelimit.js", () => ({ checkRateLimit: vi.fn(async () => true) }));
+vi.mock("../_lib/ratelimit.js", () => ({ checkRateLimit: vi.fn(async () => true), checkGlobalLimit: vi.fn(async () => true) }));
 
+// The table as 038 leaves it: one row per client_event_id (a unique index), so an upsert
+// that ignores duplicates stores a repeat no more. insertError fails any write;
+// upsertError fails only the upsert, as PostgREST does while 038 is not applied.
 const inserted = [];
 let insertError = null;
+let upsertError = null;
+const upserts = [];
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     from: () => ({
@@ -19,12 +26,24 @@ vi.mock("@supabase/supabase-js", () => ({
         inserted.push(...rows);
         return { error: null };
       },
+      upsert: async (rows, opts) => {
+        upserts.push(opts);
+        if (insertError) return { error: insertError };
+        if (upsertError) return { error: upsertError };
+        for (const r of rows) {
+          const taken = r.client_event_id && inserted.some((x) => x.client_event_id === r.client_event_id);
+          if (taken && opts?.ignoreDuplicates) continue;
+          if (taken) return { error: { code: "23505", message: "duplicate key" } };
+          inserted.push(r);
+        }
+        return { error: null };
+      },
     }),
   }),
 }));
 
-function makeReq({ method = "POST", body = {}, headers = {} } = {}) {
-  return { method, body, headers: { origin: "https://memetics.finance", ...headers } };
+function makeReq({ method = "POST", body = {}, headers = {}, query = {} } = {}) {
+  return { method, body, query, headers: { origin: "https://memetics.finance", ...headers } };
 }
 
 function makeRes() {
@@ -60,7 +79,9 @@ let purgeReply = () => new Response(null, { status: 204, headers: { "Content-Ran
 
 beforeEach(() => {
   inserted.length = 0;
+  upserts.length = 0;
   insertError = null;
+  upsertError = null;
   purgeCalls = [];
   purgeReply = () => new Response(null, { status: 204, headers: { "Content-Range": "*/0" } });
   vi.stubGlobal("fetch", vi.fn(async (url, init) => {
@@ -190,19 +211,71 @@ describe("gating", () => {
 });
 
 describe("validation + storage", () => {
-  it("stores a well-formed event", async () => {
+  it("stores a well-formed event, in the server's time, the browser's kept beside it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse("2026-08-02T11:59:00.000Z"));
     const { default: handler } = await load();
     const { res, out } = makeRes();
     await handler(makeReq({ body: { events: [EVENT()] } }), res);
     expect(out.status).toBe(200);
     expect(out.payload.accepted).toBe(1);
-    expect(inserted[0]).toMatchObject({
+    expect(inserted[0]).toEqual({
       event: "page_view",
+      properties: { page: "home" },
       session_id: "sess-abc123",
-      occurred_at: "2026-08-02T12:00:00.000Z",
+      occurred_at: "2026-08-02T11:59:00.000Z",
+      client_occurred_at: "2026-08-02T12:00:00.000Z",
+      client_event_id: null,
     });
+    expect(upserts).toEqual([{ onConflict: "client_event_id", ignoreDuplicates: true }]);
     // There must be no wallet column written, ever.
     expect(Object.keys(inserted[0])).not.toContain("wallet");
+  });
+
+  it("an event sent twice, in one batch or in two, is stored once", async () => {
+    const { default: handler } = await load();
+    const id = "0F8FAD5B-D9CB-469F-A165-70867728950E";
+    const other = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    const send = async (events) => {
+      const { res, out } = makeRes();
+      await handler(makeReq({ body: { events } }), res);
+      return out;
+    };
+    expect((await send([EVENT({ eventId: id }), EVENT({ eventId: id }), EVENT({ eventId: other })])).status).toBe(200);
+    expect((await send([EVENT({ eventId: id.toLowerCase() })])).status).toBe(200);
+    expect(inserted.map((r) => r.client_event_id)).toEqual([id.toLowerCase(), other]);
+  });
+
+  it("an event id that is not a UUID is refused, never stored as given", async () => {
+    const { default: handler } = await load();
+    const { res, out } = makeRes();
+    const wallet = "8SxYtKrtPZoEwtgpkXmn7TrS7VGa1qSiGPHnYjfFWQuv";
+    await handler(makeReq({ body: { events: [EVENT({ eventId: wallet }), EVENT({ eventId: 7 }), EVENT()] } }), res);
+    expect(out.payload).toMatchObject({ accepted: 1, rejected: 2 });
+    expect(JSON.stringify(inserted)).not.toContain(wallet);
+  });
+
+  it("before migration 038, the old shape is stored and the answer is still 200", async () => {
+    const { default: handler } = await load();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    upsertError = { code: "PGRST204", message: "Could not find the 'client_event_id' column of 'analytics_events' in the schema cache" };
+    for (let i = 0; i < 2; i++) {
+      const { res, out } = makeRes();
+      await handler(makeReq({ body: { events: [EVENT({ eventId: "7c9e6679-7425-40de-944b-e07fc1f90ae7" })] } }), res);
+      expect(out.status).toBe(200);
+    }
+    expect(inserted[0]).toEqual({ event: "page_view", properties: { page: "home" }, session_id: "sess-abc123", occurred_at: "2026-08-02T12:00:00.000Z" });
+    expect(log.mock.calls.filter((c) => String(c[0]).includes("038"))).toHaveLength(1);
+  });
+
+  it("any other write failure is not retried in the old shape", async () => {
+    const { default: handler } = await load();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    upsertError = { code: "23514", message: "violates check constraint" };
+    const { res, out } = makeRes();
+    await handler(makeReq({ body: { events: [EVENT()] } }), res);
+    expect(out.status).toBe(503);
+    expect(inserted).toHaveLength(0);
   });
 
   it("accepts the good events in a mixed batch and reports the rest", async () => {
@@ -330,5 +403,62 @@ describe("the backstop purge after a stored batch", () => {
     expect((await post(handler, { events: [EVENT({ event: "" })] })).payload.accepted).toBe(0);
     expect((await post(handler, { events: [] })).payload.accepted).toBe(0);
     expect(purgeCalls).toEqual([]);
+  });
+});
+
+// The visit total (src/lib/visitCount.ts): counted with nothing kept about the request. No
+// per-visitor limit (that reads the IP), one ceiling for everyone; nothing before the date.
+describe("the visit count", () => {
+  const rpcCalls = () => purgeCalls.filter((c) => c.url.includes("/rpc/bump_usage_count"));
+  const visit = async (handler, over = {}) => {
+    const { res, out } = makeRes();
+    await handler(makeReq({ query: { visit: "1" }, body: undefined, ...over }), res);
+    return out;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(ANALYTICS_CHANGE_STARTS_AT_MS);
+    vi.mocked(checkRateLimit).mockClear();
+    vi.mocked(checkGlobalLimit).mockClear();
+  });
+
+  it("adds one to the day's total, and keeps nothing about who asked", async () => {
+    const { default: handler } = await load();
+    const out = await visit(handler, {
+      headers: { origin: "https://memetics.finance", "x-forwarded-for": "203.0.113.7", "user-agent": "Mozilla/5.0 test", cookie: "a=b" },
+      body: { wallet: "8SxYtKrtPZoEwtgpkXmn7TrS7VGa1qSiGPHnYjfFWQuv" },
+    });
+    expect(out.status).toBe(204);
+    expect(rpcCalls()).toHaveLength(1);
+    expect(rpcCalls()[0].url).toBe("https://example.supabase.co/rest/v1/rpc/bump_usage_count");
+    expect(JSON.parse(rpcCalls()[0].init.body)).toEqual({ p_name: "visit", p_key: "" });
+    expect(checkRateLimit).not.toHaveBeenCalled();
+    expect(checkGlobalLimit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ identifier: "visit" }));
+    expect(inserted).toHaveLength(0);
+    expect(out.headers["Cache-Control"]).toBe("no-store");
+  });
+
+  it("before the Privacy page's date, nothing is counted", async () => {
+    vi.setSystemTime(ANALYTICS_CHANGE_STARTS_AT_MS - 1);
+    const { default: handler } = await load();
+    expect((await visit(handler)).status).toBe(204);
+    expect(rpcCalls()).toHaveLength(0);
+  });
+
+  it("refused: another site, a GET, or past the ceiling", async () => {
+    const { default: handler } = await load();
+    expect((await visit(handler, { headers: { origin: "https://evil.example" } })).status).toBe(403);
+    expect((await visit(handler, { method: "GET" })).status).toBe(405);
+    vi.mocked(checkGlobalLimit).mockResolvedValueOnce(false);
+    await visit(handler);
+    expect(rpcCalls()).toHaveLength(0);
+  });
+
+  it("a total that cannot be written (039 not applied) still answers 204", async () => {
+    const { default: handler } = await load();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    purgeReply = () => new Response(JSON.stringify({ code: "PGRST202" }), { status: 404 });
+    expect((await visit(handler)).status).toBe(204);
   });
 });

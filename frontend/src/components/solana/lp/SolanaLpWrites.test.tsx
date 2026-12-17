@@ -27,6 +27,7 @@ import { holdToSign, tapPress } from '../../../test/holdPress';
 import { recordedTier } from '../../../lib/solana/cpswap/mainnetVenueReplay.fixture';
 import { isqrt } from '../../../lib/solana/lp/liquidityMath';
 import type { LedgerFigures, LedgerRead } from '../../../lib/solana/lp/ledger';
+import { coinArt } from '../../../lib/coinArt';
 import { claimSentOn, forgetClaimsSent } from '../../../lib/solana/lp/claimed';
 import { resetBricksForTests, setBrickReaderForTests, useBrick, type Brick } from '../../../lib/brick';
 
@@ -201,6 +202,8 @@ describe('Add liquidity', () => {
     fireEvent.click(within(c).getByRole('button', { name: 'Add liquidity' }));
     const panel = await screen.findByTestId('lp-add-panel');
     await within(panel).findByRole('button', { name: 'Max SOL' });
+    // Both coins on the tank have their picture (owner, 2026-12-16: SOL had its logo and the other a letter).
+    expect([...within(panel).getByTestId('lp-add-pour').querySelectorAll('.pour-face img')].map((i) => i.getAttribute('src'))).toEqual(['/tokens/sol.svg', coinArt('solana', M)]);
     fireEvent.change(within(panel).getByLabelText('SOL to add'), { target: { value: '1' } });
     expect(within(panel).queryByTestId('lp-add-warnings')).toBeNull();
     expect(panel).not.toHaveTextContent(/Read these before you review|a move back to|could cost you/);
@@ -601,6 +604,7 @@ describe('Remove liquidity', () => {
     const row = await screen.findByTestId('lp-position');
     fireEvent.click(await within(row).findByRole('button', { name: 'Remove liquidity' }));
     const panel = await screen.findByTestId('lp-remove-panel');
+    expect([...panel.querySelectorAll('.drain .coin-disc img')].map((i) => i.getAttribute('src'))).toEqual(['/tokens/sol.svg', coinArt('solana', M)]);
     expect(within(panel).getByRole('heading', { name: 'Remove liquidity from this pool' })).toHaveFocus();
     const review = within(panel).getByRole('button', { name: 'Review: remove liquidity' });
     expect(review).toBeDisabled();

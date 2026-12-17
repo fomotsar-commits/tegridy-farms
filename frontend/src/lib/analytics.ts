@@ -57,6 +57,9 @@ interface AnalyticsEvent {
   event: string;
   properties: Record<string, unknown>;
   sessionId: string;
+  /** Random, one per event: a batch sent twice (a beacon and a retry) is stored once. */
+  eventId: string;
+  /** This browser's clock. The server stamps its own time; this is kept beside it. */
   timestamp: string;
 }
 
@@ -138,6 +141,7 @@ export function track(eventName: string, properties?: Record<string, unknown>): 
     event: eventName,
     properties: properties ?? {},
     sessionId,
+    eventId: randomId(),
     timestamp: new Date().toISOString(),
   });
   startFlushTimer();
@@ -146,13 +150,35 @@ export function track(eventName: string, properties?: Record<string, unknown>): 
 // ---------------------------------------------------------------------------
 // Typed event helpers
 // ---------------------------------------------------------------------------
+export type EvmSizeBand =
+  | 'eth:<0.01' | 'eth:0.01-0.1' | 'eth:0.1-1' | 'eth:1+'
+  | 'usd:<10' | 'usd:10-100' | 'usd:100-1k' | 'usd:1k+'
+  | 'unknown';
+
+const ETH_SIDE = new Set(['ETH', 'WETH']);
+const USD_SIDE = new Set(['USDC', 'USDT', 'DAI', 'USDS', 'PYUSD', 'USDC.E', 'USDBC']);
+const ETH_BANDS: Array<[number, EvmSizeBand]> = [[0.01, 'eth:<0.01'], [0.1, 'eth:0.01-0.1'], [1, 'eth:0.1-1']];
+const USD_BANDS: Array<[number, EvmSizeBand]> = [[10, 'usd:<10'], [100, 'usd:10-100'], [1000, 'usd:100-1k']];
+
+/** An EVM swap's size from what was paid, in the Solana count's kind of bands: never the amount. */
+export function evmSizeBand(paySymbol: string, amount: string): EvmSizeBand {
+  const sym = paySymbol.trim().toUpperCase();
+  const bands = ETH_SIDE.has(sym) ? ETH_BANDS : USD_SIDE.has(sym) ? USD_BANDS : null;
+  const n = /^\d*\.?\d+$|^\d+\.$/.test(amount.trim()) ? Number(amount) : NaN;
+  if (!bands || !Number.isFinite(n)) return 'unknown';
+  for (const [below, name] of bands) if (n < below) return name;
+  return ETH_SIDE.has(sym) ? 'eth:1+' : 'usd:1k+';
+}
+
+/** A landed EVM swap: the two symbols, the route and a size band. `amount`: what was paid, as typed. */
 export function trackSwap(
   fromToken: string,
   toToken: string,
   amount: string,
   route: string,
 ): void {
-  track('swap', { fromToken, toToken, amount, route });
+  const label = (s: string) => s.trim().slice(0, 16);
+  track('swap', { fromToken: label(fromToken), toToken: label(toToken), size: evmSizeBand(fromToken, amount), route });
 }
 
 export function trackStake(amount: string, lockDuration: number): void {

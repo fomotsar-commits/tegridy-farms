@@ -66,20 +66,68 @@ describe('analytics', () => {
     expect(call).toBeTruthy();
   });
 
-  it('trackSwap logs swap event with correct properties', async () => {
+  it('trackSwap sends the two symbols, the route and a size band, never the amount', async () => {
     const { trackSwap } = await getModule();
     trackSwap('ETH', 'TOWELI', '1.5', 'uniswap-v3');
     vi.advanceTimersByTime(11_000);
-    expect(console.log).toHaveBeenCalledWith(
-      '[analytics]',
-      'swap',
-      expect.objectContaining({
-        fromToken: 'ETH',
-        toToken: 'TOWELI',
-        amount: '1.5',
-        route: 'uniswap-v3',
-      }),
-    );
+    const call = (console.log as ReturnType<typeof vi.fn>).mock.calls.find((c: unknown[]) => c[1] === 'swap');
+    expect(call?.[2]).toEqual({ fromToken: 'ETH', toToken: 'TOWELI', size: 'eth:1+', route: 'uniswap-v3' });
+    expect(JSON.stringify(call?.[2])).not.toContain('1.5');
+  });
+
+  it.each([
+    ['ETH', '0.005', 'eth:<0.01'],
+    ['WETH', '0.01', 'eth:0.01-0.1'],
+    ['eth', '0.5', 'eth:0.1-1'],
+    ['ETH', '1', 'eth:1+'],
+    ['USDC', '9.99', 'usd:<10'],
+    ['USDT', '10', 'usd:10-100'],
+    ['DAI', '999', 'usd:100-1k'],
+    ['USDC', '1000', 'usd:1k+'],
+    ['TOWELI', '5000', 'unknown'],
+    ['ETH', '', 'unknown'],
+    ['ETH', '1e3', 'unknown'],
+    ['ETH', '-1', 'unknown'],
+    ['ETH', '1,000', 'unknown'],
+  ])('the size band of %s %s is %s', async (sym, amount, band) => {
+    const { evmSizeBand } = await getModule();
+    expect(evmSizeBand(sym, amount)).toBe(band);
+  });
+
+  it('a symbol is cut to 16 characters, so no address fits in it', async () => {
+    const { trackSwap } = await getModule();
+    trackSwap('0x' + 'ab'.repeat(20), 'TOWELI', '1', 'uniswap-v3');
+    vi.advanceTimersByTime(11_000);
+    const call = (console.log as ReturnType<typeof vi.fn>).mock.calls.find((c: unknown[]) => c[1] === 'swap');
+    expect((call?.[2] as { fromToken: string }).fromToken).toHaveLength(16);
+  });
+
+  it('each event has its own random id, kept the same when a failed batch is sent again', async () => {
+    vi.stubEnv('DEV', false);
+    vi.stubEnv('VITE_ANALYTICS_ENDPOINT', 'https://example.test/api/analytics');
+    const bodies: string[] = [];
+    const send = vi.fn(async (_url: string, init: RequestInit) => {
+      bodies.push(String(init.body));
+      if (bodies.length === 1) throw new Error('offline');
+      return new Response(null, { status: 200 });
+    });
+    vi.stubGlobal('fetch', send);
+    try {
+      const { track } = await getModule();
+      track('one');
+      track('two');
+      await vi.advanceTimersByTimeAsync(11_000);
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(bodies).toHaveLength(2);
+      const ids = (b: string) => (JSON.parse(b).events as Array<{ eventId: string }>).map((e) => e.eventId);
+      const [first, again] = bodies.map(ids);
+      expect(first).toHaveLength(2);
+      expect(new Set(first).size).toBe(2);
+      for (const id of first) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+      expect(again).toEqual(first);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('trackStake logs stake event', async () => {
