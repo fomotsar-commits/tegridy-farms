@@ -8,8 +8,9 @@ import { FEE_RATE_DENOMINATOR } from './math';
  * file to the SDK's own answers (tests/fixtures/fair_price_vectors.json).
  *
  * A tier may switch the rule on (its padding words 0 to 3) and a pool may name an outside
- * pool as its price reference (its padding words 2 to 18). Where both hold, a swap by anyone
- * but the tier's keeper (this site's user never is):
+ * pool as its price reference (its padding words 2 to 18). Where both hold, a swap (in mode 1
+ * one by anyone but the tier's keeper, in mode 2 every one; this site's user is never the
+ * keeper, the price robot may be: `signerOf`):
  *
  * 1. pays out at most `amount_in × reserve_out / reserve_in × (1 + band)`, at the
  *    reference's reserves of the two coins, rounded down; the rest stays in the pool;
@@ -286,7 +287,7 @@ export function clockSlotOf(a: ReferenceAccount | null): bigint | null {
 /**
  * Whether the rule applies to a swap on this pool (fair_price.rs `fair_price_for`): the tier's
  * mode on, the pool naming a reference, and the signer not a keeper the tier leaves free.
- * The site's own user is never the tier's keeper.
+ * The site's own user is never the tier's keeper; the price robot may be (`signerOf`).
  */
 export function ruleApplies(
   tier: TierRule | undefined,
@@ -297,12 +298,26 @@ export function ruleApplies(
   return !(tier.mode === FAIR_PRICE_ON_KEEPER_FREE && signer === 'keeper');
 }
 
-/** The three accounts a swap hands after its own 13 when the rule applies, read only: the reference's pool, then its vaults of token 0 and token 1. */
+/**
+ * Who signs a swap, as the rule sees it (config.rs `is_keeper`): the tier's keeper when the tier
+ * names one (`AmmConfigView.keeper`; the all-zero key is nobody) and `payer` (base58) is that key,
+ * anyone else otherwise. Left without a payer, the signer is anyone: the site's user.
+ */
+export function signerOf(tier: { keeper?: string | null }, payer?: string | null): 'user' | 'keeper' {
+  return tier.keeper && payer && tier.keeper === payer ? 'keeper' : 'user';
+}
+
+/**
+ * The three accounts a swap hands after its own 13 when the rule applies to its signer, read
+ * only: the reference's pool, then its vaults of token 0 and token 1. In mode 1 the tier's
+ * keeper hands none (the program never reads them); in mode 2 it hands them as anyone does.
+ */
 export function fairPriceAccounts(
   tier: TierRule | undefined,
   pool: { fairPrice?: { reference: PriceReference } },
+  signer: 'user' | 'keeper' = 'user',
 ): { pool: PublicKey; vault0: PublicKey; vault1: PublicKey } | undefined {
-  if (!ruleApplies(tier, pool) || !pool.fairPrice) return undefined;
+  if (!ruleApplies(tier, pool, signer) || !pool.fairPrice) return undefined;
   const r = pool.fairPrice.reference;
   return { pool: new PublicKey(r.pool), vault0: new PublicKey(r.vault0), vault1: new PublicKey(r.vault1) };
 }

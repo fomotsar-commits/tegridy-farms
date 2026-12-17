@@ -1,8 +1,9 @@
 import { PublicKey, TransactionInstruction } from '@solana/web3.js';
 import { getAssociatedTokenAddressSync } from '@solana/spl-token';
+import { fairPriceAccounts, signerOf, type ReferenceRead } from '../cpswap/fairPrice';
 import { swapBaseInputIx, TOKEN_PROGRAM_ID } from '../cpswap/ix';
 import { vaultAmountWithoutFee } from '../cpswap/math';
-import type { AmmConfigView, PoolStateView } from '../cpswap/program';
+import { REGISTERED_PROGRAM_ID, type AmmConfigView, type PoolStateView } from '../cpswap/program';
 import { quoteOwnPool } from '../cpswap/read';
 
 /**
@@ -38,23 +39,47 @@ const le64 = (n: bigint) => {
 /** A cp-swap pool (Raydium CPMM or ours) as read: its state, its fee config and its two vault balances. */
 export interface CpPool {
   pool: PoolStateView;
-  config: Pick<AmmConfigView, 'tradeFeeRate' | 'protocolFeeRate' | 'fundFeeRate' | 'creatorFeeRate'>;
+  config: Pick<AmmConfigView, 'tradeFeeRate' | 'protocolFeeRate' | 'fundFeeRate' | 'creatorFeeRate' | 'fairPrice' | 'keeper'>;
   vault0: bigint;
   vault1: bigint;
+  /**
+   * One of our pools naming a fair price reference: the reference as read with the pool
+   * (cpswap/fairPrice.ts `referenceReadOf`). Without it, a pool whose rule applies to the signer
+   * gets no leg (the rule cannot be priced); one whose rule leaves the signer free needs none.
+   */
+  reference?: ReferenceRead;
+}
+
+/** The fair price rule is our program's alone: a Raydium CPMM tier's spare words are never read as one. */
+function withoutRule<T extends CpPool['config']>(config: T): T {
+  if (!config.fairPrice) return config;
+  const rest = { ...config };
+  delete rest.fairPrice;
+  return rest;
 }
 
 /**
  * swap_base_input on a cp-swap pool: the program's own maths (cpswap/read.ts quoteOwnPool) and
  * builder (cpswap/ix.ts). `programId` is handed in: Raydium's (scripts/lib/raydium-programs.mjs
  * RAYDIUM_CPMM) or ours. No Raydium key may be named in src/ (src/test/siteNoRaydiumKeys.test.ts).
+ *
+ * In our pools the fair price rule is priced for `owner` as the program treats it (fairPrice.ts
+ * `signerOf`): where the rule applies (the tier's mode 2, or mode 1 and `owner` not the tier's
+ * keeper) the payout is capped and the swap hands the reference's three accounts after its own
+ * 13; where it does not (the rule off, no reference named, or mode 1 and `owner` the keeper),
+ * the leg is the curve's and the 13 alone, as ever.
  */
 export function cpLeg(p: CpPool, owner: PublicKey, fromMint: string, amountIn: bigint, minOut: bigint, programId: PublicKey, nowSecs?: number): DirectLeg | null {
   const s = p.pool;
   const reserve0 = vaultAmountWithoutFee(p.vault0, s.protocolFeesToken0, s.fundFeesToken0, s.creatorFeesToken0);
   const reserve1 = vaultAmountWithoutFee(p.vault1, s.protocolFeesToken1, s.fundFeesToken1, s.creatorFeesToken1);
   if (reserve0 === null || reserve1 === null) return null;
-  const q = quoteOwnPool({ pool: s, vault0Amount: p.vault0, vault1Amount: p.vault1, reserve0, reserve1 }, p.config, fromMint, amountIn, nowSecs);
+  const config = programId.equals(REGISTERED_PROGRAM_ID) ? p.config : withoutRule(p.config);
+  const payer = owner.toBase58();
+  const snapshot = { pool: s, vault0Amount: p.vault0, vault1Amount: p.vault1, reserve0, reserve1, ...(p.reference ? { reference: p.reference } : {}) };
+  const q = quoteOwnPool(snapshot, config, fromMint, amountIn, nowSecs, undefined, payer);
   if (!q || q.outAmount <= 0n) return null;
+  const fairPriceReference = fairPriceAccounts(config.fairPrice, s, signerOf(config, payer));
   const in0 = fromMint === s.token0Mint;
   const [mIn, mOut] = in0 ? [s.token0Mint, s.token1Mint] : [s.token1Mint, s.token0Mint];
   const [pIn, pOut] = in0 ? [s.token0Program, s.token1Program] : [s.token1Program, s.token0Program];
@@ -65,6 +90,7 @@ export function cpLeg(p: CpPool, owner: PublicKey, fromMint: string, amountIn: b
     inputVault: pk(vIn), outputVault: pk(vOut), inputTokenProgram: pk(pIn), outputTokenProgram: pk(pOut),
     inputTokenMint: pk(mIn), outputTokenMint: pk(mOut), observationState: pk(s.observationKey),
     amountIn, minimumAmountOut: minOut,
+    ...(fairPriceReference ? { fairPriceReference } : {}),
   });
   return { out: q.outAmount, ix };
 }

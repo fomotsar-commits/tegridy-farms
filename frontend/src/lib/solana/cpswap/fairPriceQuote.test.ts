@@ -19,17 +19,22 @@ import {
   referenceReadOf,
   roomAt,
   ruleApplies,
+  signerOf,
   type FairPrice,
   type PriceReference,
   type TierRule,
 } from './fairPrice';
 import {
+  ACCOUNT_AMM_CONFIG,
   ACCOUNT_POOL_STATE,
+  AMM_CONFIG_LEN,
+  AMM_CONFIG_OFFSETS,
   AMM_CONFIG_PADDING_OFFSET,
   FAIR_PRICE_WORDS,
   POOL_STATE_LEN,
   POOL_STATE_OFFSETS,
   POOL_STATE_PADDING_OFFSET,
+  decodeAmmConfig,
   decodePoolState,
   type AmmConfigView,
   type PoolStateView,
@@ -193,6 +198,63 @@ describe('a quote with the rule on', () => {
   it('still refuses first what it refused before (swaps off), whatever the rule', () => {
     const p = { ...pool(named()), status: 1 << 2 };
     expect(quoteOwnPoolOrWhy(snap(p), config(TIER), MINT0, BUY, 0)).toEqual({ kind: 'none' });
+  });
+});
+
+describe('the tier’s keeper: free in mode 1, bound in mode 2 (the price robot)', () => {
+  const KEEPER = key();
+  const tier = (mode: bigint, keeper: string | null = KEEPER) => ({ ...config({ ...TIER, mode }), ...(keeper ? { keeper } : {}) });
+
+  it('is the payer the tier names (config.rs is_keeper), and nobody where it names none', () => {
+    expect(signerOf({ keeper: KEEPER }, KEEPER)).toBe('keeper');
+    expect(signerOf({ keeper: KEEPER }, key())).toBe('user');
+    expect(signerOf({ keeper: KEEPER })).toBe('user');
+    expect(signerOf({}, KEEPER)).toBe('user');
+    expect(signerOf({ keeper: null }, KEEPER)).toBe('user');
+  });
+
+  it('hands the reference’s accounts to anyone in mode 2, to all but the keeper in mode 1', () => {
+    const p = pool(named());
+    expect(fairPriceAccounts({ ...TIER, mode: 1n }, p, 'keeper')).toBeUndefined();
+    expect(fairPriceAccounts({ ...TIER, mode: 1n }, p, 'user')?.pool.toBase58()).toBe(REF.pool);
+    expect(fairPriceAccounts({ ...TIER, mode: 2n }, p, 'keeper')?.pool.toBase58()).toBe(REF.pool);
+    expect(fairPriceAccounts({ ...TIER, mode: 2n }, pool(), 'keeper')).toBeUndefined();
+    expect(fairPriceAccounts(undefined, p, 'keeper')).toBeUndefined();
+  });
+
+  it('quotes the keeper the curve in mode 1, and the reference’s price in mode 2, as anyone else in either', () => {
+    const p = pool(named());
+    const ref = refAt(20n);
+    const stale = snap(p, ref);
+    const curve = quoteOwnPool(snap(pool()), config(), MINT0, BUY, 0)!;
+    expect(quoteOwnPoolOrWhy(stale, tier(1n), MINT0, BUY, 0, undefined, KEEPER)).toEqual({ kind: 'quote', quote: { ...curve, poolAddress: p.address } });
+    const fair = fairMaxOut(BUY, ref.reserve0, ref.reserve1, 0n);
+    expect(fair).toBeLessThan(curve.outAmount);
+    // Mode 1 for anyone else (or a payer left out), mode 2 for the keeper too, and mode 1 on a tier naming no keeper.
+    for (const [c, payer] of [[tier(1n), key()], [tier(1n), undefined], [tier(2n), KEEPER], [tier(1n, null), KEEPER]] as const) {
+      expect(quoteOwnPool(stale, c, MINT0, BUY, 0, undefined, payer)?.outAmount).toBe(fair);
+    }
+    // The keeper in mode 1 needs no reference read at all; in mode 2 it does.
+    expect(quoteOwnPoolOrWhy(snap(p), tier(1n), MINT0, BUY, 0, undefined, KEEPER).kind).toBe('quote');
+    expect(quoteOwnPoolOrWhy(snap(p), tier(2n), MINT0, BUY, 0, undefined, KEEPER)).toEqual({ kind: 'fair-price-unread' });
+  });
+
+  it('decodes the tier’s keeper where the program keeps it, and nothing for the all-zero key', () => {
+    expect(AMM_CONFIG_OFFSETS.keeper + 32).toBe(AMM_CONFIG_PADDING_OFFSET);
+    const bytes = () => {
+      const d = new Uint8Array(AMM_CONFIG_LEN);
+      d.set(ACCOUNT_AMM_CONFIG, 0);
+      return d;
+    };
+    const none = decodeAmmConfig(KEEPER, bytes())!;
+    expect('keeper' in none).toBe(false);
+    const d = bytes();
+    d.set(new PublicKey(KEEPER).toBytes(), AMM_CONFIG_OFFSETS.keeper);
+    const named = decodeAmmConfig(KEEPER, d)!;
+    expect(named.keeper).toBe(KEEPER);
+    const { keeper: _k, ...rest } = named;
+    void _k;
+    expect(rest).toEqual(none);
   });
 });
 

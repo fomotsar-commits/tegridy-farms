@@ -226,6 +226,12 @@ export const AMM_CONFIG_OFFSETS = {
   protocolOwner: 44,
   fundOwner: 76,
   creatorFeeRate: 108,
+  /**
+   * The tier's keeper (config.rs `keeper`, after the swap guard's u64 at 116): the one payer the
+   * tier charges no fee and lets past the guard, and the one mode 1 of the fair price rule leaves
+   * free. The all-zero key, which every tier starts with, is nobody.
+   */
+  keeper: 124,
 } as const;
 export const AMM_CONFIG_LEN = 236;
 
@@ -326,6 +332,11 @@ export interface AmmConfigView {
   fundOwner: string;
   /** The tier's fair price rule (padding words 0 to 3). Present only while its mode is on (not 0). */
   fairPrice?: TierRule;
+  /**
+   * The tier's keeper (AMM_CONFIG_OFFSETS.keeper), base58. Present only when the tier names one:
+   * absent (or null on a view built elsewhere) for the all-zero key, which is nobody.
+   */
+  keeper?: string | null;
 }
 
 /** The pool's fair price reference and its window (padding words 2 to 18), when it names one. */
@@ -378,6 +389,9 @@ export function decodeAmmConfig(address: string, data: Uint8Array): AmmConfigVie
     const o = AMM_CONFIG_OFFSETS;
     // Only a tier with the rule on carries the key, so every other tier decodes as before.
     const fairPrice = tierRuleAt(data);
+    // Likewise only a tier naming a keeper (config.rs `is_keeper`: the all-zero key is nobody).
+    const keeperBytes = data.subarray(o.keeper, o.keeper + 32);
+    const keeper = keeperBytes.some((b) => b !== 0) ? pkAt(data, o.keeper) : null;
     return {
       address,
       index: u16At(data, o.index),
@@ -390,6 +404,7 @@ export function decodeAmmConfig(address: string, data: Uint8Array): AmmConfigVie
       protocolOwner: pkAt(data, o.protocolOwner),
       fundOwner: pkAt(data, o.fundOwner),
       ...(fairPrice ? { fairPrice } : {}),
+      ...(keeper ? { keeper } : {}),
     };
   } catch {
     return null;

@@ -34,6 +34,7 @@ import {
   referenceReadOf,
   roomAt,
   ruleApplies,
+  signerOf,
   type FairPrice,
   type ReferenceRead,
 } from './fairPrice';
@@ -360,32 +361,40 @@ const NONE: OwnPoolAnswer = { kind: 'none' };
  * prices only what REACHES the input vault (the amount less its fee, which must be above
  * 0), and holds the minimum to what reaches the trader (the payout less its fee, which
  * must be above 0). Leaving it out quotes a pool with no fee on either side.
+ *
+ * `payer` is the swap's signer (base58), for a caller that may be the tier's keeper (the price
+ * robot): the fair price rule's mode 1 leaves that keeper's swap to the curve alone, mode 2 does
+ * not (fairPrice.ts `signerOf`). Left out, the signer is anyone but the keeper, as the site's
+ * user always is.
  */
 export function quoteOwnPool(
   snapshot: PoolSnapshot,
-  config: Pick<AmmConfigView, 'tradeFeeRate' | 'protocolFeeRate' | 'fundFeeRate' | 'creatorFeeRate' | 'fairPrice'>,
+  config: Pick<AmmConfigView, 'tradeFeeRate' | 'protocolFeeRate' | 'fundFeeRate' | 'creatorFeeRate' | 'fairPrice' | 'keeper'>,
   inputMint: string,
   amountIn: bigint,
   nowSecs: number = Math.floor(Date.now() / 1000),
   fees: readonly [TransferFee | null, TransferFee | null] = [null, null],
+  payer?: string,
 ): OwnPoolQuote | null {
-  const answer = quoteOwnPoolOrWhy(snapshot, config, inputMint, amountIn, nowSecs, fees);
+  const answer = quoteOwnPoolOrWhy(snapshot, config, inputMint, amountIn, nowSecs, fees, payer);
   return answer.kind === 'quote' ? answer.quote : null;
 }
 
 /**
  * `quoteOwnPool`, saying why when there is no quote. With the tier's fair price rule on and
- * a reference named (fairPrice.ts `ruleApplies`, the site's user never the tier's keeper),
- * the payout is capped at the reference's price and the swap's token-1 flow must fit the
- * pool's window at the slot the reference was read at; otherwise it is the curve's alone.
+ * a reference named, for this signer (fairPrice.ts `ruleApplies`: in mode 1 not the tier's
+ * keeper, which `payer` may be; the site's user never is), the payout is capped at the
+ * reference's price and the swap's token-1 flow must fit the pool's window at the slot the
+ * reference was read at; otherwise it is the curve's alone.
  */
 export function quoteOwnPoolOrWhy(
   snapshot: PoolSnapshot,
-  config: Pick<AmmConfigView, 'tradeFeeRate' | 'protocolFeeRate' | 'fundFeeRate' | 'creatorFeeRate' | 'fairPrice'>,
+  config: Pick<AmmConfigView, 'tradeFeeRate' | 'protocolFeeRate' | 'fundFeeRate' | 'creatorFeeRate' | 'fairPrice' | 'keeper'>,
   inputMint: string,
   amountIn: bigint,
   nowSecs: number = Math.floor(Date.now() / 1000),
   fees: readonly [TransferFee | null, TransferFee | null] = [null, null],
+  payer?: string,
 ): OwnPoolAnswer {
   const { pool } = snapshot;
   if (!swapEnabled(pool)) return NONE;
@@ -426,7 +435,7 @@ export function quoteOwnPoolOrWhy(
   // coin's transfer fee): what it would pay over the reference's price stays in the pool.
   let paid = result;
   let fairPrice: OwnPoolQuote['fairPrice'];
-  if (ruleApplies(config.fairPrice, pool) && config.fairPrice && pool.fairPrice) {
+  if (ruleApplies(config.fairPrice, pool, signerOf(config, payer)) && config.fairPrice && pool.fairPrice) {
     const read = snapshot.reference;
     if (!read || read.kind === 'unread') return { kind: 'fair-price-unread' };
     if (read.kind === 'unreadable') return { kind: 'fair-price-unreadable' };
