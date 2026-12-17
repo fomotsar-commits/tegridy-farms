@@ -228,13 +228,23 @@ describe('the encoding guard catches an argument the encoder did not recognise',
   const feeRecipient = Keypair.generate().publicKey;
 
   it('update_global: the value reaches the wire only under the encoder\'s own name', () => {
+    // The reserve is the eleventh Option; the virtual tokens' None follows it.
+    const beforeLast = (data) => data.subarray(0, data.length - 1);
     const good = updateGlobalIx({ authority }, { newPlatformReserveBps: 369n });
-    expect(endsWithSomeU64(good.data, 369n)).toBe(true);
+    expect(good.data[good.data.length - 1]).toBe(0);
+    expect(endsWithSomeU64(beforeLast(good.data), 369n)).toBe(true);
     // The drift this guards against: a caller spelling the field differently gets
     // `None` written, silently. The guard must say no.
     const drifted = updateGlobalIx({ authority }, { platformReserveBps: 369n });
-    expect(endsWithSomeU64(drifted.data, 369n)).toBe(false);
-    expect(endsWithSomeU64(good.data, 370n)).toBe(false);
+    expect(endsWithSomeU64(beforeLast(drifted.data), 369n)).toBe(false);
+    expect(endsWithSomeU64(beforeLast(good.data), 370n)).toBe(false);
+  });
+
+  it('update_global: the virtual tokens are the last Option', () => {
+    const good = updateGlobalIx({ authority }, { newInitialVirtualToken: 70_306_300_000_000n });
+    expect(endsWithSomeU64(good.data, 70_306_300_000_000n)).toBe(true);
+    const drifted = updateGlobalIx({ authority }, { initialVirtualToken: 70_306_300_000_000n });
+    expect(endsWithSomeU64(drifted.data, 70_306_300_000_000n)).toBe(false);
   });
 
   it('initialize_global: platform_reserve_bps is the last eight bytes', () => {
@@ -321,6 +331,7 @@ describe('update-global runs the listing gate whenever the book it leaves carrie
       economics: check.economics,
       newPlatformReserveBps: args.newPlatformReserveBps,
       currentPlatformReserveBps: cur.platformReserveBps,
+      newInitialVirtualToken: args.newInitialVirtualToken,
     });
     return { check, gated };
   };
@@ -346,6 +357,11 @@ describe('update-global runs the listing gate whenever the book it leaves carrie
   it('gates a reserve change, including one to zero', () => {
     expect(gateFor({ newPlatformReserveBps: 0n }).gated).toBe(true);
     expect(gateFor({ newPlatformReserveBps: 500n }, { ...current, platformReserveBps: 0n }).gated).toBe(true);
+  });
+
+  it('gates a curve-shape change, with a reserve or without one', () => {
+    expect(gateFor({ newInitialVirtualToken: 70_306_300_000_000n }).gated).toBe(true);
+    expect(gateFor({ newInitialVirtualToken: 70_306_300_000_000n }, { ...current, platformReserveBps: 0n }).gated).toBe(true);
   });
 
   it('leaves alone an update the program does not re-check, and a book with no reserve', () => {

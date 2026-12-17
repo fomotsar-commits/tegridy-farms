@@ -19,7 +19,6 @@
 
 import {
   BPS_DENOMINATOR,
-  MAX_FEE_BPS,
   MAX_PLATFORM_RESERVE_BPS,
   PRICE_CONTINUITY_BAND_BPS,
   U64_MAX,
@@ -96,8 +95,8 @@ const orNull = (r: CurveResult<bigint>): bigint | null => (r.ok ? r.value : null
 export function checkLaunchEconomics(p: LaunchEconomicsParams): LaunchEconomicsReport {
   const problems: string[] = [];
 
-  if (p.tradeFeeBps > MAX_FEE_BPS) {
-    problems.push(`FeeTooHigh: trade_fee_bps ${p.tradeFeeBps} exceeds MAX_FEE_BPS ${MAX_FEE_BPS}`);
+  if (p.tradeFeeBps > MAX_TRADE_FEE_BPS) {
+    problems.push(`FeeTooHigh: trade_fee_bps ${p.tradeFeeBps} exceeds MAX_TRADE_FEE_BPS ${MAX_TRADE_FEE_BPS}`);
   }
   if (p.initialVirtualSol === 0n) problems.push('InvalidParameter: initial_virtual_sol must be > 0');
   if (p.initialVirtualToken === 0n) problems.push('InvalidParameter: initial_virtual_token must be > 0');
@@ -186,6 +185,13 @@ export function checkLaunchEconomics(p: LaunchEconomicsParams): LaunchEconomicsR
   };
 }
 
+/**
+ * The highest trade fee a launch may be configured with: the pools' own ceiling, 4%
+ * (`MAX_TRADE_FEE_BPS` in lib.rs). Not the curve maths' `MAX_FEE_BPS`, which is the
+ * opening fee's 50% start and no fee a launch may be set to.
+ */
+export const MAX_TRADE_FEE_BPS = 400n;
+
 // ── update_global ────────────────────────────────────────────────────────────
 
 /**
@@ -198,6 +204,8 @@ export interface UpdateGlobalEconomics {
   migrationReserveLamports?: bigint;
   newInitialVirtualSol?: bigint;
   newPlatformReserveBps?: bigint;
+  /** The curve's shape: how far the price rises from the first buy to graduation. */
+  newInitialVirtualToken?: bigint;
 }
 
 /**
@@ -226,7 +234,7 @@ export interface UpdateGlobalCheck {
  * Pre-flight `update_global` against every guard it applies (lib.rs:287-345).
  *
  * ⚠ THE FEE CEILING IS ITS OWN GUARD, AND IT IS UNCONDITIONAL. The program checks
- * `require!(f <= MAX_FEE_BPS)` inside the `trade_fee_bps` branch (lib.rs:288-291),
+ * `require!(f <= MAX_TRADE_FEE_BPS)` inside the `trade_fee_bps` branch,
  * BEFORE and independently of the target/reserve/virtual-SOL block. The operator
  * harness used to fold the fee into that block's report, so `--fee-bps` on its own
  * ran no ceiling check at all: `--fee-bps 5000` printed a complete transaction
@@ -241,9 +249,9 @@ export function checkUpdateGlobal(
 ): UpdateGlobalCheck {
   const problems: string[] = [];
 
-  // Branch 1 — lib.rs:288-291. Unconditional on the fee being supplied at all.
-  if (args.tradeFeeBps !== undefined && args.tradeFeeBps > MAX_FEE_BPS) {
-    problems.push(`FeeTooHigh: trade_fee_bps ${args.tradeFeeBps} exceeds MAX_FEE_BPS ${MAX_FEE_BPS}`);
+  // Branch 1. Unconditional on the fee being supplied at all.
+  if (args.tradeFeeBps !== undefined && args.tradeFeeBps > MAX_TRADE_FEE_BPS) {
+    problems.push(`FeeTooHigh: trade_fee_bps ${args.tradeFeeBps} exceeds MAX_TRADE_FEE_BPS ${MAX_TRADE_FEE_BPS}`);
   }
 
   // Branch 2. Target, reserve, virtual-SOL and the platform reserve are validated
@@ -256,15 +264,16 @@ export function checkUpdateGlobal(
     args.graduationTargetLamports !== undefined ||
     args.migrationReserveLamports !== undefined ||
     args.newInitialVirtualSol !== undefined ||
-    args.newPlatformReserveBps !== undefined;
+    args.newPlatformReserveBps !== undefined ||
+    args.newInitialVirtualToken !== undefined;
   if (!touchesEconomics) return { problems, economics: null };
 
   const resolved: LaunchEconomicsParams = {
     tradeFeeBps: args.tradeFeeBps ?? current.tradeFeeBps,
     initialVirtualSol: args.newInitialVirtualSol ?? current.initialVirtualSol,
-    // Neither is settable by `update_global` (lib.rs:276-285) — carried through so
-    // the reachability and continuity checks see the real book.
-    initialVirtualToken: current.initialVirtualToken,
+    // The curve's shape (owner, 2026-12-07: the steeper curve). Supply is not
+    // settable by `update_global`, so it is carried through as the chain holds it.
+    initialVirtualToken: args.newInitialVirtualToken ?? current.initialVirtualToken,
     tokenTotalSupply: current.tokenTotalSupply,
     graduationTargetLamports: args.graduationTargetLamports ?? current.graduationTargetLamports,
     migrationReserveLamports: args.migrationReserveLamports ?? current.migrationReserveLamports,

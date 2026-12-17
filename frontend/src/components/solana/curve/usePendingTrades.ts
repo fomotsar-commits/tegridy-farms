@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { clipDetail } from '../../../lib/launcher/solana/curve';
 import { isLpKind } from '../../../lib/launcher/solana/write/lpKinds';
+import { settleSwapCount } from '../../../lib/solana/landedCounts';
 import type { NoteBlockhash } from '../../../lib/solana/blockhashWindow';
 import {
   clearPendingTrade,
@@ -191,6 +192,8 @@ export function usePendingTrades(
           }
           ended = o.status === 'confirmed' || o.status === 'reverted' || o.status === 'expired';
           if (ended) heard[n.signature] = o.status;
+          // A swap this tab sent and stopped waiting on is counted now (lib/solana/landedCounts.ts).
+          if (ended) settleSwapCount(n.signature, o.status);
           if (o.status === 'unknown') last = o.message;
         }
         if (ended && scope !== null) {

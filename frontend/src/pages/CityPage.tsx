@@ -1,8 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { reducedMotion } from '../lib/heat/ticks';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { useCityReads, type CityReads } from '../hooks/useCityReads';
 import { CityCanvas, type CityHandle } from '../components/city/CityCanvas';
+import { DiveIn } from '../components/city/DiveIn';
 import { SheetRuler } from '../components/dwg/SheetRuler';
 import { FinePrint } from '../components/ui/FinePrint';
 import { HARVEST_CHAIN_LABEL, type HarvestChain } from '../lib/harvest/types';
@@ -146,7 +148,7 @@ export default function CityPage() {
   // Until the visitor picks something, the drawing says what a press does.
   const [touched, setTouched] = useState(false);
   const [paused, setPaused] = useState(false);
-  const hint = useMemo(() => (touched ? null : `${clicks() ? 'Click' : 'Tap'} a building to see it close up`), [touched]);
+  const hint = useMemo(() => (touched ? null : `${clicks() ? 'Click' : 'Tap'} a building to go in`), [touched]);
 
   const paying = useMemo(() => reads.pay.rooms.filter((id) => plan.byId.get(id)?.walk), [reads.pay.rooms, plan]);
   const data = useMemo<SceneData>(
@@ -161,8 +163,22 @@ export default function CityPage() {
     setPicked(id);
     setTouched(true);
   };
+  // Down at a building: its close-up and its doors are over the drawing (components/city/DiveIn.tsx).
+  const [inside, setInside] = useState(false);
+  const dive = (id: string): void => {
+    pick(id);
+    setInside(true);
+    canvas.current?.dive(id);
+    // The whole drawing, so the building's name and its doors are on the screen when the camera gets there.
+    stage.current?.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+  };
+  const backUp = useCallback((): void => {
+    setInside(false);
+    canvas.current?.surface();
+  }, []);
   /** A plot picked from a list: show it on the drawing, and bring the drawing into view. */
   const show = (id: string): void => {
+    if (inside) backUp();
     pick(id);
     canvas.current?.show(id);
     stage.current?.scrollIntoView({ block: 'nearest' });
@@ -180,14 +196,17 @@ export default function CityPage() {
             <p className="dwg-lede">Every bungalow on the island as a building, with its pool beside it.</p>
           </div>
 
-          <div className="c01-view">
+          <div className="c01-view" data-inside={inside ? '' : undefined}>
             <div className="c01-stage" ref={stage}>
-              <CityCanvas ref={canvas} plan={plan} data={data} selectedId={picked} onSelect={pick} paused={paused} hint={hint} />
-              {/* Live light over the island's night picture, under the strip that names the pick: it
-                  only adds light, and lets every press through to the drawing (components/fx/FxLight.tsx). */}
-              <FxLight variant="fill" strength={0.42} paused={paused} />
-              {touched && (
+              <CityCanvas ref={canvas} plan={plan} data={data} selectedId={picked} onSelect={dive} paused={paused || inside} hint={hint} />
+              {/* Live light over the island's night picture, under the strip that names the pick and
+                  under the dive-in: it only adds light, lets every press through to the drawing
+                  (components/fx/FxLight.tsx), and rests with the drawing while you are inside a plot. */}
+              <FxLight variant="fill" strength={0.42} paused={paused || inside} />
+              {inside && <DiveIn plot={plot} read={read} onBack={backUp} />}
+              {touched && !inside && (
                 <button type="button" className="c01-peek" data-testid="city-peek" data-fx-sheen="" onClick={() => cardRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>
+
                   <img src={closeUpSrc(plot.id)} alt="" width={44} height={55} decoding="async" />
                   <span className="c01-peek-name">{plot.tick}</span>
                   {plot.kind === 'room' && read?.state === 'level' && <span className="c01-peek-usd">{fmtUsd(read.usd)}</span>}

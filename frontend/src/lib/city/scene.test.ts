@@ -325,6 +325,25 @@ describe('the city scene', () => {
     expect(texts.join('')).not.toContain('TAP A');
   });
 
+  it('dives closer than the zoom buttons go, and comes back up to exactly where it was', () => {
+    const { scene, plan } = stage();
+    scene.setData(NONE);
+    const before = { ...scene.cam };
+    const fly = (from: number) => { let t = from; while (scene.flyStep(t) && t < from + 5_000) t += 16; return t; };
+    scene.diveTo(plan.byId.get('soy')!, 0, false);
+    expect(scene.isDown()).toBe(true);
+    let t = fly(0);
+    expect(t).toBeLessThan(1_200);
+    expect(UNIT * scene.cam.z).toBeGreaterThan(RENDER.full.k * 1.3);
+    // A second building pressed while down still comes back up to where the first dive began.
+    scene.diveTo(plan.byId.get('bayla')!, t, true);
+    t = fly(t + 1);
+    scene.surface(t, false);
+    expect(scene.isDown()).toBe(false);
+    fly(t);
+    for (const k of ['x', 'y', 'z'] as const) expect(scene.cam[k], k).toBeCloseTo(before[k], 6);
+  });
+
   it('opens readable on a phone, and zooms no further than the full picture stays sharp', () => {
     const phone = stage(390, 520).scene;
     expect(phone.cam.z).toBeGreaterThanOrEqual(0.55);

@@ -6,7 +6,7 @@ import {
   type SettlementAttestation,
   type SettlementPlan,
 } from '../lib/commerce/settlement';
-import type { Invoice } from '../lib/commerce/invoice';
+import { CHAIN_CLOCK_LAG_SECONDS, type Invoice } from '../lib/commerce/invoice';
 import type { SettleTokenStanding } from '../lib/commerce/settleTokens';
 
 // Sizing an exact-out payment on exact-in rails, in two round trips.
@@ -90,6 +90,18 @@ export function useCheckoutQuote(opts: UseCheckoutQuoteOptions): UseCheckoutQuot
 
   const [refreshKey, setRefreshKey] = useState(0);
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  // A plan reads the clock once, when it is built, and an open page outlives it. Build it again
+  // at the two moments its answer changes: the chain's clock passing the invoice's date, and the
+  // invoice lapsing, so Pay is not offered against a price that has closed.
+  const opensAt = enabled && invoice ? invoice.createdAt + CHAIN_CLOCK_LAG_SECONDS : null;
+  const lapsesAt = enabled && invoice ? invoice.expiresAt : null;
+  useEffect(() => {
+    const timers = [opensAt, lapsesAt]
+      .filter((at): at is number => at !== null && at * 1000 > Date.now())
+      .map((at) => setTimeout(refresh, at * 1000 - Date.now() + 250));
+    return () => timers.forEach(clearTimeout);
+  }, [opensAt, lapsesAt, refresh]);
 
   const [state, setState] = useState<Omit<UseCheckoutQuoteState, 'refresh'>>({
     status: 'idle',

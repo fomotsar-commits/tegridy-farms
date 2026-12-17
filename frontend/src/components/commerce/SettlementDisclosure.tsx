@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { formatScaled } from '../../lib/tax/csv';
 import { canSign, type SettlementPlan } from '../../lib/commerce/settlement';
 import { CardArt } from '../ui/CardArt';
@@ -23,6 +24,16 @@ import { FinePrint } from '../ui/FinePrint';
 // money moves, and the non-atomic warning stays on the face, shorter; the full
 // sentences sit in the FinePrint at the bottom.
 
+/** Seconds until `at`, read again each second: a figure from when the plan was built goes stale. */
+function useSecondsUntil(at: number): number {
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return at - now;
+}
+
 function Row({ label, value, emphasis }: { label: string; value: string; emphasis?: boolean }) {
   return (
     <div className="flex items-baseline justify-between gap-4 py-1.5">
@@ -41,6 +52,7 @@ export function SettlementDisclosure({
 }) {
   const d = plan.disclosure;
   const signable = canSign(plan);
+  const left = useSecondsUntil(d.expiresAt);
 
   return (
     <section className="relative isolate rounded-xl border border-white/15 bg-white/[0.02] p-4">
@@ -94,7 +106,7 @@ export function SettlementDisclosure({
         )}
         <Row
           label="Invoice expires in"
-          value={d.expiresInSeconds > 0 ? `${Math.floor(d.expiresInSeconds / 60)}m ${d.expiresInSeconds % 60}s` : 'expired'}
+          value={left > 0 ? `${Math.floor(left / 60)}m ${left % 60}s` : 'expired'}
         />
       </div>
 

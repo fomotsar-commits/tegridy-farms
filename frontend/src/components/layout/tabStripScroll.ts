@@ -115,7 +115,8 @@ export function useRevealSelectedTab(active: string, keyList = '', least = STRIP
 /** A pointer that hovers and aims finely: a mouse or a trackpad. A phone or a tablet's finger is not one. */
 export const FINE_POINTER = '(hover: hover) and (pointer: fine)';
 
-function useMatches(query: string): boolean {
+/** Does this media query hold? Kept up to date as the screen changes. */
+export function useMatches(query: string): boolean {
   const read = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
   const [matches, setMatches] = useState(read);
   useEffect(() => {

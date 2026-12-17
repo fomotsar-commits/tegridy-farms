@@ -23,6 +23,7 @@ import { TangemWalletAdapter, WalletConnectWalletAdapter } from '../../lib/solan
 import { solanaRpcEndpoint } from '../../lib/solana';
 import { opensInWalletApp } from '../../lib/solanaWalletOrder';
 import { SolanaWalletModalProvider } from './SolanaWalletModal';
+import { solanaWalletPicked } from '../../lib/walletConnectCount';
 import { useSolanaConnect } from './useSolanaConnect';
 import {
   SOLANA_CONNECT_WAIT_NOTICE_MS,
@@ -190,6 +191,8 @@ export function SolanaSurfaceBridge({ own = false, mixed = false }: { own?: bool
     const ordinaryBrowser = wallets.some((w) => opensInWalletApp(w.readyState, w.adapter.name));
     const only = detected.length === 1 && !ordinaryBrowser ? detected[0]!.adapter.name : null;
     if (only) {
+      // The visitor's own tap on the hand-off asked for this connect: counted when it connects (lib/walletConnectCount.ts).
+      solanaWalletPicked(only);
       // Saved already (an earlier visit inside this wallet's app): open() connects it.
       if (wallet?.adapter.name === only) open();
       else select(only);
