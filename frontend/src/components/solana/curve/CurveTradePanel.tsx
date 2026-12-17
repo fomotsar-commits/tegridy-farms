@@ -187,7 +187,7 @@ export function CurveTradePanel({
             label={side === 'buy' ? 'Spend at most (SOL)' : decimals === null ? 'Sell (token base units)' : 'Sell (tokens)'}
             hint={
               side === 'buy'
-                ? 'The trade fee comes out of this amount.'
+                ? 'The fee comes out of this amount.'
                 : decimals === null
                   ? 'Decimals not read: raw base units.'
                   : undefined

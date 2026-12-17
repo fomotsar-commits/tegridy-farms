@@ -228,7 +228,7 @@ describe('curve trade panel', () => {
   it('a screen reader hears the amount hint, and a bad amount is marked invalid with its reason', () => {
     renderPanel();
     const input = screen.getByLabelText('Spend at most (SOL)');
-    expect(input).toHaveAccessibleDescription(/The trade fee comes out of this amount/);
+    expect(input).toHaveAccessibleDescription(/^The fee comes out of this amount\.$/);
     expect(input).not.toHaveAttribute('aria-invalid');
     fireEvent.change(input, { target: { value: '1.2.3' } });
     expect(input).toHaveAttribute('aria-invalid', 'true');

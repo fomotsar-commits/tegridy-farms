@@ -1438,7 +1438,8 @@ Ships in the same upgrade as the 2026-11-15 audit fixes. The launcher stays paus
   value enters it. The fee splits by `creator_fee_share_bps` like any buy fee: half to the
   creator, half to `fee_recipient` at 5,000. Sells always pay the plain trade fee. Not
   configurable: the numbers are constants in `curve.rs`.
-- **The creator's own opening buy pays 50%**: it runs inside `create_launch`, second 0. At a
+- **The creator's own opening buy pays 50%**: it is a `buy` in the same transaction as
+  `create_launch` (which takes no arguments and buys nothing), second 0. At a
   5,000 share half of that fee comes back to the creator, so the venue keeps 25% of an opening
   buy. A 1 SOL opening buy puts 0.5 SOL on the curve.
 - **`BondingCurve` is 187 bytes** (`created_at: i64` at 179). No curve exists on mainnet, so

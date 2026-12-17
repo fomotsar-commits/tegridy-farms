@@ -86,9 +86,15 @@ describe('curve review: what you pay is rounded up', () => {
     expect(rowValue('You pay (at most)')).toBe('1.2346 SOL');
   });
 
-  it('"…of which trade fee"', () => {
+  it('"…of which fee (1%)": the rate the quote was priced at', () => {
     rows(filling);
-    expect(rowValue('…of which trade fee')).toBe('0.0124 SOL');
+    expect(rowValue('…of which fee (1%)')).toBe('0.0124 SOL');
+  });
+
+  it('a buy in the first minute names the opening fee rate it pays', () => {
+    if (filling.kind !== 'buy') throw new Error('kind');
+    rows({ ...filling, quote: { ...filling.quote, feeBps: 3_857n } });
+    expect(rowValue('…of which fee (38.57%)')).toBe('0.0124 SOL');
   });
 
   it('the fills-the-curve notice names the same at-most as its row', () => {
@@ -277,5 +283,10 @@ describe('launch form: the opening buy you pay is rounded up', () => {
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.change(screen.getByLabelText('Opening buy (SOL)'), { target: { value: '1.23456789' } });
     expect(rowValue('You pay')).toBe('1.2346 SOL (opening fee 0.0124 SOL)');
+    // The creator's share of the fee is paid to the creator's own wallet (program `buy`, creator leg), rounded down.
+    expect(rowValue('Opening fee back to you')).toBe('0.0061 SOL');
+    expect(screen.getByLabelText('Opening buy (SOL)')).toHaveAccessibleDescription(
+      "The opening fee comes out of this amount. Half of it comes back to you, the coin's creator.",
+    );
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { OpeningFeeNow, OpeningFeeTerms, feeGoesTo, feePercent } from './OpeningFee';
+import { OpeningFeeNow, OpeningFeeTerms, creatorGetsBack, feeGoesTo, feePercent } from './OpeningFee';
 
 const EM_DASH = /\u2014/;
 
@@ -21,6 +21,13 @@ describe('the opening fee, in words', () => {
     expect(feeGoesTo(10_000n)).toBe("All of it goes to the coin's creator.");
   });
 
+  it("tells a creator how much of their own opening buy's fee comes back to them", () => {
+    expect(creatorGetsBack(5_000n)).toBe("Half of it comes back to you, the coin's creator.");
+    expect(creatorGetsBack(4_800n)).toBe("48% of it comes back to you, the coin's creator.");
+    expect(creatorGetsBack(0n)).toBe('None of it comes back to you: it all goes to the venue.');
+    expect(creatorGetsBack(10_000n)).toBe("All of it comes back to you, the coin's creator.");
+  });
+
   it('before a launch: a heading, one line, and the details folded away', () => {
     const { container } = render(<OpeningFeeTerms tradeFeeBps={100n} creatorFeeShareBps={5_000n} />);
     expect(screen.getByText('Opening fee: 50%, falling to 1% in a minute')).toBeInTheDocument();
@@ -29,6 +36,8 @@ describe('the opening fee, in words', () => {
     );
     expect(screen.getByText('How the opening fee works')).toBeInTheDocument();
     expect(container.textContent).toMatch(/Selling never pays it/);
+    // The fee falls; the price can still move, so "pays less" would overstate it.
+    expect(container.textContent).toMatch(/A buy that lands later pays a lower fee, never a higher one\./);
     expect(container.textContent).not.toMatch(EM_DASH);
   });
 

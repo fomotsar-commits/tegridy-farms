@@ -21,6 +21,14 @@ export function feeGoesTo(creatorFeeShareBps: bigint): string {
   return `${feePercent(creatorFeeShareBps)} of it goes to the coin's creator, ${feePercent(10_000n - creatorFeeShareBps)} to the venue.`;
 }
 
+/** On a creator's own opening buy: how much of its fee comes back to them, from the creator share. */
+export function creatorGetsBack(creatorFeeShareBps: bigint): string {
+  if (creatorFeeShareBps === 5_000n) return "Half of it comes back to you, the coin's creator.";
+  if (creatorFeeShareBps <= 0n) return 'None of it comes back to you: it all goes to the venue.';
+  if (creatorFeeShareBps >= 10_000n) return "All of it comes back to you, the coin's creator.";
+  return `${feePercent(creatorFeeShareBps)} of it comes back to you, the coin's creator.`;
+}
+
 function HowItWorks({ tradeFeeBps }: { tradeFeeBps: bigint }) {
   return (
     <FinePrint summary="How the opening fee works">
@@ -30,8 +38,8 @@ function HowItWorks({ tradeFeeBps }: { tradeFeeBps: bigint }) {
         coin's creation by the chain's own clock, so no buyer picks their own start.
       </p>
       <p>
-        A quote here uses the fee at the moment this page last read the chain. A buy that lands later pays less, never
-        more.
+        A quote here uses the fee at the moment this page last read the chain. A buy that lands later pays a lower fee,
+        never a higher one.
       </p>
       <p>Selling never pays it. A sell pays the plain {feePercent(tradeFeeBps)} at every moment.</p>
       <p>It is there to make buying in a coin's first seconds, before most people can see it, expensive.</p>

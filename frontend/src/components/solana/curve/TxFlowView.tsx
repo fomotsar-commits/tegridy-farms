@@ -182,7 +182,7 @@ export function SummaryRows({
             </Notice>
           )}
           <Row label="You pay (at most)" value={`${formatSol(summary.maxLamportsIn, 4, { up: true })} SOL`} />
-          <Row label="…of which trade fee" value={`${formatSol(summary.quote.feeLamports, 4, { up: true })} SOL`} />
+          <Row label={`…of which fee (${feePercent(summary.quote.feeBps)})`} value={`${formatSol(summary.quote.feeLamports, 4, { up: true })} SOL`} />
           <FeeSplitRows split={summary.feeSplit} />
           <Row label="You receive (quoted)" value={tok(summary.quote.tokensOut)} />
           <Row label="You receive at least" value={tok(summary.minTokensOut)} />
