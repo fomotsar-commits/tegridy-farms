@@ -10,14 +10,22 @@ import type { PairAverage } from './pairAverage';
 import type { WalletSwapEnd } from './walletSwapSend';
 import { SLICE_SLIPPAGE_BPS, UNLANDED_AFTER_MS, sliceVerdict, type SliceVerdict, type VwapOrder, type VwapSlice } from './vwapOrder';
 
+export interface SliceAmounts {
+  paid: bigint;
+  out: bigint;
+}
+
 export interface SliceDeps {
   average(): Promise<PairAverage>;
   quote(amount: string): Promise<JupiterQuote>;
   prepare(fresh: JupiterQuote, amount: string): Promise<PreparedJupiterSwap>;
   /** "≈12 BAYLA with 0.1 SOL" for these base-unit amounts. */
   words(paid: bigint, out: bigint): string;
-  /** The wallet signs and the page sends (sendWalletSwap). `onSent` runs once a signature exists and its note is written. */
-  send(b64: string, words: string, onSent: (signature: string) => void): Promise<WalletSwapEnd>;
+  /**
+   * The wallet signs and the page sends (sendWalletSwap). `onSent` runs once a signature exists and its note is
+   * written. `amounts`: base units paid and quoted out, for the count once it lands (lib/solana/landedCounts.ts).
+   */
+  send(b64: string, words: string, onSent: (signature: string) => void, amounts: SliceAmounts): Promise<WalletSwapEnd>;
 }
 
 export type SliceTry =
@@ -98,7 +106,7 @@ export async function trySlice(d: SliceDeps, o: Pick<VwapOrder, 'pay' | 'buy' | 
   const built = withinLimit(avg, o, amount, builtOut, builtLeast);
   if (!built.go) return { kind: 'wait', why: built.why, vsAveragePct: built.vsAveragePct };
 
-  const end = await d.send(prepared.swapTransaction, d.words(amount, builtOut), (signature) => onSent(signature, builtOut.toString()));
+  const end = await d.send(prepared.swapTransaction, d.words(amount, builtOut), (signature) => onSent(signature, builtOut.toString()), { paid: amount, out: builtOut });
   if (end.kind === 'not-sent') return { kind: 'not-sent', why: end.message, declined: end.declined, vsAveragePct: built.vsAveragePct };
   if (end.kind === 'lost') return { kind: 'lost', why: end.message };
   return { kind: 'sent', signature: end.signature, outcome: end.outcome, quotedOut: builtOut.toString(), vsAveragePct: built.vsAveragePct };

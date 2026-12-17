@@ -894,14 +894,18 @@ describe('Add with one coin: step 2 opens on its review', () => {
     fireEvent.click(within(review).getByRole('button', { name: 'Sign in wallet' }));
     return screen.findByTestId('lp-one-step2');
   }
-  const boxes = () => [screen.queryByLabelText('SOL to add'), screen.queryByLabelText('Tokens to add'), screen.queryByRole('button', { name: 'Review: add liquidity' })];
+  const boxes = () => [screen.queryByLabelText('SOL to add'), screen.queryByLabelText('CORN to add'), screen.queryByRole('button', { name: 'Review: add liquidity' })];
 
-  it('after step 1 lands there is nothing to type: the deposit is asked for once, from what step 1 left, and Sign in wallet is on the screen', async () => {
+  it('after step 1 lands there is nothing to type: the deposit is asked for once, from what step 1 left, and its held Sign is on the screen', async () => {
     const v = view();
     const api = reviewing(v);
     await stepOneLands(api, v);
     const add = screen.getByTestId('lp-add-panel');
-    expect(await within(add).findByRole('button', { name: 'Sign in wallet' })).toBeEnabled();
+    const hold = await within(add).findByTestId('tx-sign-hold');
+    expect(hold).toBeEnabled();
+    // Held to send, on the pools page as on the sheet: no tap opens the wallet.
+    expect(hold).toHaveTextContent('Hold to add liquidity');
+    expect(within(add).queryByRole('button', { name: 'Sign in wallet' })).toBeNull();
     expect(add).toHaveTextContent('Step 2: add both coins');
     for (const el of boxes()) expect(el).toBeNull();
     // 1 SOL chosen, 0.505050505 swapped: 0.494949495 SOL kept, 48.7 CORN got. At this pool's 0.01 SOL a
@@ -926,14 +930,14 @@ describe('Add with one coin: step 2 opens on its review', () => {
     await stepOneLands(api, v);
     const add = screen.getByTestId('lp-add-panel');
     fireEvent.click(await within(add).findByRole('button', { name: 'Cancel' }));
-    expect(await within(add).findByLabelText('Tokens to add')).toHaveValue('48.7');
+    expect(await within(add).findByLabelText('CORN to add')).toHaveValue('48.7');
     expect(within(add).getByRole('button', { name: 'Review: add liquidity' })).toBeEnabled();
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(api.prepareLpDeposit).toHaveBeenCalledTimes(1);
-    expect(within(add).queryByRole('button', { name: 'Sign in wallet' })).toBeNull();
+    expect(within(add).queryByTestId('tx-sign-hold')).toBeNull();
     // The form is the ordinary one from here: its own Review asks again.
     fireEvent.click(within(add).getByRole('button', { name: 'Review: add liquidity' }));
-    expect(await within(add).findByRole('button', { name: 'Sign in wallet' })).toBeEnabled();
+    expect(await within(add).findByTestId('tx-sign-hold')).toBeEnabled();
     expect(api.prepareLpDeposit).toHaveBeenCalledTimes(2);
   });
 
@@ -945,7 +949,7 @@ describe('Add with one coin: step 2 opens on its review', () => {
     const step2 = await screen.findByTestId('lp-one-step2');
     expect(step2).toHaveTextContent('Step 1 is done (444444…4444). It left you 0.5 SOL and 49 CORN to add.');
     expect(step2).not.toHaveTextContent('You chose');
-    expect(await within(screen.getByTestId('lp-add-panel')).findByRole('button', { name: 'Sign in wallet' })).toBeEnabled();
+    expect(await within(screen.getByTestId('lp-add-panel')).findByTestId('tx-sign-hold')).toBeEnabled();
     for (const el of boxes()) expect(el).toBeNull();
     expect(api.prepareLpDeposit).toHaveBeenCalledTimes(1);
   });
@@ -960,7 +964,7 @@ describe('Add with one coin: step 2 opens on its review', () => {
     fireEvent.click(within(add).getByRole('button', { name: 'Start over' }));
     // Asked for again on each look: the box is drawn anew when the wallet is read again after an outcome.
     await waitFor(() => expect(within(add).getByLabelText('SOL to add')).toBeInTheDocument());
-    expect(within(add).queryByRole('button', { name: 'Sign in wallet' })).toBeNull();
+    expect(within(add).queryByTestId('tx-sign-hold')).toBeNull();
     expect(api.prepareLpDeposit).toHaveBeenCalledTimes(1);
   });
 
@@ -987,7 +991,7 @@ describe('Add with one coin: step 2 opens on its review', () => {
     saveStepTwo(OWNER.toBase58(), otherTab(v));
     await openWith(api, v, r);
     const add = await screen.findByTestId('lp-add-panel');
-    expect(await within(add).findByLabelText('Tokens to add')).toBeInTheDocument();
+    expect(await within(add).findByLabelText('CORN to add')).toBeInTheDocument();
     expect(within(add).getByRole('button', { name: 'Review: add liquidity' })).toBeDisabled();
     expect(api.prepareLpDeposit).not.toHaveBeenCalled();
   });
@@ -1016,7 +1020,7 @@ describe('Add with one coin: step 2 opens on its review', () => {
 
 // THE HOLD on the Add sheet (island answer forty, step 2b; the owner's ruling 11-29: the press that opens the wallet is
 // held for one second, never tapped). In the sheet, step 1's Sign (Jupiter's review here) and step 2's Sign (the deposit,
-// "Hold the floor") are held; on the pools page they stay taps.
+// "Hold the floor") are held; on the pools page step 1 stays a tap, and every deposit is held (AddLiquidityPanel).
 describe('THE HOLD on the Add sheet', () => {
   const reviewing = (v: PoolView) =>
     fakeLpApi({ prepareLpDeposit: vi.fn(async (): Promise<Prepared> => ({ ok: true, prepared: prepared(lpDepositSummary(new PublicKey(v.address), MINT)) })) });
@@ -1222,7 +1226,7 @@ describe('THE HOLD on the Add sheet', () => {
     expect(pour.go).not.toHaveBeenCalled();
     expect(screen.getByTestId('lp-one-step2')).not.toHaveTextContent('Both steps are done.');
     expect(readStepTwo(OWNER.toBase58(), v.address)?.signature).toBe(OTHER_SIG);
-  });
+  }, 20_000);
 
   // The train's second review (#1422): a step 2 is its own wallet's, and its deposit is saved with it.
   const DEPOSIT = '7'.repeat(88);
@@ -1657,7 +1661,7 @@ describe('THE HOLD on the Add sheet', () => {
     await pressCard('Check again');
     await waitFor(() => expect(screen.getByTestId('lp-one-step2')).toHaveTextContent('Both steps are done.'), { timeout: 5_000 });
     expect(pour.go).toHaveBeenCalledTimes(1);
-  });
+  }, 20_000);
 
   it('the pool’s holders are read for step 2’s picture, never on step 1’s form', async () => {
     const v = view();

@@ -391,14 +391,14 @@ export const ROUTES: readonly RouteSpec[] = [
     gate: null,
     // ⚠️ EMPTIED, NOT CARRIED OVER — and the first draft of this entry got it
     // wrong by assuming the pin travelled with the form. `aria-valid-attr-value`
-    // was never LiquidityTab's: LiquidityTab has no aria-controls /
-    // aria-labelledby / aria-describedby at all. It was TRADEPAGE's inner strip,
+    // was never LiquidityTab's: every idref it carries names a node it draws in
+    // the same breath (SheetField's label, hint and error). It was TRADEPAGE's inner strip,
     // which puts `aria-controls={`trade-panel-${t}`}` on all six tab buttons
     // (TradePage.tsx:259) while mounting only the active panel, leaving five
     // idrefs dangling. /liquidity inherited it by rendering that page.
     //
     // /liquidity renders LiquidityPage now, whose only idrefs resolve
-    // (VenuePoolTable's aria-labelledby points at its own h2; RouteTabs points
+    // (each SheetCard's aria-labelledby points at its own h2; RouteTabs points
     // every tab at the one mounted `pools-panel`). /swap keeps the pin because
     // /swap still renders TradePage — which is the cross-check that this is an
     // attribution fix and not a suppression.

@@ -24,3 +24,6 @@ pub use create_support_mint_associated::*;
 
 pub mod close_support_mint_associated;
 pub use close_support_mint_associated::*;
+
+pub mod set_price_reference;
+pub use set_price_reference::*;

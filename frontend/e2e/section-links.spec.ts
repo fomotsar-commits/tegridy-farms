@@ -175,12 +175,20 @@ test.describe('a section link on its own page', () => {
   });
 
   // The browser's own: a plain <a href="#provide"> is a POP the venue leaves alone.
-  // A guard that the venue still does, not a test of the fix.
+  // A guard that the venue still does, not a test of the fix. No page of ours draws one since
+  // the pool table went from /liquidity (2026-12-15), so the test plants it, on the
+  // page that has the section it names.
   test('a plain #section link is the browser\'s, and still lands', async ({ page }) => {
     await prepare(page);
     await page.goto('/liquidity');
-    const provide = page.locator('a[href="#provide"]').first();
-    await expect(provide).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('#provide')).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId('lp-all-pools').evaluate((el) => {
+      const a = document.createElement('a');
+      a.href = '#provide';
+      a.textContent = 'Provide';
+      el.append(a);
+    });
+    const provide = page.locator('a[href="#provide"]');
     await provide.click();
     await expectLanded(page, 'provide');
   });

@@ -23,6 +23,7 @@ import {
 } from '../../lib/launcher/curve';
 import { useCurveIdentity } from '../../hooks/useCurveIdentity';
 import { CardArt } from '../ui/CardArt';
+import { Tell } from '../ui/Tell';
 
 const cardStyle = { border: '1px solid rgba(255,255,255,0.12)', background: 'rgba(6,12,26,0.6)' } as const;
 
@@ -253,20 +254,20 @@ export function CurveLaunchesGridView({ chainName, launchCount, tokens, tokensUn
           <CardArt pageId="eth-curve" idx={5} />
           <p className="text-white/85 text-[13px] font-semibold">No launches on {chainName} yet.</p>
           {launchOpen && (
-            <p className="text-white/55 text-[12px] mt-1 leading-relaxed">
+            <Tell short="Create one above to open this grid" className="mt-1">
               The curve is live and the first launch writes history — create one above and your coin
               opens this grid.
-            </p>
+            </Tell>
           )}
         </div>
       ) : tokensUnread && tokens.length === 0 ? (
         <div className="relative isolate rounded-2xl p-5" style={cardStyle}>
           <CardArt pageId="eth-curve" idx={5} />
           <p className="text-white/85 text-[13px] font-semibold">Could not load the launches on {chainName}.</p>
-          <p className="text-white/55 text-[12px] mt-1 leading-relaxed">
+          <Tell tone="warn" short={`${launchCount.toString()} launches, not read here: reload`} className="mt-1">
             The curve reports {launchCount.toString()} of them, but the page read did not come
             back. This is a display failure, not an empty grid — reload to try again.
-          </p>
+          </Tell>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

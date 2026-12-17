@@ -235,6 +235,9 @@ export const RECEIPT_WORDS = {
   fee: 'Fee',
   toLps: "To this pool's LPs",
   toVenue: 'To the venue and the island',
+  /** A split's rows: the pool's fee is on our part of the order only, and Jupiter's part pays the site fee. */
+  splitPoolFee: "Fee on our pool's part",
+  splitSiteFee: "Site fee on Jupiter's part",
   signature: 'Signature',
   noFee: 'No venue fee on an add',
   dayOne: (coin: string) => `Day 1 of your clock on ${coin} starts tonight.`,

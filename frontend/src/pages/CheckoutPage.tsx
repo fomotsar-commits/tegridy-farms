@@ -126,9 +126,10 @@ export default function CheckoutPage() {
                 <CardArt pageId="checkout" idx={1} />
                 <h2 className="text-sm font-semibold text-white">This link names two invoices</h2>
                 <p className="mt-2 text-[13px] leading-relaxed text-white/75">
-                  Nothing is offered to pay: this page will not choose between them. Open one or the other.
+                  Nothing to pay here: open one or the other.
                 </p>
                 <FinePrint className="mt-1">
+                  <p>Nothing is offered to pay: this page will not choose between them.</p>
                   <p>
                     The address bar carries a signed invoice (<code className="text-white/85">#i=…</code>) and a
                     short-link id (<code className="text-white/85">?invoice=…</code>) at the same time. Those are

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Tell } from "../../../components/ui/Tell";
 import { fulfillSeaportOrder } from "../../api";
 import { chainTxUrl, walletChainLabel } from "../../lib/venue";
 import { getFriendlyError } from "../../lib/errorMessages";
@@ -101,9 +102,9 @@ export default function BuyHere({ collection, item, listing, listingsStatus, wal
       >
         {phase === "buying" ? "Confirming..." : !wallet ? "Connect Wallet to Buy" : `Buy for ${price} ETH`}
       </button>
-      <p className="ext-panel-note">
+      <Tell className="ext-panel-note" short={`No venue fee: seller's price plus ${chainName} gas`}>
         {`No venue fee: you pay the seller's OpenSea price plus ${chainName} gas. It settles through Seaport, OpenSea's own contract, on ${chainName}.`}
-      </p>
+      </Tell>
       {notice && (
         <p className="ext-panel-note ext-buy-notice" role="alert">
           {notice.text}

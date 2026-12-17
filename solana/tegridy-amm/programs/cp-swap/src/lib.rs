@@ -71,6 +71,15 @@ solana_security_txt::security_txt! {
 //     own token accounts, each owner's in a call of its own (`sweep_fees`, the third instruction
 //     this fork adds, at the bottom of this file). The program derives every destination itself,
 //     so the caller chooses only the owner; the hand collects are untouched.
+//   - 2026-12-16, the fair price rule (states/fair_price.rs): on a tier the admin has switched
+//     it on for (update_config.rs params 10-13), a pool that names an outside price reference
+//     (`set_price_reference`, after `update_amm_config` below) pays no swap a better price
+//     than that pool's own at that moment (what it would have paid over stays in the pool), and lets only a limited flow
+//     through it in each few slots; the keeper is free of both unless the tier says otherwise.
+//     A swap then hands the reference's three accounts after its own. Off on every tier, and
+//     on every pool with no reference, until then: the swap is upstream's to the unit. The
+//     curve and fee arithmetic is not touched: the rule lowers what the curve pays out (or
+//     raises what it takes in) after it has run.
 // The security.txt above is ours too, on our own domain since 2026-10-06. Every line of
 // swap/curve/fee arithmetic is byte-identical to the audited upstream; since 2026-11-11 the
 // swaps hand it rates of 0 when a tier's keeper signs. The per-swap
@@ -201,6 +210,10 @@ pub mod raydium_cp_swap {
     ///   keeper also swaps on the tier free of the trade and creator fees. Since 2026-11-14 a
     ///   keeper must be a wallet's key (a program's address is refused, 6017
     ///   `KeeperNotAWallet`), and params 8 and 9 log `SwapGuardChanged` and `KeeperChanged`
+    /// * memetics.finance, 2026-12-16: `param` 10 sets the tier's fair price rule (0 off, 1 on
+    ///   for all but the keeper, 2 on for all; it turns on only once 12 and 13 are set), 11 its
+    ///   band and 12 its limit's factor (millionths), 13 its window in slots (4 to 148, a
+    ///   whole number of the chain's 4-slot leader groups)
     ///
     pub fn update_amm_config(ctx: Context<UpdateAmmConfig>, param: u8, value: u64) -> Result<()> {
         instructions::update_amm_config(ctx, param, value)
@@ -215,6 +228,26 @@ pub mod raydium_cp_swap {
     ///
     pub fn update_pool_status(ctx: Context<UpdatePoolStatus>, status: u8) -> Result<()> {
         instructions::update_pool_status(ctx, status)
+    }
+
+    /// memetics.finance, 2026-12-16: names a pool's price reference for the fair price rule,
+    /// or clears it (`venue` 0). Admin only.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx`- The admin, the pool, and the reference pool with its vault of the pool's token 0
+    ///   and of its token 1
+    /// * `venue` - 1 PumpSwap, 2 Raydium AMM v4; 0 clears the reference
+    /// * `outside_fee_rate` - the reference pool's fee, millionths, never above its real fee
+    /// * `depth_ceiling` - the most of the reference's token-1 reserve the limit counts
+    ///
+    pub fn set_price_reference(
+        ctx: Context<SetPriceReference>,
+        venue: u64,
+        outside_fee_rate: u64,
+        depth_ceiling: u64,
+    ) -> Result<()> {
+        instructions::set_price_reference(ctx, venue, outside_fee_rate, depth_ceiling)
     }
 
     /// Collect the protocol fee accrued to the pool

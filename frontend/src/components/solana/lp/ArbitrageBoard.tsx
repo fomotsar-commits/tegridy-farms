@@ -10,6 +10,7 @@ import { Card, Notice, Row } from '../curve/ui';
 import { TEXT_PRESS } from '../curve/uiFormat';
 import { CardArt } from '../../ui/CardArt';
 import { FinePrint } from '../../ui/FinePrint';
+import { Tell } from '../../ui/Tell';
 import { PriceFlip } from './PriceFlip';
 import { READ_AGAIN_AFTER_MS, STALE_MS, type LivePoolList } from './usePoolList';
 import type { MarketPricesState } from './useMarketPrices';
@@ -133,14 +134,18 @@ export function ArbitrageBoard({ live, prices, legQuote }: { live: LivePoolList;
               </p>
             )}
             {board && board.unchecked > 0 && (
-              <p data-testid="lp-arb-unchecked" className="text-amber-300/90 text-[12.5px]">
+              <Tell testId="lp-arb-unchecked" tone="warn" short={`${board.unchecked === 1 ? 'One pool' : `${board.unchecked} pools`} not checked: not listed`}>
                 {board.unchecked === 1 ? 'One pool was' : `${board.unchecked} pools were`} not checked against Jupiter’s live quote, so{' '}
                 {board.unchecked === 1 ? 'it is' : 'they are'} not listed.
-              </p>
+              </Tell>
             )}
             {/* Pools that were not read, or whose token's fee was not read, are not checked: said, never folded into "None". */}
             {ranked && unsized && !unsized.clock && (unsized.unreadPools > 0 || unsized.unreadChecks > 0) && (
-              <p data-testid="lp-arb-partial" className="text-amber-300/90 text-[12.5px]">
+              <Tell
+                testId="lp-arb-partial"
+                tone="warn"
+                short={`${unsized.unreadPools + unsized.unreadChecks === 1 ? 'One pool' : `${unsized.unreadPools + unsized.unreadChecks} pools`} not checked`}
+              >
                 {[
                   unsized.unreadPools > 0 ? `${unsized.unreadPools === 1 ? 'One pool' : `${unsized.unreadPools} pools`} could not be read` : null,
                   unsized.unreadChecks > 0 ? `${unsized.unreadChecks === 1 ? 'one pool’s token check' : `${unsized.unreadChecks} pools’ token checks`} could not be read` : null,
@@ -148,7 +153,7 @@ export function ArbitrageBoard({ live, prices, legQuote }: { live: LivePoolList;
                   .filter(Boolean)
                   .join(', and ')}
                 , so {unsized.unreadPools + unsized.unreadChecks === 1 ? 'it is' : 'they are'} not checked.
-              </p>
+              </Tell>
             )}
           </div>
         )}

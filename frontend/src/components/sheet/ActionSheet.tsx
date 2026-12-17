@@ -110,13 +110,13 @@ function OpenSheet({ ask }: { ask: SheetAsk }) {
   }, [receiptUp, close]);
 
   const panelRef = useFocusTrap<HTMLDivElement>(true, { focusContainer: true });
-  // Escape closes, but not from a dialog over the form (the swap's picker): that one takes its own.
+  // Escape closes, but not from a dialog over the form (a coin picker, in the sheet or on the body): that one takes its own.
   // The page under the veil does not scroll.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       const over = e.target instanceof Element ? e.target.closest('[role="dialog"]') : null;
-      if (over && over !== panelRef.current && panelRef.current?.contains(over)) return;
+      if (over && over !== panelRef.current && !over.contains(panelRef.current)) return;
       close();
     };
     window.addEventListener('keydown', onKey);

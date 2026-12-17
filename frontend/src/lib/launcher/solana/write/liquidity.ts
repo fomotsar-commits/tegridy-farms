@@ -62,13 +62,14 @@ import { estimatedLoss } from '../../../solana/lp/opening';
 import type { OutsidePrice } from '../../../solana/lp/outsidePrice';
 import { CLOCK_SYSVAR, LAUNCH_TIER_POOL, chainEpochOf, chainTimeOf, poolViewFrom, type PoolView } from '../../../solana/lp/poolFinder';
 import { REFERENCE_NAME, assessPool, formatWhen, type PoolHealth, type PriceCheck } from '../../../solana/lp/poolHealth';
-import { QUOTE_COINS_OR, canPair, isWithdrawOnly, quoteCoin, withdrawOnlyRefusal, type QuoteCoin } from '../../../solana/lp/quotes';
+import { canPair, isWithdrawOnly, quoteCoin, withdrawOnlyRefusal, type QuoteCoin } from '../../../solana/lp/quotes';
+import { samePairingCoin } from '../../../solana/lp/outsideCoin';
 import { tokenAccountSize } from '../../../solana/lp/tokenAccountSize';
 import { BUILDABLE_EXTENSIONS, EXACT_EXTENSIONS, classifyToken, decodeMintAccount, extensionPlain, type MintFacts, type TokenSafety } from '../../../solana/lp/tokenSafety';
 import { epochFee, feeRateText, preFeeAmountOf, type TransferFee } from '../../../solana/lp/transferFee';
 import { MAX_OWN_PRIORITY_LAMPORTS } from './budget';
 import { metadataPda } from './metaplex';
-import { bodySteps, buildAndSimulate, notSent } from './prepare';
+import { bodySteps, buildAndSimulate, notRead, notSent } from './prepare';
 import { slippageProblem } from './trade';
 import type { CurveWriteConfig, IntentStep, LpOpenGate, PoolPins, Prepared, PriceGap, TxSummary, TxVersion, WriteRpc } from './types';
 import { closeWsolIxs, openWsolIx, opened, syncCredit, wrapIxs, wsolPlanFrom, type WsolPlan } from './wsol';
@@ -88,7 +89,7 @@ export const LP_COPY = {
   withdrawPoolUnread: 'We could not read the pool just now, so we could not build the withdrawal. Your pool shares are safe in your wallet. Try again.',
   poolChanged: (field: string) => `This pool no longer matches what the page read (${field}). Read the pools again.`,
   notThisPair: (symbol: string) => `This pool does not pair this token with ${symbol}.`,
-  notAPairingCoin: `This site builds for pools paired with ${QUOTE_COINS_OR} only.`,
+  notAPairingCoin: 'This page did not read the coin this pool is priced in, so nothing was built. Read the pools again.',
   coinChanged: (symbol: string, what: string) => `${symbol}'s own token no longer matches what this site knows (${what}), so nothing was built.`,
   noCoinAccount: (symbol: string, address: string) => `You hold no ${symbol} in your main account for it (${address}).`,
   needSol: (need: string, have: string) =>
@@ -250,11 +251,12 @@ export function rentOf(v: unknown): bigint {
  */
 function poolProblem(cp: PublicKey, address: PublicKey, pool: PoolStateView, tokenMint: PublicKey, quote: QuoteCoin): string | null {
   const tok = tokenMint.toBase58();
-  if (!canPair(tok, quote)) return LP_COPY.notThisPair(quote.symbol);
   const solIs0 = pool.token0Mint === quote.mint;
-  if (!((solIs0 && pool.token1Mint === tok) || (pool.token1Mint === quote.mint && pool.token0Mint === tok))) return LP_COPY.notThisPair(quote.symbol);
   const solProgram = solIs0 ? pool.token0Program : pool.token1Program;
   const tokProgram = solIs0 ? pool.token1Program : pool.token0Program;
+  // An outside coin's side of the pair is decided by both programs (quotes.ts `outsideSideOf`).
+  if (!canPair(tok, quote, tokProgram)) return LP_COPY.notThisPair(quote.symbol);
+  if (!((solIs0 && pool.token1Mint === tok) || (pool.token1Mint === quote.mint && pool.token0Mint === tok))) return LP_COPY.notThisPair(quote.symbol);
   if (solProgram !== quote.program) {
     return LP_COPY.poolChanged(quote.native ? 'its SOL side is not under the classic token program' : `its ${quote.symbol} side is not under ${quote.symbol}'s own token program`);
   }
@@ -276,6 +278,16 @@ function poolProblem(cp: PublicKey, address: PublicKey, pool: PoolStateView, tok
 // the page's wallet read sizes the pairing coin's account by the same rule, and the page
 // does not import this file.
 export { tokenAccountSize };
+
+/**
+ * The pairing coin a write was asked for: a listed coin, by its mint; else the page's
+ * OUTSIDE coin for that mint, which `readPoolForWrite` builds again from the chain and
+ * must find identical. Null when it is neither.
+ */
+function askedCoin(quoteMint: PublicKey, shown: QuoteCoin | undefined): QuoteCoin | null {
+  const m = quoteMint.toBase58();
+  return quoteCoin(m) ?? (shown?.outside && shown.mint === m ? shown : null);
+}
 
 /**
  * The one fresh read (3.1 step 2-4, 3.2 step 2-4). Round 1: ONE getMultipleAccountsInfo
@@ -320,6 +332,8 @@ export async function readPoolForWrite(
     // The coin's own mint, for a coin that is not SOL. Last, so the 13 before it are the
     // keys a SOL pool has always read, in the same order.
     ...(quote.native ? [] : [quoteMintKey]),
+    // An outside coin's name record: the coin is built again from its own accounts (outsideCoin.ts).
+    ...(quote.outside ? [metadataPda(quoteMintKey)] : []),
   ];
   let accs: (RawAccount | null)[];
   try {
@@ -327,7 +341,7 @@ export async function readPoolForWrite(
   } catch {
     return POOL_READ_FAILED;
   }
-  const [poolAcc, v0, v1, , obsAcc, clockAcc, mintAcc, metaAcc, ownerAcc, ataClassic, ata2022, wsolAcc, lpAcc, quoteMintAcc] = accs;
+  const [poolAcc, v0, v1, , obsAcc, clockAcc, mintAcc, metaAcc, ownerAcc, ataClassic, ata2022, wsolAcc, lpAcc, quoteMintAcc, quoteNameAcc] = accs;
 
   // The pool is the pool.
   if (!poolAcc) return LP_COPY.poolChanged('the pool account is gone');
@@ -379,12 +393,17 @@ export async function readPoolForWrite(
     vault1: v1 ?? null,
     config,
     observation: obsAcc ?? null,
+    ...(quote.outside ? { quoteMint: quoteMintAcc ?? null, quoteName: quoteNameAcc ?? null } : {}),
     opts: { programId: cp, launchProgramId: cfg.programId },
   });
   if (entry.kind === 'other-pair') return LP_COPY.notThisPair(quote.symbol);
   if (entry.kind !== 'pool') return LP_COPY.poolChanged('detail' in entry ? entry.detail : 'the pool account is gone');
-  // The finder's own reading of the pool must be the one this was asked to build for.
-  if (entry.view.quote !== quote || entry.view.tokenMint !== a.tokenMint.toBase58()) return LP_COPY.notThisPair(quote.symbol);
+  // The finder's own reading of the pool must be the one this was asked to build for: a
+  // listed coin's own row, or an outside coin built again now that is the very coin the page showed.
+  if (entry.view.tokenMint !== a.tokenMint.toBase58()) return LP_COPY.notThisPair(quote.symbol);
+  if (quote.outside ? !samePairingCoin(quote, entry.view.quote) : entry.view.quote !== quote) {
+    return quote.outside && entry.view.quote.mint === quote.mint ? LP_COPY.coinChanged(quote.symbol, 'what its mint says now differs from what this page showed') : LP_COPY.notThisPair(quote.symbol);
+  }
 
   const tokenAddress = ata(a.tokenMint, new PublicKey(tokenProgram));
   return {
@@ -599,6 +618,11 @@ export interface LpDepositArgs {
    * It decides which accounts are read; the pool as read must then agree.
    */
   quoteMint: PublicKey;
+  /**
+   * An OUTSIDE pairing coin as the page read it (outsideCoin.ts). Required when `quoteMint`
+   * is not listed; read again with the pool and refused unless identical. Ignored otherwise.
+   */
+  shownCoin?: QuoteCoin;
   /** The side typed in last: its number is the most that can leave on that side. `quote` is the pairing coin's side. */
   driving: 'quote' | 'token';
   maxIn: bigint;
@@ -704,7 +728,7 @@ async function readForDeposit(rpc: WriteRpc, gate: LpOpenGate, reads: LpPrepareR
   if (bad) return no(bad);
   if (a.maxIn <= 0n) return no('Enter an amount above zero.');
   if (gate.kind !== 'open' || gate.mode !== 'on') return no(LP_COPY.depositPaused);
-  const quote = quoteCoin(a.quoteMint.toBase58());
+  const quote = askedCoin(a.quoteMint, a.shownCoin);
   if (!quote) return no(LP_COPY.notAPairingCoin);
   // A pool priced in a delisted coin is withdraw-only (quotes.ts): no deposit and no restart, which both read here.
   // Its withdrawal still builds.
@@ -713,7 +737,7 @@ async function readForDeposit(rpc: WriteRpc, gate: LpOpenGate, reads: LpPrepareR
 
   // 2-4. One fresh read; the pool is the pool.
   const snap = await readPoolForWrite(rpc, cfg, { pool: a.pool, tokenMint: a.tokenMint, quote, owner: a.owner });
-  if (snap === POOL_READ_FAILED) return no(LP_COPY.depositPoolUnread);
+  if (snap === POOL_READ_FAILED) return { fail: notRead('build', LP_COPY.depositPoolUnread) };
   if (typeof snap === 'string') return no(snap);
   const { view } = snap;
   if (view.launchTierWithoutLaunch) return no(LP_COPY.launchTier);
@@ -1221,6 +1245,11 @@ export interface LpWithdrawArgs {
   tokenMint: PublicKey;
   /** The pool's pairing coin as the page read it (see `LpDepositArgs.quoteMint`). */
   quoteMint: PublicKey;
+  /**
+   * An OUTSIDE pairing coin as the page read it (outsideCoin.ts). Required when `quoteMint`
+   * is not listed; read again with the pool and refused unless identical. Ignored otherwise.
+   */
+  shownCoin?: QuoteCoin;
   /** The exact pool-share account the positions list found, associated or not (D10). */
   lpAccount: PublicKey;
   slippageBps: bigint;
@@ -1280,13 +1309,13 @@ export async function prepareLpWithdraw(rpc: WriteRpc, gate: LpOpenGate, a: LpWi
   if (!a.claim && (a.pctBps === undefined || a.pctBps < 1n || a.pctBps > 10_000n)) return notSent('build', LP_COPY.badPercent);
   // 'on' or 'withdraw-only': removing works in both.
   if (gate.kind !== 'open') return notSent('build', 'Removing liquidity needs this page to reach the pool program, and it cannot right now.');
-  const quote = quoteCoin(a.quoteMint.toBase58());
-  if (!quote) return notSent('build', LP_COPY.cannotBuild(`its pool is not paired with ${QUOTE_COINS_OR}`));
+  const quote = askedCoin(a.quoteMint, a.shownCoin);
+  if (!quote) return notSent('build', LP_COPY.cannotBuild('this page did not read the coin its pool is priced in'));
   const cfg = gate.cfg;
 
   // 2-4. One fresh read, from the pool-share account given.
   const snap = await readPoolForWrite(rpc, cfg, { pool: a.pool, tokenMint: a.tokenMint, quote, owner: a.owner, lpAccount: a.lpAccount });
-  if (snap === POOL_READ_FAILED) return notSent('build', LP_COPY.withdrawPoolUnread);
+  if (snap === POOL_READ_FAILED) return notRead('build', LP_COPY.withdrawPoolUnread);
   if (typeof snap === 'string') return notSent('build', snap);
   const { view } = snap;
   const p = view.snapshot.pool;

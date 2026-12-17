@@ -105,7 +105,7 @@ export function VenueStats() {
               <p data-testid="venue-tvl-staking">Staked: {byChain(tvlRead.staking)}</p>
               <p data-testid="venue-tvl-nfts">NFTs held: {byChain(tvlRead.nfts)}</p>
               {tvlRead.chains.some((c) => c.read && c.unvalued > 0) && (
-                <p>Pools paired with an island coin with no usable market price just now are left out.</p>
+                <p>Pools whose coins have no usable market price just now are left out.</p>
               )}
               {tvlRead.staking.some((c) => c.read && c.unvalued > 0) && <p>A staked coin with no market price just now is left out.</p>}
               {tvlRead.nfts.some((c) => c.read && c.unvalued > 0) && <p>An NFT whose collection has no OpenSea floor just now is left out.</p>}
@@ -115,7 +115,8 @@ export function VenueStats() {
                 A pool counts at twice its SOL, USDC or ETH, or twice the island coin it is paired with (BAYLA, BOBO, SOY,
                 BRAINLET or RIZZ, each at its market price on Jupiter when it has $5,000 or more of liquidity there, never a
                 price in our own pools); a range pool counts only
-                those coins; other tokens in a pool never add to it. A staked coin counts at its market price: Jupiter's on
+                those coins; the token paired with one of them never adds to it. A pool of two other coins counts each coin
+                that has such a market price, once, and never more of a coin than its liquidity on Jupiter. A staked coin counts at its market price: Jupiter's on
                 Solana, DefiLlama's on Ethereum and Base. An NFT held as a loan's collateral on NFT Lending, in a liquidation
                 auction, or in the JBAC staking vault counts at its collection's OpenSea floor; the WETH lent against it is
                 in the borrower's wallet, not ours.

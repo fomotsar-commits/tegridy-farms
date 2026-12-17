@@ -19,6 +19,7 @@ import { PageArtBackdrop } from '../PageArtBackdrop';
 import { ArtCard } from '../ui/ArtCard';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import { CandleChart } from './CandleChart';
 import { ChartStatus } from './ChartStatus';
 import { IndexedVenueChart } from './IndexedVenueChart';
@@ -153,16 +154,20 @@ export default function ChartPage() {
         <ArtCard pageId="chart" idx={1} className="mb-5">
           <section aria-label="Pool">
             <h2 className="mb-1 text-xs font-semibold uppercase tracking-wider text-white/50">Pool</h2>
-            <p className="mb-3 max-w-2xl text-xs leading-relaxed text-white/60">
-              Every pool the island's own registry names: this venue's token and each resident's
-              primary pair.
-            </p>
+            <div className="mb-3 max-w-2xl text-xs leading-relaxed text-white/60">
+              <Tell short="Every pool the island's registry names">
+                Every pool the island's own registry names: this venue's token and each resident's
+                primary pair.
+              </Tell>
+            </div>
 
             {markets.length === 0 ? (
-              <p className="rounded-lg border border-white/15 bg-white/[0.03] px-4 py-3 text-xs text-white/75">
-                The registry names no pool, so there is nothing to chart. That is a statement about
-                this list, not about which pools exist.
-              </p>
+              <div className="rounded-lg border border-white/15 bg-white/[0.03] px-4 py-3 text-xs text-white/75">
+                <Tell short="No pool in the registry">
+                  The registry names no pool, so there is nothing to chart. That is a statement about
+                  this list, not about which pools exist.
+                </Tell>
+              </div>
             ) : (
               GECKO_NETWORKS.map((network) => {
                 const group = markets.filter((m) => m.network === network);
@@ -262,8 +267,7 @@ export default function ChartPage() {
             </h2>
             <ul className="space-y-2 text-xs leading-relaxed text-white/75">
               <li>
-                Candles: GeckoTerminal per-bucket OHLC for this pool, read by this venue. Not
-                computed or oracled by it.
+                Candles: GeckoTerminal OHLC, read here, not computed here.
               </li>
               {!isIndexerConfigured() ? (
                 <li>Indexed swaps: not configured on this deployment.</li>

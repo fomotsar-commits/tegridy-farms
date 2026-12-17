@@ -1,6 +1,7 @@
 import type { ApiTier } from '../../../api/_lib/apiTiers';
 import { API_TIERS, API_TIER_ORDER, API_BILLING_ENABLED, API_PRICING_STATE } from '../../../api/_lib/apiTiers.js';
 import { CardArt } from '../ui/CardArt';
+import { Tell } from '../ui/Tell';
 
 /**
  * The table is built from the SAME module the limiter enforces
@@ -31,16 +32,17 @@ export function PricingTiers() {
         that nothing can take their money has already been misled.
       */}
       {API_PRICING_STATE !== 'published' && (
-        <p
+        <div
           className="relative isolate mb-4 rounded-xl px-4 py-3 text-sm"
           style={{ border: '1px solid var(--color-purple-12)', background: 'rgba(0,0,0,0.25)' }}
           data-testid="pricing-disclosure"
         >
           <CardArt pageId="developer" idx={12} />
-          <strong>These prices are proposed, not live.</strong> No payment processor is connected to
-          this deployment, nothing here takes a card, and no invoice is issued. Paid tiers are
-          granted by the operator after a settled agreement.
-        </p>
+          <Tell tone="warn" short={<strong>These prices are proposed, not live.</strong>}>
+            No payment processor is connected to this deployment, nothing here takes a card, and no
+            invoice is issued. Paid tiers are granted by the operator after a settled agreement.
+          </Tell>
+        </div>
       )}
 
       <div className="overflow-x-auto">
@@ -86,11 +88,13 @@ export function PricingTiers() {
       </div>
 
       {!API_BILLING_ENABLED && (
-        <p className="mt-3 text-xs opacity-70">
-          Overage rates are published so integrators can model cost. They are not charged on this
-          deployment: with no processor wired, serving past the quota would give the product away
-          under a price list that says otherwise, so the quota stops instead.
-        </p>
+        <div className="mt-3 text-xs opacity-80">
+          <Tell short="Overage not charged here: the quota stops">
+            Overage rates are published so integrators can model cost. They are not charged on this
+            deployment: with no processor wired, serving past the quota would give the product away
+            under a price list that says otherwise, so the quota stops instead.
+          </Tell>
+        </div>
       )}
     </section>
   );

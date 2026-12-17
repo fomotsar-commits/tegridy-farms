@@ -32,7 +32,7 @@ import { tokenAccountSize } from '../../../solana/lp/tokenAccountSize';
 import { isWithdrawOnly, readPair, withdrawOnlyRefusal } from '../../../solana/lp/quotes';
 import { MAX_OWN_PRIORITY_LAMPORTS } from './budget';
 import { accountCheck, rentOf, toRaw } from './liquidity';
-import { bodySteps, buildAndSimulate, notSent } from './prepare';
+import { bodySteps, buildAndSimulate, notRead, notSent } from './prepare';
 import { RANGE_COPY, decodePool, deployed, poolLine, rangePins, readFresh, sideAccount, tokenAmountOf } from './range';
 import { slippageProblem } from './trade';
 import { VENUE_SWAP_COPY, type VenueSwapArgs } from './venueSwap';
@@ -98,7 +98,7 @@ export async function prepareRangeSwap(rpc: WriteRpc, cfg: CurveWriteConfig, pro
   // 2. A first look at the pool, for its tier, mints and map; then ONE read of everything
   // the swap is priced and built from, the bands ahead of the price included.
   const first = await readFresh(rpc, programId, a.pool, null, null, []);
-  if (!first) return notSent('build', VENUE_SWAP_COPY.poolUnread);
+  if (!first) return notRead('build', VENUE_SWAP_COPY.poolUnread);
   if (!deployed(first.program)) return notSent('build', RANGE_COPY.notDeployed);
   const peek = decodePool(programId, a.pool, first.pool);
   if (typeof peek === 'string') return notSent('build', peek);
@@ -119,7 +119,7 @@ export async function prepareRangeSwap(rpc: WriteRpc, cfg: CurveWriteConfig, pro
       new PublicKey(peek.tokenVault1),
     ]);
   let fresh = await read(starts);
-  if (!fresh) return notSent('build', VENUE_SWAP_COPY.poolUnread);
+  if (!fresh) return notRead('build', VENUE_SWAP_COPY.poolUnread);
   let ext: BitmapExtensionView | null = null;
   if (extAddress) {
     const e = fresh.extra[1] ?? null;
@@ -136,12 +136,12 @@ export async function prepareRangeSwap(rpc: WriteRpc, cfg: CurveWriteConfig, pro
     // The map moved between the two reads, or the far-band map adds bands: read once more.
     starts = again;
     fresh = await read(starts);
-    if (!fresh) return notSent('build', VENUE_SWAP_COPY.poolUnread);
+    if (!fresh) return notRead('build', VENUE_SWAP_COPY.poolUnread);
   }
   if (!deployed(fresh.program)) return notSent('build', RANGE_COPY.notDeployed);
   const pool = decodePool(programId, a.pool, fresh.pool);
   if (typeof pool === 'string') return notSent('build', pool);
-  if (bandsAhead(pool, ext, zeroForOne).join() !== starts.join()) return notSent('build', VENUE_SWAP_COPY.poolUnread);
+  if (bandsAhead(pool, ext, zeroForOne).join() !== starts.join()) return notRead('build', VENUE_SWAP_COPY.poolUnread);
   const pinned = rangePins(programId, pool, fresh.config, fresh.mint0, fresh.mint1, [], false);
   if (typeof pinned === 'string') return notSent('build', pinned);
   const { pins, tier } = pinned;
@@ -149,7 +149,7 @@ export async function prepareRangeSwap(rpc: WriteRpc, cfg: CurveWriteConfig, pro
   // The review states the tier's rate; a dynamic fee charges more than that, up to 4%.
   if (pool.dynamicFeeInfo !== null) return notSent('build', RANGE_SWAP_COPY.dynamicFee);
   const chainNow = chainTimeOf(fresh.extra[0] ?? null);
-  if (chainNow === null) return notSent('build', VENUE_SWAP_COPY.noClock);
+  if (chainNow === null) return notRead('build', VENUE_SWAP_COPY.noClock);
   const bandsAt = extAddress ? 2 : 1;
   const bandRaw = fresh.extra.slice(bandsAt, bandsAt + starts.length);
   const [vault0, vault1] = fresh.extra.slice(bandsAt + starts.length);
@@ -210,7 +210,7 @@ export async function prepareRangeSwap(rpc: WriteRpc, cfg: CurveWriteConfig, pro
     [tokenAcc, coinAcc] = toRaw([tokenIn.address, coinIn.address], await rpc.getMultipleAccountsInfo([tokenIn.address, coinIn.address], 'confirmed')) as [RawAccount | null, RawAccount | null];
     rentTokenAccount = rentOf(await rpc.getMinimumBalanceForRentExemption(outSize));
   } catch {
-    return notSent('build', VENUE_SWAP_COPY.poolUnread);
+    return notRead('build', VENUE_SWAP_COPY.poolUnread);
   }
   const tokenDecimals = pinned.pair.tokenDecimals;
   const inSide = paysCoin ? { ...coinIn, held: coinAcc, decimals: coin.decimals, name: coin.symbol } : { ...tokenIn, held: tokenAcc, decimals: tokenDecimals, name: 'tokens' };

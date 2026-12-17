@@ -32,8 +32,10 @@ export interface LpReaders {
   /**
    * `also`: pool addresses the caller already holds (a position's own pool), read as well
    * as what the index names, under the same this-token-only filter (poolFinder.ts).
+   * `pairWith`: coins off the list the visitor chose to pair with: each pair's own pool
+   * address is read too (poolFinder.ts `knownPoolAddresses`).
    */
-  findPools(mint: PublicKey, also?: readonly string[]): Promise<PoolSearchRead>;
+  findPools(mint: PublicKey, also?: readonly string[], pairWith?: readonly string[]): Promise<PoolSearchRead>;
   /**
    * Start one pool's search now, before anyone asks (island answer forty §6 B: the room's Add
    * sheet, while the venue is still read): the token's check, its lookup with `pool` read
@@ -134,8 +136,9 @@ export function browserLpReaders(): LpReaders | null {
   return {
     programId: programId.toBase58(),
     safety: (mints) => primedSafety.take(mints.join(',')) ?? readTokenSafety(rpc, mints),
-    findPools: (mint, also) =>
-      primedPools.take(poolsKey(mint.toBase58(), also)) ?? findPools(rpc, mint, also?.length ? { ...indexOpts, also } : indexOpts),
+    findPools: (mint, also, pairWith) =>
+      (pairWith?.length ? null : primedPools.take(poolsKey(mint.toBase58(), also))) ??
+      findPools(rpc, mint, { ...indexOpts, ...(also?.length ? { also } : {}), ...(pairWith?.length ? { pairWith } : {}) }),
     prime: (mint, pool) => {
       primedSafety.put(mint, readTokenSafety(rpc, [mint]));
       primedPools.put(poolsKey(mint, [pool]), findPools(rpc, new PublicKey(mint), { ...indexOpts, also: [pool] }));

@@ -1,6 +1,7 @@
 import { IN_APP_LIMITATION } from '../../lib/alerts/channels';
 import type { InboxEntry } from '../../lib/alerts/inbox';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 
 // The inbox.
 //
@@ -49,6 +50,13 @@ export function emptyStateMessage(ruleCount: number, lastRunAt: number | null): 
   return 'Your rules were evaluated and none of them matched. This is a real negative — anything that could not be checked appears here as a “could not evaluate” row.';
 }
 
+/** The empty state in five words or fewer; emptyStateMessage is one press away. */
+function emptyStateShort(ruleCount: number, lastRunAt: number | null): string {
+  if (ruleCount === 0) return 'No rules: nothing watched';
+  if (lastRunAt === null) return 'Rules not evaluated yet';
+  return 'Checked: nothing matched';
+}
+
 export function NotificationInbox({
   entries,
   unread,
@@ -81,9 +89,9 @@ export function NotificationInbox({
       </p>
 
       {entries.length === 0 ? (
-        <p className="mt-3 text-white/70 text-[11px] leading-snug" role="status">
-          {emptyStateMessage(ruleCount, lastRunAt)}
-        </p>
+        <div className="mt-3 text-white/70 text-[11px] leading-snug" role="status">
+          <Tell short={emptyStateShort(ruleCount, lastRunAt)}>{emptyStateMessage(ruleCount, lastRunAt)}</Tell>
+        </div>
       ) : (
         <>
           {unread.total > 0 && (

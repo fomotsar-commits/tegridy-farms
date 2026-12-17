@@ -2,29 +2,39 @@
 // aggregator catchall, reached through the vercel.json rewrite /api/pools (no function
 // of its own; see api/SERVERLESS_BUDGET.md).
 //
-//   GET /api/pools?mint=<token mint>     → this token's pools with each pairing coin: SOL's
-//                                           first, then USDC's, then each island coin's in
-//                                           rank, deepest first within a coin
+//   GET /api/pools?mint=<token mint>     → every pool holding this token, whatever it is
+//                                           paired with: its pools with SOL first, then with
+//                                           USDC, then with each island coin in rank, then
+//                                           with any other token; deepest first in each
 //   GET /api/pools?lpMint=<LP mint>      → the address of the pool whose share this is
-//   GET /api/pools?all=1                 → every pool on the program paired with a coin,
-//                                           for the list shown before a token is picked:
-//                                           the same coin order and the same ranking
+//   GET /api/pools?all=1                 → every pool on the program, for the list shown
+//                                           before a token is picked: the same order
 //
 // WHY A SERVER FUNCTION. The browser cannot list pools: `getProgramAccounts` stays OFF
 // the /api/solrpc proxy (an open scan against a keyed RPC is the hole audit L-1 closed).
 // But pools can sit at ANY address that signed their creation, so reading the "standard"
 // address for a pair is not enough: a stranger can take that address first at a bad
 // price or with an open time years away. This function does the scans that find them
-// all, one per pairing coin, each filtered so the RPC only walks pool accounts of that
-// exact pair, and caches the answer.
+// all, each filtered so the RPC only walks pool accounts holding the token, and caches
+// the answer.
 //
-// WHICH COINS. A pool on this site pairs a token with SOL, USDC or one of the island's
-// five coins, BAYLA, BOBO, SOY, BRAINLET and RIZZ (owner rulings 2026-10-03 and
-// 2026-11-07; `QUOTE_COINS` below, in rank order). `?mint=X` scans X with every coin.
-// When X is itself a coin, only with the coins that outrank it: a BAYLA/SOL pool is
-// BAYLA's pool and never SOL's, so BAYLA is searched with SOL and USDC, BOBO with SOL,
-// USDC and BAYLA, USDC with SOL, and SOL itself is a 400. The same rule as the browser's
-// `quotesFor`.
+// ANY TWO TOKENS (owner, 2026-12-15: "i want to be able to pair any token with any token
+// when opening a pool"). `?mint=X` asks the chain twice: every pool with X as its first
+// token, and every pool with X as its second. A pool keeps its two tokens in one order
+// (token0 < token1 by bytes, initialize.rs:54 and initialize_with_permission.rs:57), so X
+// sits in exactly one slot, and the two scans are every pool holding X, whatever the other
+// side is. Before any pair was allowed it was one scan per pairing coin, seven for an
+// ordinary token. The answer keeps the pairing coins' order (`QUOTE_COINS` below: SOL, USDC
+// and the island's five coins, owner rulings 2026-10-03 and 2026-11-07): X's pools with SOL,
+// then with USDC, and so on, then X's pools with every other token, "the outside pairs".
+//
+// A PAIRING COIN AS THE TOKEN is searched as it always was: one scan for each coin that
+// outranks it. A BAYLA/SOL pool is BAYLA's pool and never SOL's, so BAYLA is searched with
+// SOL and USDC, BOBO with SOL, USDC and BAYLA, USDC with SOL, and SOL itself is a 400. The
+// same rule as the browser's `quotesFor`. A pool of a pairing coin and any other token is
+// the other token's pool (quotes.ts `readPair`), so it is found from that token's side.
+// Scanning a coin's own mint in either slot would also walk every pool priced in it:
+// thousands, one day, for SOL or USDC.
 //
 // WHAT IT RETURNS: ADDRESSES ONLY. The browser reads every address itself and checks it
 // (owned by the program, decodes as a pool, holds the token). So this function is never
@@ -32,44 +42,57 @@
 // The answer does not say which coin an address is paired with: the browser reads that
 // from the pool itself, and the shape is the one a browser on older code expects.
 //
-// FLOODING. Opening a pool costs little (rent only on fee tier 0), and a pool can sit at
-// any keypair, whose address an attacker can grind to sort first. So the list is:
-//   - pairing coins only: each scan matches BOTH mint slots (token0 < token1 is enforced
-//     by initialize.rs:54 and initialize_with_permission.rs:57, so a pair has one order),
-//     and a pile of TOKEN/JUNK pools costs the answer nothing;
-//   - ranked, within a coin, by how much of THAT coin each pool holds, never by address.
-//     A vault counts only when the coin's own token program owns it. EVERY pool a scan
-//     finds is ranked. Ranking only an address-ordered subset would let ground addresses
-//     decide which pools are even weighed;
-//   - never ranked across coins: 5 SOL and 5 USDC are not the same depth, and this
-//     function reads no price. Each coin's pools stay together, in coin order;
-//   - shared by promise: with k coins scanned, each coin is promised floor(MAX_POOLS / k)
-//     addresses, and what a coin does not use goes to the others, highest rank first. So
-//     junk pools paired with one coin can never push a real pool paired with ANOTHER coin
-//     below that coin's promise. To push a real pool off the list an attacker must put
-//     more of its own coin than it holds into each of at least that many pools (13 for
-//     an ordinary token, and all MAX_POOLS when the other coins have no pools);
-//   - more than MAX_SCANNED pools with any one coin is a 502 ("could not read"), never a
+// FLOODING. Opening a pool costs little (rent only on fee tier 0), a pool can sit at any
+// keypair, whose address an attacker can grind to sort first, and anyone can mint a new
+// token for nothing. So the list is:
+//   - in groups: one per pairing coin, then ONE for all the outside pairs. Never one per
+//     other token: free tokens would split the list into nothing;
+//   - ranked, within a group, by how much each pool holds, never by address: of THAT coin
+//     in a coin's group, and of X itself among the outside pairs (the one token every pool
+//     there holds, so the only amount they can be compared by). A vault counts only when
+//     its coin's own token program owns it (X's is the one the mint check read). EVERY
+//     pool a scan finds is ranked. Ranking only an address-ordered subset would let ground
+//     addresses decide which pools are even weighed;
+//   - never ranked across groups: 5 SOL and 5 USDC are not the same depth, and this
+//     function reads no price. Each group's pools stay together, in order;
+//   - shared by promise: with k groups, each is promised floor(MAX_POOLS / k) addresses,
+//     and what a group does not use goes to the others, highest first. So junk pools in
+//     one group can never push a real pool of ANOTHER group below that group's promise. To
+//     push a real pool off the list an attacker must put more of the group's coin (of X,
+//     among the outside pairs) than it holds into each of at least that many pools (12
+//     with every group in play, all MAX_POOLS when the other groups are empty). The outside
+//     pairs are a group only when X has one, so a token with none is answered exactly as
+//     it was before any pair was allowed;
+//   - more than MAX_SCANNED pools in any one group is a 502 ("could not read"), never a
 //     cut list;
-//   - `truncated` when any coin had more pools than it was given; the page then never
+//   - `truncated` when any group had more pools than it was given; the page then never
 //     says "no pools".
 //
-// ALL OR NOTHING. If any coin's scan or ranking fails, the whole answer is a 502 and
-// nothing is cached. A list missing one coin's pools would read as "this token has no
-// pools with that coin", which nobody read.
+// `?all=1` is that list for every pool on the program: ONE scan, no token filter (fourteen
+// before, each coin in either slot). A pool joins the group of the highest-ranked pairing
+// coin it holds (a BAYLA/SOL pool is a SOL pool, the browser's `readPair` rule) and ranks
+// by that coin. A pool holding no pairing coin joins the outside pairs, which share no
+// token to rank by: they are listed by address, the one order that needs no price, their
+// vaults are not read, and their promise bounds what a pile of them can take from the
+// coins' groups.
+//
+// ALL OR NOTHING. If any scan or ranking fails, the whole answer is a 502 and nothing is
+// cached. A list missing one group's pools would read as "this token has no pools with
+// that coin", which nobody read.
 //
 // RATE LIMITS, on cache MISSES only (a cache hit costs the upstream nothing). Both count
-// SCANS, the costly call: a `?mint=` miss is one scan for each coin it searches (seven for an
-// ordinary token), an `?lpMint=` miss one, an `?all=1` miss two for each coin (fourteen).
+// SCANS, the costly call: a `?mint=` miss is two scans for an ordinary token, and one for
+// each coin that outranks a pairing coin (at most six); an `?lpMint=` miss one; an `?all=1`
+// miss one.
 //   - per IP: a fifth of the scan budget (120 a minute at the default), the whole request's
-//     scans charged at once, before the mint check. Counted per request, as it was, 30 a
-//     minute let one address send 210 scans, so two or three addresses asking about random
-//     real tokens spent the whole budget and every other visitor was turned away. A key that
-//     turns out not to be a mint is charged what it would have cost: random keys spend an
-//     address's share as fast as real ones;
+//     scans charged at once, before the mint check. Counted per request, as it once was, 30
+//     a minute let one address send 210 scans (seven a token then), so two or three
+//     addresses asking about random real tokens spent the whole budget and every other
+//     visitor was turned away. A key that turns out not to be a mint is charged what it
+//     would have cost: random keys spend an address's share as fast as real ones;
 //   - the global scan budget (POOLS_GLOBAL_RPM), once per scan, all of it before the first
 //     scan is sent. The budget exists to cap what the keyed RPC is asked for. 600 a minute
-//     covers about 85 ordinary-token misses. Raise the env if real traffic needs more; the
+//     covers 300 ordinary-token misses. Raise the env if real traffic needs more; the
 //     per-IP share follows it.
 // The cache stays per instance. Vercel's edge already keeps each answer for every visitor
 // (s-maxage below), and a flood of new mints misses any cache, shared or not.
@@ -121,15 +144,22 @@ export const POOL_STATE_LEN = 637;
 export const POOL_DISCRIMINATOR_B58 = base58.encode(Uint8Array.from([247, 237, 227, 245, 215, 195, 222, 70]));
 export const OFFSETS = Object.freeze({ token0Vault: 72, lpMint: 136, token0Mint: 168, token1Mint: 200 });
 /**
+ * What a scan for one mint slot (`?mint=` of an ordinary token, and `?all=1`) reads of
+ * each pool: its two vaults, its LP mint and its two mints, bytes 72 to 232. The mints say
+ * which group a pool joins; the vaults rank it.
+ */
+export const WIDE_SLICE = Object.freeze({ offset: OFFSETS.token0Vault, length: OFFSETS.token1Mint + 32 - OFFSETS.token0Vault });
+/**
  * Addresses returned per answer. The browser refuses a longer list (poolIndex.ts
  * `POOL_INDEX_MAX`, pinned to this by a test). It reads these plus the few it works out
  * itself: the launch pool, and the public tier's standard address for each coin.
  */
 export const MAX_POOLS = 96;
 /**
- * More pools than this for one token with ONE coin is answered as a 502, not ranked:
- * about 300 SOL of never-refunded rent to reach, and 100 vault reads (8 at a time) to
- * rank. Per coin, so seven coins at the limit is 700 reads.
+ * More pools than this in ONE group (one pairing coin's, or the outside pairs') is
+ * answered as a 502, not ranked: about 300 SOL of never-refunded rent to reach, and 100
+ * vault reads (8 at a time) to rank. A scan's answer is capped at MAX_RESPONSE_BYTES too
+ * (5 MB, about 11,000 pools at WIDE_SLICE), and over it is a 502 as well.
  */
 export const MAX_SCANNED = 10_000;
 const RANK_CHUNK = 100;
@@ -142,12 +172,16 @@ const NOT_A_MINT_TTL_MS = 10 * 60_000;
 const CACHE_MAX = 500;
 /** The cheap "is this a token mint" read has its own budget, so random keys cannot spend the scan budget. */
 const PRECHECK = { limit: Number(process.env.POOLS_PRECHECK_GLOBAL_RPM) || 3000, windowSec: 60, identifier: "pools-precheck" };
-/** The scan budget: charged once per SCAN, so once per coin on a `?mint=` miss (RATE LIMITS above). */
+/** The scan budget: charged once per SCAN (RATE LIMITS above). */
 const GLOBAL = { limit: Number(process.env.POOLS_GLOBAL_RPM) || 600, windowSec: 60, identifier: "pools" };
-/** The scans of one `?all=1` miss: each coin in either mint slot. */
-const ALL_SCANS = QUOTE_COINS.length * 2;
-/** Per IP, in SCANS too: a fifth of the scan budget, and never less than one `?all=1` miss (RATE LIMITS above). */
-const RATE = { limit: Math.max(ALL_SCANS, Math.floor(GLOBAL.limit / 5)), windowSec: 60, identifier: "pools" };
+/** The scans of one `?mint=` miss for an ordinary token: its mint in either slot. */
+export const TOKEN_SCANS = 2;
+/** The scans of one `?all=1` miss: every pool, no token filter. */
+export const ALL_SCANS = 1;
+/** The most scans one request can cost: the last pairing coin, searched with every coin above it. */
+const MOST_SCANS = Math.max(TOKEN_SCANS, ALL_SCANS, QUOTE_COINS.length - 1);
+/** Per IP, in SCANS too: a fifth of the scan budget, and never less than the costliest request (RATE LIMITS above). */
+const RATE = { limit: Math.max(MOST_SCANS, Math.floor(GLOBAL.limit / 5)), windowSec: 60, identifier: "pools" };
 
 const cache = new Map();
 
@@ -198,20 +232,22 @@ function base64Of(account) {
 }
 
 /**
- * Is `key` an initialized token mint? `lpMint` must be a classic SPL mint (every pool's
- * LP mint is); a `mint` may also be Token-2022. Throws when the chain did not answer.
+ * The token program of `key` when it is an initialized token mint, else null. `lpMint`
+ * must be a classic SPL mint (every pool's LP mint is); a `mint` may also be Token-2022.
+ * The program is what a pool's vault for this token must be under to rank (FLOODING
+ * above). Throws when the chain did not answer.
  */
-async function isTokenMint(key, which, fetchImpl) {
+async function tokenProgramOf(key, which, fetchImpl) {
   const result = await rpc("getAccountInfo", [key, { encoding: "base64", commitment: "confirmed" }], fetchImpl);
   if (!result || typeof result !== "object" || !("value" in result)) throw new Error("upstream answer carried no value");
   const v = result.value;
-  if (v === null) return false;
+  if (v === null) return null;
   if (typeof v !== "object" || typeof v.owner !== "string") throw new Error("upstream account carried no owner");
   const data = base64Of(v);
-  if (data.length < 82 || data[45] !== 1) return false;
-  if (v.owner === TOKEN_PROGRAM) return data.length === 82;
-  if (v.owner === TOKEN_2022_PROGRAM && which === "mint") return data.length === 82 || (data.length > 165 && data[165] === 1);
-  return false;
+  if (data.length < 82 || data[45] !== 1) return null;
+  if (v.owner === TOKEN_PROGRAM) return data.length === 82 ? TOKEN_PROGRAM : null;
+  if (v.owner === TOKEN_2022_PROGRAM && which === "mint") return data.length === 82 || (data.length > 165 && data[165] === 1) ? TOKEN_2022_PROGRAM : null;
+  return null;
 }
 
 function compareBytes(a, b) {
@@ -247,10 +283,10 @@ export function quotesFor(mint) {
 }
 
 /**
- * How many addresses each scanned coin gets, given how many pools each has (`totals`, in
- * rank order). Every coin is promised floor(max / k). Slots a coin does not use go to
- * the others, highest rank first. A coin never gets less than its promise because
- * another coin has many pools.
+ * How many addresses each group gets (each pairing coin's, in rank order, then the
+ * outside pairs'), given how many pools each has (`totals`). Every group is promised
+ * floor(max / k). Slots a group does not use go to the others, highest first. A group
+ * never gets less than its promise because another group has many pools.
  */
 export function shareSlots(totals, max = MAX_POOLS) {
   const promised = Math.floor(max / totals.length);
@@ -313,65 +349,114 @@ async function scanPools(mint, coins, fetchImpl) {
 }
 
 /**
- * Every pool on the program paired with a coin, one list per coin in `QUOTE_COINS`
- * order, deepest first. Two scans per coin (the coin in the token0 slot, then in the
- * token1 slot). A pool belongs to the highest-ranked coin it holds, the browser's
- * `readPair` rule (a BAYLA/SOL pool is a SOL pool), so a pool already found under a
- * higher coin is skipped. A pool pairing two tokens that are not coins is never asked
- * for, so a pile of TOKEN/JUNK pools costs this answer nothing.
+ * One scan of every pool on the program with `extra` filters, each pool as its address,
+ * its two vaults and its two mints (WIDE_SLICE), in token0/token1 order.
  */
-async function scanAllPools(fetchImpl) {
-  const slots = [OFFSETS.token0Mint, OFFSETS.token1Mint];
-  const results = await Promise.all(
-    QUOTE_COINS.flatMap((coin) =>
-      slots.map((offset) =>
-        rpc(
-          "getProgramAccounts",
-          [
-            CP_SWAP_PROGRAM,
-            {
-              encoding: "base64",
-              commitment: "confirmed",
-              dataSlice: { offset: OFFSETS.token0Vault, length: 64 },
-              filters: poolFilters([{ memcmp: { offset, bytes: coin.mint } }]),
-            },
-          ],
-          fetchImpl,
-        ),
-      ),
-    ),
+async function scanWide(extra, fetchImpl) {
+  const result = await rpc(
+    "getProgramAccounts",
+    [CP_SWAP_PROGRAM, { encoding: "base64", commitment: "confirmed", dataSlice: { ...WIDE_SLICE }, filters: poolFilters(extra) }],
+    fetchImpl,
   );
-  const seen = new Set();
-  const scans = QUOTE_COINS.map((coin, c) => {
-    const pools = [];
-    slots.forEach((_, s) => {
-      const result = results[c * slots.length + s];
-      if (!Array.isArray(result)) throw new Error("upstream answer carried no result list");
-      for (const item of result) {
-        const address = parseKey(item && item.pubkey);
-        if (!address) throw new Error("upstream answer carried an invalid address");
-        const slice = base64Of(item.account);
-        if (slice.length !== 64) throw new Error("upstream answer carried a wrong-sized slice");
-        if (seen.has(address)) continue;
-        seen.add(address);
-        pools.push({ address, vault: base58.encode(Uint8Array.from(slice.subarray(s === 0 ? 0 : 32, s === 0 ? 32 : 64))), program: coin.program, depth: -1n });
-      }
-    });
-    if (pools.length > MAX_SCANNED) throw new Error(`more than ${MAX_SCANNED} ${coin.symbol} pools on the program`);
-    return pools;
+  if (!Array.isArray(result)) throw new Error("upstream answer carried no result list");
+  return result.map((item) => {
+    const address = parseKey(item && item.pubkey);
+    if (!address) throw new Error("upstream answer carried an invalid address");
+    const slice = base64Of(item.account);
+    if (slice.length !== WIDE_SLICE.length) throw new Error("upstream answer carried a wrong-sized slice");
+    const key = (offset) => base58.encode(Uint8Array.from(slice.subarray(offset - WIDE_SLICE.offset, offset - WIDE_SLICE.offset + 32)));
+    return { address, vaults: [key(OFFSETS.token0Vault), key(OFFSETS.token0Vault + 32)], mints: [key(OFFSETS.token0Mint), key(OFFSETS.token1Mint)] };
   });
-  return rankDeepestFirst(scans, fetchImpl);
+}
+
+const rankOf = (mint) => QUOTE_COINS.findIndex((q) => q.mint === mint);
+
+/** No group may hold more than MAX_SCANNED pools (FLOODING above); `name` says which one did. */
+function checkScanned(groups) {
+  groups.forEach((pools, g) => {
+    const name = g < QUOTE_COINS.length ? QUOTE_COINS[g].symbol : "outside-pair";
+    if (pools.length > MAX_SCANNED) throw new Error(`more than ${MAX_SCANNED} ${name} pools in one answer`);
+  });
 }
 
 /**
- * `scans` (one list of `{ address, vault, program, depth }` per coin) as one list of
- * addresses per coin, deepest first: every pool's vault for its coin is read to rank it.
- * Throws when any vault read failed.
+ * Every pool holding `mint`, an ordinary token (no pairing coin), whatever it is paired
+ * with: two scans, the mint in the token0 slot, then in the token1 slot. One list per
+ * pairing coin in `QUOTE_COINS` order, ranked by the coin's vault, then one list of the
+ * outside pairs, ranked by the pool's vault of `mint` itself, which must be under
+ * `mintProgram`, the token program its mint is under. Each deepest first. Throws when
+ * either scan or any vault read failed.
+ */
+async function scanToken(mint, mintProgram, fetchImpl) {
+  const slots = [OFFSETS.token0Mint, OFFSETS.token1Mint];
+  const results = await Promise.all(slots.map((offset) => scanWide([{ memcmp: { offset, bytes: mint } }], fetchImpl)));
+  const groups = [...QUOTE_COINS.map(() => []), []];
+  const seen = new Set();
+  results.forEach((pools, s) => {
+    for (const p of pools) {
+      // The filter asked for this mint in this slot: anything else is an answer to another question.
+      if (p.mints[s] !== mint) throw new Error("upstream answer carried a pool that does not hold the token");
+      if (seen.has(p.address)) continue;
+      seen.add(p.address);
+      const other = p.mints[1 - s];
+      if (other === mint) continue; // never a pool: token0 < token1 (initialize.rs:54)
+      const c = rankOf(other);
+      // `depth` is how much the ranking vault holds: -1 until read, and it stays -1 for a
+      // vault that is missing or odd, which ranks last.
+      if (c >= 0) groups[c].push({ address: p.address, vault: p.vaults[1 - s], program: QUOTE_COINS[c].program, depth: -1n });
+      else groups[QUOTE_COINS.length].push({ address: p.address, vault: p.vaults[s], program: mintProgram, depth: -1n });
+    }
+  });
+  checkScanned(groups);
+  return rankDeepestFirst(groups, fetchImpl);
+}
+
+/**
+ * Every pool on the program, in one scan with no token filter: one list per pairing coin
+ * in `QUOTE_COINS` order, then one of the outside pairs. A pool belongs to the
+ * highest-ranked coin it holds, the browser's `readPair` rule (a BAYLA/SOL pool is a SOL
+ * pool), and ranks by its vault of that coin, deepest first. A pool holding no coin is an
+ * outside pair: no token is common to them all, so they are listed by address and their
+ * vaults are not read.
+ */
+async function scanAllPools(fetchImpl) {
+  const groups = [...QUOTE_COINS.map(() => []), []];
+  const seen = new Set();
+  for (const p of await scanWide([], fetchImpl)) {
+    if (seen.has(p.address)) continue;
+    seen.add(p.address);
+    const ranks = p.mints.map(rankOf);
+    const held = [0, 1].filter((s) => ranks[s] >= 0);
+    if (held.length === 0) {
+      groups[QUOTE_COINS.length].push({ address: p.address, vault: null, program: null, depth: -1n });
+      continue;
+    }
+    const s = held.reduce((a, b) => (ranks[a] <= ranks[b] ? a : b));
+    groups[ranks[s]].push({ address: p.address, vault: p.vaults[s], program: QUOTE_COINS[ranks[s]].program, depth: -1n });
+  }
+  checkScanned(groups);
+  return rankDeepestFirst(groups, fetchImpl);
+}
+
+/**
+ * The lists, ready to share: the outside pairs' list (always the last) joins only when it
+ * holds a pool, so an answer with no outside pair is shared exactly as before any pair was
+ * allowed (FLOODING above).
+ */
+function withOutside(lists) {
+  return lists[lists.length - 1].length > 0 ? lists : lists.slice(0, -1);
+}
+
+/**
+ * `scans` (one list of `{ address, vault, program, depth }` per group) as one list of
+ * addresses per group, deepest first: every pool's ranking vault is read to rank it. A
+ * pool with no vault to read (`?all=1`'s outside pairs) keeps depth -1, so its group is
+ * in address order. Throws when any vault read failed.
  */
 async function rankDeepestFirst(scans, fetchImpl) {
-  // Vault reads for all the coins share the calls (100 keys each, 8 calls at a time): an
-  // ordinary answer is ranked by ONE read, however many coins were scanned.
-  const all = scans.flat();
+  // Vault reads for all the groups share the calls (100 keys each, 8 calls at a time): an
+  // ordinary answer is ranked by ONE read, however many groups it has.
+  const all = scans.flat().filter((p) => p.vault !== null);
   const chunks = [];
   for (let i = 0; i < all.length; i += RANK_CHUNK) chunks.push(all.slice(i, i + RANK_CHUNK));
   const readChunk = async (chunk) => {
@@ -395,7 +480,7 @@ async function rankDeepestFirst(scans, fetchImpl) {
   for (let i = 0; i < chunks.length; i += RANK_CONCURRENCY) {
     await Promise.all(chunks.slice(i, i + RANK_CONCURRENCY).map(readChunk));
   }
-  // Each coin is sorted on its own: amounts of different coins are never compared.
+  // Each group is sorted on its own: amounts of different coins are never compared.
   const deepestFirst = (a, b) => {
     if (a.depth !== b.depth) return a.depth > b.depth ? -1 : 1;
     return a.address < b.address ? -1 : 1;
@@ -432,7 +517,9 @@ export async function handlePoolIndex(req, res, fetchImpl = fetch) {
     return res.status(400).json({ error: "Give exactly one of mint or lpMint, as a Solana address" });
   }
   // SOL is the top coin: no coin outranks it, so it is never the token of a pool.
-  const coins = which === "mint" ? quotesFor(key) : null;
+  // A pairing coin is searched with the coins above it; any other token in either slot.
+  const isCoin = which === "mint" && rankOf(key) >= 0;
+  const coins = isCoin ? quotesFor(key) : null;
   if (coins && coins.length === 0) {
     return res.status(400).json({ error: "Give the other token of the pair, not SOL itself" });
   }
@@ -446,14 +533,16 @@ export async function handlePoolIndex(req, res, fetchImpl = fetch) {
   if (hit && hit.payload && Date.now() - hit.at < CACHE_TTL_MS) {
     payload = hit.payload;
   } else {
-    // One scan per coin for a token, one for an LP mint (RATE LIMITS above).
-    const scans = coins ? coins.length : 1;
+    // Two scans for an ordinary token, one per coin above a pairing coin, one for an LP
+    // mint (RATE LIMITS above).
+    const scans = which === "lpMint" ? 1 : coins ? coins.length : TOKEN_SCANS;
     if (!(await checkRateLimit(req, res, { ...RATE, cost: scans }))) return;
     if (!(await checkGlobalLimit(res, PRECHECK))) return;
     let found;
     let truncated;
     try {
-      if (!(await isTokenMint(key, which, fetchImpl))) {
+      const program = await tokenProgramOf(key, which, fetchImpl);
+      if (!program) {
         remember(cacheKey, { notAMint: true });
         return res.status(404).json({ error: "That address is not a token mint" });
       }
@@ -461,8 +550,8 @@ export async function handlePoolIndex(req, res, fetchImpl = fetch) {
       for (let i = 0; i < scans; i++) {
         if (!(await checkGlobalLimit(res, GLOBAL))) return;
       }
-      if (coins) {
-        const lists = await scanPools(key, coins, fetchImpl);
+      if (which === "mint") {
+        const lists = coins ? await scanPools(key, coins, fetchImpl) : withOutside(await scanToken(key, program, fetchImpl));
         const given = shareSlots(lists.map((l) => l.length));
         found = lists.flatMap((l, i) => l.slice(0, given[i]));
         truncated = lists.some((l, i) => l.length > given[i]);
@@ -495,11 +584,11 @@ function sendPayload(res, payload) {
 }
 
 /**
- * `?all=1`: every pool paired with a coin, each coin's deepest first, the coins sharing
- * MAX_POOLS by promise (`shareSlots`), exactly as a `?mint=` answer is. One cache key for
- * everyone, so the scans run at most once per CACHE_TTL_MS per instance. Charged to the
- * scan budget once per scan, and to the visitor all its scans at once. Any failed scan or
- * vault read is a 502, never a short list.
+ * `?all=1`: every pool on the program, each pairing coin's deepest first, then the outside
+ * pairs by address, the groups sharing MAX_POOLS by promise (`shareSlots`), exactly as a
+ * `?mint=` answer is. One cache key for everyone, so the scan runs at most once per
+ * CACHE_TTL_MS per instance. Charged to the scan budget once per scan, and to the visitor
+ * all its scans at once. A failed scan or vault read is a 502, never a short list.
  */
 async function answerAll(req, res, fetchImpl) {
   const hit = cache.get("all");
@@ -510,7 +599,7 @@ async function answerAll(req, res, fetchImpl) {
   }
   let lists;
   try {
-    lists = await scanAllPools(fetchImpl);
+    lists = withOutside(await scanAllPools(fetchImpl));
   } catch (err) {
     console.error("[pools] scan of all pools failed:", logSafe(err));
     return res.status(502).json({ error: "The pool index could not read the chain" });

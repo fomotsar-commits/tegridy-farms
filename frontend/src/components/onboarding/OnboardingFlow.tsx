@@ -19,6 +19,7 @@ import { usePageTitle } from '../../hooks/usePageTitle';
 import { VENUE } from '../../lib/arrival';
 import { PageArtBackdrop } from '../PageArtBackdrop';
 import { CardArt } from '../ui/CardArt';
+import { Tell } from '../ui/Tell';
 import { FiatOnrampPanel } from './FiatOnrampPanel';
 import { onboardingSteps } from './onboardingSteps';
 
@@ -119,11 +120,13 @@ export default function OnboardingFlow() {
           )}
         </div>
 
-        <p className="text-white/30 text-[11px] mt-6 leading-relaxed">
-          Nothing on this page moves funds or asks you to sign anything. It links to
-          surfaces that are running right now; a surface that is switched off is not listed
-          here at all, and no timeline is implied for one that is missing.
-        </p>
+        <div className="text-white/60 text-[11px] mt-6 leading-relaxed">
+          <Tell short="Nothing here moves funds or asks to sign">
+            Nothing on this page moves funds or asks you to sign anything. It links to
+            surfaces that are running right now; a surface that is switched off is not listed
+            here at all, and no timeline is implied for one that is missing.
+          </Tell>
+        </div>
       </div>
     </>
   );

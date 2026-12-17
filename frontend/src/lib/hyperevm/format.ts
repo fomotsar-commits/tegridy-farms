@@ -23,9 +23,12 @@ export function amountText(raw: bigint, decimals: number, digits = 6): string {
   return neg ? `-${shown}` : shown;
 }
 
-/** A typed amount in the coin's smallest unit, or null when it is not a plain positive number. */
+/**
+ * A typed amount in the coin's smallest unit, or null when it is not a plain positive number. A comma is refused: "1,000"
+ * read as 1 sends a thousandth of what was meant. The boxes turn a decimal comma into a point (`decimalCommaToPoint`).
+ */
 export function parseAmount(text: string, decimals: number): bigint | null {
-  const t = text.trim().replace(',', '.');
+  const t = text.trim();
   const m = /^(\d*)(?:\.(\d*))?$/.exec(t);
   if (!m || (m[1] === '' && (m[2] ?? '') === '')) return null;
   const frac = m[2] ?? '';

@@ -1,19 +1,32 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { PublicKey } from '@solana/web3.js';
 import { formatSol, parseDecimalToBaseUnits } from '../../../lib/launcher/solana/curve/format';
 import { displaySafe } from '../../../lib/launchMetadata/validate';
 import { METAPLEX_CREATE_FEE_LAMPORTS, sortMints, type AmmConfigView } from '../../../lib/solana/cpswap/program';
-import { CREATOR_FEE_SWITCH } from '../../../lib/solana/cpswap/venue';
+import { CREATOR_FEE_SWITCH, feeSplit } from '../../../lib/solana/cpswap/venue';
 import { LOCKED_LP, feeReserveFor, planCreate, solSetAside, spendableSol, type CreatePlan, type CreateProblem } from '../../../lib/solana/lp/liquidityMath';
 import { assessOpening, estimatedLoss, matchMarket, mostBothAtMarket, openingPricePerToken } from '../../../lib/solana/lp/opening';
 import { priceInQuote, type OutsidePrice } from '../../../lib/solana/lp/outsidePrice';
-import { noPriceClause } from '../../../lib/solana/lp/poolHealth';
+import { PRICE_TOLERANCE, noPriceClause } from '../../../lib/solana/lp/poolHealth';
 import { SOL_QUOTE, orList, otherSideLine, type QuoteCoin } from '../../../lib/solana/lp/quotes';
+import { tokenTicker } from '../../../lib/solana/lp/identity';
+import { parseMintInput } from '../../../lib/solana/lp/mintInput';
+import type { PairChoice } from '../../../lib/solana/lp/outsideCoin';
+import { WSOL_MINT } from '../../../lib/solana/lp/mints';
+import { shortCannotFund, shortCheckLine, shortTokenWarning } from '../../../lib/solana/lp/shortWords';
 import { TOKEN_2022_PROGRAM, TOKEN_PROGRAM, type TokenSafety } from '../../../lib/solana/lp/tokenSafety';
 import { afterFee, feeNow, feeRateText } from '../../../lib/solana/lp/transferFee';
 import { formatSolPrice } from '../../../lib/solana/lp/format';
+import { bringIntoView } from '../../../lib/bringIntoView';
+import { pourHues, pourLevels, type PourSide, type PourState } from '../../../lib/pour/pourMath';
+import { Pour } from '../../pour/Pour';
+import { CoinDisc } from '../../pour/CoinDisc';
+import type { PourGate } from '../../pour/PourTank';
+import { PriceNeedle } from '../../pour/PriceNeedle';
+import { Stat, StatGrid, Tell } from '../../ui/Tell';
 import { Notice, Row } from '../curve/ui';
-import { SHADOW, TOGGLE_CLS, baseUnitsToInput } from '../curve/uiFormat';
+import { SHADOW, baseUnitsToInput, inputCls, inputStyle } from '../curve/uiFormat';
+import { Link } from 'react-router-dom';
 import { FeeTierValue, TxFlowView } from '../curve/TxFlowView';
 import { WalletNeeded } from '../curve/WalletNeeded';
 import { useReturnFocus, useTxFlow, type OnSettled } from '../curve/useTxFlow';
@@ -21,14 +34,16 @@ import type { LpOpenGate, LpWriteApi, TierState, TierTerms } from '../curve/port
 import { txVersionOf } from '../../../lib/launcher/solana/write/txVersion';
 import { FundingNextStep } from './FundingNextStep';
 import { LpAmountPair, type LpSide } from './LpAmountPair';
-import { CoinRiskNotice, LpBeforeYouOpen, LpReviewDisclosure } from './LpDisclosures';
+import { CoinRiskNotice, LpBeforeYouOpen, LpReviewDisclosure, MONEY_NOTE } from './LpDisclosures';
 import { PanelFrame } from './PanelFrame';
-import { FinePrint } from '../../ui/FinePrint';
-import { LOCKED_SHARES_TEXT, NOTES_BELOW, cannotFundText, coinExact, reviewOffWhy, sharePct, solAbout, solAboutUp, solExact, tokensAbout, unitsExact, useDebounced, useFlowReports, useSettledAlert, useWalletFacts } from './panelKit';
+import { LOCKED_SHARES_TEXT, cannotFundText, coinAbout, coinExact, haveText, reviewOffWhy, sharePct, solAbout, solAboutUp, solExact, tokensAbout, unitsExact, useDebounced, useFlowReports, useSettledAlert, useWalletFacts } from './panelKit';
 import { POOL_RISK_CODES, createHeld, type CreateOffer, type PairFacts } from './offers';
+import { coinPicture } from './coinPicture';
 import { useLpWrites, type LpWrites } from './useLpWrites';
 
 const LP_DECIMALS = 9;
+/** "0.84" for 0.840: the same number, with no zeros at its end. */
+const pctText = (pct: number) => String(Number(pct.toFixed(3)));
 /** What a live mint authority can do to the new pool: the pool holds the pairing coin, so that is what is at risk. */
 const mintAuthorityLine = (coin: QuoteCoin) => `Whoever holds that mint authority can make new tokens at any time and sell them into your pool for its ${coin.symbol}.`;
 
@@ -187,6 +202,18 @@ export function CreatePoolPanel(p: {
   reading: boolean;
   onClose: () => void;
   onReread: () => void;
+  /** The coin the address asks to pair with (`?pair=`), as read with the last lookup, and where its pool opens. */
+  pairChoice?: { mint: string; choice: PairChoice } | null;
+  /** Another coin: write the coin to pair with to the address; the next lookup reads it. Left out, no Another coin. */
+  onPair?: (m: string | null) => void;
+  /** The pair pressed on the card's board: a coin's mint, or 'another' for a coin by its address. */
+  startWith?: string | null;
+  /** The account deposits and the name record as the page read them, for a form with no wallet yet. Null: not read. */
+  setupCost?: bigint | null;
+  /** The pools this card sends a visitor to (CreatePoolCard `addInstead`): a taken pair's is one press away. */
+  goes?: ReadonlySet<string>;
+  /** A taken pair's pool priced off its reference: the card's own line for it, said instead of "add to that pool". */
+  offMarket?: (pool: string) => string | null;
 }) {
   const writes = useLpWrites();
   const gate = writes?.gate?.kind === 'open' ? writes.gate : null;
@@ -207,6 +234,12 @@ function CreateInner({
   reading,
   onClose,
   onReread,
+  pairChoice = null,
+  onPair,
+  startWith = null,
+  setupCost = null,
+  goes,
+  offMarket,
   writes,
   api,
   gate,
@@ -223,7 +256,12 @@ function CreateInner({
   // whose pair is not taken (offers.ts `pairTaken`), else on the first. Chosen once, as the
   // form opens: a pair taken while the form is open (a stranger's pool lands) keeps the
   // form on that coin, where it says so, instead of moving it under the opener.
-  const [picked, setPicked] = useState<string | null>(() => (pairs.find((x) => x.taken === null) ?? pairs[0])?.coin.mint ?? null);
+  // A coin the address asks for (`?pair=`, read as one to pair with here) is the one it starts on.
+  const [picked, setPicked] = useState<string | null>(() => {
+    const asked = startWith ?? (pairChoice?.choice.kind === 'here' ? pairChoice.choice.coin.mint : null);
+    if (asked !== null && pairs.some((x) => x.coin.mint === asked)) return asked;
+    return (pairs.find((x) => x.taken === null) ?? pairs[0])?.coin.mint ?? null;
+  });
   const pair = pairs.find((x) => x.coin.mint === picked) ?? pairs[0] ?? NO_PAIR;
   const coin = pair.coin;
 
@@ -237,6 +275,15 @@ function CreateInner({
 
   const [boxes, setBoxes] = useState<{ quote: string; token: string }>({ quote: '', token: '' });
   const [driving, setDriving] = useState<LpSide | null>(null);
+  /**
+   * The box this form filled from the other one, at the market price. While there is one the two move together
+   * (typed or poured); typing in it makes it the opener's own, and from then on neither moves the other.
+   */
+  const [auto, setAuto] = useState<LpSide | null>(null);
+  /** The water at the press of Review: the boxes are emptied once the pool is open, and the tank is not. */
+  const [kept, setKept] = useState<{ a: number; b: number } | null>(null);
+  const [lift, setLift] = useState<'shut' | 'rising' | 'mixing'>('shut');
+  const needsRef = useRef<HTMLDivElement | null>(null);
 
   // ── the coin's own market price ──
   // The page has the TOKEN's price in SOL. A pool paired with USDC or BAYLA is priced in
@@ -306,6 +353,7 @@ function CreateInner({
     if (lastOutcome.current === 'confirmed') {
       setBoxes({ quote: '', token: '' });
       setDriving(null);
+      setAuto(null);
     }
   }, [refreshCreateFacts]);
   useFlowReports(writes, flow.state.step, flow.locked, reread);
@@ -390,21 +438,40 @@ function CreateInner({
   const check = assessOpening({ tokenMint: mint, quote: coin, quoteAmount: quoteRaw ?? 0n, token: tokToPool ?? 0n, tokenDecimals: decimals, outside, coinOutside, safety });
   const opening = both && decimals !== null && tokToPool !== null && tokToPool > 0n ? openingPricePerToken(quoteRaw, tokToPool, decimals, coin) : null;
 
-  const setSide = (side: LpSide, v: bigint) => setBoxes((b) => ({ ...b, [side]: baseUnitsToInput(v, sideDecimals(side)) }));
+  const otherBox = (side: LpSide): LpSide => (side === 'quote' ? 'token' : 'quote');
+  /** There is a market price to fill the other box at, and neither price is being read again. */
+  const follows = market !== null && decimals !== null && !reading;
+  /** The other side of `amount` at the market price; null when there is none. */
+  const matched = (side: LpSide, amount: bigint): bigint | null =>
+    market === null || decimals === null || reading ? null : matchMarket({ keep: side, amount, pricePerToken: market, tokenDecimals: decimals, quote: coin, tokenFee });
   const onType = (side: LpSide, text: string) => {
-    setBoxes((b) => ({ ...b, [side]: text }));
+    const to = otherBox(side);
     setDriving(side);
+    // The other box follows at the market price until it holds an amount of the opener's own.
+    if (follows && (auto === to || boxes[to].trim() === '')) {
+      const typed = parseDecimalToBaseUnits(text.trim(), sideDecimals(side));
+      const other = typed ? matched(side, typed) : null;
+      setBoxes((b) => ({ ...b, [side]: text, [to]: other === null ? '' : baseUnitsToInput(other, sideDecimals(to)) }));
+      setAuto(other === null ? null : to);
+      return;
+    }
+    setBoxes((b) => ({ ...b, [side]: text }));
+    setAuto(null);
   };
+  /** An amount put in a box by a button: the same as typing it. */
+  const put = (side: LpSide, v: bigint) => onType(side, baseUnitsToInput(v, sideDecimals(side)));
   const keep: LpSide | null = driving && (driving === 'quote' ? quoteRaw : tokRaw) ? driving : quoteRaw ? 'quote' : tokRaw ? 'token' : null;
   const matchTo = (k: LpSide | null) => {
     // `reading`: the Match under a price warning is a second way in here, and is not greyed out.
     if (!k || market === null || decimals === null || reading) return;
     const amount = k === 'quote' ? quoteRaw : tokRaw;
     if (!amount) return;
-    const other = matchMarket({ keep: k, amount, pricePerToken: market, tokenDecimals: decimals, quote: coin, tokenFee });
+    const other = matched(k, amount);
     if (other === null) return;
-    setSide(k === 'quote' ? 'token' : 'quote', other);
+    const to = otherBox(k);
+    setBoxes((b) => ({ ...b, [to]: baseUnitsToInput(other, sideDecimals(to)) }));
     setDriving(k);
+    setAuto(to);
   };
   // Off while either price is being read again: the coin's new price can land before the
   // token's, and the two together are then a price that was never true (review, 2026-10-04).
@@ -419,44 +486,53 @@ function CreateInner({
   const applyMostBoth = () => {
     if (!mostBoth) return;
     setBoxes({ quote: baseUnitsToInput(mostBoth.quote, coin.decimals), token: baseUnitsToInput(mostBoth.token, dec) });
+    setDriving('quote');
+    setAuto('token');
   };
 
   // ── hints ──
   const tok = (v: bigint) => tokensAbout(v, dec);
   const hintFor = (side: LpSide): string => {
-    if (!signer) return 'Connect a wallet to see what you can put in.';
+    if (!signer) return '';
     if (!facts) return 'Reading your wallet…';
-    if (facts.kind === 'unread') return `You have: could not read (${facts.detail})`;
+    if (facts.kind === 'unread') return `Balance not read (${facts.detail})`;
     // Not read is said as that: never as 0, and never as a count in the wrong decimals.
-    if (side === 'token') return availableToken === null ? 'You have: could not read (this token was not read just now)' : `You have ${unitsExact(availableToken, dec)} tokens.`;
+    if (side === 'token') return availableToken === null ? 'Balance not read' : `You have ${haveText(availableToken, dec)}`;
     if (coin.native) {
       return availableQuote === null
-        ? `You have ${solExact(facts.lamports)}.`
-        : `You have ${solExact(facts.lamports)}. Up to ${solExact(availableQuote)} can go in after the fee to open, the account deposits, the name record and network fees.`;
+        ? `You have ${haveText(facts.lamports, 9)} SOL`
+        : // What is left after the fee to open, the account deposits, the name record and network fees (Costs to open, below).
+          `Up to ${haveText(availableQuote, 9)} SOL`;
     }
-    return availableQuote === null ? `You have: could not read (this wallet’s ${coin.symbol} was not read)` : `You have ${coinExact(availableQuote, coin)}.`;
+    return availableQuote === null ? 'Balance not read' : `You have ${haveText(availableQuote, coin.decimals)} ${coin.symbol}`;
   };
   const parseError = (side: LpSide) =>
     bad(side)
       ? side === 'quote'
-        ? `That is not a ${coin.symbol} amount (at most ${coin.decimals} decimals).`
-        : `That is not an amount this token can hold (at most ${dec} decimals).`
+        ? `Not a ${coin.symbol} amount (at most ${coin.decimals} decimals)`
+        : `Not an amount of this token (at most ${dec} decimals)`
       : null;
 
   // ── the problems line: one sentence ──
   // Only what stops an opening. A price off the market does not: it is a warning (below).
   let problemText = '';
+  let problemShort = '';
   let fix: { label: string; run: () => void } | null = null;
   if (problem?.problem === 'too-small') {
+    problemShort = 'Too small to open';
     problemText = TOO_SMALL;
   } else if (problem?.problem === 'lock-too-large') {
+    problemShort = `Too small: ${lockPct(problem.supply)}% of it would be locked forever`;
     problemText = lockTooLarge(lockPct(problem.supply));
   } else if (problem?.problem === 'cannot-leave') {
+    problemShort = 'Too small: your share could never be taken out';
     problemText = cannotLeave(problem.side === 'quote' ? coin.symbol : 'the token');
   } else if (problem?.problem === 'overflow') {
+    problemShort = 'Too large for one transaction';
     problemText = 'The amounts are too large for one transaction.';
   } else if (problem?.problem === 'over-balance' && problem.side === 'quote') {
     // SOL: what is left after the costs. Any other coin: the wallet's balance of it.
+    problemShort = `The most you can put in is ${coinExact(problem.have, coin)}`;
     problemText = coin.native ? rentBand(solExact(problem.have)) : `You have ${coinExact(problem.have, coin)}; this needs ${coinExact(problem.need, coin)}.`;
     const have = problem.have;
     // The coin side now drives: left on the token side, "Match the market price" put the
@@ -464,13 +540,11 @@ function CreateInner({
     if (have > 0n) {
       fix = {
         label: `Use ${coinExact(have, coin)}`,
-        run: () => {
-          setSide('quote', have);
-          setDriving('quote');
-        },
+        run: () => put('quote', have),
       };
     }
   } else if (problem?.problem === 'over-balance' && problem.side === 'token') {
+    problemShort = `You have ${tok(problem.have)}`;
     problemText = `You have ${tok(problem.have)}; this needs ${tokensAbout(problem.need, dec, true)}.`;
     if (mostBoth) fix = { label: 'Use the most both balances allow', run: applyMostBoth };
   }
@@ -480,11 +554,10 @@ function CreateInner({
   // amount), and about the price once both amounts are typed (off the market, or no market
   // price at all). A price off the market also gets what it is estimated to cost at the
   // typed amounts, in the chosen coin, worked out against the price the check compared with.
-  const offMarket = check.price.state === 'disagrees';
-  const warned = [...check.warnings];
+  const warned: { text: string; short?: string }[] = check.warnings.map((text) => ({ text }));
   if (both && decimals !== null && check.price.state === 'disagrees') {
     const loss = estimatedLoss({ quoteAmount: quoteRaw, token: tokToPool ?? tokRaw, tokenDecimals: decimals, marketPricePerToken: check.price.reference, quote: coin });
-    warned.push(lossLine(loss === null ? null : coinExact(loss, coin)));
+    warned.push({ text: lossLine(loss === null ? null : coinExact(loss, coin)), short: loss === null ? 'What that could cost you was not worked out' : `That could cost you up to about ${coinAbout(loss, coin, true)}` });
   }
 
   // ── the preview ──
@@ -506,7 +579,7 @@ function CreateInner({
     ),
   );
   // Read out once typing settles, never on every keystroke (its numbers change with each digit).
-  const alertText = ofCoin(coin, useSettledAlert(forCoin(coin, problemText)));
+  const [alertShort = '', alertFull = ''] = ofCoin(coin, useSettledAlert(forCoin(coin, problemText === '' ? '' : `${problemShort}\n${problemText}`))).split('\n');
   const held = createHeld(pending.notes);
   const blockedByOther = writes.busy && flow.state.step === 'idle';
   const canReview =
@@ -534,10 +607,14 @@ function CreateInner({
         tokenMint: new PublicKey(mint),
         // The chosen coin, and its amount in that coin's own base units.
         quoteMint: new PublicKey(coin.mint),
+        // A coin off the list is built only as this form showed it (write/createPool.ts). A listed coin is looked up there.
+        ...(coin.outside ? { shownCoin: coin } : {}),
         quote: quoteRaw,
         token: tokRaw,
         shown: { terms: terms(config), standard: pair.standard },
       });
+    setKept(pourLevels(pourState));
+    setLift('shut');
     void flow.prepare(build, { repeatable: true });
   };
 
@@ -598,6 +675,8 @@ function CreateInner({
     // 50 USDC in the next. The token amount is kept: its units are the same under any coin.
     const cleared = boxes.quote.trim() !== '';
     setBoxes((b) => ({ quote: '', token: b.token }));
+    // A token amount this form had filled itself still follows what is typed next.
+    setAuto((was) => (was === 'token' ? 'token' : null));
     // Never silent: the arrow keys in the radio group change the coin, and a typed amount goes with it.
     // What the new coin adds to the risks appears beside the group as it is chosen, so the
     // line says that too: the notice alone is not read out to a screen reader.
@@ -610,6 +689,79 @@ function CreateInner({
     setSaidMarket(null);
   };
   const coinSaid = boxes.quote.trim() === '' ? coinNote : '';
+
+  // ── Another coin (owner, 2026-12-15: any token may be paired with any token) ──
+  // Its address is written to the page's address (`onPair`), and the next lookup reads the
+  // coin and its pair's pool (PoolFinder). A coin the address already asks for, that this form
+  // cannot pair here, opens the box with its answer. A coin it can is chosen under Another
+  // coin, never as a chip of its own: the chips are this site's own coins (owner, 2026-12-15).
+  // `another`: the box is open with no coin from it in use yet, so the form waits.
+  const startsAnother = pairChoice !== null && pairChoice.choice.kind !== 'here';
+  const asksAnother = startWith === 'another' || (startsAnother && startWith === null);
+  const [another, setAnother] = useState(asksAnother);
+  const [typedCoin, setTypedCoin] = useState(pairChoice?.mint ?? '');
+  const [typedWhy, setTypedWhy] = useState<string | null>(null);
+  // A coin chosen by its address is one chip: the list and the address box are put away until Change.
+  const [changing, setChanging] = useState(false);
+  const settled = coin.outside === true && !another && !changing;
+  // The coin asked for from the box, until the lookup that read it is in.
+  const [askedCoin, setAskedCoin] = useState<string | null>(startsAnother ? pairChoice!.mint : null);
+  const answeredCoin = askedCoin !== null && pairChoice?.mint === askedCoin && !reading ? pairChoice.choice : null;
+  // Read as a coin this form pairs with: it is chosen, and the form opens under the box.
+  const landed = answeredCoin?.kind === 'here' ? (pairs.find((x) => x.coin.mint === answeredCoin.coin.mint)?.coin ?? null) : null;
+  if (another && landed) {
+    setAnother(false);
+    setChanging(false);
+    setAskedCoin(null);
+    chooseCoin(landed);
+  }
+  const pickChip = (q: QuoteCoin) => {
+    setAnother(false);
+    setChanging(false);
+    setAskedCoin(null);
+    chooseCoin(q);
+  };
+  // A press, not only a change: when this form chooses a coin by itself (Use it, or a coin read
+  // in), the browser unticks the radio that was ticked without React hearing of it, and a
+  // press on that radio is then no change to React. Both handlers, so the press still counts.
+  const pressChip = (q: QuoteCoin) => {
+    if (another || q.mint !== coin.mint) pickChip(q);
+  };
+  const pressAnother = () => {
+    if (!another && !coin.outside) setAnother(true);
+  };
+  const submitTypedCoin = () => {
+    const parsed = parseMintInput(typedCoin);
+    const m = parsed.ok ? parsed.mint : typedCoin.trim() === WSOL_MINT ? WSOL_MINT : null;
+    if (m === null) {
+      setTypedWhy(parsed.ok ? null : parsed.reason);
+      return;
+    }
+    if (m === mint) {
+      setTypedWhy('That is this token itself. Paste the other coin.');
+      return;
+    }
+    // A coin already on the chips (SOL, USDC, …): that chip.
+    const chip = pairs.find((x) => x.coin.mint === m);
+    if (chip) {
+      setTypedWhy(null);
+      pickChip(chip.coin);
+      return;
+    }
+    if (m === WSOL_MINT || !onPair) {
+      setTypedWhy('Pick that coin above.');
+      return;
+    }
+    setTypedWhy(null);
+    setAskedCoin(m);
+    // The form waits for the new coin: what it shows is in the old one.
+    setAnother(true);
+    // The same coin asked again (after a read that failed): read it again.
+    if (pairChoice?.mint === m) onReread();
+    else onPair(m);
+  };
+  const taken = readyConfig !== null && offer === 'offer' ? (pair.taken?.pool ?? null) : null;
+  const takenOff = taken ? (offMarket?.(taken.address) ?? null) : null;
   const priceState =
     check.price.state === 'agrees' || check.price.state === 'disagrees' || check.price.state === 'empty' || check.price.state === 'no-market' ? check.price.state : 'unread';
   const readAt = outsideAt === null ? '' : `, read ${new Date(outsideAt).toLocaleTimeString('en-GB', { hour12: false })}`;
@@ -629,6 +781,23 @@ function CreateInner({
                 // the coin: Jupiter's own words say "this token", which here would mean the wrong one.
                 `Market price in ${coin.symbol}: none. ${noPriceClause('coin', coin)}.`
               : `Market price in ${coin.symbol}: could not be worked out (${quoted && quoted.kind !== 'ok' ? quoted.detail : 'not read'}).`;
+  const marketShort =
+    market !== null
+      ? `Market: ${formatSolPrice(market)} ${coin.symbol}`
+      : noMarket || noCoinMarket
+        ? `No market price${noCoinMarket ? ` in ${coin.symbol}` : ''}: you set the first price`
+        : priceReading
+          ? 'Reading the market price…'
+          : 'Market price not read';
+  const openingText =
+    opening === null
+      ? ''
+      : market !== null && (check.price.state === 'agrees' || check.price.state === 'disagrees')
+        ? `Your opening price: 1 token = ${formatSolPrice(opening)} ${coin.symbol}. Market: ${formatSolPrice(market)} ${coin.symbol}. Yours is ${gapText(check.price.diff)} the market.${check.price.state === 'agrees' ? ' Close enough to the market.' : ''}`
+        : check.price.state === 'no-market'
+          ? `Your opening price: 1 token = ${formatSolPrice(opening)} ${coin.symbol}. There is no market price${check.price.of === 'coin' ? ` in ${coin.symbol}` : ''} to compare it with.`
+          : // Not read is not "none": the two are never said in the same words.
+            `Your opening price: 1 token = ${formatSolPrice(opening)} ${coin.symbol}. It is not checked: the market price has not been read.`;
   // A pairing coin looked up as the token (USDC) is paired only with the coins that outrank
   // it. Its pool with a lower coin (USDC with BAYLA) is the same pool read from the other
   // side, and a visitor who started from USDC was left at a dead end (phone walk, 2026-10-03).
@@ -637,6 +806,7 @@ function CreateInner({
   const pairLabel = useId();
   const warningsId = useId();
   const pairName = useId();
+  const anotherId = useId();
   // What Review is described by, so a screen reader says it when focus reaches the button:
   // the check's warnings, then what the chosen coin itself adds to the risks. The coin's
   // line was not among them, so a clean USDC opening had a Review described by nothing.
@@ -648,217 +818,362 @@ function CreateInner({
   const first = firstLine(pair, cut);
   const freeCoins = pairs.filter((x) => x.taken === null).map((x) => x.coin.symbol);
 
+  // ── the pour ──
+  // As every pool screen names it (identity.ts): a copy of a well-known coin reads "fake USDC", so its box and
+  // its price are never said in the real one's name.
+  const ticker = (safety.kind === 'read' && safety.verdict === 'blocked' ? null : tokenTicker(mint, safety)) ?? '';
+  const tokenName = ticker || 'token';
+  // No wallet yet: the taps still run, on amounts to play with. They only fill the boxes, as typing does; nothing
+  // can be reviewed without a wallet, and a connected one is held to what it has.
+  const toyQuote = signer ? null : coin.native ? 5n * 10n ** 9n : 1_000n * 10n ** BigInt(coin.decimals);
+  const toyToken = toyQuote === null ? null : ((market !== null ? matched('quote', toyQuote) : null) ?? 1_000_000n * 10n ** BigInt(dec));
+  const toy = toyQuote !== null && toyToken !== null && toyToken > 0n ? { a: toyQuote, b: toyToken } : null;
+  const pourState: PourState = {
+    a: quoteRaw,
+    b: tokRaw,
+    aDecimals: coin.decimals,
+    bDecimals: dec,
+    availableA: toy ? toy.a : availableQuote,
+    availableB: toy ? toy.b : availableToken,
+    price: reading ? null : market,
+    linked: follows && (auto !== null || (boxes.quote.trim() === '' && boxes.token.trim() === '')),
+    mostBoth: toy ? (market !== null ? toy : null) : mostBoth && !reading ? { a: mostBoth.quote, b: mostBoth.token } : null,
+    match: (side, amount) => matched(side === 'a' ? 'quote' : 'token', amount),
+  };
+  const onPour = (side: PourSide, next: { a?: bigint; b?: bigint }) => {
+    const text = (v: bigint, decimalsOf: number) => (v > 0n ? baseUnitsToInput(v, decimalsOf) : '');
+    setBoxes((b) => ({ quote: next.a === undefined ? b.quote : text(next.a, coin.decimals), token: next.b === undefined ? b.token : text(next.b, dec) }));
+    setDriving(side === 'a' ? 'quote' : 'token');
+    setAuto(next.a !== undefined && next.b !== undefined ? (side === 'a' ? 'token' : 'quote') : null);
+  };
+  const step = flow.state.step;
+  const gateAt: PourGate =
+    flow.state.step === 'outcome'
+      ? flow.state.outcome.status === 'confirmed'
+        ? 'open'
+        : 'shut'
+      : step === 'submitting' || step === 'sent'
+        ? 'mixing'
+        : step === 'review'
+          ? lift
+          : 'shut';
+  const tank = (
+    <Pour
+      state={pourState}
+      a={{ symbol: coin.symbol, logo: coinPicture(coin.mint), amount: quoteRaw === null ? `No ${coin.symbol}` : coinExact(quoteRaw, coin) }}
+      b={{ symbol: tokenName, amount: tokRaw === null ? 'No tokens' : `${unitsExact(tokRaw, dec)} ${tokenName}` }}
+      gate={gateAt}
+      kept={step === 'idle' ? null : (kept ?? { a: 0, b: 0 })}
+      onAmounts={onPour}
+      onBlocked={() => {
+        // A tap with nothing behind it: what is missing opens, and comes to the middle of the screen.
+        needsRef.current?.querySelector('details')?.setAttribute('open', '');
+        bringIntoView(needsRef.current, { block: 'center' });
+      }}
+      testId="lp-create-pour"
+    />
+  );
+
+  // ── the numbers ──
+  // What opening takes on top of what goes in. Without a wallet the deposits are the page's own read (`setupCost`).
+  const deposits = neverRefunded !== null && nameRecord !== null && lpRent !== null ? neverRefunded + nameRecord + lpRent : null;
+  const openingCost = fee === null ? null : deposits !== null ? fee + deposits : setupCost !== null ? fee + setupCost : null;
+  const split = config ? feeSplit(config) : null;
+  const shortOf = {
+    sol: coin.native ? availableQuote === 0n : solShort,
+    coin: !coin.native && availableQuote === 0n,
+    token: availableToken === 0n,
+  };
+  const walletAddress = signer?.publicKey.toBase58() ?? null;
+  const getLink = (to: string, name: string) => (
+    <Link to={`/solana?out=${to}`} className="inline-flex items-center min-h-[44px] underline underline-offset-4 font-bold">
+      Get {name}
+    </Link>
+  );
+
   return (
     <PanelFrame testId="lp-create-panel" title="Open a pool for this token" headingRef={headingRef}>
-      <div className="space-y-1.5">
+      {/* The coin by its own ticker and its whole address; what it calls itself is one press away. */}
+      <Tell
+        short={
+          <>
+            {ticker && <b>{ticker} </b>}
+            <span className="font-mono text-[10.5px] tracking-tight [overflow-wrap:anywhere]">{mint}</span>
+          </>
+        }
+      >
         <Row label="Token" value={mint} />
         {callsItself && (
           <>
             <Row label="Calls itself" value={callsItself} mono={false} />
-            <p className="text-white/55">Check this is the token you mean: compare the address with the one its project publishes. Names can be copied.</p>
+            <p>Check this is the token you mean: compare the address with the one its project publishes. Names can be copied.</p>
           </>
         )}
-      </div>
-      {readyConfig === null && flow.state.step === 'idle' && (
-        <Notice tone="warn">The public fee tier is not ready to open pools right now (see the card above), so Review is off.</Notice>
-      )}
-      {readyConfig !== null && flow.state.step === 'idle' && offerOffLine(offer) && <Notice tone="warn">{offerOffLine(offer)}</Notice>}
-      {confirmedPool && (
-        <Notice>
-          Your pool is open at <span className="font-mono [overflow-wrap:anywhere]">{confirmedPool}</span>. Swaps can start one second after it landed.
+      </Tell>
+      {readyConfig === null && step === 'idle' && (
+        <Notice tone="warn" short="Fee tier not ready: Review is off">
+          The public fee tier is not ready to open pools right now (see the card above), so Review is off.
         </Notice>
       )}
-      {flow.state.step !== 'idle' ? (
-        <TxFlowView
-          flow={flow}
-          api={api}
-          cluster={gate.cfg.cluster}
-          decimals={decimals}
-          signer={signer}
-          extraReview={<LpReviewDisclosure kind="create" />}
-          preparingText="Reading the fee tier, the token and the market price again, then test-running your opening on the network…"
-        />
+      {readyConfig !== null && step === 'idle' && offerOffLine(offer) && (
+        <Notice tone="warn" short="Opening is off right now">
+          {offerOffLine(offer)}
+        </Notice>
+      )}
+      {step !== 'idle' ? (
+        <>
+          {tank}
+          {confirmedPool && (
+            <Notice tone="good">
+              Your pool is open at <span className="font-mono [overflow-wrap:anywhere]">{confirmedPool}</span>. Swaps can start one second after it landed.
+            </Notice>
+          )}
+          <TxFlowView
+            flow={flow}
+            api={api}
+            cluster={gate.cfg.cluster}
+            decimals={decimals}
+            signer={signer}
+            extraReview={<LpReviewDisclosure kind="create" />}
+            preparingText="Checking the price and test-running your opening…"
+            hold={{ label: 'Hold to open the pool', onPress: (what) => setLift(what === 'begin' ? 'rising' : what === 'sent' ? 'mixing' : 'shut') }}
+          />
+        </>
       ) : (
         <>
           {/* First on the form: everything under it is in the coin chosen here. */}
-          {pairs.length > 1 ? (
+          {settled ? (
+            <div className="coin-chips" data-testid="lp-create-pair" data-coin={coin.symbol}>
+              <button
+                type="button"
+                className="coin-chip"
+                data-on=""
+                style={{ '--hue': pourHues(coin.symbol, coin.symbol).a } as CSSProperties}
+                aria-label={`Paired with ${coin.symbol}. Change the coin`}
+                onClick={() => setChanging(true)}
+              >
+                <CoinDisc symbol={coin.symbol} logo={coinPicture(coin.mint)} />
+                <span>{coin.symbol}</span>
+                <span aria-hidden="true" className="text-white/55">▾</span>
+              </button>
+            </div>
+          ) : pairs.length > 1 || onPair ? (
             <div role="radiogroup" aria-labelledby={pairLabel} data-testid="lp-create-pair" data-coin={coin.symbol}>
-              <span id={pairLabel} className="text-white text-[11px] block mb-1.5" style={SHADOW}>
+              <span id={pairLabel} className="sr-only">
                 Pair with
               </span>
-              {/* Real radio buttons: one Tab stop, and the arrow keys move the choice. The
-                  whole label is the 44px target. `relative` keeps the input inside it. The seven
-                  choices wrap over two or three rows on a phone, each chip whole; none spills. */}
-              <div className="flex flex-wrap gap-2">
-                {pairs.map(({ coin: q }) => (
+              {/* Real radio buttons under the chips: one Tab stop, and the arrow keys move the
+                  choice. The whole chip is the 44px target. */}
+              <div className="coin-chips">
+                {/* This site's own coins only: a coin from Another coin is chosen under it. */}
+                {pairs.filter(({ coin: q }) => !q.outside).map(({ coin: q }) => (
                   <label
                     key={q.mint}
-                    className={`${TOGGLE_CLS} relative flex items-center justify-center gap-1.5 px-2 cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-white/70`}
-                    style={{ background: q.mint === coin.mint ? 'rgba(45,139,78,0.45)' : 'rgba(0,0,0,0.45)', border: '1px solid rgba(255,255,255,0.18)' }}
+                    className="coin-chip"
+                    style={{ '--hue': pourHues(q.symbol, q.symbol).a } as CSSProperties}
                   >
-                    <input type="radio" name={pairName} value={q.symbol} checked={q.mint === coin.mint} onChange={() => chooseCoin(q)} />
-                    <span className="text-[13px] font-semibold">{q.symbol}</span>
+                    <input type="radio" name={pairName} value={q.symbol} checked={!another && q.mint === coin.mint} onChange={() => pressChip(q)} onClick={() => pressChip(q)} />
+                    <CoinDisc symbol={q.symbol} logo={coinPicture(q.mint)} />
+                    <span>{q.symbol}</span>
                   </label>
                 ))}
+                {onPair && (
+                  <label
+                    className="coin-chip"
+                    style={{ '--hue': 44 } as CSSProperties}
+                  >
+                    <input type="radio" name={pairName} value="Another coin" checked={another || coin.outside} onChange={pressAnother} onClick={pressAnother} />
+                    <span className="pl-1">Another coin</span>
+                  </label>
+                )}
               </div>
             </div>
           ) : (
             // Nothing to choose: the coin is said, and no group is drawn.
             <Row label="Paired with" value={`${coin.symbol}: this site pairs this token with ${coin.symbol} only.${otherSide ? ` ${otherSide}` : ''}`} mono={false} />
           )}
-          <CoinRiskNotice coin={coin} id={coinRiskId} />
+          {(another || coin.outside) && !settled && (
+            <div className="space-y-2" data-testid="lp-create-another">
+              <label htmlFor={anotherId} className="text-white text-[11px] block" style={SHADOW}>
+                The other coin’s address
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id={anotherId}
+                  className={`${inputCls} font-mono min-w-0`}
+                  style={inputStyle}
+                  value={typedCoin}
+                  placeholder="Paste its address"
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => {
+                    setTypedCoin(e.target.value);
+                    setTypedWhy(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      submitTypedCoin();
+                    }
+                  }}
+                />
+                <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px] shrink-0 whitespace-nowrap" onClick={submitTypedCoin}>
+                  Use it
+                </button>
+              </div>
+              <div role="status" className="space-y-2 [overflow-wrap:anywhere]">
+                {typedWhy !== null ? (
+                  <Notice tone="warn">{typedWhy}</Notice>
+                ) : askedCoin === null ? null : answeredCoin === null ? (
+                  <p>Reading that coin…</p>
+                ) : answeredCoin.kind === 'no' ? (
+                  <Notice tone="warn">{answeredCoin.reason}</Notice>
+                ) : answeredCoin.kind === 'there' ? (
+                  <div className="space-y-2" data-testid="lp-create-there">
+                    <Notice short={`This pair opens from ${answeredCoin.name}’s page`}>
+                      A pool of these two coins is priced in this token, so it opens from {answeredCoin.name}’s page (
+                      <span className="font-mono">{askedCoin}</span>), with this token as the coin it is paired with.
+                    </Notice>
+                    <Link className="btn-primary inline-flex items-center justify-center w-full sm:w-auto min-h-[44px] px-4 text-[13px]" to={`/pools?mint=${askedCoin}&pair=${mint}&task=create`}>
+                      Open it from {answeredCoin.name}’s page
+                    </Link>
+                  </div>
+                ) : null}
+              </div>
+              {/* With a coin in use, the form below has its own Close. */}
+              {another && (
+                <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={onClose}>
+                  Close
+                </button>
+              )}
+            </div>
+          )}
+          {!another && (
+          <>
+          {/* A coin off the list: its ticker is its own claim, so its whole address is said with it. */}
+          {coin.outside && <Row label={`${coin.symbol} address`} value={coin.mint} />}
           {/* One pool per pair and fee tier (offers.ts `pairTaken`, owner ruling 2026-11-01):
               the pool is named in the card's own words for it, and Review is off. */}
           {readyConfig !== null && offer === 'offer' && pair.taken && (
             <div data-testid="lp-create-taken" data-coin={coin.symbol}>
-              <Notice tone="warn">
+              <Notice tone="warn" short={`The ${coin.symbol} pool is already open${takenOff ? ', but its price is off the market' : goes?.has(pair.taken.pool.address) ? ': add to it' : ''}`}>
                 This token already has a {coin.symbol} pool on the public fee tier that {pair.taken.warned ? 'takes deposits, with a warning' : 'passes the checks'}:{' '}
-                <span className="font-mono [overflow-wrap:anywhere]">{pair.taken.pool.address}</span>. One pool per pair and fee tier, so a second is not opened here: add to
-                that pool instead, from its card above.
+                <span className="font-mono [overflow-wrap:anywhere]">{pair.taken.pool.address}</span>. One pool per pair and fee tier, so a second is not opened here
+                {takenOff ? `. ${takenOff}` : ': add to that pool instead.'}
                 {freeCoins.length > 0 && ` You can still open one paired with ${orList(freeCoins)}.`}
               </Notice>
             </div>
           )}
           {readyConfig !== null && offer === 'offer' && !pair.taken && advice && (
             <div data-testid="lp-create-advice">
-              <Notice tone="warn">{advice}</Notice>
+              <Notice tone="warn" short={`You just opened a ${coin.symbol} pool for this token`}>
+                {advice}
+              </Notice>
             </div>
           )}
           {readyConfig !== null && offer === 'offer' && first && (
             <div data-testid="lp-create-first">
-              <Notice>{first}</Notice>
+              <Notice tone={cut ? 'info' : 'good'} short={cut ? `No ${coin.symbol} pool found` : `First ${coin.symbol} pool for this token`}>
+                {first}
+              </Notice>
             </div>
           )}
-          {warnings.length > 0 && (
-            <div className="space-y-1">
-              <Notice tone="warn">Read these about this token first:</Notice>
-              <ul className="list-disc pl-4 text-amber-300/90 space-y-0.5 [overflow-wrap:anywhere]">
-                {warnings.map((w) => (
-                  <li key={w.code}>{w.text}</li>
-                ))}
-                {warnings.some((w) => w.code === 'mint-authority') && <li>{mintAuthorityLine(coin)}</li>}
-              </ul>
-            </div>
-          )}
-          {/* First on the form: no wallet yet, or a wallet that cannot pay for an opening. */}
-          {!walletReady && <WalletNeeded state={writes.signerState} />}
-          {cannotOpen && (
-            <div data-testid="lp-create-cannot" className="text-[13px] leading-relaxed space-y-1">
-              <Notice tone="warn">{cannotOpen}</Notice>
-              <FundingNextStep
-                coin={coin}
-                needsSol={coin.native ? availableQuote === 0n : solShort}
-                needsCoin={!coin.native && availableQuote === 0n}
-                needsToken={availableToken === 0n}
-                mint={mint}
-                wallet={signer?.publicKey.toBase58() ?? null}
-              />
-            </div>
-          )}
-          <div className="space-y-2" data-testid="lp-create-market">
-            <p>{marketLine}</p>
-          </div>
+          {/* A pair that has its pool has nothing to fill in here: one press goes to that pool's own form. */}
+          {!taken && (
+          <>
+          {tank}
           <LpAmountPair
+            pour
             coin={coin}
             quote={boxes.quote}
             token={boxes.token}
             driving={driving}
             tokenDecimals={decimals}
             linked={false}
-            labels={{ quote: `${coin.symbol} to put in`, token: 'Tokens to put in' }}
+            labels={{ quote: `${coin.symbol} to put in`, token: `${ticker || 'Tokens'} to put in` }}
             onType={onType}
             onMax={(side) => {
-              if (side === 'quote' && availableQuote !== null) {
-                setSide('quote', availableQuote);
-                setDriving('quote');
-              }
-              if (side === 'token' && availableToken !== null) {
-                setSide('token', availableToken);
-                setDriving('token');
-              }
+              if (side === 'quote' && availableQuote !== null) put('quote', availableQuote);
+              if (side === 'token' && availableToken !== null) put('token', availableToken);
             }}
             canMax={{ quote: availableQuote !== null, token: availableToken !== null && decimals !== null }}
             hints={{ quote: hintFor('quote'), token: hintFor('token') }}
             errors={{ quote: parseError('quote'), token: parseError('token') }}
+            extra={{
+              quote: shortOf.coin ? getLink(coin.mint, coin.symbol) : undefined,
+              token: shortOf.token ? getLink(mint, ticker || 'the token') : undefined,
+            }}
           />
-          {/* Under the boxes, so the first box stays on a phone's first screen. Someone putting
-              in USDC must not read the fee as USDC, or think their SOL is not needed. The
-              need is the notice's own figure, rounded up the same way (`solAboutUp`): cut
-              down, it read as less than the balance printed beside it. */}
-          {!coin.native && (
-            <p data-testid="lp-create-paid-in-sol">
-              The fee to open{fee === null ? '' : ` (${formatSol(fee, 9)} SOL)`}, the account deposits, the name record and the network fee are paid in SOL, whatever
-              the pool is paired with.{setAside !== null && lamports !== null ? ` This wallet needs about ${solAboutUp(setAside)} for them and has ${solExact(lamports)}.` : ''}{' '}
-              Only your {coin.symbol} and your tokens go into the pool.
-            </p>
-          )}
-          <div className="space-y-2">
-            {/* With no market price there is nothing to match: the button is not drawn. The same
-                when the token has a price but Jupiter has none for the chosen coin. */}
-            {!noMarket && !noCoinMarket && (
-              <button
-                type="button"
-                className="btn-secondary w-full min-h-[44px] text-[13px] disabled:opacity-60"
-                data-testid="lp-create-match"
-                disabled={!canMatch}
-                onClick={() => matchTo(keep)}
-              >
-                Match the market price
-              </button>
+          {/* A wallet that cannot pay for an opening: what it is short of, under the boxes it is short for. */}
+          <div ref={needsRef}>
+            {cannotOpen && (
+              <div data-testid="lp-create-cannot">
+                <Notice tone="warn" short={shortCannotFund({ quote: coin, lamports, setAside, availableQuote, availableToken }) ?? cannotOpen}>
+                  <span className="block">{cannotOpen}</span>
+                  <FundingNextStep coin={coin} needsSol={shortOf.sol} needsCoin={shortOf.coin} needsToken={shortOf.token} mint={mint} wallet={walletAddress} />
+                </Notice>
+              </div>
             )}
-            {mostBoth && (
-              <button type="button" className="btn-secondary w-full min-h-[44px] text-[13px]" onClick={applyMostBoth}>
-                Use the most both balances allow
-              </button>
-            )}
-            {/* Under the boxes: above them, on a phone, it stood between the price and the first box. */}
-            <div className="space-y-2" data-testid="lp-create-market-again">
-              <button
-                type="button"
-                className="btn-secondary w-full min-h-[44px] px-4 text-[13px] aria-disabled:opacity-60"
-                aria-disabled={priceReading}
-                onClick={readMarketAgain}
-              >
-                Read the market price again
-              </button>
-              <p role="status" className="text-white/55 text-[11px]">
-                {askedMarket !== null
-                  ? 'Reading the market price again…'
-                  : saidMarket === 'same'
-                    ? 'Read again just now: the same answer.'
-                    : saidMarket === 'changed'
-                      ? 'Read again just now: the market price above is new.'
-                      : ''}
-              </p>
-            </div>
           </div>
-          <p data-testid="lp-create-price" data-price={priceState}>
-            {opening !== null && market !== null && (check.price.state === 'agrees' || check.price.state === 'disagrees')
-              ? `Your opening price: 1 token = ${formatSolPrice(opening)} ${coin.symbol}. Market: ${formatSolPrice(market)} ${coin.symbol}. Yours is ${gapText(check.price.diff)} the market.${check.price.state === 'agrees' ? ' Close enough to the market.' : ''}`
-              : opening !== null
-                ? check.price.state === 'no-market'
-                  ? `Your opening price: 1 token = ${formatSolPrice(opening)} ${coin.symbol}. There is no market price${check.price.of === 'coin' ? ` in ${coin.symbol}` : ''} to compare it with.`
-                  : // Not read is not "none": the two are never said in the same words.
-                    `Your opening price: 1 token = ${formatSolPrice(opening)} ${coin.symbol}. It is not checked: the market price has not been read.`
-                : 'Type both amounts to see your opening price.'}
-          </p>
-          {preview && config && (
-            <div className="space-y-1.5" data-testid="lp-create-preview">
-              <p className="text-white/45 text-[10px]">Worked out from what the page read; read and checked again when you press Review.</p>
-              <Row label="You put in" value={`${coinExact(quoteRaw ?? 0n, coin)} and ${unitsExact(tokRaw ?? 0n, dec)} tokens, exactly`} mono={false} />
-              {tokenFee && (
-                <Row
-                  label="The token’s own transfer fee"
-                  value={`${unitsExact(preview.fee.token, dec)} of those tokens (${feeRateText(tokenFee)}), kept by the token for its fee collector; the pool starts with ${unitsExact(preview.vault.token, dec)}`}
-                  mono={false}
-                />
+          <PriceNeedle
+            testId="lp-create-price"
+            state={priceState}
+            gap={check.price.state === 'agrees' || check.price.state === 'disagrees' ? check.price.diff : null}
+            band={PRICE_TOLERANCE}
+            price={opening !== null ? `1 ${tokenName} = ${formatSolPrice(opening)} ${coin.symbol}` : 'Pour both coins to set the price'}
+            // With no market price there is nothing to match: the button is not drawn. The same
+            // when the token has a price but Jupiter has none for the chosen coin.
+            onSnap={noMarket || noCoinMarket ? undefined : () => matchTo(keep)}
+            snapOff={!canMatch}
+            snapTestId="lp-create-match"
+          >
+            <Tell short={marketShort} tone={market === null && !priceReading ? 'warn' : 'info'}>
+              {opening !== null && <p>{openingText}</p>}
+              <p data-testid="lp-create-market">{marketLine}</p>
+              <div data-testid="lp-create-market-again">
+                <button
+                  type="button"
+                  className="min-h-[44px] font-bold underline underline-offset-4 aria-disabled:opacity-60"
+                  aria-disabled={priceReading}
+                  onClick={readMarketAgain}
+                >
+                  Read the market price again
+                </button>
+                <p role="status" className="text-white/55 text-[11px]">
+                  {askedMarket !== null
+                    ? 'Reading the market price again…'
+                    : saidMarket === 'same'
+                      ? 'Read again just now: the same answer.'
+                      : saidMarket === 'changed'
+                        ? 'Read again just now: the market price above is new.'
+                        : ''}
+                </p>
+              </div>
+            </Tell>
+          </PriceNeedle>
+          {/* The numbers, each with its own words one press away. How the opener earns and what the venue keeps stay in view. */}
+          <StatGrid testId={preview && config ? 'lp-create-preview' : undefined}>
+            <Stat
+              label="To open"
+              tone={solShort ? 'warn' : undefined}
+              value={openingCost !== null ? `~${solAboutUp(openingCost).replace(/ SOL$/, '')}` : fee !== null ? `${formatSol(fee, 9)}+` : 'not read'}
+              unit={openingCost === null && fee === null ? undefined : shortOf.sol && lamports !== null ? `SOL · you have ${formatSol(lamports, 4)}` : 'SOL'}
+              meter={shortOf.sol && setAside !== null && lamports !== null ? Number(lamports) / Number(setAside) : undefined}
+            >
+              {/* Someone putting in USDC must not read the fee as USDC, or think their SOL is not
+                  needed. The need is the notice's own figure, rounded up the same way (`solAboutUp`):
+                  cut down, it read as less than the balance printed beside it. */}
+              {!coin.native && (
+                <p data-testid="lp-create-paid-in-sol">
+                  Paid in SOL, whatever the pair.{setAside !== null && lamports !== null ? ` You need about ${solAboutUp(setAside)} and have ${formatSol(lamports, 4)} SOL.` : ''}
+                </p>
               )}
-              <Row label="Fee to open" value={`${formatSol(config.createPoolFee, 9)} SOL, to the team's vault (not refundable)`} mono={false} />
+              <Row label="Fee to open" value={fee === null ? 'not read' : `${formatSol(fee, 9)} SOL, to the team's vault (not refundable)`} mono={false} />
               <Row
                 label="Account deposits"
                 value={
                   neverRefunded !== null && lpRent !== null
-                    ? `about ${solAbout(neverRefunded, true)} kept by the pool's accounts forever, plus ${solExact(lpRent)} for your pool-share account (it comes back if you close that account later)`
+                    ? `about ${solAbout(neverRefunded, true)}, never returned, plus ${solExact(lpRent)} back if you close your share account`
                     : signer
                       ? 'could not be read'
                       : 'read once a wallet is connected (Rates, on this page, has the amount)'
@@ -869,124 +1184,167 @@ function CreateInner({
                 label="Name record"
                 value={
                   nameRecord !== null
-                    ? `${solExact(nameRecord)} so your pool share shows its name and picture in wallets: ${solExact(METAPLEX_CREATE_FEE_LAMPORTS)} of it is Metaplex's fee, the rest stays in the record for good`
+                    ? `${solExact(nameRecord)}, never returned (${solExact(METAPLEX_CREATE_FEE_LAMPORTS)} is Metaplex's fee)`
                     : signer
                       ? 'could not be read'
                       : 'read once a wallet is connected'
                 }
                 mono={false}
               />
-              <Row label="You get" value={`${unitsExact(preview.lp, LP_DECIMALS)} pool shares`} mono={false} />
-              <Row
-                label="Locked in the pool forever"
-                value={`${LOCKED_SHARES_TEXT}, worth about ${coinExact(preview.locked.quote, coin)} and ${unitsExact(preview.locked.token, dec)} tokens`}
-                mono={false}
-              />
-              <Row label="Your share of the pool" value={sharePct(preview.lp, preview.supply)} mono={false} />
-              <Row
-                label="In all, from your wallet"
-                value={
-                  neverRefunded !== null && nameRecord !== null && lpRent !== null
-                    ? coin.native
-                      ? // The tokens leave the wallet too: "in all" names them (phone walk, 2026-10-03).
-                        `about ${solAbout((quoteRaw ?? 0n) + config.createPoolFee + neverRefunded + nameRecord + lpRent, true)} and ${unitsExact(tokRaw ?? 0n, dec)} tokens, plus the network fee`
-                      : // Three things leave the wallet, and they are never added together. The SOL
-                        // is what the wallet must pay, so it is rounded up like the need above.
-                        `${coinExact(quoteRaw ?? 0n, coin)} and ${unitsExact(tokRaw ?? 0n, dec)} tokens, and about ${solAboutUp(config.createPoolFee + neverRefunded + nameRecord + lpRent)} for the fee to open, the account deposits and the name record, plus the network fee`
-                    : signer
-                      ? 'could not be worked out (the account deposits could not be read)'
-                      : 'worked out once a wallet is connected'
-                }
-                mono={false}
-              />
-              <Row label="Trading opens" value="right away" mono={false} />
-            </div>
-          )}
-          {walletReady && <WalletNeeded state={writes.signerState} />}
+              {preview && config && (
+                <>
+                  <Row label="You put in" value={`${coinExact(quoteRaw ?? 0n, coin)} and ${unitsExact(tokRaw ?? 0n, dec)} tokens`} mono={false} />
+                  <Row
+                    label="In all, from your wallet"
+                    value={
+                      neverRefunded !== null && nameRecord !== null && lpRent !== null
+                        ? coin.native
+                          ? // The tokens leave the wallet too: "in all" names them (phone walk, 2026-10-03).
+                            `about ${solAbout((quoteRaw ?? 0n) + config.createPoolFee + neverRefunded + nameRecord + lpRent, true)} and ${unitsExact(tokRaw ?? 0n, dec)} tokens, plus the network fee`
+                          : // Three things leave the wallet, and they are never added together. The SOL
+                            // is what the wallet must pay, so it is rounded up like the need above.
+                            `${coinExact(quoteRaw ?? 0n, coin)} and ${unitsExact(tokRaw ?? 0n, dec)} tokens, and about ${solAboutUp(config.createPoolFee + neverRefunded + nameRecord + lpRent)} plus the network fee`
+                        : signer
+                          ? 'could not be worked out (the account deposits could not be read)'
+                          : 'worked out once a wallet is connected'
+                    }
+                    mono={false}
+                  />
+                  <p>Checked again when you press Review.</p>
+                </>
+              )}
+              {coin.native && wsolKept && facts?.kind === 'ok' && <p>You already hold {unitsExact(facts.wsol.amount, 9)} wrapped SOL. None of it is spent.</p>}
+            </Stat>
+            <Stat label="LPs earn" value={split ? `${pctText(split.lpKeepsPct)}%` : 'not read'} unit={split ? 'of a trade' : undefined}>
+              <p>{MONEY_NOTE}</p>
+            </Stat>
+            <Stat label="Venue keeps" value={split ? `${pctText(split.venueTakesPct)}%` : 'not read'} unit={split ? 'of a trade' : undefined}>
+              <div className="space-y-1.5" data-testid="lp-create-terms">
+                {/* Opened with cp-swap's `initialize`, so the new pool never charges the tier's creator fee. */}
+                <Row label="Fee tier" value={<FeeTierValue config={config} enableCreatorFee={CREATOR_FEE_SWITCH.publicOpen} />} mono={false} />
+                {/* Each pair has its own standard address: this row is the chosen coin's. */}
+                <Row
+                  label="Pool address"
+                  value={pair.standard === 'empty' ? 'the standard address for fee tier 1' : 'a new address of its own (the standard address is already taken)'}
+                  mono={false}
+                />
+              </div>
+            </Stat>
+            {preview && config && (
+              <Stat label="Your share" value={sharePct(preview.lp, preview.supply)}>
+                <Row label="You get" value={`${unitsExact(preview.lp, LP_DECIMALS)} pool shares`} mono={false} />
+                <Row label="Your share of the pool" value={sharePct(preview.lp, preview.supply)} mono={false} />
+                <Row
+                  label="Locked in the pool forever"
+                  value={`${LOCKED_SHARES_TEXT}, worth about ${coinExact(preview.locked.quote, coin)} and ${unitsExact(preview.locked.token, dec)} tokens`}
+                  mono={false}
+                />
+                <Row label="Trading opens" value="right away" mono={false} />
+              </Stat>
+            )}
+            {preview && config && tokenFee && (
+              <Stat label={`${tokenName} transfer fee`} tone="warn" value={feeRateText(tokenFee)}>
+                <Row
+                  label="The token’s own transfer fee"
+                  value={`${unitsExact(preview.fee.token, dec)} of those tokens (${feeRateText(tokenFee)}), kept by the token for its fee collector; the pool starts with ${unitsExact(preview.vault.token, dec)}`}
+                  mono={false}
+                />
+              </Stat>
+            )}
+          </StatGrid>
           {/* Always there, so a new problem is read out the moment it appears. */}
           <div className="space-y-2">
-            <p role="alert" className="text-rose-300/90">
-              {alertText}
-            </p>
+            <div role="alert">{alertShort !== '' && <Tell tone="bad" short={alertShort}>{alertFull}</Tell>}</div>
             {fix && (
               <button type="button" className="btn-secondary w-full min-h-[44px] text-[12px]" onClick={fix.run}>
                 {fix.label}
               </button>
             )}
           </div>
-          {held && <Notice tone="warn">A pool you opened is not confirmed yet (see the top of this section), so opening another is off.</Notice>}
+          {held && (
+            <Notice tone="warn" short="Your last pool is still landing">
+              A pool you opened is not confirmed yet (see the top of this section), so opening another is off.
+            </Notice>
+          )}
           {/* Under the boxes and above Review, where this form puts its lines: above the
               boxes, on a phone, they pushed the first box off the first screen. Each is a
               warning: none of them switches Review off. */}
+          {warnings.length > 0 && (
+            <div className="space-y-1">
+              {warnings.map((w) => (
+                <Notice key={w.code} tone="warn" short={shortTokenWarning(w.code) ?? undefined}>
+                  {w.text}
+                  {w.code === 'mint-authority' && ` ${mintAuthorityLine(coin)}`}
+                </Notice>
+              ))}
+            </div>
+          )}
+          <CoinRiskNotice coin={coin} id={coinRiskId} />
           {warned.length > 0 && (
             <div id={warningsId} className="space-y-1" data-testid="lp-create-warnings">
               {warned.map((w) => (
-                <Notice key={w} tone="warn">
-                  {w}
+                <Notice key={w.text} tone="warn" short={w.short ?? shortCheckLine(w.text) ?? undefined}>
+                  {w.text}
                 </Notice>
               ))}
-              {offMarket && (
-                <>
-                  <p>Match the market price to avoid that, or go on at your own price.</p>
-                  <button type="button" className="btn-secondary w-full min-h-[44px] text-[12px] disabled:opacity-60" disabled={!canMatch} onClick={() => matchTo(keep)}>
-                    Match the market price
-                  </button>
-                </>
-              )}
             </div>
           )}
-          <p className="text-white/60">{NOTES_BELOW}</p>
           {/* A taken pair says why above; typing amounts would not switch Review on. */}
-          {!canReview && reviewWhy && !pair.taken && (
+          {signer && !canReview && reviewWhy && !pair.taken && (
             <p className="text-amber-300/90 text-[12px]" data-testid="lp-review-why">
               {reviewWhy}
             </p>
           )}
           {coinPriceWhy && (
-            <p className="text-amber-300/90 text-[12px]" data-testid="lp-create-coin-price">
-              {coinPriceWhy}
-            </p>
+            <div data-testid="lp-create-coin-price">
+              <Notice tone="warn" short={coinOutside === null ? `Reading the price of ${coin.symbol}…` : `The price of ${coin.symbol} was not read: Review is off`}>
+                {coinPriceWhy}
+              </Notice>
+            </div>
           )}
+          {/* One big press: Connect until there is a wallet, then Review. */}
+          {!walletReady && <WalletNeeded state={writes.signerState} />}
+          </>
+          )}
+          {/* One Close for the form and for a taken pair: the pair becomes taken under a person's hand, when the
+              read after an opening lands, and a Close drawn anew there lost the press and the focus. The other
+              button is keyed, so a press that began on Review can never end on Add. */}
           <div className="flex flex-col sm:flex-row gap-2">
+            {taken ? (
+              goes?.has(taken.address) && (
+                <button key="add" type="button" className="btn-primary w-full min-h-[48px] text-[14px] font-bold" onClick={() => writes.open('add', `add:${taken.address}`, null)}>
+                  Add to the {coin.symbol} pool
+                </button>
+              )
+            ) : (
             <button
+              key="review"
               ref={reviewRef}
               type="button"
-              className="btn-primary w-full min-h-[44px] text-[13px] disabled:opacity-60 disabled:grayscale"
+              className={`btn-primary w-full min-h-[48px] text-[14px] font-bold disabled:opacity-60 disabled:grayscale${walletReady ? '' : ' hidden'}`}
               disabled={!canReview}
               aria-describedby={describedBy}
               onClick={review}
             >
               Review: open the pool
             </button>
-            <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={onClose}>
+            )}
+            <button key="close" type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={onClose}>
               Close
             </button>
           </div>
-          <FinePrint summary={`Your ${coin.symbol}`}>
-            <p>
-              {!coin.native
-                ? `Your ${coin.symbol} is spent straight from your own ${coin.symbol} account. Nothing is wrapped.`
-                : wsolKept && facts?.kind === 'ok'
-                  ? `You already hold ${unitsExact(facts.wsol.amount, 9)} wrapped SOL. None of it is spent.`
-                  : 'Your SOL is wrapped into a token account for the opening, and that account is closed in the same transaction.'}
-            </p>
-          </FinePrint>
+          {!taken && walletAddress && (
+            <Tell short={`From ${walletAddress.slice(0, 4)}…${walletAddress.slice(-4)}`}>
+              <Row label="Your wallet" value={walletAddress} />
+            </Tell>
+          )}
+          </>
+          )}
         </>
       )}
-      <div className="space-y-1.5" data-testid="lp-create-terms">
-        {/* Opened with cp-swap's `initialize`, so the new pool never charges the tier's creator fee. */}
-        <Row label="Fee tier" value={<FeeTierValue config={config} enableCreatorFee={CREATOR_FEE_SWITCH.publicOpen} />} mono={false} />
-        <Row label="Fee to open" value={fee === null ? 'not read' : `${formatSol(fee, 9)} SOL, paid to the team's vault (read just now)`} mono={false} />
-        {/* Each pair has its own standard address: this row is the chosen coin's. */}
-        <Row
-          label="Pool address"
-          value={pair.standard === 'empty' ? 'the standard address for fee tier 1' : 'a new address of its own (the standard address is already taken)'}
-          mono={false}
-        />
-      </div>
-      <LpBeforeYouOpen fee={fee ?? 0n} neverRefunded={neverRefunded} nameRecord={nameRecord} walletConnected={!!signer} coin={coin} reviewing={flow.state.step === 'review'} />
+      <LpBeforeYouOpen fee={fee ?? 0n} neverRefunded={neverRefunded} nameRecord={nameRecord} walletConnected={!!signer} coin={coin} reviewing={step === 'review'} />
       <p role="status" className="sr-only">
-        {flow.state.step === 'idle' ? [coinSaid, status].filter(Boolean).join(' ') : ''}
+        {step === 'idle' ? [coinSaid, status].filter(Boolean).join(' ') : ''}
       </p>
     </PanelFrame>
   );

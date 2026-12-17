@@ -214,7 +214,7 @@ export default function CopyTradingPage() {
           <h2 className="text-sm font-semibold text-white">Venue router</h2>
           {!isIndexerConfigured() ? (
             <p className="mt-1.5 max-w-3xl text-xs leading-relaxed text-white/70">
-              Router swaps are not on the tape above. This deployment does not read them yet.
+              Router swaps are not on the tape above: not read here yet.
             </p>
           ) : (
           <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
