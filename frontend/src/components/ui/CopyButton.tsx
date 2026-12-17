@@ -52,7 +52,8 @@ export function CopyButton({ text, display, children, copiedMs = 2000, copiedWor
       {copied ? (
         <>
           {copiedWord && <span className="text-success text-[11px] font-medium">{copiedWord}</span>}
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-success flex-shrink-0">
+          {/* The tick is drawn by a pen as it lands (a pop on phones): styles/fx-ui-kit.css §4. */}
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-success flex-shrink-0" data-fx-ui-kit-tick="">
             <path d="M20 6L9 17l-5-5" />
           </svg>
         </>

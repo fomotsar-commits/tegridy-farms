@@ -140,7 +140,7 @@ export function ArtLightbox({ pieces, selectedIndex, onClose, onNavigate }: ArtL
             transition={{ type: 'spring', damping: 25 }} onClick={(e) => e.stopPropagation()}
             onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
 
-            <div className="rounded-xl overflow-hidden">
+            <div className="relative rounded-xl overflow-hidden">
               <img
                 src={piece.src}
                 alt={piece.title}
@@ -150,6 +150,14 @@ export function ArtLightbox({ pieces, selectedIndex, onClose, onNavigate }: ArtL
                 onError={(e) => { (e.currentTarget as HTMLImageElement).src = PLACEHOLDER_NFT; }}
                 className="w-full h-auto max-h-[70vh] object-contain bg-black"
               />
+              {/* One blade of light crosses each piece as it arrives (keyed by it), clipped by this
+                  frame; it ends outside it, invisible (styles/fx-ui-kit.css §3). */}
+              <span
+                key={selectedIndex}
+                aria-hidden="true"
+                data-fx-ui-kit-unveil=""
+                className="pointer-events-none absolute inset-0"
+              />
             </div>
 
             <div className="flex items-center justify-between mt-3 flex-wrap gap-3">
@@ -158,13 +166,13 @@ export function ArtLightbox({ pieces, selectedIndex, onClose, onNavigate }: ArtL
                 <p className="text-white text-[12px]">{piece.description} · {selectedIndex! + 1} of {pieces.length}</p>
               </div>
               <div className="flex gap-1.5">
-                <button ref={prevBtnRef} onClick={handlePrev} aria-label="Previous image"
+                <button ref={prevBtnRef} onClick={handlePrev} aria-label="Previous image" data-fx-sheen=""
                   className="min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-lg text-[12px] text-white cursor-pointer hover:text-white transition-colors flex items-center justify-center"
                   style={{ background: 'rgba(0,0,0,0.50)' }}>← Prev</button>
                 <button ref={closeBtnRef} onClick={onClose} aria-label="Close lightbox"
                   className="min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-lg text-[12px] text-danger cursor-pointer hover:opacity-80 transition-opacity flex items-center justify-center"
                   style={{ background: 'rgba(0,0,0,0.50)' }}>Close</button>
-                <button ref={nextBtnRef} onClick={handleNext} aria-label="Next image"
+                <button ref={nextBtnRef} onClick={handleNext} aria-label="Next image" data-fx-sheen=""
                   className="min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-lg text-[12px] text-white cursor-pointer hover:text-white transition-colors flex items-center justify-center"
                   style={{ background: 'rgba(0,0,0,0.50)' }}>Next →</button>
               </div>

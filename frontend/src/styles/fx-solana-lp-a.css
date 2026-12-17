@@ -1,0 +1,267 @@
+/* ═══ FX, SOLANA LP SECTION (first half) ════════════════════════════════════════════════════════
+   The LP door above /pools, Open a pool, Arbitrage, Every position, the gate banner, the address
+   rows, the Risks lists and Add with one coin's share bar. /pools is drawn as a waterworks (sheet
+   P-01, styles/dwg-pools.css), so these touches speak its language: water light, a pulse in the
+   frame, a waterline that runs down a board when a read of the chain lands, a row that fills like
+   a tank. They sit on the shared layer (styles/fx.css) and match the second half's bands
+   (styles/fx-solana-lp-b.css), so the sheet reads as one drawing:
+   - every rule is under html[data-fx] full, or full and lite, and keyed to an fx-solana-lp-a-* class;
+   - nothing moves on an amount, a quote, a picker or a money button; light on a card that holds a
+     form settles while the form is in use (:focus-within);
+   - loops run on decorative layers and pseudo-elements only; nothing changes a box's size or place;
+   - phones (lite) get transform and opacity only; off (reduced motion, Save-Data) gets none of it.
+   Imported once, from components/solana/lp/LpDoorFrame.tsx: PoolsPage imports it, and every LP
+   surface reaches it through PoolFinder.
+   ═════════════════════════════════════════════════════════════════════════════════════════════ */
+
+@property --fx-solana-lp-a-spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+/* ─── 1. The pointer's light on the sheet's bands and on the door ───
+   The kit's own (styles/fx.css section 2): every one of these cards holds CardArt, and the kit lights
+   that art layer from inside, after its scrim, under the words, film or no film. The local copy
+   that once sat here (an ::after at z -1) lit each card a second time, so it is gone. */
+
+/* ─── 2. The plotter's pass: a band's top rule is inked in as it arrives ───
+   As on the second half's bands: a pen line runs left to right along the band's hairline as the
+   band comes into view, then lifts off. Once, on the clock, on the pseudo-element alone: the band
+   (curve/ui Card, or its own section, marked data-fx-reveal) is stamped data-fx-in by lib/fx.ts,
+   so the line is never left half drawn where the reader stops; a band on screen at load is drawn
+   as it always was. The read's waterline (section 3) names both classes and comes later, so it
+   still takes the layer while the card reads again. */
+html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] .fx-solana-lp-a-band[data-fx-in]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(90deg, #f5e4b8, var(--dwg-spot, #5ad1e6) 72%, transparent) left top / 100% 2px no-repeat;
+  transform-origin: 0 0;
+  opacity: 0;
+  animation: fx-solana-lp-a-plot 0.9s cubic-bezier(0.45, 0, 0.2, 1) 0.15s backwards;
+}
+@keyframes fx-solana-lp-a-plot {
+  0% { opacity: 1; transform: scaleX(0); }
+  72% { opacity: 1; transform: scaleX(1); }
+  100% { opacity: 0; transform: scaleX(1); }
+}
+
+/* ─── 3. The waterline: a read of the chain lands, and a line of light runs down what it read ───
+   Arbitrage (each fresh read of the list), each pool of Every position (its holders landing), in
+   the second half's scan beam's shape and timing (fx-solana-lp-b.css "The token's scan"). On a span
+   keyed to the read, so it runs once per read; under the words (z -1 in the card's or the row's own
+   stacking context). Transform and opacity only. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-sweep { z-index: -1; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-sweep::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    transparent calc(100% - 96px),
+    rgba(90, 209, 230, 0.2) calc(100% - 3px),
+    rgba(90, 209, 230, 0.95) calc(100% - 2px),
+    rgba(245, 228, 184, 0.9) calc(100% - 1px),
+    transparent 100%
+  );
+  opacity: 0;
+  transform: translate3d(0, -100%, 0);
+  animation: fx-solana-lp-a-waterline 1.3s cubic-bezier(0.45, 0, 0.2, 1) 0.1s backwards;
+}
+@keyframes fx-solana-lp-a-waterline {
+  0% { opacity: 1; transform: translate3d(0, -100%, 0); }
+  82% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(0, 0, 0); }
+}
+/* Open a pool while it reads again (aria-busy): the waterline runs on, until the answer lands.
+   Never while its form is open (an input, or the panel at any step, review and signing included):
+   nothing moves over a money form. Replaces the plotter's pass (the card is a band too: naming
+   both classes ties the pass's sheet-scoped rule, and this one comes later, so it wins). */
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-read.fx-solana-lp-a-band[aria-busy='true']:not(:has(input, [data-testid='lp-create-panel']))::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    transparent calc(100% - 96px),
+    rgba(90, 209, 230, 0.2) calc(100% - 3px),
+    rgba(90, 209, 230, 0.95) calc(100% - 2px),
+    rgba(245, 228, 184, 0.9) calc(100% - 1px),
+    transparent 100%
+  );
+  opacity: 0;
+  transform: translate3d(0, -100%, 0);
+  transform-origin: 50% 50%;
+  animation: fx-solana-lp-a-waterline 1.6s cubic-bezier(0.45, 0, 0.2, 1) 0.15s infinite backwards;
+}
+
+/* ─── 4. The LP door: water light over its picture, and a pulse round its frame while the pool is read ───
+   The door (LpDoorFrame) is where a room's Add SOL + coin opens its form, at the top of /pools. It
+   just opens: nothing here is an entrance of the door or its words. Its caustic layer is a span
+   after its CardArt (same z, drawn later: over the art, under the words, screen-blended, so it
+   only adds light). The water drifts by transform alone and settles while the form is in use. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-caustic::before {
+  content: '';
+  position: absolute;
+  inset: -35%;
+  pointer-events: none;
+  background:
+    radial-gradient(30% 22% at 24% 30%, rgba(90, 209, 230, 0.34), transparent 70%),
+    radial-gradient(26% 20% at 72% 58%, rgba(167, 139, 250, 0.28), transparent 70%),
+    radial-gradient(22% 16% at 46% 86%, rgba(34, 197, 94, 0.24), transparent 70%),
+    radial-gradient(14% 10% at 64% 18%, rgba(245, 228, 184, 0.2), transparent 70%);
+  opacity: 0.8;
+  transition: opacity 0.6s ease;
+  animation:
+    fx-solana-lp-a-drift 22s ease-in-out infinite alternate,
+    fx-solana-lp-a-light-in 0.9s ease-out backwards;
+  will-change: transform;
+}
+@keyframes fx-solana-lp-a-drift {
+  0% { transform: translate3d(-5%, -3%, 0) rotate(0deg) scale(1); }
+  50% { transform: translate3d(4%, 3%, 0) rotate(7deg) scale(1.07); }
+  100% { transform: translate3d(-2%, 5%, 0) rotate(-5deg) scale(1.02); }
+}
+@keyframes fx-solana-lp-a-light-in {
+  from { opacity: 0; }
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-solana-lp-a-door]:focus-within .fx-solana-lp-a-caustic::before {
+  opacity: 0.25;
+  animation-play-state: paused;
+}
+/* The frame's pulse: a comet of light runs the door's edge while "Reading this pool from the chain…"
+   is on it (computers), or the edge breathes (phones); when the form is drawn, it fades away. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-caustic::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(from var(--fx-solana-lp-a-spin), transparent 0deg, rgba(90, 209, 230, 0) 190deg, rgba(90, 209, 230, 0.9) 290deg, rgba(245, 228, 184, 0.95) 335deg, rgba(167, 139, 250, 0) 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 0.8s ease;
+}
+html[data-fx='full'] [data-fx-solana-lp-a-door]:has(> p[role='status']) .fx-solana-lp-a-caustic::after {
+  opacity: 1;
+  animation: fx-solana-lp-a-spin 2.6s linear infinite;
+}
+html[data-fx='lite'] [data-fx-solana-lp-a-door]:has(> p[role='status']) .fx-solana-lp-a-caustic::after {
+  opacity: 1;
+  animation: fx-solana-lp-a-breathe 1.8s ease-in-out infinite;
+}
+@keyframes fx-solana-lp-a-spin { to { --fx-solana-lp-a-spin: 360deg; } }
+@keyframes fx-solana-lp-a-breathe {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+
+/* ─── 5. A schedule row fills like a tank under the pointer ───
+   Arbitrage and Every position's rows are the sheet's schedule rows (a spot-ink bar a third of the
+   row's height at its left). Under the pointer or the keyboard the water rises to the top, as the
+   All pools rows' own does (dwg-pools.css). The bar is the row's background, so nothing moves.
+   Computers only: a background's size is repainted, and phones keep to transform and opacity. */
+html[data-fx='full'] .dwg-sheet[data-sheet='P'] .fx-solana-lp-a-row {
+  transition: background-size 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html[data-fx='full'] .dwg-sheet[data-sheet='P'] .fx-solana-lp-a-row:is(:hover, :focus-within) {
+  background-size: 3px 100% !important;
+}
+
+/* ─── 6. Your own row in Every position: its "You" mark breathes, as the sheet's live mark does ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-you { position: relative; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-you::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.3), 0 0 14px rgba(34, 197, 94, 0.32);
+  opacity: 0;
+  animation: fx-solana-lp-a-halo 3.2s ease-in-out infinite;
+}
+@keyframes fx-solana-lp-a-halo {
+  0%, 100% { opacity: 0; }
+  50% { opacity: 1; }
+}
+
+/* ─── 7. Add with one coin: the share bar's leading edge glows where the number lands ───
+   The bar's width is the panel's own (inline, with its own transition); this is light at its end,
+   inside the track's clip. It glints while the form rests and holds still while it is in use. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-share { position: relative; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-share::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 16px;
+  max-width: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(49, 208, 170, 0), rgba(225, 255, 246, 0.9));
+  animation: fx-solana-lp-a-glint 2.6s ease-in-out infinite;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-testid='lp-one-coin-panel']:focus-within .fx-solana-lp-a-share::after {
+  animation: none;
+  opacity: 0.85;
+}
+@keyframes fx-solana-lp-a-glint {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+/* ─── 8. A whole address unrolls like a measuring tape when it is opened (AddressRow) ───
+   Computers reveal it left to right (a clip); phones slide it in (transform and opacity). On
+   insertion only; the row is what it was once it has played. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-addr > [data-ui-row] {
+  animation: fx-solana-lp-a-unroll-lite 0.38s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+html[data-fx='full'] .fx-solana-lp-a-addr > [data-ui-row] {
+  animation: fx-solana-lp-a-unroll 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes fx-solana-lp-a-unroll-lite {
+  from { opacity: 0; transform: translate3d(-8px, 0, 0); }
+}
+@keyframes fx-solana-lp-a-unroll {
+  from { opacity: 0.25; clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+
+/* ─── 9. The Risks lists unfold line by line when they are opened ───
+   Keyed to details[open], so each opening plays it once and a closed list carries no animation. */
+html:is([data-fx='full'], [data-fx='lite']) details[open] > .fx-solana-lp-a-unfold > * {
+  animation: fx-solana-lp-a-line 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--fx-solana-lp-a-i, 0) * 45ms);
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-unfold > :nth-child(2) { --fx-solana-lp-a-i: 1; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-unfold > :nth-child(3) { --fx-solana-lp-a-i: 2; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-unfold > :nth-child(4) { --fx-solana-lp-a-i: 3; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-unfold > :nth-child(5) { --fx-solana-lp-a-i: 4; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-unfold > :nth-child(6) { --fx-solana-lp-a-i: 5; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-unfold > :nth-child(7) { --fx-solana-lp-a-i: 6; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-a-unfold > :nth-child(n + 8) { --fx-solana-lp-a-i: 7; }
+@keyframes fx-solana-lp-a-line {
+  from { opacity: 0; transform: translate3d(0, -5px, 0); }
+}
+
+/* ─── 10. Off means off, even before the tier is read ─── */
+@media (prefers-reduced-motion: reduce) {
+  .fx-solana-lp-a-band::before,
+  .fx-solana-lp-a-read::before,
+  .fx-solana-lp-a-sweep::before,
+  .fx-solana-lp-a-caustic::before,
+  .fx-solana-lp-a-caustic::after,
+  .fx-solana-lp-a-you::after,
+  .fx-solana-lp-a-share::after,
+  .fx-solana-lp-a-addr > [data-ui-row],
+  .fx-solana-lp-a-unfold > * {
+    animation: none !important;
+  }
+}

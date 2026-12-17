@@ -1135,6 +1135,8 @@ function CreateInner({
                   type="button"
                   className="min-h-[44px] font-bold underline underline-offset-4 aria-disabled:opacity-60"
                   aria-disabled={priceReading}
+                  // A read, not a payment: a blade of light on hover, never while it reads. The rest of the form stays still.
+                  data-fx-sheen={priceReading ? undefined : ''}
                   onClick={readMarketAgain}
                 >
                   Read the market price again

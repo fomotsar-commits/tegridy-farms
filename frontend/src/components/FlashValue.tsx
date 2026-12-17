@@ -42,7 +42,10 @@ export function FlashValue({ value, children }: FlashValueProps) {
   }, [flash]);
 
   return (
+    // FX: the tick's halo and trace, in the flash colour (styles/fx-charts-numbers.css). The attribute
+    // only names the flash already in state; with the layer off it draws nothing.
     <span
+      data-fx-charts-numbers-flash={flash ?? ''}
       style={{
         display: 'inline-block',
         transition: 'color 0.15s ease, transform 0.15s ease',

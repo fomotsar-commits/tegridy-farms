@@ -1,0 +1,386 @@
+/* ═══ FX: THE SOLANA CURVE (/curve-launch, /curve-launch/:mint, /eth-curve/:token; area key: curve-solana) ═══
+   The FX layer's own language (styles/fx.css, lib/fx.ts) on our own bonding curve. Its signature is
+   the curve itself, drawn in light: across the launch page's hero art, under each launch page's
+   title, and along every graduation bar, a bead of light rides up toward graduation. Around it, the
+   house's grammar: a hairline that runs along a card while the chain is read, an edge that ignites
+   when the chain answers, a comet on the edge of the card you act from, gold for a graduated coin.
+
+   Rules this file keeps:
+   - Every rule sits under html[data-fx='full'] or html:is([data-fx='full'], [data-fx='lite']):
+     reduced motion and Save-Data (data-fx='off') get none of it, and nothing applies before the
+     layer boots. The arc and title layers are empty spans / pseudo-elements: off, they draw nothing.
+   - Phones (lite) get transform and opacity only. Clip-path draws, moving beads, the orbit and
+     text glows are computers' (full).
+   - No word, number, input or button moves. The trade and create cards get light on their EDGE
+     only, and it settles and holds still while their form is in use (:focus-within); it is gone
+     while a review or a signature is on screen (the class is only there while the form is idle).
+   - Entrances end on the element's own style (fill `backwards`, or a pseudo whose rest is
+     invisible): once played, no animation is in effect and no transform is left on any box.
+   - Decorative layers are pointer-free, absolutely positioned inside an already positioned box:
+     nothing moves, grows or overflows at rest.
+   Imported once, from components/solana/curve/CurveStateCard.tsx (both Solana curve pages load it).
+   ═════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* The curve, as a mask: a bonding curve's shape (flat, then steepening toward graduation). The
+   stroke keeps its width however the box is stretched (non-scaling-stroke). */
+html:is([data-fx='full'], [data-fx='lite']) {
+  --fx-curve-solana-arc-line: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 200' preserveAspectRatio='none'><path d='M-8 196 C 140 194 282 168 408 10' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' vector-effect='non-scaling-stroke'/></svg>");
+  --fx-curve-solana-arc-glow: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 200' preserveAspectRatio='none'><filter id='b' x='-10%' y='-30%' width='120%' height='160%'><feGaussianBlur stdDeviation='4'/></filter><path d='M-8 196 C 140 194 282 168 408 10' fill='none' stroke='white' stroke-width='9' stroke-linecap='round' vector-effect='non-scaling-stroke' filter='url(%23b)'/></svg>");
+  --fx-curve-solana-arc-bead: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 200' preserveAspectRatio='none'><path d='M-8 196 C 140 194 282 168 408 10' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' vector-effect='non-scaling-stroke'/></svg>");
+  --fx-curve-solana-title-line: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 176 12' preserveAspectRatio='none'><path d='M1 11 C 76 11 128 9.5 175 1.2' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' vector-effect='non-scaling-stroke'/></svg>");
+  --fx-curve-solana-ink: linear-gradient(90deg, rgba(139, 92, 246, 0.15) 0%, rgba(139, 92, 246, 0.9) 18%, rgba(49, 208, 170, 0.95) 58%, rgba(212, 168, 67, 1) 94%);
+}
+
+/* ─── 1. The curve in light over the launch page's hero (pages/CurveLaunchPage.tsx DeploymentBanner).
+   A layer in the banner's art, after its scrim and the art's live light, under its words (z 10).
+   Phones: it fades in, still. Computers: it draws itself from the flat start to the steep end,
+   then a bead of light rides up it toward graduation, now and then.
+   One box: its colour is the venue's ink (purple at the flat start, teal, gold at graduation),
+   shown through two mask layers, the thin line and a wide soft glow of the same curve. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-curve-solana-arc {
+  mix-blend-mode: screen;
+  opacity: 0.62;
+  background: var(--fx-curve-solana-ink);
+  -webkit-mask:
+    var(--fx-curve-solana-arc-line) 0 0 / 100% 100% no-repeat,
+    var(--fx-curve-solana-arc-glow) 0 0 / 100% 100% no-repeat;
+  mask:
+    var(--fx-curve-solana-arc-line) 0 0 / 100% 100% no-repeat,
+    var(--fx-curve-solana-arc-glow) 0 0 / 100% 100% no-repeat;
+  animation: fx-curve-solana-fade 1.2s ease-out 0.3s backwards;
+}
+html[data-fx='full'] .fx-curve-solana-arc {
+  animation: fx-curve-solana-draw 1.7s cubic-bezier(0.65, 0, 0.35, 1) 0.35s backwards;
+}
+/* The bead: a band of light crossing the box, seen only where the curve is (its own mask, inside
+   the host's), so it climbs the curve and speeds up as the curve steepens. */
+html[data-fx='full'] .fx-curve-solana-arc::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 246, 222, 1) 50%, transparent) no-repeat;
+  background-size: 12% 100%;
+  background-position: -20% 0;
+  opacity: 0;
+  -webkit-mask: var(--fx-curve-solana-arc-bead) 0 0 / 100% 100% no-repeat;
+  mask: var(--fx-curve-solana-arc-bead) 0 0 / 100% 100% no-repeat;
+  animation: fx-curve-solana-bead 6.5s cubic-bezier(0.55, 0, 0.75, 1) 2.2s infinite;
+}
+@keyframes fx-curve-solana-fade {
+  from { opacity: 0; }
+}
+@keyframes fx-curve-solana-draw {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@keyframes fx-curve-solana-bead {
+  0% { opacity: 0; background-position: -20% 0; }
+  4% { opacity: 1; }
+  36% { opacity: 1; background-position: 115% 0; }
+  40%, 100% { opacity: 0; background-position: 115% 0; }
+}
+
+/* ─── 2. The curve under a launch's title (pages/CurveLaunchDetailPage.tsx, pages/CurveTokenPage.tsx).
+   A small bonding curve in the reading line's colours, in the title's own bottom margin: the title
+   does not move or grow. Phones: it rises in. Computers: it draws itself, and a bead climbs it. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-curve-solana-title {
+  position: relative;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-curve-solana-title::after,
+html[data-fx='full'] .fx-curve-solana-title::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -13px;
+  width: min(11rem, 62%);
+  height: 12px;
+  pointer-events: none;
+  -webkit-mask: var(--fx-curve-solana-title-line) 0 0 / 100% 100% no-repeat;
+  mask: var(--fx-curve-solana-title-line) 0 0 / 100% 100% no-repeat;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-curve-solana-title::after {
+  background: linear-gradient(90deg, #8b5cf6, #31d0aa 55%, #d4a843);
+  animation: fx-curve-solana-arrive 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.45s backwards;
+}
+html[data-fx='full'] .fx-curve-solana-title::after {
+  animation: fx-curve-solana-draw 1.2s cubic-bezier(0.65, 0, 0.35, 1) 0.45s backwards;
+}
+html[data-fx='full'] .fx-curve-solana-title::before {
+  z-index: 1;
+  background: linear-gradient(90deg, transparent, #fff 50%, transparent) no-repeat;
+  background-size: 22% 100%;
+  background-position: -30% 0;
+  opacity: 0;
+  animation: fx-curve-solana-bead 7.5s cubic-bezier(0.55, 0, 0.75, 1) 2.6s infinite;
+}
+@keyframes fx-curve-solana-arrive {
+  from { opacity: 0; transform: translate3d(0, 5px, 0); }
+}
+
+/* ─── 3. Raised toward graduation (components/solana/curve/CurveStateCard.tsx). The bar fills in
+   from nothing to its reading when the curve is read; on computers a glint rides the filled part
+   toward its leading edge, where a point of light breathes. All of it inside the bar's own track
+   (overflow hidden): the bar keeps its size, its colour and its inline width. The reading beside
+   it glows once as it lands; a number never moves. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-curve-solana-fill {
+  position: relative;
+  overflow: hidden;
+  transform-origin: 0 50%;
+  animation: fx-curve-solana-fill 1.3s cubic-bezier(0.22, 1, 0.36, 1) 0.25s backwards;
+}
+@keyframes fx-curve-solana-fill {
+  from { transform: scaleX(0); }
+}
+html[data-fx='full'] .fx-curve-solana-fill::before,
+html[data-fx='full'] .fx-curve-solana-fill::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+html[data-fx='full'] .fx-curve-solana-fill::after {
+  left: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent);
+  transform: translate3d(-110%, 0, 0);
+  animation: fx-curve-solana-glint 3.4s cubic-bezier(0.45, 0, 0.25, 1) 1.7s infinite;
+}
+html[data-fx='full'] .fx-curve-solana-fill::before {
+  right: 0;
+  width: 14px;
+  background: linear-gradient(90deg, transparent, rgba(255, 250, 235, 0.95));
+  animation: fx-curve-solana-breathe 1.8s ease-in-out 1.6s infinite alternate backwards;
+}
+@keyframes fx-curve-solana-glint {
+  0% { transform: translate3d(-110%, 0, 0); }
+  45%, 100% { transform: translate3d(240%, 0, 0); }
+}
+@keyframes fx-curve-solana-breathe {
+  from { opacity: 0.25; }
+  to { opacity: 1; }
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-curve-solana-figure {
+  animation: fx-curve-solana-count 1.4s ease-out 0.3s backwards;
+}
+html[data-fx='full'] .fx-curve-solana-figure {
+  animation-name: fx-curve-solana-count-glow;
+}
+@keyframes fx-curve-solana-count {
+  from { opacity: 0.35; }
+}
+@keyframes fx-curve-solana-count-glow {
+  from { opacity: 0.35; text-shadow: 0 0 16px rgba(49, 208, 170, 0.95), 0 0 4px rgba(255, 255, 255, 0.9); }
+}
+
+/* ─── 4. The program's badge (DeploymentBanner): while the page asks the chain, a scan of light
+   crosses it; when the chain answers DEPLOYED, a ring of its own green goes out from it, twice.
+   Transform and opacity only. The badge keeps its size, colours and words. ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-curve-solana-probe] {
+  position: relative;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-curve-solana-probe='checking'] {
+  overflow: hidden;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-curve-solana-probe='checking']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transform: translate3d(-110%, 0, 0);
+  animation: fx-curve-solana-scan 1.3s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes fx-curve-solana-scan {
+  to { transform: translate3d(110%, 0, 0); }
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-curve-solana-probe='deployed']::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 0 0 1px rgba(110, 231, 183, 0.9), 0 0 10px rgba(52, 211, 153, 0.7);
+  animation: fx-curve-solana-ping 1.6s cubic-bezier(0, 0, 0.2, 1) 0.15s 2;
+}
+@keyframes fx-curve-solana-ping {
+  0% { opacity: 0.9; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.45); }
+}
+
+/* ─── 5. A card that is reading the chain (the launch-and-trade check, the launch list, the pool
+   read): a hairline of light runs along its top edge until the answer lands. Inside the card's
+   own clip (the curve cards are overflow-hidden), transform only. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-curve-solana-reading::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 45%;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.95) 35%, rgba(49, 208, 170, 0.95) 65%, transparent);
+  box-shadow: 0 0 8px rgba(49, 208, 170, 0.55);
+  transform: translate3d(-100%, 0, 0);
+  animation: fx-curve-solana-read 1.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes fx-curve-solana-read {
+  to { transform: translate3d(225%, 0, 0); }
+}
+
+/* ─── 6. The chain says open (WriteGateBanner): the card's edge ignites in green, once. Its edge
+   only (an inset ring), so it never lies over a word; at rest it is invisible. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-curve-solana-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: inset 0 0 0 1px rgba(110, 231, 183, 0.85), inset 0 0 24px -8px rgba(52, 211, 153, 0.75);
+  animation: fx-curve-solana-ignite 1.7s ease-out 0.2s;
+}
+@keyframes fx-curve-solana-ignite {
+  0% { opacity: 0; }
+  30% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* ─── 7. The card you act from (the create form, the curve's trade card, the pool's trade card,
+   while their form is idle): a comet of light rides the card's edge, a 1.5px ring cut out by a
+   mask, just inside its border, never over the form. It holds still and dims while the form is
+   in use. Computers with a mouse only: tablets stop infinite card animations for the battery
+   (index.css), phones get the kit's light alone. ─── */
+@media (hover: hover) and (pointer: fine) {
+  @supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
+    html[data-fx='full'] .fx-curve-solana-orbit::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1.5px;
+      pointer-events: none;
+      background: conic-gradient(
+        from var(--fx-spin),
+        transparent 0turn 0.56turn,
+        rgba(139, 92, 246, 0.5) 0.78turn,
+        rgba(49, 208, 170, 0.85) 0.9turn,
+        rgba(255, 236, 190, 0.95) 0.98turn,
+        transparent 1turn
+      );
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+      opacity: 0.8;
+      transition: opacity 0.6s ease;
+      will-change: transform;
+      animation: fx-curve-solana-orbit 10s linear infinite;
+    }
+    html[data-fx='full'] .fx-curve-solana-orbit:focus-within::before {
+      opacity: 0.22;
+      animation-play-state: paused;
+    }
+  }
+}
+@keyframes fx-curve-solana-orbit {
+  from { --fx-spin: 0deg; }
+  to { --fx-spin: 360deg; }
+}
+
+/* ─── 8. A graduated coin (GraduationPanel's "Graduated", the EVM token page's graduated card):
+   its edge ignites in gold once as it arrives; on computers a gold comet runs round it while the
+   pointer is on it. Edge only, never over its words or its doors. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-curve-solana-graduated::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: inset 0 0 0 1px rgba(245, 215, 140, 0.9), inset 0 0 28px -8px rgba(212, 168, 67, 0.8);
+  animation: fx-curve-solana-ignite 2s ease-out 0.35s;
+}
+@media (hover: hover) and (pointer: fine) {
+  @supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
+    html[data-fx='full'] .fx-curve-solana-graduated::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1.5px;
+      pointer-events: none;
+      background: conic-gradient(
+        from var(--fx-spin),
+        transparent 0turn 0.6turn,
+        rgba(212, 168, 67, 0.55) 0.82turn,
+        rgba(255, 236, 190, 1) 0.97turn,
+        transparent 1turn
+      );
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+    html[data-fx='full'] .fx-curve-solana-graduated:hover::before {
+      opacity: 1;
+      animation: fx-curve-solana-orbit 3.2s linear infinite;
+    }
+  }
+}
+
+/* ─── 9. A launch in the list (LaunchList): the kit's pointer light and tap ring (fx.css
+   [data-fx-surface]) lie under the row's words, not over them: z -1 in the row's own stacking
+   context. On computers the row's edge takes the venue's colours while the pointer is on it. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-curve-solana-row {
+  position: relative;
+  isolation: isolate;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-curve-solana-row[data-fx-surface]::after {
+  z-index: -1;
+}
+@supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
+  html[data-fx='full'] .fx-curve-solana-row::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    background: linear-gradient(120deg, rgba(167, 139, 250, 0.75), rgba(49, 208, 170, 0.6) 50%, rgba(212, 168, 67, 0.55));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    opacity: 0;
+    transition: opacity 0.35s ease;
+  }
+  html[data-fx='full'] .fx-curve-solana-row[data-fx-hot]::before {
+    opacity: 1;
+  }
+}
+/* The list's "Show more" takes the kit's sheen, but never while it is busy loading. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-curve-solana-list [data-fx-sheen][aria-disabled='true']:not([data-fx-press]) {
+  background-image: none !important;
+}
+
+/* ─── 10. Off means off ─── */
+@media (prefers-reduced-motion: reduce) {
+  html .fx-curve-solana-arc,
+  html .fx-curve-solana-arc::after,
+  html .fx-curve-solana-title::before,
+  html .fx-curve-solana-title::after,
+  html .fx-curve-solana-fill,
+  html .fx-curve-solana-fill::before,
+  html .fx-curve-solana-fill::after,
+  html .fx-curve-solana-figure,
+  html [data-fx-curve-solana-probe]::after,
+  html .fx-curve-solana-reading::before,
+  html .fx-curve-solana-open::after,
+  html .fx-curve-solana-orbit::before,
+  html .fx-curve-solana-graduated::before,
+  html .fx-curve-solana-graduated::after {
+    animation: none !important;
+  }
+}

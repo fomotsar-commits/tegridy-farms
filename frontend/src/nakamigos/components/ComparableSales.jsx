@@ -111,7 +111,7 @@ export default function ComparableSales({ nft, allTokens }) {
           Avg: <Eth size={9} />{avgPrice.toFixed(4)}
         </span>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <div className="fx-marketplace-a-resolve" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         {sales.map((sale, i) => (
           <div
             key={sale.hash ? `${sale.hash}-${i}` : `${sale.token?.id}-${i}`}

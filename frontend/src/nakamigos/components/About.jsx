@@ -54,7 +54,7 @@ const JUNGLEBAY_EXTRA_LINKS = [
 // ═══ SECTION HEADING ═══
 function SectionHeading({ children }) {
   return (
-    <h3 style={{
+    <h3 className="fx-marketplace-a-pen" style={{
       fontFamily: "var(--pixel)", fontSize: 12, color: "var(--naka-blue)",
       letterSpacing: "0.06em", marginBottom: 24,
     }}>
@@ -139,7 +139,7 @@ export default function About({ stats, onNavigateGallery, onFilterGallery }) {
           </div>
         )}
 
-        <div style={{
+        <div className="fx-marketplace-a-rule" style={{
           width: 60, height: 3,
           background: "linear-gradient(90deg, var(--naka-blue), transparent)",
           marginBottom: 28, borderRadius: 3,
@@ -205,7 +205,7 @@ export default function About({ stats, onNavigateGallery, onFilterGallery }) {
 
       {/* Live Stats */}
       {statCards.length > 0 && (
-        <div style={{
+        <div className="fx-marketplace-a-ticks" style={{
           marginTop: 36,
           display: "grid",
           gridTemplateColumns: `repeat(${Math.min(statCards.length, 4)}, 1fr)`,
@@ -230,7 +230,7 @@ export default function About({ stats, onNavigateGallery, onFilterGallery }) {
                   </span>
                 )}
               </div>
-              <div style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 600, color: value != null ? color : "var(--text-muted)" }}>
+              <div className="fx-marketplace-a-fig" style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 600, color: value != null ? color : "var(--text-muted)" }}>
                 {value != null ? `${value}${suffix}` : "\u2014"}
               </div>
             </div>
@@ -242,7 +242,7 @@ export default function About({ stats, onNavigateGallery, onFilterGallery }) {
       {isNakamigos && (
         <div style={{ marginTop: 40 }}>
           <SectionHeading>CHARACTER TYPES (12)</SectionHeading>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 10 }}>
+          <div className="fx-stagger" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 10 }}>
             {CHARACTER_TYPES.map(({ name, count, percentage, description, isHuman }) => {
               const isUltra = count <= 36;
               const isRare = count <= 868 && !isUltra;
@@ -295,7 +295,7 @@ export default function About({ stats, onNavigateGallery, onFilterGallery }) {
       {!isJungleBay && lore?.ecosystem?.length > 0 && (
         <div style={{ marginTop: 36 }}>
           <SectionHeading>ECOSYSTEM</SectionHeading>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10 }}>
+          <div className="fx-stagger" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10 }}>
             {lore.ecosystem.map(({ name, supply, chain, description }) => (
               <div key={name} style={{
                 background: "var(--surface)", padding: "18px 16px", borderRadius: 6,
@@ -331,7 +331,7 @@ export default function About({ stats, onNavigateGallery, onFilterGallery }) {
       {facts?.length > 0 && (
         <div style={{ marginTop: 36 }}>
           <SectionHeading>DID YOU KNOW?</SectionHeading>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 8 }}>
+          <div className="fx-stagger" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 8 }}>
             {facts.slice(0, 8).map((fact, i) => (
               <div key={i} style={{
                 background: "var(--surface)", padding: "14px 16px", borderRadius: 4,
@@ -346,7 +346,7 @@ export default function About({ stats, onNavigateGallery, onFilterGallery }) {
       )}
 
       {/* Contract Info */}
-      <div className="about-meta-grid">
+      <div className="about-meta-grid fx-stagger">
         {contractMeta.map(([k, v]) => (
           <div key={k} style={{ background: "var(--surface)", padding: "20px 22px" }}>
             <div style={{
@@ -367,7 +367,7 @@ export default function About({ stats, onNavigateGallery, onFilterGallery }) {
       {/* Links */}
       <div className="about-links">
         {dedupedLinks.map(([label, url]) => (
-          <a key={label} href={url} target="_blank" rel="noopener noreferrer" className="about-link">
+          <a key={label} href={url} target="_blank" rel="noopener noreferrer" className="about-link fx-marketplace-a-trace">
             {label} {"\u2197"}
           </a>
         ))}

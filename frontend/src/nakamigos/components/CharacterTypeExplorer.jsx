@@ -337,20 +337,21 @@ export default function CharacterTypeExplorer({ tokens, listings, onFilterGaller
     <div style={S.wrapper}>
       {/* ── Section Header ── */}
       <div style={{ marginBottom: 28 }}>
-        <div style={S.sectionTitle}>CHARACTER TYPES</div>
+        <div className="fx-marketplace-a-pen" style={S.sectionTitle}>CHARACTER TYPES</div>
         <div style={S.sectionSubtitle}>
           12 distinct character types across 20,000 Nakamigos. Click to filter the gallery.
         </div>
       </div>
 
       {/* ── 1. Type Grid ── */}
-      <div style={S.typeGrid}>
+      <div className="fx-stagger" style={S.typeGrid}>
         {CHARACTER_TYPES.map((type) => {
           const isHov = hovered === type.name;
           const floor = typeFloors[type.name];
           return (
             <div
               key={type.name}
+              className="fx-marketplace-a-trace"
               style={{
                 ...S.typeCard(type.name),
                 background: isHov ? "var(--surface-hover)" : S.typeCard(type.name).background,
@@ -392,7 +393,7 @@ export default function CharacterTypeExplorer({ tokens, listings, onFilterGaller
         <div style={{ ...S.sectionSubtitle, textAlign: "left", marginBottom: 12 }}>
           Community-discovered variants of the Ninja Hat/Helmet trait.
         </div>
-        <div style={S.ninjaRow}>
+        <div className="fx-stagger" style={S.ninjaRow}>
           {NINJA_SUBTYPES.map((ninja) => (
             <div key={ninja.name} style={S.ninjaCard(ninja.color)}>
               <div style={S.ninjaDot(ninja.color)} />
@@ -425,7 +426,7 @@ export default function CharacterTypeExplorer({ tokens, listings, onFilterGaller
       {/* ── 3. Rare Combos ── */}
       <div style={S.subSection}>
         <div style={S.subTitle}>Ultra-Rare Trait Combinations</div>
-        <div style={S.comboRow}>
+        <div className="fx-stagger" style={S.comboRow}>
           {RARE_COMBOS.map((combo) => (
             <div key={combo.name} style={S.comboCard}>
               <div style={S.comboIcon}>{"\u2728"}</div>
@@ -441,7 +442,7 @@ export default function CharacterTypeExplorer({ tokens, listings, onFilterGaller
       </div>
 
       {/* ── 4. Distribution Chart ── */}
-      <div style={S.chartWrap}>
+      <div className="fx-marketplace-a-bars" style={S.chartWrap}>
         <div style={S.subTitle}>Population Distribution</div>
         <div style={{ ...S.sectionSubtitle, textAlign: "left", marginBottom: 16 }}>
           Horizontal bar chart of all 12 character types by supply.
@@ -454,7 +455,7 @@ export default function CharacterTypeExplorer({ tokens, listings, onFilterGaller
                 {type.name}
               </div>
               <div style={S.barTrack}>
-                <div style={S.barFill(pct, type.name)} />
+                <div className="fx-marketplace-a-fill" style={S.barFill(pct, type.name)} />
               </div>
               <div style={S.barPct}>
                 {type.count.toLocaleString()} ({type.percentage}%)

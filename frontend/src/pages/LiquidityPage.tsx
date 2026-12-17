@@ -32,7 +32,7 @@ export default function LiquidityPage() {
         <EvmPoolsSection chainId={chainId} formChainId={liquidityChainId} onSheet />
       </div>
 
-      <section className="relative isolate rounded-2xl p-6 mt-6" data-dwg="band">
+      <section className="relative isolate rounded-2xl p-6 mt-6" data-dwg="band" data-fx-rise="" data-fx-surface="" data-fx-pools-under="" data-fx-pools-band="">
         {/* The primer's own art slot, as before this page was rebuilt: what the owner placed there stays there. */}
         <CardArt pageId="liquidity" idx={2} />
         <h2 className="heading-luxury text-lg text-white mb-3">No lock. Take it out when you want.</h2>

@@ -652,7 +652,7 @@ export default function TraitExplorer({ tokens, onPick, wallet, onConnect, addTo
   return (
     <section style={S.page}>
       {/* ── Title ── */}
-      <div style={S.header}>
+      <div className="fx-marketplace-b-rule" style={S.header}>
         <div style={S.title}>{collection.name} TRAITS</div>
         <div style={S.subtitle}>
           Discover rarity across every trait. Click any value to browse matching NFTs.
@@ -660,18 +660,18 @@ export default function TraitExplorer({ tokens, onPick, wallet, onConnect, addTo
       </div>
 
       {/* ── Summary Stats Panel ── */}
-      <div style={S.statsPanel}>
+      <div className="fx-marketplace-b-grid" style={S.statsPanel}>
         <div style={S.statCard}>
           <div style={S.statLabel}>Categories</div>
-          <div style={S.statValue}>{summaryStats.totalCategories}</div>
+          <div className="fx-marketplace-b-tick" style={S.statValue}>{summaryStats.totalCategories}</div>
         </div>
         <div style={S.statCard}>
           <div style={S.statLabel}>Unique Values</div>
-          <div style={S.statValue}>{summaryStats.totalUniqueValues}</div>
+          <div className="fx-marketplace-b-tick" style={S.statValue}>{summaryStats.totalUniqueValues}</div>
         </div>
         <div style={S.statCard}>
           <div style={S.statLabel}>Tokens Loaded</div>
-          <div style={S.statValue}>{tokens.length.toLocaleString()}</div>
+          <div className="fx-marketplace-b-tick" style={S.statValue}>{tokens.length.toLocaleString()}</div>
           {stats?.supply && tokens.length < stats.supply && (
             <div style={{ ...S.statLabel, marginTop: 2, color: "var(--naka-blue)" }}>
               of {stats.supply.toLocaleString()} supply (trait % from loaded sample)
@@ -771,7 +771,7 @@ export default function TraitExplorer({ tokens, onPick, wallet, onConnect, addTo
               </div>
 
               {/* Trait Rows */}
-              <div style={S.cardBody}>
+              <div className="fx-marketplace-b-seq" style={S.cardBody}>
                 {visibleValues.map((v) => {
                   const floorPrice = traitFloors[`${category.key}::${v.value}`];
                   const color = rarityColor(v.pct);
@@ -818,7 +818,7 @@ export default function TraitExplorer({ tokens, onPick, wallet, onConnect, addTo
 
                       {/* Progress bar */}
                       <div style={S.barOuter}>
-                        <div style={S.barInner(v.pct, color)} />
+                        <div className="fx-marketplace-b-meter" style={S.barInner(v.pct, color)} />
                       </div>
                     </div>
                   );

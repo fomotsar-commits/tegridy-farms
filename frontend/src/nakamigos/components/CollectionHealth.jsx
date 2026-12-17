@@ -60,6 +60,7 @@ function Sparkline({ data, width = 80, height = 28, color = "var(--gold)", fillA
   return (
     <canvas
       ref={canvasRef}
+      className="fx-marketplace-a-sweep"
       style={{ width, height, display: "block" }}
     />
   );
@@ -78,6 +79,7 @@ function HealthCircle({ score, size = 100 }) {
       <circle cx="50" cy="50" r={radius} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="6" />
       {/* Progress arc */}
       <circle
+        className="fx-marketplace-a-arc"
         cx="50" cy="50" r={radius} fill="none"
         stroke={color} strokeWidth="6" strokeLinecap="round"
         strokeDasharray={circumference} strokeDashoffset={offset}
@@ -402,7 +404,7 @@ export default function CollectionHealth({ stats, activities }) {
       }}>
         Collection Health
       </h3>
-      <div style={{ width: 40, height: 2, background: "linear-gradient(90deg, var(--gold), transparent)", marginBottom: 20 }} />
+      <div className="fx-marketplace-a-rule" style={{ width: 40, height: 2, background: "linear-gradient(90deg, var(--gold), transparent)", marginBottom: 20 }} />
 
       {/* ── 1. HEALTH SCORE CARD ── */}
       <div className="analytics-panel" style={{ marginBottom: 20 }}>
@@ -439,7 +441,7 @@ export default function CollectionHealth({ stats, activities }) {
       </div>
 
       {/* ── 2. KEY METRICS ROW ── */}
-      <div style={{
+      <div className="fx-stagger" style={{
         display: "grid",
         gridTemplateColumns: "repeat(auto-fill, minmax(155px, 1fr))",
         gap: 12,
@@ -535,7 +537,7 @@ export default function CollectionHealth({ stats, activities }) {
       </div>
 
       {/* ── 3-6: DETAIL PANELS ── */}
-      <div className="health-detail-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+      <div className="health-detail-grid fx-stagger" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
 
         {/* ── 3. BUYER vs SELLER RATIO ── */}
         <div className="analytics-panel">

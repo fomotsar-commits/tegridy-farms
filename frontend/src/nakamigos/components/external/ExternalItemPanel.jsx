@@ -63,7 +63,7 @@ export default function ExternalItemPanel({ collection, item, onClose, listing =
             <button ref={closeRef} type="button" className="modal-close" onClick={onClose} aria-label="Close">{"\u2715"}</button>
           </div>
 
-          <div className="ext-facts">
+          <div className="ext-facts fx-marketplace-b-rows">
             <Fact label="Chain">{chainLabel(collection)}</Fact>
             <Fact label="Standard">{standardLabel(collection)}</Fact>
             {collection.contract && (

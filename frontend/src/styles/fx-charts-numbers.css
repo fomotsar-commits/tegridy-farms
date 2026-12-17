@@ -1,0 +1,358 @@
+/* ═══ FX: CHARTS AND MOVING NUMBERS (area key: charts-numbers) ══════════════════════════════════
+   The FX layer's own language (styles/fx.css, lib/fx.ts) on the venue's instruments: the candles on
+   /chart, the price chart on the dashboard and in a room's market, and the small live figures the
+   home and the dashboard carry (a counted figure, a price that flashes, a sparkline, the live dot).
+   - A read that lands is a sequence: a front of light sweeps the plot left to right and each candle
+     rises as it passes; the status card's edge lights once; a figure counted up from nothing glows
+     as it lands.
+   - What is live looks live: the newest candle, still filling at the source, breathes; a sparkline
+     draws itself and its live end lights; the live dot turns a slow sweep of light.
+   - A pool or timeframe change on /chart melts (ChartPage / IndexedVenueChart -> lib/fx fxMorph):
+     the lit timeframe chip glides to the one pressed and the pair's name rolls.
+   Rules this file keeps:
+   - Every rule sits under html[data-fx='full'] or html:is([data-fx='full'], [data-fx='lite']):
+     reduced motion and Save-Data (data-fx='off') get none of it.
+   - Phones (lite) get transform and opacity only; text-shadow, filter and stroke drawing are
+     computers' (full). The breathing loops are for computers with a mouse.
+   - Entrances use fill backwards (or none, on a layer whose rest is invisible): once played, no
+     animation is in effect and no transform is left on any box.
+   - Decorative layers are aria-hidden, pointer-free and absolutely positioned inside an already
+     positioned box: nothing moves, grows or overflows at rest. No digit, no control is touched.
+   Imported once, from components/PulseDot.tsx: the layout's LiveActivity pill imports PulseDot, so
+   this sheet rides the entry stylesheet and every route has it from the first frame.
+   ═════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ─── 1. The sweep: a front of light crosses the plot as a read lands (CandleChart, PriceChart) ───
+   The host span is the plot's size and clips; its ::before is a full-width layer whose right edge
+   is the front (a bright line with a long trail of the venue's colours), travelling left to right
+   at an even pace so the candles below can rise exactly as it reaches them. Screen-blended over
+   the plot: it only adds light. At rest it is invisible and has no animation in effect. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-charts-numbers-sweep::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(139, 92, 246, 0.05) 58%, rgba(49, 208, 170, 0.16) 86%, rgba(255, 236, 190, 0.5) 98.4%, rgba(255, 255, 255, 0.9) 99.4%, transparent 100%);
+  animation: fx-charts-numbers-sweep 1.35s linear 0.05s backwards;
+}
+@keyframes fx-charts-numbers-sweep {
+  0% { opacity: 1; transform: translate3d(-100%, 0, 0); }
+  81.5% { opacity: 1; transform: translate3d(0, 0, 0); }
+  100% { opacity: 0; transform: translate3d(0, 0, 0); }
+}
+
+/* ─── 2. The candles rise behind the sweep (CandleChart) ───
+   Each candle and each gap carries --fx-charts-numbers-t, its place across the plot (0 to 1), so it
+   arrives as the front passes it: 1.1 s is the front's crossing above. Phones fade them in;
+   computers grow each candle out of its own middle as well. Gaps only fade: a gap is not a price. */
+html:is([data-fx='full'], [data-fx='lite']) :is(.fx-charts-numbers-candle, .fx-charts-numbers-gap) {
+  animation: fx-charts-numbers-appear 0.5s ease-out calc(0.05s + var(--fx-charts-numbers-t, 0) * 1.1s) backwards;
+}
+html[data-fx='full'] .fx-charts-numbers-candle {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation-name: fx-charts-numbers-grow;
+  animation-duration: 0.6s;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes fx-charts-numbers-appear {
+  from { opacity: 0; }
+}
+@keyframes fx-charts-numbers-grow {
+  from { opacity: 0; transform: scaleY(0.12); }
+}
+
+/* ─── 3. The newest candle, when the source may still be filling it, breathes (CandleChart) ───
+   Only where the chart already marks that bucket open (its dashed body): the light says the same
+   thing the dashes do. Computers with a mouse; it starts once the candles have risen. */
+@media (hover: hover) and (pointer: fine) {
+  html[data-fx='full'] .fx-charts-numbers-open {
+    animation: fx-charts-numbers-breathe 2.4s ease-in-out 1.5s infinite alternate;
+  }
+}
+@keyframes fx-charts-numbers-breathe {
+  from { filter: drop-shadow(0 0 0 rgba(255, 255, 255, 0)); }
+  to { filter: drop-shadow(0 0 3.5px rgba(255, 255, 255, 0.7)); }
+}
+
+/* ─── 4. The status card (ChartStatus) ───
+   While a source is read, a blade of light crosses the card's art, under its words (the layer sits
+   just above CardArt, at the art's own depth, and blends as a group with it). When the read lands
+   ready, the card's edge lights once in the card's own green. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-charts-numbers-reading {
+  mix-blend-mode: screen;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-charts-numbers-reading::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 30%, rgba(167, 139, 250, 0.16) 44%, rgba(49, 208, 170, 0.2) 50%, rgba(255, 255, 255, 0.1) 53%, transparent 66%);
+  transform: translate3d(-100%, 0, 0);
+  animation: fx-charts-numbers-read 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes fx-charts-numbers-read {
+  from { transform: translate3d(-100%, 0, 0); }
+  to { transform: translate3d(100%, 0, 0); }
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-charts-numbers-status='ready']::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.75), inset 0 0 16px -6px rgba(52, 211, 153, 0.7), 0 0 18px -4px rgba(52, 211, 153, 0.5);
+  animation: fx-charts-numbers-ignite 1.4s ease-out 0.15s;
+}
+@keyframes fx-charts-numbers-ignite {
+  0% { opacity: 0; }
+  30% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* ─── 5. A figure that lands from nothing glows as it counts (AnimatedCounter) ───
+   AnimatedCounter marks the run with 'a' or 'b' in turn, so each landing restarts it; a figure
+   that only ticks (a live accrual) never gets it. Computers: a bloom of the figure's own colour that
+   settles back into the figure's own shadow. Phones: the figure brightens as it counts. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-charts-numbers-land='a'] {
+  animation: fx-charts-numbers-land-a 1.2s ease-out backwards;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-charts-numbers-land='b'] {
+  animation: fx-charts-numbers-land-b 1.2s ease-out backwards;
+}
+html[data-fx='full'] [data-fx-charts-numbers-land='a'] {
+  animation-name: fx-charts-numbers-land-glow-a;
+  animation-duration: 1.5s;
+}
+html[data-fx='full'] [data-fx-charts-numbers-land='b'] {
+  animation-name: fx-charts-numbers-land-glow-b;
+  animation-duration: 1.5s;
+}
+@keyframes fx-charts-numbers-land-a {
+  from { opacity: 0.4; }
+}
+@keyframes fx-charts-numbers-land-b {
+  from { opacity: 0.4; }
+}
+@keyframes fx-charts-numbers-land-glow-a {
+  from { opacity: 0.4; text-shadow: 0 0 18px currentColor, 0 0 4px rgba(255, 255, 255, 0.85), 0 1px 8px rgba(0, 0, 0, 0.95); }
+}
+@keyframes fx-charts-numbers-land-glow-b {
+  from { opacity: 0.4; text-shadow: 0 0 18px currentColor, 0 0 4px rgba(255, 255, 255, 0.85), 0 1px 8px rgba(0, 0, 0, 0.95); }
+}
+
+/* ─── 6. A price that ticks (FlashValue) ───
+   The wrapper already turns green or red and swells a touch for 0.6 s (its own inline style, kept as
+   it is). In that colour (currentColor), a halo lights round the figure's plate, under it, and a
+   hairline traces under the figure: left to right on a rise, right to left on a fall. The wrapper's
+   own transform makes it the layers' containing block and their stacking context. Both layers are
+   opacity and transform only, so phones get them too. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-charts-numbers-flash]::before,
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-charts-numbers-flash]::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-charts-numbers-flash]::before {
+  inset: 0;
+  z-index: -1;
+  border-radius: 6px;
+  box-shadow: 0 0 14px 1px currentColor, 0 0 3px currentColor;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-charts-numbers-flash]::after {
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 1.5px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, currentColor 28%, currentColor 72%, transparent);
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-charts-numbers-flash='up']::before {
+  animation: fx-charts-numbers-halo-up 0.6s ease-out;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-charts-numbers-flash='down']::before {
+  animation: fx-charts-numbers-halo-down 0.6s ease-out;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-charts-numbers-flash='up']::after {
+  transform-origin: 0 50%;
+  animation: fx-charts-numbers-trace-up 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-charts-numbers-flash='down']::after {
+  transform-origin: 100% 50%;
+  animation: fx-charts-numbers-trace-down 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes fx-charts-numbers-halo-up {
+  0% { opacity: 0; }
+  25% { opacity: 0.85; }
+  100% { opacity: 0; }
+}
+@keyframes fx-charts-numbers-halo-down {
+  0% { opacity: 0; }
+  25% { opacity: 0.85; }
+  100% { opacity: 0; }
+}
+@keyframes fx-charts-numbers-trace-up {
+  0% { opacity: 1; transform: scaleX(0); }
+  60% { opacity: 1; transform: scaleX(1); }
+  100% { opacity: 0; transform: scaleX(1); }
+}
+@keyframes fx-charts-numbers-trace-down {
+  0% { opacity: 1; transform: scaleX(0); }
+  60% { opacity: 1; transform: scaleX(1); }
+  100% { opacity: 0; transform: scaleX(1); }
+}
+
+/* ─── 7. The sparkline draws itself and its live end lights (Sparkline) ───
+   Computers draw the line from its first point to its last (pathLength 1, so the dash is the whole
+   line whatever its length); at rest no dash is in effect. The live end is a dot of the line's own
+   colour, drawn with opacity 0 in the markup (so with the layer off nothing is added); here it pops
+   in as the line arrives and, on a computer with a mouse, glints slowly. */
+html[data-fx='full'] .fx-charts-numbers-spark-line {
+  animation: fx-charts-numbers-draw 1.1s cubic-bezier(0.65, 0, 0.35, 1) 0.1s backwards;
+}
+@keyframes fx-charts-numbers-draw {
+  from { stroke-dasharray: 1 1; stroke-dashoffset: 1; }
+  to { stroke-dasharray: 1 1; stroke-dashoffset: 0; }
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-charts-numbers-spark-head {
+  opacity: 1;
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: fx-charts-numbers-pop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) 0.2s backwards;
+}
+html[data-fx='full'] .fx-charts-numbers-spark-head {
+  filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, 0.55));
+  animation-delay: 1s;
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-fx='full'] .fx-charts-numbers-spark-head {
+    animation:
+      fx-charts-numbers-pop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) 1s backwards,
+      fx-charts-numbers-glint 2.2s ease-in-out 1.6s infinite alternate;
+  }
+}
+@keyframes fx-charts-numbers-pop {
+  from { opacity: 0; transform: scale(0); }
+}
+@keyframes fx-charts-numbers-glint {
+  from { opacity: 1; }
+  to { opacity: 0.45; }
+}
+
+/* ─── 8. The live dot listens (PulseDot) ───
+   A slow sweep of light in the dot's own colour turns round it, outside the dot and inside the
+   dot's own box (the layer is 70% of the box, so even turned its corners stay inside). Transform
+   only, so phones get it too; the dot's own ring pulses as before. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-charts-numbers-radar {
+  background: conic-gradient(from 0deg, transparent 0turn, transparent 0.58turn, currentColor 1turn);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 50%, #000 56%, #000 90%, transparent 100%);
+  mask: radial-gradient(circle closest-side, transparent 50%, #000 56%, #000 90%, transparent 100%);
+  opacity: 0.5;
+  animation: fx-charts-numbers-radar 2.8s linear infinite;
+}
+@keyframes fx-charts-numbers-radar {
+  to { transform: rotate(1turn); }
+}
+
+/* ─── 9. A pool or timeframe change melts (ChartPage, IndexedVenueChart) ───
+   Only the lit timeframe chip glides, with the pair's name rolling. A pool or pair chip does not:
+   their labels are long and wrap over rows, and one in flight drew its label over its neighbours'.
+   The names exist only while that chart's own morph runs: it marks its root with
+   data-fx-charts-numbers-morph (the GeckoTerminal half) or data-fx-charts-numbers-imorph (the
+   indexed half) for the length of it, so another surface's transition (a sheet, the menu) never
+   lifts these chips above itself, and no name is ever worn twice. Where :active-view-transition
+   is unknown these rules drop and the morph is the kit's plain cross-fade. */
+html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-charts-numbers-morph] [data-fx-charts-numbers-tf] > [aria-pressed='true'] {
+  view-transition-name: fx-charts-numbers-tf;
+}
+html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-charts-numbers-morph] [data-fx-charts-numbers-pair] {
+  view-transition-name: fx-charts-numbers-pair;
+}
+html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-charts-numbers-imorph] [data-fx-charts-numbers-itf] > [aria-pressed='true'] {
+  view-transition-name: fx-charts-numbers-itf;
+}
+html:is([data-fx='full'], [data-fx='lite']):active-view-transition [data-fx-charts-numbers-imorph] [data-fx-charts-numbers-ititle] {
+  view-transition-name: fx-charts-numbers-ititle;
+}
+
+/* The lit chip glides from the old choice to the new one; its label cross-fades in flight. No
+   overshoot: on a spring the chip dropped below its row and swelled past its own size. */
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-group(fx-charts-numbers-tf),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-group(fx-charts-numbers-itf) {
+  animation-duration: 0.52s;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Each picture in flight keeps its own size: a chip's picture stretched to another chip's width
+   drew its label taller across the row. */
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-charts-numbers-tf),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-charts-numbers-tf),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-charts-numbers-itf),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-charts-numbers-itf) {
+  height: 100%;
+  object-fit: none;
+}
+/* The old label leaves quickly and the new one arrives as the chip lands, so the two words hardly
+   sit on top of each other in flight. */
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-charts-numbers-tf),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-charts-numbers-itf) {
+  animation: fx-charts-numbers-chip-out 0.2s ease-in both;
+}
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-charts-numbers-tf),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-charts-numbers-itf) {
+  animation: fx-charts-numbers-chip-in 0.32s ease-out 0.1s both;
+}
+@keyframes fx-charts-numbers-chip-out {
+  to { opacity: 0; }
+}
+@keyframes fx-charts-numbers-chip-in {
+  from { opacity: 0; }
+}
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-charts-numbers-pair),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-charts-numbers-pair),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-charts-numbers-ititle),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-charts-numbers-ititle) {
+  height: 100%;
+  object-fit: none;
+  object-position: left center;
+}
+
+/* The pair's name rolls: the old one lifts away, the new one rises into place. */
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-group(fx-charts-numbers-pair),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-group(fx-charts-numbers-ititle) {
+  animation-duration: 0.46s;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-charts-numbers-pair),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-old(fx-charts-numbers-ititle) {
+  animation: fx-charts-numbers-roll-out 0.26s cubic-bezier(0.4, 0, 1, 1) both;
+}
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-charts-numbers-pair),
+html:is([data-fx='full'], [data-fx='lite'])::view-transition-new(fx-charts-numbers-ititle) {
+  animation: fx-charts-numbers-roll-in 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes fx-charts-numbers-roll-out {
+  to { opacity: 0; transform: translate3d(0, -55%, 0); }
+}
+@keyframes fx-charts-numbers-roll-in {
+  from { opacity: 0; transform: translate3d(0, 55%, 0); }
+}
+
+/* The rest of the page holds still while this chart's own morph runs: the old frame stays as it
+   is and the new one is laid over it, so only what changed (the chips, the name, the plot) fades.
+   The kit's lens blur and fade-through dimmed and blurred the whole page on every chip press.
+   (The marketplace does the same for its own: styles/fx-marketplace-a.css.) */
+html:is([data-fx='full'], [data-fx='lite']):has(:is([data-fx-charts-numbers-morph], [data-fx-charts-numbers-imorph]))::view-transition-old(root) {
+  mix-blend-mode: normal;
+  animation: fx-charts-numbers-hold 0.3s linear both;
+}
+html:is([data-fx='full'], [data-fx='lite']):has(:is([data-fx-charts-numbers-morph], [data-fx-charts-numbers-imorph]))::view-transition-new(root) {
+  mix-blend-mode: normal;
+  animation: fx-charts-numbers-chip-in 0.3s ease-out both;
+}
+@keyframes fx-charts-numbers-hold {
+  from { opacity: 1; }
+  to { opacity: 1; }
+}

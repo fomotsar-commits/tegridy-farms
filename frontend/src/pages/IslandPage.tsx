@@ -123,6 +123,8 @@ export default function IslandPage() {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-5 text-[13px]">
         <Link
           to="/#hall"
+          data-fx-magnet=""
+          data-fx-sheen=""
           className="underline underline-offset-4 text-white/70 hover:text-white transition-colors"
         >
           The bungalows
@@ -130,6 +132,8 @@ export default function IslandPage() {
         <button
           type="button"
           onClick={() => setWatching(true)}
+          data-fx-magnet=""
+          data-fx-sheen=""
           className="underline underline-offset-4 transition-colors hover:brightness-125"
           style={{ color: 'var(--color-kyle)' }}
         >
@@ -149,11 +153,15 @@ export default function IslandPage() {
           owner then asked for art on every card of every tab. Keyed by route
           (DOOR_ART); a door added to the nav reuses a registered surface rather
           than rendering one no studio lists. */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {/* FX (styles/fx-island.css): the doors arrive one after another as they scroll in, each keeping
+          its glass card's glow; a door leans toward the pointer, and a ring of light runs round its
+          edge while it is under the pointer or the keyboard. */}
+      <div className="fx-stagger fx-island-doors grid grid-cols-1 sm:grid-cols-2 gap-3">
         {doors.map((door, i) => (
           <Link
             key={door.to}
             to={door.to}
+            data-fx-magnet=""
             className="glass-card relative isolate rounded-2xl min-h-[112px] flex flex-col justify-center p-4 transition-all hover:brightness-125"
           >
             <CardArt pageId="island" idx={DOOR_ART[door.to] ?? DOOR_ART_SLOTS[i % DOOR_ART_SLOTS.length]!} />
@@ -168,6 +176,7 @@ export default function IslandPage() {
             {BLURB[door.to] && (
               <span className="mt-1 text-white/65 text-[12.5px] leading-relaxed">{BLURB[door.to]}</span>
             )}
+            <span aria-hidden="true" className="fx-island-ring" />
           </Link>
         ))}
       </div>

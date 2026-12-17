@@ -70,15 +70,19 @@ function HeroDoors() {
   // The bar's Add and this door open the floor of the coin the hand holds (island answer forty).
   const held = useHeldFloor();
   return (
-    <nav aria-label="Island actions" data-testid="venue-hero-doors" className="mt-5 grid max-w-md grid-cols-3 gap-2 sm:gap-2.5">
+    // fx-home-hero-doors / -door (styles/fx-home-hero.css): each edge ignites once in its own
+    // colour, a ring of that colour runs round it on hover, a tap flashes it. Under the label.
+    <nav aria-label="Island actions" data-testid="venue-hero-doors" className="mt-5 grid max-w-md grid-cols-3 gap-2 sm:gap-2.5 fx-home-hero-doors">
       {heroDoors(held).map((door) => {
         const tone = DOOR_TONES[door.tone];
         return (
           <Link
             key={door.label}
             to={door.to}
+            data-fx-magnet=""
+            data-fx-sheen=""
             state={opensSheet(door.to) ? SHEET_PRESS : undefined}
-            className={`flex min-h-[44px] items-center justify-center rounded-lg px-2 py-2 text-center text-[13px] font-semibold leading-tight transition-all hover:brightness-110 sm:text-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${tone.ring}`}
+            className={`flex min-h-[44px] items-center justify-center rounded-lg px-2 py-2 text-center text-[13px] font-semibold leading-tight transition-all hover:brightness-110 sm:text-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${tone.ring} fx-home-hero-door`}
             style={{ background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', ...tone.style }}
           >
             {door.label}
@@ -108,7 +112,10 @@ export function VenueHero() {
 
   return (
     <>
-      <h1 className="heading-luxury text-[clamp(1.25rem,7.4vw,1.875rem)] md:text-6xl text-white leading-[1.1] tracking-tight mb-4">
+      {/* fx-home-hero-title (styles/fx-home-hero.css): a hairline in the reading line's colours
+          draws in under the name a beat after the page settles, in its own bottom margin. The
+          title itself never fades in (answer ten, ruling 2). */}
+      <h1 className="heading-luxury text-[clamp(1.25rem,7.4vw,1.875rem)] md:text-6xl text-white leading-[1.1] tracking-tight mb-4 fx-home-hero-title">
         {/* A real space before the break: a <br> is not text, so without it a screen
             reader or an unfurl reads "MEMETICS.FINANCEHeld". */}
         {VENUE.heroTitle}{' '}<br /><span className="text-white">{VENUE.heroLine}</span>
@@ -166,9 +173,11 @@ export function VenueHeroFooter() {
       {/* TVL, read from every chain each minute, and the all-time volume (VenueStats.tsx). */}
       <VenueStats />
       {/* The venue never opens its welcome by itself: this pill is the door to the tour. */}
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 fx-rise">
         <button
           type="button"
+          data-fx-magnet=""
+          data-fx-sheen=""
           onClick={() => window.dispatchEvent(new Event(OPEN_VENUE_WELCOME_EVENT))}
           className="text-[12px] underline underline-offset-4 decoration-white/30 hover:decoration-white transition-colors"
           style={{ color: 'rgba(255,255,255,0.75)' }}
@@ -178,6 +187,8 @@ export function VenueHeroFooter() {
         {/* /start is the wallet-free newcomer page; this is its door from the hero. */}
         <Link
           to="/start"
+          data-fx-magnet=""
+          data-fx-sheen=""
           className="text-[12px] underline underline-offset-4 decoration-white/30 hover:decoration-white transition-colors"
           style={{ color: 'rgba(255,255,255,0.75)' }}
         >
@@ -186,7 +197,7 @@ export function VenueHeroFooter() {
       </div>
 
       {/* The island line: same pill geometry as the ticker it replaces. */}
-      <div className="mt-4 min-h-[48px] md:min-h-[34px] flex items-center">
+      <div className="mt-4 min-h-[48px] md:min-h-[34px] flex items-center fx-rise">
         <span
           className="inline-flex items-baseline gap-2 text-[13px] italic rounded-full px-3 py-1.5"
           style={{ background: 'rgba(6,12,26,0.55)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}

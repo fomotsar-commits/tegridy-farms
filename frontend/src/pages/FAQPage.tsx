@@ -7,6 +7,7 @@ import { venueFaq } from '../lib/faqData';
 import { heatLaunchFloor } from '../lib/heat/heatGateConfig';
 import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
+import { FxLight } from '../components/fx';
 
 // Art for the accordion groups is faq idx 1 up (one per venueFaq section); the
 // "no match" card is idx 4. A group keeps its surface while a search filters
@@ -64,6 +65,9 @@ export default function FAQPage() {
     <div className="-mt-14 relative min-h-screen">
       <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
         <ArtImg pageId="faq" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
+        {/* Live light over the page's art: it only adds light (components/fx/FxLight.tsx). The
+            layer is already fixed to the viewport, so the light fills it. The page's one. */}
+        <FxLight variant="fill" strength={0.45} />
       </div>
 
       <div className="relative z-10 max-w-[800px] mx-auto px-4 md:px-6 pt-32 pb-20">
@@ -73,7 +77,7 @@ export default function FAQPage() {
           animate={{ opacity: 1, y: 0 }}
           className="text-center mb-10"
         >
-          <h1 className="text-3xl md:text-4xl font-bold text-white mb-3">
+          <h1 className="text-3xl md:text-4xl font-bold text-white mb-3" data-fx-read-pages-title="">
             {VENUE_FAQ_INTRO.headline}
           </h1>
           <p className="text-gray-400 text-sm md:text-base max-w-[600px] mx-auto" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>
@@ -81,7 +85,7 @@ export default function FAQPage() {
           </p>
           <p className="text-white/60 text-xs mt-2" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>
             Questions about TOWELI itself are answered in{' '}
-            <Link to="/toweli" className="underline underline-offset-4 hover:text-white">the TOWELI room</Link>.
+            <Link to="/toweli" data-fx-sheen="" className="underline underline-offset-4 hover:text-white">the TOWELI room</Link>.
           </p>
         </m.div>
 
@@ -92,9 +96,11 @@ export default function FAQPage() {
           transition={{ delay: 0.1 }}
           className="mb-8"
         >
+          {/* FX: the field wakes, a ring of light round it while it has focus (styles/fx-read-pages.css). */}
           <div
             className="rounded-xl px-4 py-3 flex items-center gap-3"
             style={{ background: 'rgba(13, 21, 48, 0.85)', border: '1px solid var(--color-purple-12)' }}
+            data-fx-read-pages-search=""
           >
             <svg className="w-5 h-5 text-gray-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -126,6 +132,7 @@ export default function FAQPage() {
             <p className="text-gray-400 text-xs mb-4">Try a different term, or browse all questions.</p>
             <button
               onClick={() => setSearch('')}
+              data-fx-sheen=""
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold text-white border border-white/15 hover:border-white/30 transition-colors"
             >
               Clear search
@@ -139,7 +146,8 @@ export default function FAQPage() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.15 + sIdx * 0.05 }}
-            className="mb-6"
+            // FX: a group below the fold rises into place as it scrolls in (styles/fx.css fx-rise).
+            className="mb-6 fx-rise"
           >
             {/* F434: translucent dark chip so the label stays legible over the
                 bright watercolor art (same treatment as the accordion rows). */}
@@ -159,7 +167,9 @@ export default function FAQPage() {
                 const panelId = `faq-panel-${id}`;
                 const buttonId = `faq-q-${id}`;
                 return (
-                  <div key={key}>
+                  // FX: an open answer is marked by a beam of light down this item's left edge, and
+                  // it unrolls into place each time it opens (styles/fx-read-pages.css).
+                  <div key={key} data-fx-read-pages-qa="">
                     {/* AUDIT FAQ-A11Y: accordion-button pattern. aria-expanded
                         announces open/closed to screen readers; aria-controls
                         + matching panel id ties the button to its content so
@@ -197,6 +207,7 @@ export default function FAQPage() {
                       role="region"
                       aria-labelledby={buttonId}
                       hidden={!isOpen}
+                      data-fx-read-pages-answer=""
                       className="px-5 pb-4 text-gray-400 text-sm leading-relaxed"
                     >
                       {item.a}

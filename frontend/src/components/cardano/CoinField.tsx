@@ -37,7 +37,7 @@ export function CoinField({ text, onText, disabled, coin, boxRef }: { text: stri
         )}
       </SheetField>
       {token && (
-        <div data-testid="cardano-pools-coin">
+        <div data-testid="cardano-pools-coin" data-fx-other-chains-reveal="">
           {info === 'loading' && <p role="status" className="text-[12.5px] text-white/70">Reading the coin…</p>}
           {read?.status === 'unread' && <Tell tone="bad" short={`The coin was not read (${read.reason})`} />}
           {read?.status === 'ok' && read.data === null && <Tell tone="bad" short="The chain has no record of this coin yet. Check the id" />}

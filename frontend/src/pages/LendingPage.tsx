@@ -36,6 +36,7 @@ import { WallAxo } from '../components/dwg/WallAxo';
 import { useTabListKeys } from '../hooks/useTabListKeys';
 import { STRIP_ARROW_PX, useTabStripArrows } from '../components/layout/tabStripScroll';
 import { artImgProps } from '../lib/artSrcSet';
+import { FxLight } from '../components/fx';
 
 type Section = 'nftlending' | 'amm' | 'launchpad';
 
@@ -178,9 +179,12 @@ export default function LendingPage() {
   };
 
   return (
-    <div className="-mt-14 relative min-h-screen dwg" data-sheet="L">
+    <div className="-mt-14 relative min-h-screen dwg" data-sheet="L" data-fx-nft-finance="">
       <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
         <ArtImg pageId="nft-finance" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
+        {/* Live light over the page's art (components/fx/FxLight.tsx): screen-blended, it only adds
+            light. This layer is fixed to the viewport, so it fills it. One of the page's two. */}
+        <FxLight variant="fill" strength={0.5} />
       </div>
 
       <div className="relative z-10 page-column mx-auto px-4 md:px-6 pt-24 pb-16">
@@ -188,9 +192,13 @@ export default function LendingPage() {
         <div className="dwg-sheet">
         <SheetRuler />
         {/* Header */}
+        {/* FX (styles/fx-nft-finance.css): the pointer's light over the head's film, under the word,
+            and the word's outlined echo leans away from the pointer. */}
         <m.div
           className="text-center mb-6"
           data-dwg="hero"
+          data-fx-surface=""
+          data-fx-nft-finance-hero=""
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
@@ -255,6 +263,7 @@ export default function LendingPage() {
                   <m.div
                     layoutId="nft-finance-tab"
                     data-dwg="pill"
+                    data-fx-nft-finance-pill=""
                     className="absolute inset-0 rounded-xl bg-emerald-600 shadow-lg shadow-emerald-600/20"
                     transition={{ type: 'spring', stiffness: 400, damping: 30 }}
                   />
@@ -264,7 +273,7 @@ export default function LendingPage() {
                     {label}
                     {/* No tab strip says Soon (docs/FACE_LAWS.md, law 23): an undeployed panel says so itself. */}
                     {SECTION_DEPLOYED[key] && (
-                      <span data-dwg="live" className="rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[9px] font-semibold leading-none px-1.5 py-0.5 uppercase tracking-wide">
+                      <span data-dwg="live" data-fx-nft-finance-live="" className="rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[9px] font-semibold leading-none px-1.5 py-0.5 uppercase tracking-wide">
                         Live
                       </span>
                     )}
@@ -298,6 +307,8 @@ export default function LendingPage() {
         {!isConnected && (
           <m.div
             data-dwg="notice"
+            data-fx-surface=""
+            data-fx-nft-finance-lit=""
             className="relative isolate max-w-2xl mx-auto mb-6 rounded-xl px-4 py-3 text-center"
             style={{ background: 'rgba(6,12,26,0.72)', border: '1px solid rgba(245,228,184,0.12)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}
             initial={{ opacity: 0, y: 8 }}
@@ -357,12 +368,19 @@ export default function LendingPage() {
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             >
-              {/* Two across on a phone (was one): four stacked cards cost a whole screen. */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-2">
+              {/* Two across on a phone (was one): four stacked cards cost a whole screen.
+                  FX (styles/fx.css, fx-nft-finance.css): the figures arrive one after another as
+                  they scroll in, each door leans toward the pointer and takes its light, and the
+                  glass over each picture catches the light as the page scrolls past. */}
+              <div className="fx-stagger grid grid-cols-2 lg:grid-cols-4 gap-3 mb-2">
                 {introCards().map((card, i) => (
                   <m.button
                     key={card.key}
                     data-dwg="fig"
+                    data-fx-magnet=""
+                    data-fx-surface=""
+                    data-fx-nft-finance-frame=""
+                    data-fx-reveal=""
                     data-current={section === card.key ? '' : undefined}
                     onClick={() => handleSectionChange(card.key)}
                     aria-label={`Open ${card.title}`}
@@ -378,6 +396,7 @@ export default function LendingPage() {
                   >
                     <div className="absolute inset-0">
                       <img src={card.art.src} {...artImgProps(card.art.src)} alt="" loading="lazy" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" style={artStyle(card.art)} />
+                      <span aria-hidden="true" className="fx-nft-finance-glare" />
                     </div>
                     {/* 0.5 + a text shadow, not 0.7: at 0.7 a dark photo (the NFT Lending
                         card's black-and-white stairwell, 2026-11-14) read as a plain dark box. */}
@@ -421,7 +440,7 @@ export default function LendingPage() {
           )}
         </AnimatePresence>
         {/* The title block, the sheet's foot: every cell drawn from data, no words. */}
-        <div className="dwg-title l01-title" aria-hidden="true">
+        <div className="dwg-title l01-title fx-stagger" aria-hidden="true">
           <div><div className="dwg-tcap" data-cap="Sheet" /><div className="dwg-sheetno" data-no="L-01" /></div>
           <div><div className="dwg-tcap" data-cap="Drawing" /><div className="dwg-tval" data-val="THE WALL · ELEVATION A" /></div>
           <div><div className="dwg-tcap" data-cap="Venue" /><div className="dwg-tval" data-val="MEMETICS.FINANCE" /></div>

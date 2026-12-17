@@ -34,22 +34,22 @@ export default memo(function Favorites({ tokens, favorites, onPick, onToggleFavo
     <section className="favorites-section">
       <div className="favorites-header">
         <div>
-          <div className="favorites-title">MY FAVORITES</div>
+          <div className="favorites-title fx-marketplace-a-pen">MY FAVORITES</div>
           <div className="favorites-subtitle">
             Your curated collection of {favoriteNfts.length} {collection.name}
           </div>
         </div>
-        <div className="favorites-stats">
+        <div className="favorites-stats fx-marketplace-a-ticks">
           <div className="favorites-stat">
             <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)", letterSpacing: "0.06em" }}>SAVED</div>
-            <div style={{ fontFamily: "var(--display)", fontSize: 22, fontWeight: 700, color: "var(--red)" }}>
+            <div className="fx-marketplace-a-fig" style={{ fontFamily: "var(--display)", fontSize: 22, fontWeight: 700, color: "var(--red)" }}>
               {safeFavorites.length}
             </div>
           </div>
           {totalValue > 0 && (
             <div className="favorites-stat">
               <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-dim)", letterSpacing: "0.06em" }}>EST. VALUE</div>
-              <div style={{ fontFamily: "var(--display)", fontSize: 22, fontWeight: 700, color: "var(--gold)" }}>
+              <div className="fx-marketplace-a-fig" style={{ fontFamily: "var(--display)", fontSize: 22, fontWeight: 700, color: "var(--gold)" }}>
                 <Eth size={14} /> {formatPrice(totalValue)}
               </div>
             </div>

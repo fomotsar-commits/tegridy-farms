@@ -1,0 +1,242 @@
+/* ═══ FX: THE FOOTER AND THE TAB STRIP (area key: shell-footer-tabs) ═════════════════════════════
+   The FX layer's own language (styles/fx.css, lib/fx.ts) on the two pieces of chrome every page
+   shares: the footer, whose glass takes a field of the venue's colours and a rim of light that
+   draws itself along its top edge as the page reaches it, and the tab strip every tabbed host
+   draws (components/layout/RouteTabs.tsx), where a blade of light crosses the glass when the host
+   arrives and the lit tab wears a ring of light that turns. Imported once, from
+   components/layout/Footer.tsx (the footer is on every route, so the strip's rules ride with it).
+
+   Rules this file keeps:
+   - Every effect is scoped under html[data-fx='full'] or html:is([data-fx='full'], [data-fx='lite']):
+     reduced motion and Save-Data (data-fx='off') get none of it.
+   - Phones (lite) get transform and opacity only, and nothing that loops: the footer's light
+     arrives with the scroll and rests. The turning ring, the strip's blade, the drifting field
+     and the rim's glint are 'full' only.
+   - Nothing here changes a box's size or place: the footer's layers are aria-hidden spans, hidden
+     until a tier shows them, absolutely positioned and clipped inside the footer; the strip's are
+     pseudo-elements (a span in the tablist would count as a tab: tabStripScroll.ts reads
+     `list.children`). `position: relative` without offsets is the only thing set on a host.
+   - The pools strip (the LP road, whose tabs read Add / Remove) carries none of the attributes
+     below: it just opens, as the owner ruled.
+   ═════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+@property --fx-shell-footer-tabs-spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+/* ─── 1. The footer's glass: a field of the venue's colours under its words ───
+   The footer already makes its own stacking context (its backdrop blur); `isolation` says so out
+   loud, so the field's z-index -1 always lands above the footer's glass and under its words. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-footer-tabs-footer] {
+  isolation: isolate;
+  /* The footer's own passage into view drives its layers' arrival (a 1px rim would arrive in 1px). */
+  view-timeline-name: --fx-shell-footer-tabs-foot;
+  view-timeline-axis: block;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-footer-tabs-field {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  /* clip, not hidden: the drifting layer inside is wider than the footer and must never add a
+     scrollbar on a 375px phone. */
+  overflow: clip;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-footer-tabs-field::before {
+  content: '';
+  position: absolute;
+  inset: -45% -15%;
+  background:
+    radial-gradient(28% 55% at 16% 30%, rgba(139, 92, 246, 0.26), transparent 70%),
+    radial-gradient(24% 50% at 70% 72%, rgba(49, 208, 170, 0.15), transparent 70%),
+    radial-gradient(22% 42% at 46% 104%, rgba(45, 139, 78, 0.2), transparent 70%),
+    radial-gradient(12% 28% at 90% 18%, rgba(212, 168, 67, 0.12), transparent 70%);
+}
+/* Computers: the field breathes, slowly, the compositor's work alone. */
+html[data-fx='full'] .fx-shell-footer-tabs-field::before {
+  animation: fx-shell-footer-tabs-breathe 30s ease-in-out infinite alternate;
+  will-change: rotate, scale;
+}
+@keyframes fx-shell-footer-tabs-breathe {
+  0%   { rotate: 0deg; scale: 1; }
+  50%  { rotate: 4deg; scale: 1.06; }
+  100% { rotate: -3deg; scale: 1.02; }
+}
+
+/* ─── 2. The footer's rim: a thread of light on its top edge ─── */
+html:is([data-fx='full'], [data-fx='lite']) .fx-shell-footer-tabs-rim {
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  /* On the footer's own top border, inside its box. */
+  top: -1px;
+  height: 1px;
+  overflow: clip;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background: linear-gradient(90deg, transparent, rgba(139, 92, 246, 0.85) 18%, rgba(49, 208, 170, 0.8) 50%, rgba(212, 168, 67, 0.7) 82%, transparent);
+  box-shadow: 0 0 10px rgba(139, 92, 246, 0.45), 0 0 22px rgba(49, 208, 170, 0.18);
+}
+/* Computers: a glint runs the length of the rim now and then. Clipped by the rim itself. */
+html[data-fx='full'] .fx-shell-footer-tabs-rim::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 42%, rgba(255, 255, 255, 0.95) 50%, transparent 58%);
+  translate: -100% 0;
+  animation: fx-shell-footer-tabs-glint 9s cubic-bezier(0.45, 0, 0.2, 1) 1.5s infinite;
+}
+@keyframes fx-shell-footer-tabs-glint {
+  0% { translate: -100% 0; }
+  38%, 100% { translate: 100% 0; }
+}
+
+/* The arrival, scrubbed by the scroll: as the footer comes up, the rim draws itself out from the
+   middle, the field's light fades up and slides into place. Fill `backwards` only: once the footer
+   is in, no animation is in effect. A footer on screen at load is already in and shows as it is. */
+@supports (animation-timeline: view()) {
+  html:is([data-fx='full'], [data-fx='lite']) .fx-shell-footer-tabs-rim {
+    animation: fx-shell-footer-tabs-draw linear backwards;
+    animation-timeline: --fx-shell-footer-tabs-foot;
+    animation-range: entry 0% entry 70%;
+  }
+  html:is([data-fx='full'], [data-fx='lite']) .fx-shell-footer-tabs-field {
+    animation: fx-shell-footer-tabs-fade linear backwards;
+    animation-timeline: --fx-shell-footer-tabs-foot;
+    animation-range: entry 0% entry 100%;
+  }
+  html[data-fx='lite'] .fx-shell-footer-tabs-field::before {
+    animation: fx-shell-footer-tabs-settle linear backwards;
+    animation-timeline: --fx-shell-footer-tabs-foot;
+    animation-range: entry 0% entry 100%;
+  }
+  html[data-fx='full'] .fx-shell-footer-tabs-field::before {
+    animation: fx-shell-footer-tabs-breathe 30s ease-in-out infinite alternate, fx-shell-footer-tabs-settle linear backwards;
+    animation-timeline: auto, --fx-shell-footer-tabs-foot;
+    animation-range: normal, entry 0% entry 100%;
+    will-change: rotate, scale, translate;
+  }
+}
+@keyframes fx-shell-footer-tabs-draw {
+  from { transform: scaleX(0); opacity: 0; }
+}
+@keyframes fx-shell-footer-tabs-fade {
+  from { opacity: 0; }
+}
+@keyframes fx-shell-footer-tabs-settle {
+  from { translate: -8% 16%; }
+}
+
+/* ─── 3. The footer's links: an underline of the venue's light draws itself under the one in hand ───
+   The list is fx-stagger (styles/fx.css staggers the first six); its seventh and eighth links keep
+   the count, so the row arrives in reading order instead of the last two jumping in with the first. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-footer-tabs-list] > :nth-child(7) { --fx-i: 6; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-footer-tabs-list] > :nth-child(8) { --fx-i: 7; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-footer-tabs-link] {
+  position: relative;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-footer-tabs-link]::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  /* Just under the words of a 44px-tall link. */
+  bottom: 11px;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, #8b5cf6, #31d0aa 55%, #d4a843);
+  box-shadow: 0 0 8px rgba(139, 92, 246, 0.55);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (hover: hover) {
+  html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-footer-tabs-link]:hover::after {
+    transform: scaleX(1);
+  }
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-footer-tabs-link]:focus-visible::after {
+  transform: scaleX(1);
+}
+
+/* ─── 4. The tab strip: a blade of light crosses its glass as the host arrives ───
+   Under the tabs (they are positioned and come later), so it shows through the unlit tabs' glass
+   and passes behind the lit one. background-position only: the blade never leaves the strip's own
+   box, so the strip's scroll width is never touched. tabStripScroll.ts reads a positioned strip's
+   offsets as well as an unpositioned one's. */
+html[data-fx='full'] [data-fx-shell-footer-tabs-strip] {
+  position: relative;
+}
+html[data-fx='full'] [data-fx-shell-footer-tabs-strip]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: linear-gradient(100deg, transparent 40%, rgba(196, 181, 253, 0.22) 48%, rgba(49, 208, 170, 0.14) 53%, transparent 60%);
+  background-repeat: no-repeat;
+  background-size: 260% 100%;
+  background-position: -30% 0;
+  animation: fx-shell-footer-tabs-sweep 1.3s cubic-bezier(0.22, 1, 0.36, 1) 0.12s backwards;
+}
+@keyframes fx-shell-footer-tabs-sweep {
+  from { background-position: 130% 0; }
+}
+
+/* ─── 5. The lit tab: a ring of light that kindles, then turns (computers) ───
+   A 1px ring masked out of a conic of the venue's colours, screen-blended so it only adds light
+   to the tab's own colour and shadow. Only where the ring mask works: elsewhere it would be a
+   filled box over the label. */
+@supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
+  html:is([data-fx='full'], [data-fx='lite']) [data-fx-shell-footer-tabs-tab][aria-selected='true']::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    background: conic-gradient(
+      from var(--fx-shell-footer-tabs-spin),
+      rgba(237, 233, 254, 0.95),
+      rgba(49, 208, 170, 0.85) 14%,
+      rgba(212, 168, 67, 0.55) 26%,
+      transparent 40%,
+      transparent 62%,
+      rgba(167, 139, 250, 0.7) 84%,
+      rgba(237, 233, 254, 0.95)
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    mix-blend-mode: screen;
+    opacity: 0.9;
+    animation: fx-shell-footer-tabs-kindle 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.4s backwards;
+  }
+  html[data-fx='full'] [data-fx-shell-footer-tabs-tab][aria-selected='true']::before {
+    animation:
+      fx-shell-footer-tabs-kindle 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.4s backwards,
+      fx-shell-footer-tabs-turn 6s linear infinite;
+  }
+}
+@keyframes fx-shell-footer-tabs-kindle {
+  from { opacity: 0; }
+}
+@keyframes fx-shell-footer-tabs-turn {
+  to { --fx-shell-footer-tabs-spin: 360deg; }
+}
+
+/* ─── 6. Off means off ─── */
+@media (prefers-reduced-motion: reduce) {
+  html .fx-shell-footer-tabs-field,
+  html .fx-shell-footer-tabs-field::before,
+  html .fx-shell-footer-tabs-rim,
+  html .fx-shell-footer-tabs-rim::after,
+  html [data-fx-shell-footer-tabs-strip]::before,
+  html [data-fx-shell-footer-tabs-tab]::before {
+    animation: none !important;
+  }
+  html [data-fx-shell-footer-tabs-link]::after {
+    transition: none !important;
+  }
+}

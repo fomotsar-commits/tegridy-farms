@@ -125,8 +125,17 @@ const TONE_CLASS: Record<'neutral' | 'good' | 'warn', string> = {
 export function LedgerStatusCard({ read }: { read: LedgerRead }) {
   const { tone, lines, short } = bodyFor(read);
   return (
-    <section className={`relative isolate rounded-xl border p-4 ${TONE_CLASS[tone]}`}>
+    <section
+      className={`relative isolate rounded-xl border p-4 ${TONE_CLASS[tone]} fx-rise`}
+      data-fx-records-reading={read.status === 'loading' ? '' : undefined}
+    >
       <CardArt pageId="tax" idx={4} />
+      {/* THE PRINT (styles/fx-records.css): while the ledger is read a scanner's light runs down the
+          card's art, and once more when the read lands. Over the art, under the words (-z-1 in this
+          isolated card); at rest it is invisible. */}
+      <span aria-hidden="true" className="fx-records-print pointer-events-none absolute inset-0 -z-1 m-0 overflow-hidden rounded-[inherit]">
+        {read.status !== 'failed' && <span key={read.status} className="fx-records-band" />}
+      </span>
       <h2 className="text-sm font-semibold text-white">What was read</h2>
       {short ? (
         <Tell className="mt-2" tone={tone === 'warn' ? 'warn' : 'good'} short={short}>

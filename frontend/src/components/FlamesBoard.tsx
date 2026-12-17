@@ -94,14 +94,27 @@ export function FlamesBoard({ limit, claimed = true }: FlamesBoardProps) {
           WebkitBackdropFilter: 'blur(8px)',
           border: '1px solid rgba(255,255,255,0.10)',
         }}
+        data-fx-surface=""
       >
         <CardArt pageId="flames-board" idx={0} />
+        {/* FX: embers of the island's fire drift up the board, between its art and its names
+            (styles/fx-home-sections.css). Empty spans, no words, under the text. */}
+        <span aria-hidden="true" className="fx-home-sections-embers pointer-events-none absolute inset-0 -z-1 overflow-hidden rounded-[inherit]">
+          <span />
+          <span />
+          <span />
+          <span />
+          <span />
+          <span />
+          <span />
+          <span />
+        </span>
         <h2 className="heading-luxury text-xl text-white tracking-tight mb-1">The board</h2>
         <p className="text-white/60 text-[13px] leading-relaxed mb-4">
           Who has held the longest on Jungle Bay Island.
         </p>
 
-        <ol className="space-y-2">
+        <ol className="space-y-2 fx-stagger">
           {rows.map((f, i) => (
             <li
               key={`${f.xHandle ?? 'unnamed'}-${i}`}
@@ -160,6 +173,7 @@ export function FlamesBoard({ limit, claimed = true }: FlamesBoardProps) {
             target="_blank"
             rel="noopener noreferrer"
             className="underline underline-offset-4 text-white/70"
+            data-fx-sheen=""
           >
             See the whole board
           </a>
@@ -169,6 +183,7 @@ export function FlamesBoard({ limit, claimed = true }: FlamesBoardProps) {
             rel="noopener noreferrer"
             className="underline underline-offset-4"
             style={{ color: 'var(--color-kyle)' }}
+            data-fx-sheen=""
           >
             Put your name on it
           </a>

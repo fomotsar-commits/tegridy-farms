@@ -17,6 +17,7 @@ import { shortenAddress, formatTimeAgo } from '../lib/formatting';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { CardArt } from '../components/ui/CardArt';
 import { FinePrint } from '../components/ui/FinePrint';
+import { FxLight } from '../components/fx';
 
 // DEPLOYER REPUTATION GRAPH — paste a deployer address, see the tokens it deployed
 // DIRECTLY and each one's CURRENT market state. Shareable via ?address=… .
@@ -64,7 +65,7 @@ function formatEthShort(n: number | null): string {
 
 function TokenCard({ t }: { t: LaunchTrajectory }) {
   return (
-    <div className="glass-card relative isolate rounded-xl p-4">
+    <div className="glass-card relative isolate rounded-xl p-4 fx-rise">
       <CardArt pageId="deployer" idx={6} />
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -132,7 +133,7 @@ function CountChip({ label, value, tone }: { label: string; value: number; tone?
           : { background: 'var(--color-bg-input)', border: '1px solid var(--color-border)' }
       }
     >
-      <div className="text-[16px] font-bold tabular-nums" style={{ color: style?.fg ?? 'var(--color-text-primary)' }}>
+      <div key={value} data-fx-launch-sim-figure="tone" className="text-[16px] font-bold tabular-nums" style={{ color: style?.fg ?? 'var(--color-text-primary)' }}>
         {value}
       </div>
       <div className="text-[10px] uppercase tracking-wider text-text-muted mt-0.5">{label}</div>
@@ -147,6 +148,13 @@ function ReputationReport({ rep }: { rep: DeployerReputation }) {
       {/* Summary */}
       <div className="glass-card relative isolate rounded-xl p-5">
         <CardArt pageId="deployer" idx={5} />
+        {/* The reading's light (styles/fx-launch-sim.css): live light over the art and one scan
+            down it as the reading lands. Over the art, under the words; aria-hidden. The page's
+            second light: it mounts only on a read, when the idle card's has gone. */}
+        <span aria-hidden="true" className="absolute inset-0 -z-1 overflow-hidden rounded-[inherit] pointer-events-none mix-blend-screen">
+          <FxLight variant="fill" strength={0.4} />
+          <span className="fx-launch-sim-scan absolute inset-x-0 top-0" />
+        </span>
         <div className="flex items-center justify-between gap-2 mb-3">
           <span
             className="text-[11px] uppercase tracking-wider"
@@ -159,7 +167,7 @@ function ReputationReport({ rep }: { rep: DeployerReputation }) {
 
         <p className="text-[14px] text-text-primary leading-relaxed mb-4">{rep.headline}</p>
 
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-3">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-3" data-fx-launch-sim-cascade="">
           <CountChip label="Deployed" value={rep.counts.created} />
           <CountChip label="Active" value={rep.counts.activeMarket} tone="active-market" />
           <CountChip label="Thin" value={rep.counts.thinMarket} tone="thin-market" />
@@ -191,7 +199,7 @@ function ReputationReport({ rep }: { rep: DeployerReputation }) {
       </div>
 
       {/* Loud gap disclosures */}
-      <div className="glass-card relative isolate rounded-xl p-5" style={{ borderColor: 'var(--color-warning)' }}>
+      <div className="glass-card relative isolate rounded-xl p-5 fx-rise" style={{ borderColor: 'var(--color-warning)' }}>
         <CardArt pageId="deployer" idx={7} />
         <h3 className="text-[12px] font-semibold uppercase tracking-wider mb-1" style={{ color: 'var(--color-warning)' }}>
           What this can and can't tell you
@@ -209,7 +217,7 @@ function ReputationReport({ rep }: { rep: DeployerReputation }) {
       </div>
 
       {/* Method + correction path */}
-      <footer className="pt-4 border-t border-white/10 text-text-muted text-[11px] leading-relaxed space-y-1">
+      <footer className="pt-4 border-t border-white/10 text-text-muted text-[11px] leading-relaxed space-y-1 fx-rise">
         <p>
           Method {METHOD_VERSION} · read on {observed.toLocaleString()}.
         </p>
@@ -274,7 +282,7 @@ export default function DeployerPage() {
       <div className="relative z-10 max-w-[860px] mx-auto px-4 md:px-6 pt-8 pb-28 md:pb-16">
       {/* Intro */}
       <m.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
-        <h1 className="heading-luxury text-2xl md:text-4xl text-text-primary tracking-tight mb-2">
+        <h1 className="heading-luxury text-2xl md:text-4xl text-text-primary tracking-tight mb-2" data-fx-launch-sim-title="">
           Deployer Reputation Graph
         </h1>
         <p className="text-[14px] text-text-secondary max-w-[660px]">
@@ -284,7 +292,13 @@ export default function DeployerPage() {
       </m.div>
 
       {/* Address form */}
-      <form onSubmit={submit} className="glass-card relative isolate rounded-xl p-4 mb-4">
+      {/* data-fx-launch-sim-arm: a new, valid address not yet read lights the card's edge
+          (styles/fx-launch-sim.css); the field and the button are left alone. */}
+      <form
+        onSubmit={submit}
+        className="glass-card relative isolate rounded-xl p-4 mb-4"
+        data-fx-launch-sim-arm={draftValid && draft.trim() !== committed ? 'on' : 'off'}
+      >
         <CardArt pageId="deployer" idx={1} />
         <label htmlFor="deployer-address" className="block text-[11px] uppercase tracking-wider text-text-muted mb-2">
           Deployer address
@@ -297,6 +311,7 @@ export default function DeployerPage() {
             placeholder="0x… wallet that deployed the tokens"
             spellCheck={false}
             autoComplete="off"
+            data-fx-launch-sim-reading={rep.status === 'loading' ? '' : undefined}
             className="flex-1 rounded-lg px-3 py-2.5 text-[13px] font-mono text-text-primary outline-none"
             style={{ background: 'var(--color-bg-input)', border: '1px solid var(--color-border)' }}
           />
@@ -341,6 +356,11 @@ export default function DeployerPage() {
       {rep.status === 'loading' && (
         <div className="glass-card relative isolate rounded-xl p-6 text-center">
           <CardArt pageId="deployer" idx={4} />
+          {/* While it reads, a scan of light passes down the art, again and again
+              (styles/fx-launch-sim.css). Over the art, under the words; aria-hidden. */}
+          <span aria-hidden="true" className="absolute inset-0 -z-1 overflow-hidden rounded-[inherit] pointer-events-none mix-blend-screen">
+            <span className="fx-launch-sim-sweep absolute inset-x-0 top-0" />
+          </span>
           <p className="text-[13px] text-text-secondary animate-pulse">
             Reading contract-creation history and current market state…
           </p>
@@ -356,7 +376,7 @@ export default function DeployerPage() {
       {rep.status === 'error' && (
         <StateCard tone="danger" title="Couldn't complete the read">
           <p>{rep.errorMessage}</p>
-          <button onClick={rep.reload} className="btn-secondary text-[12px] px-3 py-1.5 mt-3" type="button">
+          <button onClick={rep.reload} data-fx-sheen="" className="btn-secondary text-[12px] px-3 py-1.5 mt-3" type="button">
             Try again
           </button>
         </StateCard>
@@ -365,7 +385,7 @@ export default function DeployerPage() {
       {rep.status === 'success' && rep.reputation && (
         <>
           <div className="flex items-center justify-end mb-3">
-            <button onClick={copyLink} className="btn-secondary text-[12px] px-3 py-1.5" type="button">
+            <button onClick={copyLink} data-fx-sheen="" className="btn-secondary text-[12px] px-3 py-1.5" type="button">
               {copiedLink ? 'Link copied' : 'Copy share link'}
             </button>
           </div>
@@ -381,6 +401,11 @@ function IdleHint() {
   return (
     <div className="glass-card relative isolate rounded-xl p-5">
       <CardArt pageId="deployer" idx={2} />
+      {/* Live light over the resting card's art (components/fx/FxLight.tsx), under its words.
+          The page's second light: it unmounts the moment a read starts. */}
+      <span aria-hidden="true" className="absolute inset-0 -z-1 overflow-hidden rounded-[inherit] pointer-events-none mix-blend-screen">
+        <FxLight variant="fill" strength={0.42} />
+      </span>
       <h2 className="text-[14px] font-semibold text-text-primary mb-1">What you&apos;ll get</h2>
       <p className="text-[12.5px] text-text-secondary">Each token it deployed, and whether a live market is active, thin or not found.</p>
       <FinePrint>
@@ -412,6 +437,11 @@ function StateCard({
   return (
     <div className="glass-card relative isolate rounded-xl p-5" style={{ borderColor: color }}>
       <CardArt pageId="deployer" idx={3} />
+      {/* A warning or a failed read lights its edge once in its own colour as it arrives
+          (styles/fx-launch-sim.css): on the card's border, under its words; aria-hidden. */}
+      {tone !== 'muted' && (
+        <span aria-hidden="true" className="fx-launch-sim-ignite absolute -inset-px -z-1 rounded-[inherit] pointer-events-none" style={{ color }} />
+      )}
       <h2 className="text-[14px] font-semibold mb-1.5" style={{ color }}>
         {title}
       </h2>

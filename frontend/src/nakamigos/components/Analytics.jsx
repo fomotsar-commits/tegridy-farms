@@ -11,7 +11,7 @@ const RarityPriceScatter = lazy(() => import("./RarityPriceScatter"));
 
 function BarChart({ data, maxValue, color = "var(--gold)" }) {
   return (
-    <div className="bar-chart">
+    <div className="bar-chart fx-marketplace-a-bars">
       {data.map((item) => (
         <div key={item.label} className="bar-row">
           <div className="bar-label">{item.label}</div>
@@ -50,7 +50,7 @@ function DonutChart({ segments, size = 160 }) {
   }, [segments, total, circumference]);
 
   return (
-    <svg width={size} height={size} viewBox="0 0 160 160" style={{ transform: "rotate(-90deg)" }}>
+    <svg className="fx-marketplace-a-donut" width={size} height={size} viewBox="0 0 160 160" style={{ transform: "rotate(-90deg)" }}>
       {segmentData.map((seg, i) => {
         return (
           <circle
@@ -264,7 +264,7 @@ export default function Analytics({ tokens, stats, activities, listings, onPick 
           </button>
         )}
       </div>
-      <div style={{ width: 60, height: 2, background: "linear-gradient(90deg, var(--gold), transparent)", marginBottom: 32 }} />
+      <div className="fx-marketplace-a-rule" style={{ width: 60, height: 2, background: "linear-gradient(90deg, var(--gold), transparent)", marginBottom: 32 }} />
 
       {tokens.length === 0 && !activities.length && stats.floor == null && (
         <div className="empty-state" style={{ borderRadius: 6, background: "var(--surface-glass)", border: "1px solid var(--border)", marginBottom: 32 }}>
@@ -275,7 +275,7 @@ export default function Analytics({ tokens, stats, activities, listings, onPick 
       )}
 
       {/* Overview Stats */}
-      <div className="analytics-overview">
+      <div className="analytics-overview fx-marketplace-a-ticks">
         {[
           { label: "FLOOR PRICE", value: stats.floor != null ? `${stats.floor.toFixed(4)} ETH` : "\u2014", color: "var(--gold)" },
           { label: "OWNERS", value: stats.owners != null ? stats.owners.toLocaleString() : "\u2014", color: "var(--green)" },
@@ -293,7 +293,7 @@ export default function Analytics({ tokens, stats, activities, listings, onPick 
         ))}
       </div>
 
-      <div className="analytics-grid">
+      <div className="analytics-grid fx-stagger">
         {/* Trait Distribution */}
         <div className="analytics-panel">
           <div className="analytics-panel-header">
@@ -372,28 +372,28 @@ export default function Analytics({ tokens, stats, activities, listings, onPick 
             <div className="analytics-panel-header">
               <h3>Recent Sales</h3>
             </div>
-            <div className="analytics-sales-grid">
+            <div className="analytics-sales-grid fx-marketplace-a-ticks">
               <div className="analytics-sale-stat">
                 <div className="analytics-stat-label">AVG SALE</div>
-                <div style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 700, color: "var(--gold)" }}>
+                <div className="fx-marketplace-a-fig" style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 700, color: "var(--gold)" }}>
                   <Eth />{activityStats.avgPrice}
                 </div>
               </div>
               <div className="analytics-sale-stat">
                 <div className="analytics-stat-label">HIGHEST</div>
-                <div style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 700, color: "var(--green)" }}>
+                <div className="fx-marketplace-a-fig" style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 700, color: "var(--green)" }}>
                   <Eth />{activityStats.highestSale}
                 </div>
               </div>
               <div className="analytics-sale-stat">
                 <div className="analytics-stat-label">LOWEST</div>
-                <div style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 700, color: "var(--red)" }}>
+                <div className="fx-marketplace-a-fig" style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 700, color: "var(--red)" }}>
                   <Eth />{activityStats.lowestSale}
                 </div>
               </div>
               <div className="analytics-sale-stat">
                 <div className="analytics-stat-label">SALES COUNT</div>
-                <div style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 700, color: "var(--text)" }}>
+                <div className="fx-marketplace-a-fig" style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 700, color: "var(--text)" }}>
                   {activityStats.totalSales}
                 </div>
               </div>

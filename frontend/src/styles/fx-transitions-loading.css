@@ -1,0 +1,189 @@
+/* ═══ FX: PAGE CHANGES, THE LOADER, SKELETONS, PARTICLES (area key: transitions-loading) ═════════
+   The FX layer's own language (styles/fx.css, lib/fx.ts) on the moments between pages: the ring of
+   light that waits with the loader, the skeleton cards traced by light while the page is built, one
+   light passing over every bar at once, a number that glows while it rolls, and the ring of light
+   the page opens out of when the glitch clears. Imported once, from components/PageSkeleton.tsx.
+
+   Rules this file keeps:
+   - Every effect is scoped under html[data-fx='full'] or html:is([data-fx='full'], [data-fx='lite']):
+     reduced motion and Save-Data (data-fx='off') get none of it.
+   - Phones (lite) get transform and opacity only. Conic sweeps, text light and glows are 'full' only.
+   - Nothing here changes a box's size or place: decorative layers are pseudo-elements or aria-hidden
+     spans, absolutely positioned, pointer-events none; `position: relative` without offsets is the
+     only thing set on a host, and it moves nothing.
+   ═════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+@property --fx-transitions-loading-turn { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+/* ─── 1. The loader (PageSkeleton): a comet of light rides the spinner, an aura breathes under it ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-transitions-loading-orbit] {
+  position: relative;
+}
+/* The comet: a ring just outside the spinner, its head at the spinner's bright arc and its tail
+   fading behind. It turns with the spinner, so it costs nothing of its own. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-transitions-loading-orbit]::before {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 190deg,
+    rgba(139, 92, 246, 0.18) 240deg,
+    rgba(167, 139, 250, 0.6) 300deg,
+    rgba(49, 208, 170, 0.85) 342deg,
+    rgba(255, 238, 196, 1) 357deg,
+    transparent 360deg
+  );
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 1.5px));
+}
+/* The aura: a soft pool of the venue's colours, breathing (transform and opacity only). */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-transitions-loading-orbit]::after {
+  content: '';
+  position: absolute;
+  inset: -24px;
+  border-radius: 50%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background: radial-gradient(closest-side, rgba(167, 139, 250, 0.34), rgba(49, 208, 170, 0.12) 58%, transparent 100%);
+  animation: fx-transitions-loading-breathe 1.7s ease-in-out infinite alternate;
+}
+@keyframes fx-transitions-loading-breathe {
+  from { opacity: 0.3; transform: scale(0.8); }
+  to   { opacity: 0.95; transform: scale(1.1); }
+}
+/* The word under it is read by a blade of light (computers: a moving gradient repaints). Its own
+   pulse keeps running alongside. */
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  html[data-fx='full'] [data-fx-transitions-loading-word] {
+    background-image: linear-gradient(100deg, currentColor 0 36%, #fff 47%, rgb(49, 208, 170) 53%, currentColor 64% 100%);
+    background-size: 280% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation:
+      skeleton-pulse 1.5s ease-in-out infinite,
+      fx-transitions-loading-read 2s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+  }
+}
+/* Kept inside 0% to 100%, so the gradient always covers the whole word (clipped text has no other fill). */
+@keyframes fx-transitions-loading-read {
+  from { background-position: 100% 0; }
+  to   { background-position: 0% 0; }
+}
+
+/* ─── 2. Skeletons: one light passes over every bar at once ───
+   The bars' shimmer shares a single gradient fixed to the screen, so a diagonal band of light sweeps
+   across the whole page being built instead of each bar flickering on its own (computers). */
+html[data-fx='full'] :is([data-fx-transitions-loading-skel] .skeleton, .skeleton[data-fx-transitions-loading-skel]) {
+  background-image: linear-gradient(
+    104deg,
+    var(--color-purple-04) 0 43%,
+    rgba(167, 139, 250, 0.17) 48%,
+    rgba(49, 208, 170, 0.13) 51%,
+    rgba(212, 168, 67, 0.08) 53.5%,
+    var(--color-purple-04) 58% 100%
+  );
+  background-attachment: fixed;
+  background-size: 220vw 100vh;
+  background-repeat: repeat;
+  animation: fx-transitions-loading-sweep 2.2s linear infinite;
+}
+/* One full period of the repeated gradient: the loop is seamless, every bar is always covered, and the
+   band spends about half of each cycle off screen, a breath between passes. */
+@keyframes fx-transitions-loading-sweep {
+  from { background-position: 0 0; }
+  to   { background-position: 220vw 0; }
+}
+
+/* ─── 3. Skeleton cards: light traces their edge while the page is built ───
+   A 1px ring inside the card's own edge (masked to the border, so the card's inside is untouched).
+   Computers: a comet of light runs round it (@property-animated conic), each card a beat behind the
+   one before, a wave across the grid. Phones: the same ring, still, breathing by opacity alone. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-transitions-loading-trace] {
+  position: relative;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-transitions-loading-trace]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(135deg, rgba(167, 139, 250, 0.5), rgba(49, 208, 170, 0.18) 50%, rgba(212, 168, 67, 0.34));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0.3;
+  animation: fx-transitions-loading-glint 2.4s ease-in-out infinite alternate;
+}
+@keyframes fx-transitions-loading-glint {
+  from { opacity: 0.2; }
+  to   { opacity: 0.75; }
+}
+html[data-fx='full'] [data-fx-transitions-loading-trace]::before {
+  background: conic-gradient(
+    from var(--fx-transitions-loading-turn),
+    transparent 0 60%,
+    rgba(139, 92, 246, 0.35) 70%,
+    rgba(167, 139, 250, 0.85) 80%,
+    rgba(49, 208, 170, 0.9) 89%,
+    rgba(255, 238, 196, 0.95) 93.5%,
+    transparent 96% 100%
+  );
+  opacity: 1;
+  animation: fx-transitions-loading-trace 2.6s linear infinite;
+}
+@keyframes fx-transitions-loading-trace {
+  to { --fx-transitions-loading-turn: 360deg; }
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-transitions-loading-trace]:nth-child(2)::before { animation-delay: -0.33s; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-transitions-loading-trace]:nth-child(3)::before { animation-delay: -0.66s; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-transitions-loading-trace]:nth-child(4)::before { animation-delay: -1s; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-transitions-loading-trace]:nth-child(5)::before { animation-delay: -1.33s; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-transitions-loading-trace]:nth-child(6)::before { animation-delay: -1.66s; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-transitions-loading-trace]:nth-child(7)::before { animation-delay: -2s; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-transitions-loading-trace]:nth-child(8)::before { animation-delay: -2.33s; }
+
+/* ─── 4. A number glows while it rolls (components/motion/CountUpText.tsx) ───
+   The glow's strength is the roll's speed: bright while the figure runs, gone as it lands. The
+   attribute is only on while it moves, so a number at rest carries no filter. Computers only. */
+html[data-fx='full'] [data-fx-transitions-loading-count][data-fx-transitions-loading-hot] {
+  filter:
+    drop-shadow(0 0 calc(var(--fx-transitions-loading-heat, 0) * 9px) rgba(167, 139, 250, calc(var(--fx-transitions-loading-heat, 0) * 0.85)))
+    drop-shadow(0 0 calc(var(--fx-transitions-loading-heat, 0) * 3px) rgba(49, 208, 170, calc(var(--fx-transitions-loading-heat, 0) * 0.7)));
+}
+
+/* ─── 5. The page opens out of a ring of light (components/GlitchTransition.tsx) ───
+   As the glitch between pages clears, a ring of light opens from where the visitor pressed and
+   sweeps past the screen's corners. Transform and opacity only; it unmounts with the glitch. */
+.fx-transitions-loading-iris { display: none; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-transitions-loading-iris {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  overflow: hidden;
+  pointer-events: none;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-transitions-loading-iris > span {
+  position: absolute;
+  width: 300vmax;
+  height: 300vmax;
+  margin: -150vmax 0 0 -150vmax;
+  border-radius: 50%;
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(closest-side, transparent 0 85%, rgba(196, 181, 253, 0.6) 91.5%, rgba(49, 208, 170, 0.4) 94.5%, rgba(212, 168, 67, 0.22) 97%, transparent 100%),
+    radial-gradient(closest-side, rgba(220, 210, 255, 0.3), transparent 22%);
+  opacity: 0;
+  animation: fx-transitions-loading-iris 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  will-change: transform, opacity;
+}
+@keyframes fx-transitions-loading-iris {
+  from { opacity: 1; transform: scale(0.03); }
+  70%  { opacity: 0.85; }
+  to   { opacity: 0; transform: scale(1); }
+}

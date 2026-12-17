@@ -101,7 +101,7 @@ export default function GalleryPage() {
       <PageArtBackdrop pageId="gallery" />
 
       <div className="relative z-10 page-column mx-auto px-4 md:px-6 pt-20 pb-28 md:pb-12">
-        <m.div className="mb-8" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+        <m.div className="mb-8 fx-community-head" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
           <h1 className="heading-luxury text-2xl md:text-3xl lg:text-4xl text-white tracking-tight mb-1">The Collection</h1>
           <p className="text-white text-[14px]">
             {/* F75: count DISTINCT works — GALLERY_ORDER double-counts the
@@ -135,8 +135,9 @@ export default function GalleryPage() {
                 if (e.target !== e.currentTarget) return;
                 if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedIndex(i); }
               }}
-              className="w-full block relative group cursor-pointer break-inside-avoid rounded-xl overflow-hidden glass-card-animated card-hover"
+              className="w-full block relative group cursor-pointer break-inside-avoid rounded-xl overflow-hidden glass-card-animated card-hover fx-community-piece"
               style={{ border: '1px solid var(--color-purple-75)' }}
+              data-fx-reveal=""
               initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }} transition={{ duration: 0.35, delay: (i % 3) * 0.06 }}>
               {/* Fix #7: loading="lazy" on gallery images.
@@ -156,6 +157,10 @@ export default function GalleryPage() {
                 onError={(e) => { (e.currentTarget as HTMLImageElement).src = PLACEHOLDER_NFT; }}
                 className="w-full h-auto transition-transform duration-500 group-hover:scale-[1.03]"
               />
+              {/* Light on the piece, under its caption: the pointer's pool and a foil that turns with it,
+                  the tap's ring, and the blade that crosses the art as it develops into view
+                  (styles/fx-community.css). Decoration only: no pointer, no words. */}
+              <span aria-hidden="true" className="fx-community-glint pointer-events-none absolute inset-0" />
               {/* Fix #4: show overlay on focus-within + always visible on mobile */}
               <div className="absolute inset-0 bg-black/0 group-hover:bg-black/35 focus-within:bg-black/35 transition-all duration-300 flex items-end">
                 <div className="w-full p-3 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-300"
@@ -186,6 +191,9 @@ export default function GalleryPage() {
                   </div>
                 </div>
               </div>
+              {/* The frame's edge: a ring of light runs round it while the piece is under the pointer
+                  or has the keyboard's focus. Masked to the edge, so it never lies over the caption. */}
+              <span aria-hidden="true" className="fx-community-frame pointer-events-none absolute inset-0" />
             </m.div>
           ))}
         </div>

@@ -57,7 +57,7 @@ export function CardanoWalletModal({ open, onClose }: { open: boolean; onClose: 
             </div>
           </div>
         ) : (
-          <ul className="space-y-2">
+          <ul className="space-y-2" data-fx-other-chains-cascade="">
             {rows.map(({ info, installed }) => (
               <li key={info.walletId}>
                 {installed ? (
@@ -78,6 +78,7 @@ export function CardanoWalletModal({ open, onClose }: { open: boolean; onClose: 
                     href={info.site}
                     target="_blank"
                     rel="noopener noreferrer nofollow"
+                    data-fx-sheen=""
                     className="w-full min-h-[48px] flex items-center justify-between rounded-xl px-4 text-[14px]"
                     style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.10)' }}
                   >

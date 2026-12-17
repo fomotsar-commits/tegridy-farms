@@ -115,6 +115,9 @@ export function InfoTooltip({
           ref={measureBubble}
           id={tipId}
           role="tooltip"
+          // It grows out of its "?" instead of appearing (styles/fx-ui-kit.css §4), by `scale` and
+          // `translate`, which compose with the inline transform below and never replace it.
+          data-fx-ui-kit-tip={position}
           /* `pointer-events-none` is gone: with it, moving the pointer onto the
              bubble hit-tested through to whatever was underneath, which fired
              mouseleave on the wrapper and yanked the tooltip away mid-read
@@ -234,7 +237,7 @@ export function HowItWorks({
 
       {open && (
         <div className="relative px-4 pb-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+          <div className="fx-stagger grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
             {steps.map((step, i) => {
               // Each step gets the next pieces from the same storageKey-derived
               // pool. idx 0 is the panel header art (above), so steps start at 1.
@@ -242,6 +245,9 @@ export function HowItWorks({
               return (
                 <div
                   key={i}
+                  // Its own art layer: the kit's pointer light and tap ring over the art, under the
+                  // z-10 words (styles/fx.css [data-fx-surface]).
+                  data-fx-surface=""
                   className="relative overflow-hidden flex gap-3 p-3 rounded-lg"
                   style={{ border: '1px solid rgba(255,255,255,0.10)' }}
                 >

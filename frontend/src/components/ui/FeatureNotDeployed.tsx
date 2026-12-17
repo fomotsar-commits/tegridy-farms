@@ -27,6 +27,9 @@ export function FeatureNotDeployed({ title, subtitle, pageId, idx = 0 }: Feature
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5 }}
+      // Its own art layer: the kit's pointer light and tap ring as an overlay over the art and its
+      // scrim, under the words (styles/fx.css [data-fx-surface]).
+      data-fx-surface=""
       className="rounded-2xl p-8 sm:p-10 text-center relative overflow-hidden"
       style={{ border: '1px solid rgba(255,255,255,0.12)' }}
     >

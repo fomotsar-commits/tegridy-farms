@@ -48,6 +48,10 @@ export const Sparkline = React.memo(function Sparkline({
     return `${x.toFixed(1)},${y.toFixed(1)}`;
   });
 
+  // FX: where the line's live end sits, for the dot that lights there (styles/fx-charts-numbers.css).
+  const headX = pad + innerW;
+  const headY = pad + innerH - (((data[data.length - 1] ?? min) - min) / range) * innerH;
+
   return (
     <svg
       width={width}
@@ -67,6 +71,19 @@ export const Sparkline = React.memo(function Sparkline({
         strokeWidth={1.5}
         strokeLinecap="round"
         strokeLinejoin="round"
+        pathLength={1}
+        className="fx-charts-numbers-spark-line"
+      />
+      {/* FX: the live end. Drawn at opacity 0, so with the layer off nothing is added; the layer
+          lights it as the line arrives (styles/fx-charts-numbers.css). */}
+      <circle
+        aria-hidden="true"
+        className="fx-charts-numbers-spark-head"
+        cx={headX.toFixed(1)}
+        cy={headY.toFixed(1)}
+        r={1.75}
+        fill={trendColor}
+        opacity={0}
       />
     </svg>
   );

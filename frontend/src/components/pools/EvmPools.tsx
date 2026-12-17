@@ -160,8 +160,9 @@ function PoolRow({ chainId, pool, onPick }: { chainId: number; pool: EvmPool; on
       <div className="min-w-0 grow basis-[280px] space-y-0.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
           <p className="text-white font-semibold text-[14px]">{label}</p>
+          {/* A figure lights up as its read lands, never the dash that says it did not (styles/fx-pools.css). */}
           {worth !== null && (
-            <span data-testid="lp-all-pools-worth" className="ml-auto text-white/85 text-[13px] font-semibold tabular-nums">
+            <span data-testid="lp-all-pools-worth" className="ml-auto text-white/85 text-[13px] font-semibold tabular-nums" data-fx-pools-read="">
               {dollars(worth)}
             </span>
           )}
@@ -170,7 +171,7 @@ function PoolRow({ chainId, pool, onPick }: { chainId: number; pool: EvmPool; on
           <Coin side={base} />
           <Coin side={quote} />
         </div>
-        <p className="text-white/75 text-[12.5px] [overflow-wrap:anywhere]">
+        <p className="text-white/75 text-[12.5px] [overflow-wrap:anywhere]" data-fx-pools-read={base.amount !== null && quote.amount !== null ? '' : undefined}>
           Holds {holds(base)} {base.label} and {holds(quote)} {quote.label}
         </p>
         <p className="text-white/75 text-[12.5px] [overflow-wrap:anywhere]">{price ?? (base.amount === null || quote.amount === null ? 'Price not read' : 'No price: one side is empty')}</p>

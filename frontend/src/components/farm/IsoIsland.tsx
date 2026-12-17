@@ -133,6 +133,8 @@ export function IsoIsland({ rows, active, onActive, onOpen, className = '' }: {
       viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
       aria-hidden="true"
       data-testid="earn-site-model"
+      // The lit bungalow's lamplight flickers on computers (styles/fx-earn-farm.css §6).
+      data-fx-earn-farm-model=""
       className={`block w-full h-auto select-none ${className}`}
       onPointerLeave={(e) => { if (e.pointerType !== 'touch') onActive?.(null); }}
     >

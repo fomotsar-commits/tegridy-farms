@@ -137,6 +137,7 @@ function ConcentrationBar({ label, percent, color = "var(--gold)" }) {
         }}
       >
         <div
+          className="fx-marketplace-b-meter"
           style={{
             width: `${Math.min(percent, 100)}%`,
             height: "100%",
@@ -527,6 +528,7 @@ export default function WhaleIntelligence({ onViewProfile, stats } = {}) {
         {isLive && <LiveBadge />}
       </div>
       <div
+        className="fx-marketplace-b-draw"
         style={{
           width: 60,
           height: 2,
@@ -545,7 +547,7 @@ export default function WhaleIntelligence({ onViewProfile, stats } = {}) {
 
       {/* ── Layout grid ── */}
       <div
-        className="whale-intel-grid"
+        className="whale-intel-grid fx-marketplace-b-grid"
         style={{
           display: "grid",
           gridTemplateColumns: "1fr 1fr",
@@ -938,7 +940,7 @@ export default function WhaleIntelligence({ onViewProfile, stats } = {}) {
             {loadingHolders ? (
               <SectionSkeleton rows={3} height={40} />
             ) : distribution ? (
-              <div>
+              <div className="fx-marketplace-b-seq">
                 <ConcentrationBar
                   label="Top 10 Holders"
                   percent={distribution.top10Pct}

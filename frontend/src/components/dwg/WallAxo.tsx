@@ -82,8 +82,11 @@ export function WallAxo() {
   const rail = [q(0.12, T, RAIL), q(L - 0.12, T, RAIL)] as const;
   const skirt = [q(0, T, 0.34), q(L, T, 0.34)] as const;
 
+  // FX: a model with no control in it, so it takes the pointer's light and leans toward the pointer
+  // (styles/fx.css [data-fx-surface], [data-fx-tilt]), and a gallery lamp's light crosses the three
+  // frames once as the sheet opens, on computers only (styles/fx-island.css).
   return (
-    <div className="l01-axo dwg-figwrap" aria-hidden="true">
+    <div className="l01-axo dwg-figwrap" aria-hidden="true" data-fx-surface="" data-fx-tilt="" data-fx-island-axo="">
       <svg className="dwg-fig" viewBox={`${bx} ${by} ${bw} ${bh}`} focusable="false">
         <polygon points={pts(floor)} fill={mixHex(EDITORIAL_BG, EDITORIAL_INK, 0.035)} stroke={ink(0.22)} strokeWidth="0.8" />
         <g stroke={ink(0.09)} strokeWidth="0.7">

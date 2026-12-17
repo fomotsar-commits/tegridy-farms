@@ -120,7 +120,7 @@ export default function KeyboardHelp({ onClose, onReplayTour }) {
           </button>
         </div>
         {SHORTCUTS.map(([section, keys]) => (
-          <div key={section}>
+          <div key={section} className="fx-marketplace-a-resolve">
             <div style={sectionStyle}>{section}</div>
             {keys.map(([key, desc]) => (
               <div key={key} style={rowStyle}>

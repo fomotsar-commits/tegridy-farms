@@ -34,7 +34,7 @@ export default function DeveloperPage() {
       <PageArtBackdrop pageId="developer" />
       <div className="relative z-10 max-w-5xl mx-auto px-4 py-10 space-y-12">
         <header>
-          <h1 className="text-4xl font-bold mb-3">Developer API</h1>
+          <h1 className="fx-dev-commerce-caret text-4xl font-bold mb-3">Developer API</h1>
           <p className="opacity-80 max-w-3xl">The scanner&apos;s holder read, under a key with a quota.</p>
           <FinePrint summary="What it serves" className="max-w-3xl">
             <p>
@@ -58,8 +58,8 @@ export default function DeveloperPage() {
 
         <ApiKeyPanel status={status} />
 
-        <section aria-labelledby="operator-heading" className="text-sm opacity-75">
-          <h2 id="operator-heading" className="text-lg font-semibold mb-2">
+        <section aria-labelledby="operator-heading" className="fx-rise text-sm opacity-75">
+          <h2 id="operator-heading" className="fx-dev-commerce-heading text-lg font-semibold mb-2" data-fx-reveal="">
             Current limits of this deployment
           </h2>
           <ul className="list-disc pl-5 space-y-1">

@@ -62,7 +62,7 @@ export function RangeHoldingsDial({ pair, r, liquidity, now }: { pair: Pair; r: 
       : 'Inside your range it holds both, and earns from swaps.';
 
   return (
-    <div data-testid="range-holdings" data-where={here.where} className="space-y-1">
+    <div data-testid="range-holdings" data-where={here.where} className="space-y-1 fx-range-dial">
       <p className="text-white/90 text-[12px] font-semibold">What this position holds as the price moves</p>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <p className={`text-[12px] font-mono ${out ? 'text-amber-300' : 'text-emerald-300'}`} data-testid="range-holdings-headline">
@@ -85,7 +85,7 @@ export function RangeHoldingsDial({ pair, r, liquidity, now }: { pair: Pair; r: 
           <rect x={xMax} y={TOP - 4} width={Math.max(0, x(HOLDINGS_STOPS) - xMax)} height={BASE - TOP + 8} fill="rgba(245,158,11,0.10)" />
           {/* The token's share of the position: all of it on the left, none on the right. */}
           <polygon points={`${x(0)},${BASE} ${curve} ${x(HOLDINGS_STOPS)},${BASE}`} fill={`url(#${id}-token)`} />
-          <polyline points={curve} fill="none" stroke="#c4b5fd" strokeWidth="1.75" />
+          <polyline points={curve} fill="none" stroke="#c4b5fd" strokeWidth="1.75" className="fx-range-curve" />
           <line x1={x(0)} y1={BASE} x2={x(HOLDINGS_STOPS)} y2={BASE} stroke="rgba(255,255,255,0.35)" strokeWidth="1" />
           <line x1={xMin} y1={TOP - 4} x2={xMin} y2={BASE + 4} stroke="#22c55e" strokeWidth="1" />
           <line x1={xMax} y1={TOP - 4} x2={xMax} y2={BASE + 4} stroke="#22c55e" strokeWidth="1" />
@@ -93,7 +93,7 @@ export function RangeHoldingsDial({ pair, r, liquidity, now }: { pair: Pair; r: 
           <line x1={xNow} y1={BASE} x2={xNow} y2={BASE + 8} stroke="#f5e4b8" strokeWidth="1.5" />
           <circle cx={xNow} cy={BASE + 10} r="1.8" fill="#f5e4b8" />
           <line x1={x(stop)} y1={y(here.tokenShare)} x2={x(stop)} y2={BASE} stroke="#ffffff" strokeWidth="1.5" strokeDasharray="2 2" />
-          <circle cx={x(stop)} cy={y(here.tokenShare)} r="6.5" fill={out ? '#f59e0b' : '#10b981'} stroke="#ffffff" strokeWidth="2" />
+          <circle cx={x(stop)} cy={y(here.tokenShare)} r="6.5" fill={out ? '#f59e0b' : '#10b981'} stroke="#ffffff" strokeWidth="2" className="fx-range-handle" />
         </svg>
         <input
           type="range"

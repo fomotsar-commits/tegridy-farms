@@ -50,6 +50,7 @@ export function Footer() {
     <footer
       className="relative mt-8"
       role="contentinfo"
+      data-fx-shell-footer-tabs-footer=""
       style={{
         background: 'rgba(6,12,26,0.78)',
         backdropFilter: 'blur(14px)',
@@ -57,6 +58,11 @@ export function Footer() {
         borderTop: '1px solid var(--color-purple-20)',
       }}
     >
+      {/* Light on the footer's glass (styles/fx-shell-footer-tabs.css): a field of the venue's colours under
+          the words, and a thread of light on the top edge that draws itself out as the page reaches the
+          footer. Hidden until a tier shows them, clipped to the footer, off with reduced motion. */}
+      <span aria-hidden="true" className="hidden fx-shell-footer-tabs-field" />
+      <span aria-hidden="true" className="hidden fx-shell-footer-tabs-rim" />
       <div className="page-column mx-auto px-4 md:px-6">
         <div className="accent-divider" />
 
@@ -127,21 +133,25 @@ export function Footer() {
 
           <div>
             <nav aria-label="Footer">
-              <ul className="flex flex-wrap gap-x-5 md:gap-x-6">
+              {/* The eight links arrive one after another as the footer comes up (fx-stagger), lean toward
+                  the pointer (magnet) and draw a thread of the venue's light under the one in hand. Doors
+                  only: the farm's market links beside its contract card stay still. */}
+              <ul className="flex flex-wrap gap-x-5 md:gap-x-6 fx-stagger" data-fx-shell-footer-tabs-list="">
                 {PAGE_LINKS.map((l) => (
                   <li key={l.to}>
-                    <Link to={l.to} className={LINK_CLASS} style={SHADOW}>{l.label}</Link>
+                    <Link to={l.to} className={LINK_CLASS} style={SHADOW} data-fx-magnet="" data-fx-shell-footer-tabs-link="">{l.label}</Link>
                   </li>
                 ))}
                 {/* llms.txt (answer ten): what an AI assistant may say about the venue. A plain
                     <a>, because client-side routing would land a static file on the not-found page. */}
                 <li>
-                  <a href="/llms.txt" className={LINK_CLASS} style={SHADOW}>For your AI</a>
+                  <a href="/llms.txt" className={LINK_CLASS} style={SHADOW} data-fx-magnet="" data-fx-shell-footer-tabs-link="">For your AI</a>
                 </li>
                 {SOCIAL_LINKS.map((l) => (
                   <li key={l.label}>
                     <a href={l.href} target="_blank" rel="noopener noreferrer"
                       aria-label={`${l.label} (opens in new tab)`}
+                      data-fx-magnet="" data-fx-shell-footer-tabs-link=""
                       className={LINK_CLASS} style={SHADOW}>
                       {l.label} <span className="text-white/40 ml-1">↗</span>
                     </a>

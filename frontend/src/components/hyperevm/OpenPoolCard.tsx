@@ -326,7 +326,7 @@ export function OpenPoolCard({ venue, opener, pools, send, onAdd, onDone }: {
               <p>{block.full}</p>
             </Tell>
           )}
-          {recheckBigBlocks && <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={() => setBigBlocksAsk((n) => n + 1)} data-testid="hyperevm-open-bigblocks-recheck">Check again</button>}
+          {recheckBigBlocks && <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={() => setBigBlocksAsk((n) => n + 1)} data-testid="hyperevm-open-bigblocks-recheck" data-fx-sheen="">Check again</button>}
 
           <div ref={lines} className="space-y-1" data-testid="hyperevm-open-lines">
             {coin && t && !block && (

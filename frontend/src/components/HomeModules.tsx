@@ -139,7 +139,9 @@ export default function HomeModules({ readers: given }: { readers?: LpReaders } 
                       Try again
                     </button>
                   )}
-                  <Link to="/pools" className="underline underline-offset-4" style={{ color: 'var(--color-kyle)' }}>
+                  {/* A door to the page, not a money action: a blade of light on hover (styles/fx.css).
+                      The cards themselves stay still: each holds a money form and a picker. */}
+                  <Link to="/pools" data-fx-sheen="" className="underline underline-offset-4" style={{ color: 'var(--color-kyle)' }}>
                     Open the Pools page
                   </Link>
                 </div>

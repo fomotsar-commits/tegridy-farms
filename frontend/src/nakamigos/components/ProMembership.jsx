@@ -65,7 +65,7 @@ export default function ProMembership({ wallet, onConnect }) {
 
   return (
     <section style={{ maxWidth: 760, margin: "0 auto", padding: "32px 16px" }}>
-      <div style={{ textAlign: "center", marginBottom: 28 }}>
+      <div className="fx-marketplace-b-rule fx-marketplace-b-rule-center" style={{ textAlign: "center", marginBottom: 28 }}>
         <div style={{ fontFamily: "var(--pixel)", fontSize: 16, color: "var(--gold)", letterSpacing: "0.1em", marginBottom: 10 }}>
           MEMETICS PRO
         </div>
@@ -117,7 +117,7 @@ export default function ProMembership({ wallet, onConnect }) {
         }}>
           {PRO_PASS_LIVE ? "What the Pass unlocks" : "Planned perks — none of these are live yet"}
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <div className="fx-marketplace-b-rows" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {PERKS.map(([icon, title, desc]) => (
             <div key={title} style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
               <span style={{ fontSize: 18, lineHeight: 1.2, width: 24, textAlign: "center", flexShrink: 0 }}>{icon}</span>

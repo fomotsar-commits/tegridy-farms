@@ -1,0 +1,206 @@
+/* ═══ FX, SOLANA LP SECTION (second half) ═══════════════════════════════════════════════════════
+   The LP section on /pools (sheet P-01, styles/dwg-pools.css) and wherever the section is drawn (the
+   home's LP card, the sheet's Every pool). Light and motion laid over what is there, in the kit's
+   language (styles/fx.css): nothing here changes a word, a box's size or place, or an inline style.
+   Every rule is under html[data-fx] full or lite, so reduced motion (off) gets none of it. Every
+   decorative layer is a pseudo-element inside a box that is already positioned and clips (curve/ui
+   CARD is `relative overflow-hidden`), so nothing pushes content or spills past a 375px screen. No
+   transform is ever left on a box: only pseudo-elements and the gauge's water move.
+   ═════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ─── 1. The bands' light on sheet P-01 ───
+   The kit's own (styles/fx.css section 2): every band holds CardArt, and the kit lights that art
+   layer from inside, after its scrim, under the words, film or no film; a form in use dims it. The
+   local copy that once sat here (an ::after at z -1) lit each band a second time, so it is gone. */
+
+/* ─── 2. The plotter's pass: a band's top rule is drawn as it arrives ───
+   The sheet is an architect's drawing, so each band's hairline is inked in by a pen line that runs
+   left to right as the band comes into view, then lifts off. Once, on the clock, on the
+   pseudo-element alone: the band (curve/ui Card, or its own box, marked data-fx-reveal) is stamped
+   data-fx-in by lib/fx.ts, so the line is never left half drawn where the reader stops; before and
+   after it the layer is invisible. The band you have money in is inked in the sheet's green, as
+   its ring is. */
+html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] .fx-solana-lp-b-band:not(.fx-solana-lp-b-lead, .fx-solana-lp-b-scan)[data-fx-in]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--fx-solana-lp-b-pen, #f5e4b8), var(--dwg-spot, #5ad1e6) 72%, transparent) left top / 100% 2px no-repeat;
+  transform-origin: 0 0;
+  opacity: 0;
+  animation: fx-solana-lp-b-plot 0.9s cubic-bezier(0.45, 0, 0.2, 1) 0.15s backwards;
+}
+html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] .fx-solana-lp-b-band.position-glow { --fx-solana-lp-b-pen: var(--dwg-green, #22c55e); }
+@keyframes fx-solana-lp-b-plot {
+  0% { opacity: 1; transform: scaleX(0); }
+  72% { opacity: 1; transform: scaleX(1); }
+  100% { opacity: 0; transform: scaleX(1); }
+}
+
+/* ─── 3. The survey line: the section's first card, where the actions are, is the one spotlighted ───
+   (owner, 2026-10-14: "the actions people need to take spotlighted"). A short beam travels along
+   its top edge every few seconds, then rests off the edge. It stops and goes while the card's
+   form is in use. Transform only. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-lead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 38%;
+  height: 16px;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, transparent, rgba(90, 209, 230, 0.9) 45%, rgba(245, 228, 184, 1) 62%, transparent) left top / 100% 2px no-repeat,
+    radial-gradient(50% 100% at 56% 0%, rgba(90, 209, 230, 0.3), transparent 72%) left top / 100% 16px no-repeat;
+  transform: translateX(-110%);
+  animation: fx-solana-lp-b-survey 7s cubic-bezier(0.65, 0, 0.35, 1) 1.4s infinite;
+  transition: opacity 0.3s ease;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-lead:focus-within::before {
+  opacity: 0;
+  animation-play-state: paused;
+}
+@keyframes fx-solana-lp-b-survey {
+  0% { transform: translateX(-110%); }
+  42%, 100% { transform: translateX(285%); }
+}
+
+/* ─── 4. The token's scan: when a token's check lands, a beam passes down its card once ───
+   In the verdict's colour: green for no problems, amber for warnings or a check that did not run,
+   the sheet's red where this site does not open pools for it. Time-based, on mount: a new lookup's
+   card scans; a re-read of the same token keeps its card and does not scan again. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-token { --fx-solana-lp-b-verdict: #5ad1e6; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-token[data-verdict='ok'] { --fx-solana-lp-b-verdict: #22c55e; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-token:is([data-verdict='warn'], [data-verdict='unread']) { --fx-solana-lp-b-verdict: #f0b26b; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-token:is([data-verdict='blocked'], [data-verdict='absent']) { --fx-solana-lp-b-verdict: #f08a6b; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-scan::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    transparent calc(100% - 96px),
+    color-mix(in srgb, var(--fx-solana-lp-b-verdict, #5ad1e6) 24%, transparent) calc(100% - 3px),
+    var(--fx-solana-lp-b-verdict, #5ad1e6) calc(100% - 2px),
+    rgba(255, 255, 255, 0.9) calc(100% - 1px),
+    transparent 100%
+  );
+  opacity: 0;
+  animation: fx-solana-lp-b-scan 1.3s cubic-bezier(0.45, 0, 0.2, 1) 0.1s backwards;
+}
+@keyframes fx-solana-lp-b-scan {
+  0% { opacity: 1; transform: translateY(-100%); }
+  82% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(0%); }
+}
+
+/* ─── 5. All pools: each tank fills as its row arrives; the hot pool's water rises ───
+   The row's level gauge (dwg-pools.css .p01-gauge, the tank farm's water) fills from empty as the
+   row lands: on the clock, once, a beat after the row's own fx-stagger entrance begins (the row is
+   a child of the fx-stagger list, so lib/fx.ts stamps data-fx-in on it), never left part filled
+   where the reader stops; a row on screen at load reads its level as it is. The pool that is
+   hot, under the pointer or under the tank farm's (data-hot), shows light rising through its
+   water. The gauge is hidden under 48rem, so phones keep their rows as they are. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-rows > [data-fx-in] .p01-gauge > i {
+  transform-origin: 50% 100%;
+  animation: fx-solana-lp-b-fill 0.9s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--fx-i, 0) * 70ms + 0.25s) backwards;
+}
+@keyframes fx-solana-lp-b-fill {
+  from { transform: scaleY(0); }
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-rows .p01-gauge > i { overflow: hidden; }
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-rows > li:is([data-hot], :hover) .p01-gauge > i::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 70%;
+  pointer-events: none;
+  background: linear-gradient(0deg, transparent, rgba(255, 255, 255, 0.42) 55%, transparent);
+  animation: fx-solana-lp-b-rise 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+@keyframes fx-solana-lp-b-rise {
+  from { transform: translateY(100%); }
+  to { transform: translateY(-150%); }
+}
+
+/* ─── 6. The earn line's mark breathes: fees are growing the shares now ───
+   The sheet draws a green square before "Fees grow your pool shares." (dwg-pools.css); here it is a
+   live mark. It starts lit, so the first frame shows it as it always was. */
+html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] .fx-solana-lp-b-earn::before {
+  animation: fx-solana-lp-b-led 3.2s ease-in-out infinite;
+}
+html[data-fx='full'] .dwg-sheet[data-sheet='P'] .fx-solana-lp-b-earn::before { box-shadow: 0 0 10px rgba(34, 197, 94, 0.7); }
+@keyframes fx-solana-lp-b-led {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+/* ─── 7. Your positions: the lit brick catches the light ───
+   The wallet's brick (YourPositions.tsx Brick) keeps its colours; a glint crosses it every few
+   seconds. Clipped to the brick, which has no children; its own glow (an inline box-shadow) is
+   outside its box and is not clipped. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-brick {
+  position: relative;
+  overflow: hidden;
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-brick::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 28%, rgba(255, 255, 255, 0.95) 50%, transparent 72%);
+  transform: translateX(-120%);
+  animation: fx-solana-lp-b-glint 4.4s ease-in-out 0.8s infinite;
+}
+@keyframes fx-solana-lp-b-glint {
+  0%, 60% { transform: translateX(-120%); }
+  80%, 100% { transform: translateX(120%); }
+}
+
+/* ─── 8. What one buy does here: the curve draws itself when the fold opens ───
+   PoolTradeDial.tsx, under "More about this pool" (no money moves there). Computers draw the
+   curve's stroke in (pathLength 1, so the dash is the whole curve at any width); every tier fades
+   its area in and pops the handle. One pass, on mount; nothing is left on the drawing after it. */
+html[data-fx='full'] .fx-solana-lp-b-curve {
+  animation: fx-solana-lp-b-draw 1.1s cubic-bezier(0.22, 1, 0.36, 1) 0.1s backwards;
+}
+@keyframes fx-solana-lp-b-draw {
+  from { stroke-dasharray: 1 1; stroke-dashoffset: 1; }
+  to { stroke-dasharray: 1 1; stroke-dashoffset: 0; }
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-area {
+  animation: fx-solana-lp-b-fade 0.9s ease-out 0.25s backwards;
+}
+@keyframes fx-solana-lp-b-fade {
+  from { opacity: 0; }
+}
+html:is([data-fx='full'], [data-fx='lite']) .fx-solana-lp-b-knob {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fx-solana-lp-b-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) 0.7s backwards;
+}
+@keyframes fx-solana-lp-b-pop {
+  from { transform: scale(0); }
+}
+
+/* ─── 9. Off means off, even before the tier is read ─── */
+@media (prefers-reduced-motion: reduce) {
+  .fx-solana-lp-b-band::before,
+  .fx-solana-lp-b-lead::before,
+  .fx-solana-lp-b-scan::before,
+  .fx-solana-lp-b-rows .p01-gauge > i,
+  .fx-solana-lp-b-rows .p01-gauge > i::before,
+  .fx-solana-lp-b-earn::before,
+  .fx-solana-lp-b-brick::after,
+  .fx-solana-lp-b-curve,
+  .fx-solana-lp-b-area,
+  .fx-solana-lp-b-knob {
+    animation: none !important;
+  }
+}

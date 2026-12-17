@@ -37,6 +37,15 @@ export function PulseDot({ color = '#22c55e', size = 8 }: PulseDotProps) {
           }}
         />
       )}
+      {/* FX: a slow sweep of light in the dot's colour turns round it, inside its own box
+          (styles/fx-charts-numbers.css). With the layer off it draws nothing. */}
+      {!reduce && (
+        <span
+          aria-hidden="true"
+          className="fx-charts-numbers-radar"
+          style={{ position: 'absolute', inset: '15%', borderRadius: '50%', pointerEvents: 'none', color }}
+        />
+      )}
       <span
         style={{
           width: size,

@@ -252,12 +252,12 @@ export default memo(function Header({
   }, [wallet]);
 
   return (
-    <header className="header" role="banner">
+    <header className="header fx-marketplace-a-head" role="banner">
       <div className="header-inner">
         <div className="header-logo">
           {/* Back to the venue. The marketplace renders outside the site's own
               frame, so this link is its only exit. */}
-          <a className="header-exit" href="/" title="Back to memetics.finance" aria-label="Back to memetics.finance">
+          <a className="header-exit fx-marketplace-a-trace" href="/" title="Back to memetics.finance" aria-label="Back to memetics.finance">
             <Chevron />
             <span>memetics</span>
           </a>
@@ -422,7 +422,7 @@ export default memo(function Header({
           collection for them to belong to. */}
       {!isLanding && (
         <div className="header-tabs">
-          <nav className="nav-tabs desktop-nav" aria-label="Main navigation">
+          <nav className="nav-tabs desktop-nav fx-marketplace-a-tabs" aria-label="Main navigation">
             {visiblePrimary.map(([k, v]) => (
               <button
                 key={k}

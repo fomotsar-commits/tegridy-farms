@@ -30,7 +30,7 @@ export default function CardanoPoolsPage() {
         <CardanoPools csl={csl} cslError={cslError} />
       </div>
 
-      <section className="relative isolate rounded-2xl p-6 mt-6" data-dwg="band">
+      <section className="relative isolate rounded-2xl p-6 mt-6" data-dwg="band" data-fx-rise="" data-fx-surface="" data-fx-pools-under="" data-fx-pools-band="">
         <CardArt pageId="cardano-pools" idx={0} />
         <h2 className="heading-luxury text-lg text-white mb-3">ADA and a coin, in one pool</h2>
         <p className="text-white/80 text-[13px] leading-relaxed">No lock. Take it out when you want.</p>

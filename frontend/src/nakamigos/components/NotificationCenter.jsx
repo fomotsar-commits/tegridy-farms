@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback, memo } from "react";
 import { createPortal } from "react-dom";
+import { fxMorph } from "../../lib/fx";
 
 // ═══ CATEGORY CONFIG ═══
 const CATEGORIES = [
@@ -237,6 +238,7 @@ function NotificationItem({ notification, onRead, onRemove }) {
 
   return (
     <div
+      data-fx-reveal=""
       style={{
         ...notifItemStyle,
         opacity: notification.read ? 0.6 : 1,
@@ -347,7 +349,7 @@ export default memo(function NotificationCenter({
           <div style={{ position: "fixed", inset: 0, zIndex: 9998 }} onClick={() => setOpen(false)} />
 
           {/* Panel */}
-          <div ref={panelRef} style={{ ...panelStyle, top: panelPos.top, right: panelPos.right }}>
+          <div ref={panelRef} className="fx-marketplace-b-unroll" style={{ ...panelStyle, top: panelPos.top, right: panelPos.right }}>
             {/* Header */}
             <div style={panelHeaderStyle}>
               <span style={{ fontFamily: "var(--display)", fontSize: 14, fontWeight: 700 }}>
@@ -388,7 +390,8 @@ export default memo(function NotificationCenter({
                   {CATEGORIES.map(cat => (
                     <button
                       key={cat.key}
-                      onClick={() => setActiveTab(cat.key)}
+                      onClick={() => fxMorph(() => setActiveTab(cat.key))}
+                      data-fx-marketplace-b-on={activeTab === cat.key ? "notif" : undefined}
                       style={tabBtnStyle(activeTab === cat.key)}
                     >
                       {cat.label}
@@ -397,7 +400,7 @@ export default memo(function NotificationCenter({
                 </div>
 
                 {/* Notification List */}
-                <div style={listContainerStyle}>
+                <div className="fx-marketplace-b-rows" style={listContainerStyle}>
                   {filtered.length === 0 ? (
                     <div style={emptyStyle}>
                       <div style={{ fontSize: 24, marginBottom: 8 }}>{"\uD83D\uDD14"}</div>

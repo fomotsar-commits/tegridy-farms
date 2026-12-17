@@ -75,12 +75,15 @@ export function TokenDetail({ token, onClose }: { token: SolToken; onClose: () =
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={`About ${detail.symbol}`}>
-      <div className="absolute inset-0 bg-black/70" onClick={onClose} />
+      {/* FX (styles/fx-swap-solana.css): the veil fades in, the panel blooms up out of focus, and its facts arrive one
+          after another. Entrances only: nothing is left on the panel once they have played. */}
+      <div className="absolute inset-0 bg-black/70" onClick={onClose} data-fx-swap-solana-veil="" />
       <div
         ref={panelRef}
         tabIndex={-1}
         className="relative z-10 w-full max-w-sm rounded-2xl p-4 outline-none max-h-[calc(100dvh-2rem)] overflow-y-auto"
         style={{ background: 'var(--color-bg-elevated)', border: '1px solid rgba(255,255,255,0.14)' }}
+        data-fx-swap-solana-bloom=""
       >
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-white text-[14px] font-semibold truncate">
@@ -89,7 +92,7 @@ export function TokenDetail({ token, onClose }: { token: SolToken; onClose: () =
           <button type="button" onClick={onClose} aria-label="Close token details" className="text-white/60 hover:text-white p-3 -m-2 text-[14px]">✕</button>
         </div>
 
-        <div className="space-y-1.5 text-[12px]">
+        <div className="space-y-1.5 text-[12px]" data-fx-swap-solana-cascade="">
           {age !== null && (
             <div className="flex items-center justify-between">
               <span className="text-white/60">First traded</span>

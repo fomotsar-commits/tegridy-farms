@@ -147,7 +147,10 @@ function OpenSheet({ ask }: { ask: SheetAsk }) {
     <ModuleNetworkProvider active={net} pick={pickNet}>
     <div className="fixed inset-0 z-[80]" data-testid="action-sheet-layer">
       {/* The veil, over the whole page and the header too; a press on it is Back. */}
-      <div aria-hidden="true" className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.72)' }} onClick={close} data-testid="sheet-veil" />
+      {/* FX (styles/fx-swap-solana.css): opened by a press, the veil fades in and the sheet rises into place, an
+          entrance that ends with nothing left on the frame; opened by a link it just opens. Its top edge carries a
+          ribbon of the venue's light. */}
+      <div aria-hidden="true" className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.72)' }} onClick={close} data-testid="sheet-veil" data-fx-swap-solana-veil={pressed ? '' : undefined} />
       <div
         ref={panelRef}
         role="dialog"
@@ -157,6 +160,8 @@ function OpenSheet({ ask }: { ask: SheetAsk }) {
         data-testid="action-sheet"
         data-sheet={kind}
         data-network={net}
+        data-fx-swap-solana-sheet=""
+        data-fx-swap-solana-rise={pressed ? '' : undefined}
         // A phone: a sheet from the bottom edge. A tablet and wider: the same card in the middle of the screen,
         // a little wider, so its form is not pinned to the foot of a tall window.
         className="absolute inset-x-0 bottom-0 mx-auto w-full max-w-[480px] flex flex-col outline-none rounded-t-[20px] border-t border-[rgba(139,92,246,0.45)] md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:max-w-[520px] md:rounded-[20px] md:border"
@@ -167,7 +172,7 @@ function OpenSheet({ ask }: { ask: SheetAsk }) {
         }}
       >
         <div className="overflow-y-auto overscroll-contain px-4 has-[[role=listbox]]:min-h-[min(520px,calc(100dvh-16px))]" style={{ paddingBottom: 'max(48px, calc(16px + env(safe-area-inset-bottom, 0px)))' }}>
-          <div aria-hidden="true" className="mx-auto mt-2 rounded-full" style={{ width: 36, height: 4, background: 'rgba(255,255,255,0.22)' }} />
+          <div aria-hidden="true" className="mx-auto mt-2 rounded-full" style={{ width: 36, height: 4, background: 'rgba(255,255,255,0.22)' }} data-fx-swap-solana-handle="" />
           <div className="flex items-center justify-between gap-3 mt-1.5">
           <button
             type="button"
@@ -178,6 +183,8 @@ function OpenSheet({ ask }: { ask: SheetAsk }) {
             className="flex items-center gap-3 min-h-[44px] text-[14px] font-semibold"
             style={{ color: '#c4b5fd' }}
             data-testid="sheet-back"
+            data-fx-magnet=""
+            data-fx-sheen=""
           >
             <svg width="10" height="16" viewBox="0 0 10 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M8 2L2 8l6 6" />
@@ -185,7 +192,7 @@ function OpenSheet({ ask }: { ask: SheetAsk }) {
             {isRoomDoor(location.pathname) ? SHEET_WORDS.back : SHEET_WORDS.backOff}
           </button>
           {/* The sheet's forms, one press apart: the coin and the network stay. */}
-          <div role="group" aria-label={onSolana ? 'Swap, VWAP or add' : 'Swap or add'} className="flex shrink-0 p-0.5 rounded-full" style={{ background: 'var(--color-bg-input)', border: '1px solid var(--color-border)' }} data-testid="sheet-kind">
+          <div role="group" aria-label={onSolana ? 'Swap, VWAP or add' : 'Swap or add'} className="flex shrink-0 p-0.5 rounded-full" style={{ background: 'var(--color-bg-input)', border: '1px solid var(--color-border)' }} data-testid="sheet-kind" data-fx-swap-solana-tabs="">
             {tabs.map(([k, v, word]) => {
               const on = kind === k && vwap === v;
               return (

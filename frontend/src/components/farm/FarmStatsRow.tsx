@@ -44,8 +44,10 @@ export function FarmStatsRow({ stats, pool, price, priceData, priceError, season
         // `card-hover` transform (translateY/scale on :hover) is never overridden
         // by an inline framer transform.
         <m.div key={s.l} variants={staggerItem}>
-          <div className="relative overflow-hidden rounded-xl glass-card-animated card-hover" style={{ border: '1px solid var(--color-purple-75)' }}>
-            <div className="absolute inset-0">
+          {/* The pointer's light over the tile's art and under its panel (data-fx-surface); the art drifts
+              with the scroll inside the tile (styles/fx-earn-farm.css §4). */}
+          <div className="relative overflow-hidden rounded-xl glass-card-animated card-hover" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="">
+            <div className="absolute inset-0" data-fx-earn-farm-parallax="">
               <img src={s.art.src} {...artImgProps(s.art.src)} alt="" loading="lazy" className="w-full h-full object-cover" style={artStyle(s.art, s.pos)} />
             </div>
             {/* Semi-transparent content panel — art bleeds through while kyle-green text stays readable. */}

@@ -65,7 +65,7 @@ export function RangeCreateCard(p: RangeCreateProps) {
   const split = feeSplit(p.tier);
   const venue = rangeVenueEarns(p.tier);
   return (
-    <Card title="Open this pool" testId="range-create" art={<CardArt pageId="range-pools" idx={7} />}>
+    <Card title="Open this pool" testId="range-create" art={<CardArt pageId="range-pools" idx={7} />} className="fx-range-card">
       <p className="text-white/85">Set its opening price and put the first coins in, in one transaction.</p>
       <Row label="Token" value={tickerAndAddress(p.tokenMint, p.tokenLabel)} />
       <Row label="Paired with" value={tickerAndAddress(p.coin.mint)} />
@@ -90,7 +90,7 @@ export function RangeCreateCard(p: RangeCreateProps) {
       ) : p.tokenUnread ? (
         <div className="space-y-2">
           <Notice tone="warn">The token could not be read just now. Read it again to set up its pool.</Notice>
-          <button type="button" className="btn-secondary min-h-[44px] px-4 text-[12px]" onClick={p.onReadAgain}>
+          <button type="button" className="btn-secondary min-h-[44px] px-4 text-[12px]" onClick={p.onReadAgain} data-fx-sheen="">
             Read again
           </button>
         </div>
@@ -154,7 +154,7 @@ function OpeningPrice(p: RangeCreateProps & { tokenDecimals: number }) {
     return (
       <div className="space-y-2">
         <Notice tone="warn">{`The market price could not be read just now (${atMarket.detail}). This does not mean there is none. Your opening price is checked against it, so nothing can be opened until it reads.`}</Notice>
-        <button type="button" className="btn-secondary min-h-[44px] px-4 text-[12px]" onClick={() => setNonce((n) => n + 1)}>
+        <button type="button" className="btn-secondary min-h-[44px] px-4 text-[12px]" onClick={() => setNonce((n) => n + 1)} data-fx-sheen="">
           Read again
         </button>
       </div>

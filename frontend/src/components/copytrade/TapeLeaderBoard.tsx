@@ -68,6 +68,9 @@ export function TapeLeaderBoard({
   const byLeader = new Map(followerRecord.map((r) => [r.leader, r]));
 
   return (
+    // data-fx-surface: an ArtCard paints its own art, so the pointer's light and the tap ring ride
+    // over that art, under the card's panel (styles/fx.css).
+    <div className="relative rounded-2xl" data-fx-surface="">
     <ArtCard pageId="copy-trading" idx={0} padding="p-4 md:p-5">
       <section>
         <h2 className="text-sm font-semibold text-white">Addresses filling the island’s pools</h2>
@@ -155,6 +158,7 @@ export function TapeLeaderBoard({
                             type="button"
                             onClick={() => onUse(row.wallet, row.family)}
                             className="min-h-11 min-w-11 rounded-md border border-white/25 px-3 py-1 text-[11px] font-medium text-white hover:bg-white/10"
+                            data-fx-sheen=""
                           >
                             Use address
                           </button>
@@ -176,6 +180,7 @@ export function TapeLeaderBoard({
         </FinePrint>
       </section>
     </ArtCard>
+    </div>
   );
 }
 

@@ -43,7 +43,8 @@ export function FinePrint({
   testId?: string;
 }) {
   return (
-    <details className={`group fine-print ${className}`} data-testid={testId}>
+    // The small print settles in each time it opens (styles/fx-ui-kit.css §4); nothing moves at rest.
+    <details className={`group fine-print ${className}`} data-testid={testId} data-fx-ui-kit-fine="">
       <summary className="inline-flex min-h-[44px] cursor-pointer select-none list-none items-center gap-1.5 text-[12px] font-medium text-white/70 transition-colors hover:text-white [&::-webkit-details-marker]:hidden">
         <DisclosureArrow />
         <span>{summary}</span>

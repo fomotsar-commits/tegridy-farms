@@ -88,6 +88,9 @@ export function ConnectPrompt({ surface = 'generic', title, description }: Conne
       }}
       role="region"
       aria-label="Wallet connection required"
+      // Its own art layer: the kit's pointer light and tap ring as an overlay over the art and its
+      // scrim, under the words (styles/fx.css [data-fx-surface]).
+      data-fx-surface=""
     >
       {/* Art-first background: LIGHT scrim + soft blur so the piece is visible,
           with the copy kept WCAG-legible by its text-shadow rather than a heavy
@@ -107,6 +110,8 @@ export function ConnectPrompt({ surface = 'generic', title, description }: Conne
           border: '1px solid rgba(245, 228, 184, 0.25)',
         }}
         aria-hidden="true"
+        // The wallet's mark sends out a slow sonar (styles/fx-ui-kit.css §5); the mark itself stays put.
+        data-fx-ui-kit-beacon=""
       >
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#f5e4b8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
           <path d="M19 8H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2z" />
@@ -142,6 +147,8 @@ export function ConnectPrompt({ surface = 'generic', title, description }: Conne
 
         <Link
           to="/faq"
+          data-fx-magnet=""
+          data-fx-sheen=""
           className="px-5 py-2.5 text-[13px] text-white/70 hover:text-white transition-colors underline-offset-4 hover:underline"
         >
           New to DeFi? Read the FAQ

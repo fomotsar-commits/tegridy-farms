@@ -78,7 +78,7 @@ export function ChainSwapAvailability({ chainId, swapTab = false }: {
           : 'This form reads Ethereum only, so it stays empty here.'}
       </p>
       <div className="mt-3 flex flex-wrap gap-3 text-[12px]">
-        <Link to={curveHref} className="text-emerald-300 hover:text-emerald-200 underline">
+        <Link to={curveHref} data-fx-magnet="" data-fx-sheen="" className="text-emerald-300 hover:text-emerald-200 underline">
           Trade on the {config.name} curve &rarr;
         </Link>
         {/* `?c=` picks the swap's chain, wallet or not, so the same tab opens on Ethereum.
@@ -91,6 +91,8 @@ export function ChainSwapAvailability({ chainId, swapTab = false }: {
               onError: () => toast.error('Your wallet did not switch to Ethereum. Switch it in your wallet to use these tabs.'),
             });
           }}
+          data-fx-magnet=""
+          data-fx-sheen=""
           className="text-white/60 hover:text-white/80 underline"
         >
           Open {swaps ? 'these tabs' : 'swaps'} on Ethereum

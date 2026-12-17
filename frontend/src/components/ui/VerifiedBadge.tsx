@@ -42,6 +42,8 @@ export function VerifiedBadge({ state, address, label, chainId = 1 }: VerifiedBa
         href={`${getAddressUrl(chainId, address)}#code`}
         target="_blank"
         rel="noopener noreferrer"
+        // A blade of light across the pill on hover (styles/fx.css): the one press here, a link out.
+        data-fx-sheen=""
         className={`${PILL} border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 transition-colors inline-flex items-center`}
         title="Source code verified on Etherscan — opens the Contract Source tab"
         aria-label={`${label}: source code verified on Etherscan. Open the verified source (opens in new tab)`}

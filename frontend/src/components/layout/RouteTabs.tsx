@@ -48,6 +48,11 @@ export function RouteTabs({ idPrefix, ariaLabel, items: all, active, onSelect, l
   const keys = items.map((i) => i.to);
   const tabKeys = useTabListKeys(keys, active, onSelect);
   const listRef = useRevealSelectedTab(active, keys.join(' '));
+  // The strip's light (styles/fx-shell-footer-tabs.css, styles/fx.css): a blade across the glass as the
+  // host arrives, light from the pointer and a ring on tap in each tab, a sheen on hover, a ring of light
+  // around the lit tab. Never on the pools strip: the LP road just opens (owner ruling) and its tabs read
+  // Add / Remove. Attributes only, never an element: the tabs are the tablist's children (tabStripScroll.ts).
+  const lit = idPrefix !== 'pools';
 
   return (
     /* The anchor takes no room, so the panel starts where it did; z-30 keeps the strip
@@ -61,6 +66,7 @@ export function RouteTabs({ idPrefix, ariaLabel, items: all, active, onSelect, l
           role="tablist"
           aria-label={ariaLabel}
           onKeyDown={tabKeys.onKeyDown}
+          data-fx-shell-footer-tabs-strip={lit ? '' : undefined}
           /* overflow-x-auto is load-bearing: the Check strip is seven tabs wide and must scroll
              on a 390px phone rather than clip its last two. */
           className="flex-1 min-w-0 flex gap-1 md:gap-1.5 p-1 rounded-2xl overflow-x-auto no-scrollbar"
@@ -83,6 +89,9 @@ export function RouteTabs({ idPrefix, ariaLabel, items: all, active, onSelect, l
               tabIndex={tabKeys.tabIndex(item.to)}
               ref={tabKeys.ref(item.to)}
               onClick={() => onSelect(item.to)}
+              data-fx-surface={lit ? '' : undefined}
+              data-fx-sheen={lit ? '' : undefined}
+              data-fx-shell-footer-tabs-tab={lit ? '' : undefined}
               /* Each tab starts at 64px and takes an equal share of spare room; it never shrinks
                  below its label (min-w-max, shrink 0), so a strip too wide scrolls instead. 44px
                  tall below 800px, where the app's touch chrome (BottomNav) shows, 40px above it;

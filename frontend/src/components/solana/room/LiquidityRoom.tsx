@@ -209,7 +209,8 @@ export default function LiquidityRoom(p: {
   const spoken = `${token} with ${coin}. The pool’s price is ${price}. ${depthLine} ${swapLine}`;
 
   return (
-    <section data-testid="liquidity-room" data-engine={scene?.engine ?? engine.kind} className="rounded-lg border border-white/[0.14] overflow-hidden" style={{ background: EDITORIAL_BG }}>
+    // FX: the room rises into place on scroll (fx.css fx-rise: an entrance that leaves nothing on the box).
+    <section data-testid="liquidity-room" data-engine={scene?.engine ?? engine.kind} className="rounded-lg border border-white/[0.14] overflow-hidden fx-rise" style={{ background: EDITORIAL_BG }}>
       <header className="flex items-baseline justify-between gap-3 px-4 pt-3 font-mono text-[10px] uppercase tracking-[0.14em]" style={{ color: EDITORIAL_INK }}>
         <span>
           The room · {token} / {coin}

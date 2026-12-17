@@ -101,7 +101,10 @@ export function LoanTimeline({ side, start, duration, now, costAt, nft, exact = 
       </div>
 
       <div ref={box} className="relative mt-1" style={{ touchAction: 'pan-y' }}>
-        <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" style={{ height: H }} aria-hidden="true" focusable="false">
+        {/* FX (styles/fx-nft-finance.css): as the picture mounts, it plots itself from day 1 to the
+            wall (computers; never while the Lend desk around it is in use). The range input below
+            is a sibling: it is never clipped and works from the first frame. */}
+        <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" style={{ height: H }} aria-hidden="true" focusable="false" data-fx-nft-finance-plot="">
           <defs>
             <linearGradient id={`${id}-debt`} x1="0" x2="1" y1="0" y2="0">
               <stop offset="0" stopColor="#10b981" stopOpacity="0.15" />

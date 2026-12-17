@@ -73,6 +73,10 @@ The site's Changelog tab shows both files.
 - Dashboard: your range positions on Solana are listed under Positions and counted in the total, each with its pair, whether it is in range, what it holds now and the fees it has earned. Before, the total left them out, so a range LP saw less than they hold. When they cannot be read, the board says so and prints no total without them.
 - NFT lending, making an offer: switch wallets while a wrap or an approval is still confirming, and the form no longer takes the other wallet's WETH as proof it went through. If it can't tell, it says so, as for any wrap or approval it could not confirm.
 
+### 2026-12-08
+
+- Every page: light and motion over the art, with every picture, colour and word kept. On a computer or a tablet, light drifts over the art and follows the pointer across cards; on a phone, a ring of light where you tap and a slow glow over the art. Sections arrive once as you scroll to them, and swap, stake, borrow and launch forms stay still while you use them. With reduced motion or data saver on, nothing moves that did not move before.
+
 ### 2026-12-07
 
 - Swap on Ethereum, Base, Robinhood Chain and HyperEVM: once your wallet has sent a swap, Swap stays off until it confirms, fails or is replaced in your wallet, also after you leave the page or reload. The form names that swap with an explorer link, says how it ended, and offers "I checked my wallet, let me swap again". Swap stays off too when you reload while your wallet is still asking: the page cannot tell whether that swap was sent, so it says so, and the same button lets you swap again once you have checked your wallet. It stays off the same way when your wallet answers with an error that does not say whether the swap was sent, such as a request that timed out. Saying no in your wallet, or not having enough for the network fee, still leaves Swap on.

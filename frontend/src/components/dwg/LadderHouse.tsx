@@ -51,8 +51,10 @@ export function LadderHouse({ room, place, pick: own }: {
   const chain = room.chain === 'solana' ? 'Solana' : room.chain === 'base' ? 'Base' : 'Ethereum';
   const mid = METER.u + METER.w / 2;
 
+  // FX (styles/fx-island.css): in the hero only, the picked rung's mark keeps a surveyor's slow
+  // beacon. The rail's figure, beside the lock form, stays still.
   return (
-    <div className="s01-house" data-place={place} aria-hidden="true" style={{ '--s01-ratio': r2(box.w / box.h) } as CSSProperties}>
+    <div className="s01-house" data-place={place} aria-hidden="true" data-fx-island-ladder="" style={{ '--s01-ratio': r2(box.w / box.h) } as CSSProperties}>
       <div className="s01-figbox" style={{ aspectRatio: `${box.w} / ${box.h}` }}>
         <svg className="dwg-fig s01-fig" viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} focusable="false" data-lit={lit ? '1' : '0'}>
           <defs>

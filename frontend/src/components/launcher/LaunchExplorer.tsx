@@ -102,7 +102,9 @@ export function LaunchExplorer({ launches, outcomes, now }: LaunchExplorerProps)
           </p>
         </ArtCard>
       ) : (
-        <ol className="space-y-3">
+        // fx-stagger: below the fold, the launches arrive one after another as they scroll in
+        // (styles/fx.css). Each row's art already takes the pointer's light (CardArt).
+        <ol className="fx-stagger space-y-3">
           {ranked.map((r, i) => (
             <LaunchRow
               key={r.summary.token}

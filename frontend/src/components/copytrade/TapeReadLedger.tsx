@@ -4,6 +4,7 @@ import type { TapeLeaderboard } from '../../lib/copytrade/tapeLeaderboard';
 import { TAPE_CAPPED_NOTICE, TAPE_WINDOW_NOTICE } from '../../lib/copytrade/tapeLeaderboard';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { FxLight } from '../fx';
 
 // THE READ LEDGER — what was asked, what answered, and what did not.
 //
@@ -82,6 +83,12 @@ export function TapeReadLedger({
   return (
     <div className={`relative isolate rounded-xl border px-4 py-3 ${TONES[status]}`} role="status">
       <CardArt pageId="copy-trading" idx={1} />
+      {/* The tape's live light over the ledger's art, under its words (z -10 after CardArt, in this
+          isolated card): it only adds light (components/fx/FxLight.tsx). The page's second light:
+          PageArtBackdrop has the first. */}
+      <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]">
+        <FxLight variant="fill" strength={0.45} />
+      </span>
       <div className="flex flex-wrap items-center justify-between gap-2">
         {/* h2, not h3: this ledger is a top-level section of /copy-trading, mounted
             directly after the page's h1 and sibling to the "Venue router" h2. As an h3
@@ -94,6 +101,7 @@ export function TapeReadLedger({
             type="button"
             onClick={onRefresh}
             className="min-h-11 min-w-11 rounded-md border border-white/25 px-3 py-1 text-xs font-medium text-white hover:bg-white/10"
+            data-fx-sheen=""
           >
             Read again
           </button>

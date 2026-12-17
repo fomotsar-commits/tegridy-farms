@@ -19,9 +19,9 @@ function HeroMosaic({ tokens, onPick }) {
   if (featured.length < 5) return null;
 
   return (
-    <div className="mk-mosaic">
+    <div className="mk-mosaic fx-marketplace-a-resolve">
       {featured.map((n, idx) => (
-        <button key={n.id} className="mk-mosaic-cell" onClick={() => onPick(n)} aria-label={`Open ${n.name}`}>
+        <button key={n.id} className="mk-mosaic-cell fx-marketplace-a-trace" onClick={() => onPick(n)} aria-label={`Open ${n.name}`}>
           <NftImage nft={n} large={idx === 0} priority={idx === 0} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           {idx === 0 && (
             <span className="mk-mosaic-cap">
@@ -70,7 +70,7 @@ export default function Hero({ stats, tokens, onPick }) {
   const tagline = COLLECTION_LORE[collection.slug]?.tagline;
 
   return (
-    <section className="hero mk-plane">
+    <section className="hero mk-plane fx-marketplace-a-cross" data-fx-surface="">
       {/* A collection's own banner, when its config names one (Jungle Bay only). */}
       {collection.banner?.src && (
         <img
@@ -110,7 +110,7 @@ export default function Hero({ stats, tokens, onPick }) {
           )}
 
           {/* The collection's numbers, on one ruled strip */}
-          <div className="stats-row">
+          <div className="stats-row fx-marketplace-a-ticks">
             {/* Supply -- usually from config; shimmer (not a bare em-dash) while
                 the value is still resolving so it doesn't read as "no data". F620 */}
             {supply != null ? (
@@ -190,7 +190,7 @@ export default function Hero({ stats, tokens, onPick }) {
         </div>
         <HeroMosaic tokens={tokens} onPick={onPick} />
       </div>
-      <div className="hero-divider" />
+      <div className="hero-divider fx-marketplace-a-rule" />
     </section>
   );
 }

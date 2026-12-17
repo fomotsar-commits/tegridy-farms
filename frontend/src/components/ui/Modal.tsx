@@ -157,6 +157,9 @@ export function Modal({
               aria-modal="true"
               {...(title ? { 'aria-labelledby': titleId } : { 'aria-label': 'Dialog' })}
               tabIndex={-1}
+              // The kit's pointer light and tap ring (styles/fx.css [data-fx-surface]): over the art
+              // and its scrim (z 1), under the words (z 10) and the close button (z 20).
+              data-fx-surface=""
               className={`relative w-full ${maxWidth} ${editorial ? 'rounded-none' : 'rounded-2xl'} border p-6 shadow-2xl pointer-events-auto outline-none ${art || editorial ? 'overflow-hidden' : ''}`}
               style={
                 editorial
@@ -206,11 +209,26 @@ export function Modal({
                         : 'linear-gradient(180deg, rgba(255,250,244,0.5) 0%, rgba(255,250,244,0.72) 34%, rgba(255,250,244,0.72) 72%, rgba(255,250,244,0.5) 100%)',
                     }}
                   />
+                  {/* One front of light down the art as the sheet opens, and again whenever its
+                      art changes (keyed by it): styles/fx-ui-kit.css §1. Invisible at rest. */}
+                  <span
+                    key={art}
+                    aria-hidden="true"
+                    data-fx-ui-kit-scan={editorial ? 'editorial' : ''}
+                    className="pointer-events-none absolute inset-x-0 top-0 h-[46%]"
+                  />
                 </div>
               )}
               {editorial && (
                 <div aria-hidden="true" className="absolute inset-0 pointer-events-none opacity-[0.08] mix-blend-screen" style={{ backgroundImage: EDITORIAL_GRAIN }} />
               )}
+              {/* The sheet's rim lights once as it lands (styles/fx-ui-kit.css §1): a 1.5px ring,
+                  over the art, under the words and the close button. Paints nothing at rest. */}
+              <span
+                aria-hidden="true"
+                data-fx-ui-kit-edge={editorial ? 'editorial' : 'glass'}
+                className="pointer-events-none absolute inset-0"
+              />
 
               {/* Close button.
                   🔴 z-20, NOT z-10. The content wrapper below is also z-10 and

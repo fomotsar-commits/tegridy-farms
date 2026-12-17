@@ -666,7 +666,7 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
 
   return (
     <section className="listings-section">
-      <div className="listings-title">FLOOR & LISTINGS</div>
+      <div className="listings-title fx-marketplace-a-pen">FLOOR & LISTINGS</div>
       <div className="listings-subtitle">
         {hasRealListings
           ? isNativeOnly
@@ -676,7 +676,7 @@ export default function Listings({ tokens, stats, listings, listingsLoading, lis
       </div>
 
       {/* Stats Row — stays on top, full width */}
-      <div className="listings-stats">
+      <div className="listings-stats fx-marketplace-a-ticks">
         <div className="listings-stat-card">
           <div className="listings-stat-label">FLOOR PRICE</div>
           <div className="listings-stat-value" style={{ color: "var(--gold)" }}>

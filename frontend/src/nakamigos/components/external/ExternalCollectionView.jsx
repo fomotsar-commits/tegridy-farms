@@ -6,6 +6,7 @@ import { explorerAddressUrl, marketCollectionUrl } from "../../lib/venue";
 import useExternalCollection from "../../hooks/useExternalCollection";
 import useBuyHereListings from "../../hooks/useBuyHereListings";
 import { useOpensAtTheTop } from "../../../hooks/useOpensAtTheTop";
+import { fxMorph } from "../../../lib/fx";
 import Header from "../Header";
 import MobileNav from "../MobileNav";
 import Toast from "../Toast";
@@ -77,7 +78,10 @@ export default function ExternalCollectionView({ tab, deepLinkTokenId, collectio
 
   const handleTabChange = useCallback((next) => {
     if (next === "landing") navigate("/nakamigos");
-    else navigate(`/nakamigos/${collectionSlug}/${next}`);
+    // FX: the same tab change the Ethereum view morphs (lib/fx fxMorph; the plain
+    // change where the browser or the tier has none). A tab is a view: no order
+    // or bid form reads this change back.
+    else fxMorph(() => navigate(`/nakamigos/${collectionSlug}/${next}`), { settle: true });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [navigate, collectionSlug]);
 

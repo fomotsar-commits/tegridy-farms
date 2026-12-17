@@ -6,7 +6,8 @@ import { opensSheet, SHEET_PRESS } from '../../lib/sheet';
 import { useActiveBungalowId } from '../../hooks/useActiveBungalowId';
 import { useOwnLinkPress } from '../../hooks/useStayHere';
 
-const ICON = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const;
+// fx-shell-nav-icon: a lit word's icon hops once as it lights (styles/fx-shell-nav.css).
+const ICON = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, className: 'fx-shell-nav-icon' } as const;
 
 /** One icon per bar word; a NavItem carries none. */
 const ICONS: Record<string, React.ReactNode> = {
@@ -77,7 +78,9 @@ export const BottomNav = React.memo(function BottomNav() {
   return (
     // Hides at >=800px, where TopNav's words appear; AppLayout's pb and index.css's
     // safe-area-content-bottom end at 799px to match. The inset keeps it above iOS's home bar.
+    // data-fx-surface: a tap sends a ring of light across the bar from the finger (styles/fx.css).
     <nav aria-label="Main navigation" className="fixed bottom-0 left-0 right-0 z-50 min-[800px]:hidden"
+      data-fx-surface=""
       style={{
         background: 'rgba(6,12,26,0.95)',
         backdropFilter: 'blur(20px)',
@@ -85,6 +88,10 @@ export const BottomNav = React.memo(function BottomNav() {
         borderTop: '1px solid var(--color-purple-75)',
         paddingBottom: 'env(safe-area-inset-bottom, 0px)',
       }}>
+      {/* The top bar's current, answered along this bar's edge the other way (styles/fx-shell-nav.css). Clipped, inert. */}
+      <span aria-hidden="true" className="fx-shell-nav-edge pointer-events-none absolute inset-0 overflow-hidden">
+        <span className="fx-shell-nav-current fx-shell-nav-current-reverse" />
+      </span>
       {/* No bottom inset on this row: the nav pads by it, and padding both left a large inset
           (an Android in-app browser) no room for the icons. */}
       <div className="flex items-center justify-around h-16">
@@ -104,9 +111,11 @@ export const BottomNav = React.memo(function BottomNav() {
               // min-w-0 lets the label truncate; the 44px floor comes from flex-1 and min-h.
               className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 min-h-[48px] px-1 py-2 transition-colors ${
                 lit ? 'text-purple-400' : 'text-white/60'
-              }`}>
+              } relative`}>
               {ICONS[word.label]}
               <span className="text-[10px] font-medium leading-tight truncate max-w-full">{word.label}</span>
+              {/* The lit word's light: it lands under the icon with a pulse, then breathes (styles/fx-shell-nav.css). */}
+              {lit && <span aria-hidden="true" className="fx-shell-nav-pip pointer-events-none absolute" />}
             </Link>
           );
         })}

@@ -54,12 +54,14 @@ export function RoomTorches({ roomId, compact = false }: { roomId: string; compa
     );
   }
   return (
-    <section aria-label="Torches" className="mt-6" data-testid="room-torches">
+    <section aria-label="Torches" className="fx-rise mt-6" data-testid="room-torches">
       <div
         className="relative isolate rounded-2xl p-5"
         style={{ background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(212,168,67,0.35)' }}
       >
         <CardArt pageId="room-torches" idx={0} />
+        {/* Torchlight: a warm glow breathes over the art, under the words (styles/fx-rooms.css). */}
+        <span aria-hidden="true" className="fx-rooms-torch pointer-events-none absolute inset-0 -z-10 rounded-[inherit]" />
         <Lines view={view} />
       </div>
     </section>

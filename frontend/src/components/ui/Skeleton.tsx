@@ -18,6 +18,9 @@ export function Skeleton({
       aria-busy="true"
       aria-live="polite"
       aria-label={label}
+      // FX (styles/fx-transitions-loading.css): this bar shares one light with every other bar on the page,
+      // a single band sweeping across them all. Off under reduced motion.
+      data-fx-transitions-loading-skel=""
       className={`skeleton inline-block ${className}`}
       style={{
         width: typeof width === 'number' ? `${width}px` : width,

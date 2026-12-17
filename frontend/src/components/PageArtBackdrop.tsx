@@ -1,4 +1,5 @@
 import { ArtImg } from './ArtImg';
+import { FxLight } from './fx';
 
 /**
  * PageArtBackdrop — a full-page art layer for pages that would otherwise render
@@ -42,6 +43,9 @@ export function PageArtBackdrop({
         style={{ filter: 'blur(1px) saturate(1.05)' }}
       />
       <div className="absolute inset-0" style={{ background: scrim }} />
+      {/* Live light over the art and its scrim: threads of light, screen-blended, so it only adds light
+          and the page's words above it stay as legible as they were (components/fx/FxLight.tsx). */}
+      <FxLight strength={0.5} />
     </div>
   );
 }

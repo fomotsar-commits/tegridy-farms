@@ -22,13 +22,18 @@ export function PriceAlertWidget() {
   };
 
   return (
-    <div className="relative isolate overflow-hidden rounded-xl glass-card-animated" style={{ background: '#000', border: '1px solid var(--color-purple-75)' }}>
+    // FX: the card's art settles into frame as it comes into view (styles/fx-dashboard.css, the art
+    // lands); a blade of light crosses the header on hover (data-fx-sheen: it opens a list, no money).
+    // The alert form and its list stay still (the list scrolls inside itself: a scroll-driven rise
+    // there would grow and shrink its own scroll range).
+    <div className="relative isolate overflow-hidden rounded-xl glass-card-animated" style={{ background: '#000', border: '1px solid var(--color-purple-75)' }} data-fx-dashboard-land="" data-fx-reveal="">
       <CardArt pageId="price-alert-widget" idx={0} />
       <div className="relative z-10 p-4">
         {/* Header */}
         <button
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
+          data-fx-sheen=""
           className="w-full flex items-center justify-between gap-2"
         >
           <div className="flex items-center gap-2">

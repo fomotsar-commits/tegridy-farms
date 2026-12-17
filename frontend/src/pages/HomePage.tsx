@@ -57,6 +57,7 @@ import { BungalowHolders } from '../components/bungalow/BungalowHolders';
 import { BungalowBurn } from '../components/bungalow/BungalowBurn';
 import { BaylaLiberation, LIBERATION_ROOM } from '../components/bungalow/BaylaLiberation';
 import { RoomRail, type RoomStop } from '../components/bungalow/RoomRail';
+import { FxLight } from '../components/fx';
 
 /** A resident's page, section by section, as its rail names them (RoomRail.tsx). Each id is on its slot below. */
 const ROOM_STOPS = {
@@ -273,6 +274,8 @@ export default function HomePage() {
           fetchPriority="high"
           className="w-full h-full object-cover object-center"
         />
+        {/* Live light over the hero's art: it only adds light (components/fx/FxLight.tsx). */}
+        <FxLight variant="fill" strength={0.6} />
       </div>
 
       <div className="relative z-10 page-column mx-auto px-4 md:px-6">
@@ -322,6 +325,9 @@ export default function HomePage() {
                 to={isSolanaSwapLive() ? '/solana' : '/scan'}
                 aria-label={isSolanaSwapLive() ? 'Live on Solana: swap and scan' : 'Live on Solana: scan any token'}
                 className="badge badge-chain-solana relative before:absolute before:content-[''] before:inset-x-0 before:-inset-y-[11px] text-[10px] no-underline hover:brightness-110 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent focus-visible:ring-[#4CAF50]"
+                data-fx-magnet=""
+                data-fx-sheen=""
+                data-fx-home-sections-door=""
               >
                 SOLANA
               </Link>
@@ -331,6 +337,9 @@ export default function HomePage() {
                 to={isToweliArrival && !bungalowIdentity ? '/earn/toweli' : '/earn'}
                 aria-label="Live on Ethereum: the TOWELI farm"
                 className="badge badge-primary relative before:absolute before:content-[''] before:inset-x-0 before:-inset-y-[11px] text-[10px] no-underline hover:brightness-110 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent focus-visible:ring-[#8b5cf6]"
+                data-fx-magnet=""
+                data-fx-sheen=""
+                data-fx-home-sections-door=""
               >
                 ETHEREUM
               </Link>
@@ -344,6 +353,9 @@ export default function HomePage() {
                 to={chainHref('/eth-curve', 'base')}
                 aria-label={isCurveLaunchOpen() ? 'Live on Base: launch and trade on the curve' : 'Live on Base: the curve, launching not switched on yet'}
                 className="badge badge-chain-base relative before:absolute before:content-[''] before:inset-x-0 before:-inset-y-[11px] text-[10px] no-underline hover:brightness-110 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent focus-visible:ring-[#2151f5]"
+                data-fx-magnet=""
+                data-fx-sheen=""
+                data-fx-home-sections-door=""
               >
                 BASE
               </Link>
@@ -356,6 +368,9 @@ export default function HomePage() {
                       : 'Live on Robinhood Chain: the curve, launching not switched on yet'
                   }
                   className="badge badge-chain-robinhood relative before:absolute before:content-[''] before:inset-x-0 before:-inset-y-[11px] text-[10px] no-underline hover:brightness-110 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent focus-visible:ring-[#CCFF00]"
+                  data-fx-magnet=""
+                  data-fx-sheen=""
+                  data-fx-home-sections-door=""
                 >
                   ROBINHOOD
                 </Link>
@@ -433,7 +448,8 @@ export default function HomePage() {
                   it a front-door slot as the low-commitment third option. */}
               <Link to="/scan"
                 className="px-7 py-2.5 text-[14px] font-semibold rounded-lg transition-all inline-block text-center hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent focus-visible:ring-[#4CAF50]"
-                style={{ background: 'rgba(0,0,0,0.72)', border: '1px solid rgba(76,175,80,0.55)', color: 'var(--color-kyle)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}>
+                style={{ background: 'rgba(0,0,0,0.72)', border: '1px solid rgba(76,175,80,0.55)', color: 'var(--color-kyle)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}
+                data-fx-magnet="" data-fx-sheen="" data-fx-home-sections-door="">
                 Scan a token
               </Link>
             </div>
@@ -645,19 +661,22 @@ export default function HomePage() {
             <a href={ETHERSCAN_TOKEN} target="_blank" rel="noopener noreferrer"
               aria-label="View TOWELI on Etherscan (opens in new tab)"
               className="px-3 py-2 rounded-lg text-[12px] text-white hover:text-white transition-colors"
-              style={{ background: 'rgba(0,0,0,0.78)', border: '1px solid var(--color-purple-40)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}>
-              Etherscan <span className="text-white/40">↗</span>
+              style={{ background: 'rgba(0,0,0,0.78)', border: '1px solid var(--color-purple-40)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}
+              data-fx-sheen="">
+              Etherscan <span className="text-white/40" data-fx-home-sections-arrow="ne">↗</span>
             </a>
             <a href={GECKOTERMINAL_URL} target="_blank" rel="noopener noreferrer"
               aria-label="View TOWELI on GeckoTerminal (opens in new tab)"
               className="px-3 py-2 rounded-lg text-[12px] text-white hover:text-white transition-colors"
-              style={{ background: 'rgba(0,0,0,0.78)', border: '1px solid var(--color-purple-40)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}>
-              GeckoTerminal <span className="text-white/40">↗</span>
+              style={{ background: 'rgba(0,0,0,0.78)', border: '1px solid var(--color-purple-40)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}
+              data-fx-sheen="">
+              GeckoTerminal <span className="text-white/40" data-fx-home-sections-arrow="ne">↗</span>
             </a>
             <a href={shareTweetUrl} target="_blank" rel="noopener noreferrer"
               aria-label="Share MEMETICS.FINANCE on X (opens in new tab)"
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12px] text-white hover:text-white transition-colors"
-              style={{ background: 'rgba(0,0,0,0.78)', border: '1px solid var(--color-purple-40)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}>
+              style={{ background: 'rgba(0,0,0,0.78)', border: '1px solid var(--color-purple-40)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}
+              data-fx-sheen="">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
               </svg>
@@ -718,6 +737,7 @@ export default function HomePage() {
             <div
               className="relative isolate rounded-2xl p-6"
               style={{ background: 'rgba(4,9,18,0.72)', border: '1px solid var(--color-purple-25)' }}
+              data-fx-surface=""
             >
               <CardArt pageId="home" idx={18} />
               <HeatCard
@@ -776,7 +796,7 @@ export default function HomePage() {
             than another resident's story. */}
         {bungalowIdentity?.identity.lore && (
           <div className="pb-16 2xl:col-span-12" id={ROOM_STOPS.lore.id}>
-            <div className="relative rounded-2xl overflow-hidden glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }}>
+            <div className="relative rounded-2xl overflow-hidden glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="">
               <div className="absolute inset-0" aria-hidden="true">
                 <ArtImg pageId="bungalow-lore" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
               </div>
@@ -797,8 +817,9 @@ export default function HomePage() {
                     <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer"
                       aria-label={`${l.label} (opens in new tab)`}
                       className="px-3 py-2 rounded-lg text-[12px] text-white hover:text-white transition-colors"
-                      style={{ background: 'rgba(0,0,0,0.6)', border: '1px solid var(--color-purple-40)' }}>
-                      {l.label} <span className="text-white/40">↗</span>
+                      style={{ background: 'rgba(0,0,0,0.6)', border: '1px solid var(--color-purple-40)' }}
+                      data-fx-sheen="">
+                      {l.label} <span className="text-white/40" data-fx-home-sections-arrow="ne">↗</span>
                     </a>
                   ))}
                 </div>
@@ -837,7 +858,7 @@ export default function HomePage() {
             care about it. It unmounts itself when the island's board is off or
             unreadable, so this gate is the only thing that decides whether it may
             appear, never whether it has anything to say. */}
-        {!bungalowIdentity && !isToweliArrival && <FlamesBoard limit={5} />}
+        {!bungalowIdentity && !isToweliArrival && <div className="fx-rise"><FlamesBoard limit={5} /></div>}
 
         {/* ARRIVAL FLOW 2026-08-31 (the noise cut): the farm's body speaks
             only in the farm's room. Core Loop, By the Numbers, the pulse and
@@ -855,7 +876,7 @@ export default function HomePage() {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
         >
-          <div className="relative rounded-2xl overflow-hidden" style={{ border: '1px solid var(--color-weed-40)' }}>
+          <div className="relative rounded-2xl overflow-hidden" style={{ border: '1px solid var(--color-weed-40)' }} data-fx-surface="">
             <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
               <ArtImg pageId="home" idx={1} alt="" className="w-full h-full object-cover" loading="lazy" />
             </div>
@@ -873,6 +894,8 @@ export default function HomePage() {
                       key={`loop-step-${i}`}
                       className="relative rounded-xl overflow-hidden text-center flex flex-col justify-center min-h-[88px]"
                       style={{ border: '1px solid var(--color-weed-40)' }}
+                      data-fx-surface=""
+                      data-fx-tilt=""
                     >
                       <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
                         <ArtImg pageId="home" idx={2 + i} alt="" loading="lazy" className="w-full h-full object-cover" />
@@ -977,7 +1000,7 @@ export default function HomePage() {
             ].map((f, i) => (
               <m.div key={f.title} initial={{ opacity: 0, y: 40, scale: 0.9 }} whileInView={{ opacity: 1, y: 0, scale: 1 }}
                 viewport={{ once: true, margin: '-50px' }} transition={{ delay: i * 0.15, type: 'spring', damping: 20, stiffness: 100 }}>
-                <Link to={f.to} className="block group relative rounded-xl overflow-hidden glass-card-animated card-hover" style={{ border: '1px solid var(--color-purple-75)' }}>
+                <Link to={f.to} className="block group relative rounded-xl overflow-hidden glass-card-animated card-hover" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="">
                   <div className="absolute inset-0">
                     {/* RESPONSIVE, 2026-09-04: a ~247px card fed from sources up
                         to 2000px wide. No srcSet when the source has no derivative. */}
@@ -1088,7 +1111,7 @@ export default function HomePage() {
             ].map((f, i) => (
               <m.div key={f.title} initial={{ opacity: 0, y: 40, scale: 0.9 }} whileInView={{ opacity: 1, y: 0, scale: 1 }}
                 viewport={{ once: true, margin: '-50px' }} transition={{ delay: i * 0.15, type: 'spring', damping: 20, stiffness: 100 }}>
-                <Link to={f.to} className="block group relative rounded-xl overflow-hidden glass-card-animated card-hover" style={{ border: '1px solid var(--color-purple-75)' }}>
+                <Link to={f.to} className="block group relative rounded-xl overflow-hidden glass-card-animated card-hover" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="">
                   <div className="absolute inset-0">
                     {/* RESPONSIVE, 2026-09-04: a ~247px card fed from sources up
                         to 2000px wide. No srcSet when the source has no derivative. */}
@@ -1140,7 +1163,7 @@ export default function HomePage() {
             {howItWorks.map((s, i) => (
               <m.div key={s.step} initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.1 }}>
                 <Link to={s.to} className="relative block rounded-xl overflow-hidden transition-transform hover:scale-[1.015] h-full"
-                  style={{ border: '1px solid var(--color-purple-40)' }}>
+                  style={{ border: '1px solid var(--color-purple-40)' }} data-fx-surface="">
                   {/* Art background keeps each step card visually unique.
                       Text readability comes from layered text-shadow, not a scrim —
                       so the art shows at full brightness. */}
@@ -1176,7 +1199,7 @@ export default function HomePage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <m.div initial={{ opacity: 0, y: 40, scale: 0.9 }} whileInView={{ opacity: 1, y: 0, scale: 1 }} viewport={{ once: true, margin: '-50px' }} transition={{ delay: 0, type: 'spring', damping: 20, stiffness: 100 }}>
             <a href="https://opensea.io/collection/junglebay" target="_blank" rel="noopener noreferrer"
-              className="relative overflow-hidden rounded-xl glass-card-animated group block" style={{ border: '1px solid var(--color-purple-75)' }}>
+              className="relative overflow-hidden rounded-xl glass-card-animated group block" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="" data-fx-magnet="" data-fx-home-sections-door="">
               <div className="absolute inset-0">
                 <ArtImg pageId="home" idx={12} alt="" className="w-full h-full object-cover" loading="lazy" />
               </div>
@@ -1194,7 +1217,7 @@ export default function HomePage() {
                 at /jbm is that registry-driven landing, so the card now leads
                 where its own words point. */}
             <Link to="/jbm"
-              className="relative overflow-hidden rounded-xl glass-card-animated group block" style={{ border: '1px solid var(--color-purple-75)' }}>
+              className="relative overflow-hidden rounded-xl glass-card-animated group block" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="" data-fx-magnet="" data-fx-home-sections-door="">
               <div className="absolute inset-0">
                 <ArtImg pageId="home" idx={13} alt="" className="w-full h-full object-cover" loading="lazy" />
               </div>
@@ -1205,7 +1228,7 @@ export default function HomePage() {
             </Link>
             </m.div>
             <m.div initial={{ opacity: 0, y: 40, scale: 0.9 }} whileInView={{ opacity: 1, y: 0, scale: 1 }} viewport={{ once: true, margin: '-50px' }} transition={{ delay: 0.3, type: 'spring', damping: 20, stiffness: 100 }}>
-            <Link to="/lore" className="relative overflow-hidden rounded-xl glass-card-animated group block" style={{ border: '1px solid var(--color-purple-75)' }}>
+            <Link to="/lore" className="relative overflow-hidden rounded-xl glass-card-animated group block" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="" data-fx-magnet="" data-fx-home-sections-door="">
               <div className="absolute inset-0">
                 <ArtImg pageId="home" idx={14} alt="" className="w-full h-full object-cover" loading="lazy" />
               </div>
@@ -1236,7 +1259,7 @@ export default function HomePage() {
                   so GALLERY_ORDER.length over-counts. Gallery still shows all files. */}
               <p className="text-white text-[12px] mt-0.5">{UNIQUE_GALLERY_COUNT} original pieces</p>
             </div>
-            <Link to="/gallery" className="text-white text-[13px] font-medium hover:opacity-80 transition-opacity">
+            <Link to="/gallery" className="text-white text-[13px] font-medium hover:opacity-80 transition-opacity" data-fx-sheen="" data-fx-home-sections-door="">
               View all →
             </Link>
           </div>
@@ -1245,7 +1268,7 @@ export default function HomePage() {
               <m.div key={piece.src} initial={{ opacity: 0, y: 25, scale: 0.85 }} whileInView={{ opacity: 1, y: 0, scale: 1 }}
                 viewport={{ once: true, margin: '-50px' }} transition={{ delay: i * 0.15, type: 'spring', damping: 20, stiffness: 100 }}>
                 <Link to="/gallery" className="block group">
-                  <div className="rounded-xl aspect-square relative overflow-hidden glass-card-animated card-hover" style={{ border: '1px solid var(--color-purple-75)' }}>
+                  <div className="rounded-xl aspect-square relative overflow-hidden glass-card-animated card-hover" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="">
                     {/* RESPONSIVE, 2026-09-04: a square gallery tile ~247px on
                         desktop, fed from sources up to 2000px wide. Explicit
                         `sizes` because the slot IS known — a grid cell — and an
@@ -1300,6 +1323,7 @@ export default function HomePage() {
             initial={{ opacity: 0, y: 15 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
+            data-fx-surface=""
           >
             <CardArt pageId="home" idx={19} />
             <h2 className="heading-luxury text-xl text-white tracking-tight mb-2" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>
@@ -1335,7 +1359,7 @@ export default function HomePage() {
                 </div>
               ))}
             </div>
-            <Link to="/faq" className="btn-primary px-6 py-2.5 text-[13px] inline-flex items-center gap-1.5">
+            <Link to="/faq" className="btn-primary px-6 py-2.5 text-[13px] inline-flex items-center gap-1.5" data-fx-magnet="" data-fx-home-sections-door="">
               The venue&apos;s FAQ
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <line x1="5" y1="12" x2="19" y2="12" />

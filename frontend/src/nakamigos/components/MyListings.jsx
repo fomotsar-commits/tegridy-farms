@@ -594,7 +594,7 @@ export default function MyListings({ wallet, onConnect, addToast, onPick, tokens
   // ═══ RENDER ═══
   return (
     <div style={styles.container}>
-      <div style={styles.title}>My Listings</div>
+      <div className="fx-marketplace-a-pen" style={styles.title}>My Listings</div>
 
       <div style={styles.refreshNote}>Auto-refreshes every 30s</div>
 

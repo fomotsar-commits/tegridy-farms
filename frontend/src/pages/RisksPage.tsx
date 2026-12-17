@@ -2,6 +2,7 @@ import { m } from 'framer-motion';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
+import { FxLight } from '../components/fx';
 import {
   SWAP_FEE_BPS,
   isDeployed,
@@ -242,7 +243,7 @@ export default function RisksPage() {
 
   // One card list, two owners: the venue's risks, then TOWELI's.
   const riskList = (list: typeof PROTOCOL_RISKS, artBase: number, artSlots: number) => (
-    <ul className="space-y-4 list-none p-0 m-0">
+    <ul className="space-y-4 list-none p-0 m-0 fx-stagger">
       {list.map((risk, i) => (
         <m.li
           key={risk.title}
@@ -257,7 +258,7 @@ export default function RisksPage() {
         >
           <CardArt pageId="risk-cards" idx={artBase + (i % artSlots)} />
           <div className="flex items-start gap-3">
-            <span className="text-red-400 text-lg mt-0.5 shrink-0" aria-hidden="true">&#9888;</span>
+            <span className="text-red-400 text-lg mt-0.5 shrink-0" aria-hidden="true" data-fx-trust-hazard="" data-fx-reveal="">&#9888;</span>
             <div className="flex-1">
               <div className="flex items-center flex-wrap gap-2 mb-3">
                 <h3 className="text-lg font-semibold text-white">
@@ -305,6 +306,8 @@ export default function RisksPage() {
         <ArtImg pageId="risks" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
         {/* Dark scrim so the risk copy stays legible against the chaos-scene bg */}
         <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(6,12,26,0.80) 0%, rgba(6,12,26,0.85) 40%, rgba(6,12,26,0.90) 100%)' }} />
+        {/* Live light over the page's art and its scrim, under every word (components/fx/FxLight.tsx): this page's one. */}
+        <FxLight variant="fill" strength={0.5} />
       </div>
 
       <div className="relative z-10 max-w-[800px] mx-auto px-4 md:px-6 pt-28 pb-20">
@@ -314,7 +317,7 @@ export default function RisksPage() {
           transition={{ duration: 0.5 }}
           className="text-center mb-12"
         >
-          <h1 className="text-3xl md:text-4xl font-bold text-white mb-3">
+          <h1 data-fx-trust-title="" className="text-3xl md:text-4xl font-bold text-white mb-3">
             Risk Disclosure
           </h1>
           <p className="text-white/70 text-sm">
@@ -334,13 +337,15 @@ export default function RisksPage() {
         >
           <CardArt pageId="risks" idx={1} />
           <div className="flex items-start gap-3">
-            <span className="text-yellow-400 text-xl mt-0.5 shrink-0">&#9888;</span>
+            <span className="text-yellow-400 text-xl mt-0.5 shrink-0" data-fx-trust-hazard="now">&#9888;</span>
             <p className="text-yellow-200/90 text-sm leading-relaxed">
               This protocol is experimental software. All interactions with smart contracts carry
               inherent risk. You could lose some or all of your deposited funds. Please do not
               invest more than you can afford to lose.
             </p>
           </div>
+          {/* This notice's seal: a ring of light at its edge (styles/fx-trust.css). Out of flow, no words. */}
+          <span aria-hidden="true" data-fx-trust-seal="amber" className="fx-trust-seal pointer-events-none absolute inset-0 rounded-[inherit]" />
         </m.div>
 
         <m.section
@@ -420,7 +425,7 @@ export default function RisksPage() {
             </p>
           </div>
 
-          <ul className="space-y-4 list-none p-0 m-0">
+          <ul className="space-y-4 list-none p-0 m-0 fx-stagger">
             {PROTOCOL_LIMITS.map((grp, i) => (
               <m.li
                 key={grp.feature}
@@ -476,7 +481,7 @@ export default function RisksPage() {
           </p>
         </div>
 
-        <div className="space-y-6">
+        <div className="space-y-6 fx-stagger">
           {RISKS.map((risk, i) => (
             <m.div
               key={risk.title}
@@ -491,7 +496,7 @@ export default function RisksPage() {
             >
               <CardArt pageId="risk-cards" idx={16 + (i % GENERAL_RISK_ART_SLOTS)} />
               <div className="flex items-start gap-3">
-                <span className="text-amber-400 text-lg mt-0.5 shrink-0" aria-hidden="true">&#9888;</span>
+                <span className="text-amber-400 text-lg mt-0.5 shrink-0" aria-hidden="true" data-fx-trust-hazard="" data-fx-reveal="">&#9888;</span>
                 <div>
                   <h3 className="text-lg font-semibold text-white mb-3">
                     {risk.title}

@@ -140,8 +140,10 @@ export function MyLoansTab() {
         <LoanTotals rows={openRows} hashes={hashes.data?.slice(0, openRows.length)} wallet={address} />
       )}
       {/* Its own slot, so a carried card is the same card while the next wallet's list loads. */}
+      {/* FX: the tickets arrive one after another as they scroll in (styles/fx.css), and each takes
+          the pointer's light over its art, under its words (fx-nft-finance.css). */}
       {shown.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" data-dwg="loans-grid">
+        <div className="fx-stagger grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" data-dwg="loans-grid">
           {shown.map((row) => {
             const i = openShown.indexOf(row);
             const read = i >= 0 ? hashes.data?.[i] : undefined;
@@ -159,7 +161,7 @@ export function MyLoansTab() {
 
 function Notice({ title, line }: { title: string; line?: string }) {
   return (
-    <div className="relative isolate rounded-xl p-8 text-center" data-dwg="plate" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }}>
+    <div className="relative isolate rounded-xl p-8 text-center" data-dwg="plate" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }} data-fx-surface="" data-fx-nft-finance-lit="">
       <CardArt pageId="nft-finance" idx={19} />
       <p className="text-white/70 text-[13px]">{title}</p>
       {line && <p className="text-white/70 text-[11px] mt-1">{line}</p>}
@@ -218,6 +220,8 @@ function LoanTotals({
     <div
       data-dwg="totals"
       data-testid="loan-totals"
+      data-fx-surface=""
+      data-fx-nft-finance-lit=""
       className="relative isolate rounded-xl p-3 flex flex-wrap gap-x-8 gap-y-2"
       style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }}
     >
@@ -506,7 +510,7 @@ function LoanCard({ row, chainHash, chainReadAt, userAddress, carry, senders }: 
   }
 
   return (
-    <div className="relative isolate rounded-xl p-3 md:p-5 space-y-3" data-dwg="ticket" data-kind="loan" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }}>
+    <div className="relative isolate rounded-xl p-3 md:p-5 space-y-3" data-dwg="ticket" data-kind="loan" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }} data-fx-surface="" data-fx-nft-finance-lit="">
       <CardArt pageId="nft-finance" idx={20} />
       <div className="flex items-center justify-between">
         <span data-dwg="no" className="text-white/70 text-[11px] font-mono">Loan #{row.loanId}</span>
@@ -684,7 +688,7 @@ function MyOffers({ rows, loading, failed }: { rows: BookOffer[]; loading: boole
         <p className="text-white/70 text-[12px]">None. Make one in the Lend tab.</p>
       ) : null}
       {shown.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div className="fx-stagger grid grid-cols-1 sm:grid-cols-2 gap-2">
           {shown.map((r) => (
             <MyOfferRow key={offerKey(r)} row={r} carry={carry} />
           ))}

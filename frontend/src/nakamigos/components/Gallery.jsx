@@ -3,6 +3,7 @@ import VirtualGalleryGrid from "./VirtualGalleryGrid";
 import FilterSidebar, { FilterPills, MobileFilterButton } from "./FilterSidebar";
 import { SORT_OPTIONS } from "../constants";
 import { useActiveCollection } from "../contexts/CollectionContext";
+import { fxMorph } from "../../lib/fx";
 
 // Debounce hook
 function useDebounce(value, delay = 300) {
@@ -212,7 +213,7 @@ export default memo(function Gallery({ tokens, loading, error, hasMore, onLoadMo
 
         <div className="view-toggle" role="group" aria-label="View mode">
           {["gallery", "compact"].map((k) => (
-            <button key={k} onClick={() => setViewMode(k)} className={`view-btn ${viewMode === k ? "active" : ""}`} aria-label={`${k} view`} aria-pressed={viewMode === k}>
+            <button key={k} onClick={() => (viewMode === k ? setViewMode(k) : fxMorph(() => setViewMode(k)))} className={`view-btn ${viewMode === k ? "active" : ""}`} aria-label={`${k} view`} aria-pressed={viewMode === k}>
               {k === "gallery" ? (
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="1" y="1" width="6" height="6" /><rect x="9" y="1" width="6" height="6" /><rect x="1" y="9" width="6" height="6" /><rect x="9" y="9" width="6" height="6" /></svg>
               ) : (
@@ -333,7 +334,7 @@ export default memo(function Gallery({ tokens, loading, error, hasMore, onLoadMo
 
           {/* Empty State */}
           {!loading && displayed.length === 0 && (
-            <div className="empty-state">
+            <div className="empty-state fx-marketplace-a-empty">
               <div className="empty-state-icon">
                 {search ? "\uD83D\uDD0D" : hasActiveFilters ? "\uD83D\uDD27" : "\uD83D\uDDBC"}
               </div>

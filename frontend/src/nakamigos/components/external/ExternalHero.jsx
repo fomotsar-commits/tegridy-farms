@@ -10,7 +10,7 @@ const DASH = "\u2014";
 function StatCard({ label, value, note, color = "var(--text)" }) {
   return (
     <div className="stat-card ext-stat-card">
-      <div className="stat-value" style={{ color: value === DASH ? "var(--text-muted)" : color }}>{value}</div>
+      <div className="stat-value fx-marketplace-b-tick" style={{ color: value === DASH ? "var(--text-muted)" : color }}>{value}</div>
       <div className="stat-label">{label}</div>
       {note && <div className="ext-stat-note">{note}</div>}
     </div>
@@ -36,7 +36,7 @@ function StatsRow({ collection, stats }) {
   if (stats.status === "loading") {
     return (
       <>
-        <div className="stats-row">
+        <div className="stats-row fx-marketplace-b-seq">
           {["FLOOR", "VOLUME", "OWNERS"].map((l) => <StatSkeleton key={l} label={l} />)}
           <StatCard label="SUPPLY" value={supply} />
         </div>
@@ -48,7 +48,7 @@ function StatsRow({ collection, stats }) {
   if (stats.status !== "ready") {
     return (
       <>
-        <div className="stats-row">
+        <div className="stats-row fx-marketplace-b-seq">
           <StatCard label="FLOOR" value={DASH} />
           <StatCard label="VOLUME" value={DASH} />
           <StatCard label="OWNERS" value={DASH} />
@@ -67,7 +67,7 @@ function StatsRow({ collection, stats }) {
   const floor = s.floor != null ? formatMarketAmount(s.floor, s.floorSymbol, collection) : s.noneListed ? "None listed" : null;
   return (
     <>
-      <div className="stats-row">
+      <div className="stats-row fx-marketplace-b-seq">
         <StatCard label="FLOOR" value={floor ?? DASH} note={floor == null ? "not read" : null} color="var(--gold)" />
         <StatCard label="VOLUME" value={formatMarketAmount(s.volume, "ETH", collection) ?? DASH} color="var(--naka-blue)" />
         <StatCard label="OWNERS" value={s.owners != null ? s.owners.toLocaleString("en-US") : DASH} color="var(--green)" />
@@ -103,7 +103,7 @@ export default function ExternalHero({ collection, stats }) {
           </div>
         )}
       </div>
-      <div className="hero-divider" />
+      <div className="hero-divider fx-marketplace-b-draw" />
     </section>
   );
 }

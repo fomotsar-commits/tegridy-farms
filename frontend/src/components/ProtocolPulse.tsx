@@ -142,6 +142,10 @@ export function ProtocolPulse({ limit = 8 }: { limit?: number }) {
       </div>
       <div className="relative isolate glass-card rounded-xl p-4 md:p-5">
         <CardArt pageId="protocol-pulse" idx={0} />
+        {/* FX: a band of the venue's green passes down the live feed, then rests: drawn only while
+            the card is, which is only with real trades behind it (styles/fx-home-sections.css).
+            Empty, between the art and the rows. */}
+        <span aria-hidden="true" className="fx-home-sections-scan pointer-events-none absolute inset-0 -z-1 overflow-hidden rounded-[inherit]" />
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <PulseDot color="#22c55e" size={7} />

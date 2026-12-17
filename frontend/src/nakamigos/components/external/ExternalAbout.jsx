@@ -52,7 +52,7 @@ export default function ExternalAbout({ collection }) {
         )}
       </div>
 
-      <div className="about-meta-grid">
+      <div className="about-meta-grid fx-marketplace-b-grid">
         {facts.map(([label, value, href]) => (
           <div key={label} className="ext-about-fact">
             <div className="ext-fact-label">{label.toUpperCase()}</div>{" "}
@@ -70,7 +70,7 @@ export default function ExternalAbout({ collection }) {
       <div className="ext-about-links">
         <MarketButton collection={collection} />
         {explorer && (
-          <a className="about-link" href={explorer} target="_blank" rel="noopener noreferrer">
+          <a className="about-link fx-marketplace-b-trace" href={explorer} target="_blank" rel="noopener noreferrer">
             {collection.explorer.name} {"\u2197"}
           </a>
         )}

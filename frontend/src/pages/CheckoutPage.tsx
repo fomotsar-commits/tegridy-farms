@@ -8,6 +8,7 @@ import { CheckoutWidget } from '../components/commerce/CheckoutWidget';
 import { InvoiceBuilder } from '../components/commerce/InvoiceBuilder';
 import { SubscriptionPanel } from '../components/commerce/SubscriptionPanel';
 import { usePaymentLink } from '../hooks/usePaymentLink';
+import { fxMorph } from '../lib/fx';
 
 // CHECKOUT — pay an invoice, sign one, or set up recurring billing.
 //
@@ -108,7 +109,15 @@ export default function CheckoutPage() {
             <button
               key={t.id}
               type="button"
-              onClick={() => setTab(t.id)}
+              // The panel melts into the next one (lib/fx fxMorph; plain and at once where the
+              // browser has no view transitions or the visitor asked for less motion). The tab is
+              // which panel shows, never a figure a form reads back, so the frame's delay is safe.
+              // The tab already open stays as it is (setting it again changed nothing; a morph
+              // would only blur the page for nothing).
+              onClick={() => {
+                if (t.id !== tab) fxMorph(() => setTab(t.id));
+              }}
+              data-fx-sheen=""
               aria-current={tab === t.id ? 'page' : undefined}
               className={`min-h-11 rounded-full px-4 py-1.5 text-[13px] ${
                 tab === t.id ? 'bg-white/15 text-white' : 'bg-white/[0.04] text-white/70'

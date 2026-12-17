@@ -45,8 +45,10 @@ import { FinePrint } from '../ui/FinePrint';
  */
 export function LivePoolCard({ poolData }: { poolData: ReturnType<typeof usePoolTVL> }) {
   return (
-    <div className="relative overflow-hidden rounded-xl card-hover group" style={{ border: '1px solid rgba(239,68,68,0.15)' }}>
-      <div className="absolute inset-0">
+    // The pointer's light over the card's art and under its words (data-fx-surface); the art drifts with
+    // the scroll inside the card (styles/fx-earn-farm.css §4).
+    <div className="relative overflow-hidden rounded-xl card-hover group" style={{ border: '1px solid rgba(239,68,68,0.15)' }} data-fx-surface="">
+      <div className="absolute inset-0" data-fx-earn-farm-parallax="">
         <ArtImg pageId="live-pool" idx={0} fallbackPosition="center 30%" alt="" loading="lazy" className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
       </div>
       <div className="relative z-10 p-5">

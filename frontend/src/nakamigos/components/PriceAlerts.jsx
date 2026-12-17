@@ -481,7 +481,7 @@ export default function PriceAlertPanel({ tokens = [], addToast, engine }) {
 
   return (
     <div style={styles.panel}>
-      <div style={styles.header}>
+      <div className="fx-marketplace-b-rule" style={styles.header}>
         <h3 style={styles.title}>
           <span style={styles.bellIcon}>
             {permissionGranted ? "\uD83D\uDD14" : "\uD83D\uDD15"}
@@ -519,7 +519,7 @@ export default function PriceAlertPanel({ tokens = [], addToast, engine }) {
       }}>
         {floorPrice != null ? (
           <>
-            {collection.name} floor: <Eth size={10} /> <span style={{ color: "var(--gold)", fontWeight: 700 }}>{floorPrice.toFixed(4)}</span>
+            {collection.name} floor: <Eth size={10} /> <span className="fx-marketplace-b-tick" style={{ color: "var(--gold)", fontWeight: 700 }}>{floorPrice.toFixed(4)}</span>
             <span style={{ fontSize: 11, opacity: 0.5 }}>(alerts trigger based on floor price)</span>
           </>
         ) : (
@@ -610,13 +610,13 @@ export default function PriceAlertPanel({ tokens = [], addToast, engine }) {
           </div>
         </div>
       ) : (
-        <ul style={styles.list}>
+        <ul className="fx-marketplace-b-rows" style={styles.list}>
           {alerts.map((alert) => {
             const token = tokens.find(
               (t) => (t.id ?? t.tokenId) === alert.tokenId
             );
             return (
-              <li key={alert.id} style={styles.alertItem(alert.triggered)}>
+              <li key={alert.id} style={styles.alertItem(alert.triggered)} data-fx-reveal="">
                 {token && (
                   <NftImage
                     nft={token}

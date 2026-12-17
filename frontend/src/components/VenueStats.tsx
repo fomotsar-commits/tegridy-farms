@@ -67,21 +67,23 @@ export function VenueStats() {
   const volumeRead = volume?.state === 'current' || volume?.state === 'behind' ? volume : null;
 
   return (
-    <div className="mt-3 min-h-[20px] text-[13px] text-white/85" data-testid="venue-stats">
+    // fx-rise: the line rises into place on scroll (styles/fx.css). Each figure is keyed by its
+    // value, so it glows as it arrives and again each time it changes (styles/fx-home-hero.css).
+    <div className="mt-3 min-h-[20px] text-[13px] text-white/85 fx-rise" data-testid="venue-stats">
       <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         {tvl?.state === 'unread' && <span className="text-white/60">TVL could not be read</span>}
         {tvlRead && (
           <span data-testid="venue-tvl" className="inline-flex items-baseline gap-1.5">
             {tvlRead.state === 'current' && !tvlOld && (
               <span
-                className="inline-block h-1.5 w-1.5 shrink-0 self-center rounded-full motion-safe:animate-pulse"
+                className="inline-block h-1.5 w-1.5 shrink-0 self-center rounded-full motion-safe:animate-pulse fx-home-hero-live"
                 style={{ background: 'var(--color-success)' }}
                 aria-hidden="true"
               />
             )}
             <span>
               {tvlRead.state === 'partial' ? 'TVL at least ' : 'TVL '}
-              <span className="font-semibold text-white">{usdFmt.format(tvlRead.usd)}</span>
+              <span key={tvlRead.usd} className="font-semibold text-white fx-home-hero-figure">{usdFmt.format(tvlRead.usd)}</span>
               {tvlOld && <span className="text-white/60"> as of {timeFmt.format(tvlRead.readAt)}</span>}
             </span>
           </span>
@@ -90,7 +92,7 @@ export function VenueStats() {
         {volume?.state === 'unread' && <span className="text-white/60">All-time volume could not be read</span>}
         {volumeRead && (
           <span data-testid="venue-volume">
-            All-time volume <span className="font-semibold text-white">{usdFmt.format(volumeRead.usd)}</span>
+            All-time volume <span key={volumeRead.usd} className="font-semibold text-white fx-home-hero-figure">{usdFmt.format(volumeRead.usd)}</span>
             {volumeRead.state === 'behind' && (
               <span style={{ color: 'var(--color-warning)' }}> &middot; not up to date, last counted {whenFmt.format(volumeRead.asOf)}</span>
             )}

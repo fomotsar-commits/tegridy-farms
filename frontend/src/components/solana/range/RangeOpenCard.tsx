@@ -94,7 +94,7 @@ export function RangeOpenCard(p: {
   const problemText = pickProblem(pair, pick, plan);
 
   return (
-    <Card title="Pick your range" testId="range-open" art={<CardArt pageId="range-pools" idx={2} />}>
+    <Card title="Pick your range" testId="range-open" art={<CardArt pageId="range-pools" idx={2} />} className="fx-range-card">
       <Row label="This pool’s price now" value={priceText(pair, now)} mono={false} />
       <Row label="Market price (Jupiter)" value={marketText} mono={false} />
       {gap?.state === 'disagrees' && (

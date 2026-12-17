@@ -5,6 +5,7 @@ import { formatCompactTokens } from '../../lib/bungalowBurn';
 import { fetchBaylaFlip, flipPercent, flipShare, isLiberated, type BaylaFlip } from '../../lib/venueTvl';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { FxLight } from '../fx';
 import { HAIR, LEDGER_BG } from './ledger';
 
 /** The one room with the bar: the pump.fun pool it measures against is hers (api/_lib/venueTvl.js PUMP_BAYLA_POOL). */
@@ -39,12 +40,18 @@ export function BaylaLiberation({ bungalow }: { bungalow: Bungalow }) {
 
   return (
     <section
-      className="relative isolate rounded-2xl p-6"
+      // Her room's centrepiece: it rises into place, and a comet of light runs its edge (fx-rooms-ring).
+      className="fx-rise fx-rooms-ring relative isolate rounded-2xl p-6"
       style={{ background: 'rgba(4,9,18,0.72)', border: '1px solid var(--color-purple-25)' }}
       aria-label={`${symbol} liberation`}
       data-testid="bayla-liberation"
     >
       <CardArt pageId="bayla-liberation" idx={0} />
+      {/* Live light over the card's art, under its words: the page's second and last (the hero's art
+          carries the first). Its own layer behind the content, so every word stays as legible as it was. */}
+      <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]">
+        <FxLight variant="fill" strength={0.42} />
+      </span>
       <div className="flex items-center gap-3 flex-wrap mb-4">
         <h2 className="heading-luxury text-xl text-white">Liberation</h2>
         <span className="text-[11px] text-white/45">{symbol} vs pump.fun</span>
@@ -99,7 +106,7 @@ function Bar({ flip, symbol }: { flip: BaylaFlip; symbol: string }) {
     <div className="overflow-hidden rounded-[14px]" style={{ background: LEDGER_BG, border: `1px solid ${HAIR}` }}>
       <div className="px-4 py-4 sm:px-5">
         <p className="m-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-          <span className="text-white font-semibold tabular-nums leading-none text-[30px] sm:text-[36px]" data-testid="bayla-liberation-figure">
+          <span className="fx-rooms-live text-white font-semibold tabular-nums leading-none text-[30px] sm:text-[36px]" data-testid="bayla-liberation-figure">
             {flipped ? 'Liberated' : pct}
           </span>
           {!flipped && <span className="text-[11px] uppercase tracking-[0.12em] text-white/60">of the way</span>}
@@ -117,7 +124,7 @@ function Bar({ flip, symbol }: { flip: BaylaFlip; symbol: string }) {
           data-testid="bayla-liberation-bar"
         >
           <div
-            className="h-full rounded-full motion-safe:transition-[width] motion-safe:duration-700"
+            className="fx-rooms-fill h-full rounded-full motion-safe:transition-[width] motion-safe:duration-700"
             style={{
               width: `${width}%`,
               minWidth: flip.ours > 0 ? 6 : 0,

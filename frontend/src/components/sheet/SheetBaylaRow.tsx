@@ -25,7 +25,8 @@ function HerLine({ text }: { text: string }) {
       className="flex items-center gap-3 min-h-[40px] px-3 py-1.5 rounded-xl"
       style={{ background: 'rgba(6,12,26,0.65)', border: '1px solid rgba(255,255,255,0.08)' }}
     >
-      <span aria-hidden="true" className="shrink-0 rounded-full" style={{ width: 6, height: 6, background: 'var(--color-kyle)' }} />
+      {/* FX (styles/fx-swap-solana.css): her dot breathes, a ring of its own green that widens and fades. */}
+      <span aria-hidden="true" className="shrink-0 rounded-full" style={{ width: 6, height: 6, background: 'var(--color-kyle)' }} data-fx-swap-solana-pulse="" />
       <p className="text-[12.5px] leading-[15px]" style={{ color: 'rgba(255,255,255,0.90)' }}>
         {text}
       </p>

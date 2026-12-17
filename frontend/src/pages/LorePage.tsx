@@ -1,6 +1,7 @@
 import { m } from 'framer-motion';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { ArtImg } from '../components/ArtImg';
+import { FxLight } from '../components/fx';
 
 const TIMELINE = [
   {
@@ -51,13 +52,18 @@ export default function LorePage() {
       {/* Fixed background covering entire page */}
       <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
         <ArtImg pageId="lore" idx={0} fallbackPosition="center 32%" alt="" loading="lazy" className="w-full h-full object-cover" />
+        {/* Live light over the page's art: it only adds light (components/fx/FxLight.tsx). The
+            layer is already fixed to the viewport, so the light fills it. The page's one. */}
+        <FxLight variant="fill" strength={0.5} />
       </div>
 
       {/* Hero */}
-      <div className="relative z-10 h-[60vh] min-h-[400px] flex items-center justify-center">
+      {/* FX: a dawn of light opens behind the title once as the page opens, and the title pulls
+          into focus (styles/fx-read-pages.css). */}
+      <div className="relative z-10 h-[60vh] min-h-[400px] flex items-center justify-center" data-fx-read-pages-dawn="">
         <m.div className="text-center px-6" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
           <p className="text-white text-[12px] uppercase tracking-[0.2em] mb-3">The Origin Story</p>
-          <h1 className="heading-luxury text-3xl md:text-4xl lg:text-6xl text-white tracking-tight mb-4">
+          <h1 className="heading-luxury text-3xl md:text-4xl lg:text-6xl text-white tracking-tight mb-4" data-fx-read-pages-title="">
             From Rug to Riches
           </h1>
           <p className="text-white text-base max-w-lg mx-auto">
@@ -72,16 +78,21 @@ export default function LorePage() {
           <m.li key={item.phase} className="mb-10"
             initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }} transition={{ delay: i * 0.05 }}>
-            <div className="relative rounded-2xl overflow-hidden glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }}>
+            {/* FX: a chapter. The card takes the pointer's light over its art; its art opens as it
+                arrives, its number ignites and cools, its rule draws in, and the reading lamp lights
+                its edge while it is at the middle of the screen (styles/fx-read-pages.css). It does
+                not lean with the pointer (checker, 12-08): a reader's pointer rests on the chapter
+                being read, and the tilt skewed and softened its paragraph. */}
+            <div className="relative rounded-2xl overflow-hidden glass-card-animated" style={{ border: '1px solid var(--color-purple-75)' }} data-fx-surface="" data-fx-read-pages-lamp="" data-fx-read-pages-iris="" data-fx-reveal="">
               <div className="absolute inset-0">
                 <ArtImg pageId="lore" idx={i + 1} alt={`Phase ${item.phase}: ${item.title}`} loading="lazy" className="w-full h-full object-cover" />
               </div>
               <div className="relative z-10 p-5 md:p-10">
                 <div className="flex items-start gap-4 md:gap-8">
-                  <span className="stat-value text-[32px] md:text-[52px] text-white/20 leading-none flex-shrink-0">{item.phase}</span>
+                  <span className="stat-value text-[32px] md:text-[52px] text-white/20 leading-none flex-shrink-0" data-fx-read-pages-numeral="">{item.phase}</span>
                   <div>
                     <h2 className="heading-luxury text-xl md:text-2xl text-white mb-3">{item.title}</h2>
-                    <div className="accent-divider mb-4" />
+                    <div className="accent-divider mb-4" data-fx-read-pages-draw="" />
                     <p className="text-white text-[14px] md:text-[15px] leading-relaxed max-w-xl">{item.description}</p>
                   </div>
                 </div>
@@ -95,7 +106,7 @@ export default function LorePage() {
         <m.li className="list-none text-center mt-12" initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }}>
           <p className="text-white text-[13px] uppercase tracking-wider label-pill mb-2">DM+T = Memetic Finance</p>
           <p className="text-white text-[14px] mb-1">We came for the art. We stayed to FAFO.</p>
-          <p className="heading-luxury text-2xl text-white">This is Jungle Bay.</p>
+          <p className="heading-luxury text-2xl text-white" data-fx-read-pages-coda="" data-fx-reveal="">This is Jungle Bay.</p>
         </m.li>
       </ol>
     </div>

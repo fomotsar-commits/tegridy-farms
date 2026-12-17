@@ -1,0 +1,138 @@
+/* ═══ EARN, FARM, STAKING: the area's own light and motion (UX push-further, 2026-12-07) ══════════
+   On top of the shared kit (styles/fx.css, lib/fx.ts), for /earn (the island's site model, Harvest,
+   the schedule of every pool) and the TOWELI farm (/earn/toweli, which /farm opens). Keyed only to
+   this area's own data attributes (data-fx-earn-farm-*), and every rule is scoped to a tier, so
+   html[data-fx='off'] (reduced motion, Save-Data) gets none of it, and phones (lite) get transform
+   and opacity alone. Nothing here moves a word, a number or a control: the light and the motion stay
+   on the art, on the frames and on the light layers. Imported once, from farm/HarvestView.tsx: that
+   card also stands on the dashboards and the pool pages, and FarmPage reaches it through HarvestCard.
+   ═════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ─── 1. Light under the words ───
+   A card whose inline background shuts the kit's pointer light out of its art (the /earn header, the
+   schedule, Harvest, the incentive tiles) takes it as the kit's [data-fx-surface] overlay instead.
+   Those cards stack their words unlayered, so the kit's z-index 1 would lay the light over them:
+   here it goes down to -1, over the art and its scrim, under every word and button. The schedule's
+   live light (FxLight) sits in the same layer. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-earn-farm-under][data-fx-surface]::after { z-index: -1; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-earn-farm-under] > .fx-light-host { z-index: -1; }
+
+/* ─── 2. The drafting cursor (the /earn header, computers) ───
+   The sheet is an architect's drawing, so where the pointer rests two dashed hairlines cross it,
+   ticked where they meet the frame, and a reticle rings the point, as a drafting table's cursor does.
+   Over the site model, under the words. It reads --fx-x/--fx-y, which the kit writes on the header. */
+html[data-fx='full'] [data-fx-earn-farm-cad] {
+  opacity: 0;
+  transition: opacity 0.45s ease;
+  background:
+    radial-gradient(circle at var(--fx-x) var(--fx-y), transparent 8.5px, rgba(245, 228, 184, 0.7) 9px, rgba(245, 228, 184, 0.7) 10px, transparent 10.5px),
+    linear-gradient(#22c55e, #22c55e) var(--fx-x) 0 / 1px 12px no-repeat,
+    linear-gradient(#22c55e, #22c55e) var(--fx-x) 100% / 1px 12px no-repeat,
+    linear-gradient(#22c55e, #22c55e) 0 var(--fx-y) / 12px 1px no-repeat,
+    linear-gradient(#22c55e, #22c55e) 100% var(--fx-y) / 12px 1px no-repeat,
+    repeating-linear-gradient(to bottom, rgba(34, 197, 94, 0.32) 0 6px, transparent 6px 11px) var(--fx-x) 0 / 1px 100% no-repeat,
+    repeating-linear-gradient(to right, rgba(34, 197, 94, 0.32) 0 6px, transparent 6px 11px) 0 var(--fx-y) / 100% 1px no-repeat;
+}
+html[data-fx='full'] [data-fx-hot] > [data-fx-earn-farm-cad] { opacity: 1; transition-duration: 0.2s; }
+
+/* ─── 3. The sheet's frame is live (the /earn sheet) ───
+   A point of light runs once round the drawing's hairline frame, then rests: along the top, down the
+   right, back along the foot, up the left, as a plotter's pen closes a border. Four hairline streaks,
+   each carried along its own edge by transform alone (the compositor's work, phones included) and
+   clipped by the frame; each edge's streak sets off as the one before it reaches the corner. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-earn-farm-rim] > i {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  will-change: transform;
+  animation-duration: 16s;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-earn-farm-rim] > i:nth-child(1) {
+  left: 0; top: 0; width: 100%; height: 1px;
+  background: linear-gradient(90deg, transparent 52%, rgba(34, 197, 94, 0.55) 88%, #f5e4b8 99%, transparent);
+  animation-name: fx-earn-farm-rim-top;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-earn-farm-rim] > i:nth-child(2) {
+  right: 0; top: 0; width: 1px; height: 100%;
+  background: linear-gradient(180deg, transparent 52%, rgba(34, 197, 94, 0.55) 88%, #f5e4b8 99%, transparent);
+  animation-name: fx-earn-farm-rim-right;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-earn-farm-rim] > i:nth-child(3) {
+  left: 0; bottom: 0; width: 100%; height: 1px;
+  background: linear-gradient(270deg, transparent 52%, rgba(34, 197, 94, 0.55) 88%, #f5e4b8 99%, transparent);
+  animation-name: fx-earn-farm-rim-foot;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-earn-farm-rim] > i:nth-child(4) {
+  left: 0; top: 0; width: 1px; height: 100%;
+  background: linear-gradient(0deg, transparent 52%, rgba(34, 197, 94, 0.55) 88%, #f5e4b8 99%, transparent);
+  animation-name: fx-earn-farm-rim-left;
+}
+@keyframes fx-earn-farm-rim-top {
+  0% { transform: translate3d(-100%, 0, 0); }
+  16%, 100% { transform: translate3d(100%, 0, 0); }
+}
+@keyframes fx-earn-farm-rim-right {
+  0%, 8% { transform: translate3d(0, -100%, 0); }
+  24%, 100% { transform: translate3d(0, 100%, 0); }
+}
+@keyframes fx-earn-farm-rim-foot {
+  0%, 16% { transform: translate3d(100%, 0, 0); }
+  32%, 100% { transform: translate3d(-100%, 0, 0); }
+}
+@keyframes fx-earn-farm-rim-left {
+  0%, 24% { transform: translate3d(0, 100%, 0); }
+  40%, 100% { transform: translate3d(0, -100%, 0); }
+}
+
+/* ─── 4. Art that drifts with the scroll (the farm's art cards) ───
+   The art layer of a card (never the picture itself: ArtImg's own zoom is its inline transform) is
+   carried a few percent against the scroll, inside the card's clipped frame, so the card reads as a
+   window onto its picture. Grown 8% so no edge of the picture ever shows; `translate` and `scale`,
+   so it composes with any transform already on the layer. Fill `backwards` only: off screen above,
+   nothing is left on the box. */
+@supports (animation-timeline: view()) {
+  html:is([data-fx='full'], [data-fx='lite']) [data-fx-earn-farm-parallax] {
+    animation-name: fx-earn-farm-parallax;
+    animation-timing-function: linear;
+    animation-fill-mode: backwards;
+    animation-timeline: view();
+    animation-range: cover 0% cover 100%;
+  }
+}
+@keyframes fx-earn-farm-parallax {
+  from { translate: 0 -3%; scale: 1.08; }
+  to { translate: 0 3%; scale: 1.08; }
+}
+
+/* ─── 5. A pool that is live says so: a ring pings off its LIVE badge ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-earn-farm-badge='live'] { position: relative; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-earn-farm-badge='live']::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 1px solid rgba(34, 197, 94, 0.75);
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  animation: fx-earn-farm-ping 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+@keyframes fx-earn-farm-ping {
+  0% { opacity: 0.85; transform: scale(1); }
+  60%, 100% { opacity: 0; transform: scale(1.18, 1.6); }
+}
+
+/* ─── 6. The island at night (the site model, computers) ───
+   The bungalow whose turn it is, or that is pointed at, keeps its lamplight flickering on the ground
+   before its door. Its fill alone, so the house's own light-up (opacity, farm/IsoBungalow.tsx) runs
+   as it always has. */
+html[data-fx='full'] [data-fx-earn-farm-model] [data-lit] [data-pool-light] {
+  animation: fx-earn-farm-lamp 2.2s ease-in-out infinite;
+}
+@keyframes fx-earn-farm-lamp {
+  0%, 100% { fill-opacity: 1; }
+  28% { fill-opacity: 0.74; }
+  41% { fill-opacity: 0.95; }
+  67% { fill-opacity: 0.68; }
+}

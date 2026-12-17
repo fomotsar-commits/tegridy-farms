@@ -105,6 +105,8 @@ export function InstallPrompt() {
     <button
       type="button"
       onClick={install}
+      // A blade of light across the row on hover (styles/fx.css [data-fx-sheen]); the tap is unchanged.
+      data-fx-sheen=""
       className="text-[12px] underline underline-offset-4 decoration-white/30 transition-colors hover:decoration-white"
       style={{ color: 'rgba(255,255,255,0.75)' }}
     >

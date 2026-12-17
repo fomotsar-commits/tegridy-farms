@@ -9,10 +9,11 @@ const ItemCard = memo(function ItemCard({ collection, item, onPick, price }) {
     <button
       type="button"
       className="ext-card"
+      data-fx-reveal=""
       onClick={() => onPick(item)}
       aria-label={name}
     >
-      <div className="nft-card gallery">
+      <div className="nft-card gallery fx-marketplace-b-trace">
         <div className="card-image-wrap">
           {item.image && !broken ? (
             <img src={item.image} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} />
@@ -100,7 +101,7 @@ export default function ExternalGallery({ collection, items, onRetry, onPick, no
       {(items.status === "ready" || items.status === "partial") && (
         <>
           <div className="ext-gallery-count">{countLine(collection, items)}</div>
-          <div className="gallery-grid gallery ext-gallery-grid">
+          <div className="gallery-grid gallery ext-gallery-grid fx-marketplace-b-grid">
             {items.list.map((item) => (
               <ItemCard key={item.id} collection={collection} item={item} onPick={onPick} price={shownEth(listings?.get(String(item.id))?.priceWei)} />
             ))}

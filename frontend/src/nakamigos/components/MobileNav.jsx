@@ -83,8 +83,8 @@ export default function MobileNav({ tab, onTabChange, allowedTabs }) {
 
       {/* The More sheet */}
       {moreOpen && (
-        <div className="mk-sheet">
-          <div className="mk-sheet-grid">
+        <div className="mk-sheet fx-marketplace-a-sheet">
+          <div className="mk-sheet-grid fx-marketplace-a-resolve">
             {filteredMore.map((t) => (
               <button
                 key={t.key}
@@ -100,7 +100,7 @@ export default function MobileNav({ tab, onTabChange, allowedTabs }) {
       )}
 
       {/* Bottom bar. Hidden here and shown by the stylesheet at phone width. */}
-      <nav className="mobile-bottom-nav" style={{ display: "none" }} aria-label="Bottom navigation">
+      <nav className="mobile-bottom-nav fx-marketplace-a-dock" style={{ display: "none" }} aria-label="Bottom navigation">
         <div className="mk-bottom-row">
           {filteredPrimary.map((t) => (
             <button

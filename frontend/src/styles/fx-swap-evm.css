@@ -1,0 +1,93 @@
+/* ═══ FX: THE ETHEREUM SWAP (/swap, area key: swap-evm) ═══════════════════════════════════════════
+   The FX layer's own language (styles/fx.css, lib/fx.ts) on /swap: light on each tab panel's art,
+   a comet of light that orbits the panel's edge, and one sweep of light down the art as a panel
+   arrives (the first visit and every tab change). A tab change is the plain update, with no view
+   transition: pages/TradePage.tsx says why. SwapPanelLight lives in components/swap/EvmSwapPanel.tsx.
+
+   Rules this file keeps:
+   - Every rule is scoped under html[data-fx='full'] or html:is([data-fx='full'], [data-fx='lite']):
+     reduced motion and Save-Data (data-fx='off') get none of it.
+   - Phones (lite) get transform and opacity only. The orbit, blur and clip reveals are 'full' only.
+   - Nothing here touches a form's control, a figure or a button. The light lives in each panel's
+     art layer (after the art, under the form), on aria-hidden, pointer-free spans that are
+     absolutely positioned inside the art layer, and it settles while the form is in use.
+   - No animation is left in effect on any box: the sweep ends on its own style (fill backwards).
+   ═════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ─── 1. The pointer's light on a panel's art ───
+   A panel is a glass card, so the kit already writes --fx-x / --fx-y and data-fx-hot on it, but
+   its art layer covers the card's own background, where the kit draws that light. This layer
+   sits over the art and under the form, and reads the same (inherited) coordinates. */
+html:is([data-fx='full'], [data-fx='lite']) .fx-swap-evm-glint {
+  opacity: 0;
+  mix-blend-mode: screen;
+  transition: opacity 0.35s ease;
+  background: radial-gradient(480px circle at var(--fx-x) var(--fx-y), rgba(167, 139, 250, 0.2), rgba(49, 208, 170, 0.08) 38%, transparent 62%);
+}
+html[data-fx='full'] [data-fx-hot] > * > .fx-swap-evm-glint {
+  opacity: 1;
+}
+/* A form in use: the light behind it settles down, as the kit's does. */
+html[data-fx='full'] [data-fx-hot]:focus-within > * > .fx-swap-evm-glint {
+  opacity: 0.4;
+}
+/* A touch: the kit's ring of light where the finger landed (its fx-press beat), over the art. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-press] > * > .fx-swap-evm-glint {
+  opacity: 1;
+  transition: none;
+  background: radial-gradient(circle at var(--fx-x) var(--fx-y), transparent calc(var(--fx-ring) - 34px), rgba(196, 181, 253, calc(0.55 * var(--fx-glow))) var(--fx-ring), rgba(49, 208, 170, calc(0.22 * var(--fx-glow))) calc(var(--fx-ring) + 12px), transparent calc(var(--fx-ring) + 46px)), radial-gradient(circle at var(--fx-x) var(--fx-y), rgba(220, 210, 255, calc(0.38 * var(--fx-glow) * var(--fx-glow))), transparent 90px);
+  animation: fx-press 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ─── 2. The orbit: a comet of light rides the panel's edge (computers with a mouse only) ───
+   A 1.5px ring cut out by a mask, filled with a conic gradient whose start angle turns (the kit's
+   registered --fx-spin). Its own layer, so a turn repaints the ring and nothing under it. It holds
+   still, dimmed, while the form inside is in use. Tablets are left out on purpose: index.css stops
+   every infinite card animation on them for the battery. */
+@media (hover: hover) and (pointer: fine) {
+  html[data-fx='full'] .fx-swap-evm-halo {
+    border-radius: calc(1rem - 1px);
+    padding: 1.5px;
+    background: conic-gradient(
+      from var(--fx-spin),
+      transparent 0turn 0.58turn,
+      rgba(139, 92, 246, 0.5) 0.8turn,
+      rgba(49, 208, 170, 0.85) 0.92turn,
+      rgba(255, 236, 190, 0.95) 0.985turn,
+      transparent 1turn
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    opacity: 0.85;
+    transition: opacity 0.6s ease;
+    will-change: transform;
+    animation: fx-swap-evm-orbit 9s linear infinite;
+  }
+  html[data-fx='full'] [data-fx-swap-evm-panel]:focus-within .fx-swap-evm-halo {
+    animation-play-state: paused;
+    opacity: 0.3;
+  }
+}
+@keyframes fx-swap-evm-orbit {
+  from { --fx-spin: 0deg; }
+  to { --fx-spin: 360deg; }
+}
+
+/* ─── 3. The arrival: one front of light sweeps down a panel's art as the panel mounts ───
+   (the first visit, and every tab change). Transform and opacity only, so phones get it too.
+   It starts above the art and ends below it, clipped by the panel; at rest it is invisible
+   and has no transform (fill backwards). */
+html:is([data-fx='full'], [data-fx='lite']) .fx-swap-evm-scan {
+  bottom: auto;
+  height: 46%;
+  opacity: 0;
+  mix-blend-mode: screen;
+  background: linear-gradient(180deg, transparent, rgba(139, 92, 246, 0.14) 34%, rgba(49, 208, 170, 0.22) 58%, rgba(255, 236, 190, 0.3) 68%, transparent 72%);
+  animation: fx-swap-evm-scan 1.5s cubic-bezier(0.3, 0.7, 0.2, 1) 0.1s backwards;
+}
+@keyframes fx-swap-evm-scan {
+  from { opacity: 1; transform: translate3d(0, -100%, 0); }
+  75% { opacity: 0.85; }
+  to { opacity: 0; transform: translate3d(0, 230%, 0); }
+}

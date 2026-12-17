@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { decimalText, toFixedNearest } from '../lib/formatting';
+import { fxTier } from '../lib/fx';
 
 interface AnimatedCounterProps {
   value: number;
@@ -68,6 +69,9 @@ export const AnimatedCounter = React.memo(function AnimatedCounter({
   const previousValue = useRef(value);
   const rafRef = useRef<number>(0);
   const startTimeRef = useRef<number>(0);
+  // FX: the figure's own box, and how many times it has landed from nothing.
+  const spanRef = useRef<HTMLSpanElement>(null);
+  const landsRef = useRef(0);
 
   const animate = useCallback((from: number, to: number) => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -76,6 +80,15 @@ export const AnimatedCounter = React.memo(function AnimatedCounter({
     if (from === to) {
       setDisplayValue(to);
       return;
+    }
+
+    // FX: a figure counted up from nothing (its read landing) glows as it counts
+    // (styles/fx-charts-numbers.css). Marked 'a' then 'b' in turn so each landing
+    // restarts it; a figure that only ticks from a non-zero value is never marked.
+    // Nothing about the number, its decimals or its width changes.
+    if (from === 0 && fxTier() !== 'off') {
+      landsRef.current += 1;
+      spanRef.current?.setAttribute('data-fx-charts-numbers-land', landsRef.current % 2 ? 'a' : 'b');
     }
 
     startTimeRef.current = performance.now();
@@ -109,7 +122,7 @@ export const AnimatedCounter = React.memo(function AnimatedCounter({
   }, [value, animate]);
 
   return (
-    <span className={className} style={style}>
+    <span ref={spanRef} className={className} style={style}>
       {prefix}{formatAnimatedNumber(displayValue, animatedDecimals(value, decimals), nearest)}{suffix}
     </span>
   );

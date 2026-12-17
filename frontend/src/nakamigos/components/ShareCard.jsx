@@ -219,7 +219,7 @@ export default function ShareCard({ nft, onClose }) {
             Generating card...
           </div>
         ) : (
-          <img src={preview} alt="Share card preview" style={{ width: "100%", borderRadius: 4, display: "block" }} />
+          <img className="fx-marketplace-b-print" src={preview} alt="Share card preview" style={{ width: "100%", borderRadius: 4, display: "block" }} />
         )}
 
         <div style={{ display: "flex", gap: 12, marginTop: 16, justifyContent: "center" }}>

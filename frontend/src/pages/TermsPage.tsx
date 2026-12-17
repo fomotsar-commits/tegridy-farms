@@ -2,6 +2,7 @@ import { m } from 'framer-motion';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
+import { FxLight } from '../components/fx';
 import { SWAP_FEE_BPS } from '../lib/constants';
 import { DEFAULT_FEE_CONSTITUTION, LAUNCH_FEE_TIER, TOWELI_NUMERAIRE } from '../lib/launcher/config';
 import { protocolFeeSink } from '../lib/launcher/launchService';
@@ -114,6 +115,9 @@ export default function TermsPage() {
         <ArtImg pageId="terms" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
         {/* Dark scrim so the long-form legal copy stays crisp no matter where you scroll */}
         <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(6,12,26,0.80) 0%, rgba(6,12,26,0.85) 40%, rgba(6,12,26,0.90) 100%)' }} />
+        {/* Live light over the art and its scrim, faint for long reading: it only adds light
+            (components/fx/FxLight.tsx). The layer is fixed to the viewport. The page's one. */}
+        <FxLight variant="fill" strength={0.38} />
       </div>
 
       <div className="relative z-10 max-w-[800px] mx-auto px-4 md:px-6 pt-28 pb-20">
@@ -123,7 +127,7 @@ export default function TermsPage() {
           transition={{ duration: 0.5 }}
           className="text-center mb-12"
         >
-          <h1 className="text-3xl md:text-4xl font-bold text-white mb-3">
+          <h1 className="text-3xl md:text-4xl font-bold text-white mb-3" data-fx-read-pages-title="">
             Terms of Service
           </h1>
           <p className="text-white/70 text-sm">
@@ -138,11 +142,15 @@ export default function TermsPage() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.4, delay: 0.1 + i * 0.05 }}
-              className="relative isolate rounded-2xl p-6 md:p-8 backdrop-blur-md"
+              // FX: a clause below the fold rises into place as it scrolls in (styles/fx.css), and
+              // the reading lamp lights its edge while it is at the middle of the screen
+              // (styles/fx-read-pages.css). Its art takes the pointer's light by itself (CardArt).
+              className="relative isolate rounded-2xl p-6 md:p-8 backdrop-blur-md fx-rise"
               style={{
                 background: 'rgba(13, 21, 48, 0.88)',
                 border: '1px solid var(--color-purple-12)',
               }}
+              data-fx-read-pages-lamp=""
             >
               <CardArt pageId="terms-cards" idx={i % TERMS_ART_SLOTS} />
               <h2 className="text-lg font-semibold text-white mb-3">

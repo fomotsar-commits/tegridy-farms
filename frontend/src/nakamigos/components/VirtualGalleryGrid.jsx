@@ -299,7 +299,7 @@ const VirtualCard = memo(function VirtualCard({
 
   return (
     <div
-      className={`nft-card ${isGallery ? "gallery" : "compact"}`}
+      className={`nft-card fx-marketplace-b-trace ${isGallery ? "gallery" : "compact"}`}
       data-token-id={nft.id}
       onClick={handleClick}
       onKeyDown={handleKeyDown}

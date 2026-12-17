@@ -94,13 +94,16 @@ export function RealYieldProof({ showWhenEmpty = false }: { showWhenEmpty?: bool
           </a>
         </p>
       </div>
+      {/* data-fx-surface: these cards' inline `background` keeps the kit's light out of their own
+          background, so it comes as the kit's overlay instead, above the art and (with the words at
+          `relative z-10`, as on the swap card) under the words. */}
       {unreadable ? (
-        <div className="relative isolate rounded-xl p-4" style={{ border: '1px solid var(--color-purple-75)', background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(2px)' }}>
+        <div className="relative isolate rounded-xl p-4" style={{ border: '1px solid var(--color-purple-75)', background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(2px)' }} data-fx-surface="">
           <CardArt pageId="real-yield-proof" idx={0} />
-          <p className="text-[13px] leading-relaxed text-white" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>
+          <p className="text-[13px] leading-relaxed text-white relative z-10" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>
             What stakers were paid: not read yet. This is not a zero.
           </p>
-          <FinePrint summary="Details">
+          <FinePrint summary="Details" className="relative z-10">
             <p>
               The read of what stakers were paid has not returned, so this panel does not know whether
               any ETH was paid to them. That is a gap in what we can show you, not a figure of zero. The{' '}
@@ -109,14 +112,14 @@ export function RealYieldProof({ showWhenEmpty = false }: { showWhenEmpty?: bool
           </FinePrint>
         </div>
       ) : isEmpty ? (
-        <div className="relative isolate rounded-xl p-4" style={{ border: '1px solid var(--color-purple-75)', background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(2px)' }}>
+        <div className="relative isolate rounded-xl p-4" style={{ border: '1px solid var(--color-purple-75)', background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(2px)' }} data-fx-surface="">
           <CardArt pageId="real-yield-proof" idx={0} />
           {/* Rendered only on a successful read of zero, so "none" is the chain's word. The
               1 ETH round is RevenueDistributor.MIN_DISTRIBUTE_AMOUNT. */}
-          <p className="text-[13px] leading-relaxed" style={{ color: '#22c55e', textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>
+          <p className="text-[13px] leading-relaxed relative z-10" style={{ color: '#22c55e', textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>
             No ETH has been paid to stakers.
           </p>
-          <FinePrint summary="Details">
+          <FinePrint summary="Details" className="relative z-10">
             <p>
               The swap fee used to be routed to the {payoutLink}, which opens a payout round only once 1 ETH has arrived.
               It never paid one out.
@@ -124,24 +127,28 @@ export function RealYieldProof({ showWhenEmpty = false }: { showWhenEmpty?: bool
           </FinePrint>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        // The three tiles arrive one after another (fx-stagger) and, on a computer, lean toward the
+        // pointer (data-fx-tilt: they hold figures only, no control, menu or sheet).
+        <div className="fx-stagger grid grid-cols-1 sm:grid-cols-3 gap-3">
           {items.map((it, i) => (
             <div
               key={it.l}
               className="relative isolate rounded-xl p-3 md:p-4"
               style={{ border: '1px solid var(--color-purple-75)', background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(2px)' }}
+              data-fx-surface=""
+              data-fx-tilt=""
             >
               <CardArt pageId="real-yield-proof" idx={1 + (i % YIELD_ART_SLOTS)} />
               <p
-                className="text-[11px] uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
+                className="text-[11px] uppercase tracking-wider mb-1.5 flex items-center gap-1.5 relative z-10"
                 style={{ color: '#22c55e', textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}
               >
                 <span aria-hidden="true">{it.icon}</span>{it.l}
               </p>
-              <p className="stat-value text-lg md:text-xl" style={{ color: '#22c55e', textShadow: '0 1px 8px rgba(0,0,0,0.95)' }}>
+              <p className="stat-value text-lg md:text-xl relative z-10" style={{ color: '#22c55e', textShadow: '0 1px 8px rgba(0,0,0,0.95)' }}>
                 {it.v}
               </p>
-              <p className="text-[10px] mt-0.5" style={{ color: '#22c55e', opacity: 0.75 }}>{it.sub}</p>
+              <p className="text-[10px] mt-0.5 relative z-10" style={{ color: '#22c55e', opacity: 0.75 }}>{it.sub}</p>
             </div>
           ))}
         </div>

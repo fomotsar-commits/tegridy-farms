@@ -6,6 +6,7 @@ import { useActiveCollection } from "../contexts/CollectionContext";
 import { getReadProvider } from "../lib/rpcProvider";
 import { liveIpfsUrl } from "../../lib/ipfsGateways";
 import { IpfsImg } from "../../components/IpfsImg";
+import { fxMorph } from "../../lib/fx";
 
 const MAX_GRID = 24;
 
@@ -456,6 +457,7 @@ export default function OnChainProfile({ address, onClose, onPick, wallet, onEdi
 
         {/* ═══ Stats Row ═══ */}
         <div
+          className="fx-marketplace-b-seq"
           style={{
             display: "grid",
             gridTemplateColumns: "1fr 1fr 1fr",
@@ -502,6 +504,7 @@ export default function OnChainProfile({ address, onClose, onPick, wallet, onEdi
                 {stat.label}
               </div>
               <div
+                className="fx-marketplace-b-tick"
                 style={{
                   fontFamily: "var(--display)",
                   fontSize: 20,
@@ -562,7 +565,7 @@ export default function OnChainProfile({ address, onClose, onPick, wallet, onEdi
             </div>
             {totalCount > MAX_GRID && !showAll && (
               <button
-                onClick={() => setShowAll(true)}
+                onClick={() => fxMorph(() => setShowAll(true))}
                 style={{
                   background: "none",
                   border: "none",
@@ -628,6 +631,7 @@ export default function OnChainProfile({ address, onClose, onPick, wallet, onEdi
             </div>
           ) : (
             <div
+              className="fx-marketplace-b-grid"
               style={{
                 display: "grid",
                 gridTemplateColumns: "repeat(4, 1fr)",
@@ -637,6 +641,7 @@ export default function OnChainProfile({ address, onClose, onPick, wallet, onEdi
               {displayTokens.map((nft) => (
                 <div
                   key={nft.id}
+                  data-fx-reveal=""
                   onClick={() => onPick?.(nft)}
                   style={{
                     position: "relative",
@@ -714,7 +719,7 @@ export default function OnChainProfile({ address, onClose, onPick, wallet, onEdi
               <div className="empty-state-text" style={{ fontSize: 11 }}>Activity for this wallet will appear here as trades happen.</div>
             </div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <div className="fx-marketplace-b-rows" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
               {activities.map((a, i) => {
                 const color = EVENT_COLORS[a.type] || "var(--text-muted)";
                 const label = EVENT_LABELS[a.type] || a.type;
@@ -722,6 +727,7 @@ export default function OnChainProfile({ address, onClose, onPick, wallet, onEdi
                 return (
                   <div
                     key={i}
+                    data-fx-reveal=""
                     style={{
                       display: "flex",
                       alignItems: "center",

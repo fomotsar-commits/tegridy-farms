@@ -1,0 +1,284 @@
+/* ═══ FX, SOLANA SWAP AND THE BUY/SELL SHEET ══════════════════════════════════════════════════════
+   /solana's swap card, its chart and rails, the token's detail, the venue's two cards, and the
+   sheet (Swap, VWAP, Add) that opens over every page. Light and motion laid over what is there, in
+   the kit's language (styles/fx.css) and colours (purple, teal, gold): nothing here changes a
+   word, a box's size or place, or an inline style, and no art is moved or covered.
+   - Every rule is under html[data-fx] full or lite: reduced motion (off) gets none of it.
+   - Money forms stay still. Nothing here moves an amount, a quote, a picker or a Swap/Buy/Sell
+     button: the card's light and halo settle while its form is in use or a trade is on its way.
+   - Entrances end on the element's own style (fill `backwards`): once played, nothing is left
+     transformed on a box that holds a picker or a menu.
+   - Phones (lite) move transform and opacity only.
+   Imported once, from components/sheet/ActionSheet.tsx: that file is in the entry's static graph
+   (App, AppLayout), so these rules ride the entry's stylesheet (scripts/check-dist-graph.mjs G).
+   ═════════════════════════════════════════════════════════════════════════════════════════════ */
+
+@property --fx-swap-solana-turn { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+/* ─── 1. The sheet arrives (ActionSheet) ───
+   Opened by a press, it rises from the phone's bottom edge, or on a tablet and wider settles into
+   the middle of the screen out of focus, and the veil fades in under it. A sheet opened by a link
+   (the first frame) just opens. Its own centring is the `translate` property (Tailwind 4), so the
+   entrance's `transform` adds to it and never replaces it. */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-veil] {
+  animation: fx-swap-solana-fade 0.32s ease-out backwards;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-rise] {
+  animation: fx-swap-solana-sheet-up 0.46s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@media (min-width: 48rem) {
+  html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-rise] { animation-name: fx-swap-solana-sheet-in; }
+  html[data-fx='full'] [data-fx-swap-solana-rise] { animation-name: fx-swap-solana-sheet-lens; }
+}
+@keyframes fx-swap-solana-fade { from { opacity: 0; } }
+@keyframes fx-swap-solana-sheet-up { from { transform: translate3d(0, 100%, 0); } }
+@keyframes fx-swap-solana-sheet-in { from { opacity: 0; transform: translate3d(0, 22px, 0) scale(0.965); } }
+@keyframes fx-swap-solana-sheet-lens { from { opacity: 0; transform: translate3d(0, 22px, 0) scale(0.965); filter: blur(8px); } }
+
+/* ─── 2. The sheet's edge: a ribbon of the venue's light draws out from the middle of its top
+   border as it lands; on computers the colours keep flowing along it. The line is 1px, drawn
+   on the border itself (the box is taller only so its glow is not cut off), clear of the
+   rounded corners, and fades out at both ends. ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-sheet]::before {
+  content: '';
+  position: absolute;
+  top: -12px;
+  left: 22px;
+  right: 22px;
+  height: 23px;
+  pointer-events: none;
+  background-image: linear-gradient(90deg, rgba(167, 139, 250, 0.95), rgba(49, 208, 170, 0.9) 34%, rgba(212, 168, 67, 0.8) 62%, rgba(167, 139, 250, 0.95));
+  background-size: 100% 1px;
+  background-position: 0 50%;
+  background-repeat: repeat-x;
+  filter: drop-shadow(0 0 4px rgba(139, 92, 246, 0.8)) drop-shadow(0 0 10px rgba(49, 208, 170, 0.3));
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+  animation: fx-swap-solana-draw-x 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.18s backwards;
+}
+html[data-fx='full'] [data-fx-swap-solana-sheet]::before {
+  background-size: 200% 1px;
+  animation:
+    fx-swap-solana-draw-x 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.18s backwards,
+    fx-swap-solana-flow 9s linear infinite;
+}
+@keyframes fx-swap-solana-draw-x { from { opacity: 0; transform: scaleX(0); } }
+@keyframes fx-swap-solana-flow {
+  from { background-position: 0% 50%; }
+  to { background-position: -200% 50%; }
+}
+
+/* ─── 3. The sheet's handle: a glint of light crosses it now and then (inside its own 36 x 4). ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-handle] {
+  position: relative;
+  overflow: hidden;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-handle]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(237, 233, 254, 0.95), transparent);
+  transform: translate3d(-110%, 0, 0);
+  animation: fx-swap-solana-glint 6s cubic-bezier(0.45, 0, 0.2, 1) 0.7s infinite;
+}
+@keyframes fx-swap-solana-glint {
+  0% { transform: translate3d(-110%, 0, 0); }
+  20%, 100% { transform: translate3d(110%, 0, 0); }
+}
+
+/* ─── 4. A tab that becomes the one in hand kindles once: a ring of the venue's light round it
+   that fades out (the sheet's Swap / VWAP / Add, /solana's four modes, the chart's ranges, the
+   trending lists). Opacity only, and a shadow, which adds no scrolling area at a phone's edge. ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-tabs] > button {
+  position: relative;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-tabs] > button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 0 0 1.5px rgba(221, 214, 254, 0.75), 0 0 18px 3px rgba(139, 92, 246, 0.55), 0 0 34px 6px rgba(49, 208, 170, 0.18);
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-tabs] > button[aria-pressed='true']::after {
+  animation: fx-swap-solana-kindle 0.9s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes fx-swap-solana-kindle { from { opacity: 1; } }
+
+/* ─── 5. The swap card's halo (/solana): a 1px ring masked out of a conic of the venue's colours,
+   just inside the card's own border, over its art and under its words (the words are z 10).
+   Computers: it turns. Phones: it breathes. While the form is in use, or a trade is on its way,
+   it settles and holds still. Only where the ring mask works: elsewhere it would fill the card. ─── */
+@supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
+  html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-halo]::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    background: conic-gradient(
+      from var(--fx-swap-solana-turn),
+      transparent,
+      rgba(167, 139, 250, 0.9) 9%,
+      rgba(49, 208, 170, 0.75) 21%,
+      transparent 35%,
+      transparent 55%,
+      rgba(212, 168, 67, 0.6) 65%,
+      rgba(167, 139, 250, 0.5) 73%,
+      transparent 83%
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    mix-blend-mode: screen;
+    opacity: 0.75;
+    transition: opacity 0.6s ease;
+  }
+  html[data-fx='full'] [data-fx-swap-solana-halo]::before {
+    animation: fx-swap-solana-turn 10s linear infinite;
+  }
+  html[data-fx='lite'] [data-fx-swap-solana-halo]::before {
+    animation: fx-swap-solana-breathe 5s ease-in-out infinite alternate;
+  }
+  html[data-fx='full'] [data-fx-swap-solana-halo]:is(:focus-within, [data-fx-swap-solana-busy])::before {
+    opacity: 0.16;
+    animation-play-state: paused;
+  }
+  html[data-fx='lite'] [data-fx-swap-solana-halo]:is(:focus-within, [data-fx-swap-solana-busy])::before {
+    opacity: 0.16;
+    animation: none;
+  }
+}
+@keyframes fx-swap-solana-turn { to { --fx-swap-solana-turn: 360deg; } }
+@keyframes fx-swap-solana-breathe {
+  from { opacity: 0.3; }
+  to { opacity: 0.75; }
+}
+
+/* ─── 6. The pointer's light on the swap cards (fx.css [data-fx-surface]) settles while their form
+   is in use, as the art's live light does. The home's card has no z-10 on its words, so there the
+   light goes under them: z -1 in the card's own stacking context (it is `isolate`), over its art
+   (z -10). ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-surface][data-fx-swap-solana-under]::after {
+  z-index: -1;
+}
+html[data-fx='full'] :is([data-fx-swap-solana-under], [data-fx-swap-solana-halo])[data-fx-surface][data-fx-hot]:focus-within::after,
+html:is([data-fx='full'], [data-fx='lite']) :is([data-fx-swap-solana-under], [data-fx-swap-solana-halo])[data-fx-surface][data-fx-press]:focus-within::after {
+  opacity: 0.35;
+}
+
+/* ─── 7. A live mark breathes: the connected wallet's dot on the swap card, her dot in the sheet. ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-pulse] {
+  position: relative;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-pulse]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: inherit;
+  pointer-events: none;
+  animation: fx-swap-solana-pulse 2.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+@keyframes fx-swap-solana-pulse {
+  0% { opacity: 0.75; transform: scale(1); }
+  70%, 100% { opacity: 0; transform: scale(3.4); }
+}
+
+/* ─── 8. The venue's live card (/pools, sheet P-01, the only place it is drawn): the sheet draws a
+   live mark before "Venue · LIVE" (dwg-pools.css, the eyebrow's ::before, a 7px square in the flow
+   of its inline-flex line). Here that mark breathes: a square of its own green widens from it and
+   fades. The ring is the eyebrow's ::after alone, out of the flow: the sheet's mark, the words and
+   the row are left exactly as they are. ─── */
+html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] [data-fx-swap-solana-beacon] {
+  position: relative;
+}
+html:is([data-fx='full'], [data-fx='lite']) .dwg-sheet[data-sheet='P'] [data-fx-swap-solana-beacon]::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-top: -3.5px;
+  background: var(--dwg-green, #22c55e);
+  pointer-events: none;
+  animation: fx-swap-solana-pulse 2.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+/* ─── 9. (The venue's cards on sheet P-01 take the pointer's light from the kit now, inside their
+   CardArt: styles/fx.css. A copy here drew it twice.) ─── */
+
+/* ─── 10. A dialog over the page blooms in (the token's detail): its veil fades, its panel rises out
+   of focus, and its facts arrive one after another. ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-bloom] {
+  animation: fx-swap-solana-bloom 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+html[data-fx='full'] [data-fx-swap-solana-bloom] { animation-name: fx-swap-solana-bloom-lens; }
+@keyframes fx-swap-solana-bloom { from { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.96); } }
+@keyframes fx-swap-solana-bloom-lens { from { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.96); filter: blur(6px); } }
+
+/* A list that opens: its rows arrive one after another (the token's facts, your recent activity). */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-cascade] > * {
+  animation: fx-swap-solana-cascade 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.08s backwards;
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-cascade] > :nth-child(2) { animation-delay: 0.14s; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-cascade] > :nth-child(3) { animation-delay: 0.2s; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-cascade] > :nth-child(4) { animation-delay: 0.26s; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-cascade] > :nth-child(5) { animation-delay: 0.32s; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-cascade] > :nth-child(6) { animation-delay: 0.38s; }
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-cascade] > :nth-child(n + 7) { animation-delay: 0.44s; }
+@keyframes fx-swap-solana-cascade { from { opacity: 0; transform: translate3d(0, 8px, 0); } }
+
+/* ─── 11. The price chart: its panel unfolds, then its line draws itself left to right and glows
+   (computers); phones see it fade in. ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-unfold] {
+  animation: fx-swap-solana-unfold 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes fx-swap-solana-unfold { from { opacity: 0; transform: translate3d(0, -6px, 0); } }
+html[data-fx='full'] [data-fx-swap-solana-draw] {
+  filter: drop-shadow(0 0 6px rgba(139, 92, 246, 0.45));
+  animation: fx-swap-solana-wipe 1.2s cubic-bezier(0.65, 0, 0.35, 1) 0.1s backwards;
+}
+html[data-fx='lite'] [data-fx-swap-solana-draw] {
+  animation: fx-swap-solana-fade 0.6s ease-out 0.1s backwards;
+}
+@keyframes fx-swap-solana-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+/* ─── 12. The trending rail. While it loads, its six placeholders keep their own pulse (Tailwind's
+   animate-pulse): the kit's stagger (fx.css `.fx-stagger > *`) would otherwise take their animation
+   over. Once the coins are in, they arrive one after another as the kit's stagger has it. ─── */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-rail] > .animate-pulse {
+  animation: var(--animate-pulse, pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite);
+}
+
+/* The trending coins' day change glows in its own colour (still: a number never moves). */
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-rail] .font-mono.text-success {
+  text-shadow: 0 0 10px rgba(74, 222, 128, 0.5);
+}
+html:is([data-fx='full'], [data-fx='lite']) [data-fx-swap-solana-rail] .font-mono.text-red-300 {
+  text-shadow: 0 0 10px rgba(252, 165, 165, 0.45);
+}
+
+/* ─── 13. Off means off ─── */
+@media (prefers-reduced-motion: reduce) {
+  html [data-fx-swap-solana-veil],
+  html [data-fx-swap-solana-rise],
+  html [data-fx-swap-solana-sheet]::before,
+  html [data-fx-swap-solana-handle]::after,
+  html [data-fx-swap-solana-tabs] > button::after,
+  html [data-fx-swap-solana-halo]::before,
+  html [data-fx-swap-solana-pulse]::after,
+  html [data-fx-swap-solana-beacon]::after,
+  html [data-fx-swap-solana-bloom],
+  html [data-fx-swap-solana-cascade] > *,
+  html [data-fx-swap-solana-unfold],
+  html [data-fx-swap-solana-draw] {
+    animation: none !important;
+  }
+}

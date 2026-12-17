@@ -3,6 +3,7 @@ import { m } from 'framer-motion';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { ArtImg } from '../components/ArtImg';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
+import { FxLight } from '../components/fx';
 import { FinePrint } from '../components/ui/FinePrint';
 import { Tell } from '../components/ui/Tell';
 import { CopyButton } from '../components/ui/CopyButton';
@@ -144,7 +145,8 @@ function statusText(s: OrderStatus | undefined, order: PendingOrder, expiredPoll
   }
 }
 
-function CardanoSwapInner({ csl, cslError, retryCsl }: { csl: Csl | null; cslError: string | null; retryCsl: () => void }) {
+/** `page`: mounted by /cardano itself, which lights the card's art (the sheet and the home's card leave that light out: one GL context fewer). */
+function CardanoSwapInner({ csl, cslError, retryCsl, page = false }: { csl: Csl | null; cslError: string | null; retryCsl: () => void; page?: boolean }) {
   const wallet = useCardanoWallet();
   // The top bar's Connect opens this page's list; a press made before the page loaded waits for it.
   const [walletOpen, setWalletOpen] = useState(() => takeCardanoWalletListRequest());
@@ -356,20 +358,32 @@ function CardanoSwapInner({ csl, cslError, retryCsl }: { csl: Csl | null; cslErr
 
   return (
     <div className="relative">
-      <m.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="rounded-2xl p-5 relative overflow-hidden" style={CARD}>
+      <m.div
+        initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="rounded-2xl p-5 relative overflow-hidden" style={CARD}
+        data-fx-surface=""
+        data-fx-other-chains-card=""
+        data-fx-other-chains-hold={flow.kind === 'preparing' || flow.kind === 'review' || flow.kind === 'signing' ? '' : undefined}
+      >
         <div className="absolute inset-0">
           <ArtImg pageId="cardano-swap" idx={1} alt="" loading="lazy" className="w-full h-full object-cover" />
           <div className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.87)' }} />
+          {/* FX (styles/fx-other-chains.css), over the art and its veil, under the words: the live light
+              (on /cardano only), Cardano's rings of light in the corner, one wave out from them as the card
+              arrives, a comet on the edge. All settle while the form is in use or a review is open. */}
+          {page && <FxLight variant="fill" strength={0.38} />}
+          <span aria-hidden="true" className="absolute pointer-events-none fx-other-chains-rings" />
+          <span aria-hidden="true" className="absolute inset-0 pointer-events-none fx-other-chains-wave" />
+          <span aria-hidden="true" className="absolute inset-0 pointer-events-none fx-other-chains-comet" />
         </div>
         <div className="relative z-10 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h1 className="heading-luxury text-[18px] text-white">Cardano Swap</h1>
+              <h1 className="heading-luxury text-[18px] text-white" data-fx-other-chains-title="">Cardano Swap</h1>
               <p className="text-white/60 text-[11px]">ADA for a coin or back, via its Minswap V2 pool.</p>
             </div>
             {wallet.status === 'connected' && (
               <button type="button" onClick={() => setWalletOpen(true)} className="text-white/70 text-[11px] font-mono px-2 min-h-[44px] rounded-md" style={{ background: 'var(--color-purple-15)' }} title={wallet.address.bech32}>
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-success mr-1.5 align-middle" />
+                <span className="inline-block w-1.5 h-1.5 rounded-full bg-success mr-1.5 align-middle" data-fx-other-chains-pulse="" />
                 {shortCardanoAddress(wallet.address.bech32)}
               </button>
             )}
@@ -471,7 +485,7 @@ function CardanoSwapInner({ csl, cslError, retryCsl }: { csl: Csl | null; cslErr
               </div>
             )}
             {token && (
-              <div className="mt-2 rounded-xl p-3 space-y-1.5" style={FIELD} data-testid="cardano-coin-identity">
+              <div className="mt-2 rounded-xl p-3 space-y-1.5" style={FIELD} data-testid="cardano-coin-identity" data-fx-other-chains-reveal="">
                 {tokenInfo === 'loading' && <p className="text-[12px] text-white/65">Reading the coin…</p>}
                 {tokenInfo !== null && tokenInfo !== 'loading' && tokenInfo.status === 'unread' && (
                   <div className="text-[12px] text-danger">
@@ -618,7 +632,7 @@ function CardanoSwapInner({ csl, cslError, retryCsl }: { csl: Csl | null; cslErr
       </m.div>
 
       {orders.length > 0 && (
-        <section className="mt-4 rounded-2xl p-5 relative overflow-hidden" style={CARD} aria-label="Your Cardano orders">
+        <section className="mt-4 rounded-2xl p-5 relative overflow-hidden" style={CARD} aria-label="Your Cardano orders" data-fx-surface="">
           <div className="absolute inset-0">
             <ArtImg pageId="cardano-swap" idx={2} alt="" loading="lazy" className="w-full h-full object-cover" />
             <div className="absolute inset-0" style={{ background: 'rgba(6,12,26,0.87)' }} />
@@ -747,7 +761,7 @@ function ReviewCard({
  * Swap sheet and the home's swap card when their network is Cardano (owner, 2026-11-11: a network pick
  * changes the module in place).
  */
-export function CardanoSwapCard() {
+export function CardanoSwapCard({ page = false }: { page?: boolean } = {}) {
   const [csl, setCsl] = useState<Csl | null>(null);
   const [cslError, setCslError] = useState<string | null>(null);
   useEffect(() => {
@@ -767,7 +781,7 @@ export function CardanoSwapCard() {
           {cslError}
         </p>
       )}
-      <CardanoSwapInner csl={csl} cslError={cslError} retryCsl={() => window.location.reload()} />
+      <CardanoSwapInner csl={csl} cslError={cslError} retryCsl={() => window.location.reload()} page={page} />
     </>
   );
 }
@@ -779,7 +793,7 @@ export default function CardanoSwapPage() {
       <PageArtBackdrop pageId="cardano-swap" />
       <div className="relative max-w-md mx-auto px-4 py-8">
         <ChainSwitch />
-        <CardanoSwapCard />
+        <CardanoSwapCard page />
       </div>
     </>
   );

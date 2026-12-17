@@ -38,8 +38,8 @@ export function Rates({ read, jupiterFee = BUILD_JUPITER_FEE }: { read: FeeTierR
     <AddressRow key={w.address} label={w.label} value={w.address} explorer={explorer(w.address, 'wallet')} />
   ));
   return (
-    <section data-testid="fee-tiers" aria-label="Rates">
-      <Card title="Rates" testId="lp-rates" art={<CardArt pageId="solana-lp" idx={1} />}>
+    <section data-testid="fee-tiers" aria-label="Rates" className="fx-rise">
+      <Card title="Rates" testId="lp-rates" art={<CardArt pageId="solana-lp" idx={1} />} className="fx-solana-lp-b-band">
         {!read ? (
           <p data-testid="lp-no-rate">Reading the rates from the chain…</p>
         ) : read.kind === 'unread' ? (
@@ -149,8 +149,8 @@ export function Rates({ read, jupiterFee = BUILD_JUPITER_FEE }: { read: FeeTierR
 export function Routes({ jupiterFee = BUILD_JUPITER_FEE }: { jupiterFee?: JupiterFee | null }) {
   const swapFee = howVenueEarns(null, jupiterFee).sources[2];
   return (
-    <section data-testid="lp-routes" aria-label="Swap routes">
-      <Card title="Swap routes" art={<CardArt pageId="venue-amm" idx={4} />}>
+    <section data-testid="lp-routes" aria-label="Swap routes" className="fx-rise">
+      <Card title="Swap routes" art={<CardArt pageId="venue-amm" idx={4} />} className="fx-solana-lp-b-band">
         <ul className="space-y-1.5" data-testid="lp-route-rules">
           <li className="flex flex-wrap items-baseline justify-between gap-x-3">
             <span className="text-white text-[14px] font-semibold">Our pools</span>
@@ -162,7 +162,7 @@ export function Routes({ jupiterFee = BUILD_JUPITER_FEE }: { jupiterFee?: Jupite
           </li>
         </ul>
         <div className="flex flex-wrap items-center gap-3">
-          <Link to="/solana" className="btn-secondary px-5 py-2.5 text-[13px] inline-block">Swap</Link>
+          <Link to="/solana" className="btn-secondary px-5 py-2.5 text-[13px] inline-block" data-fx-magnet="" data-fx-sheen="">Swap</Link>
           <span className="text-white/60 text-[12px]" data-testid="lp-route-fee">
             Venue fee through Jupiter: {jupiterFee ? jupiterFeeText(jupiterFee) : 'none'}
           </span>

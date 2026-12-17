@@ -40,6 +40,7 @@ const TowelieAssistant = lazy(() =>
 import { TowelieProvider } from '../../hooks/useTowelie';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { PageTransition } from '../motion';
+import { FxLayer } from '../fx';
 import { PageSkeleton } from '../PageSkeleton';
 import { useMarksPagesMounted } from '../../lib/pageMounted';
 import { OnboardingModal } from '../ui/OnboardingModal';
@@ -173,6 +174,7 @@ export function AppLayout() {
         <ParticleBackground />
       </Suspense>
       <TopNav />
+      <FxLayer />
       <RouteGlitch />
 
       {/* pb-20 for bottom nav height + safe-area-inset-bottom for notched devices.

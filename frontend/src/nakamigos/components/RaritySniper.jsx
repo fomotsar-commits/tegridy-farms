@@ -362,7 +362,7 @@ export default function RaritySniper({
       <div className="pixel-border-top" />
 
       {/* Header */}
-      <div style={s.header}>
+      <div className="fx-marketplace-b-rule" style={s.header}>
         <h3 style={s.title}>RARITY SNIPER</h3>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ fontFamily: "var(--mono)", fontSize: 12, color: "var(--text-dim)" }}>
@@ -499,7 +499,7 @@ export default function RaritySniper({
                 <th style={s.th} />
               </tr>
             </thead>
-            <tbody>
+            <tbody className="fx-marketplace-b-seq">
               {filtered.slice(0, 50).map((item, idx) => {
                 const isTop = idx < 3;
                 const barWidth = maxScoreInList > 0 ? Math.min((item.score / maxScoreInList) * 100, 100) : 0;
@@ -537,6 +537,7 @@ export default function RaritySniper({
                           </span>
                         )}
                         <div
+                          className="fx-marketplace-b-meter"
                           style={{
                             ...s.scoreBar,
                             width: `${barWidth}%`,

@@ -10,6 +10,7 @@ import { CollectionDetailV2 } from '../launchpad/CollectionDetailV2';
 import { FEATURE_BULLETS } from '../launchpad/launchpadConstants';
 import { ArtImg } from '../ArtImg';
 import { CardArt } from '../ui/CardArt';
+import { FxLight } from '../fx';
 
 // V1 factory is deprecated as of 2026-04-19. Mainnet clones created via V1 remain
 // live and browseable on Etherscan, but the frontend no longer reads from it.
@@ -100,7 +101,7 @@ export function LaunchpadSection() {
 
   if (!v2Live) {
     return (
-      <div className="relative isolate rounded-2xl p-8 text-center" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }}>
+      <div className="relative isolate rounded-2xl p-8 text-center" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }} data-fx-surface="" data-fx-nft-finance-lit="">
         <CardArt pageId="nft-finance" idx={15} />
         <p className="text-white/70 text-sm">Launchpad V2 factory not deployed yet.</p>
         <p className="text-white/40 text-[11px] mt-2">
@@ -125,9 +126,13 @@ export function LaunchpadSection() {
 
   return (
     <div className="space-y-6">
-      {/* Features Overview */}
-      <div className="rounded-2xl relative overflow-hidden" style={{ border: `1px solid ${CARD_BORDER}` }}>
+      {/* Features Overview. FX: a card with no control in it, so it leans toward the pointer and
+          takes its light (styles/fx.css [data-fx-tilt], [data-fx-surface]); live light runs over its
+          art, under the panel (components/fx/FxLight.tsx). The page's second light: the sheet's art
+          has the first. A drop's own page (CollectionDetailV2) replaces this card, never joins it. */}
+      <div className="rounded-2xl relative overflow-hidden" style={{ border: `1px solid ${CARD_BORDER}` }} data-fx-surface="" data-fx-tilt="">
         <ArtImg pageId="launchpad-section" idx={0} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" />
+        <FxLight variant="fill" strength={0.45} />
         <div className="relative z-10 m-2 md:m-3 rounded-lg p-4 md:p-5" style={PANEL_STYLE}>
           <h3 className="text-sm font-semibold mb-3" style={{ color: '#22c55e', textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>NFT Launchpad</h3>
           <p className="text-[12px] mb-4" style={{ color: '#22c55e', textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>
@@ -144,9 +149,10 @@ export function LaunchpadSection() {
         </div>
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-xl relative overflow-hidden" style={{ border: `1px solid ${CARD_BORDER}` }}>
+      {/* Stats. FX: they arrive one after another as they scroll in, and each takes the pointer's
+          light over its art, under its words (styles/fx.css). */}
+      <div className="fx-stagger grid grid-cols-2 gap-3">
+        <div className="rounded-xl relative overflow-hidden" style={{ border: `1px solid ${CARD_BORDER}` }} data-fx-surface="">
           <ArtImg pageId="launchpad-section" idx={1} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" />
           <div className="relative z-10 m-2 rounded-lg p-3 md:p-4" style={PANEL_STYLE}>
             <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: '#22c55e', textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>Collections Deployed (V2)</p>
@@ -155,7 +161,7 @@ export function LaunchpadSection() {
             </p>
           </div>
         </div>
-        <div className="rounded-xl relative overflow-hidden" style={{ border: `1px solid ${CARD_BORDER}` }}>
+        <div className="rounded-xl relative overflow-hidden" style={{ border: `1px solid ${CARD_BORDER}` }} data-fx-surface="">
           <ArtImg pageId="launchpad-section" idx={2} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" />
           <div className="relative z-10 m-2 rounded-lg p-3 md:p-4" style={PANEL_STYLE}>
             <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: '#22c55e', textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>Contract</p>
@@ -187,7 +193,7 @@ export function LaunchpadSection() {
       )}
 
       {/* Collection List */}
-      <div className="relative isolate rounded-2xl overflow-hidden" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }}>
+      <div className="relative isolate rounded-2xl overflow-hidden" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }} data-fx-surface="" data-fx-nft-finance-lit="">
         <CardArt pageId="nft-finance" idx={16} />
         <div className="px-5 py-4 border-b border-white/5">
           <h3 className="text-sm font-semibold text-white">Deployed Collections</h3>

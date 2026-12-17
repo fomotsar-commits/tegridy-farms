@@ -31,14 +31,15 @@ export function AddressRow({ label, value, explorer }: { label: string; value: s
     <>
       <CopyButton text={value} display="Copy" className={PRESS} />
       {explorer && (
-        <a href={explorer.href} target="_blank" rel="noopener noreferrer nofollow" aria-label={`${explorer.text} (opens in a new tab)`} className={PRESS}>
+        <a href={explorer.href} target="_blank" rel="noopener noreferrer nofollow" aria-label={`${explorer.text} (opens in a new tab)`} className={PRESS} data-fx-sheen="">
           {explorer.text} <span aria-hidden="true">↗</span>
         </a>
       )}
     </>
   );
   return (
-    <div role="group" aria-label={label} className="text-white/75">
+    // fx-solana-lp-a-addr: the whole address unrolls like a measuring tape when it opens (styles/fx-solana-lp-a.css).
+    <div role="group" aria-label={label} className="text-white/75 fx-solana-lp-a-addr">
       {whole && <Row label={label} value={value} />}
       {/* Closed, on a phone: the label and the short address on one line, Copy and the explorer
           link on the next, from the left edge; from `sm:` up, one line with the presses at the right.

@@ -2,6 +2,7 @@ import { m } from 'framer-motion';
 import { pageArt } from '../lib/artConfig';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { ArtImg } from '../components/ArtImg';
+import { FxLight } from '../components/fx';
 import { artImgProps } from '../lib/artSrcSet';
 import { daysFromChangelog } from '../lib/changelogDays';
 import { changelog as changelogFile, earlierDays as earlierDaysFile } from 'virtual:changelog-files';
@@ -471,6 +472,9 @@ export default function ChangelogPage() {
     <div className="-mt-14 relative min-h-screen">
       <div className="fixed inset-0 z-0" style={{ background: '#060c1a' }}>
         <ArtImg pageId="changelog" idx={0} alt="" loading="lazy" className="w-full h-full object-cover" />
+        {/* Live light over the page's art: it only adds light (components/fx/FxLight.tsx). The
+            layer is already fixed to the viewport, so the light fills it. The page's one. */}
+        <FxLight variant="fill" strength={0.5} />
       </div>
 
       <div className="relative z-10 max-w-[800px] mx-auto px-4 md:px-6 pt-32 pb-20">
@@ -480,7 +484,7 @@ export default function ChangelogPage() {
           animate={{ opacity: 1, y: 0 }}
           className="text-center mb-12"
         >
-          <h1 className="text-3xl md:text-4xl font-bold text-white mb-3">Changelog</h1>
+          <h1 className="text-3xl md:text-4xl font-bold text-white mb-3" data-fx-read-pages-title="">Changelog</h1>
           <p className="text-gray-400 text-sm md:text-base">
             Protocol updates and development history
           </p>
@@ -493,6 +497,10 @@ export default function ChangelogPage() {
         <div className="relative">
           {/* Vertical line */}
           <div className="absolute left-[19px] md:left-[23px] top-2 bottom-2 w-px bg-purple-500/20" />
+          {/* FX: the thread. A line of light fills the timeline's track as you read down it, its
+              gold tip at the middle of the screen; it lies on the line above, under the dots.
+              Without the FX layer it paints nothing (styles/fx-read-pages.css). */}
+          <span aria-hidden="true" data-fx-read-pages-thread="" className="absolute left-[19px] md:left-[23px] top-2 bottom-2 w-px pointer-events-none" />
 
           {/* WAVE SEVEN, element I, ruling 1: THIS SUBTREE IS A RECORD.
               A dated record keeps its words, so element I's guard skips
@@ -508,15 +516,22 @@ export default function ChangelogPage() {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.1 + Math.min(idx, 8) * 0.08 }}
-                className="relative pl-12 md:pl-14"
+                // FX: a day below the fold rises into place as it scrolls in (styles/fx.css), and
+                // its dot sparks as it arrives (styles/fx-read-pages.css).
+                className="relative pl-12 md:pl-14 fx-rise"
+                data-fx-read-pages-entry=""
               >
                 {/* Timeline dot */}
                 <div className="absolute left-[14px] md:left-[18px] top-[22px] w-[11px] h-[11px] rounded-full bg-purple-500 border-2 border-purple-400 shadow-[0_0_8px_var(--color-purple-50)]" />
+                {/* FX: the dot's spark, one ring of light; invisible at rest and without the FX layer. */}
+                <span aria-hidden="true" data-fx-read-pages-spark="" className="absolute left-[14px] md:left-[18px] top-[22px] w-[11px] h-[11px] rounded-full pointer-events-none" />
 
                 {/* Card */}
+                {/* FX: the pointer's light over its art, under its panel (data-fx-surface). */}
                 <div
                   className="rounded-xl relative overflow-hidden"
                   style={{ border: '1px solid var(--color-purple-12)' }}
+                  data-fx-surface=""
                 >
                   <div className="absolute inset-0">
                     <img src={CARD_ART[idx % CARD_ART.length]!.src} {...artImgProps(CARD_ART[idx % CARD_ART.length]!.src)} alt="" loading="lazy" className="w-full h-full object-cover" />

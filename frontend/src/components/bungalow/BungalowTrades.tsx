@@ -79,7 +79,8 @@ export function BungalowTrades({ bungalow }: { bungalow: Bungalow }) {
         </p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-[12px] min-w-[520px]">
+          {/* fx-rooms-tape: the fill under the pointer lights up (styles/fx-rooms.css, computers only). */}
+          <table className="fx-rooms-tape w-full text-[12px] min-w-[520px]">
             <thead>
               <tr className="text-white/45 text-[10px] uppercase tracking-wider">
                 <th className="text-left font-medium pb-2">Side</th>

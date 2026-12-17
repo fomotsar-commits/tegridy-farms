@@ -50,8 +50,10 @@ export function LenderMarketPanel({
     { label: 'Sales, 30d', value: m?.sales30d != null ? String(m.sales30d) : '–' },
   ];
 
+  // FX: the pointer's light over the card's art, under its words; it settles while the floor bar
+  // (it writes the amount) is in use (styles/fx-nft-finance.css). The bar and the figures stay still.
   return (
-    <div className="relative isolate rounded-xl p-3 md:p-4 space-y-2" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }} data-testid="lender-market">
+    <div className="relative isolate rounded-xl p-3 md:p-4 space-y-2" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }} data-testid="lender-market" data-fx-surface="" data-fx-nft-finance-lit="">
       <CardArt pageId="nft-finance" idx={27} />
       <p className="text-white text-[13px] font-semibold" data-dwg="kicker" style={LABEL_STYLE}>
         A floor bid that earns while it waits.
