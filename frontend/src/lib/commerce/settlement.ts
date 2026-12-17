@@ -53,7 +53,7 @@
 // payment that has none.
 
 import type { AggregatorQuote } from '../aggregator';
-import { invoiceLifecycle, ZERO_ADDRESS, type Invoice } from './invoice';
+import { CHAIN_CLOCK_LAG_SECONDS, invoiceLifecycle, ZERO_ADDRESS, type Invoice } from './invoice';
 import type { SettleTokenStanding } from './settleTokens';
 
 /**
@@ -183,8 +183,8 @@ export interface SettlementDisclosure {
   slippagePct: number | null;
   /** Null in the same-asset case. */
   quoteAgeSeconds: number | null;
-  /** Seconds until the invoice lapses. Negative is impossible in an offerable plan. */
-  expiresInSeconds: number;
+  /** Unix seconds at which the invoice lapses. The time left is read where it is shown. */
+  expiresAt: number;
 }
 
 export interface SettlementPlan {
@@ -307,6 +307,12 @@ export function buildSettlementPlan(input: SettlementInputs): SettlementPlan {
       'This invoice has expired. The merchant committed to a token price for a fixed window and that ' +
         'window has closed — ask them for a fresh one rather than paying against a lapsed price.',
     );
+  } else if (invoice.createdAt + CHAIN_CLOCK_LAG_SECONDS > now) {
+    // Within the skew the lifecycle allows, but a payment mined now would be dated before the invoice.
+    refusals.push(
+      'This invoice is dated ahead of this device’s clock, so a payment sent now would not count as its ' +
+        'payment. Pay opens here by itself once the clocks agree, within a few minutes.',
+    );
   }
 
   if (buyer === null) {
@@ -394,7 +400,7 @@ export function buildSettlementPlan(input: SettlementInputs): SettlementPlan {
     buyerSurplus: guaranteedOut > invoice.settleAmount ? guaranteedOut - invoice.settleAmount : 0n,
     slippagePct: sameAsset ? null : slippagePct,
     quoteAgeSeconds,
-    expiresInSeconds: invoice.expiresAt - now,
+    expiresAt: invoice.expiresAt,
   };
 
   if (refusals.length > 0) {

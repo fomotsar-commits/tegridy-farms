@@ -26,6 +26,7 @@ const EXCLUDED: Record<string, string> = {
   'synthetic-monitor.yml': 'Schedule only; off GitHub the ops scheduler runs it, not GitLab CI.',
   'supabase-backup.yml': 'Schedule only, and it holds secrets, which this runner never gets; off GitHub the ops scheduler runs it.',
   'error-retention.yml': 'Schedule only, and it holds the Supabase service key, which this runner never gets; off GitHub api/errors.js and api/analytics.js purge after a stored batch.',
+  'open-writes-watch.yml': 'Schedule only, and it holds the Supabase service key, which this runner never gets; off GitHub the live check waits (frontend/scripts/supabase-write-policies.test.mjs still guards the migrations in every pipeline).',
   'contracts-coverage.yml': 'Schedule and dispatch only; not run off GitHub, by decision.',
   'mirror-to-gitlab.yml': 'GitHub only: it copies the branches and tags on GitHub to GitLab; on GitLab it would push the project to itself.',
   'venue-volume.yml': 'Schedule only, and it holds the Supabase service key, which this runner never gets; off GitHub the count waits and the site says it is not up to date.',
@@ -33,6 +34,7 @@ const EXCLUDED: Record<string, string> = {
   'venue-sweep.yml': 'Schedule and dispatch only, and it holds the sweeper\'s gas key, which this runner never gets; off GitHub the fee shares wait in the pools for the next sweep.',
   'changelog.yml': 'GitHub only: it reads a GitHub pull request\'s file list and description through the GitHub API; a merge request has neither there.',
   'e2e-solana.yml': 'Not a merge gate: a local validator and over an hour of a browser on one shared chain, more than this runner is sized for; docs/DEVELOPING.md "Solana e2e" runs it by hand.',
+  'clmm-localnet.yml': 'Not a merge gate: a fresh local validator for each broken input of the range-pool suite, spread over nine jobs, more than this runner is sized for; solana/clmm-localnet/README.md runs it by hand.',
 };
 const REPLACED: Record<string, { job: string; why: string }> = {
   'gitleaks.yml': { job: 'gitleaks', why: 'gitleaks-action reads PR commits through the GitHub API; the job runs the pinned binary over the same range.' },

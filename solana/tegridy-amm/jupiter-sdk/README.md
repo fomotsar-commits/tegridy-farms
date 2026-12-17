@@ -10,7 +10,8 @@ It only decodes state and quotes, as Jupiter requires:
 
 - `update` reads the pool, its fee tier, its two token accounts and its two mints.
 - `quote` gives ExactIn quotes in both directions with no network call.
-- `get_swap_and_account_metas` lists the 13 accounts of the program's own `swap_base_input`.
+- `get_swap_and_account_metas` lists the 13 accounts of the program's own `swap_base_input`,
+  and the pool's price reference after them when the fair price rule is on (below).
 
 ## How money moves
 
@@ -27,6 +28,30 @@ share is collected by anyone but the vault or the island's Workshop
 `G2EHPseTXetHbBvvRDs27XQyXfQikXXyxP9uMbsKrbu`, so Jupiter never gets a quote for a pool whose
 shares would go anywhere else.
 
+## The fair price rule
+
+Not deployed yet (`../programs/cp-swap/src/states/fair_price.rs`, branch
+`feat/fair-price-rule-trunk`), and off on every tier until the admin switches a tier on. Once a
+tier has it on and a pool names an outside pool (PumpSwap or Raydium AMM v4) as its
+price reference, `src/fair_price.rs` quotes what the program does:
+
+- `update` also reads the reference's pool and its two vaults (`get_accounts_to_update` lists
+  them whenever the pool names a reference, so a tier switched on is quoted right at the next
+  update), each checked as the program checks it; a reference it cannot read gives no quote.
+- `quote` pays at most the reference's price for what goes in (rounded down, as the program
+  does), and gives no quote for a swap that would take the pool's token-1 flow in this window
+  (the chain's 4-slot leader groups) past its limit. A router is never the tier's keeper, so
+  both apply.
+- `get_swap_and_account_metas` adds the reference's pool, then its vaults of our token 0 and
+  token 1, read only: 16 accounts. Nothing is paid to the reference's venue.
+
+`../fair-price-sim/tests/sdk_parity.rs` checks the quotes against the build that carries the
+rule, through a program as Jupiter's router calls it: 72 swaps on both pools, fair and 10% stale
+each way, two bands, three sizes, each paid exactly what it was quoted (35 with the rule cutting
+the price); a venue the program has no reader for (3, Raydium CPMM's number in the first draft),
+refused by both; and the limit, where the SDK refuses exactly what the program refuses. Jupiter's own kit cannot run that check here: it always loads
+`tests/fixtures/memetics.so`, the deployed build, on a runtime without SBPF v3.
+
 ## Run the tests
 
 ```sh
@@ -40,6 +65,7 @@ cargo test
 | `tests/quote_vectors.rs` | 31 fixed swaps and 12 on the live snapshots (`tests/fixtures/quote_vectors.json`). The site's own quote must give the same numbers: `frontend/src/lib/solana/cpswap/jupiterSdkParity.test.ts`. Two of the fixed swaps are what the fixture build paid in `fee_paths.rs`. |
 | `tests/ours.rs` | Every key in the SDK's source is the venue's, the island's Workshop or a token program's; the live tiers pay the venue's share only to the vault and the island's only to the vault or the Workshop; on tier 1 a router sees a 1% fee in the input token, 10.4% of it booked to the venue and 5.6% to the island; a tier with its swap guard on gets no quote, so as mainnet holds them no live pool does; a swap touches only the pool, the trader and ours. |
 | `tests/refusals.rs` | No quote for a transfer-fee token on either side, ExactOut, a pair the pool does not hold, token accounts that are not the pool's or are frozen, a pool whose swap switch is off, or after an `update` that was refused at any step. Each `update` reads the pool again. |
+| `tests/fair_price.rs` | The rule on the BAYLA/SOL snapshot with a made-up PumpSwap reference: off, the quote and the 13 accounts are today's; at a fair price the same quote, plus the reference read only; on a stale pool the reference's price rounded down (with and without PumpSwap's quote adjustment); past the window's room no quote until the next leader group; a reference missing or not its venue's gives no quote. |
 | `tests/layout.rs` | Every byte offset read here is recomputed from the program's source, and a swap's 13 signer and writable flags are the IDL's. It reads `../programs/cp-swap` and `../idl`, so it runs inside this repository. |
 | `scripts/take-fixtures.test.mjs` | `node --test scripts/take-fixtures.test.mjs`: the fixture script, run against a stub chain, writes nothing unless every read and check passes, and pins only the registry's build. |
 

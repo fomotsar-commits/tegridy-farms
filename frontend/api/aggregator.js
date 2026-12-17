@@ -23,6 +23,23 @@ import { OWN_POOL_SWAPS } from "../src/lib/solana/swap/ownPoolSwapMode.js";
 
 // ─── Per-provider configs (verbatim from the prior individual files) ─────────
 
+/**
+ * Which Jupiter calls are trades, for the day's totals (_lib/aggregator-proxy.js): a quote, an
+ * LP price check, a swap built ("build") or a split's instruction ("split"). A build carries
+ * the venue's fee when it names a fee account and its quote a fee above zero; the one retry
+ * after Jupiter's 6014 (src/lib/solana/swap/jupiterFeeRetry.ts) is built without.
+ */
+export function jupiterTradeCall(segments, method, query, body) {
+  const path = segments.join("/");
+  if (path === "swap/v1/quote") return { call: query.priceCheck === "1" ? "check" : "quote" };
+  if (path !== "swap/v1/swap" && path !== "swap/v1/swap-instructions") return null;
+  const call = path === "swap/v1/swap" ? "build" : "split";
+  if (method !== "POST" || body === undefined) return { call };
+  const feeAccount = body && typeof body.feeAccount === "string" && body.feeAccount.length > 0;
+  const feeBps = Number(body?.quoteResponse?.platformFee?.feeBps ?? 0);
+  return { call, fee: feeAccount && Number.isFinite(feeBps) && feeBps > 0 };
+}
+
 const CONFIGS = {
   // CoW Protocol orderbook — POST /mainnet/api/v1/{quote,orders}, GET /mainnet/api/v1/orders/{uid}.
   // 2026-06-02: extended from quote-only to add limit-order placement + status polling.
@@ -30,6 +47,9 @@ const CONFIGS = {
   // origin allowlist + per-IP rate limit + body cap + cookie/auth stripping.)
   cow: {
     identifier: "cow",
+    // A quote, or an order placed (a build; its fee is not ours to read). A status read is not counted.
+    tradeCall: (segments, method) =>
+      segments.length === 4 && segments[3] === "quote" ? { call: "quote" } : segments.length === 4 && method === "POST" ? { call: "build", fee: null } : null,
     upstreamBase: "https://api.cow.fi",
     matchPath: (segments) => {
       if (segments[0] !== "mainnet" || segments[1] !== "api" || segments[2] !== "v1") return false;
@@ -54,6 +74,8 @@ const CONFIGS = {
   // KyberSwap — GET /ethereum/api/v1/routes (mainnet only)
   kyber: {
     identifier: "kyber",
+    // Counted in the day's totals when it fails (_lib/aggregator-proxy.js): every admitted path is a quote.
+    tradeCall: () => ({ call: "quote" }),
     upstreamBase: "https://aggregator-api.kyberswap.com",
     matchPath: (segments) =>
       segments.length === 4 &&
@@ -71,6 +93,8 @@ const CONFIGS = {
   // Li.Fi — GET /v1/quote
   lifi: {
     identifier: "lifi",
+    // Counted in the day's totals when it fails (_lib/aggregator-proxy.js): every admitted path is a quote.
+    tradeCall: () => ({ call: "quote" }),
     upstreamBase: "https://li.quest",
     matchPath: (segments) =>
       segments.length === 2 &&
@@ -93,6 +117,8 @@ const CONFIGS = {
   // Odos — POST /sor/quote/v2
   odos: {
     identifier: "odos",
+    // Counted in the day's totals when it fails (_lib/aggregator-proxy.js): every admitted path is a quote.
+    tradeCall: () => ({ call: "quote" }),
     upstreamBase: "https://api.odos.xyz",
     matchPath: (segments) =>
       segments.length === 3 &&
@@ -108,6 +134,8 @@ const CONFIGS = {
   // OpenOcean — GET /v4/eth/quote (mainnet only)
   openocean: {
     identifier: "openocean",
+    // Counted in the day's totals when it fails (_lib/aggregator-proxy.js): every admitted path is a quote.
+    tradeCall: () => ({ call: "quote" }),
     upstreamBase: "https://open-api.openocean.finance",
     matchPath: (segments) =>
       segments.length === 3 &&
@@ -123,6 +151,8 @@ const CONFIGS = {
   // ParaSwap — GET /prices
   paraswap: {
     identifier: "paraswap",
+    // Counted in the day's totals when it fails (_lib/aggregator-proxy.js): every admitted path is a quote.
+    tradeCall: () => ({ call: "quote" }),
     upstreamBase: "https://api.paraswap.io",
     matchPath: (segments) =>
       segments.length === 1 && segments[0] === "prices",
@@ -140,6 +170,8 @@ const CONFIGS = {
   // SwapAPI.dev — GET /v1/swap/{chainId} (mainnet only)
   swapapi: {
     identifier: "swapapi",
+    // Counted in the day's totals when it fails (_lib/aggregator-proxy.js): every admitted path is a quote.
+    tradeCall: () => ({ call: "quote" }),
     upstreamBase: "https://api.swapapi.dev",
     matchPath: (segments) =>
       segments.length === 3 &&
@@ -163,6 +195,7 @@ const CONFIGS = {
   // cap, response header stripping.
   jupiter: {
     identifier: "jupiter",
+    tradeCall: jupiterTradeCall,
     // Jupiter is retiring its keyless lite-api host. With the server-only
     // JUPITER_API_KEY set, every call goes to api.jup.ag (same paths, key in
     // `x-api-key`). A 401/403/429 there is Jupiter's gateway refusing the call

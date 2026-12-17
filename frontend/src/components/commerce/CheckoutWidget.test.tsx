@@ -298,10 +298,10 @@ describe('the receipt is judged from its logs, not announced from its status', (
     h.receipt = { status: 'success', logs: [transferLog(10n ** 18n - 1n)], blockNumber: 21_000_000n };
     h.block = { timestamp: BigInt(NOW) };
     draw(verified());
-    expect(await screen.findByText(/does NOT contain the transfer to you/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Not paid\. This transaction did not send/)).toBeInTheDocument();
     expect(screen.getByText(/fee on transfer/i)).toBeInTheDocument();
     // The sentence a status-only implementation would have printed.
-    expect(document.body.textContent ?? '').not.toMatch(/the transfer to you was found in it/i);
+    expect(document.body.textContent ?? '').not.toMatch(/Paid\. This transaction sent/);
   });
 
   it('confirms an exact transfer and dates it by the BLOCK, not by this clock', async () => {
@@ -311,7 +311,7 @@ describe('the receipt is judged from its logs, not announced from its status', (
     h.receipt = { status: 'success', logs: [transferLog(10n ** 18n)], blockNumber: 21_000_000n };
     h.block = { timestamp: BigInt(minedAt) };
     draw(verified());
-    expect(await screen.findByText(/the transfer to you was found in it/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Paid\. This transaction sent/)).toBeInTheDocument();
     expect(screen.getByText(/As of block 21000000/)).toBeInTheDocument();
     // The BLOCK's time, rendered exactly — a surface that printed Date.now()
     // would drift from this by however long the test took to get here.
@@ -334,7 +334,7 @@ describe('the receipt is judged from its logs, not announced from its status', (
     h.receiptError = new CallExecutionError(new ExecutionRevertedError({ message: 'execution reverted' }), {});
     draw(verified());
     expect(await screen.findByText(/reverted on chain, so no WETH moved and the merchant was not paid/i)).toBeInTheDocument();
-    expect(screen.getByText(/does NOT contain the transfer to you/i)).toBeInTheDocument();
+    expect(screen.getByText(/Not paid\. This transaction did not send/)).toBeInTheDocument();
     expect(document.body.textContent ?? '').not.toMatch(/can.?t tell whether the merchant was paid/i);
   });
 
@@ -347,8 +347,8 @@ describe('the receipt is judged from its logs, not announced from its status', (
     expect(screen.getByRole('link', { name: /check on the explorer/i }).getAttribute('href')).toContain(HASH);
     // Neither verdict: nothing was read.
     const text = document.body.textContent ?? '';
-    expect(text).not.toMatch(/does NOT contain the transfer to you/i);
-    expect(text).not.toMatch(/the transfer to you was found in it/i);
+    expect(text).not.toMatch(/Not paid\. This transaction did not send/);
+    expect(text).not.toMatch(/Paid\. This transaction sent/);
     expect(text).not.toMatch(/reverted/i);
   });
 
@@ -363,8 +363,8 @@ describe('the receipt is judged from its logs, not announced from its status', (
     expect(await screen.findByText(/cancelled in your wallet/i)).toBeInTheDocument();
     expect(screen.getByText(/this payment did not happen/i)).toBeInTheDocument();
     const text = document.body.textContent ?? '';
-    expect(text, 'the cancel was judged as if it were the payment').not.toMatch(/does NOT contain the transfer to you/i);
-    expect(text).not.toMatch(/the transfer to you was found in it/i);
+    expect(text, 'the cancel was judged as if it were the payment').not.toMatch(/Not paid\. This transaction did not send/);
+    expect(text).not.toMatch(/Paid\. This transaction sent/);
     expect(screen.queryByText('Proof of payment')).toBeNull();
     expect(screen.getByRole('link', { name: /check on the explorer/i }).getAttribute('href')).toContain(CANCEL);
   });
@@ -376,7 +376,7 @@ describe('the receipt is judged from its logs, not announced from its status', (
     h.block = { timestamp: BigInt(NOW) };
     draw(verified());
     expect(await screen.findByText('Proof of payment')).toBeInTheDocument();
-    expect(screen.getByText(/the transfer to you was found in it/i)).toBeInTheDocument();
+    expect(screen.getByText(/Paid\. This transaction sent/)).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`#i=PAYLOAD&tx=${SPED}`))).toBeInTheDocument();
     expect(document.body.textContent ?? '', 'a proof link to a hash that never mined').not.toContain(`tx=${HASH}`);
   });

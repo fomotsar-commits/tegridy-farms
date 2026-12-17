@@ -1446,6 +1446,8 @@ Ships in the same upgrade as the 2026-11-15 audit fixes. The launcher stays paus
   nothing migrates. The site's decoder reads only 187: deploy the site after the upgrade, and
   before the unpause. The browser e2e (`frontend/scripts/solana-localnet/start-validator.sh`)
   pins mainnet's `.so` by sha256: re-pin it in that site deploy's pull request.
+  The program merged first (PR #1272) so the upgrade builds from `mvp-launch`; the site's
+  half is PR #1457, merged after the upgrade executes.
 - **Curve shape.** `update_global` takes `new_initial_virtual_token` (the twelfth `Option`;
   operator `update-global --virtual-token`). It joins the economics check, so a new shape
   must come with its own continuity target or virtual SOL, in the same update. Live curves

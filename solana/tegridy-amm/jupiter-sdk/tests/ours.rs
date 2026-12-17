@@ -2,6 +2,10 @@
 //! own, the island's Workshop or a public token program. Owner rulings: venue money and
 //! liquidity never go to another venue; every fee owner, receiver and authority is ours,
 //! except the island's share, which the split of 2026-10-18 gives to the island's Workshop.
+//! The one exception, read only: the fair price rule (2026-12-16) reads a pool's price from
+//! an outside pool, so the SDK names the three venues' programs that own such pools, and a
+//! swap hands that pool and its two vaults to our program to read. Nothing is paid to them
+//! (tests/fair_price.rs: they are read only in every swap).
 
 mod common;
 
@@ -46,6 +50,25 @@ const ALLOWED: &[(&str, &str)] = &[
         "the island's Workshop: collects the island's share (fund_fee_rate) under the split of 2026-10-18",
     ),
 ];
+
+/// The outside venues whose pools can be a price reference: the SDK checks a reference pool's
+/// owner against them. Read only, never paid.
+const READ_ONLY_VENUES: &[(&str, &str)] = &[
+    (
+        "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA",
+        "PumpSwap's program: owns a PumpSwap price reference",
+    ),
+    (
+        "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8",
+        "Raydium AMM v4's program: owns an AMM v4 price reference",
+    ),
+];
+
+fn read_only_venue(key: &Pubkey) -> bool {
+    READ_ONLY_VENUES
+        .iter()
+        .any(|(k, _)| k.parse::<Pubkey>().unwrap() == *key)
+}
 
 const REFUSED_COLLECTOR: &str = "fee tier names a fee collector that is not the venue's vault (or, for the island's share, the island's Workshop)";
 const GUARD_ON: &str =
@@ -92,8 +115,9 @@ fn the_sdk_names_no_other_key() {
             }
             if let Ok(key) = word.parse::<Pubkey>() {
                 seen += 1;
+                // The outside venues only in the file that reads their pools.
                 assert!(
-                    allowed(&key),
+                    allowed(&key) || (read_only_venue(&key) && file.ends_with("fair_price.rs")),
                     "{file} names {key}, which is not on this test's list"
                 );
             }
