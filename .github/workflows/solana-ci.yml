@@ -338,7 +338,7 @@ jobs:
       # Kept only from mvp-launch itself: a pull request's or a fork's build is never the one kept.
       - name: Keep the release build
         if: steps.idstate.outputs.placeholder == 'false' && github.event_name == 'push' && github.ref == 'refs/heads/mvp-launch'
-        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tegridy-clmm-release
           path: solana/tegridy-clmm/target/deploy/raydium_clmm.so
@@ -488,7 +488,7 @@ jobs:
           fi
           ls -l "$SO"
       - name: Publish compiled .so (DEVNET deployable binary — mainnet is an operator verifiable build)
-        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tegridy-cp-amm-devnet-sbf
           path: solana/tegridy-amm/target/deploy/*.so
@@ -727,7 +727,7 @@ jobs:
       - name: Layout and error-code pins (--features devnet)
         run: cargo test --lib --features devnet -- layout_tests
       - name: Publish compiled .so (DEVNET — never a mainnet artifact)
-        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tegridy-launch-devnet-sbf
           path: solana/tegridy-amm/target/deploy/tegridy_launch.so

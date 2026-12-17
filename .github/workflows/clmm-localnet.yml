@@ -111,7 +111,7 @@ jobs:
           [ -f "$SO" ] || { echo "::error::cargo build-sbf produced no $SO"; exit 1; }
           rm -f ../../target/deploy/raydium_clmm-keypair.json
           echo "Program under test: sha256 \`$(sha256sum "$SO" | cut -d' ' -f1)\`, $(stat -c%s "$SO") bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clmm-program
           path: solana/tegridy-clmm/target/deploy/raydium_clmm.so
@@ -187,7 +187,7 @@ jobs:
           node verdict.mjs | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Keep the run's results
         if: ${{ failure() }}
-        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clmm-localnet-clean
           path: |
@@ -276,7 +276,7 @@ jobs:
           node run-mutants.mjs $ids
       - name: Keep the run's results
         if: ${{ failure() }}
-        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clmm-localnet-broken-inputs-${{ matrix.shard }}
           path: |
