@@ -88,7 +88,9 @@ the same two signers and 48-hour lock as the treasury (vault 0):
 - Staker fund, vault 1: `DJzJnSdybNQEBmrKJC17zJ4RJ7rHbXoznyrxwrhwDHqk`
 - LP fund, vault 2: `9bxWHLtNnfXDU6c6yeGfrgrBwh2jWxFe8tpLpVUqBsMk`
 
-The site's Rewards tab under Earn (/rewards) shows both. Every hour a GitHub job records who holds what in every pool
+The site's Rewards tab under Earn (/rewards) shows both. Every Solana staking card (BAYLA, BOBO, SOY,
+BRAINLET, RIZZ, and btrumpet's Call to Arms) shows the staker fund near its top, as "Send rewards to
+stakers": the whole address, a copy button and a QR code (your word, 2026-12-17). Every hour a GitHub job records who holds what in every pool
 (table `reward_fund_snapshots`). Each month you build that month's claim lists from the records and
 what the funds hold, and pay them through Jito's claim program, which nobody can change. Agents
 never send any of it.
@@ -96,8 +98,10 @@ never send any of it.
 **Once, before the pull request merges:**
 
 1. From Phantom, send 0.01 SOL to each fund address above. Paste each one from this page and
-   compare every character. Until then neither address exists on chain, the registry's daily chain
-   read is red on both, and the funds cannot pay SOL out (each must keep 0.00089 SOL).
+   compare every character. Until then neither address holds SOL (read 2026-12-17: 0 SOL in both),
+   the registry's daily chain read is red on both, and the funds cannot pay SOL out (each must keep
+   0.00089 SOL). The staker fund already holds 1,523,376.32 BAYLA, sent by three wallets on
+   2026-12-12 and 13; it goes to BAYLA stakers through the first month's payout.
 2. In the Supabase SQL editor, run `frontend/supabase/migrations/035_reward_fund_snapshots.sql`. It
    is safe to run twice.
 3. Tell the island. Merging puts the page on Earn's tab strip (your word, 2026-12-09), so BAYLA
@@ -112,16 +116,20 @@ never send any of it.
    to how many wallets, or why it waits.
 2. `node frontend/scripts/reward-funds-payout.mjs create --period YYYY-MM --keypair <wallet file>`.
    It only tests. Add `--broadcast` to create the lists. The wallet pays about 0.005 SOL a list, kept
-   in the list's own accounts, and hands each list to its fund in the same transaction.
+   in the list's own accounts, and hands each list to its fund in the same transaction. The first
+   time btrumpet is paid it also makes the treasury's btrumpet account (about 0.002 SOL; nothing moves).
 3. Commit the month's files and merge them, so the site shows the claims.
 4. `... propose --period YYYY-MM --keypair <member's wallet file>`, then with `--broadcast`. It
    prints each proposal's number and what it does. In the Squads app, read back "proposal #N" before
-   every press; both members approve; each can run after 48 hours. BAYLA goes in two proposals: run
-   step 1 before step 2. If it says BAYLA is NOT proposed, the staking pool's rules would refuse it
-   that day; it stays in the fund for next month.
-5. `... status --period YYYY-MM` shows each list funded. Then `... confirm --period YYYY-MM`
-   (with `--ladder-signature <step 2's transaction>` when BAYLA was paid), and commit the ledger it
-   writes. The next month cannot be built until this is done.
+   every press; both members approve; each can run after 48 hours. BAYLA and btrumpet each go in
+   two proposals into their own staking pool's rewards: run step 1 before step 2. If it says one is
+   NOT proposed, it stays in the fund for next month: either the staking pool's rules would refuse
+   it that day, or (btrumpet, until proposal #43 runs) the vault does not hold that pool yet.
+   It never proposes the same pool twice for a month.
+5. `... status --period YYYY-MM` shows each list funded. Then `... confirm --period YYYY-MM`, with
+   one `--ladder-signature <step 2's transaction>` for each pool that was proposed (BAYLA, btrumpet),
+   and commit the ledger it writes. A signature counts only for its own pool and this month's exact
+   amount. The next month cannot be built until this is done.
 
 A list unclaimed after 182 days can be sent back to its fund by anyone:
 `... clawback --period YYYY-MM --keypair <any wallet file>`.

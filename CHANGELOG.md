@@ -10,6 +10,7 @@ The site's Changelog tab shows both files.
 ### 2026-12-17
 
 - Reward funds: two public addresses anyone can send any Solana coin to, one for stakers and one for LPs, on a new Rewards tab under Earn. Each month what they hold is paid out in the coin that was given, by a claim list: stakers by boosted stake × hours staked, LPs by pool share × hours, split between pools by the fees each earned. The page shows what each fund holds, read from the chain, and your own claims. The venue takes no cut.
+- Every Solana staking pool's card (BAYLA, BOBO, SOY, BRAINLET, RIZZ, and btrumpet's Call to Arms) now shows "Send rewards to stakers" near its top: the staker fund's whole address, a copy button and a QR code. A coin sent there goes to its own pool's stakers, any other to BAYLA stakers; BAYLA and btrumpet go into their own pool's rewards. A pool's own reward account is no longer offered as a place to send.
 
 - Checkout: if the page is reloaded while your wallet is still asking you to pay, or your wallet errors without saying whether it sent, Pay now waits until you say you checked your wallet. A second tab waits the same way.
 - Checkout: an invoice that expires while its page is open stops offering Pay at that moment, and the time left counts down instead of standing still.
