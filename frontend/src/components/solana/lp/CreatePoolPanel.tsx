@@ -38,7 +38,7 @@ import { CoinRiskNotice, LpBeforeYouOpen, LpReviewDisclosure, MONEY_NOTE } from 
 import { PanelFrame } from './PanelFrame';
 import { LOCKED_SHARES_TEXT, cannotFundText, coinAbout, coinExact, haveText, reviewOffWhy, sharePct, solAbout, solAboutUp, solExact, tokensAbout, unitsExact, useDebounced, useFlowReports, useSettledAlert, useWalletFacts } from './panelKit';
 import { POOL_RISK_CODES, createHeld, type CreateOffer, type PairFacts } from './offers';
-import { coinPicture } from './coinPicture';
+import { coinArt } from '../../../lib/coinArt';
 import { useLpWrites, type LpWrites } from './useLpWrites';
 
 const LP_DECIMALS = 9;
@@ -860,8 +860,8 @@ function CreateInner({
   const tank = (
     <Pour
       state={pourState}
-      a={{ symbol: coin.symbol, logo: coinPicture(coin.mint), amount: quoteRaw === null ? `No ${coin.symbol}` : coinExact(quoteRaw, coin) }}
-      b={{ symbol: tokenName, amount: tokRaw === null ? 'No tokens' : `${unitsExact(tokRaw, dec)} ${tokenName}` }}
+      a={{ symbol: coin.symbol, logo: coinArt('solana', coin.mint), amount: quoteRaw === null ? `No ${coin.symbol}` : coinExact(quoteRaw, coin) }}
+      b={{ symbol: tokenName, logo: coinArt('solana', mint), amount: tokRaw === null ? 'No tokens' : `${unitsExact(tokRaw, dec)} ${tokenName}` }}
       gate={gateAt}
       kept={step === 'idle' ? null : (kept ?? { a: 0, b: 0 })}
       onAmounts={onPour}
@@ -952,7 +952,7 @@ function CreateInner({
                 aria-label={`Paired with ${coin.symbol}. Change the coin`}
                 onClick={() => setChanging(true)}
               >
-                <CoinDisc symbol={coin.symbol} logo={coinPicture(coin.mint)} />
+                <CoinDisc symbol={coin.symbol} logo={coinArt('solana', coin.mint)} />
                 <span>{coin.symbol}</span>
                 <span aria-hidden="true" className="text-white/55">▾</span>
               </button>
@@ -973,7 +973,7 @@ function CreateInner({
                     style={{ '--hue': pourHues(q.symbol, q.symbol).a } as CSSProperties}
                   >
                     <input type="radio" name={pairName} value={q.symbol} checked={!another && q.mint === coin.mint} onChange={() => pressChip(q)} onClick={() => pressChip(q)} />
-                    <CoinDisc symbol={q.symbol} logo={coinPicture(q.mint)} />
+                    <CoinDisc symbol={q.symbol} logo={coinArt('solana', q.mint)} />
                     <span>{q.symbol}</span>
                   </label>
                 ))}

@@ -16,6 +16,11 @@ describe('the tank that drains as you pick how much to take out', () => {
     expect(levels()).toEqual([0, 0]);
   });
 
+  it('wears both coins, so each side says whose it is', () => {
+    const { container } = render(<DrainTank a={{ symbol: 'SOL', logo: '/tokens/sol.svg' }} b={{ symbol: 'BAYLA', logo: '/tokens/coins/bayla.webp' }} out={0} testId="t" />);
+    expect([...container.querySelectorAll('.coin-disc img')].map((i) => i.getAttribute('src'))).toEqual(['/tokens/sol.svg', '/tokens/coins/bayla.webp']);
+  });
+
   it('is a picture only: nothing in it can be pressed or dragged', () => {
     render(<DrainTank {...coins} out={0.5} testId="t" />);
     expect(screen.queryAllByRole('button')).toHaveLength(0);

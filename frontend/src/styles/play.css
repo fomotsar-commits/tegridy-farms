@@ -122,6 +122,11 @@ p.tell { min-height: 28px; }
 .coin-disc { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; overflow: hidden; border-radius: 50%; font: 900 12px/1 var(--font-family-heading, inherit); color: #05080f; background: radial-gradient(circle at 32% 26%, hsl(var(--hue) 92% 82%), hsl(var(--hue) 66% 54%) 70%); }
 .coin-disc img { width: 100%; height: 100%; object-fit: cover; }
 
+/* The tank you take out of: each coin on the glass of its own half. */
+.drain { position: relative; max-width: 560px; margin: 0 auto; }
+.drain > .coin-disc { position: absolute; top: 50%; left: 25.5%; width: 46px; height: 46px; font-size: 18px; transform: translate(-50%, -50%); box-shadow: 0 0 0 3px rgba(5, 8, 15, 0.55); pointer-events: none; }
+.drain > .coin-disc:last-child { left: 71%; }
+
 /* The coins a pool can be paired with: a row of chips, each a real radio button. */
 .coin-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 /* Long chips (a pair and its fee) in a narrow card keep to one line that slides, so the tank stays on the first screen. The
@@ -162,8 +167,8 @@ button.pair-tile:not([data-taken], :disabled):hover::before { height: 14%; borde
 .pair-tile[data-warned] .pair-tile-say { color: #f6c177; }
 
 /* ── The networks the venue has pools on, in one row on every pools page (components/pools/PoolNetworks.tsx). ── */
-.pool-nets { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 1px; background: var(--dwg-line-2, rgba(255, 255, 255, 0.2)); border-top: 1px solid var(--dwg-line-2, rgba(255, 255, 255, 0.2)); border-bottom: 1px solid var(--dwg-line-2, rgba(255, 255, 255, 0.2)); }
-.pool-net { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 48px; padding: 0 6px; background: #0a0f1a; color: rgba(255, 255, 255, 0.82); font-size: 13px; font-weight: 700; transition: background 0.18s, color 0.18s; }
+.pool-nets { display: flex; flex-wrap: wrap; gap: 1px; background: var(--dwg-line-2, rgba(255, 255, 255, 0.2)); border-top: 1px solid var(--dwg-line-2, rgba(255, 255, 255, 0.2)); border-bottom: 1px solid var(--dwg-line-2, rgba(255, 255, 255, 0.2)); }
+.pool-net { flex: 1 1 108px; display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 48px; padding: 0 6px; background: #0a0f1a; color: rgba(255, 255, 255, 0.82); font-size: 13px; font-weight: 700; transition: background 0.18s, color 0.18s; }
 .pool-net:hover { background: #111a2b; color: #fff; }
 .pool-net[aria-current] { background: var(--dwg-ink, #f5e4b8); color: #05080f; }
 .pool-net:focus-visible { outline: 2px solid #7fe3a4; outline-offset: -3px; }

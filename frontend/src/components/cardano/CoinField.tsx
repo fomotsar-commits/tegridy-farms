@@ -1,5 +1,6 @@
 import type { Ref } from 'react';
 import { cardanoscanToken } from '../../lib/cardano/format';
+import { coinArt } from '../../lib/coinArt';
 import { CoinDisc } from '../pour/CoinDisc';
 import { inputCls, inputStyle } from '../solana/curve/uiFormat';
 import { CopyButton } from '../ui/CopyButton';
@@ -43,7 +44,7 @@ export function CoinField({ text, onText, disabled, coin, boxRef }: { text: stri
           {known && (
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <CoinDisc symbol={known.ticker ?? known.name ?? 'Coin'} />
+                <CoinDisc symbol={known.ticker ?? known.name ?? 'Coin'} logo={coinArt('cardano', token.policyId + token.assetName)} />
                 <span className="text-[15px] text-white font-semibold">{known.ticker ?? known.name ?? 'This coin'}</span>
                 {known.name && known.ticker && known.name !== known.ticker && <span className="text-[12px] text-white/65">{known.name}</span>}
                 <CopyButton text={token.policyId + token.assetName} display="Copy id" className="min-h-[44px] px-1 text-[12px] underline" />

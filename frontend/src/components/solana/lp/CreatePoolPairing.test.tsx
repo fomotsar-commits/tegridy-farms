@@ -20,6 +20,7 @@ import { PublicKey } from '@solana/web3.js';
 import { LpInner } from './SolanaLpSection';
 import type { LpReaders } from './readers';
 import type { TokenSafety } from '../../../lib/solana/lp/tokenSafety';
+import { coinArt } from '../../../lib/coinArt';
 import { BAYLA_QUOTE, BOBO_QUOTE, QUOTE_COINS, QUOTE_COINS_OR, RIZZ_QUOTE, SOL_QUOTE, USDC_QUOTE, quotesFor, readPair, type QuoteCoin, type QuoteSymbol } from '../../../lib/solana/lp/quotes';
 import { rememberCreatedPool, type PoolSearchRead, type PoolView } from '../../../lib/solana/lp/poolFinder';
 import type { OutsidePrice } from '../../../lib/solana/lp/outsidePrice';
@@ -742,6 +743,8 @@ describe('the opening price is checked in the coin', () => {
     type(tokens(panel), '10');
     fireEvent.click(matchButton(panel));
     expect(coinBox(panel, 'USDC')).toHaveValue('20');
+    // Both coins on the tank have their picture.
+    expect([...within(panel).getByTestId('lp-create-pour').querySelectorAll('.pour-face img')].map((i) => i.getAttribute('src'))).toEqual(['/tokens/usdc.png', coinArt('solana', MINT.toBase58())]);
     // The tank, poured to the top: all 250 USDC takes 125 of the wallet's 500 tokens.
     fireEvent.change(within(within(panel).getByTestId('lp-create-pour-grip-a')).getByRole('slider', { name: 'USDC level' }), { target: { value: '100' } });
     expect(coinBox(panel, 'USDC')).toHaveValue('250');
