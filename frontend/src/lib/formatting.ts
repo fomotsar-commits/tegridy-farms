@@ -253,6 +253,26 @@ export function sanitizeDecimalInput(raw: string): string {
     .replace(/(\..*)\./g, '$1'); // keep only the first decimal point
 }
 
+/**
+ * What an amount box holds after a change, with a decimal comma turned into a point.
+ *
+ * A phone set to a comma-decimal region shows a keypad with "," and no "." for
+ * `inputMode="decimal"`, so a comma has to work. The rule: `next` is digits around ONE
+ * comma, with no point, and NOT exactly three digits after the comma. Then the comma is
+ * the decimal point ("0,5" is 0.5), and the box shows it as one. Typed at the end of a
+ * number, a comma has nothing after it yet, so it is taken.
+ *
+ * Everything else is returned untouched, for the form to refuse
+ * as before. Three digits after the comma is how this site prints thousands ("68,066"),
+ * and a pasted "68,066" must never be read as 68.066. Nor is a comma already in the box
+ * (`prev`) ever read again: deleting a comma from a refused "1,393,591" must not leave
+ * 1.393591.
+ */
+export function decimalCommaToPoint(next: string, prev: string): string {
+  if (prev.includes(',') || !/^\d*,(?!\d{3}$)\d*$/.test(next)) return next;
+  return next.replace(',', '.');
+}
+
 /** Format a large whole number with commas (e.g., 1234567 → "1,234,567") */
 export function formatWholeNumber(value: number): string {
   if (!isFinite(value) || isNaN(value)) return '–';

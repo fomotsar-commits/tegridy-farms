@@ -7,7 +7,6 @@ import { METAPLEX_TOKEN_METADATA_ID, metadataPda } from '../../launcher/solana/w
 import { foldForCompare, foldedForms, impersonatesAll } from '../../launchMetadata/validate';
 import { getMultipleAccounts, type RawAccount } from './accounts';
 import { BAYLA_MINT, BOBO_MINT, BRAINLET_MINT, RIZZ_MINT, SOY_MINT, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, WSOL_MINT } from './mints';
-import { QUOTE_COINS_OR } from './quotes';
 import { MAX_FEE_BASIS_POINTS, feeRateText, type TransferFee, type TransferFeeConfig } from './transferFee';
 
 /**
@@ -504,7 +503,7 @@ export function classifyToken(mint: string, mintAccount: RawAccount | null, meta
   if (f.mintAuthority) {
     warnings.push({
       code: 'mint-authority',
-      text: `Its creator can still mint more of it (mint authority ${f.mintAuthority}). New tokens sold into a pool take out what it is paired with (${QUOTE_COINS_OR}).`,
+      text: `Its creator can still mint more of it (mint authority ${f.mintAuthority}). New tokens sold into a pool take out whatever it is paired with.`,
     });
   }
 

@@ -27,6 +27,7 @@ import { CHAIN_ID } from '../../lib/constants';
 import { surfaceReceiptNotice, waitForReceiptOutcome } from '../../lib/txErrors';
 import { formatWei, shortenAddress } from '../../lib/formatting';
 import { CardArt } from '../ui/CardArt';
+import { Tell } from '../ui/Tell';
 
 function FeeRow({
   fee,
@@ -153,10 +154,10 @@ export function IntegratorFeesPanel() {
         </button>
       </div>
 
-      <p className="text-white/85 text-sm mb-4" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}>
+      <Tell short="Doppler credits these in the Airlock. They sit until withdrawn" className="mb-4">
         Fees Doppler credits our integrator inside the Airlock. They are not streamed
         anywhere and do not arrive on their own — they sit until withdrawn.
-      </p>
+      </Tell>
 
       {/* Which wallet is authorized. The contract debits msg.sender, so this is a fact
           about the connected account, not a policy this UI invents. */}
@@ -177,11 +178,11 @@ export function IntegratorFeesPanel() {
 
       {!isIntegrator && (
         <div className="mb-4 rounded-xl border border-white/10 bg-white/5 p-3">
-          <p className="text-xs text-white/75">
+          <Tell short="Read-only: only the integrator wallet can withdraw">
             Balances below are real and current. Withdrawing requires the integrator
             wallet {shortenAddress(LAUNCHER_INTEGRATOR_ADDRESS)}, because the Airlock
             debits the caller&apos;s own fee row.
-          </p>
+          </Tell>
         </div>
       )}
 
@@ -205,10 +206,7 @@ export function IntegratorFeesPanel() {
             Could not read {unreadable.length === checkedCount ? 'any' : `${unreadable.length} of ${checkedCount}`}{' '}
             {unreadable.length === 1 ? 'balance' : 'balances'}.
           </p>
-          <p className="text-xs text-amber-200/70 mt-1">
-            This is not a zero balance — it is an unknown one. Retry before concluding
-            there is nothing to withdraw.
-          </p>
+          <p className="text-xs text-amber-200/70 mt-1">Not a zero balance, an unknown one. Retry before concluding there is nothing.</p>
         </div>
       ) : fees.length === 0 ? (
         <div className="rounded-xl border border-white/10 bg-white/5 p-4">
@@ -242,10 +240,10 @@ export function IntegratorFeesPanel() {
             </p>
           )}
           {assetsUnavailable && (
-            <p className="text-xs text-amber-300/80 mt-3">
+            <Tell tone="warn" short="Only base pairs checked: some fees may be missing" className="mt-3">
               Launch-asset discovery was unavailable — only base pairs were checked, so
               asset-denominated fees may be missing from this list.
-            </p>
+            </Tell>
           )}
         </>
       )}

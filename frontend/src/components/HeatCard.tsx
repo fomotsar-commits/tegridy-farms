@@ -1156,18 +1156,20 @@ function Maths({ degrees }: { degrees: number }) {
         </ul>
       </div>
 
-      <p className="text-white/50 text-[11.5px] mb-2">
-        The instrument is{' '}
-        <strong className="text-white/75">continuous</strong>,{' '}
-        <strong className="text-white/75">zero-anchored</strong> (time before you first held counts
-        as zero), and <strong className="text-white/75">velocity-blind</strong> (churn earns nothing).
-      </p>
+      <FinePrint summary="Continuous, zero-anchored, velocity-blind">
+        <p className="text-white/50 text-[11.5px] mb-2">
+          The instrument is{' '}
+          <strong className="text-white/75">continuous</strong>,{' '}
+          <strong className="text-white/75">zero-anchored</strong> (time before you first held counts
+          as zero), and <strong className="text-white/75">velocity-blind</strong> (churn earns nothing).
+        </p>
 
-      <p className="text-white/40 text-[11px]">
-        Three properties make it hard to fake: time before you first held counts as zero, so a new
-        bag starts cold however large; churn earns nothing; and price never enters it. The venue
-        reads this number. The island computes it, and wherever the two disagree, the island is right.
-      </p>
+        <p className="text-white/40 text-[11px]">
+          Three properties make it hard to fake: time before you first held counts as zero, so a new
+          bag starts cold however large; churn earns nothing; and price never enters it. The venue
+          reads this number. The island computes it, and wherever the two disagree, the island is right.
+        </p>
+      </FinePrint>
     </div>
   );
 }

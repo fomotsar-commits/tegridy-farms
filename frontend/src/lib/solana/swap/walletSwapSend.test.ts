@@ -12,13 +12,21 @@ import { describe, expect, it, vi } from 'vitest';
 import { ComputeBudgetProgram, Keypair, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
 import { HELD_NOT_SENT, DECLINED_IN_WALLET } from './walletCopy';
 import { LIGHTHOUSE_PROGRAM, sendWalletSwap, type SwapNote, type WalletSwapDeps } from './walletSwapSend';
+import { track } from '../../analytics';
+import { resetKeptSwaps, settleSwapCount, SOLANA_SWAP_EVENT } from '../landedCounts';
+
+// The count of a landed swap (lib/solana/landedCounts.ts) is read here at track(); its words are pinned there.
+vi.mock('../../analytics', () => ({ track: vi.fn() }));
 
 const WALLET = Keypair.generate();
 const JUPITER_HASH = new PublicKey(new Uint8Array(32).fill(7)).toBase58();
 const FRESH_HASH = new PublicKey(new Uint8Array(32).fill(9)).toBase58();
 const WALLETS_OWN_HASH = new PublicKey(new Uint8Array(32).fill(11)).toBase58();
 const FRESH = { context: { slot: 500 }, value: { blockhash: FRESH_HASH, lastValidBlockHeight: 1_150 } };
-const ARGS = { words: '≈10,000 BAYLA with 0.05 SOL', slippageBps: 50, timeoutMs: 5_000 };
+const SOL_MINT = 'So11111111111111111111111111111111111111112';
+const BAYLA_MINT = '7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump';
+const COUNT = { route: 'jupiter' as const, pay: { mint: SOL_MINT, symbol: 'SOL' }, buy: { mint: BAYLA_MINT, symbol: 'BAYLA' }, paid: '50000000', got: '10000000000' };
+const ARGS = { words: '≈10,000 BAYLA with 0.05 SOL', slippageBps: 50, timeoutMs: 5_000, count: COUNT };
 
 /** Jupiter's transaction as it arrives: unsigned, on Jupiter's own blockhash, Phantom's guard at instruction 1. */
 function jupiterTx(payer = WALLET.publicKey): VersionedTransaction {
@@ -267,5 +275,55 @@ describe('a wallet that cannot sign alone signs and sends, as before', () => {
     expect(end).toMatchObject({ kind: 'sent', outcome: 'confirmed', signature: '5'.repeat(88) });
     expect(d.rpc.sendRawTransaction).not.toHaveBeenCalled();
     expect(held).toHaveLength(0);
+  });
+});
+
+// Every Jupiter swap from the wallet is counted here, once it lands, by what its screen
+// said it is (`count`, required): a new screen that sends through this cannot forget it.
+describe('a swap that lands is counted once, and nothing else is', () => {
+  const swapsCounted = () => vi.mocked(track).mock.calls.filter(([name]) => name === SOLANA_SWAP_EVENT);
+  const COUNTED = [SOLANA_SWAP_EVENT, { pay: 'SOL', buy: 'BAYLA', route: 'jupiter', size: 'sol:<0.1' }];
+  const counted = { mockClear: () => { vi.mocked(track).mockClear(); resetKeptSwaps(); } };
+
+  it('the page sends and the chain confirms it: one count, as its screen named it', async () => {
+    counted.mockClear();
+    const { d } = deps();
+    expect(await sendWalletSwap(d, jupiterTx(), ARGS)).toMatchObject({ kind: 'sent', outcome: 'confirmed' });
+    expect(swapsCounted()).toEqual([COUNTED]);
+  });
+
+  it('a wallet that sends by itself and the chain confirms it: one count too', async () => {
+    counted.mockClear();
+    const { d } = deps({ sign: undefined, confirm: vi.fn(async () => 'confirmed' as const) });
+    await sendWalletSwap(d, jupiterTx(), ARGS);
+    expect(swapsCounted()).toEqual([COUNTED]);
+  });
+
+  it('unread when the page stops waiting, then read landed by the note’s recheck: counted then, once', async () => {
+    counted.mockClear();
+    const unread = deps({ sign: undefined, confirm: vi.fn(async () => 'unknown' as const) });
+    const end = await sendWalletSwap(unread.d, jupiterTx(), ARGS);
+    expect(end).toMatchObject({ kind: 'sent', outcome: 'unknown' });
+    expect(swapsCounted()).toEqual([]);
+    settleSwapCount((end as { signature: string }).signature, 'confirmed');
+    settleSwapCount((end as { signature: string }).signature, 'confirmed');
+    expect(swapsCounted()).toEqual([COUNTED]);
+  });
+
+  it('refused on chain, unread, refused at the first send, declined or lost: no count', async () => {
+    counted.mockClear();
+    const reverted = deps();
+    reverted.rpc.getSignatureStatuses.mockResolvedValue({ context: { slot: 1 }, value: [{ slot: 700, confirmations: 1, err: { InstructionError: [2, { Custom: 1 }] } as unknown as null, confirmationStatus: 'confirmed' as const }] });
+    expect(await sendWalletSwap(reverted.d, jupiterTx(), ARGS)).toMatchObject({ outcome: 'reverted' });
+    const unread = deps({ sign: undefined, confirm: vi.fn(async () => 'unknown' as const) });
+    expect(await sendWalletSwap(unread.d, jupiterTx(), ARGS)).toMatchObject({ outcome: 'unknown' });
+    const refused = deps();
+    refused.rpc.sendRawTransaction.mockRejectedValue(refusal('Blockhash not found'));
+    expect((await sendWalletSwap(refused.d, jupiterTx(), ARGS)).kind).toBe('not-sent');
+    const declined = deps({ sign: vi.fn(async () => Promise.reject(Object.assign(new Error('User rejected the request.'), { code: 4001 }))) });
+    expect((await sendWalletSwap(declined.d, jupiterTx(), ARGS)).kind).toBe('not-sent');
+    const lost = deps({ sign: undefined, signAndSend: vi.fn(async () => Promise.reject(new Error('Unexpected error'))) });
+    expect((await sendWalletSwap(lost.d, jupiterTx(), ARGS)).kind).toBe('lost');
+    expect(swapsCounted()).toEqual([]);
   });
 });

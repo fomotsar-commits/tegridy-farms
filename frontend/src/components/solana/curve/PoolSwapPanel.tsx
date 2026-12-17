@@ -184,7 +184,9 @@ export function PoolSwapPanel({
           )}
           <SlippagePicker valueBps={slippageBps} onChange={setSlippageBps} disabled={off} />
           {raw !== null && raw > 0n && !quote && (
-            <Notice tone="warn">The pool would refuse this swap right now (closed to swaps, not open yet, or too large).</Notice>
+            <Notice tone="warn" short="The pool would refuse this swap now">
+              The pool would refuse this swap right now (closed to swaps, not open yet, or too large).
+            </Notice>
           )}
           {quote && (
             <div className="space-y-1.5">
@@ -197,13 +199,13 @@ export function PoolSwapPanel({
               <PoolCreatorFeeRow quote={quote} buying={side === 'buy'} sol={(v) => `${formatSol(v, 4, { up: true })} SOL`} tok={(v) => tok(v, true)} />
               <ImpactRows bps={fractionToBps(quote.priceImpact)} />
               {floor === 0n && (
-                <Notice tone="warn">
+                <Notice tone="warn" short="Too small: you would receive nothing">
                   This amount is too small: after the pool fee and your price tolerance you would receive nothing. Enter
                   a larger amount.
                 </Notice>
               )}
               <p className="text-white/35 text-[10px]">
-                SOL is wrapped for the swap and unwrapped after it, inside the same transaction.
+                SOL is wrapped and unwrapped inside the same transaction.
               </p>
             </div>
           )}

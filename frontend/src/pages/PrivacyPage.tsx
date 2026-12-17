@@ -2,10 +2,20 @@ import { m } from 'framer-motion';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
+import { ANALYTICS_RETENTION_DAYS } from '../../api/_lib/errorPolicy.js';
+import { LP_ADD_COUNT_STARTS_AT } from '../lib/analyticsPolicy';
 
 /** How many section cards have an art surface of their own (privacy-cards idx 0 to 9).
  *  The index wraps here, so a section added below reuses a registered surface. */
 const PRIVACY_ART_SLOTS = 10;
+
+/** The day a Solana liquidity add is first counted: the constant the count checks. */
+const LP_FROM = new Date(LP_ADD_COUNT_STARTS_AT).toLocaleDateString('en-GB', {
+  timeZone: 'UTC',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
 
 // Stable anchor slugs so sections can be deep-linked from FAQs / emails.
 const SECTIONS = [
@@ -22,7 +32,7 @@ const SECTIONS = [
   {
     id: 'analytics',
     title: '3. Analytics',
-    body: 'We operate a first-party, privacy-preserving analytics pipeline to monitor Protocol health. No third-party analytics or tracking scripts are loaded. When enabled (controlled by the VITE_ANALYTICS_ENDPOINT build-time environment variable), the frontend batches and sends a small set of event records to our own analytics endpoint. Events emitted: page views; swaps (token symbols, amount, route); stakes and unstakes (amount, lock duration); NFT purchases (collection, token ID, price); wallet-connect events (the name of the wallet provider such as "MetaMask" or "Rainbow" — not your wallet address); a count of Solana swaps sent without the site fee (the event name only: no coin, amount, route or wallet); and client-side errors (sanitized error message and feature context). Every event carries a random per-tab session identifier and a timestamp. Event records do NOT include your wallet address, IP, name, email, browser fingerprint, or any PII, and the session identifier is not linked to any identity. Each event record our endpoint stores is kept for 90 days and then deleted automatically. If no analytics endpoint is configured, events are logged to the browser console only. Separately, from 16 October 2026, a client-side error reporter (VITE_ERROR_ENDPOINT) sends error reports to our own endpoint, and only while you have opted in through the consent row in the footer. Before that date no error report is sent or stored, and an error that happened before it is never sent. Consent is checked when an error is captured and again when it is sent, and withdrawing it deletes any reports still waiting in your browser. Before sending, your browser removes private keys, mnemonics, bearer tokens and Ethereum addresses from the message and stack, and the query string from the page address (frontend/src/lib/errorReporting.ts), and our server scrubs again before anything is stored (frontend/api/errors.js): a page address keeps only the site and the page name, query strings and tokens are masked, and Ethereum and Solana addresses and other long identifiers are removed. Exactly this is stored for each report: the error message, the stack trace and the component stack when there is one, the page address, the time the error happened and the time our server received it, plus a running row number. It carries no session identifier, no wallet address and no IP, and the report is sent without cookies, so nothing ties one record to another or to you. Each report is kept for 30 days and then deleted automatically. If our server is not accepting reports yet, your browser keeps at most 50 and tries again after a wait; reports older than seven days are never sent.',
+    body: `We operate a first-party, privacy-preserving analytics pipeline to monitor Protocol health. No third-party analytics or tracking scripts are loaded. When enabled (controlled by the VITE_ANALYTICS_ENDPOINT build-time environment variable), and only after you say yes in the consent row in the footer, the frontend batches and sends a small set of event records to our own analytics endpoint. Events emitted: page views (the page's name, such as /swap or /launch/:id, and whether its Add or Buy sheet is open; never the coin or wallet in its address); swaps on Ethereum and other EVM chains (token symbols, the route, and a size band, such as 0.1 to 1 ETH, never the exact amount); Solana swaps that landed, a launch's buys and sells included, and one we learn landed only after the page was reloaded (the two coins' tickers, the kind of route, such as our own pool, Jupiter or a slice of a VWAP order, and a size band, such as 0.1 to 1 SOL, never the exact amount); from ${LP_FROM}, liquidity you add to a Solana pool (the two coins' tickers and whether you added one coin, both, or a price range; no amount); stakes (amount, lock duration); wallet connections (the name of the wallet app, such as "MetaMask" or "Phantom", and its chain, counted when you connect, from our wallet list or from a link that opens this site in your wallet's own browser, not each time the site restores the connection; not your wallet address); and a count of Solana swaps sent without the site fee (the event name only: no coin, amount, route or wallet). Every event carries a random per-tab session identifier, a random identifier of its own so that a copy sent twice is stored once, the time your browser gave it and the time our server received it. Event records do NOT include your wallet address, IP, name, email, browser fingerprint, or any PII, and the session identifier is not linked to any identity. Each event record our endpoint stores is kept for 90 days and then deleted automatically. If no analytics endpoint is configured, events are logged to the browser console only. Apart from these events, from ${LP_FROM}, each time this site is opened your browser sends one bare request so we can count visits, whether or not you said yes, because it carries nothing: no cookie, no identifier, no referrer and nothing stored in your browser, and our server keeps no IP and no browser details from it. It only adds one to that day's total. Our server also keeps daily totals of the price quotes and swap builds that failed, by provider and reason, and of the swaps it built with and without the venue's fee. These totals hold nothing about anyone and are kept as totals. Separately, from 16 October 2026, a client-side error reporter (VITE_ERROR_ENDPOINT) sends error reports to our own endpoint, and only while you have opted in through the consent row in the footer. Before that date no error report is sent or stored, and an error that happened before it is never sent. Consent is checked when an error is captured and again when it is sent, and withdrawing it deletes any reports still waiting in your browser. Before sending, your browser removes private keys, mnemonics, bearer tokens and Ethereum addresses from the message and stack, and the query string from the page address (frontend/src/lib/errorReporting.ts), and our server scrubs again before anything is stored (frontend/api/errors.js): a page address keeps only the site and the page name, query strings and tokens are masked, and Ethereum and Solana addresses and other long identifiers are removed. Exactly this is stored for each report: the error message, the stack trace and the component stack when there is one, the page address, the time the error happened and the time our server received it, plus a running row number. It carries no session identifier, no wallet address and no IP, and the report is sent without cookies, so nothing ties one record to another or to you. Each report is kept for 30 days and then deleted automatically. If our server is not accepting reports yet, your browser keeps at most 50 and tries again after a wait; reports older than seven days are never sent.`,
   },
   {
     id: 'third-party-services',
@@ -32,7 +42,7 @@ const SECTIONS = [
   {
     id: 'data-storage',
     title: '5. Data Storage',
-    body: 'Client side (your browser): all user preference data is stored in your browser\'s localStorage and sessionStorage. You control it and can clear it at any time through your browser settings. Server side (Supabase): to make opt-in features work, we store the minimum data required, keyed only by public wallet address. The tables are: `messages` (chat posts you publish), `user_profiles` / `user_favorites` / `user_watchlist` (discovery surfaces tied to your wallet), `votes` (governance and opinion votes), `trade_offers` (peer-to-peer trade records), `push_subscriptions` (browser push endpoints you opt into), `native_orders` (signed marketplace orders), `siwe_nonces` (single-use auth nonces, auto-deleted within 5 minutes), `revoked_jwts` (per-session revocation list so logged-out tokens stop working — pruned as each token expires), `analytics_events` (the analytics event records described in Section 3, when analytics is enabled: the event name and its details, the random per-tab session identifier, the time of the event and the time we received it; no wallet address and no IP; each event is kept for 90 days and then deleted automatically), and `error_events` (client-side error reports, stored from 16 October 2026 and only with your consent, scrubbed on our server before storage: the error message, stack trace, component stack, page address, the time of the error and the time we received it; no wallet address, no session identifier and no IP, so nothing links rows to each other or to you; each report is kept for 30 days and then deleted automatically). Row-Level Security is enforced on every row by the wallet claim in your SIWE-issued JWT; writes that don\'t match your wallet are rejected at the database. Blockchain (Ethereum): transaction data is permanently and publicly recorded by Ethereum itself. It is not controlled by the Protocol, and no party can alter or remove it.',
+    body: 'Client side (your browser): all user preference data is stored in your browser\'s localStorage and sessionStorage. You control it and can clear it at any time through your browser settings. Server side (Supabase): to make opt-in features work, we store the minimum data required, keyed only by public wallet address. The tables are: `messages` (chat posts you publish), `user_profiles` / `user_favorites` / `user_watchlist` (discovery surfaces tied to your wallet), `votes` (governance and opinion votes), `trade_offers` (peer-to-peer trade records), `push_subscriptions` (browser push endpoints you opt into), `native_orders` (signed marketplace orders), `siwe_nonces` (single-use auth nonces, auto-deleted within 5 minutes), `revoked_jwts` (per-session revocation list so logged-out tokens stop working — pruned as each token expires), `analytics_events` (the analytics event records described in Section 3, when analytics is enabled: the event name and its details, the random per-tab session identifier, the event\'s own random identifier, the time your browser gave the event and the time we received it; no wallet address and no IP; each event is kept for 90 days and then deleted automatically), `usage_counts` (totals per day for the visit count and the swap proxy\'s failures and fees described in Section 3: the day, what was counted and how many; no IP, no wallet address and no identifier of any kind), and `error_events` (client-side error reports, stored from 16 October 2026 and only with your consent, scrubbed on our server before storage: the error message, stack trace, component stack, page address, the time of the error and the time we received it; no wallet address, no session identifier and no IP, so nothing links rows to each other or to you; each report is kept for 30 days and then deleted automatically). Row-Level Security is enforced on every row by the wallet claim in your SIWE-issued JWT; writes that don\'t match your wallet are rejected at the database. Blockchain (Ethereum): transaction data is permanently and publicly recorded by Ethereum itself. It is not controlled by the Protocol, and no party can alter or remove it.',
   },
   {
     id: 'your-rights',
@@ -86,6 +96,47 @@ export default function PrivacyPage() {
             How memetics.finance handles your data — plain English, no dark patterns.
           </p>
         </m.div>
+
+        {/* Section 9's promise, kept again: a liquidity add and the visit count are new, so they
+            are called out here at least 14 days before the first is sent. The date is the constant
+            both check (api/_lib/analyticsPolicy.js). Posted 2026-12-16. */}
+        <div
+          role="note"
+          aria-labelledby="notice-lp-adds-heading"
+          className="relative isolate rounded-2xl p-6 md:p-8 mb-6 backdrop-blur-md"
+          style={{
+            background: 'rgba(13, 21, 48, 0.92)',
+            border: '1px solid var(--color-purple-12)',
+          }}
+        >
+          <CardArt pageId="privacy" idx={2} />
+          <h2 id="notice-lp-adds-heading" className="text-lg font-semibold text-white mb-3">
+            Notice of a change on {LP_FROM}: liquidity adds on Solana, and a count of visits
+          </h2>
+          <div className="space-y-3 text-white/80 text-sm leading-relaxed">
+            <p>
+              Posted at least 14 days ahead, as section 9 below promises. From {LP_FROM}, if you have said yes to
+              analytics in the consent row in the footer, your browser will send one event record to our own
+              analytics endpoint each time liquidity you add to a Solana pool on this site lands.
+            </p>
+            <p>
+              The record holds the two coins' tickers, such as BAYLA and SOL, and whether you added one coin,
+              both, or a price range. It has no amount, no wallet address and no IP. Like every analytics event, it carries a random
+              per-tab session identifier and the time, and it is kept for {ANALYTICS_RETENTION_DAYS} days and then
+              deleted automatically.
+            </p>
+            <p>
+              Also from {LP_FROM}, each time this site is opened your browser sends one bare request so we can count
+              visits, whether or not you said yes, because it carries nothing: no cookie, no identifier and nothing
+              stored in your browser. Our server keeps no IP and no browser details from it, and only adds one to that
+              day's total.
+            </p>
+            <p>
+              Until {LP_FROM}, no such record is sent or stored, and no visit request is sent. If you have not said
+              yes to analytics, the visit count is the only change for you. Section 3 below gives the details.
+            </p>
+          </div>
+        </div>
 
         {/* Section 9's promise, kept: a change that broadens what we collect is called
             out here for at least 14 days before it takes effect. The date and the 30 days
@@ -156,7 +207,7 @@ export default function PrivacyPage() {
           className="text-center mt-12"
         >
           <p className="text-white/70 text-xs">
-            Last updated: <time dateTime="2026-10-15">October 15, 2026</time>
+            Last updated: <time dateTime="2026-12-16">December 16, 2026</time>
           </p>
         </m.div>
       </div>

@@ -337,8 +337,7 @@ export default function PortfolioTracker({ wallet, onConnect, onPick }) {
         <div className="error-banner" style={{ marginBottom: 16 }} role="status">
           <span>
             Partial inventory: {partialInventory.loaded} of {partialInventory.total} NFTs loaded
-            {partialInventory.capped ? " (page limit reached)" : ""}. Every figure below covers only
-            the loaded NFTs and understates this wallet.
+            {partialInventory.capped ? " (page limit reached)" : ""}. Figures below understate this wallet.
           </span>
           <button onClick={() => loadPortfolio(true)}>Retry</button>
         </div>

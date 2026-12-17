@@ -66,20 +66,68 @@ describe('analytics', () => {
     expect(call).toBeTruthy();
   });
 
-  it('trackSwap logs swap event with correct properties', async () => {
+  it('trackSwap sends the two symbols, the route and a size band, never the amount', async () => {
     const { trackSwap } = await getModule();
     trackSwap('ETH', 'TOWELI', '1.5', 'uniswap-v3');
     vi.advanceTimersByTime(11_000);
-    expect(console.log).toHaveBeenCalledWith(
-      '[analytics]',
-      'swap',
-      expect.objectContaining({
-        fromToken: 'ETH',
-        toToken: 'TOWELI',
-        amount: '1.5',
-        route: 'uniswap-v3',
-      }),
-    );
+    const call = (console.log as ReturnType<typeof vi.fn>).mock.calls.find((c: unknown[]) => c[1] === 'swap');
+    expect(call?.[2]).toEqual({ fromToken: 'ETH', toToken: 'TOWELI', size: 'eth:1+', route: 'uniswap-v3' });
+    expect(JSON.stringify(call?.[2])).not.toContain('1.5');
+  });
+
+  it.each([
+    ['ETH', '0.005', 'eth:<0.01'],
+    ['WETH', '0.01', 'eth:0.01-0.1'],
+    ['eth', '0.5', 'eth:0.1-1'],
+    ['ETH', '1', 'eth:1+'],
+    ['USDC', '9.99', 'usd:<10'],
+    ['USDT', '10', 'usd:10-100'],
+    ['DAI', '999', 'usd:100-1k'],
+    ['USDC', '1000', 'usd:1k+'],
+    ['TOWELI', '5000', 'unknown'],
+    ['ETH', '', 'unknown'],
+    ['ETH', '1e3', 'unknown'],
+    ['ETH', '-1', 'unknown'],
+    ['ETH', '1,000', 'unknown'],
+  ])('the size band of %s %s is %s', async (sym, amount, band) => {
+    const { evmSizeBand } = await getModule();
+    expect(evmSizeBand(sym, amount)).toBe(band);
+  });
+
+  it('a symbol is cut to 16 characters, so no address fits in it', async () => {
+    const { trackSwap } = await getModule();
+    trackSwap('0x' + 'ab'.repeat(20), 'TOWELI', '1', 'uniswap-v3');
+    vi.advanceTimersByTime(11_000);
+    const call = (console.log as ReturnType<typeof vi.fn>).mock.calls.find((c: unknown[]) => c[1] === 'swap');
+    expect((call?.[2] as { fromToken: string }).fromToken).toHaveLength(16);
+  });
+
+  it('each event has its own random id, kept the same when a failed batch is sent again', async () => {
+    vi.stubEnv('DEV', false);
+    vi.stubEnv('VITE_ANALYTICS_ENDPOINT', 'https://example.test/api/analytics');
+    const bodies: string[] = [];
+    const send = vi.fn(async (_url: string, init: RequestInit) => {
+      bodies.push(String(init.body));
+      if (bodies.length === 1) throw new Error('offline');
+      return new Response(null, { status: 200 });
+    });
+    vi.stubGlobal('fetch', send);
+    try {
+      const { track } = await getModule();
+      track('one');
+      track('two');
+      await vi.advanceTimersByTimeAsync(11_000);
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(bodies).toHaveLength(2);
+      const ids = (b: string) => (JSON.parse(b).events as Array<{ eventId: string }>).map((e) => e.eventId);
+      const [first, again] = bodies.map(ids);
+      expect(first).toHaveLength(2);
+      expect(new Set(first).size).toBe(2);
+      for (const id of first) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+      expect(again).toEqual(first);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('trackStake logs stake event', async () => {
@@ -90,28 +138,6 @@ describe('analytics', () => {
       '[analytics]',
       'stake',
       expect.objectContaining({ amount: '100', lockDuration: 30 }),
-    );
-  });
-
-  it('trackUnstake logs unstake event', async () => {
-    const { trackUnstake } = await getModule();
-    trackUnstake('50');
-    vi.advanceTimersByTime(11_000);
-    expect(console.log).toHaveBeenCalledWith(
-      '[analytics]',
-      'unstake',
-      expect.objectContaining({ amount: '50' }),
-    );
-  });
-
-  it('trackNFTPurchase logs nft_purchase event', async () => {
-    const { trackNFTPurchase } = await getModule();
-    trackNFTPurchase('JBAC', '42', '0.5');
-    vi.advanceTimersByTime(11_000);
-    expect(console.log).toHaveBeenCalledWith(
-      '[analytics]',
-      'nft_purchase',
-      expect.objectContaining({ collection: 'JBAC', tokenId: '42', price: '0.5' }),
     );
   });
 
@@ -126,26 +152,19 @@ describe('analytics', () => {
     );
   });
 
-  it('trackWalletConnect logs wallet_connect event', async () => {
+  it('trackWalletConnect names the wallet and its chain, never more', async () => {
     const { trackWalletConnect } = await getModule();
-    trackWalletConnect('MetaMask');
+    trackWalletConnect('MetaMask', 'evm');
+    trackWalletConnect('  Phantom  ', 'solana');
     vi.advanceTimersByTime(11_000);
-    expect(console.log).toHaveBeenCalledWith(
-      '[analytics]',
-      'wallet_connect',
-      expect.objectContaining({ walletName: 'MetaMask' }),
-    );
+    expect(console.log).toHaveBeenCalledWith('[analytics]', 'wallet_connect', { walletName: 'MetaMask', chain: 'evm' });
+    expect(console.log).toHaveBeenCalledWith('[analytics]', 'wallet_connect', { walletName: 'Phantom', chain: 'solana' });
   });
 
-  it('trackError logs error event with message and context', async () => {
-    const { trackError } = await getModule();
-    trackError(new Error('swap failed'), 'SwapPage');
-    vi.advanceTimersByTime(11_000);
-    expect(console.log).toHaveBeenCalledWith(
-      '[analytics]',
-      'error',
-      expect.objectContaining({ message: 'swap failed', context: 'SwapPage' }),
-    );
+  // Nothing called them: an event the code never sends is a promise on the Privacy page about nothing.
+  it('has no helpers for events nothing sends (unstake, NFT purchase, error)', async () => {
+    const mod: Record<string, unknown> = await getModule();
+    for (const gone of ['trackUnstake', 'trackNFTPurchase', 'trackError']) expect(mod[gone], gone).toBeUndefined();
   });
 
   it('batches multiple events into a single flush', async () => {
@@ -183,15 +202,34 @@ describe('analytics', () => {
     expect(calls.length).toBe(0);
   });
 
-  it('trackError handles non-Error objects', async () => {
-    const { trackError } = await getModule();
-    trackError('string error', 'context');
-    vi.advanceTimersByTime(11_000);
-    expect(console.log).toHaveBeenCalledWith(
-      '[analytics]',
-      'error',
-      expect.objectContaining({ message: 'string error' }),
-    );
+  // PrivacyPage section 3: no event carries a wallet address. The sink refuses one
+  // (api/analytics.js); track() never queues one, by the same rule (api/_lib/addressShape.js).
+  describe('no wallet address ever leaves in an event', () => {
+    const SOLANA_WALLET = '8SxYtKrtPZoEwtgpkXmn7TrS7VGa1qSiGPHnYjfFWQuv';
+    const EVM_WALLET = `0x${'ab'.repeat(20)}`;
+
+    it.each([
+      ['a Solana address as a value', 'swap', { who: SOLANA_WALLET }],
+      ['an EVM address inside a value', 'swap', { route: `via ${EVM_WALLET}` }],
+      ['an address as a key', 'swap', { [SOLANA_WALLET]: 1 }],
+      ['an address nested deep', 'swap', { a: { b: [{ c: EVM_WALLET }] } }],
+      ['an address as the event name', EVM_WALLET, {}],
+    ])('%s: nothing is queued', async (_case, name, props) => {
+      const { track } = await getModule();
+      track(name, props);
+      vi.advanceTimersByTime(11_000);
+      const sent = (console.log as ReturnType<typeof vi.fn>).mock.calls.filter((c: unknown[]) => c[0] === '[analytics]');
+      expect(sent).toEqual([]);
+    });
+
+    it('an ordinary event beside it still goes', async () => {
+      const { track } = await getModule();
+      track('swap', { who: SOLANA_WALLET });
+      track('page_view', { pageName: '/bayla' });
+      vi.advanceTimersByTime(11_000);
+      const sent = (console.log as ReturnType<typeof vi.fn>).mock.calls.filter((c: unknown[]) => c[0] === '[analytics]');
+      expect(sent).toEqual([['[analytics]', 'page_view', { pageName: '/bayla' }]]);
+    });
   });
 
   // PERF-09. The console branch was gated on `IS_DEV || !ENDPOINT`, so a

@@ -3,12 +3,11 @@
 //
 // AUDIT R046 H-1: every track/* helper is gated behind hasConsent() so no
 // telemetry leaves the browser before the user opts in via the footer's ConsentRow.
-// AUDIT R046 M-1: trackError now routes both message and context through the
-// shared sanitize() from errorReporting.ts (closes wallet-PII / secret-leak
-// asymmetry between the analytics and error channels).
+// No event carries a wallet address (PrivacyPage section 3): track() drops one that
+// does, by the server's own rule (api/_lib/addressShape.js).
 
+import { containsAddress } from '../../api/_lib/addressShape.js';
 import { hasConsent } from './consent';
-import { sanitize } from './errorReporting';
 import { randomUuidV4 } from './randomId';
 
 const FLUSH_INTERVAL_MS = 10_000;
@@ -58,6 +57,9 @@ interface AnalyticsEvent {
   event: string;
   properties: Record<string, unknown>;
   sessionId: string;
+  /** Random, one per event: a batch sent twice (a beacon and a retry) is stored once. */
+  eventId: string;
+  /** This browser's clock. The server stamps its own time; this is kept beside it. */
   timestamp: string;
 }
 
@@ -128,11 +130,18 @@ export function track(eventName: string, properties?: Record<string, unknown>): 
   // granted, so trackPageView/trackWalletConnect/etc. all stay silent on
   // pages mounted before the user says "Yes" in the footer's ConsentRow.
   if (!hasConsent()) return;
+  // Address-shaped anywhere (name, key or value): never queued. The sink would refuse
+  // the whole event anyway; dropping it here means it never leaves the browser.
+  if (containsAddress(eventName) || containsAddress(properties ?? {})) {
+    if (IS_DEV) console.warn('[analytics] dropped an address-shaped event', eventName);
+    return;
+  }
 
   queue.push({
     event: eventName,
     properties: properties ?? {},
     sessionId,
+    eventId: randomId(),
     timestamp: new Date().toISOString(),
   });
   startFlushTimer();
@@ -141,31 +150,42 @@ export function track(eventName: string, properties?: Record<string, unknown>): 
 // ---------------------------------------------------------------------------
 // Typed event helpers
 // ---------------------------------------------------------------------------
+export type EvmSizeBand =
+  | 'eth:<0.01' | 'eth:0.01-0.1' | 'eth:0.1-1' | 'eth:1+'
+  | 'usd:<10' | 'usd:10-100' | 'usd:100-1k' | 'usd:1k+'
+  | 'unknown';
+
+const ETH_SIDE = new Set(['ETH', 'WETH']);
+const USD_SIDE = new Set(['USDC', 'USDT', 'DAI', 'USDS', 'PYUSD', 'USDC.E', 'USDBC']);
+const ETH_BANDS: Array<[number, EvmSizeBand]> = [[0.01, 'eth:<0.01'], [0.1, 'eth:0.01-0.1'], [1, 'eth:0.1-1']];
+const USD_BANDS: Array<[number, EvmSizeBand]> = [[10, 'usd:<10'], [100, 'usd:10-100'], [1000, 'usd:100-1k']];
+
+/** An EVM swap's size from what was paid, in the Solana count's kind of bands: never the amount. */
+export function evmSizeBand(paySymbol: string, amount: string): EvmSizeBand {
+  const sym = paySymbol.trim().toUpperCase();
+  const bands = ETH_SIDE.has(sym) ? ETH_BANDS : USD_SIDE.has(sym) ? USD_BANDS : null;
+  const n = /^\d*\.?\d+$|^\d+\.$/.test(amount.trim()) ? Number(amount) : NaN;
+  if (!bands || !Number.isFinite(n)) return 'unknown';
+  for (const [below, name] of bands) if (n < below) return name;
+  return ETH_SIDE.has(sym) ? 'eth:1+' : 'usd:1k+';
+}
+
+/** A landed EVM swap: the two symbols, the route and a size band. `amount`: what was paid, as typed. */
 export function trackSwap(
   fromToken: string,
   toToken: string,
   amount: string,
   route: string,
 ): void {
-  track('swap', { fromToken, toToken, amount, route });
+  const label = (s: string) => s.trim().slice(0, 16);
+  track('swap', { fromToken: label(fromToken), toToken: label(toToken), size: evmSizeBand(fromToken, amount), route });
 }
 
 export function trackStake(amount: string, lockDuration: number): void {
   track('stake', { amount, lockDuration });
 }
 
-export function trackUnstake(amount: string): void {
-  track('unstake', { amount });
-}
-
-export function trackNFTPurchase(
-  collection: string,
-  tokenId: string,
-  price: string,
-): void {
-  track('nft_purchase', { collection, tokenId, price });
-}
-
+/** `pageName`: the address's shape (lib/pageName.ts), sent from one place (hooks/usePageViews.ts). */
 export function trackPageView(pageName: string): void {
   track('page_view', { pageName });
 }
@@ -180,17 +200,11 @@ export function trackSiteFeeWaived(): void {
   track(SITE_FEE_WAIVED_EVENT, {});
 }
 
-export function trackWalletConnect(walletName: string): void {
-  track('wallet_connect', { walletName });
-}
-
-export function trackError(error: unknown, context: string): void {
-  // AUDIT R046 M-1: route both message and context through the shared
-  // sanitize() from errorReporting.ts so wallet hex / private keys /
-  // mnemonics / JWTs / bearer tokens / secret KVs are scrubbed identically
-  // across the analytics and error channels.
-  const rawMessage = error instanceof Error ? error.message : String(error);
-  const message = sanitize(rawMessage) ?? 'Unknown error';
-  const cleanContext = sanitize(context) ?? '';
-  track('error', { message, context: cleanContext });
+/**
+ * A wallet the visitor connected: its name ("MetaMask", "Phantom") and its chain, never
+ * its address. Only a connect they asked for: a page restoring an earlier one is not
+ * counted (lib/walletConnectCount.ts).
+ */
+export function trackWalletConnect(walletName: string, chain: 'evm' | 'solana'): void {
+  track('wallet_connect', { walletName: walletName.trim().slice(0, 32), chain });
 }

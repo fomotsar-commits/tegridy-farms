@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { clipDetail } from '../../../lib/launcher/solana/curve';
 import { isLpKind } from '../../../lib/launcher/solana/write/lpKinds';
+import { settleSwapCount } from '../../../lib/solana/landedCounts';
 import type { NoteBlockhash } from '../../../lib/solana/blockhashWindow';
 import {
   clearPendingTrade,
+  isNoteStorageKey,
   isSharedScope,
   noteKey,
   noteOf,
   noteTtl,
-  pendingStorageKey,
   readPendingTrades,
   savePendingTrade,
   type NewNote,
@@ -40,7 +41,7 @@ export interface PendingTradesState {
   /** Why the last check could not settle it, in plain words. */
   message: string | null;
   recheck(): void;
-  /** "I checked my wallet": drop every note in this scope. */
+  /** "I checked my wallet": drop every note in this scope; of a shared scope, every note on screen. */
   dismiss(): void;
   /**
    * What the chain answered for each note this hook let go, by its signature ('confirmed', 'reverted',
@@ -149,9 +150,8 @@ export function usePendingTrades(
   // A scope every tab reads: a note another tab writes or clears is followed here, no reload.
   useEffect(() => {
     if (scope === null || !isSharedScope(scope)) return;
-    const key = pendingStorageKey(scope);
     const onStorage = (e: StorageEvent) => {
-      if (e.key === key || e.key === null) setNotes(current());
+      if (isNoteStorageKey(scope, e.key)) setNotes(current());
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -192,6 +192,8 @@ export function usePendingTrades(
           }
           ended = o.status === 'confirmed' || o.status === 'reverted' || o.status === 'expired';
           if (ended) heard[n.signature] = o.status;
+          // A swap this tab sent and stopped waiting on is counted now (lib/solana/landedCounts.ts).
+          if (ended) settleSwapCount(n.signature, o.status);
           if (o.status === 'unknown') last = o.message;
         }
         if (ended && scope !== null) {
@@ -236,11 +238,14 @@ export function usePendingTrades(
 
   const dismiss = useCallback(() => {
     if (busy.current || scope === null) return;
-    clearPendingTrade(scope);
+    // A note another tab has just written was never on screen, so it was never checked: it stays.
+    const shared = isSharedScope(scope);
+    if (shared) notes.forEach((n) => clearPendingTrade(scope, noteKey(n)));
+    else clearPendingTrade(scope);
     written.current.delete(scope);
-    setNotes([]);
+    setNotes(shared ? current() : []);
     setMessage(null);
-  }, [scope]);
+  }, [scope, notes, current]);
 
   /** Live only: what this tab now holds, after a write to or a clear of a scope. */
   const follow = useCallback(

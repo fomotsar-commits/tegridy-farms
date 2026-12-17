@@ -54,7 +54,9 @@ async function expectFitsOnScreen(page: Page, list: Locator, screen: { width: nu
   // The size the case names is the size the page got (a project may not give it).
   expect(await page.evaluate(() => [window.innerWidth, window.innerHeight])).toEqual([screen.width, screen.height]);
 
-  const note = list.getByText(/Only wallets that work on Solana are listed/);
+  // The closing note is a short line in view; its whole sentence is one press away.
+  await expect(list.getByText(/Only wallets that work on Solana are listed/)).toBeAttached();
+  const note = list.getByText('Solana wallets only: Ethereum stays connected');
   await expect(note).toBeVisible();
   const scroller = await list.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }));
   expect(scroller.scroll, 'the list needs no scrolling to be read to its end').toBeLessThanOrEqual(scroller.client);

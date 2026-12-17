@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, memo } from "react";
+import { Tell } from "../../components/ui/Tell";
 import { Eth } from "./Icons";
 import { formatPrice } from "../lib/formatPrice";
 import { isSelfSale } from "../lib/washTrade";
@@ -347,9 +348,9 @@ export default memo(function ActivityFeed({ activities: propActivities, isLive, 
               {activities.length > 0
                 ? "Try adjusting your filter or date range."
                 : apiEmpty
-                  ? "The sales indexer does not have trade history for this contract. Sales may still be happening on OpenSea, Blur, or other marketplaces."
+                  ? <Tell short="No trade history in our indexer">The sales indexer does not have trade history for this contract. Sales may still be happening on OpenSea, Blur, or other marketplaces.</Tell>
                   : apiFallback
-                    ? "The activity API returned an error. Try refreshing the page or check back later."
+                    ? "The activity API failed. Refresh, or check back later."
                     : "Sales and transfers will appear here once available."}
             </div>
             {activities.length === 0 && apiEmpty && collection.openseaSlug && (

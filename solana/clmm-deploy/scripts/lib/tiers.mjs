@@ -8,6 +8,15 @@
 // No hashing happens here: every discriminator is pinned in config.json by stage.mjs.
 import { Buffer } from 'buffer';
 
+/** The most compute one transaction may ask for. */
+export const MAX_CU = 1_400_000;
+/** The compute a signed transaction asks for: what the simulation used, a fifth more and 10,000
+ *  more, never more than MAX_CU. No units read (an old RPC): the most. */
+export function cuLimitFor(units) {
+  if (!Number.isFinite(units) || units <= 0) return MAX_CU;
+  return Math.min(MAX_CU, Math.ceil(units * 1.2) + 10_000);
+}
+
 export function makeCore({ web3, cfg }) {
   const { PublicKey, TransactionInstruction, SystemProgram, TransactionMessage, VersionedTransaction } = web3;
   const P = (s) => (s instanceof PublicKey ? s : new PublicKey(s));
@@ -51,10 +60,34 @@ export function makeCore({ web3, cfg }) {
     return out;
   }
 
+  // ---- a pool-fee folder (cfg.changes): one proposal that sets the trade fee of fee settings on
+  // both of our pool programs, the range program (cfg.programId) and the standard-pool program
+  // (cfg.pool.programId). Owner, 2026-12-15: "we need to be charging 0.5% swap fee for swaps that
+  // go through our pools on solana". Each is update_amm_config, setting 0, signed by the vault.
+  const POOL = cfg.pool ? P(cfg.pool.programId) : null;
+  const poolConfig = (index) => pda([Buffer.from('amm_config'), u16be(index)], POOL);
+  if (cfg.changes) {
+    // Refused when the page loads: only a trade fee, only on a pinned fee setting, a whole number
+    // above 0 and at most 10% (both programs' ceiling is higher; nothing here needs more).
+    const pinned = (c) => (c.program === 'pool' ? cfg.pool?.tiers : cfg.tiers)?.find((t) => t.index === c.index);
+    const bad = !Array.isArray(cfg.changes) || cfg.changes.length === 0 || cfg.changes.some((c) => !['range', 'pool'].includes(c.program)
+      || c.param !== 0 || !Number.isSafeInteger(c.to) || c.to <= 0 || c.to > 100_000 || !pinned(c) || pinned(c).tradeFeeRate !== c.from || c.to === c.from)
+      || new Set(cfg.changes.map((c) => `${c.program}:${c.index}`)).size !== cfg.changes.length || (cfg.changes.some((c) => c.program === 'pool') && !POOL);
+    if (bad) throw new Error(`config.json's changes are not a set of trade fees on pinned fee settings: ${JSON.stringify(cfg.changes)}`);
+  }
+  const settingOf = (c) => (c.program === 'pool' ? poolConfig(c.index) : ammConfig(c.index));
+  /** The range program's value is a u32, the standard-pool program's a u64. */
+  const feeIx = (c) => new TransactionInstruction({
+    programId: c.program === 'pool' ? POOL : PROGRAM,
+    keys: [{ pubkey: VAULT, isSigner: true, isWritable: false }, { pubkey: settingOf(c), isSigner: false, isWritable: true }],
+    data: Buffer.concat([hex(D.update_amm_config), u8(0), c.program === 'pool' ? u64(c.to) : u32(c.to)]),
+  });
+
   // ---- a fee-change folder (cfg.change): one update_amm_config on one tier that already exists ----
   // param 0 sets the tier's trade fee rate; the vault, the program's admin, signs. Owner, 2026-10-27:
   // "build the vault proposal that raises Range tier 1 from 0.25% to 1%".
   function feeIxs() {
+    if (cfg.changes) return cfg.changes.map(feeIx);
     const c = cfg.change;
     return [new TransactionInstruction({
       programId: PROGRAM,
@@ -88,7 +121,7 @@ export function makeCore({ web3, cfg }) {
     ]);
     return { bytes, message, accounts: all };
   }
-  const EXPECTED = compile(cfg.change ? feeIxs() : tierIxs());
+  const EXPECTED = compile(cfg.change || cfg.changes ? feeIxs() : tierIxs());
 
   // ---- decoding Squads' accounts ------------------------------------------------------------
   function reader(data) {
@@ -131,8 +164,20 @@ export function makeCore({ web3, cfg }) {
   // Touching the range program: calling it, or naming it, its data account or a tier anywhere (a
   // loader upgrade names the program as an account). A lookup table could hide a key: that counts.
   const PROGRAM_DATA = pda([PROGRAM.toBuffer()], P(A.loader));
-  const NAMED = new Set([cfg.programId, PROGRAM_DATA.toBase58(), ...cfg.tiers.map((t) => ammConfig(t.index).toBase58())]);
+  // A pool-fee folder watches the standard-pool program the same way: the program, its data
+  // account and its first three fee settings (pinned or not).
+  const POOL_DATA = POOL ? pda([POOL.toBuffer()], P(A.loader)) : null;
+  const NAMED = new Set([cfg.programId, PROGRAM_DATA.toBase58(), ...cfg.tiers.map((t) => ammConfig(t.index).toBase58()),
+    ...(POOL ? [POOL.toBase58(), POOL_DATA.toBase58(), ...[0, 1, 2].map((i) => poolConfig(i).toBase58())] : [])]);
   const touchesProgram = (vt) => !!vt && (vt.message.lookups !== 0 || vt.message.accountKeys.some((k) => NAMED.has(k)));
+  // A pool-fee folder stops only on a proposal that could CHANGE a fee setting: one that marks a fee
+  // setting of either program writable (no instruction may write an account its transaction marks
+  // read-only), or hides its keys behind a lookup table. One that only names a pool program or reads
+  // a fee setting (an upgrade, a reward set-up) is another pack's: the page notes it, and if it
+  // upgrades a program first, the build check stops the page instead.
+  const FEE_SETTINGS = POOL ? new Set([0, 1, 2].flatMap((i) => [ammConfig(i).toBase58(), poolConfig(i).toBase58()])) : null;
+  const writableAt = (msg, i) => i < msg.numWritableSigners || (i >= msg.numSigners && i < msg.numSigners + msg.numWritableNonSigners);
+  const writesFee = (vt) => !!vt && (vt.message.lookups !== 0 || vt.message.accountKeys.some((k, i) => FEE_SETTINGS.has(k) && writableAt(vt.message, i)));
 
   // ---- the AmmConfig account: 117 bytes ------------------------------------------------------
   function decodeTier(data) {
@@ -142,6 +187,20 @@ export function makeCore({ web3, cfg }) {
   }
   const tierExact = (t, want) => t && t.index === want.index && t.tickSpacing === want.tickSpacing && t.tradeFeeRate === want.tradeFeeRate && t.protocolFeeRate === want.protocolFeeRate
     && t.fundFeeRate === want.fundFeeRate && t.owner === A.vault && t.fundOwner === A.workshop;
+
+  // ---- the standard-pool program's AmmConfig: 236 bytes (solana/tegridy-amm states/config.rs) ----
+  // trade fee at byte 12 (u64), protocol 20, fund 28, opening fee 36, protocol owner 44, fund owner
+  // 76, creator fee 108, swap guard 116, keeper 124, then 80 bytes of padding.
+  function decodePoolTier(data) {
+    const b = Buffer.from(data);
+    if (b.length !== 236 || b.subarray(0, 8).toString('hex') !== D.AmmConfig) return null;
+    const n = (o) => { const v = b.readBigUInt64LE(o); return v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : null; };
+    const key = (o) => new PublicKey(b.subarray(o, o + 32)).toBase58();
+    return { bump: b[8], disableCreatePool: b[9], index: b.readUInt16LE(10), tradeFeeRate: n(12), protocolFeeRate: n(20), fundFeeRate: n(28), createPoolFee: n(36),
+      protocolOwner: key(44), fundOwner: key(76), creatorFeeRate: n(108), swapGuard: n(116), keeper: key(124), paddingZero: b.subarray(156).every((x) => x === 0) };
+  }
+  const POOL_FIELDS = ['index', 'disableCreatePool', 'tradeFeeRate', 'protocolFeeRate', 'fundFeeRate', 'createPoolFee', 'creatorFeeRate', 'swapGuard', 'keeper'];
+  const poolTierExact = (t, want) => !!t && POOL_FIELDS.every((f) => t[f] === want[f]) && t.protocolOwner === A.vault && t.fundOwner === A.workshop && t.paddingZero;
 
   // ---- the Squads instructions ---------------------------------------------------------------
   const sq = (name, keys, data) => new TransactionInstruction({ programId: SQUADS, keys, data: Buffer.concat([hex(D[name]), data]) });
@@ -158,17 +217,27 @@ export function makeCore({ web3, cfg }) {
     // The vault signs inside Squads (invoke_signed): no account here is a signer.
     ...EXPECTED.accounts.map((a) => m(a.key, a.writable))], Buffer.alloc(0));
 
-  /** An unsigned transaction for the member's wallet: sign it, or simulate it first (sigVerify off). */
-  async function txFor(conn, member, ixs) {
+  /** An unsigned transaction for the member's wallet: sign it, or simulate it first (sigVerify off).
+   *  `units`: what the network's simulation used. The transaction then asks for only that much
+   *  compute, plus a margin (cuLimitFor). Without it (a simulation) it asks for the most a
+   *  transaction may. A transaction that asks for the default (200,000 a call, 600,000 for a
+   *  proposal) at a low price is among the last a leader takes: on mainnet 2026-12-16 five such
+   *  sends of proposal #40 were all dropped. */
+  async function txFor(conn, member, ixs, units) {
     const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed');
+    const limit = web3.ComputeBudgetProgram.setComputeUnitLimit({ units: units == null ? MAX_CU : cuLimitFor(units) });
     const fee = web3.ComputeBudgetProgram.setComputeUnitPrice({ microLamports: cfg.cuPrice });
-    const msg = new TransactionMessage({ payerKey: P(member), recentBlockhash: blockhash, instructions: [fee, ...ixs] }).compileToLegacyMessage();
+    const msg = new TransactionMessage({ payerKey: P(member), recentBlockhash: blockhash, instructions: [limit, fee, ...ixs] }).compileToLegacyMessage();
     return { vtx: new VersionedTransaction(msg), lastValidBlockHeight };
   }
-  async function simulate(conn, member, ixs) {
+  /** `watch`: addresses whose data the network returns as they would be after the transaction.
+   *  `units`: the compute it used, for txFor. */
+  async function simulate(conn, member, ixs, watch = []) {
     const { vtx } = await txFor(conn, member, ixs);
-    const r = await conn.simulateTransaction(vtx, { sigVerify: false, replaceRecentBlockhash: true, commitment: 'confirmed' });
-    return { ok: !r.value.err, err: r.value.err, logs: r.value.logs ?? [] };
+    const r = await conn.simulateTransaction(vtx, { sigVerify: false, replaceRecentBlockhash: true, commitment: 'confirmed',
+      ...(watch.length ? { accounts: { encoding: 'base64', addresses: watch.map((k) => P(k).toBase58()) } } : {}) });
+    const after = watch.length ? (r.value.accounts ?? []).map((a) => (a ? Buffer.from(a.data[0], 'base64') : null)) : [];
+    return { ok: !r.value.err, err: r.value.err, logs: r.value.logs ?? [], after, units: r.value.unitsConsumed ?? null };
   }
 
   // ---- reading everything the page decides on --------------------------------------------------
@@ -200,7 +269,8 @@ export function makeCore({ web3, cfg }) {
       const p = pa ? decodeProposal(pa.data) : null;
       const stale = i <= ms.staleIndex;
       const live = !!p && (p.status === 'Approved' || p.status === 'Executing' ? kind !== 'config' || !stale : ['Draft', 'Active'].includes(p.status) && !stale);
-      out.push({ index: i, proposal: p, kind, live, stale, ours: isOurs(vt), touches: kind === 'vault' ? touchesProgram(vt) : kind !== 'config' && kind !== 'none' });
+      out.push({ index: i, proposal: p, kind, live, stale, ours: isOurs(vt), touches: kind === 'vault' ? touchesProgram(vt) : kind !== 'config' && kind !== 'none',
+        ...(POOL ? { writesFee: kind === 'vault' ? writesFee(vt) : kind !== 'config' && kind !== 'none' } : {}) });
     }
     return out;
   }
@@ -218,9 +288,21 @@ export function makeCore({ web3, cfg }) {
     const a = await conn.getAccountInfo(P('SysvarC1ock11111111111111111111111111111111'), 'confirmed');
     return Number(Buffer.from(a.data).readBigInt64LE(32));
   }
-  /** The program as the loader holds it. `sha256hex(bytes)` is async (the browser's or Node's). */
-  async function programState(conn, sha256hex) {
-    const p = await conn.getAccountInfo(PROGRAM, 'confirmed');
+  /** The standard-pool fee settings a pool-fee folder pins, as read now (`poolTierExact` against the pin). */
+  async function poolTiers(conn) {
+    const infos = await conn.getMultipleAccountsInfo(cfg.pool.tiers.map((t) => poolConfig(t.index)), 'confirmed');
+    return cfg.pool.tiers.map((want, i) => {
+      const a = infos[i];
+      if (!a || (a.owner.equals(SystemProgram.programId) && a.data.length === 0)) return { want, state: 'absent', lamportsOnly: !!a };
+      const t = a.owner.equals(POOL) ? decodePoolTier(a.data) : null;
+      return { want, state: poolTierExact(t, want) ? 'exact' : 'wrong', got: t };
+    });
+  }
+
+  /** The program as the loader holds it. `sha256hex(bytes)` is async (the browser's or Node's).
+   *  `prog` and `build` default to the range program and its pinned file. */
+  async function programState(conn, sha256hex, prog = PROGRAM, build = cfg.binary) {
+    const p = await conn.getAccountInfo(prog, 'confirmed');
     if (!p) return { exists: false };
     const pd = Buffer.from(p.data);
     if (!p.owner.equals(P(A.loader)) || pd.length !== 36 || pd.readUInt32LE(0) !== 2) return { exists: true, sameBuild: false, why: 'it is not a program of the upgradeable loader' };
@@ -229,10 +311,10 @@ export function makeCore({ web3, cfg }) {
     const b = Buffer.from(d.data);
     const authority = b[12] === 1 ? new PublicKey(b.subarray(13, 45)).toBase58() : null;
     const body = b.subarray(45);
-    const code = body.subarray(0, cfg.binary.bytes);
-    const h = code.length === cfg.binary.bytes ? await sha256hex(code) : null;
-    const tailZero = body.subarray(cfg.binary.bytes).every((x) => x === 0);
-    const sameBuild = h === cfg.binary.sha256 && tailZero;
+    const code = body.subarray(0, build.bytes);
+    const h = code.length === build.bytes ? await sha256hex(code) : null;
+    const tailZero = body.subarray(build.bytes).every((x) => x === 0);
+    const sameBuild = h === build.sha256 && tailZero;
     return { exists: true, authority, sameBuild, why: sameBuild ? 'byte for byte the build' : `its code hashes to ${h ?? 'a shorter file'}${tailZero ? '' : ', with bytes after it'}` };
   }
 
@@ -242,15 +324,19 @@ export function makeCore({ web3, cfg }) {
     return {
       ms, member, notice, positionLink,
       program: await programState(conn, sha256hex),
+      ...(POOL ? { poolProgram: await programState(conn, sha256hex, POOL, cfg.pool.binary), poolTiers: await poolTiers(conn) } : {}),
       proposals: ms ? await scan(conn, ms) : [],
       tiers: await tiers(conn),
       clock: await clock(conn),
     };
   }
 
+  /** A pool-fee folder's fee settings, in the order of cfg.changes. */
+  const changedSettings = () => (cfg.changes ?? []).map(settingOf);
+
   return {
-    EXPECTED, PROGRAM_DATA, ammConfig, txPda, proposalPda, tierIxs, feeIxs, compile, decodeVaultTransaction, decodeProposal, decodeTier, isOurs, tierExact,
-    proposeIxs, approveIx, executeIx, txFor, simulate, readMultisig, scan, tiers, clock, programState, readState,
+    EXPECTED, PROGRAM_DATA, POOL_DATA, ammConfig, poolConfig, settingOf, changedSettings, txPda, proposalPda, tierIxs, feeIxs, compile, decodeVaultTransaction, decodeProposal, decodeTier,
+    decodePoolTier, isOurs, writesFee, tierExact, poolTierExact, proposeIxs, approveIx, executeIx, txFor, simulate, readMultisig, scan, tiers, poolTiers, clock, programState, readState,
   };
 }
 
@@ -340,13 +426,36 @@ export function decide(cfg, s) {
  *  came later: a notice cannot end before anyone could read it. */
 export function noticeEnds(cfg, n) {
   const nb = cfg.notice.notBefore;
-  if (nb == null) return { ok: true, at: n.start + cfg.notice.days * 86400 };
+  const both = cfg.notice.rule === 'days-and-date';
+  if (nb == null) return both ? { ok: false, why: 'the notice names no date, and this folder\'s rule needs one: stop and ask' } : { ok: true, at: n.start + cfg.notice.days * 86400 };
   // Strict: UTC with a Z, whole seconds, and it must read back unchanged (no 24:00, no Feb 30).
   if (typeof nb !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(nb) || !Number.isFinite(Date.parse(nb))
     || new Date(Date.parse(nb)).toISOString().replace('.000Z', 'Z') !== nb) {
     return { ok: false, why: `the date the notice names does not read as a time (${JSON.stringify(nb)}): stop and ask` };
   }
+  // 'days-and-date' (a pool-fee folder): the agreed seven days in full AND the date the line names,
+  // whichever is later. The split agreed with the island on 2026-10-19 binds seven days' public
+  // notice on every user-fee change; a named date never shortens it.
+  if (both) {
+    // A rehearsal counts its 'days' in seconds (a fraction of a day); mainnet's folder pins 7.
+    if (!Number.isFinite(cfg.notice.days) || cfg.notice.days < 0) return { ok: false, why: 'the notice names no number of days: stop and ask' };
+    return { ok: true, at: Math.max(n.start + cfg.notice.days * 86400, Date.parse(nb) / 1000) };
+  }
   return { ok: true, at: Math.max(n.start, Date.parse(nb) / 1000) };
+}
+
+/** When the recorded notice started, in unix seconds, or null. A pool-fee folder's notice merged
+ *  before the folder was staged (its line pinned since cfg.notice.since): it runs from the merge
+ *  since which every commit on mvp-launch's merge line has carried the line, as GitHub dates it.
+ *  Every other folder's runs from the later of that and the first time 5-record-notice saw it. */
+export function noticeStart(cfg, rec) {
+  const t = (x) => (typeof x === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(x) ? Date.parse(x) / 1000 : NaN);
+  if (cfg.notice.rule === 'days-and-date') {
+    const since = t(cfg.notice.since); const from = t(rec?.continuousSince);
+    return Number.isFinite(since) && Number.isFinite(from) && from >= since ? from : null;
+  }
+  const seen = t(rec?.seenAt); const from = t(rec?.continuousSince);
+  return Number.isFinite(seen) && Number.isFinite(from) ? Math.max(seen, from) : null;
 }
 
 /** The recorded notice (5-record-notice.mjs), checked: every time parses and is in order, the check
@@ -360,9 +469,13 @@ export function noticeState(cfg, rec, clock) {
   const t = (x) => (typeof x === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(x) ? Date.parse(x) / 1000 : NaN);
   const seen = t(rec.seenAt); const since = t(rec.continuousSince); const checked = t(rec.checkedAt); const staged = t(cfg.stagedAt);
   if (![seen, since, checked, staged].every(Number.isFinite)) return no('the recorded notice has a time that does not read as a time: run 5-record-notice.mjs again');
+  // A pool-fee folder's notice merged before the folder was staged: it must merge after the time
+  // the folder pins (cfg.notice.since), and seen-after-staging is all that is asked of the record.
+  const merged = cfg.notice.rule === 'days-and-date';
+  if (merged && !(since >= t(cfg.notice.since))) return no(`the notice line's merge reads ${rec.continuousSince}, before ${cfg.notice.since}, the time this folder pins: stop and ask`);
   if (!(staged <= seen && seen <= checked && since <= checked + 300)) return no('the recorded notice\'s times are out of order (before this folder was staged, or after the check): stop and ask');
   if (checked > clock + 300) return no('the notice was checked at a time after the network\'s clock: stop and ask');
   if (clock - checked > 3600) return no('the notice was last checked more than an hour ago: run 5-record-notice.mjs again, then check again');
-  const start = Math.max(seen, since);
+  const start = noticeStart(cfg, rec);
   return { ok: true, start, words: `the fee notice is public on mvp-launch since ${new Date(start * 1000).toISOString().replace('.000', '')}, without a gap (checked ${rec.checkedAt})` };
 }

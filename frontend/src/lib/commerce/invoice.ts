@@ -152,6 +152,12 @@ export function isPayableInvoice(inv: Invoice): boolean {
  */
 export const MAX_CLOCK_SKEW_SECONDS = 300;
 
+/**
+ * How long past `createdAt` a payment waits. A receipt mined before `createdAt` is refused as
+ * older than the invoice, and a block's time can trail the moment its transaction was sent.
+ */
+export const CHAIN_CLOCK_LAG_SECONDS = 15;
+
 export type InvoiceLifecycle =
   /** Payable right now. */
   | 'open'

@@ -49,24 +49,6 @@
       "projects": ["frontend"]
     },
     {
-      "ghsa": "GHSA-587h-7wmj-h5pm",
-      "reason": "Triaged on 2026-10-21 and again on 2026-10-29. Scope: the indexer. The flaw (published 2026-10-20) is in launch-editor, which vite bundles and serves at /__open-in-editor on its dev server: on Windows a crafted file path passes the existence check and reaches a shell command. ponder 0.8.33 pins vite at exactly 5.0.7, beside vite-node 1.0.2, which asks for vite ^5. No 5.x release has the fix (the first is 6.4.4), so taking it is a major-version override under the loader ponder runs every indexing file through. ponder 0.18.3, the newest on 2026-10-29, pins vite 8.3.1, which is still affected. No request reaches the flaw here. ponder calls vite's createServer only to load ponder.config.ts and the indexing files through vite-node. It never calls listen() on that server, and its own HTTP server (hono, through @hono/node-server's serve) mounts none of vite's middlewares, so /__open-in-editor is on no port (read in ponder 0.8.33's dist/bin/ponder.js on 2026-10-21 and 2026-10-29). The flaw also needs Windows, and production runs on Railway's Linux containers. Expires 2027-01-27, with the rest of the indexer's ponder 0.8 debt. It can go when the indexer moves to a ponder whose vite is 6.4.4, 7.3.7, 8.1.6, 8.2.4 or 8.3.3 or later on its line.",
-      "expires": "2027-01-27",
-      "projects": ["indexer"]
-    },
-    {
-      "ghsa": "GHSA-c27g-q93r-2cwf",
-      "reason": "Triaged on 2026-10-29. Scope: the indexer. The flaw: launch-editor before 2.9.0, which vite up to 5.4.8 bundles and serves at /__open-in-editor on its dev server, passes a crafted file name to a shell on Windows. ponder 0.8.33 pins vite at exactly 5.0.7. vite 5.4.9 has the fix in the same major, but the override would swap the loader ponder runs every indexing file through (5.0 to 5.4 also moves its esbuild from ^0.19 to ^0.21), under a package that pins it exactly, for a route that is on no port: ponder calls vite's createServer only to load files through vite-node, never calls listen() on it, and its own HTTP server mounts none of vite's middlewares (read in ponder 0.8.33's dist/bin/ponder.js on 2026-10-29). The flaw also needs Windows, and production runs on Railway's Linux containers. Expires 2027-01-27. It can go when the indexer's ponder brings vite 5.4.9 or later; ponder 0.18.3 (vite 8.3.1) does.",
-      "expires": "2027-01-27",
-      "projects": ["indexer"]
-    },
-    {
-      "ghsa": "GHSA-c24v-8rfc-w8vw",
-      "reason": "Triaged on 2026-10-29. Scope: the indexer. The flaw: vite's dev server up to 5.0.11 lets server.fs.deny be bypassed with a differently cased file name on a case-insensitive file system. ponder 0.8.33 pins vite at exactly 5.0.7. 5.0.12 has the fix in the same major, but taking it is an override of ponder's exact pin on the loader that runs every indexing file. No request reaches the flaw: the check guards the dev server's file serving, and ponder never calls listen() on its vite server (createServer with publicDir off, used only through vite-node; read in ponder 0.8.33's dist/bin/ponder.js on 2026-10-29), so vite serves no file on any port. Production also runs on Railway's Linux containers, whose file systems are case-sensitive. Expires 2027-01-27. It can go when the indexer's ponder brings vite 5.0.12 or later; ponder 0.18.3 (vite 8.3.1) does.",
-      "expires": "2027-01-27",
-      "projects": ["indexer"]
-    },
-    {
       "ghsa": "GHSA-gpj5-g38j-94v9",
       "reason": "Triaged on 2026-10-29. Scope: the indexer. The flaw: drizzle-orm before 0.45.2 did not double the quote character inside an identifier, so code that passes a stranger's text to sql.identifier() or .as() can be made to run SQL. ponder 0.8.33 pins drizzle-orm at exactly 0.36.4. 0.45.2 is nine 0.x releases on, a breaking range, under the ORM ponder builds every query with: an override there is the move NOTES.md 2026-10-06 shows can break quietly. No request reaches the flaw. ponder's GraphQL takes orderBy and where field names from the request, but looks each one up in the table's column map and throws 'Unknown column' when it is not there, so request text never becomes an identifier (read in ponder 0.8.33's dist/chunk-QDEX6PEZ.js on 2026-10-29; on a local server that day, an orderBy of id\" desc; -- came back as that error). Every .as() alias in ponder is a fixed string, and indexer/src passes no request text to SQL. Expires 2027-01-27. It can go when the indexer moves to a ponder with drizzle-orm 0.45.2 or later (ponder 0.18.3 pins 0.41.0, still affected).",
       "expires": "2027-01-27",

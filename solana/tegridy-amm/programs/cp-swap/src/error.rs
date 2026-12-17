@@ -69,4 +69,18 @@ pub enum ErrorCode {
     /// above keeps its number.
     #[msg("A swept fee goes only to a token account with no delegate and no close authority")]
     FeeAccountNotOwnerOnly,
+    /// memetics.finance, 2026-12-16: the fair price rule is on for this pool and the swap did
+    /// not hand its price reference (the reference pool, then its vault of the pool's token 0,
+    /// then of token 1) as its first remaining accounts (states/fair_price.rs). After
+    /// FeeAccountNotOwnerOnly, so every code above keeps its number.
+    #[msg("This pool's swap needs its price reference accounts after its own")]
+    FairPriceReferenceMissing,
+    /// memetics.finance, 2026-12-16: the pool's price reference is not its venue's pool, does not
+    /// name its vaults, or holds nothing on one side, so it gives no price (states/fair_price.rs).
+    #[msg("This pool's price reference cannot be read")]
+    FairPriceReferenceUnreadable,
+    /// memetics.finance, 2026-12-16: the swap would take this pool's flow past what the fair
+    /// price rule allows in the current few slots (states/fair_price.rs `window_limit`).
+    #[msg("This pool's swap limit for this moment is used up: trade less, or a moment later")]
+    FairPriceLimit,
 }

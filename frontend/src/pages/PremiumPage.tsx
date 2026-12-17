@@ -9,6 +9,7 @@ import { getTxUrl } from '../lib/explorer';
 import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
 import { FeatureNotDeployed } from '../components/ui/FeatureNotDeployed';
+import { Tell } from '../components/ui/Tell';
 import { GOLD_CARD_SUBHEAD, REVENUE_SHARING_SUBHEAD } from '../lib/premiumBenefits';
 
 // Card art on this page: premium:0 the background, 3-5 notices, 12 the unread notice, 18-20 the
@@ -135,7 +136,7 @@ export default function PremiumPage() {
             }}>
             <CardArt pageId="premium" idx={3} />
             <div className="text-white text-[14px] font-semibold mb-2">Hold a Gold Card?</div>
-            <p className="text-white text-[12px] mb-4">Connect to see your Gold Card, or to end it and get back the TOWELI for the time left.</p>
+            <p className="text-white text-[12px] mb-4">Connect to see your Gold Card, or end it for TOWELI back.</p>
             <div className="flex justify-center">
               <ConnectButton />
             </div>
@@ -175,9 +176,11 @@ export default function PremiumPage() {
               {premium.isLifetime && !premium.paidTermActive ? '\u{1F451} LIFETIME GOLD CARD' : '\u{1F451} GOLD CARD ACTIVE'}
             </div>
             {(premium.subscriptionUnread || premium.termUnread) ? (
-              <p className="text-[12px] mt-1" style={{ color: '#FFD37C' }}>
-                We could not read your term just now, so the button to end it is hidden. It asks again every 30 seconds.
-              </p>
+              <div className="text-[12px] mt-1 text-left" style={{ color: '#FFD37C' }}>
+                <Tell tone="warn" short="Term not read: End button hidden">
+                  We could not read your term just now, so the button to end it is hidden. It asks again every 30 seconds.
+                </Tell>
+              </div>
             ) : premium.paidTermActive ? (
               <>
                 <div className="text-white text-[12px] mt-1">
@@ -187,10 +190,12 @@ export default function PremiumPage() {
                   <p className="text-white text-[12px] mt-3">A term can be ended 24 hours after it starts.</p>
                 ) : (
                   <>
-                    <p className="text-white text-[12px] mt-3 mb-2">
-                      Ending it now sends about {premium.refundFormatted?.toLocaleString()} TOWELI back to this wallet in the
-                      same transaction: the TOWELI you paid, in proportion to the time left.
-                    </p>
+                    <div className="text-white text-[12px] mt-3 mb-2 text-left">
+                      <Tell short="Refund: your TOWELI, for the time left">
+                        Ending it now sends about {premium.refundFormatted?.toLocaleString()} TOWELI back to this wallet in the
+                        same transaction: the TOWELI you paid, in proportion to the time left.
+                      </Tell>
+                    </div>
                     <button onClick={premium.cancelSubscription}
                       disabled={premium.isPending || premium.isConfirming}
                       className="px-5 py-2.5 rounded-lg text-[13px] font-semibold"
@@ -217,10 +222,12 @@ export default function PremiumPage() {
         {premium.premiumUnread && (
           <div className="relative isolate mb-8 rounded-xl p-4 text-center" style={{ background: 'rgba(240,178,107,0.08)', border: '1px solid rgba(240,178,107,0.35)' }}>
             <CardArt pageId="premium" idx={12} />
-            <p className="text-[13px]" style={{ color: '#f0b26b' }}>
-              We could not read your Gold Card just now. This is not a statement that you have none:
-              retry in a moment.
-            </p>
+            <div className="text-[13px] text-left" style={{ color: '#f0b26b' }}>
+              <Tell tone="warn" short="Gold Card not read">
+                We could not read your Gold Card just now. This is not a statement that you have none:
+                retry in a moment.
+              </Tell>
+            </div>
           </div>
         )}
 

@@ -56,6 +56,9 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>(
     if (!active) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Tab' || !containerRef.current) return;
+      // The focus is in another dialog, opened over this one and drawn elsewhere on the page: Tab is that dialog's.
+      const over = document.activeElement?.closest('[role="dialog"]');
+      if (over && !over.contains(containerRef.current) && !containerRef.current.contains(over)) return;
       const focusables = getFocusableDescendants(containerRef.current);
       if (focusables.length === 0) {
         // Nothing focusable inside — keep focus on the container itself.

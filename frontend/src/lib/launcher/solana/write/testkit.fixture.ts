@@ -575,7 +575,7 @@ export type SimHandler = (
   vtx: VersionedTransaction,
   config: { accounts?: { addresses: string[] } } | undefined,
   chain: FakeChain,
-) => { err: unknown; logs?: string[]; unitsConsumed?: number; accounts?: Array<{ lamports: number; data: string[] } | null> };
+) => { err: unknown; logs?: string[]; unitsConsumed?: number; accounts?: Array<{ lamports: number; data: string[]; owner?: string } | null> };
 
 /** A fake chain answering the RPC calls the write layer makes. Every call is logged. */
 export class FakeChain {
@@ -585,6 +585,8 @@ export class FakeChain {
   fees: number[] | Error = [0, 0, 10_000, 20_000];
   simulate: SimHandler = () => ({ err: null, logs: [], unitsConsumed: 50_000 });
   simulateCalls: Array<{ vtx: VersionedTransaction; config: unknown }> = [];
+  /** The confirmed block every answer says it came from. A test moves it to put two calls on different blocks. */
+  slot = 1;
 
   set(address: PublicKey, a: FakeAccount): this {
     this.accounts.set(address.toBase58(), a);
@@ -664,7 +666,8 @@ export class FakeChain {
   /** Post-state for a simulation: this chain's accounts, with the given changes applied. */
   post(
     addresses: string[],
-    changes: Record<string, { lamportsDelta?: number; tokenAmount?: bigint; mint?: PublicKey; owner?: PublicKey; closed?: boolean }>,
+    // `owner`: a token account's holder. `program` and `data`: an account a step opened, as its program left it.
+    changes: Record<string, { lamportsDelta?: number; tokenAmount?: bigint; mint?: PublicKey; owner?: PublicKey; closed?: boolean; program?: PublicKey; data?: Uint8Array }>,
   ) {
     return addresses.map((addr) => {
       const cur = this.accounts.get(addr);
@@ -672,11 +675,13 @@ export class FakeChain {
       if (ch?.closed) return null;
       if (!cur && !ch) return null;
       const lamports = (cur?.lamports ?? 0) + (ch?.lamportsDelta ?? 0);
-      let data = cur?.data ?? new Uint8Array(0);
+      let data = ch?.data ?? cur?.data ?? new Uint8Array(0);
       if (ch?.tokenAmount !== undefined) {
         data = encodeTokenAccount(ch.mint ?? PublicKey.default, ch.owner ?? PublicKey.default, ch.tokenAmount);
       }
-      return { lamports: lamports || (ch?.tokenAmount !== undefined ? rent(165) : 0), data: [Buffer.from(data).toString('base64'), 'base64'] };
+      // The account's program, as a node reports it: a new token account's is the token program.
+      const program = ch?.program ?? cur?.owner ?? (ch?.tokenAmount !== undefined ? TOKEN_PROGRAM_ID : SYSTEM_PROGRAM);
+      return { lamports: lamports || (ch?.tokenAmount !== undefined ? rent(165) : 0), data: [Buffer.from(data).toString('base64'), 'base64'], owner: program.toBase58() };
     });
   }
 
@@ -692,6 +697,11 @@ export class FakeChain {
   getMultipleAccountsInfo = async (keys: PublicKey[]) => {
     this.calls.push('getMultipleAccountsInfo');
     return keys.map((k) => this.info(k));
+  };
+  /** The plain read with the block it came from: through `getMultipleAccountsInfo`, so a test that replaces that read replaces this one. */
+  getMultipleAccountsInfoAndContext = async (keys: PublicKey[], _config?: unknown) => {
+    const slot = this.slot;
+    return { context: { slot }, value: await this.getMultipleAccountsInfo(keys) };
   };
   getMinimumBalanceForRentExemption = async (n: number) => {
     this.calls.push('getMinimumBalanceForRentExemption');
@@ -709,7 +719,7 @@ export class FakeChain {
   simulateTransaction = async (vtx: VersionedTransaction, config?: { accounts?: { addresses: string[] } }) => {
     this.calls.push('simulateTransaction');
     this.simulateCalls.push({ vtx, config });
-    return { context: { slot: 1 }, value: this.simulate(vtx, config, this) };
+    return { context: { slot: this.slot }, value: this.simulate(vtx, config, this) };
   };
   // Submit-side calls are replaced per test.
   sendRawTransaction = async (_raw: Uint8Array, _opts?: unknown): Promise<string> => {

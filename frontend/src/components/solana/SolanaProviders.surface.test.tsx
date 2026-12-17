@@ -27,6 +27,11 @@ import {
   solanaHandoffPending,
   subscribeSolanaSurface,
 } from '../../lib/solanaSurface';
+import { trackWalletConnect } from '../../lib/analytics';
+import { resetSolanaConnectCount } from '../../lib/walletConnectCount';
+
+// A connect is counted at trackWalletConnect (lib/walletConnectCount.ts); read here as a call.
+vi.mock('../../lib/analytics', async (orig) => ({ ...(await orig<typeof import('../../lib/analytics')>()), trackWalletConnect: vi.fn() }));
 
 const WSOL = 'So11111111111111111111111111111111111111112';
 
@@ -387,6 +392,17 @@ describe('a page opened by a hand-off carries on by itself', () => {
     expect(getSolanaSurfaceState().surface!.address).toBe(WSOL);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(solanaHandoffPending()).toBe(false);
+  });
+
+  // A phone's hand-off is the visitor's own tap: its connect is counted like one from the list.
+  it('the connect it makes is counted once, as a Solana connect', async () => {
+    resetSolanaConnectCount();
+    arriveByHandoff();
+    const trust = new FakeWallet('Trust');
+    withFake(trust);
+    await act(async () => {});
+    expect(trust.connectCalls).toBe(1);
+    expect(vi.mocked(trackWalletConnect).mock.calls).toEqual([['Trust', 'solana']]);
   });
 
   // The control: the same page, opened the ordinary way, asks no wallet for anything.

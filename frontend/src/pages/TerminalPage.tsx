@@ -26,6 +26,7 @@ import { TOWELI_ADDRESS, WETH_ADDRESS } from '../lib/constants';
 import { ArtCard } from '../components/ui/ArtCard';
 import { CardArt } from '../components/ui/CardArt';
 import { FinePrint } from '../components/ui/FinePrint';
+import { Tell } from '../components/ui/Tell';
 import { FeedStatus } from '../components/terminal/FeedStatus';
 import { FeedTabs } from '../components/terminal/FeedTabs';
 import { MarketFeedStatus } from '../components/terminal/MarketFeedStatus';
@@ -245,9 +246,11 @@ export default function TerminalPage() {
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-white/75">
             Live pools from GeckoTerminal. Select a row for our safety read.
           </p>
-          <p className="mt-2 max-w-3xl text-sm leading-relaxed text-amber-200/90">
-            No row is fully read here: the deploying address is never resolved, so half of every score is missing.
-          </p>
+          <div className="mt-2 max-w-3xl text-sm leading-relaxed text-amber-200/90">
+            <Tell tone="warn" short="Every score is half read">
+              No row is fully read here: the deploying address is never resolved, so half of every score is missing.
+            </Tell>
+          </div>
           <FinePrint summary="How it works" className="max-w-3xl">
             <p>
               Rows come from GeckoTerminal&rsquo;s public market-wide feed; the safety read is this
@@ -298,11 +301,13 @@ export default function TerminalPage() {
         ) : null}
 
         {!isIndexerView && watchedHere.length > watchedShown.length ? (
-          <p className="mt-4 text-xs text-white/75">
-            Showing the first {watchedShown.length} of {watchedHere.length} watched pools on{' '}
-            {NETWORK_LABEL[network]}. The upstream reads at most {GECKO_POOLS_MULTI_MAX} pools per
-            request.
-          </p>
+          <div className="mt-4 text-xs text-white/75">
+            <Tell short={`Showing ${watchedShown.length} of ${watchedHere.length} watched`}>
+              Showing the first {watchedShown.length} of {watchedHere.length} watched pools on{' '}
+              {NETWORK_LABEL[network]}. The upstream reads at most {GECKO_POOLS_MULTI_MAX} pools per
+              request.
+            </Tell>
+          </div>
         ) : null}
 
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -365,13 +370,15 @@ export default function TerminalPage() {
             </p>
 
             {batch.progress.total > 0 ? (
-              <p className="mt-2 text-[11px] leading-snug text-amber-200">
-                {batch.progress.done} of {batch.progress.total} rows holder-read. None is fully read;
-                the rest are unscored, which is not clean.
-                {batch.progress.stoppedBy
-                  ? ` Stopped by ${batch.progress.stoppedBy}`
-                  : ''}
-              </p>
+              <div className="mt-2 text-[11px] leading-snug text-amber-200">
+                <Tell tone="warn" short={`${batch.progress.done} of ${batch.progress.total} rows holder-read`}>
+                  {batch.progress.done} of {batch.progress.total} rows holder-read. None is fully read;
+                  the rest are unscored, which is not clean.
+                  {batch.progress.stoppedBy
+                    ? ` Stopped by ${batch.progress.stoppedBy}`
+                    : ''}
+                </Tell>
+              </div>
             ) : null}
 
             {watchlist.persistError ? (

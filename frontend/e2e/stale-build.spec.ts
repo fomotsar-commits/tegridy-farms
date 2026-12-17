@@ -87,6 +87,8 @@ test('the tab reloads once to the address it was going to, and the page is there
   expect(await runningEntry(page)).toMatch(/^\/assets\/old\/index-/);
 
   await tab.click();
+  // The reload first: every network's pools page has this same heading, so the page being left shows it too.
+  await expect.poll(() => seen.loads, { timeout: 30_000 }).toBe(2);
 
   // The page's own heading, drawn by the app: the reloaded page's HTML already shows the same words
   // (e2e/pools-first-frame.spec.ts), before it has finished loading and before the app has run.

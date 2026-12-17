@@ -705,7 +705,7 @@ function ToweliFarm() {
           >
             <CardArt pageId="farm" idx={2} />
             <div className="text-amber-200 text-[12px] leading-snug flex-1">
-              <p>Your JBAC boost is not applied to your staked LP. Refresh it to earn the boosted rate.</p>
+              <p>JBAC boost not applied to your staked LP. Refresh to earn it.</p>
               <FinePrint summary="Why">
                 <p>
                   The farm recalculates the boost only

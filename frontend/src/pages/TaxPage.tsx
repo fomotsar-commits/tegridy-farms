@@ -3,6 +3,8 @@ import { useAccount } from 'wagmi';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { CardArt } from '../components/ui/CardArt';
+import { Tell } from '../components/ui/Tell';
+import { FinePrint } from '../components/ui/FinePrint';
 import { CostBasisPicker } from '../components/tax/CostBasisPicker';
 import { LedgerStatusCard } from '../components/tax/LedgerStatusCard';
 import { TaxReportPanel } from '../components/tax/TaxReportPanel';
@@ -89,11 +91,16 @@ export default function TaxPage() {
         <header>
           <h1 className="text-2xl font-bold text-white">Tax Reports</h1>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-white/75">
-            Capital gains and income for one wallet and one period, read from your Ethereum mainnet history
-            and matched by a cost-basis method you pick and that is written onto every file. Trades are
-            priced in ETH from both legs of the transaction they happened in. Anything this venue could not
-            read, or would not classify, is marked on the export rather than left out of it.
+            Capital gains and income for one wallet and one period, from Ethereum mainnet.
           </p>
+          <FinePrint summary="How it works" className="max-w-3xl">
+            <p>
+              Capital gains and income for one wallet and one period, read from your Ethereum mainnet history
+              and matched by a cost-basis method you pick and that is written onto every file. Trades are
+              priced in ETH from both legs of the transaction they happened in. Anything this venue could not
+              read, or would not classify, is marked on the export rather than left out of it.
+            </p>
+          </FinePrint>
           <p className="mt-2 max-w-3xl text-[12px] leading-relaxed text-amber-200/80">{NOT_TAX_ADVICE}</p>
         </header>
 
@@ -137,11 +144,16 @@ export default function TaxPage() {
               <CardArt pageId="tax" idx={3} />
               <h2 className="text-sm font-semibold text-white">Bring your own lots</h2>
               <p className="mt-1 text-[12px] leading-relaxed text-white/60">
-                Trades this venue read are priced from their own counter-leg. Anything it could not read or
-                classify — third-party fills, multi-leg transactions, other chains — is listed, not priced.
-                Paste the rows you hold and the same matcher prices them; nothing here guesses a value.
-                Values are read as ETH, to {QUOTE_SCALE} decimal places.
+                Paste rows for what this venue could not price. Values in ETH.
               </p>
+              <FinePrint summary="What to paste">
+                <p>
+                  Trades this venue read are priced from their own counter-leg. Anything it could not read or
+                  classify — third-party fills, multi-leg transactions, other chains — is listed, not priced.
+                  Paste the rows you hold and the same matcher prices them; nothing here guesses a value.
+                  Values are read as ETH, to {QUOTE_SCALE} decimal places.
+                </p>
+              </FinePrint>
               <label htmlFor="tax-import" className="sr-only">
                 Paste rows to import
               </label>
@@ -171,10 +183,10 @@ export default function TaxPage() {
               </div>
               {importErrors.length > 0 ? (
                 <>
-                  <p className="mt-3 text-[12px] font-medium text-rose-200/90">
+                  <Tell tone="bad" className="mt-3" short="Nothing imported: one bad row fails the sheet">
                     Nothing was imported. One bad row fails the whole sheet — a partial import is a filing
                     with a transaction silently missing.
-                  </p>
+                  </Tell>
                   <ul className="mt-1 space-y-1 text-[11px] leading-relaxed text-white/70">
                     {importErrors.map((e) => (
                       <li key={`${e.line}-${e.message}`}>
@@ -184,21 +196,21 @@ export default function TaxPage() {
                   </ul>
                 </>
               ) : imported ? (
-                <p className="mt-3 text-[12px] text-white/70">
+                <Tell tone="good" className="mt-3" short={`${imported.lotEvents.length} lot and ${imported.income.length} income row(s) imported, marked supplied`}>
                   {imported.lotEvents.length} lot row(s) and {imported.income.length} income row(s) imported.
                   They are marked <code className="text-white/85">supplied</code> on every export — nothing
                   checked them.
-                </p>
+                </Tell>
               ) : null}
             </section>
           </div>
 
           <div className="space-y-4">
             <LedgerStatusCard read={ledger} />
-            <p className="text-[12px] leading-relaxed text-white/60">
+            <Tell tone="warn" short="Values in ETH: convert to fiat yourself">
               Values are in ETH, read from both legs of each trade. Most jurisdictions require fiat: convert
               with your own rates — nothing here converts silently.
-            </p>
+            </Tell>
             <TaxReportPanel report={report} />
           </div>
         </div>

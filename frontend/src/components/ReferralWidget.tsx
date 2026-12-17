@@ -4,6 +4,7 @@ import { isAddress } from 'viem';
 import { toFixedCut } from '../lib/formatting';
 import { usePublicClient } from 'wagmi';
 import { ArtImg } from './ArtImg';
+import { Tell } from './ui/Tell';
 import { SITE_URL, SITE_HOST, CHAIN_ID } from '../lib/constants';
 import { safeGetItem } from '../lib/storage';
 
@@ -187,7 +188,7 @@ export function ReferralWidget({
             stake qualifies — surface the requirement instead of implying anyone
             who shares a link earns. */}
         <p className="text-white/50 text-[11px] mb-4">
-          You earn a share of your referrals&rsquo; swap fees while you hold at least 1,000 TOWELI of staking power (boost counts).
+          Earn a share of referrals&rsquo; swap fees while holding at least 1,000 TOWELI staking power (boost counts).
         </p>
 
         {/* Stats */}
@@ -237,9 +238,9 @@ export function ReferralWidget({
                the hook refuses that write, but a form you cannot submit is a
                worse answer than a sentence saying why. */
             <div className="rounded-lg p-3 mb-5" style={{ background: 'rgba(255,211,124,0.08)', border: '1px solid rgba(255,211,124,0.3)' }}>
-              <p className="text-[12px]" style={{ color: '#FFD37C' }}>
+              <Tell tone="warn" short="Referrer not read: linking held back">
                 Could not read whether you already have a referrer — linking is held back until that answer lands.
-              </p>
+              </Tell>
             </div>
           ) : hasReferrer && referrer ? (
             <div className="rounded-lg p-3 mb-5 flex items-center justify-between flex-wrap gap-2"
@@ -282,9 +283,11 @@ export function ReferralWidget({
                 <p className="text-[11px] text-white/55 mt-1">Verifying address...</p>
               )}
               {refInputValid && !refChecking && refIsContract && (
-                <p role="alert" className="text-[11px] text-warning mt-1">
-                  Referrer must be an EOA (wallet), not a contract. Linking a contract may forfeit rewards.
-                </p>
+                <div role="alert" className="mt-1">
+                  <Tell tone="bad" short="A contract, not a wallet: may forfeit rewards">
+                    Referrer must be an EOA (wallet), not a contract. Linking a contract may forfeit rewards.
+                  </Tell>
+                </div>
               )}
             </div>
           )

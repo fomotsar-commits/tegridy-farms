@@ -1,0 +1,174 @@
+/* The short forms (components/ui/Tell.tsx) and the pour (components/pour/). Imported by main.tsx:
+   a stylesheet that arrives with a lazy chunk fails the build (scripts/check-dist-graph.mjs). */
+
+/* ── Tell: a line in a few words, the whole of it one press away. ── */
+.tell { --tell: rgba(255, 255, 255, 0.72); margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--tell); overflow-wrap: anywhere; }
+.tell[data-tone='warn'] { --tell: #f6c177; }
+.tell[data-tone='bad'] { --tell: #ff9f93; }
+.tell[data-tone='good'] { --tell: #7fe3a4; }
+.tell > summary,
+p.tell { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+p.tell { min-height: 28px; }
+.tell > summary { cursor: pointer; list-style: none; user-select: none; }
+.tell > summary::-webkit-details-marker { display: none; }
+.tell > summary > svg { opacity: 0.6; margin-left: -2px; }
+.tell-short { min-width: 0; font-weight: 600; }
+.tell-mark { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tell); }
+.tell[data-tone='warn'] .tell-mark,
+.tell[data-tone='bad'] .tell-mark { border-radius: 1px; transform: rotate(45deg); }
+.tell-full { padding: 0 0 10px 15px; color: rgba(255, 255, 255, 0.78); font-size: 12.5px; line-height: 1.5; }
+.tell-full > * + * { margin-top: 6px; }
+
+/* ── Stat (`.fig-*`: index.css has a `.stat-value` of its own): one number with its name. ── */
+/* By the card's own width, not the screen's: the same card is a page's on a phone and a narrow column on the home's desktop. */
+.fig-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(106px, 100%), 1fr)); gap: 8px; }
+/* Four numbers stand two by two until all four fit on one line (440px), never three and one. */
+.fig-grid:has(> :nth-child(4):last-child) { grid-template-columns: repeat(auto-fit, minmax(max(100px, min(50% - 4px, (440px - 100%) * 999)), 1fr)); }
+.fig { position: relative; min-width: 0; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(0, 0, 0, 0.36); border-radius: 12px; }
+.fig:has(> details[open]) { grid-column: 1 / -1; }
+.fig > details > summary,
+.fig-face { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 62px; padding: 9px 10px; }
+.fig > details .fig-label { padding-right: 14px; }
+.fig > details > summary { cursor: pointer; list-style: none; user-select: none; }
+.fig > details > summary::-webkit-details-marker { display: none; }
+.fig > details > summary > svg { position: absolute; right: 8px; top: 10px; opacity: 0.5; }
+.fig-label { font-size: 11px; line-height: 1.2; color: rgba(255, 255, 255, 0.62); }
+.fig-value { font-size: 16px; line-height: 1.2; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fig-unit { display: block; margin-top: 1px; font-size: 11px; font-weight: 500; opacity: 0.72; }
+.fig-full { padding: 0 12px 12px; font-size: 12.5px; line-height: 1.5; color: rgba(255, 255, 255, 0.78); }
+.fig-full > * + * { margin-top: 6px; }
+.fig[data-tone='warn'] .fig-value { color: #f6c177; }
+.fig[data-tone='bad'] .fig-value { color: #ff9f93; }
+.fig[data-tone='good'] .fig-value { color: #7fe3a4; }
+.fig-meter { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, 0.1); }
+.fig-meter::after { content: ''; position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--m, 0)); background: #7fe3a4; transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
+.fig[data-tone='warn'] .fig-meter::after { background: #f6c177; }
+.fig[data-tone='bad'] .fig-meter::after { background: #ff9f93; }
+.fig-action { padding: 0 8px 10px; }
+
+/* On a drawing sheet: square, in the sheet's own inks. */
+.dwg .tell { --tell: var(--dwg-soft); }
+.dwg .tell[data-tone='warn'] { --tell: var(--dwg-warn); }
+.dwg .tell[data-tone='bad'] { --tell: var(--dwg-bad); }
+.dwg .tell[data-tone='good'] { --tell: #6fe09a; }
+.dwg .tell-full { color: var(--dwg-soft); }
+.dwg .fig { border-radius: 0; border-color: var(--dwg-line-2); background: rgba(5, 8, 15, 0.6); }
+.dwg .fig-label { font: 500 10.5px/1.25 var(--font-family-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--dwg-dim); }
+.dwg .fig-value { color: var(--dwg-ink); }
+.dwg .fig-full { color: var(--dwg-soft); }
+
+/* ── The pour (components/pour/PourTank.tsx): a tank, a tap for each coin, the gate between them. ── */
+.pour { position: relative; width: 100%; max-width: 560px; margin: 0 auto; height: 250px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pour[data-sealed]:not([data-tall]) { height: 150px; }
+.pour > canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.pour-tap {
+  position: absolute; top: 0; width: 56px; height: 56px; margin-left: -28px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer;
+  touch-action: none; transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pour-tap[data-on] { transform: scale(0.92); }
+.pour-tap[aria-disabled='true'] { opacity: 0.5; }
+.pour-ring {
+  position: absolute; inset: 0; border-radius: 50%; padding: 3px;
+  background: conic-gradient(hsl(var(--hue) 80% 66%) calc(var(--lv, 0) * 1turn), rgba(245, 228, 184, 0.22) 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+}
+.pour-face {
+  position: absolute; inset: 6px; display: grid; place-items: center; overflow: hidden; border-radius: 50%;
+  font: 900 18px/1 var(--font-family-heading, inherit); color: #05080f; background: radial-gradient(circle at 32% 26%, hsl(var(--hue) 92% 82%), hsl(var(--hue) 66% 54%) 70%);
+}
+.pour-face img { width: 100%; height: 100%; object-fit: cover; }
+.pour-tap::after {
+  content: ''; position: absolute; left: 50%; top: 100%; width: 12px; height: 8px; margin-left: -6px; border: 1.2px solid rgba(245, 228, 184, 0.6); border-top: 0; background: rgba(28, 34, 44, 0.95);
+}
+.pour-tap[data-on] .pour-ring { filter: drop-shadow(0 0 10px hsl(var(--hue) 80% 62%)); }
+/* The taps breathe until one is used: the only instruction is that they ask to be held. */
+@media (prefers-reduced-motion: no-preference) {
+  .pour[data-level-a='0.000'][data-level-b='0.000'] .pour-tap:not([aria-disabled='true'], [data-on]) { animation: pour-ask 1.9s ease-in-out infinite; }
+  .pour[data-level-a='0.000'][data-level-b='0.000'] [data-side='b'] .pour-tap:not([aria-disabled='true'], [data-on]) { animation-delay: 0.28s; }
+}
+@keyframes pour-ask { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(5px) scale(0.97); } }
+.pour-grip { position: absolute; width: 96px; height: 44px; margin: -22px 0 0 -48px; cursor: ns-resize; touch-action: none; }
+.pour-grip::before, .pour-grip::after { content: ''; position: absolute; left: 50%; width: 34px; height: 2px; margin-left: -17px; border-radius: 2px; background: rgba(255, 255, 255, 0.9); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.7); }
+.pour-grip::before { top: 18px; }
+.pour-grip::after { top: 24px; }
+.pour-grip > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+.pour-grip:has(> input:focus-visible) { outline: 2px solid rgba(255, 255, 255, 0.85); outline-offset: 2px; border-radius: 8px; }
+
+/* The two boxes under the tank, each under its own water. */
+.pour-boxes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; max-width: 560px; margin: 0 auto; }
+.pour-boxes label { margin: 0; }
+/* 25%, 50%, 75% of a side, three across under a box half a phone wide. */
+.pour-boxes .pct-part { min-width: 0; padding-left: 0; padding-right: 0; justify-content: center; text-align: center; }
+
+/* ── The needle (components/pour/PriceNeedle.tsx). ── */
+.needle { max-width: 560px; margin: 0 auto; }
+.needle-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; }
+.needle-price { min-width: 0; font-size: 14px; font-weight: 700; color: #fff; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.needle-snap { flex: none; min-height: 44px; padding: 0 4px; border: 0; background: none; color: #7fe3a4; font-size: 12.5px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.needle-snap:disabled { opacity: 0.45; cursor: default; }
+.needle-scale {
+  position: relative; height: 16px; border-radius: 3px; overflow: hidden; border: 1px solid rgba(245, 228, 184, 0.24);
+  background: repeating-linear-gradient(90deg, rgba(245, 228, 184, 0.16) 0 1px, transparent 1px 5%), rgba(5, 8, 15, 0.7);
+}
+.needle-band { position: absolute; top: 0; bottom: 0; left: calc(var(--lo) * 100%); width: calc((var(--hi) - var(--lo)) * 100%); background: rgba(34, 197, 94, 0.28); }
+.needle-mid { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: rgba(245, 228, 184, 0.6); }
+.needle-hand { position: absolute; top: -2px; bottom: -2px; left: calc(var(--at) * 100%); width: 3px; margin-left: -1.5px; border-radius: 2px; background: #7fe3a4; box-shadow: 0 0 10px rgba(127, 227, 164, 0.8); transition: left 0.45s cubic-bezier(0.34, 1.4, 0.5, 1), background 0.2s; }
+.needle[data-off] .needle-scale { border-color: rgba(246, 193, 119, 0.6); }
+.needle[data-off] .needle-hand { background: #f6c177; box-shadow: 0 0 10px rgba(246, 193, 119, 0.8); }
+.needle[data-blank] .needle-band { opacity: 0.35; }
+.dwg .needle-price { color: var(--dwg-ink); }
+
+/* A coin as a disc: its picture, or its first letter on its own colour. */
+.coin-disc { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; overflow: hidden; border-radius: 50%; font: 900 12px/1 var(--font-family-heading, inherit); color: #05080f; background: radial-gradient(circle at 32% 26%, hsl(var(--hue) 92% 82%), hsl(var(--hue) 66% 54%) 70%); }
+.coin-disc img { width: 100%; height: 100%; object-fit: cover; }
+
+/* The tank you take out of: each coin on the glass of its own half. */
+.drain { position: relative; max-width: 560px; margin: 0 auto; }
+.drain > .coin-disc { position: absolute; top: 50%; left: 25.5%; width: 46px; height: 46px; font-size: 18px; transform: translate(-50%, -50%); box-shadow: 0 0 0 3px rgba(5, 8, 15, 0.55); pointer-events: none; }
+.drain > .coin-disc:last-child { left: 71%; }
+
+/* The coins a pool can be paired with: a row of chips, each a real radio button. */
+.coin-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Long chips (a pair and its fee) in a narrow card keep to one line that slides, so the tank stays on the first screen. The
+   negative margin lets a chip run off the card's edge, which says there is more. */
+.chip-room { container-type: inline-size; }
+@container (max-width: 480px) {
+  .coin-chips[data-slide] { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; margin-inline: -16px; padding: 3px 16px; scroll-padding-inline: 16px; }
+  .coin-chips[data-slide]::-webkit-scrollbar { display: none; }
+  .coin-chips[data-slide] > * { flex: none; }
+}
+.coin-chip { position: relative; display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 13px 0 9px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 999px; background: rgba(5, 8, 15, 0.62); color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; transition: border-color 0.18s, background 0.18s, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1); }
+.coin-chip:active { transform: scale(0.96); }
+.coin-chip:hover { border-color: hsl(var(--hue) 80% 66% / 0.8); }
+.coin-chip:is(:has(:checked), [data-on]) { border-color: hsl(var(--hue) 80% 66%); background: hsl(var(--hue) 60% 30% / 0.6); box-shadow: inset 0 0 0 1px hsl(var(--hue) 80% 66%); }
+.coin-chip:has(:focus-visible) { outline: 2px solid rgba(255, 255, 255, 0.85); outline-offset: 2px; }
+.coin-chip > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+
+/* ── The pair board (lp/CreatePoolCard.tsx): one tile a coin, taken or free. ── */
+.pair-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 8px; }
+.pair-tile {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 10px; min-height: 84px; padding: 11px 12px; text-align: left; overflow: hidden;
+  border: 1px solid var(--dwg-line-2, rgba(255, 255, 255, 0.2)); background: rgba(5, 8, 15, 0.62); color: inherit; transition: border-color 0.18s, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+button.pair-tile { cursor: pointer; }
+button.pair-tile:disabled { opacity: 0.5; cursor: default; }
+button.pair-tile:not(:disabled):hover { border-color: hsl(var(--hue) 80% 66%); transform: translateY(-2px); }
+button.pair-tile:not(:disabled):active { transform: scale(0.98); }
+/* Its water: a taken pair's tank is full, a free one is dry. */
+.pair-tile::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: linear-gradient(hsl(var(--hue) 72% 60% / 0.5), hsl(var(--hue) 72% 30% / 0.32)); border-top: 1.5px solid hsl(var(--hue) 84% 74% / 0.8); transition: height 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
+.pair-tile[data-taken]::before { height: 42%; }
+.pair-tile:not([data-taken])::before { border-top-width: 0; }
+button.pair-tile:not([data-taken], :disabled):hover::before { height: 14%; border-top-width: 1.5px; }
+.pair-tile > * { position: relative; }
+.pair-tile-name { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 800; line-height: 1.1; }
+.pair-tile-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; width: 100%; }
+.pair-tile-act { flex: none; font-size: 12px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+.pair-tile-say { font-size: 12px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+.pair-tile[data-warned] .pair-tile-say { color: #f6c177; }
+
+/* ── The networks the venue has pools on, in one row on every pools page (components/pools/PoolNetworks.tsx). ── */
+.pool-nets { display: flex; flex-wrap: wrap; gap: 1px; background: var(--dwg-line-2, rgba(255, 255, 255, 0.2)); border-top: 1px solid var(--dwg-line-2, rgba(255, 255, 255, 0.2)); border-bottom: 1px solid var(--dwg-line-2, rgba(255, 255, 255, 0.2)); }
+.pool-net { flex: 1 1 108px; display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 48px; padding: 0 6px; background: #0a0f1a; color: rgba(255, 255, 255, 0.82); font-size: 13px; font-weight: 700; transition: background 0.18s, color 0.18s; }
+.pool-net:hover { background: #111a2b; color: #fff; }
+.pool-net[aria-current] { background: var(--dwg-ink, #f5e4b8); color: #05080f; }
+.pool-net:focus-visible { outline: 2px solid #7fe3a4; outline-offset: -3px; }

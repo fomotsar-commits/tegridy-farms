@@ -214,7 +214,7 @@ export function HoldButton({ label, busyLabel = null, disabled = false, onHeld, 
     if (off) return;
     const b = btn.current;
     const root = lines?.current ?? null;
-    lineEls.current = root ? Array.from(root.querySelectorAll<HTMLElement>(LINE_SELECTOR)).filter((el) => !b || !el.contains(b)) : [];
+    lineEls.current = root ? Array.from(root.querySelectorAll<HTMLElement>(LINE_SELECTOR)).filter((el) => (!b || !el.contains(b)) && el.closest('details:not([open])') === null) : [];
     litCount.current = 0;
     if (!hold.press(performance.now())) return;
     by.current = input;

@@ -10,6 +10,7 @@ import { getBungalowIdentity } from '../lib/bungalows';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { CardArt } from '../components/ui/CardArt';
 import { FinePrint } from '../components/ui/FinePrint';
+import { Tell } from '../components/ui/Tell';
 
 // PUBLIC TOKEN SCANNER — a free, shareable, standalone magnet tool.
 //
@@ -204,9 +205,11 @@ export default function ScannerPage() {
               the enumeration cut. On Ethereum, "you pasted a wallet" now has its own
               message (the 422 path), so this card no longer has to carry that guess
               as its headline explanation. */}
-          <p className="mt-2 text-text-muted">
-            Double-check the address is a token, not a wallet or an NFT. A fully-burned supply also reads this way.
-          </p>
+          <div className="mt-2 text-text-muted">
+            <Tell short="Check it is a token, not a wallet">
+              Double-check the address is a token, not a wallet or an NFT. A fully-burned supply also reads this way.
+            </Tell>
+          </div>
         </StateCard>
       )}
 

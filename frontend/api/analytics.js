@@ -43,9 +43,12 @@
 // and logs once per instance; the stored batch stands.
 
 import { createClient } from "@supabase/supabase-js";
-import { checkRateLimit } from "./_lib/ratelimit.js";
+import { checkRateLimit, checkGlobalLimit } from "./_lib/ratelimit.js";
 import { logSafe } from "./_lib/logSafe.js";
 import { purgeExpiredAnalyticsEvents } from "./_lib/errorPurge.js";
+import { containsAddress } from "./_lib/addressShape.js";
+import { analyticsChangeOpen } from "./_lib/analyticsPolicy.js";
+import { bumpUsageCount } from "./_lib/usageCount.js";
 
 // The client batches up to 200 events; each is small. 64 KB is generous for a
 // full batch and still bounds a hostile caller.
@@ -91,37 +94,17 @@ function setCors(req, res) {
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
 }
 
-const EVM_ADDRESS = /0x[a-fA-F0-9]{40}/;
-// Whole-value base58 test. Anchored, so a long ordinary string containing a
-// 32-char alphanumeric run does NOT trip it — that substring behaviour is
-// exactly why this check lives here and not in a database CHECK constraint.
-const SOLANA_PUBKEY = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-
-/**
- * True if any string anywhere in `value` looks like a wallet address.
- * Walks nested objects/arrays because `properties` is caller-shaped.
- * Exported for tests — the privacy promise is the thing most worth pinning.
- */
-export function containsAddress(value, depth = 0) {
-  if (depth > 6) return false; // bounded: a hostile payload can nest arbitrarily
-  if (typeof value === "string") {
-    return EVM_ADDRESS.test(value) || SOLANA_PUBKEY.test(value.trim());
-  }
-  if (Array.isArray(value)) return value.some((v) => containsAddress(v, depth + 1));
-  if (value && typeof value === "object") {
-    // AUDIT FIX TF-034: scan KEYS as well as values. `properties` is
-    // caller-shaped, so an address can just as easily be a key
-    // (`{"0xabc…": 1}`) as a value — and a key-only address used to sail
-    // straight through this gate into the analytics table.
-    return (
-      Object.keys(value).some((k) => containsAddress(k, depth + 1)) ||
-      Object.values(value).some((v) => containsAddress(v, depth + 1))
-    );
-  }
-  return false;
-}
+// The rule lives in _lib/addressShape.js, shared with the browser's track(), which
+// drops such an event before it is sent. Keys are scanned too (TF-034). The base58
+// test is whole-value, which is why it lives here and not in a database CHECK.
+// Re-exported for the tests here: the privacy promise is the thing most worth pinning.
+export { containsAddress };
 
 const MAX_EVENTS_PER_BATCH = 200;
+/** The browser's id for one event (analytics.ts): a resend of it is stored once (migration 038). */
+const EVENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The visit total's ceiling, for every visitor together: far above real traffic, it bounds a flood. */
+const VISITS_PER_MINUTE = 600;
 
 /** The backstop purge runs at most this often per instance; the hourly workflow is the main one. */
 const PURGE_EVERY_MS = 60 * 60_000;
@@ -179,6 +162,10 @@ export function validateEvent(e) {
 
   const ts = typeof timestamp === "string" ? Date.parse(timestamp) : NaN;
   if (!Number.isFinite(ts)) return { ok: false, reason: "bad-timestamp" };
+  const { eventId } = e;
+  if (eventId !== undefined && (typeof eventId !== "string" || !EVENT_ID.test(eventId))) {
+    return { ok: false, reason: "bad-event-id" };
+  }
 
   return {
     ok: true,
@@ -186,14 +173,62 @@ export function validateEvent(e) {
       event,
       properties: props,
       session_id: sessionId,
-      occurred_at: new Date(ts).toISOString(),
+      // The browser's clock, kept beside the server's (occurred_at is stamped on receipt).
+      client_occurred_at: new Date(ts).toISOString(),
+      client_event_id: eventId === undefined ? null : eventId.toLowerCase(),
     },
   };
+}
+
+/**
+ * What a batch stores: the server's time in occurred_at for every row, the browser's kept
+ * beside it. A repeated event id, in this batch or an earlier one, is dropped by the
+ * upsert's ON CONFLICT DO NOTHING (migration 038's unique index).
+ */
+export function rowsToStore(valid, receivedAtIso) {
+  return valid.map((r) => ({ ...r, occurred_at: receivedAtIso }));
+}
+
+/** The shape before migration 038: the browser's time in occurred_at, no event id. */
+export function legacyRow(r) {
+  return { event: r.event, properties: r.properties, session_id: r.session_id, occurred_at: r.client_occurred_at };
+}
+
+/** PostgREST's answer while 038's two columns or its unique index are missing. */
+export function isBefore038(error) {
+  const code = String(error?.code ?? "");
+  const msg = String(error?.message ?? "");
+  return code === "PGRST204" || code === "42703" || code === "42P10" || /client_event_id|client_occurred_at/.test(msg);
+}
+
+let before038Warned = false;
+
+/**
+ * The visit total (src/lib/visitCount.ts): one bare POST per page load, sent without consent
+ * because it carries nothing. Nothing is read from the request but its origin; no per-visitor
+ * limit (that would read the IP), only one ceiling for everyone. Nothing counted before the
+ * Privacy page's date.
+ */
+async function countVisit(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST, OPTIONS");
+    return res.status(405).json({ error: "Method not allowed" });
+  }
+  if (!buildAllowedOrigins().has(req.headers?.origin || "")) {
+    return res.status(403).json({ error: "Origin not allowed" });
+  }
+  if (!analyticsChangeOpen(Date.now())) return res.status(204).end();
+  const underCap = await checkGlobalLimit(res, { limit: VISITS_PER_MINUTE, windowSec: 60, identifier: "visit" });
+  if (!underCap) return;
+  await bumpUsageCount("visit", "", { supabaseUrl: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_KEY });
+  return res.status(204).end();
 }
 
 export default async function handler(req, res) {
   setCors(req, res);
   if (req.method === "OPTIONS") return res.status(200).end();
+  if (req.query?.visit === "1") return countVisit(req, res);
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST, OPTIONS");
     return res.status(405).json({ error: "Method not allowed" });
@@ -240,7 +275,17 @@ export default async function handler(req, res) {
     return res.status(200).json({ accepted: 0, rejected: events.length, reasons: rejected });
   }
 
-  const { error } = await db.from("analytics_events").insert(rows);
+  const stored = rowsToStore(rows, new Date().toISOString());
+  let { error } = await db
+    .from("analytics_events")
+    .upsert(stored, { onConflict: "client_event_id", ignoreDuplicates: true });
+  if (error && isBefore038(error)) {
+    if (!before038Warned) {
+      before038Warned = true;
+      console.error("[analytics] migration 038 is not applied: storing the old shape (browser time, no event id, repeats kept).");
+    }
+    ({ error } = await db.from("analytics_events").insert(rows.map(legacyRow)));
+  }
   if (error) {
     console.error("[analytics] insert failed:", logSafe(error.message));
     // 503 rather than 500: the client re-queues (bounded at 200) and a later

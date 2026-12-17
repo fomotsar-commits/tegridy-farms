@@ -34,6 +34,7 @@ import { useCurveIdentity } from '../../hooks/useCurveIdentity';
 import { useReceiptOutcome } from '../../hooks/useReceiptOutcome';
 import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 import { CardArt } from '../ui/CardArt';
+import { Tell } from '../ui/Tell';
 
 /** Completes "…before you send it again: if it landed, ___" per action. */
 const REPEAT_COST: Record<string, string> = {
@@ -291,11 +292,11 @@ export function CurveTradeView({
 
       {deferredGraduation && (
         <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(52,211,153,0.08)', border: '1px solid rgba(52,211,153,0.25)' }}>
-          <p className="text-emerald-200/90 text-[12px] leading-relaxed">
+          <Tell tone="good" short="Target hit. Buys closed, sells still work">
             The curve hit its raise target but graduation hasn't been finalized yet. Buys are
             closed (the contract rejects them); sells still work. Anyone may finalize —
             it seeds our own pool and burns the LP.
-          </p>
+          </Tell>
           {onFinalizeGraduation && (
             <button
               type="button"
@@ -393,10 +394,10 @@ export function CurveTradeView({
         {actionLabel}
       </button>
       {side === 'sell' && needsApproval && (
-        <p className="text-white/50 text-[11px] leading-snug">
+        <Tell short="One-time unlimited approval. Revoke any time">
           Approval grants the launcher an unlimited {tokenSymbol} allowance (one transaction,
           never repeated). Revoke any time from your wallet's token approvals.
-        </p>
+        </Tell>
       )}
     </m.div>
   );

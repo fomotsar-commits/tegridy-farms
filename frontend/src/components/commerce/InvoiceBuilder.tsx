@@ -21,6 +21,7 @@ import { CopyButton } from '../ui/CopyButton';
 import { ProofOfPaymentPanel } from './ProofOfPaymentPanel';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 
 // The merchant's side: SIGN a debt, hand out the link, then read the chain.
 //
@@ -382,9 +383,7 @@ export function InvoiceBuilder({ fetchImpl }: { fetchImpl?: typeof fetch }) {
         <section className="relative isolate rounded-xl border border-amber-400/30 bg-amber-400/[0.06] p-4">
           <CardArt pageId="checkout" idx={9} />
           <p className="text-[13px] leading-relaxed text-white/85">{mint.detail}</p>
-          <p className="mt-2 text-[12px] leading-relaxed text-white/60">
-            Nothing was signed and nothing was sent anywhere. Press the button again when you are ready.
-          </p>
+          <p className="mt-2 text-[12px] leading-relaxed text-white/60">Nothing was signed and nothing was sent anywhere.</p>
         </section>
       ) : null}
 
@@ -514,9 +513,11 @@ export function InvoiceBuilder({ fetchImpl }: { fetchImpl?: typeof fetch }) {
         <section className="relative isolate rounded-xl border border-amber-400/30 bg-amber-400/[0.06] p-4">
           <CardArt pageId="checkout" idx={11} />
           <p className="text-[13px] leading-relaxed text-white/85">{publish.detail}</p>
-          <p className="mt-2 text-[13px] leading-relaxed text-white/75">
-            The short-link store is not on this deployment. The signed link above works without it.
-          </p>
+          <div className="mt-2 text-[13px] leading-relaxed text-white/75">
+            <Tell short="No short link here: the signed link works">
+              The short-link store is not on this deployment. The signed link above works without it.
+            </Tell>
+          </div>
           {publish.operatorStep ? (
             <FinePrint summary="For the operator" className="mt-1">
               <p>Operator: {publish.operatorStep}</p>
@@ -560,10 +561,12 @@ export function InvoiceBuilder({ fetchImpl }: { fetchImpl?: typeof fetch }) {
           ) : claims.kind === 'failed' ? (
             <p className="mt-2 text-[13px] leading-relaxed text-amber-200/85">{claims.detail}</p>
           ) : claims.rows.length === 0 ? (
-            <p className="mt-2 text-[13px] leading-relaxed text-white/75">
-              The record answered and nobody has reported a payment against this invoice. That is an answer,
-              not an outage.
-            </p>
+            <div className="mt-2 text-[13px] leading-relaxed text-white/75">
+              <Tell short="No payment reported yet">
+                The record answered and nobody has reported a payment against this invoice. That is an answer,
+                not an outage.
+              </Tell>
+            </div>
           ) : (
             <>
               <p className="mt-2 text-[12px] leading-relaxed text-amber-200/85">{claims.notice}</p>

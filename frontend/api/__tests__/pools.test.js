@@ -313,42 +313,66 @@ const byteOrder = (a, b) => (Buffer.compare(Buffer.from(base58.decode(a)), Buffe
 /** `n` pools paired with `quote`, pool i holding `amount(i)` of it. `first` chooses where their addresses sort. */
 const poolsOf = (quote, n, amount, first) => Array.from({ length: n }, (_, i) => ({ address: k(i, first), quote, vault: k(i, first + 1), amount: amount(i) }));
 
+/** A pool account's 637 bytes, as the pool program writes them: its tag, vaults, LP mint and mints. */
+function poolBytes({ vaults, mints, lp = k(0, 201) }) {
+  const d = Buffer.alloc(637);
+  Buffer.from([247, 237, 227, 245, 215, 195, 222, 70]).copy(d, 0);
+  for (const [at, key] of [[72, vaults[0]], [104, vaults[1]], [136, lp], [168, mints[0]], [200, mints[1]]]) Buffer.from(base58.decode(key)).copy(d, at);
+  return d;
+}
+/**
+ * getProgramAccounts as the RPC answers it: the accounts every filter matches (`dataSize`,
+ * `memcmp` at its offset), each as the `dataSlice` it asked for.
+ */
+function scanAnswer(params, accounts) {
+  const { dataSlice, filters } = params[1];
+  const tests = filters.map((f) => {
+    if (f.dataSize !== undefined) return (d) => d.length === f.dataSize;
+    const want = Buffer.from(base58.decode(f.memcmp.bytes));
+    return (d) => want.equals(d.subarray(f.memcmp.offset, f.memcmp.offset + want.length));
+  });
+  return accounts
+    .filter((a) => tests.every((t) => t(a.data)))
+    .map((a) => ({ pubkey: a.pubkey, account: { data: [b64(a.data.subarray(dataSlice.offset, dataSlice.offset + dataSlice.length)), "base64"], owner: "x", lamports: 1 } }));
+}
+
 /**
  * A fake chain that knows which PAIR each pool is. `pools`: [{ address, quote, vault,
- * amount, token?, vaultOwner? }]: `quote` is the coin's mint, `token` the other side
- * (the chain's `token` unless given), `vaultOwner` the program the coin's vault is under
- * (the coin's own unless given; null = no such account). A scan gets only the pools of
- * the exact pair it filtered on, both mint slots in byte order, as the real RPC answers.
- * `failScan` / `failRank`: a coin's mint whose scan, or whose vault read, errors.
+ * amount, token?, vaultOwner?, tokenVault?, tokenAmount?, tokenVaultOwner? }]: `quote` is
+ * the other side's mint (a pairing coin, or not), `token` the token's side (the chain's
+ * `token` unless given), `vaultOwner` the program the `quote` side's vault is under (the
+ * coin's own unless given; null = no such account), and `tokenVault` the token side's
+ * vault, holding `tokenAmount` under `tokenVaultOwner` (the token's mint program unless
+ * given; null = no such account; no `tokenVault`: one shared key the chain does not hold).
+ * Each pool is its real bytes, both mints in byte order, and a scan gets the pools its
+ * filters match, as the real RPC answers. `failScan`: a mint whose scans error;
+ * `failSlot`: a mint slot's offset whose scans error; `failRank`: a mint whose vault reads error.
  */
-function pairChain({ token = TOKEN_X, mint = { owner: TOKEN, data: mintBytes() }, pools = [], failScan = null, failRank = null } = {}) {
+function pairChain({ token = TOKEN_X, mint = { owner: TOKEN, data: mintBytes() }, pools = [], failScan = null, failSlot = null, failRank = null } = {}) {
   const down = { ok: false, status: 500, headers: { get: () => null }, body: null, text: async () => "" };
-  const pairs = new Map();
-  const pairOf = (p) => {
-    const key = `${p.token ?? token}|${p.quote}`;
-    if (!pairs.has(key)) pairs.set(key, byteOrder(p.token ?? token, p.quote));
-    return pairs.get(key);
-  };
-  const byVault = new Map(pools.map((p) => [p.vault, p]));
-  const other = base58.decode(k(0, 200));
+  const other = k(0, 200);
+  const vaults = new Map();
+  const accounts = pools.map((p) => {
+    const t = p.token ?? token;
+    const [m0, m1] = byteOrder(t, p.quote);
+    const tokenVault = p.tokenVault ?? other;
+    vaults.set(p.vault, { mint: p.quote, owner: p.vaultOwner === null ? null : (p.vaultOwner ?? COIN_PROGRAM[p.quote]), amount: p.amount });
+    if (p.tokenVault) vaults.set(p.tokenVault, { mint: t, owner: p.tokenVaultOwner === null ? null : (p.tokenVaultOwner ?? mint.owner), amount: p.tokenAmount ?? 0 });
+    const vaultOf = (m) => (m === p.quote ? p.vault : tokenVault);
+    return { pubkey: p.address, data: poolBytes({ vaults: [vaultOf(m0), vaultOf(m1)], mints: [m0, m1] }) };
+  });
   return vi.fn(async (_url, init) => {
     const { method, params } = JSON.parse(init.body);
     if (method === "getAccountInfo") return reply({ context: { slot: 1 }, value: { owner: mint.owner, lamports: 1, data: [b64(mint.data), "base64"] } });
     if (method === "getProgramAccounts") {
-      const slot = (offset) => params[1].filters.find((f) => f.memcmp && f.memcmp.offset === offset)?.memcmp.bytes;
-      const [t0, t1] = [slot(168), slot(200)];
-      if (failScan && (t0 === failScan || t1 === failScan)) return down;
-      return reply(pools.filter((p) => pairOf(p)[0] === t0 && pairOf(p)[1] === t1).map((p) => {
-        // the slice is token0Vault | token1Vault: the coin's vault on the coin's side
-        const vault = base58.decode(p.vault);
-        const slice = p.quote === t0 ? [...vault, ...other] : [...other, ...vault];
-        return { pubkey: p.address, account: { data: [b64(Uint8Array.from(slice)), "base64"], owner: "x", lamports: 1 } };
-      }));
+      const slots = params[1].filters.filter((f) => f.memcmp && (f.memcmp.offset === 168 || f.memcmp.offset === 200)).map((f) => f.memcmp);
+      if (slots.some((m) => m.bytes === failScan || m.offset === failSlot)) return down;
+      return reply(scanAnswer(params, accounts));
     }
     if (method === "getMultipleAccounts") {
-      const asked = params[0].map((v) => byVault.get(v));
-      if (failRank && asked.some((p) => p && p.quote === failRank)) return down;
-      return reply({ context: { slot: 1 }, value: asked.map((p) => (p && p.vaultOwner !== null ? { owner: p.vaultOwner ?? COIN_PROGRAM[p.quote], lamports: 1, data: [b64(u64(p.amount)), "base64"] } : null)) });
+      const asked = params[0].map((v) => vaults.get(v));
+      if (failRank && asked.some((v) => v && v.mint === failRank)) return down;
+      return reply({ context: { slot: 1 }, value: asked.map((v) => (v && v.owner !== null ? { owner: v.owner, lamports: 1, data: [b64(u64(v.amount)), "base64"] } : null)) });
     }
     throw new Error(`unexpected ${method}`);
   });
@@ -374,17 +398,17 @@ describe("api/pools: the pairing coins", () => {
     // amounts of different coins are never compared.
     const usdc = [{ address: k(1, 20), quote: USDC, vault: k(1, 21), amount: 10n ** 15n }, { address: k(2, 20), quote: USDC, vault: k(2, 21), amount: 10n ** 12n }];
     const bayla = [{ address: k(1, 30), quote: BAYLA, vault: k(1, 31), amount: 3 }, { address: k(2, 30), quote: BAYLA, vault: k(2, 31), amount: 7 }];
-    // A TOKEN/JUNK pool: no scan asks for that pair, so it costs the answer nothing.
+    // A TOKEN/JUNK pool, an outside pair since 2026-12-15 (any token with any token): listed
+    // after every coin's pools, its huge JUNK amount weighing nothing.
     const junk = { address: k(1, 40), quote: JUNK, vault: k(1, 41), amount: 10n ** 18n };
     const f = pairChain({ pools: [junk, ...bayla, ...usdc, ...sol] });
     const res = await ask({ mint: TOKEN_X }, f);
     expect(res.statusCode).toBe(200);
-    expect(res.body.pools).toEqual([sol[1].address, sol[0].address, usdc[0].address, usdc[1].address, bayla[1].address, bayla[0].address]);
+    expect(res.body.pools).toEqual([sol[1].address, sol[0].address, usdc[0].address, usdc[1].address, bayla[1].address, bayla[0].address, junk.address]);
     expect(res.body.truncated).toBe(false);
-    // One scan per coin, each on BOTH mint slots, in byte order (the pair has only one).
-    const want = COINS.map((coin) => { const [a, b] = byteOrder(TOKEN_X, coin); return [{ offset: 168, bytes: a }, { offset: 200, bytes: b }]; });
-    expect(scannedPairs(f)).toHaveLength(COINS.length);
-    expect(scannedPairs(f)).toEqual(expect.arrayContaining(want));
+    // Two scans, the token in either mint slot (the pair has one order), each reading the vaults and the mints.
+    expect(scannedPairs(f)).toEqual([[{ offset: 168, bytes: TOKEN_X }], [{ offset: 200, bytes: TOKEN_X }]]);
+    for (const scan of calls(f, "getProgramAccounts")) expect(scan.params[1].dataSlice).toEqual({ offset: 72, length: 160 });
     for (const scan of calls(f, "getProgramAccounts")) {
       expect(scan.params[0]).toBe(mod.CP_SWAP_PROGRAM);
       expect(scan.params[1].filters).toContainEqual({ dataSize: 637 });
@@ -565,21 +589,25 @@ describe("api/pools: the pairing coins", () => {
     expect(res.body.pools).toEqual([usdcReal.address, usdcWrong.address, deep.address, shallow.address, empty.address, ...[wrong.address, missing.address].sort()]);
   });
 
-  it("one coin's scan or ranking failing is a 502, never the other coins' pools as if they were all", async () => {
+  it("either scan or one coin's ranking failing is a 502, never the other coins' pools as if they were all", async () => {
     // 150 SOL pools, so ranking takes two vault reads and only ONE of them fails.
     const pools = [...poolsOf(WSOL, 150, (i) => 1 + i, 10), ...poolsOf(USDC, 1, () => 1, 20), ...poolsOf(BAYLA, 1, () => 1, 30)];
-    for (const what of ["failScan", "failRank"]) {
-      for (const coin of [USDC, BAYLA, WSOL]) {
-        mod.__resetPoolIndexCache();
-        const res = await ask({ mint: TOKEN_X }, pairChain({ pools, [what]: coin }));
-        expect(res.statusCode, `${what} ${coin}`).toBe(502);
-        expect(res.body.pools, `${what} ${coin}`).toBeUndefined();
-        // The failure was not remembered: the next question reads the chain again.
-        const again = await ask({ mint: TOKEN_X }, pairChain({ pools: pools.slice(-2) }));
-        expect(again.statusCode).toBe(200);
-        expect(again.body.pools).toEqual(addresses(pools.slice(-2)));
-      }
+    // An ordinary token's two scans (one per mint slot), then each coin's vault read.
+    for (const fail of [{ failSlot: 168 }, { failSlot: 200 }, ...[USDC, BAYLA, WSOL].map((coin) => ({ failRank: coin }))]) {
+      mod.__resetPoolIndexCache();
+      const res = await ask({ mint: TOKEN_X }, pairChain({ pools, ...fail }));
+      expect(res.statusCode, JSON.stringify(fail)).toBe(502);
+      expect(res.body.pools, JSON.stringify(fail)).toBeUndefined();
+      // The failure was not remembered: the next question reads the chain again.
+      const again = await ask({ mint: TOKEN_X }, pairChain({ pools: pools.slice(-2) }));
+      expect(again.statusCode).toBe(200);
+      expect(again.body.pools).toEqual(addresses(pools.slice(-2)));
     }
+    // A pairing coin is still one scan per coin above it: one of them failing is a 502 too.
+    mod.__resetPoolIndexCache();
+    const coin = await ask({ mint: BAYLA }, pairChain({ token: BAYLA, mint: { owner: TOKEN22, data: mintBytes(300) }, pools: poolsOf(WSOL, 1, () => 1, 10), failScan: USDC }));
+    expect(coin.statusCode).toBe(502);
+    expect(coin.body.pools).toBeUndefined();
   });
 
   it("more pools than it can rank with ONE coin is a 502; the limit is per coin, not on the sum", async () => {
@@ -604,16 +632,17 @@ describe("api/pools: the pairing coins", () => {
     const f = pairChain({ pools });
     const res = await ask({ mint: TOKEN_X }, f);
     expect(res.statusCode).toBe(200);
-    expect(budgetCharges()).toEqual(["pools-precheck", ...COINS.map(() => "pools")]);
+    // An ordinary token is two scans (its mint in either slot), whatever it is paired with.
+    expect(budgetCharges()).toEqual(["pools-precheck", "pools", "pools"]);
     expect(rate.checkRateLimit).toHaveBeenCalledTimes(1);
-    expect(visitorCharges()).toEqual([COINS.length]);
+    expect(visitorCharges()).toEqual([2]);
 
     // A repeat question is a cache hit: no upstream call and no charge, however many coins.
     const n = f.mock.calls.length;
     const again = await ask({ mint: TOKEN_X }, f);
     expect(again.body.pools).toEqual(res.body.pools);
     expect(f.mock.calls.length).toBe(n);
-    expect(budgetCharges()).toHaveLength(COINS.length + 1);
+    expect(budgetCharges()).toHaveLength(3);
     expect(rate.checkRateLimit).toHaveBeenCalledTimes(1);
 
     // An LP-mint lookup is one scan: one charge, to the budget and to the visitor.
@@ -628,11 +657,11 @@ describe("api/pools: the pairing coins", () => {
     await ask({ mint: BAYLA }, pairChain({ token: BAYLA }));
     expect(visitorCharges()).toEqual([2]);
 
-    // The budget runs out on the THIRD scan's charge: no scan at all is sent.
+    // The budget runs out on the SECOND scan's charge: no scan at all is sent.
     mod.__resetPoolIndexCache();
     let charged = 0;
     rate.checkGlobalLimit.mockImplementation(async (r, o) => {
-      if (o.identifier === "pools" && ++charged === 3) { r.status(503).json({ error: "busy" }); return false; }
+      if (o.identifier === "pools" && ++charged === 2) { r.status(503).json({ error: "busy" }); return false; }
       return true;
     });
     const g = pairChain({ pools });
@@ -663,9 +692,9 @@ describe("api/pools: the pairing coins", () => {
     };
     try {
       const statuses = [];
-      for (let i = 0; i < 18; i++) statuses.push(await from("203.0.113.7", k(i, 30)));
-      // 17 ordinary tokens are 119 scans of the 120; the 18th would be 126.
-      expect(statuses).toEqual([...Array(17).fill(200), 429]);
+      for (let i = 0; i < 61; i++) statuses.push(await from("203.0.113.7", k(i, 30)));
+      // 60 ordinary tokens are 120 scans of the 120 (two each); the 61st would be 122.
+      expect(statuses).toEqual([...Array(60).fill(200), 429]);
       // Another address has its own 120, and the site's budget is far from spent.
       expect(await from("198.51.100.9", k(99, 30))).toBe(200);
     } finally {
@@ -687,11 +716,88 @@ describe("api/pools: the pairing coins", () => {
   });
 });
 
+// ── Any two tokens (owner, 2026-12-15): a token's pools with tokens that are no pairing coin ──
+/** A pool of the chain's token with `other`, no pairing coin: it ranks by `tokenAmount`, the token's own side. */
+const outsidePool = (other, i, first, tokenAmount, more = {}) => ({ address: k(i, first), quote: other, vault: k(i, first + 1), amount: 1, tokenVault: k(i, first + 2), tokenAmount, ...more });
+/** Some other token that is no pairing coin either. */
+const MEME = k(2, 99);
+
+describe("api/pools: any two tokens, the outside pairs", () => {
+  it("finds a token's pools with ANY other token, after every coin's, ranked by how much of the token each holds, never by the other side or by address", async () => {
+    const sol = { address: k(1, 10), quote: WSOL, vault: k(1, 11), amount: 5 };
+    // The other side's amount weighs nothing: JUNK is free to mint.
+    const thin = outsidePool(JUNK, 1, 40, 50, { amount: 10n ** 18n });
+    const deep = outsidePool(JUNK, 2, 40, 500);
+    const meme = outsidePool(MEME, 3, 40, 100);
+    // Its address sorts first and it holds the least of the token: it ranks last of those read.
+    const ground = outsidePool(JUNK, 0, 1, 1, { amount: 10n ** 18n });
+    // The token's vault under the wrong token program, or no account at all: last.
+    const wrong = outsidePool(MEME, 4, 40, 10n ** 15n, { tokenVaultOwner: TOKEN22 });
+    const missing = outsidePool(JUNK, 5, 40, 0, { tokenVaultOwner: null });
+    const f = pairChain({ pools: [missing, wrong, ground, meme, deep, thin, sol] });
+    const res = await ask({ mint: TOKEN_X }, f);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.pools).toEqual([sol.address, deep.address, meme.address, thin.address, ground.address, ...[wrong.address, missing.address].sort()]);
+    expect(res.body.truncated).toBe(false);
+    // Ranked by the token's own vault in each pool, never the other side's.
+    const asked = calls(f, "getMultipleAccounts").flatMap((c) => c.params[0]);
+    for (const p of [thin, deep, meme, ground, wrong, missing]) {
+      expect(asked).toContain(p.tokenVault);
+      expect(asked).not.toContain(p.vault);
+    }
+  });
+
+  it("ranks a Token-2022 token's outside pairs by its vault under Token-2022, the program its mint check read", async () => {
+    const right = outsidePool(JUNK, 1, 40, 5);
+    const wrong = outsidePool(JUNK, 2, 40, 10n ** 15n, { tokenVaultOwner: TOKEN });
+    const res = await ask({ mint: TOKEN_X }, pairChain({ mint: { owner: TOKEN22, data: mintBytes(300) }, pools: [wrong, right] }));
+    expect(res.body.pools).toEqual([right.address, wrong.address]);
+  });
+
+  it("the outside pairs are ONE group with one promise: a SOL flood leaves them theirs, and their flood leaves every coin's pools theirs", async () => {
+    const M = mod.MAX_POOLS;
+    // Seven coins and the outside pairs: eight groups, each promised floor(M / 8).
+    const promise = Math.floor(M / (COINS.length + 1));
+    const solFlood = poolsOf(WSOL, 300, (i) => 1 + i, 1);
+    const [usdc] = poolsOf(USDC, 1, () => 5, 250);
+    // Each holds far more of the token than any SOL pool holds SOL: never compared.
+    const outsideFlood = Array.from({ length: 300 }, (_, i) => outsidePool(i % 2 ? JUNK : MEME, i, 60, 10n ** 15n + BigInt(i)));
+    const res = await ask({ mint: TOKEN_X }, pairChain({ pools: [...outsideFlood, usdc, ...solFlood] }));
+    expect(res.statusCode).toBe(200);
+    // SOL takes every slot the empty coins left; USDC's one pool and the outside pairs' promise stay.
+    expect(res.body.pools).toEqual([...addresses(solFlood).reverse().slice(0, M - 1 - promise), usdc.address, ...addresses(outsideFlood).reverse().slice(0, promise)]);
+    expect(res.body.truncated).toBe(true);
+
+    // The other way round: real SOL pools within SOL's promise all stay, the outside flood gets the rest.
+    mod.__resetPoolIndexCache();
+    const real = poolsOf(WSOL, promise, (i) => 1_000 + i, 250);
+    const other = await ask({ mint: TOKEN_X }, pairChain({ pools: [...outsideFlood, ...real] }));
+    expect(other.body.pools).toEqual([...addresses(real).reverse(), ...addresses(outsideFlood).reverse().slice(0, M - promise)]);
+    expect(other.body.truncated).toBe(true);
+  });
+
+  it("refuses a scan answer carrying a pool that does not hold the token in the slot asked: a 502, never a list", async () => {
+    // An upstream that ignores the filter and answers with a JUNK/MEME pool.
+    const [m0, m1] = byteOrder(JUNK, MEME);
+    const data = poolBytes({ vaults: [k(1, 41), k(1, 42)], mints: [m0, m1] });
+    const f = vi.fn(async (_url, init) => {
+      const { method, params } = JSON.parse(init.body);
+      if (method === "getAccountInfo") return reply({ context: { slot: 1 }, value: { owner: TOKEN, lamports: 1, data: [b64(mintBytes()), "base64"] } });
+      if (method === "getProgramAccounts") return reply([{ pubkey: k(1, 40), account: { data: [b64(data.subarray(params[1].dataSlice.offset, params[1].dataSlice.offset + params[1].dataSlice.length)), "base64"], owner: "x", lamports: 1 } }]);
+      if (method === "getMultipleAccounts") return reply({ context: { slot: 1 }, value: params[0].map(() => null) });
+      throw new Error(`unexpected ${method}`);
+    });
+    const res = await ask({ mint: TOKEN_X }, f);
+    expect(res.statusCode).toBe(502);
+    expect(res.body.pools).toBeUndefined();
+  });
+});
+
 /**
- * A fake chain for `?all=1`: each scan filters ONE mint slot on one coin. `pools`:
- * [{ address, mints: [a, b], vaults: [va, vb], amounts: [na, nb] }], put in byte order
- * here as the pool program stores them. `failScan` / `failRank`: a coin whose scans, or
- * whose vault reads, error.
+ * A fake chain for `?all=1`: `pools`: [{ address, mints: [a, b], vaults: [va, vb], amounts:
+ * [na, nb] }], put in byte order here as the pool program stores them, each its real bytes;
+ * a scan gets the pools its filters match, as the real RPC answers. `failScan`: true for
+ * every scan to error, or a mint whose scans error; `failRank`: a coin whose vault reads error.
  */
 function allChain({ pools = [], failScan = null, failRank = null } = {}) {
   const down = { ok: false, status: 500, headers: { get: () => null }, body: null, text: async () => "" };
@@ -701,17 +807,13 @@ function allChain({ pools = [], failScan = null, failRank = null } = {}) {
     return { address: p.address, mints: o(p.mints), vaults: o(p.vaults), amounts: o(p.amounts) };
   });
   const byVault = new Map(stored.flatMap((p) => p.vaults.map((v, i) => [v, { mint: p.mints[i], amount: p.amounts[i] }])));
+  const accounts = stored.map((p) => ({ pubkey: p.address, data: poolBytes({ vaults: p.vaults, mints: p.mints }) }));
   return vi.fn(async (_url, init) => {
     const { method, params } = JSON.parse(init.body);
     if (method === "getProgramAccounts") {
       const m = params[1].filters.filter((f) => f.memcmp && f.memcmp.offset !== 0).map((f) => f.memcmp);
-      if (m.length !== 1) throw new Error("an all-pools scan filters exactly one mint slot");
-      const slot = m[0].offset === 168 ? 0 : m[0].offset === 200 ? 1 : -1;
-      if (failScan === m[0].bytes) return down;
-      return reply(stored.filter((p) => p.mints[slot] === m[0].bytes).map((p) => ({
-        pubkey: p.address,
-        account: { data: [b64(Uint8Array.from([...base58.decode(p.vaults[0]), ...base58.decode(p.vaults[1])])), "base64"], owner: "x", lamports: 1 },
-      })));
+      if (failScan === true || m.some((x) => x.bytes === failScan)) return down;
+      return reply(scanAnswer(params, accounts));
     }
     if (method === "getMultipleAccounts") {
       const asked = params[0].map((v) => byVault.get(v));
@@ -734,24 +836,20 @@ describe("api/pools?all=1: every pool, before a token is picked", () => {
     const usdc = pairPool(TOKEN_X, USDC, 10n ** 15n, 1, 20);
     const baylaUsdc = pairPool(BAYLA, USDC, 3, 2, 20);
     const bayla = pairPool(TOKEN_X, BAYLA, 4, 1, 30);
-    // TOKEN/JUNK: no coin on either side, so no scan asks for it.
+    // TOKEN/JUNK: no coin on either side, an outside pair since 2026-12-15: listed after every coin's pools.
     const junk = { address: k(1, 40), mints: [TOKEN_X, JUNK], vaults: [k(1, 41), k(1, 42)], amounts: [10n ** 18n, 10n ** 18n] };
     const f = allChain({ pools: [junk, bayla, baylaUsdc, usdc, usdcSol, baylaSol, solShallow, solDeep] });
     const res = await ask({ all: "1" }, f);
     expect(res.statusCode).toBe(200);
-    expect(res.body.pools).toEqual([solDeep, baylaSol, solShallow, usdcSol, usdc, baylaUsdc, bayla].map((p) => p.address));
+    expect(res.body.pools).toEqual([solDeep, baylaSol, solShallow, usdcSol, usdc, baylaUsdc, bayla, junk].map((p) => p.address));
     expect(res.body.truncated).toBe(false);
-    // Two scans per coin, one per mint slot, every one filtered to pool accounts.
+    // ONE scan, every pool account, no token filter, reading the vaults and the mints.
     const scans = calls(f, "getProgramAccounts");
-    expect(scans).toHaveLength(2 * COINS.length);
-    expect(scans.map((s) => s.params[1].filters.find((x) => x.memcmp && x.memcmp.offset !== 0).memcmp).sort((a, b) => (a.bytes + a.offset < b.bytes + b.offset ? -1 : 1))).toEqual(
-      COINS.flatMap((bytes) => [{ offset: 168, bytes }, { offset: 200, bytes }]).sort((a, b) => (a.bytes + a.offset < b.bytes + b.offset ? -1 : 1)),
-    );
+    expect(scans).toHaveLength(1);
     for (const s of scans) {
       expect(s.params[0]).toBe(mod.CP_SWAP_PROGRAM);
-      expect(s.params[1].filters).toContainEqual({ dataSize: 637 });
-      expect(s.params[1].filters).toContainEqual({ memcmp: { offset: 0, bytes: mod.POOL_DISCRIMINATOR_B58 } });
-      expect(s.params[1].dataSlice).toEqual({ offset: 72, length: 64 });
+      expect(s.params[1].filters).toEqual([{ dataSize: 637 }, { memcmp: { offset: 0, bytes: mod.POOL_DISCRIMINATOR_B58 } }]);
+      expect(s.params[1].dataSlice).toEqual({ offset: 72, length: 160 });
     }
     // No mint check: there is no key to check.
     expect(calls(f, "getAccountInfo")).toHaveLength(0);
@@ -785,26 +883,25 @@ describe("api/pools?all=1: every pool, before a token is picked", () => {
   it("any scan or vault read failing is a 502, never a short list, and is not remembered", async () => {
     // One pool per coin, so a failing vault read for ANY coin is a read this answer needs.
     const pools = COINS.map((coin, c) => pairPool(TOKEN_X, coin, 1, 1, 10 + 10 * c));
-    for (const what of ["failScan", "failRank"]) {
-      for (const coin of COINS) {
-        mod.__resetPoolIndexCache();
-        const res = await ask({ all: "1" }, allChain({ pools, [what]: coin }));
-        expect(res.statusCode, `${what} ${coin}`).toBe(502);
-        expect(res.body.pools).toBeUndefined();
-        const again = await ask({ all: "1" }, allChain({ pools }));
-        expect(again.statusCode).toBe(200);
-        expect(again.body.pools).toEqual(pools.map((p) => p.address));
-      }
+    // The one scan, then each coin's vault read.
+    for (const fail of [{ failScan: true }, ...COINS.map((coin) => ({ failRank: coin }))]) {
+      mod.__resetPoolIndexCache();
+      const res = await ask({ all: "1" }, allChain({ pools, ...fail }));
+      expect(res.statusCode, JSON.stringify(fail)).toBe(502);
+      expect(res.body.pools).toBeUndefined();
+      const again = await ask({ all: "1" }, allChain({ pools }));
+      expect(again.statusCode).toBe(200);
+      expect(again.body.pools).toEqual(pools.map((p) => p.address));
     }
   });
 
   it("is cached for everyone, charges the scan budget once per scan before any scan, and the visitor every scan at once", async () => {
     const f = allChain({ pools: [pairPool(TOKEN_X, WSOL, 1, 1, 10)] });
     const res = await ask({ all: "1" }, f);
-    // Two scans per coin (one per mint slot), each charged.
-    expect(budgetCharges()).toEqual(COINS.flatMap(() => ["pools", "pools"]));
+    // One scan, charged once.
+    expect(budgetCharges()).toEqual(["pools"]);
     expect(rate.checkRateLimit).toHaveBeenCalledTimes(1);
-    expect(visitorCharges()).toEqual([COINS.length * 2]);
+    expect(visitorCharges()).toEqual([1]);
     const n = f.mock.calls.length;
     const again = await ask({ all: "1" }, f);
     expect(again.body).toEqual(res.body);
@@ -812,7 +909,7 @@ describe("api/pools?all=1: every pool, before a token is picked", () => {
     expect(rate.checkRateLimit).toHaveBeenCalledTimes(1);
 
     mod.__resetPoolIndexCache();
-    rate.checkGlobalLimit.mockImplementationOnce(async () => true).mockImplementationOnce(async (r) => { r.status(503).json({ error: "busy" }); return false; });
+    rate.checkGlobalLimit.mockImplementationOnce(async (r) => { r.status(503).json({ error: "busy" }); return false; });
     const g = allChain({ pools: [pairPool(TOKEN_X, WSOL, 1, 1, 10)] });
     const shed = await ask({ all: "1" }, g);
     expect(shed.statusCode).toBe(503);
@@ -829,6 +926,44 @@ describe("api/pools?all=1: every pool, before a token is picked", () => {
       expect(bad.statusCode, JSON.stringify(q)).toBe(400);
       expect(f).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("api/pools?all=1: the outside pairs", () => {
+  /** A pool of two tokens that are no pairing coin. */
+  const outside = (i, first, amounts = [1, 1]) => ({ address: k(i, first), mints: [k(i, 80), k(i, 81)], vaults: [k(i, 82), k(i, 83)], amounts });
+
+  it("lists pools of two tokens that are no pairing coin after every coin's pools, by address, and never reads their vaults", async () => {
+    const sol = pairPool(TOKEN_X, WSOL, 5, 1, 10);
+    const usdc = pairPool(TOKEN_X, USDC, 5, 1, 20);
+    // Their amounts are of different tokens and say nothing: address order only.
+    const big = outside(3, 45, [10n ** 18n, 10n ** 18n]);
+    const small = outside(1, 45);
+    const mid = outside(2, 45, [500, 7]);
+    const f = allChain({ pools: [big, small, mid, usdc, sol] });
+    const res = await ask({ all: "1" }, f);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.pools).toEqual([sol.address, usdc.address, ...[small, mid, big].map((p) => p.address).sort()]);
+    expect(res.body.truncated).toBe(false);
+    const asked = calls(f, "getMultipleAccounts").flatMap((c) => c.params[0]);
+    for (const p of [big, small, mid]) for (const v of p.vaults) expect(asked).not.toContain(v);
+  });
+
+  it("a flood of outside pairs never pushes out a coin's pool, and a SOL flood leaves the outside pairs their promise", async () => {
+    const M = mod.MAX_POOLS;
+    const flood = Array.from({ length: 300 }, (_, i) => outside(i, 1));
+    const sol = pairPool(TOKEN_X, WSOL, 5, 1, 250);
+    const bayla = pairPool(TOKEN_X, BAYLA, 5, 1, 252);
+    const res = await ask({ all: "1" }, allChain({ pools: [...flood, sol, bayla] }));
+    expect(res.body.pools).toEqual([sol.address, bayla.address, ...addresses(flood).sort().slice(0, M - 2)]);
+    expect(res.body.truncated).toBe(true);
+
+    mod.__resetPoolIndexCache();
+    const solFlood = Array.from({ length: 300 }, (_, i) => pairPool(k(i, 60), WSOL, 1 + i, i, 70));
+    const few = [outside(1, 45), outside(2, 45), outside(3, 45)];
+    const other = await ask({ all: "1" }, allChain({ pools: [...solFlood, ...few] }));
+    expect(other.body.pools).toEqual([...addresses(solFlood).reverse().slice(0, M - few.length), ...addresses(few).sort()]);
+    expect(other.body.truncated).toBe(true);
   });
 });
 

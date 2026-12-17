@@ -15,6 +15,218 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-17: a paid invoice read "not paid", and a lapsed one stayed payable, because two rules judged the same moment from different clocks
+
+**Believed:** a payment plan built when the page opened stays right while the page is open, and the
+lifecycle rule (an invoice dated up to 300 s ahead is payable) agrees with the proof rule (a receipt
+mined before the invoice's date is refused).
+
+**Measured** (Fable read of #1475, production build at 390 px, local chain, 2026-12-17): the plan read
+the clock once, so an open page kept a live Pay and a frozen countdown after the invoice lapsed, and
+a payment pressed then reached the merchant. An invoice dated 2 minutes ahead was payable; the money
+landed in a block dated before it, and the buyer was told "does NOT contain the transfer to you" with
+"let me pay again" under it. That sentence was the merchant's, printed to the buyer.
+
+**Do:** rebuild a time-dependent offer at the moments its answer changes, and check the clock again at
+the press. Where two rules judge one moment, walk the gap between them with a payment that really
+goes. The line under a payment speaks to whoever paid, and a payment the merchant has is never
+followed by an offer to pay again.
+
+## 2026-12-16: a vite major forced under ponder 0.8's loader can be proved on a stand-in chain, handlers included
+
+**Believed:** an `overrides` entry that moves the indexer's vite across a major can only be judged
+on a synced mainnet database. A stand-in RPC with no events runs no indexing handler, so a clean
+`ponder start` against one proves the loader and says nothing about the handlers.
+
+**Measured** (ponder 0.8.33, vite 5.0.7 against 6.4.6, both under vite-node 1.0.2, node 24.13 in
+WSL, 2026-12-16; trunk's tree against the override's):
+1. A hook on `fetchModule` in a copy of `dist/bin/ponder.js` saved the code vite handed ponder for
+   each of the 10 modules it loaded. The 6 that vite transforms itself differed, in five vite 6
+   ssrTransform rewrites that keep every value: an imported binding read as `(0,ns.x)`, export
+   getters hoisted and wrapped in try/catch, the default export held in a const, `exportAll` moved
+   onto its import's line, and blank lines dropped. With those undone and both sides reprinted
+   by one esbuild (0.25.12), all 10 were the same program. The last differences were 4 empty
+   statements (`};`) and the layout of esbuild 0.19 against 0.25.
+2. A stand-in RPC served one synthetic log for every event in the config's ABIs: 49 logs, the
+   factory's `PairCreated` first, with `eth_call` answering TOWELI so the pair counts as allowed.
+   All 48 handlers ran and `/ready` came up in about a minute. All 15 app tables (54 rows) matched
+   across the two trees. Only `ponder_sync`'s cached head blocks and the migration timestamps
+   differed.
+
+**Do:** prove a loader bump under ponder with both checks: the transformed code through one
+printer, then every handler on synthetic logs, with the rows compared table by table. `ponder
+start` opens its port only after its RPC answers, so even a health check needs the stand-in.
+Its blocks must list each log's transaction, under the log's `blockHash`.
+
+## 2026-12-16: on this PC `ponder codegen` exits 0 having written nothing, and WSL's /tmp is gone by the next call
+
+**Believed:** a ponder command that exits 0 has run. And a file one `wsl.exe` call writes to
+`/tmp` is still there for the next call.
+
+**Measured** (2026-12-16): on Windows with node 24.13, ponder 0.8.33's `codegen` and `start`
+printed only `Failed to find Response internal state key` and exited 0. They wrote no
+`generated/` and logged nothing. That line is a harmless @hono/node-server warning. vite-node's
+first `fetchModule` (of `ponder.config.ts`) never settled, and the event loop drained. It did so
+on vite 5.0.7 and on 6.4.6 alike. Both run in WSL (Ubuntu, node 24.13 at `~/node24`). Between two
+`wsl.exe` calls a few minutes apart, the distro restarted and emptied `/tmp`. A comparison that
+read the earlier call's files from there compared zero files and printed its all-clear.
+
+**Do:** run ponder in WSL, and judge it by the files it writes, not by its exit code. Keep anything
+one `wsl.exe` call leaves for the next under `~`. A comparison must refuse to report when it read
+nothing (law 8).
+
+## 2026-12-10: Swap's wait wording is right for any button that sends
+
+It says "if you confirmed it, wait until your wallet shows it confirmed before you swap again". A swap can
+be done twice on purpose. An invoice cannot: the same line under Pay tells a buyer who paid to pay again.
+Copy the mechanism from a sibling, then read every sentence against what a second press costs on this button.
+
+## 2026-12-10: a step sent from one wallet was judged by whichever wallet was on screen
+
+**Believed:** a form's pending wrap or approval belongs to the form, so after a wallet switch the
+wallet on screen can wait on it, prove it and be told about it.
+
+**Measured** (NFT lending, #1448 and #1463: vitest with the wagmi double, and a read-only walk
+at 390 on `vite preview` with a stub wallet): the other wallet's WETH was taken as proof the step
+landed, its button was held as "Wrapping..." for a step it never sent, the notices spoke to it,
+and back on the sender within the app's 30 s read cache the same step was offered again. Freed,
+the other wallet's press of the same step replaced the first one's transaction in wagmi's one
+write slot, and nothing more was said about it. A card listed per wallet left with the switch.
+
+**Do:** new forms copy this policy: keep the earlier wallet's transaction through a switch and tie
+everything about it to its sender. Only the sender's read proves it and only its screen shows the
+wait; another wallet's press that would reuse the same `useWriteContract` slot waits and names
+the sender. A notice or warning shown to another wallet names the sender by short address. A card
+listed per wallet stays while its step is out (`useCarriedRows`), and the sender's reads run
+again when it is back, a new card included (`useRereadOnReturn`, `useStepSenders`).
+
+## 2026-12-10: the Upstash client sends every command to `/pipeline`, and a call its signal cuts off does not always throw
+
+**Believed:** `@upstash/redis` makes one REST call a command (`["SET", key, value]` to `/`), so
+a small local server answering that shape stands in for Upstash. And a call the abort signal
+cuts off rejects, so "it did not throw" means the store took the write.
+
+**Measured** (`@upstash/redis` 1.38.4, the real client over HTTP to a local Node server,
+2026-12-10): every command went to `/pipeline` as a list of commands, names and options in lower
+case (`[["set","k","v","nx","px",100000]]`), with `Upstash-Encoding: base64`: a string comes back
+in base64, except `"OK"`. Against a server that took only `/`, every call threw, and an empty
+store read as "could not be read". Once the server spoke `/pipeline`: `get` of a missing key is
+`null`; `set(k, v, { nx: true, px })` is `"OK"`, then `null` while the key is held; an `eval` of
+compare-and-delete is `0` or `1`; a value written with `JSON.stringify` comes back from `get`
+parsed, an object and not a string. A call cut off by `signal: AbortSignal.timeout(300)` threw
+`TypeError: res.map is not a function`: the client answers its own cut-off call with a made-up
+200, `{ result: <the abort reason> }`, and the pipeline code wanted a list. On the path for a
+single command that made-up answer is returned as the result (read in `request()`, not run).
+With `signal: () => AbortSignal.timeout(300)`, a function, the same call threw `TimeoutError`
+after 306 ms. A plain signal is also built once: a timeout made with the client is spent that
+long after the cold start, and every later call on the instance is cut off by it.
+
+**Do:**
+
+- Give the client its signal as a function, so each call gets its own limit and a cut-off call
+  throws.
+- Count a lock or a write as done only on the exact reply (`"OK"`), never on "it did not throw".
+- Race each call against a timer of your own as well, and say which call ran out.
+- Build a stand-in on `/pipeline` with base64, and prove it with one real-client call before
+  measuring anything through it. A fake with the client's methods cannot show any of the above.
+
+## 2026-12-10: `vi.fn(aMock)` hands back the same mock, so "the second caller asked nothing" fails on the first caller's calls
+
+**Believed:** `vi.fn(w.fetchImpl)` makes a new spy that calls through to `w.fetchImpl`, so
+`expect(spy).not.toHaveBeenCalled()` says whether this caller used it.
+
+**Measured** (vitest 5.0.3): with `inner = vi.fn(...)` already called twice,
+`outer = vi.fn(inner)` gave `outer === inner`, and `outer.mock.calls.length` was 2 before
+anything called `outer`. `vi.fn((x) => inner(x))` was a new mock with 0 calls. A test of two
+runs behind a lock failed with "called 2 times" on the run that had made no call at all.
+
+**Do:** wrap an existing mock in an arrow function when a second, separate record is wanted.
+
+## 2026-12-10: "the Pay button is gone" passed before the page had drawn the Pay button
+
+**Believed:** `expect(payButton()).toBeNull()` after the receipt text had appeared proved that a
+paid invoice offers nothing.
+
+**Found:** the receipt box draws before the token check answers, and the button only after it.
+Mutants that brought Pay back stayed green. Wait for something the button depends on ("what
+you will sign") before saying it is absent. And a component's own `isPending` dies on a tab
+switch: what the wallet is being asked has to live outside the component.
+
+## 2026-12-10: a checkout that shows the confirmed receipt can still be offering the same payment right above it
+
+**Believed:** the checkout was done with a payment once its receipt box said confirmed, so its
+tests only read the box.
+
+**Found:** Pay was off only while `isPending || isConfirming`, so it came back enabled the
+moment the receipt landed, and after a reload nothing remembered the payment at all. A test of
+a send has to say what the send button does after the answer, after an unmount and after a
+remount. `writeContractAsync().then()` still runs once the component is gone; a per-call
+`mutate` callback does not.
+
+## 2026-12-10: splitting one storage write into one per item kept the fallback for saving and lost it for removing
+
+**Believed:** the per-entry store handled a browser that refuses storage as the single list
+had: its test made `setItem` throw, and held, learned and let go all passed.
+
+**Measured:** that note lived only in memory. For a note already stored, a refused `setItem`
+or `removeItem` left it there and Release did nothing. The one `write` it replaced had caught
+both and kept the shorter list in memory (found in review).
+
+**Do:** when one write becomes several, test each operation refusing AFTER the data is stored.
+
+## 2026-12-10: a test that reads one storage key keeps passing after the data moves, when it asserts there is nothing there
+
+**Believed:** the tests that read the pending-swap key would go red when notes moved to one key
+each (`<key>:<hash>`, so no tab's write can drop another's).
+
+**Measured:** only the three expecting something went red. A removal in a `beforeEach` still
+passes (it removes nothing), and so would `expect(localStorage.getItem(key)).toBeNull()`.
+
+**Do:** assert over every key under the prefix, or read through the store's own reader. Where a
+test removes a seeded entry, first assert that it was there.
+
+## 2026-12-09: a failed contract write that viem calls "reverted" may be a wallet timeout, and the swap may still be sent
+
+**Believed:** a `ContractFunctionRevertedError` from `writeContract` means the chain refused the
+call, so an error from the wallet can be read by its viem class.
+
+**Measured** (viem 2.58.8, its real `writeContract` and `sendTransaction` over a transport that
+throws the wallet's answer): any `-32603` from a contract write comes back as
+`ContractFunctionRevertedError`, a bare "Internal JSON-RPC error." and "request timed out"
+included; the toast said the swap had reverted. A `-32000` "Request expired" is
+`InvalidInputRpcError`, and viem first asks the wallet again as `wallet_sendTransaction`.
+MetaMask puts the node's real refusal inside `data.message`, where no viem class sees it. On a
+mainnet fork a swap the page was told had expired was then sent and confirmed.
+
+**Do:** treat a send as not sent only on proof: the wallet's refusal, an error thrown before the
+wallet was asked, or the node's own words (`ExecutionRevertedError.nodeMessage`,
+`InsufficientFundsError.nodeMessage`). `lib/evm/nothingSent.ts`; its test builds every error
+through viem, never by hand.
+
+## 2026-12-09: a swap held only from the moment the wallet gives back its hash is blind to a reload under the open prompt
+
+**Believed:** noting a swap when its hash arrives is enough to keep Swap off across a reload
+(#1429): from then on the note survives leaving the page, a reload and another tab.
+
+**Measured** (the Fable read of #1429, mainnet fork on Anvil, 390 px, Chromium and iPhone
+WebKit, step 10): press Swap, reload while the wallet still asks, say yes in the wallet, press
+Swap again on the new page. Both swaps landed, 0.020019 ETH left the wallet for one intended
+0.01 ETH trade. Before the hash there is nothing in storage, and the answer goes to a page
+that no longer exists.
+
+**Measured, the fix** (2026-12-09, the same kind of walk on a production build, wagmi 3.7.11,
+@tanstack/query-core 5.103.1): the mark is already in localStorage while the prompt is open,
+because TanStack awaits a mutation's `onMutate` before it calls the wallet
+(`mutation.js`, `onMutate` then `retryer.start()`). A reloaded page holds Swap and draws its
+own notice; a forced press sent nothing. A "no" from the wallet leaves nothing behind.
+
+**Do:** mark in `onMutate`, convert in `onSuccess`, clear in `onError` only when the error proves
+nothing was sent (the entry above): all three run even when
+the page that pressed is gone, as long as the JS context lives. When it does not, nothing can
+clear the mark but the person ("I checked my wallet"), and that is the design: the page cannot
+know whether the wallet sent anything. A hold that waits for the hash is a hold for the
+visits that did not reload.
+
 ## 2026-12-07: a Jupiter swap instruction can open an account with the wallet's SOL, so a strict "SOL out" check refuses a good trade
 
 **Believed:** once the site opens the wallet's own token accounts itself, the only SOL a Jupiter
@@ -86,6 +298,31 @@ toast's action button at `height: 24px`, so a 44 px target needs `min-height`;
 **Do:** set `mobileOffset` beside `offset`, as an object (a bare string is applied to all four sides; an object
 leaves the unnamed sides at the default). Assert the toast's box against the header's box at 390: the prop reading
 right proves nothing.
+
+## 2026-12-03: a callback on whoever deletes a shared record is not told to everyone who read it
+
+**Believed:** when a pending swap is answered, the form that holds is told, because dropping the note calls `onCleared`.
+
+**Measured** (the read of #1429, mainnet fork, 390 px): the Ethereum form and the island order inside it each run
+`useSwapHold` over one note. The child's look ran first and dropped it, so the form's `onCleared` never ran. Its
+allowance read has no timer: after an exact approval was spent, the button still read Swap, and the next sale went to
+the wallet and reverted on chain. Every unit test had one instance, and passed.
+
+**Do:** each reader of a shared store derives "it ended" from the store (what this instance showed against what is
+there now), never from having done the delete. Test with two instances over one record.
+
+## 2026-12-03: vitest's testTimeout does not end a test whose component re-renders for ever
+
+**Believed:** a test that never finishes is failed at `testTimeout`, 5 s by default, so a hung run is a slow machine.
+
+**Measured** (`HyperEvmSwapCard.pendingHold.test.tsx`, first draft): the `usePools` mock returned a new object, with a
+new `pools` array, on every call. The card's quote effect depends on the pools and sets state, so every render
+scheduled the next. The run passed 300 s with no verdict and was stopped by hand. With one hoisted object returned
+from the mock, the file passed.
+
+**Do:** a mocked hook whose result an effect depends on returns the same object every call (`vi.hoisted`). Run a new
+test file under an outer limit (`timeout 200 npx vitest run <file>`), and after stopping one, check that no `node`
+process of that worktree is left.
 
 ## 2026-12-04: a focus check right after `findBy` races the effect that moves focus, and `waitFor` around it hides the race
 

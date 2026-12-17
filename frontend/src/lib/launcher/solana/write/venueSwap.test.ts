@@ -20,6 +20,7 @@ import { BAYLA_QUOTE, SOL_QUOTE, USDC_QUOTE, withdrawOnlyRefusal, type QuoteCoin
 import { whileDelisted } from '../../../solana/lp/delisted.fixture';
 import { BAYLA_MINT } from '../../../solana/lp/tokenSafety';
 import { decodeIntent } from './intent';
+import { shortAddress } from '../../../solana/lp/format';
 import { LP_COPY } from './liquidity';
 import { CPSWAP, EXT, FakeChain, LAUNCH, addPool, cfgLocal, legacyTx, openAccount, rent, setClock, setTransferFee, skewTestRun, tokenFeeTaken, type PoolFixture, type SimHandler } from './testkit.fixture';
 import type { AggregatorSeen, PreparedTx, SwapIntent, SwapOpenGate, VenueSwapSummary, WriteRpc } from './types';
@@ -438,6 +439,33 @@ describe('a pool paired with USDC or BAYLA moves no SOL', () => {
   });
 });
 
+describe('a pool priced in a coin off the list (owner, 2026-12-15: any token with any token)', () => {
+  // Sorts below any random token: with both under the classic program, the lower address prices the pool.
+  const LOW = new PublicKey(Uint8Array.from({ length: 32 }, (_, i) => (i === 31 ? 7 : 0)));
+  const q: QuoteCoin = { mint: LOW.toBase58(), symbol: shortAddress(LOW.toBase58()), decimals: 6, native: false, program: TOKEN_PROGRAM_ID.toBase58(), risk: null, outside: true };
+
+  it('buys and sells in it, moving no SOL, once the page read its coin', async () => {
+    const w = world({ coin: q });
+    const b = ok(await prepareVenueSwap(W(w.chain), OPEN, buy(w, { amountIn: 100n * TOK, shownCoin: q })));
+    expect(summaryOf(b)).toMatchObject({ paysCoin: true, unwrapsWsol: false });
+    expect(summaryOf(b).quoted.outAmount).toBe(expectedOut(100n * TOK, COIN_RESERVE, TOKEN_RESERVE, 10_000n));
+    expect(b.simulated.tokenDeltas.find((t) => t.account.equals(w.coinAta))?.delta).toBe(-100n * TOK);
+    const s = ok(await prepareVenueSwap(W(w.chain), OPEN, sell(w, { shownCoin: q })));
+    expect(summaryOf(s)).toMatchObject({ paysCoin: false, unwrapsWsol: false });
+  });
+
+  it('builds nothing for a coin named by its mint alone', async () => {
+    const w = world({ coin: q });
+    expect((await refusal(w, buy(w, { amountIn: 100n * TOK }))).message).toBe(VENUE_SWAP_COPY.notOurPair);
+  });
+
+  it('builds nothing when the coin is not the one the page showed', async () => {
+    const w = world({ coin: q });
+    const o = await refusal(w, buy(w, { amountIn: 100n * TOK, shownCoin: { ...q, risk: 'a line the chain no longer says' } }));
+    expect(o.message).toBe(LP_COPY.coinChanged(q.symbol, 'what its mint says now differs from what this page showed'));
+  });
+});
+
 describe('a wallet’s own wrapped SOL is never spent or unwrapped behind its back', () => {
   it('a buy keeps a wrapped-SOL account that already held some, with what it held', async () => {
     const w = world({ heldWsol: 5n * SOL, heldTokens: null });
@@ -539,14 +567,24 @@ describe('what it refuses to build, in words', () => {
     expect((await refusal(off, buy(off))).message).toBe(VENUE_SWAP_COPY.cannotPrice);
     const early = world({ openTime: NOW + 60n });
     expect((await refusal(early, buy(early))).message).toBe(VENUE_SWAP_COPY.cannotPrice);
+    // Verdicts on the pool, unlike the clock that could not be read: asking again may work.
+    for (const w of [frozen, off, early]) expect((await refusal(w, buy(w))).retry).toBeUndefined();
     const noClock = world({ clock: null });
-    expect((await refusal(noClock, buy(noClock))).message).toBe(VENUE_SWAP_COPY.noClock);
+    expect(await refusal(noClock, buy(noClock))).toMatchObject({ message: VENUE_SWAP_COPY.noClock, retry: true });
+  });
+
+  it('a pool read that fails is said as such, and asking again may work', async () => {
+    const w = world();
+    w.chain.getMultipleAccountsInfo = async () => {
+      throw new Error('HTTP 502');
+    };
+    expect(await refusal(w, buy(w))).toMatchObject({ stage: 'build', message: VENUE_SWAP_COPY.poolUnread, retry: true });
   });
 
   it('a pool whose fee settings cannot be read', async () => {
     const w = world();
     w.chain.accounts.delete(TIER1.toBase58());
-    expect((await refusal(w, buy(w))).message).toBe(VENUE_SWAP_COPY.feesUnread);
+    expect(await refusal(w, buy(w))).toMatchObject({ message: VENUE_SWAP_COPY.feesUnread, retry: true });
   });
 
   it('a sale of a token the wallet has no account for, or holds too little of', async () => {

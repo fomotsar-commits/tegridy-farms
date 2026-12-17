@@ -1,7 +1,6 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense } from 'react';
 import { m } from 'framer-motion';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { trackPageView } from '../lib/analytics';
 import { ArtImg } from '../components/ArtImg';
 import { rangePoolsVisible } from '../lib/solana/clmm/programId';
 
@@ -16,9 +15,6 @@ const RangeSection = lazy(() => import('../components/solana/range/RangeSection'
  */
 export default function RangePoolsPage() {
   usePageTitle('Range pools', PAGE_DESCRIPTION);
-  useEffect(() => {
-    trackPageView('range-pools');
-  }, []);
   const open = rangePoolsVisible();
   return (
     <div className="relative min-h-screen">

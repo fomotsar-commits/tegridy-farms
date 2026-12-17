@@ -187,3 +187,37 @@ fn a_swaps_account_flags_are_the_idls() {
         }
     }
 }
+
+/// The fair price rule's words in the two `padding` arrays are the program's: each constant of
+/// `state::fair_price_words` has the value the program's states/fair_price.rs gives it.
+#[test]
+fn the_fair_price_words_are_the_programs() {
+    use memetics_jupiter_sdk::state::fair_price_words as w;
+    let src = program_file("states/fair_price.rs");
+    let words = [
+        ("TIER_MODE", w::TIER_MODE),
+        ("TIER_BAND", w::TIER_BAND),
+        ("TIER_FACTOR", w::TIER_FACTOR),
+        ("TIER_WINDOW_SLOTS", w::TIER_WINDOW_SLOTS),
+        ("POOL_VENUE", w::POOL_VENUE),
+        ("POOL_REFERENCE_POOL", w::POOL_REFERENCE_POOL),
+        ("POOL_REFERENCE_VAULT_0", w::POOL_REFERENCE_VAULT_0),
+        ("POOL_REFERENCE_VAULT_1", w::POOL_REFERENCE_VAULT_1),
+        ("POOL_OUTSIDE_FEE", w::POOL_OUTSIDE_FEE),
+        ("POOL_DEPTH_CEILING", w::POOL_DEPTH_CEILING),
+        ("POOL_WINDOW_START", w::POOL_WINDOW_START),
+        ("POOL_WINDOW_FLOW", w::POOL_WINDOW_FLOW),
+    ];
+    for (name, ours) in words {
+        let head = format!("const {name}: usize = ");
+        let at = src.find(&head).unwrap_or_else(|| panic!("the program has no {name}"));
+        let rest = &src[at + head.len()..];
+        let theirs: usize = rest[..rest.find(';').unwrap()].trim().parse().unwrap();
+        assert_eq!(theirs, ours, "{name} moved");
+    }
+    // The four words of each key, and both arrays' sizes, are the program's.
+    assert!(src.contains("pool: words4(&padding, POOL_REFERENCE_POOL)"));
+    assert!(src.contains("KeyWords(padding[at..at + 4].try_into().unwrap())"));
+    assert_eq!(pool_fields::PADDING.size, 28 * 8);
+    assert_eq!(config_fields::PADDING.size, 10 * 8);
+}

@@ -2,10 +2,12 @@
  * "Match the market price" on the add form (2026-10-20, owner: "setting the liquidity pool to
  * market price isn't available on Base and Robinhood"). A NEW pool opens at the price its two
  * amounts set; the form now reads the Uniswap V2 pool for the same pair on the same chain,
- * shows that price, fills the other box from it, and says how far a typed price is from it.
+ * shows that price, fills the other box from it until a person types there, and says how far a
+ * typed price is from it.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { matchAtMarket, gapFromMarketBps, formatMarketPrice } from '../../hooks/useUniswapV2MarketPrice';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
@@ -45,7 +47,7 @@ vi.mock('wagmi', () => ({
     if (contracts.length === 2) {
       return { data: [{ status: 'success', result: chain.uniReserves }, { status: 'success', result: chain.uniToken0 }], isError: false, refetch };
     }
-    // useAddLiquidity's nine reads on OUR pair, then balances and allowances.
+    // useAddLiquidity's ten reads: OUR pair's, then balances and allowances, then kLast.
     const pairKnown = !!chain.ourPair && chain.ourPair !== ZERO;
     return {
       data: contracts.map((_, i) => {
@@ -67,8 +69,14 @@ vi.mock('../ArtImg', () => ({ ArtImg: () => null }));
 vi.mock('./TokenSelectModal', () => ({ TokenSelectModal: () => null }));
 
 import { LiquidityTab } from './LiquidityTab';
+import { expectTold } from '../../test/tell';
 
-const boxes = () => screen.getAllByPlaceholderText('0.0') as HTMLInputElement[];
+const show = (chainId: number) => render(<MemoryRouter><LiquidityTab chainId={chainId} /></MemoryRouter>);
+const box = (coin: string) => screen.getByRole('textbox', { name: `${coin} to put in` });
+const type = (coin: string, value: string) => fireEvent.change(box(coin), { target: { value } });
+const market = () => screen.getByTestId('liquidity-market');
+const match = () => screen.getByTestId('liquidity-match');
+const gap = () => screen.getByTestId('liquidity-market-gap');
 
 beforeEach(() => {
   // A brand-new pool on our venue; Uniswap V2 holds 100 WETH and 250,000 USDC: 1 ETH = 2,500 USDC.
@@ -83,61 +91,81 @@ beforeEach(() => {
 });
 
 describe('Match the market price, on a new pool', () => {
-  it('on Base: shows the Uniswap V2 price and fills Token B from Token A', () => {
-    render(<LiquidityTab chainId={8453} />);
-    expect(screen.getByTestId('liquidity-market')).toHaveTextContent('Market price (Uniswap V2 on Base): 1 ETH = 2,500 USDC');
-    const match = screen.getByTestId('liquidity-match');
-    expect(match).toBeDisabled();
-    fireEvent.change(boxes()[0], { target: { value: '2' } });
-    fireEvent.click(match);
-    expect(boxes()[1].value).toBe('5000');
-    expect(screen.getByTestId('liquidity-market-gap')).toHaveTextContent('Your price matches the market.');
+  it('on Base: shows the Uniswap V2 price, and the second box follows the first at it', () => {
+    show(8453);
+    const told = expectTold(market(), 'Market: 1 ETH = 2,500 USDC', /From the Uniswap V2 pool 0x7b7e\.\.\.8225 on Base/);
+    expect(told).toHaveTextContent('which holds 100.0000 ETH and 250000.0000 USDC');
+    expect(match()).toBeDisabled();
+    type('ETH', '2');
+    expect(box('USDC')).toHaveValue('5000');
+    expect(gap()).toHaveTextContent('Your price matches the market');
   });
 
-  it('fills Token A when Token B was typed last', () => {
-    render(<LiquidityTab chainId={8453} />);
-    fireEvent.change(boxes()[1], { target: { value: '1250' } });
-    fireEvent.click(screen.getByTestId('liquidity-match'));
-    expect(boxes()[0].value).toBe('0.5');
+  it('an own price is left alone, and Match fills the box that was not typed last', () => {
+    show(8453);
+    type('USDC', '4000');
+    type('ETH', '1');
+    type('USDC', '4000');
+    type('ETH', '2');
+    // Both typed by a person: neither follows the other.
+    expect(box('USDC')).toHaveValue('4000');
+    fireEvent.click(match());
+    expect(box('USDC')).toHaveValue('5000');
+    expect(box('ETH')).toHaveValue('2');
+    expect(gap()).toHaveTextContent('Your price matches the market');
+  });
+
+  it('fills the first box when the second was typed last', () => {
+    show(8453);
+    type('ETH', '3');
+    type('USDC', '1250');
+    expect(box('ETH')).toHaveValue('3');
+    fireEvent.click(match());
+    expect(box('ETH')).toHaveValue('0.5');
+    expect(box('USDC')).toHaveValue('1250');
   });
 
   it('reads the pair the other way round when Uniswap lists the token first', () => {
     // Same pool, token0 = USDC: the reserves arrive swapped and must be swapped back.
     chain.uniToken0 = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
     chain.uniReserves = [250_000n * 10n ** 6n, 100n * 10n ** 18n, 0] as const;
-    render(<LiquidityTab chainId={8453} />);
-    expect(screen.getByTestId('liquidity-market')).toHaveTextContent('1 ETH = 2,500 USDC');
+    show(8453);
+    expect(market()).toHaveTextContent('Market: 1 ETH = 2,500 USDC');
   });
 
   it('says how far a typed price is from the market, and what that costs past 3%', () => {
-    render(<LiquidityTab chainId={8453} />);
-    fireEvent.change(boxes()[0], { target: { value: '1' } });
-    fireEvent.change(boxes()[1], { target: { value: '2550' } });
-    expect(screen.getByTestId('liquidity-market-gap')).toHaveTextContent('Your price is 2.0% above the market.');
-    expect(screen.getByTestId('liquidity-market-gap')).not.toHaveTextContent('Traders');
-    fireEvent.change(boxes()[1], { target: { value: '2000' } });
-    expect(screen.getByTestId('liquidity-market-gap')).toHaveTextContent('Your price is 20.0% below the market. Traders will trade your pool back to the market price, and you lose the difference.');
+    show(8453);
+    type('ETH', '1');
+    type('USDC', '2550');
+    expect(gap()).toHaveTextContent('Your price is 2.0% above the market');
+    expect(gap()).not.toHaveTextContent('Traders');
+    type('USDC', '2000');
+    expectTold(market(), 'Your price is 20.0% below the market', 'Traders will trade your pool back to the market price, and you lose the difference.');
+    expect(gap()).toHaveAttribute('data-tone', 'warn');
   });
 
   it('on Robinhood Chain: reads Robinhood\'s Uniswap V2 and names the chain', () => {
     chain.uniToken0 = WETH;
-    render(<LiquidityTab chainId={4663} />);
-    expect(screen.getByTestId('liquidity-market')).toHaveTextContent('Market price (Uniswap V2 on Robinhood Chain): 1 ETH =');
-    expect(screen.getByTestId('liquidity-match')).toBeInTheDocument();
+    show(4663);
+    expectTold(market(), /^Market: 1 ETH = /, /From the Uniswap V2 pool .* on Robinhood Chain/);
+    expect(match()).toBeInTheDocument();
   });
 
   it('with no Uniswap V2 pool: says there is no market price, and draws no Match', () => {
     chain.uniPair = ZERO;
-    render(<LiquidityTab chainId={8453} />);
-    expect(screen.getByTestId('liquidity-market')).toHaveTextContent('No Uniswap V2 pool for ETH/USDC on Base, so there is no market price to match.');
+    show(8453);
+    expectTold(market(), 'No market price: you set the first price', 'There is no Uniswap V2 pool for ETH/USDC on Base to compare with.');
     expect(screen.queryByTestId('liquidity-match')).toBeNull();
+    // Nothing to follow either: the second box waits for a person.
+    type('ETH', '2');
+    expect(box('USDC')).toHaveValue('');
   });
 
   it('a failed read is said as one, never as "no pool", and can be read again', () => {
     chain.uniPairFails = true;
-    render(<LiquidityTab chainId={8453} />);
-    expect(screen.getByTestId('liquidity-market')).toHaveTextContent('The market price could not be read from Uniswap V2 on Base.');
-    expect(screen.getByTestId('liquidity-market')).not.toHaveTextContent('No Uniswap V2 pool');
+    show(8453);
+    expectTold(market(), 'Market price not read: yours is not checked', 'Uniswap V2 on Base did not answer.');
+    expect(market()).not.toHaveTextContent(/no Uniswap V2 pool|No market price/i);
     expect(screen.queryByTestId('liquidity-match')).toBeNull();
     refetch.mockClear();
     fireEvent.click(screen.getByText('Read the market price again'));
@@ -149,13 +177,16 @@ describe('not offered where the pool already has a price, or nothing is known ye
   it('a pool with reserves: no market block (the amounts follow the pool)', () => {
     chain.ourPair = OUR_PAIR;
     chain.ourReserves = [10n ** 18n, 2_000n * 10n ** 6n, 0] as const;
-    render(<LiquidityTab chainId={8453} />);
+    show(8453);
     expect(screen.queryByTestId('liquidity-market')).toBeNull();
+    expect(screen.getByTestId('liquidity-pool-price')).toHaveTextContent('1 ETH = 2,000 USDC');
+    type('ETH', '2');
+    expect(box('USDC')).toHaveValue('4000');
   });
 
   it('while our factory has not answered: no market block', () => {
     chain.ourPair = undefined;
-    render(<LiquidityTab chainId={8453} />);
+    show(8453);
     expect(screen.queryByTestId('liquidity-market')).toBeNull();
   });
 });

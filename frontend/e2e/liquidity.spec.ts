@@ -5,9 +5,11 @@
  * (PoolsHostPage), beside the venue's Solana AMM and Zap. It was a path alias
  * that rendered the SWAP host, which then opened TradePage's own inner
  * `?tab=liquidity`; providing liquidity was the second of six tabs on the
- * trading page. The FORM is unchanged — the same LiquidityTab, the same router,
- * the same cascade — so every assertion below still holds; only the tab name and
- * the panel it lives in moved.
+ * trading page.
+ *
+ * The form is Solana's since 2026-12-15 (components/swap/LiquidityTab.tsx): three tasks, a tank
+ * that fills two named boxes, an approval that is a tap, and a last press that is held for one
+ * second. The hook, the router and the approve then add order are the ones it had.
  *
  * This spec covers:
  *   - Mock-mode: tab activation, deposit/withdraw inputs render, CTAs are
@@ -18,7 +20,7 @@
  * gate lives INSIDE the test that needs it rather than in describe scope.
  */
 import {
-  test, expect, expectTxReceipt, advancePastApproval, expectMinedSuccessfully, forkTxCount, forkTxHash,
+  test, expect, expectTxReceipt, advancePastApproval, holdCta, expectMinedSuccessfully, forkTxCount, forkTxHash,
   anvilRpc, blindReceiptReads, expectUnconfirmedToast, expectRevertToast, recordToasts, starveNextSend,
   type WalletMock,
 } from './fixtures/wallet';
@@ -31,6 +33,12 @@ const onAnvil = !!process.env.ANVIL_RPC_URL;
 // Vite names a lazy chunk after its module: `assets/TradePage-<hash>.js`.
 const SWAP_PAGE_CHUNKS = /\/assets\/Trade(?:Host)?Page-[\w-]+\.js$/;
 
+/** One box of the form, by the coin that goes in it. */
+const amountBox = (page: Page, coin: string): Locator => page.getByTestId('liquidity-form').getByRole('textbox', { name: `${coin} to put in`, exact: true });
+/** The three things the form does. */
+const task = (page: Page, name: 'Open a pool' | 'Add liquidity' | 'Remove liquidity'): Locator =>
+  page.getByTestId('lp-tasks').getByRole('button', { name, exact: true });
+
 test.describe('Liquidity surface', () => {
   test('disconnected /liquidity renders the page with title and gate', async ({ page, walletMock: _w }) => {
     await page.goto('/liquidity');
@@ -40,7 +48,10 @@ test.describe('Liquidity surface', () => {
     // "Liquidity", because on a page already headed "Liquidity" a tab repeating
     // the word says nothing about what distinguishes it from its siblings.
     await expect(page.getByRole('tab', { name: 'Add / Remove', exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('button', { name: /connect wallet/i }).first()).toBeVisible();
+    // The form's own last button, where the press that sends would be: no wallet, nothing to hold.
+    const form = page.getByTestId('liquidity-form');
+    await expect(form.getByRole('button', { name: 'Connect Ethereum wallet', exact: true })).toBeVisible();
+    await expect(form.getByTestId('liquidity-submit')).toHaveCount(0);
   });
 
   test('the swap page no longer carries its own Liquidity tab', async ({ page, walletMock: _w }) => {
@@ -102,20 +113,19 @@ test.describe('Liquidity surface', () => {
     await walletMock.connect();
     await page.goto('/liquidity');
     await expect(page.locator('h1')).toContainText(/liquidity/i);
-    // Add/remove selector — the pool copy is deliberately in-voice, so match
-    // the pair of toggles by role rather than by exact wording.
-    await expect(page.getByRole('button', { name: /grow the crop|add/i }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: /pull crop out|remove|withdraw/i }).first()).toBeVisible();
+    // What the form can do, as Solana's page says it. It opens on adding.
+    await expect(task(page, 'Open a pool')).toBeVisible();
+    await expect(task(page, 'Add liquidity')).toHaveAttribute('aria-pressed', 'true');
+    await expect(task(page, 'Remove liquidity')).toBeVisible();
     expect(pageErrors).toEqual([]);
   });
 
   test('add and remove liquidity inputs are present', async ({ page, walletMock }) => {
     await walletMock.connect();
     await page.goto('/liquidity');
-    // Both sides of the pair mount an amount field.
-    const numericInputs = page.getByRole('spinbutton', { name: '0.0' });
-    await expect(numericInputs.first()).toBeVisible();
-    expect(await numericInputs.count()).toBeGreaterThanOrEqual(2);
+    // Both sides of the pair mount an amount box, each named by its coin.
+    await expect(amountBox(page, 'ETH')).toBeVisible();
+    await expect(amountBox(page, 'TOWELI')).toBeVisible();
   });
 
   test('full add → remove cycle (Anvil only)', async ({ page, walletMock }) => {
@@ -136,28 +146,21 @@ test.describe('Liquidity surface', () => {
 
     const panel = page.getByRole('tabpanel', { name: 'Add / Remove' });
 
-    // ⚠ THE SUBMIT CTA CANNOT BE FOUND BY NAME ON THIS SURFACE, and that is what broke
-    // this test — not the fork. LiquidityTab gives the mode toggles the SAME accessible
-    // names as the submit buttons they switch to (it did: "Grow the Crop" / "Pull Crop Out"; since 2026-10-14 the toggles read "Add" / "Remove",
-    // LiquidityTab.tsx:250 and :255 vs :453 and :543).
-    //
-    // This used to be `panel.locator('button:not([aria-pressed])').last()`, which
-    // resolved correctly but POSITIONALLY: appending any button to the panel would have
-    // silently retargeted the submit and this spec would have gone on passing against
-    // the wrong control. All five cascade actions now carry `data-testid`, so the
-    // locator names what it means. Exactly one is mounted at a time.
+    // The last button renames itself as the form moves on (a reason, an approval, the hold),
+    // so it is found by the `data-testid` every one of those carries. Exactly one is mounted
+    // at a time. It was once found by position, `button:not([aria-pressed])` last, which any
+    // button added to the panel would have silently retargeted.
     const cta = panel.getByTestId('liquidity-submit');
 
     // ── ADD ──────────────────────────────────────────────────────────────────────
-    // WAIT FOR THE POOL READ BEFORE TYPING, and this is load-bearing. Token B is
-    // auto-paired from the reserves inside the input's own onChange
-    // (LiquidityTab.tsx:143-146) — it is computed ONCE, at the keystroke, and never
-    // recomputed. Type before the fork read lands and B stays permanently empty, which
-    // reads on the page exactly like an add that the app refused. This block renders
-    // only once `pairExists && !isEmptyPool` (LiquidityTab.tsx:365), so it IS the
-    // "reserves are known" signal.
+    // WAIT FOR THE POOL READ BEFORE TYPING, and this is load-bearing. The second box is
+    // filled from the reserves inside the first one's own onChange (`fill` in
+    // LiquidityTab.tsx): it is computed ONCE, at the keystroke, and never recomputed. Type
+    // before the fork read lands and the second stays empty, which reads on the page exactly
+    // like an add that the app refused. The pool's price is drawn only once both reserves
+    // are read and above nothing, so it IS the "reserves are known" signal.
     await expect(
-      page.getByText('Your share of the pool'),
+      page.getByTestId('liquidity-pool-price'),
       'the pair never read back from the fork — without reserves the app cannot quote the paired side, and nothing below would be testing an add.',
     ).toBeVisible({ timeout: 20_000 });
 
@@ -166,72 +169,74 @@ test.describe('Liquidity surface', () => {
     // TOWELI, so an 0.05 ETH add would demand ~1.7M TOWELI and the fixture seeds
     // 1,000,000 — the CTA would honestly read "Not enough TOWELI" and this leg would
     // fail on a funding gap rather than on the flow it exists to cover.
-    const inputs = page.getByRole('spinbutton', { name: '0.0' });
-    await inputs.first().fill('0.001');
+    await amountBox(page, 'ETH').fill('0.001');
     await expect(
-      inputs.nth(1),
-      'the pool did not auto-pair Token B from its reserves — the add cannot be quoted, so nothing below is testing an add.',
+      amountBox(page, 'TOWELI'),
+      'the pool did not fill the TOWELI box from its reserves — the add cannot be quoted, so nothing below is testing an add.',
     ).not.toHaveValue('', { timeout: 20_000 });
 
     // ⚠ THE ADD USED TO BE AN APPROVE. The old locator was
     //     /(supply|add liquidity|deposit|approve)/i
-    // and this app labels its add submit "Grow the Crop" — a phrase that regex cannot
+    // and this app labelled its add submit "Grow the Crop" — a phrase that regex cannot
     // match. So on a COLD fork the only match was "Approve TOWELI": the spec clicked
     // the approval, `expectTxReceipt` was satisfied by the APPROVAL's receipt, no
     // liquidity was ever added, and the remove side below correctly rendered nothing
     // (it gates on `hasLP`). That is the 6.5s first attempt in CI run 32598383834. On a
-    // WARM fork the allowance is already set, the CTA reads "Grow the Crop", the regex
-    // matches NOTHING at all, and the 20s `toBeEnabled` guard fires — that is the 22.4s
+    // WARM fork the allowance is already set, the CTA read "Grow the Crop", the regex
+    // matched NOTHING at all, and the 20s `toBeEnabled` guard fires — that is the 22.4s
     // and 21.9s retries. One cause, all three durations.
-    await advancePastApproval(cta, /^Add liquidity$/, 'add liquidity');
-    // ASK THE CHAIN, THEN THE PAGE. `expectMinedSuccessfully` reads this click's own
+    await advancePastApproval(cta, /^Hold to add liquidity$/, 'add liquidity');
+    const addSent = forkTxCount(page);
+    // A TAP SENDS NOTHING: the last press is held for its second, and says so under itself.
+    await cta.click();
+    await expect(page.getByTestId('liquidity-submit-hint')).toContainText('Nothing was sent.');
+    expect(forkTxCount(page), 'a tap on the held button sent a transaction').toBe(addSent);
+    // ASK THE CHAIN, THEN THE PAGE. `expectMinedSuccessfully` reads this press's own
     // transaction off the node, so a revert fails HERE, under a message that says so,
     // instead of surfacing later as a missing or stale link. The receipt check then demands
-    // the link for THAT hash: this card also renders a receipt for the TOWELI approval just
-    // sent, and that link must not stand in for the add.
-    const addSent = forkTxCount(page);
-    await cta.click();
+    // the link for THAT hash, so no other transaction's link can stand in for the add.
+    await holdCta(cta, 'add liquidity');
     const addHash = await expectMinedSuccessfully(page, 'add liquidity', addSent);
     await expectTxReceipt(page, 'add liquidity', { hash: addHash });
 
     // THE ADD MUST HAVE MINTED LP. A receipt alone does not prove that — an approval
-    // has one too. This banner renders only when `hasLP` is true, i.e. the on-chain LP
-    // balance is above zero (LiquidityTab.tsx:268), so it is the state assertion the
-    // old spec was missing entirely.
+    // has one too. This line renders only when `hasLP` is true, i.e. the on-chain LP
+    // balance is above zero, so it is the state assertion the old spec was missing entirely.
     await expect(
-      page.getByText('Your liquidity is safe'),
+      page.getByTestId('liquidity-position'),
       'a transaction confirmed but the account still holds no LP — whatever was sent, it was not an add.',
-    ).toBeVisible({ timeout: 30_000 });
+    ).toContainText(/^You hold .+% of this pool/, { timeout: 30_000 });
 
     // ── REMOVE ───────────────────────────────────────────────────────────────────
-    // The mode toggle, not the submit: "Remove" alone, exact, is the toggle; the submit says "Remove liquidity".
-    await page.getByRole('button', { name: 'Remove', exact: true }).click();
-    // The burn is gated on the percentage slider — at 0% the CTA reads "Move the
-    // slider" and stays disabled (LiquidityTab.tsx:538-542). Take the whole position.
-    await panel.getByRole('button', { name: '100%' }).click();
+    await task(page, 'Remove liquidity').click();
+    // The burn waits for a part to be picked: until then the last button reads "Pick how
+    // much" and stays off. Take the whole position.
+    await expect(cta).toHaveText('Pick how much');
+    await panel.getByRole('button', { name: 'All', exact: true }).click();
 
-    await advancePastApproval(cta, /^Remove liquidity$/, 'remove liquidity');
+    await advancePastApproval(cta, /^Hold to take it out$/, 'remove liquidity');
     const removeSent = forkTxCount(page);
-    await cta.click();
+    await holdCta(cta, 'remove liquidity');
     // ⚠ THIS IS THE LEG THAT FLAKED. It failed in CI in three shapes — the empty-state
     // assertion below timing out, `expectTxReceipt` finding no link, and a 3.0m test
     // timeout inside `expectTxReceipt` — and all three are what a burn that REVERTED looks
     // like from the DOM. The revert mechanism is gas; see `bufferGas` in the fixture.
     //
     // This line used to pass `addHash` as `notHash`, and that could not guard it: it bars
-    // the ADD's link, while the link on the card at the moment of this click is the LP
+    // the ADD's link, while the link on the card at the moment of this press was then the LP
     // APPROVAL's — a third hash. So a burn that never landed passed here on the approval's
     // receipt and failed thirty seconds later below, as "the burn did not land". The exact
-    // hash the click sent is what closes that.
+    // hash the press sent is what closes that.
     const removeHash = await expectMinedSuccessfully(page, 'remove liquidity', removeSent);
     await expectTxReceipt(page, 'remove liquidity', { hash: removeHash });
 
-    // And the position is genuinely gone — the empty-state copy the app renders when
-    // `hasLP` goes false (LiquidityTab.tsx:526).
+    // And the position is genuinely gone: back on the form, the last button says so once the
+    // LP balance was READ as nothing (an unread one says "not read").
+    await panel.getByRole('button', { name: 'Take out more', exact: true }).click();
     await expect(
-      page.getByText("You don't hold any LP for this pair."),
+      cta,
       'the remove confirmed but the account still holds LP — the burn did not land.',
-    ).toBeVisible({ timeout: 30_000 });
+    ).toHaveText('You hold none of this pool', { timeout: 30_000 });
   });
 
   // ── A RECEIPT THE APP CANNOT READ vs A TRANSACTION THAT REVERTED ──────────────────
@@ -249,17 +254,16 @@ test.describe('Liquidity surface', () => {
     const panel = page.getByRole('tabpanel', { name: 'Add / Remove' });
     const cta = panel.getByTestId('liquidity-submit');
     await expect(
-      page.getByText('Your share of the pool'),
+      page.getByTestId('liquidity-pool-price'),
       'the pair never read back from the fork — see the add → remove leg above.',
     ).toBeVisible({ timeout: 20_000 });
-    const inputs = page.getByRole('spinbutton', { name: '0.0' });
-    await inputs.first().fill('0.001');
+    await amountBox(page, 'ETH').fill('0.001');
     await expect(
-      inputs.nth(1),
-      'the pool did not auto-pair Token B from its reserves — see the add → remove leg above.',
+      amountBox(page, 'TOWELI'),
+      'the pool did not fill the TOWELI box from its reserves — see the add → remove leg above.',
     ).not.toHaveValue('', { timeout: 20_000 });
     // The approval confirms while receipts still work: these legs are about the ADD.
-    await advancePastApproval(cta, /^Add liquidity$/, 'add liquidity');
+    await advancePastApproval(cta, /^Hold to add liquidity$/, 'add liquidity');
     return cta;
   }
 
@@ -274,11 +278,11 @@ test.describe('Liquidity surface', () => {
     const cta = await readyAnAdd(page, walletMock);
 
     const blind = await blindReceiptReads(page);
-    // Start the transcript BEFORE the click — the pre-fix toast lives ~4s and a
+    // Start the transcript BEFORE the press — the pre-fix toast lives ~4s and a
     // locator sampled afterwards cannot see it. See recordToasts.
     const toasts = await recordToasts(page);
     const sent = forkTxCount(page);
-    await cta.click();
+    await holdCta(cta, 'add liquidity');
 
     // FIRST, WHAT HAPPENED ON CHAIN: the add succeeded. Without this the leg would pass
     // just as happily against a genuinely broken add.
@@ -295,10 +299,10 @@ test.describe('Liquidity surface', () => {
 
     // And the LP really is there, reached through reads that were never blinded.
     await expect(
-      page.getByText('Your liquidity is safe'),
+      page.getByTestId('liquidity-position'),
       'the add was mined successfully but the account holds no LP — then the transaction ' +
         'under test was not an add, and the toast assertion above was about the wrong thing.',
-    ).toBeVisible({ timeout: 60_000 });
+    ).toContainText(/^You hold .+% of this pool/, { timeout: 60_000 });
   });
 
   test('an add that genuinely reverts says it reverted, not that it is unconfirmed (Anvil only)', async ({ page, walletMock }) => {
@@ -311,7 +315,7 @@ test.describe('Liquidity surface', () => {
     // real mined revert, and one wagmi's replay reproduces (it reuses the tx's gas).
     starveNextSend(page, 60_000n);
     const sent = forkTxCount(page);
-    await cta.click();
+    await holdCta(cta, 'add liquidity');
 
     // FIRST, WHAT HAPPENED ON CHAIN: it reverted. Read off the node, never inferred.
     let hash = '';

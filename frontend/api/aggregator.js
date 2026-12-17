@@ -19,8 +19,26 @@
 // etc.) so no frontend changes required.
 
 import { runProxy } from "./_lib/aggregator-proxy.js";
+import { OWN_POOL_SWAPS } from "../src/lib/solana/swap/ownPoolSwapMode.js";
 
 // ─── Per-provider configs (verbatim from the prior individual files) ─────────
+
+/**
+ * Which Jupiter calls are trades, for the day's totals (_lib/aggregator-proxy.js): a quote, an
+ * LP price check, a swap built ("build") or a split's instruction ("split"). A build carries
+ * the venue's fee when it names a fee account and its quote a fee above zero; the one retry
+ * after Jupiter's 6014 (src/lib/solana/swap/jupiterFeeRetry.ts) is built without.
+ */
+export function jupiterTradeCall(segments, method, query, body) {
+  const path = segments.join("/");
+  if (path === "swap/v1/quote") return { call: query.priceCheck === "1" ? "check" : "quote" };
+  if (path !== "swap/v1/swap" && path !== "swap/v1/swap-instructions") return null;
+  const call = path === "swap/v1/swap" ? "build" : "split";
+  if (method !== "POST" || body === undefined) return { call };
+  const feeAccount = body && typeof body.feeAccount === "string" && body.feeAccount.length > 0;
+  const feeBps = Number(body?.quoteResponse?.platformFee?.feeBps ?? 0);
+  return { call, fee: feeAccount && Number.isFinite(feeBps) && feeBps > 0 };
+}
 
 const CONFIGS = {
   // CoW Protocol orderbook — POST /mainnet/api/v1/{quote,orders}, GET /mainnet/api/v1/orders/{uid}.
@@ -29,6 +47,9 @@ const CONFIGS = {
   // origin allowlist + per-IP rate limit + body cap + cookie/auth stripping.)
   cow: {
     identifier: "cow",
+    // A quote, or an order placed (a build; its fee is not ours to read). A status read is not counted.
+    tradeCall: (segments, method) =>
+      segments.length === 4 && segments[3] === "quote" ? { call: "quote" } : segments.length === 4 && method === "POST" ? { call: "build", fee: null } : null,
     upstreamBase: "https://api.cow.fi",
     matchPath: (segments) => {
       if (segments[0] !== "mainnet" || segments[1] !== "api" || segments[2] !== "v1") return false;
@@ -53,6 +74,8 @@ const CONFIGS = {
   // KyberSwap — GET /ethereum/api/v1/routes (mainnet only)
   kyber: {
     identifier: "kyber",
+    // Counted in the day's totals when it fails (_lib/aggregator-proxy.js): every admitted path is a quote.
+    tradeCall: () => ({ call: "quote" }),
     upstreamBase: "https://aggregator-api.kyberswap.com",
     matchPath: (segments) =>
       segments.length === 4 &&
@@ -70,6 +93,8 @@ const CONFIGS = {
   // Li.Fi — GET /v1/quote
   lifi: {
     identifier: "lifi",
+    // Counted in the day's totals when it fails (_lib/aggregator-proxy.js): every admitted path is a quote.
+    tradeCall: () => ({ call: "quote" }),
     upstreamBase: "https://li.quest",
     matchPath: (segments) =>
       segments.length === 2 &&
@@ -92,6 +117,8 @@ const CONFIGS = {
   // Odos — POST /sor/quote/v2
   odos: {
     identifier: "odos",
+    // Counted in the day's totals when it fails (_lib/aggregator-proxy.js): every admitted path is a quote.
+    tradeCall: () => ({ call: "quote" }),
     upstreamBase: "https://api.odos.xyz",
     matchPath: (segments) =>
       segments.length === 3 &&
@@ -107,6 +134,8 @@ const CONFIGS = {
   // OpenOcean — GET /v4/eth/quote (mainnet only)
   openocean: {
     identifier: "openocean",
+    // Counted in the day's totals when it fails (_lib/aggregator-proxy.js): every admitted path is a quote.
+    tradeCall: () => ({ call: "quote" }),
     upstreamBase: "https://open-api.openocean.finance",
     matchPath: (segments) =>
       segments.length === 3 &&
@@ -122,6 +151,8 @@ const CONFIGS = {
   // ParaSwap — GET /prices
   paraswap: {
     identifier: "paraswap",
+    // Counted in the day's totals when it fails (_lib/aggregator-proxy.js): every admitted path is a quote.
+    tradeCall: () => ({ call: "quote" }),
     upstreamBase: "https://api.paraswap.io",
     matchPath: (segments) =>
       segments.length === 1 && segments[0] === "prices",
@@ -139,6 +170,8 @@ const CONFIGS = {
   // SwapAPI.dev — GET /v1/swap/{chainId} (mainnet only)
   swapapi: {
     identifier: "swapapi",
+    // Counted in the day's totals when it fails (_lib/aggregator-proxy.js): every admitted path is a quote.
+    tradeCall: () => ({ call: "quote" }),
     upstreamBase: "https://api.swapapi.dev",
     matchPath: (segments) =>
       segments.length === 3 &&
@@ -162,6 +195,7 @@ const CONFIGS = {
   // cap, response header stripping.
   jupiter: {
     identifier: "jupiter",
+    tradeCall: jupiterTradeCall,
     // Jupiter is retiring its keyless lite-api host. With the server-only
     // JUPITER_API_KEY set, every call goes to api.jup.ag (same paths, key in
     // `x-api-key`). A 401/403/429 there is Jupiter's gateway refusing the call
@@ -208,14 +242,20 @@ const CONFIGS = {
       const shareable = (path === "swap/v1/quote" && query.platformFeeBps == null) || path === "price/v3";
       return shareable ? "s-maxage=30, stale-while-revalidate=15" : null;
     },
-    // swap/v1/{quote,swap} (trade) + tokens/v2/search (any-pair token search +
-    // paste-a-mint resolve). Exact segment matches only — keep the surface narrow.
+    // swap/v1/{quote,swap,swap-instructions} (trade; swap-instructions is the
+    // aggregator's one swap instruction for a split order, which the site puts into a
+    // transaction of its own, so it is admitted only while swaps in our own pools are
+    // on: ownPoolSwapMode.js, the page's own switch) + tokens/v2/search (any-pair token
+    // search + paste-a-mint resolve). Exact segment matches only — keep the surface narrow.
+    // swap-instructions also has a bucket of its own (pathLimit): a caller needs no split and
+    // no signature to ask for them, so they are held to a third of the key's minute, with
+    // the split's quotes.
     matchPath: (segments) => {
       if (
         segments.length === 3 &&
         segments[0] === "swap" &&
         segments[1] === "v1" &&
-        (segments[2] === "quote" || segments[2] === "swap")
+        (segments[2] === "quote" || segments[2] === "swap" || (segments[2] === "swap-instructions" && OWN_POOL_SWAPS === "on"))
       ) {
         return true;
       }
@@ -272,6 +312,19 @@ const CONFIGS = {
         return true;
       }
       return false;
+    },
+    // Everything a split asks of Jupiter is spent from one bucket of its own: its
+    // swap-instructions, and its quotes, which carry `split=1` (never sent on to Jupiter:
+    // it is not in allowedQuery). Those are the quote for its part as the cut is shown,
+    // then at a press the whole order's and its part's again, before the instruction: a
+    // press is three. 12 a minute per visitor, 20 a minute in all (a third of the free
+    // key's 60), so the ordinary quotes and swaps keep the rest however many splits are
+    // asked for. A quote without the marker is an ordinary one, held to Jupiter's buckets.
+    pathLimit: (segments, query) => {
+      const path = segments.join("/");
+      return path === "swap/v1/swap-instructions" || (path === "swap/v1/quote" && query.split === "1")
+        ? { identifier: "jupiter-split", limit: 12, globalLimit: 20, windowSec: 60 }
+        : null;
     },
     allowedMethods: new Set(["GET", "POST", "OPTIONS"]),
     // GET query allowlist (quote params + `query` for token search). The /swap
@@ -486,6 +539,14 @@ export default async function handler(req, res) {
   if (req.query.resource === "position") {
     const { handlePosition } = await import("./_lib/position.js");
     return handlePosition(req, res);
+  }
+
+  // `?resource=brick` answers the read of a wallet's brick on a floor, `/brick/<pool>-<wallet>.json`
+  // (a vercel.json rewrite): the island draws its brick and add pictures from it alone (the island's
+  // answer forty-two). Made from the chain on each ask, like the position link. See _lib/brick.js.
+  if (req.query.resource === "brick") {
+    const { handleBrick } = await import("./_lib/brick.js");
+    return handleBrick(req, res);
   }
 
   // `?resource=mint` answers a pool share's link, `/mint/:mint.json` (a vercel.json rewrite),
