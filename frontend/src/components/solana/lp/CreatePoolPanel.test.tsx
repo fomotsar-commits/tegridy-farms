@@ -1,7 +1,7 @@
-// The "Open a pool" panel (SPEC_S2_CREATE K4, 4.3): two boxes that never move each other,
-// Match the market price, the live opening price against Jupiter's, the problems line,
-// Max from one wallet read, the disclosures, the review and what a confirmed opening
-// leaves behind. The write layer is a fake; nothing touches a chain.
+// The "Open a pool" panel (SPEC_S2_CREATE K4, 4.3): two boxes, the empty one following at the
+// market price until it is typed in, Match the market price, the live opening price against
+// Jupiter's, the problems line, Max from one wallet read, the disclosures, the review, its held
+// last press and what a confirmed opening leaves behind. The write layer is a fake; nothing touches a chain.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { RISK_SHORT } from './LpDisclosures';
@@ -24,6 +24,8 @@ import { TIER1_ADDRESS, fakeLpApi, lpCreateSummary, LP_PROGRAM, readyFacts, unus
 import { recordedTier } from '../../../lib/solana/cpswap/mainnetVenueReplay.fixture';
 // The review's own loss sentence: the form says the same words before Review.
 import { LP_COPY } from '../../../lib/launcher/solana/write/liquidity';
+import { holdPress, tapPress } from '../../../test/holdPress';
+import { expectTold, figure } from '../../../test/tell';
 
 vi.mock('../../../lib/solana/cpswap/program', async (orig) => {
   const { PublicKey: Key } = await import('@solana/web3.js');
@@ -138,7 +140,9 @@ async function openPanel() {
 }
 
 const sol = (p: HTMLElement) => within(p).getByLabelText('SOL to put in');
-const tokens = (p: HTMLElement) => within(p).getByLabelText('Tokens to put in');
+// The token's box is named by its own ticker, as the pool screens name it.
+const tokens = (p: HTMLElement) => within(p).getByLabelText('CORN to put in');
+const signButton = (p: HTMLElement) => within(p).getByTestId('tx-sign-hold');
 const reviewButton = (p: HTMLElement) => within(p).getByRole('button', { name: 'Review: open the pool' });
 const matchButton = (p: HTMLElement) => within(p).getByTestId('lp-create-match');
 
@@ -155,10 +159,12 @@ describe('the panel', () => {
     expect(within(panel).getByRole('heading', { name: 'Open a pool for this token' })).toHaveFocus();
     expect(panel).toHaveAccessibleName('Open a pool for this token');
     const before = within(panel).getByTestId('lp-before-you-open');
-    expect(before).toHaveTextContent(/Our pool program is Raydium's, with its admin keys changed, one added instruction that names pool share tokens, one added check that keeps the launch fee tier for launches, added fee limits and an added swap guard\. While our vault has the guard switched on, a pool takes a swap only when a wallet sends it directly, and refuses one that another program makes\. Those changes have not had their own independent review yet\./);
-    expect(before).toHaveTextContent(/change the public fee tier's rates and its fee to open a pool, and upgrade the program. Every vault action waits 48 hours after both have signed, a switch-off too./);
+    expect(before).toHaveTextContent(/Our pool program is Raydium's, with its admin keys changed, one added instruction that names pool share tokens, one added check that keeps the launch fee tier for launches, added fee limits, an added swap guard and a fee exemption for a fee tier's keeper\. While the vault has the guard switched on, a pool takes a swap only when a wallet sends it directly, and refuses one that another program makes\./);
+    expect(before).toHaveTextContent(/It can also switch off deposits or swaps on this pool, or change the public fee tier's fee to open a pool; every action it takes has the same wait\./);
     expect(before).toHaveTextContent("Jupiter does not send trades to our pools. This site's own swap sends a trade to your pool only when your pool pays the trader at least as much as Jupiter does.");
     expect(before).not.toHaveTextContent(/not built yet/);
+    // A pool opened here charges no creator fee, so the keeper's line names the trade fee alone.
+    expect(before).toHaveTextContent("A fee tier's named keeper, the venue's own price robot, pays no trade fee on its own swaps, so those swaps earn liquidity providers nothing. Everyone else pays as before. The robot's wallet:9WAugU3g3YECwuEuoPy3NEH5Co475fHATGdjr2dy2Fcz");
     expect(before).toHaveTextContent('Any other trade has to come from someone using our pool program directly.');
     expect(before).not.toHaveTextContent(/\bbots?\b|arbitrage|mostly/i);
     expect(before).toHaveTextContent(/Expect little or nothing in fees at first\./);
@@ -168,7 +174,10 @@ describe('the panel', () => {
     expect(before).toHaveTextContent("Anyone can open other pools for this token, at any price. Yours will not be 'the' pool.");
     expect(panel).not.toHaveTextContent(FORECAST_WORDS);
     expect(within(panel).getByText('Pool address').nextElementSibling).toHaveTextContent('the standard address for fee tier 1');
-    expect(within(panel).getByText('Fee tier').nextElementSibling).toHaveTextContent('1: traders pay 1% a trade; LPs keep 0.840% of each trade');
+    expect(within(panel).getByText('Fee tier').nextElementSibling).toHaveTextContent('Tier 1: traders pay 1% a trade; LPs keep 0.840% of each trade, the venue 0.160%');
+    // Two whole phrases, so a phone breaks the row between them, never before "trade" (FeeTierValue.test.tsx).
+    const phrases = [...within(panel).getByText('Fee tier').nextElementSibling!.querySelectorAll(':scope > span.inline-block')].map((s) => s.textContent);
+    expect(phrases).toEqual(['Tier 1: traders pay 1% a trade;', 'LPs keep 0.840% of each trade, the venue 0.160%']);
     // The wallet is read with the opening's own deposits.
     fireEvent.click(within(panel).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByTestId('lp-create-panel')).toBeNull());
@@ -182,27 +191,42 @@ describe('the panel', () => {
     await waitFor(() => expect(r.wallet).toHaveBeenCalledWith(OWNER, M, TOKEN_PROGRAM, null, { opening: true }));
   });
 
-  it('the boxes never move each other; Match keeps the last-typed box and sets the other at the market', async () => {
+  it('the empty box follows at the market price; once typed in, neither box moves the other; Match keeps the last-typed box', async () => {
     const r = readers();
     const prepareLpCreate = vi.fn(async (): Promise<Prepared> => ({ ok: false, outcome: { status: 'not-sent', stage: 'build', message: 'x' } }));
     mount(r, { api: { prepareLpCreate } });
     const { panel } = await openPanel();
     expect(matchButton(panel)).toBeDisabled();
-    fireEvent.change(sol(panel), { target: { value: '1' } });
-    expect(tokens(panel)).toHaveValue('');
     expect(within(panel).getByTestId('lp-create-price')).toHaveAttribute('data-price', 'empty');
     expect(reviewButton(panel)).toBeDisabled();
+    fireEvent.change(sol(panel), { target: { value: '1' } });
+    // Filled at the market price, and filled again as the amount goes on being typed.
+    expect(tokens(panel)).toHaveValue('100');
+    fireEvent.change(sol(panel), { target: { value: '1.5' } });
+    expect(tokens(panel)).toHaveValue('150');
+    // Typed in, it is the opener's own: the other box moves it no more.
+    fireEvent.change(tokens(panel), { target: { value: '200' } });
+    expect(sol(panel)).toHaveValue('1.5');
+    fireEvent.change(sol(panel), { target: { value: '1' } });
+    expect(tokens(panel)).toHaveValue('200');
     fireEvent.click(matchButton(panel));
     expect(sol(panel)).toHaveValue('1');
     expect(tokens(panel)).toHaveValue('100');
     const price = within(panel).getByTestId('lp-create-price');
     expect(price).toHaveAttribute('data-price', 'agrees');
     expect(price).toHaveTextContent('Your opening price: 1 token = 0.01 SOL. Market: 0.01 SOL. Yours is 0.0% above the market. Close enough to the market.');
+    // In view with every drop-down closed: the price set, the market's, what opening costs, the share, and who earns what.
+    expect(within(price).getByText('1 CORN = 0.01 SOL')).toBeVisible();
+    expect(within(price).getByText('Market: 0.01 SOL')).toBeVisible();
+    await waitFor(() => expect(figure(panel, 'To open')).toBe('~0.2058 SOL'));
+    expect(figure(panel, 'LPs earn')).toBe('0.84% of a trade');
+    expect(figure(panel, 'Venue keeps')).toBe('0.16% of a trade');
+    expect(figure(panel, 'Your share')).toBe('100.00%');
     // isqrt(1e9 × 1e8) = 316,227,766; the program keeps 100.
     expect(within(panel).getByText('You get').nextElementSibling).toHaveTextContent('0.316227666 pool shares');
     expect(within(panel).getByText('Locked in the pool forever').nextElementSibling).toHaveTextContent('0.0000001 pool shares (100 of the smallest unit), worth about');
-    expect(within(panel).getByText('In all, from your wallet').nextElementSibling).toHaveTextContent('about 1.2057 SOL and 100 tokens, plus the network fee');
-    // Typing in the token box afterwards moves nothing else.
+    expect(within(panel).getByText('In all, from your wallet').nextElementSibling).toHaveTextContent('about 1.2058 SOL and 100 tokens, plus the network fee');
+    // Typing in the box Match filled makes it the opener's own again, and moves nothing else.
     fireEvent.change(tokens(panel), { target: { value: '101' } });
     expect(sol(panel)).toHaveValue('1');
     fireEvent.change(tokens(panel), { target: { value: '100' } });
@@ -231,7 +255,9 @@ describe('the panel', () => {
   it('Match keeps the token box when it was typed last', async () => {
     mount(readers());
     const { panel } = await openPanel();
+    fireEvent.change(sol(panel), { target: { value: '3' } });
     fireEvent.change(tokens(panel), { target: { value: '50' } });
+    expect(sol(panel)).toHaveValue('3');
     fireEvent.click(matchButton(panel));
     expect(tokens(panel)).toHaveValue('50');
     expect(sol(panel)).toHaveValue('0.5');
@@ -255,23 +281,25 @@ describe('the panel', () => {
     // Review is ON for this price now, so the line must never call it close enough.
     expect(price).not.toHaveTextContent('Close enough');
     const warnings = within(panel).getByTestId('lp-create-warnings');
-    expect(warnings).toHaveTextContent('Your opening price is 50.0% above the market price (Jupiter). The first trades would move it to the market price, at your cost.');
+    // Both are said in a few words with their drop-downs closed, the loss as its number.
+    expectTold(warnings, 'Opening 50.0% above market', 'Your opening price is 50.0% above the market price (Jupiter). The first trades would move it to the market price, at your cost.');
     // (√1.5 − √(100 × 0.01))² SOL, rounded up to the lamport: the review's own sentence.
     const loss = LP_COPY.priceGapLoss('0.050510258 SOL', 'the market price');
     expect(loss).toBe('At these amounts, a move back to the market price would take up to about 0.050510258 SOL of what you put in. That is an estimate.');
-    expect(warnings).toHaveTextContent(loss);
-    expect(warnings).toHaveTextContent('Match the market price to avoid that, or go on at your own price.');
+    expectTold(warnings, 'That could cost you up to about 0.0506 SOL', loss);
     // The old rule is gone from the form.
     expect(panel).not.toHaveTextContent(/must start within|within 3%/);
     // A warning is not a problem: the problems line is empty, and Review is on.
-    expect(within(panel).getByRole('alert')).toHaveTextContent('');
+    expect(within(panel).getByRole('alert')).toBeEmptyDOMElement();
     expect(reviewButton(panel)).toBeEnabled();
     expect(within(panel).queryByTestId('lp-review-why')).toBeNull();
     // Under the amount boxes (a phone keeps them on its first screen) and above Review.
     expect(tokens(panel).compareDocumentPosition(warnings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(warnings.compareDocumentPosition(reviewButton(panel)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The warning's own Match keeps the token box (typed last), and the warning goes.
-    fireEvent.click(within(warnings).getByRole('button', { name: 'Match the market price' }));
+    // The way out stands beside the price: Match keeps the token box (typed last), and the warning goes.
+    const match = within(panel).getByRole('button', { name: 'Match the market price' });
+    expect(match).toBeVisible();
+    fireEvent.click(match);
     expect(tokens(panel)).toHaveValue('100');
     expect(sol(panel)).toHaveValue('1');
     expect(within(panel).getByTestId('lp-create-price')).toHaveAttribute('data-price', 'agrees');
@@ -295,9 +323,9 @@ describe('the panel', () => {
     fireEvent.change(sol(panel), { target: { value: '0.5' } });
     fireEvent.change(tokens(panel), { target: { value: '100' } });
     const warnings = within(panel).getByTestId('lp-create-warnings');
-    expect(warnings).toHaveTextContent('Your opening price is 50.0% below the market price (Jupiter).');
+    expectTold(warnings, 'Opening 50.0% below market', 'Your opening price is 50.0% below the market price (Jupiter).');
     // (√0.5 − √1)² SOL = 0.085786438 SOL, rounded up.
-    expect(warnings).toHaveTextContent('would take up to about 0.085786438 SOL of what you put in');
+    expectTold(warnings, 'That could cost you up to about 0.0858 SOL', 'would take up to about 0.085786438 SOL of what you put in');
     expect(reviewButton(panel)).toBeEnabled();
   });
 
@@ -311,7 +339,7 @@ describe('the panel', () => {
     fireEvent.change(tokens(panel), { target: { value: '1000000000' } });
     expect(within(panel).getByTestId('lp-create-price')).toHaveAttribute('data-price', 'disagrees');
     const warnings = within(panel).getByTestId('lp-create-warnings');
-    expect(warnings).toHaveTextContent(LP_COPY.priceGapLoss(null, 'the market price'));
+    expectTold(warnings, 'What that could cost you was not worked out', LP_COPY.priceGapLoss(null, 'the market price'));
     expect(warnings).toHaveTextContent('What a move back to the market price would cost you at these amounts could not be worked out.');
     expect(warnings).not.toHaveTextContent(/up to about|\b0 SOL/);
   });
@@ -346,24 +374,30 @@ describe('the panel', () => {
         /^Market price \(Jupiter, read \d\d:\d\d:\d\d\): there is none for this token\. You are setting this pool’s first price yourself\.$/,
       );
       expect(within(panel).getByTestId('lp-create-market')).not.toHaveTextContent('could not be read');
+      // In view, beside the price: who sets it.
+      expect(within(panel).getByText('No market price: you set the first price')).toBeVisible();
       expect(within(panel).queryByTestId('lp-create-match')).toBeNull();
       expect(within(panel).queryByRole('button', { name: 'Match the market price' })).toBeNull();
       expect(within(panel).queryByRole('button', { name: 'Use the most both balances allow' })).toBeNull();
       // Reading again stays: a later read may find a market.
       expect(within(panel).getByRole('button', { name: 'Read the market price again' })).toBeInTheDocument();
       fireEvent.change(sol(panel), { target: { value: '1' } });
+      // Nothing to fill the other box at: it stays empty.
+      expect(tokens(panel)).toHaveValue('');
       fireEvent.change(tokens(panel), { target: { value: '100' } });
       const price = within(panel).getByTestId('lp-create-price');
       expect(price).toHaveAttribute('data-price', 'no-market');
       expect(price).toHaveTextContent('Your opening price: 1 token = 0.01 SOL. There is no market price to compare it with.');
       const warnings = within(panel).getByTestId('lp-create-warnings');
-      expect(warnings).toHaveTextContent(
+      expectTold(
+        warnings,
+        'No market price to check against',
         'Jupiter has no market price for this token, so there is nothing to compare your opening price with. You are setting the price yourself: if it is off, the first trades take the difference out of what you put in.',
       );
       // Nothing is compared, so no loss is worked out and none is claimed.
       expect(warnings).not.toHaveTextContent(/a move back to the market price/);
       expect(warnings.compareDocumentPosition(reviewButton(panel)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(within(panel).getByRole('alert')).toHaveTextContent('');
+      expect(within(panel).getByRole('alert')).toBeEmptyDOMElement();
       expect(reviewButton(panel)).toBeEnabled();
       await waitFor(() =>
         expect(panel.querySelector('p.sr-only[role="status"]')).toHaveTextContent(
@@ -395,6 +429,8 @@ describe('the panel', () => {
       expect(price).toHaveAttribute('data-price', 'unread');
       expect(price).toHaveTextContent('Your opening price: 1 token = 0.01 SOL. It is not checked: the market price has not been read.');
       expect(price).not.toHaveTextContent('There is no market price');
+      expect(within(price).getByText('Market price not read')).toBeVisible();
+      expect(price).not.toHaveTextContent(/No market price/);
       // Not read is never a warning either.
       expect(within(panel).queryByTestId('lp-create-warnings')).toBeNull();
     }, 20_000);
@@ -408,7 +444,9 @@ describe('the panel', () => {
     fireEvent.change(tokens(panel), { target: { value: '0.00001' } });
     // The locked part is said in 9 decimals, as everywhere on this page (B review person-2).
     await waitFor(() =>
-      expect(within(panel).getByRole('alert')).toHaveTextContent(
+      expectTold(
+        within(panel).getByRole('alert'),
+        'Too small to open',
         'Too small: the pool program keeps 0.0000001 pool shares (100 of the smallest unit) in every new pool forever, and this opening would not cover them. Put in more of either side.',
       ),
     );
@@ -417,7 +455,9 @@ describe('the panel', () => {
     fireEvent.change(sol(panel), { target: { value: '0.00001' } });
     fireEvent.change(tokens(panel), { target: { value: '0.001' } });
     await waitFor(() =>
-      expect(within(panel).getByRole('alert')).toHaveTextContent(
+      expectTold(
+        within(panel).getByRole('alert'),
+        'Too small: 3.16% of it would be locked forever',
         'the 0.0000001 pool shares (100 of the smallest unit) the pool program keeps forever would be 3.16% of this pool.',
       ),
     );
@@ -431,7 +471,9 @@ describe('the panel', () => {
     fireEvent.click(await within(panel).findByRole('button', { name: 'Max SOL' }));
     // 5 SOL − (10,000 + 1,000,000) − 2,039,280 (share account) − (150,000,000 + 40,000,000) − 13,733,800 (name record) − max(2,039,280, 890,880).
     expect(sol(panel)).toHaveValue('4.79117764');
-    expect(panel).toHaveTextContent('Up to 4.79117764 SOL can go in after the fee to open, the account deposits, the name record and network fees.');
+    // The same figure, cut down to glance at, stands under the box, and what it leaves out is beside it: what opening costs.
+    expect(within(panel).getByText('Up to 4.7911 SOL')).toBeVisible();
+    expect(figure(panel, 'To open')).toBe('~0.2058 SOL');
   });
 
   it('SOL above that: the rent-band line and Use that much', async () => {
@@ -440,8 +482,10 @@ describe('the panel', () => {
     await within(panel).findByRole('button', { name: 'Max SOL' });
     fireEvent.change(sol(panel), { target: { value: '4.9' } });
     fireEvent.click(matchButton(panel));
-    await waitFor(() => expect(within(panel).getByRole('alert')).not.toHaveTextContent(''));
-    expect(within(panel).getByRole('alert')).toHaveTextContent(
+    await waitFor(() => expect(within(panel).getByRole('alert')).not.toBeEmptyDOMElement());
+    expectTold(
+      within(panel).getByRole('alert'),
+      'The most you can put in is 4.79117764 SOL',
       "That would leave your wallet with too little SOL to pay the fee to open, the account deposits and the share's name record, and stay open on the network. The most you can put in from this wallet is 4.79117764 SOL.",
     );
     expect(reviewButton(panel)).toBeDisabled();
@@ -472,12 +516,36 @@ describe('the panel', () => {
     await within(panel).findByRole('button', { name: 'Max SOL' });
     fireEvent.change(sol(panel), { target: { value: '1' } });
     fireEvent.click(matchButton(panel));
-    await waitFor(() => expect(within(panel).getByRole('alert')).toHaveTextContent('You have 10 tokens; this needs 100 tokens.'));
+    await waitFor(() => expectTold(within(panel).getByRole('alert'), 'You have 10 tokens', 'You have 10 tokens; this needs 100 tokens.'));
     expect(reviewButton(panel)).toBeDisabled();
     fireEvent.click(within(within(panel).getByRole('alert').parentElement!).getByRole('button', { name: 'Use the most both balances allow' }));
     expect(sol(panel)).toHaveValue('0.1');
     expect(tokens(panel)).toHaveValue('10');
     expect(reviewButton(panel)).toBeEnabled();
+  }, 20_000);
+
+  it('more tokens than the wallet holds, past the fourth decimal: what it needs is rounded up, what it has is cut', async () => {
+    // 500.00009 held reads 500 cut; 600.00001 needed reads 600.0001 rounded up, never 600.
+    mount(readers({ wallet: vi.fn(async () => facts({ token: { address: key().toBase58(), amount: 500_000_090n } })) }));
+    const { panel } = await openPanel();
+    await within(panel).findByRole('button', { name: 'Max SOL' });
+    fireEvent.change(sol(panel), { target: { value: '1' } });
+    fireEvent.change(tokens(panel), { target: { value: '600.00001' } });
+    await waitFor(() => expectTold(within(panel).getByRole('alert'), 'You have 500 tokens', /^You have 500 tokens; this needs 600\.0001 tokens\.$/));
+    expect(reviewButton(panel)).toBeDisabled();
+  }, 20_000);
+
+  it('"Account deposits": what the pool’s accounts keep for good is rounded up, the share account’s deposit is exact', async () => {
+    // 0.040012345 SOL reads 0.0401 rounded up; cut it would read 0.04.
+    const rents = { walletFloor: 890_880n, tokenAccount165: 2_039_280n, neverRefunded: 40_012_345n, nameRecord: 13_733_800n };
+    mount(readers({ wallet: vi.fn(async () => facts({ rents })) }));
+    const { panel } = await openPanel();
+    await within(panel).findByRole('button', { name: 'Max SOL' });
+    fireEvent.change(sol(panel), { target: { value: '1' } });
+    fireEvent.change(tokens(panel), { target: { value: '100' } });
+    expect(within(panel).getByText('Account deposits').nextElementSibling).toHaveTextContent(
+      /^about 0\.0401 SOL, never returned, plus 0\.00203928 SOL back if you close your share account$/,
+    );
   });
 
   // Owner, 2026-10-03: "i still am not able to create lp on solana". The form was open
@@ -494,27 +562,32 @@ describe('the panel', () => {
       mount(readers({ wallet: vi.fn(async () => facts({ lamports: 5_960_758n, token: null })) }));
       const { panel } = await openPanel();
       const cannot = await within(panel).findByTestId('lp-create-cannot');
-      expect(cannot).toHaveTextContent('This wallet cannot open a pool yet.');
+      // In view before anything is typed: what it is short of, and how far short the SOL is.
+      expectTold(cannot, 'Not enough SOL, and no token', 'This wallet cannot open a pool yet.');
+      expect(figure(panel, 'To open')).toBe('~0.2058 SOL · you have 0.0059');
       // Rounded UP at four decimals: 0.20882236 reads 0.2089, never 0.2088 (less than it is).
       expect(cannot).toHaveTextContent('needs about 0.2089 SOL');
       expect(cannot).toHaveTextContent('this wallet has 0.005960758 SOL');
       expect(cannot).toHaveTextContent('holds none of this token');
       expect(reviewButton(panel)).toBeDisabled();
       // The greyed Review says why, right beside it.
-      expect(within(panel).getByTestId('lp-review-why')).toHaveTextContent('Review is off for this wallet: the top of this form says what it is short of.');
+      expect(within(panel).getByTestId('lp-review-why')).toHaveTextContent('This wallet is short: see above.');
+      expect(within(panel).getByTestId('lp-review-why')).toBeVisible();
       // And what to do about it, with the way there (it used to stop at the numbers).
       expect(cannot).toHaveTextContent('Send SOL to this wallet first.');
       expect(within(cannot).getByRole('link', { name: 'this site’s Solana swap' })).toHaveAttribute('href', `/solana?out=${M}`);
-      // First on the form: a phone reads it before the amount boxes, not two screens under them.
-      const sol = within(panel).getByLabelText('SOL to put in');
-      expect(cannot.compareDocumentPosition(sol) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // Right under the boxes it is short for, above the price and the numbers: never two screens below them.
+      expect(tokens(panel).compareDocumentPosition(cannot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(cannot.compareDocumentPosition(within(panel).getByTestId('lp-create-price')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // And the box itself has the way to the coin.
+      expect(within(panel).getByRole('link', { name: 'Get CORN' })).toHaveAttribute('href', `/solana?out=${M}`);
     });
 
     it('too little SOL only: no word about the token', async () => {
       mount(readers({ wallet: vi.fn(async () => facts({ lamports: NEEDS })) }));
       const { panel } = await openPanel();
       const cannot = await within(panel).findByTestId('lp-create-cannot');
-      expect(cannot).toHaveTextContent('This wallet cannot open a pool yet.');
+      expectTold(cannot, 'Not enough SOL for fees', 'This wallet cannot open a pool yet.');
       expect(cannot).not.toHaveTextContent('none of this token');
       // It holds the token: the next step is SOL, and the swap is not offered for a token it has.
       expect(cannot).toHaveTextContent('Send SOL to this wallet, then come back to this tab.');
@@ -525,7 +598,7 @@ describe('the panel', () => {
       mount(readers({ wallet: vi.fn(async () => facts({ token: null })) }));
       const { panel } = await openPanel();
       const cannot = await within(panel).findByTestId('lp-create-cannot');
-      expect(cannot).toHaveTextContent('This wallet holds none of this token');
+      expectTold(cannot, 'Holds none of this token', 'This wallet holds none of this token');
       expect(cannot).toHaveTextContent('needs both SOL and the token');
       expect(cannot).not.toHaveTextContent('needs about');
       // It has the SOL: it is not told to send any.
@@ -545,7 +618,7 @@ describe('the panel', () => {
     it('an unread wallet is never told it cannot: nothing is claimed from a read that failed', async () => {
       mount(readers({ wallet: vi.fn(async () => ({ kind: 'unread' as const, detail: 'HTTP 502' })) }));
       const { panel } = await openPanel();
-      await waitFor(() => expect(panel).toHaveTextContent('could not read (HTTP 502)'));
+      await waitFor(() => expect(within(panel).getAllByText('Balance not read (HTTP 502)')).toHaveLength(2));
       expect(within(panel).queryByTestId('lp-create-cannot')).toBeNull();
     });
   });
@@ -553,7 +626,9 @@ describe('the panel', () => {
   it('an unread wallet offers no Max and is never 0', async () => {
     mount(readers({ wallet: vi.fn(async () => ({ kind: 'unread' as const, detail: 'HTTP 502' })) }));
     const { panel } = await openPanel();
-    await waitFor(() => expect(within(panel).getAllByText('You have: could not read (HTTP 502)')).toHaveLength(2));
+    await waitFor(() => expect(within(panel).getAllByText('Balance not read (HTTP 502)')).toHaveLength(2));
+    // What opening costs is not shown as 0 either: the fee that was read, and more.
+    expect(figure(panel, 'To open')).toBe('0.15+ SOL');
     expect(within(panel).queryByRole('button', { name: 'Max SOL' })).toBeNull();
     expect(within(panel).queryByRole('button', { name: 'Max tokens' })).toBeNull();
     expect(within(panel).queryByRole('button', { name: 'Use the most both balances allow' })).toBeNull();
@@ -580,34 +655,34 @@ describe('the panel', () => {
       const r = readers({ safety, wallet: walletUnder(program) as LpReaders['wallet'] });
       mount(r);
       const { card, panel } = await openPanel();
-      await waitFor(() => expect(panel).toHaveTextContent('You have 500 tokens.'));
+      await waitFor(() => expect(within(panel).getByText('You have 500')).toBeVisible());
       expect(within(panel).queryByTestId('lp-create-cannot')).toBeNull();
 
       safety.mockResolvedValue(new Map([[M, unread]]));
       fireEvent.click(within(panel).getByRole('button', { name: 'Read the market price again' }));
       await waitFor(() => expect(card).toHaveAttribute('data-create', 'token-unread'));
       // The wallet is asked again under whatever program the form now assumes: wait for that answer.
-      await waitFor(() => expect(panel).toHaveTextContent('You have: could not read (this token was not read just now)'));
+      await waitFor(() => expect(within(panel).getByText('Balance not read')).toBeVisible());
       expect(panel).not.toHaveTextContent('holds none of this token');
-      expect(panel).not.toHaveTextContent('You have 0 tokens.');
       expect(panel).not.toHaveTextContent('500,000,000');
-      expect(panel).not.toHaveTextContent(/You have [\d,.]+ tokens/);
+      // No count of any kind: not 0, not 500, not raw units.
+      expect(panel).not.toHaveTextContent(/You have [\d,.]+/);
       expect(within(panel).queryByTestId('lp-create-cannot')).toBeNull();
       expect(within(panel).queryByTestId('lp-funding-next')).toBeNull();
       expect(within(panel).queryByRole('link', { name: 'this site’s Solana swap' })).toBeNull();
       expect(within(panel).queryByRole('button', { name: 'Max tokens' })).toBeNull();
       // Review is off, and the form says why in the card's words, not "this wallet is short".
       expect(reviewButton(panel)).toBeDisabled();
-      expect(panel).toHaveTextContent('Opening a pool is off right now (the card above says why), so Review is off here.');
-      expect(panel).not.toHaveTextContent('Review is off for this wallet');
-      // What was read is still said: the wallet's SOL.
-      expect(panel).toHaveTextContent('You have 5 SOL.');
+      expectTold(panel, 'Opening is off right now', 'Opening a pool is off right now (the card above says why), so Review is off here.');
+      expect(panel).not.toHaveTextContent('This wallet is short');
+      // What was read is still said: the SOL that can go in.
+      expect(within(panel).getByText('Up to 4.7911 SOL')).toBeVisible();
 
       // The next good read brings the balance back.
       safety.mockResolvedValue(new Map([[M, token]]));
       fireEvent.click(within(panel).getByRole('button', { name: 'Read the market price again' }));
       await waitFor(() => expect(card).toHaveAttribute('data-create', 'offer'));
-      await waitFor(() => expect(panel).toHaveTextContent('You have 500 tokens.'));
+      await waitFor(() => expect(within(panel).getByText('You have 500')).toBeVisible());
     }, 20_000);
   });
 
@@ -622,17 +697,17 @@ describe('the panel', () => {
     fireEvent.change(sol(panel), { target: { value: '6' } });
     fireEvent.change(tokens(panel), { target: { value: '600' } });
     // Not yet: the person is still typing.
-    expect(alert).toHaveTextContent('');
+    expect(alert).toBeEmptyDOMElement();
     fireEvent.change(sol(panel), { target: { value: '1' } });
     fireEvent.change(tokens(panel), { target: { value: '601' } });
-    expect(alert).toHaveTextContent('');
-    await waitFor(() => expect(alert).toHaveTextContent(/^You have 500 tokens; this needs 601 tokens\.$/));
+    expect(alert).toBeEmptyDOMElement();
+    await waitFor(() => expectTold(alert, 'You have 500 tokens', /^You have 500 tokens; this needs 601 tokens\.$/));
     expect(reviewButton(panel)).toBeDisabled();
     // A fixed problem goes at once.
     fireEvent.change(tokens(panel), { target: { value: '100' } });
-    expect(alert).toHaveTextContent('');
+    expect(alert).toBeEmptyDOMElement();
     expect(reviewButton(panel)).toBeEnabled();
-  });
+  }, 20_000);
 
   // B review person-3: the market price's Read again says it is reading, and what it found.
   it("the market price's Read again says it is reading, then that the answer is the same", async () => {
@@ -712,15 +787,15 @@ describe('what a trade on the new pool costs', () => {
     mount(readers(), { api: { readCreateFacts: vi.fn(async () => readyFacts(tier)), prepareLpCreate: vi.fn(async () => ({ ok: true as const, prepared: prepared(summary) })) } });
     const { card, panel } = await openPanel();
     expect(card).toHaveTextContent('You can open the first one on the public fee tier (read just now): 1% a trade.');
-    expect(tierRow(panel)).toEqual(['1: traders pay 1% a trade; LPs keep 0.840% of each trade']);
+    expect(tierRow(panel)).toEqual(['Tier 1: traders pay 1% a trade; LPs keep 0.840% of each trade, the venue 0.160%']);
     fireEvent.change(sol(panel), { target: { value: '1' } });
     fireEvent.click(matchButton(panel));
     await act(async () => {
       fireEvent.click(reviewButton(panel));
     });
     await within(panel).findByRole('heading', { name: 'Review: open a pool' });
-    expect(new Set(tierRow(panel))).toEqual(new Set(['1: traders pay 1% a trade; LPs keep 0.840% of each trade']));
-  });
+    expect(new Set(tierRow(panel))).toEqual(new Set(['Tier 1: traders pay 1% a trade; LPs keep 0.840% of each trade, the venue 0.160%']));
+  }, 20_000);
 
   it('on a tier with a creator rate set, still the trade fee alone, and it says the new pool charges no creator fee', async () => {
     const tier = { ...recordedTier(1), address: TIER1_ADDRESS.toBase58(), creatorFeeRate: 500n };
@@ -729,14 +804,14 @@ describe('what a trade on the new pool costs', () => {
     const { card, panel } = await openPanel();
     expect(card).toHaveTextContent('You can open the first one on the public fee tier (read just now): 1% a trade (no creator fee).');
     expect(card).not.toHaveTextContent(/1\.05%/);
-    expect(tierRow(panel)).toEqual(['1: traders pay 1% a trade (no creator fee); LPs keep 0.840% of each trade']);
+    expect(tierRow(panel)).toEqual(['Tier 1: traders pay 1% a trade (no creator fee); LPs keep 0.840% of each trade, the venue 0.160%']);
     fireEvent.change(sol(panel), { target: { value: '1' } });
     fireEvent.click(matchButton(panel));
     await act(async () => {
       fireEvent.click(reviewButton(panel));
     });
     await within(panel).findByRole('heading', { name: 'Review: open a pool' });
-    expect(new Set(tierRow(panel))).toEqual(new Set(['1: traders pay 1% a trade (no creator fee); LPs keep 0.840% of each trade']));
+    expect(new Set(tierRow(panel))).toEqual(new Set(['Tier 1: traders pay 1% a trade (no creator fee); LPs keep 0.840% of each trade, the venue 0.160%']));
   });
 });
 
@@ -759,17 +834,22 @@ describe('the review and a confirmed opening', () => {
     expect(await within(panel).findByRole('heading', { name: 'Review: open a pool' })).toBeInTheDocument();
     const disclosure = within(panel).getByTestId('lp-review-disclosure');
     expect(disclosure).toHaveAttribute('data-kind', 'create');
-    expect(disclosure).toHaveTextContent(/have not had their own independent review yet/);
-    expect(disclosure).toHaveTextContent(/change the public fee tier's rates and its fee to open a pool, and upgrade the program. Every vault action waits 48 hours after both have signed, a switch-off too./);
+    expect(disclosure).toHaveTextContent(/Our changes to Raydium's program have no outside audit\./);
+    expect(disclosure).toHaveTextContent(/It can also switch off deposits or swaps on this pool, or change the public fee tier's fee to open a pool; every action it takes has the same wait\./);
     expect(disclosure).toHaveTextContent("Jupiter does not send trades to our pools. This site's own swap sends a trade to a pool only when that pool pays the trader at least as much as Jupiter does.");
     // The two risk notices stand once, above the rows (island, answer eighteen).
-    expect(within(panel).getAllByText(/have not had their own independent review yet/)).toHaveLength(1);
-    expect(within(panel).getAllByText(/change the public fee tier's rates and its fee to open a pool, and upgrade the program. Every vault action waits 48 hours after both have signed, a switch-off too./)).toHaveLength(1);
+    expect(within(panel).getAllByText(/Our changes to Raydium's program have no outside audit\./)).toHaveLength(1);
+    expect(within(panel).getAllByText(/It can also switch off deposits or swaps on this pool, or change the public fee tier's fee to open a pool; every action it takes has the same wait\./)).toHaveLength(1);
     expect(within(panel).getAllByText(RISK_SHORT)).toHaveLength(1);
     expect(isCreatedPool(pool.toBase58())).toBe(false);
-    await act(async () => {
-      fireEvent.click(within(panel).getByRole('button', { name: 'Sign in wallet' }));
-    });
+    // The last press is held, never tapped (THE HOLD): a tap opens no wallet, and says so.
+    expect(within(panel).queryByRole('button', { name: 'Sign in wallet' })).toBeNull();
+    expect(signButton(panel)).toHaveTextContent('Hold to open the pool');
+    await tapPress(signButton(panel));
+    expect(submitPrepared).not.toHaveBeenCalled();
+    expect(within(panel).getByTestId('tx-sign-hold-hint')).toHaveTextContent('Nothing was sent.');
+    await holdPress(signButton(panel));
+    expect(submitPrepared).toHaveBeenCalledTimes(1);
     expect(await within(panel).findByTestId('tx-outcome')).toHaveAttribute('data-status', 'confirmed');
     expect(panel).toHaveTextContent(`Your pool is open at ${pool.toBase58()}. Swaps can start one second after it landed.`);
     expect(isCreatedPool(pool.toBase58())).toBe(true);
@@ -788,12 +868,12 @@ describe('the review and a confirmed opening', () => {
     expect(screen.getByTestId('lp-create-panel')).toBe(panel);
     expect(outcome.isConnected).toBe(true);
     expect(within(screen.getByTestId('lp-pool')).getByTestId('lp-opened-here')).toBeInTheDocument();
-  });
+  }, 20_000);
 
   // The opening review is two screens on a phone and outlives its blockhash. Preparing an
   // opening only reads the chain, so Sign prepares it again (useTxFlow). The block height
   // here says the first one's window is nearly over (the fixture's ends at 1234).
-  describe('a review too old to sign when Sign in wallet is pressed', () => {
+  describe('a review too old to sign when it is held to send', () => {
     const rpc = conn.connection as { getBlockHeight?: () => Promise<number> };
     beforeEach(() => {
       rpc.getBlockHeight = async () => 1234 - 5;
@@ -809,9 +889,7 @@ describe('the review and a confirmed opening', () => {
       await act(async () => {
         fireEvent.click(reviewButton(panel));
       });
-      await act(async () => {
-        fireEvent.click(await within(panel).findByRole('button', { name: 'Sign in wallet' }));
-      });
+      await holdPress(await within(panel).findByTestId('tx-sign-hold'));
       return panel;
     };
 
@@ -841,19 +919,18 @@ describe('the review and a confirmed opening', () => {
       const panel = await toReview(prepareLpCreate, submitPrepared);
       const changed = await within(panel).findByTestId('tx-review-changed');
       expect(submitPrepared).not.toHaveBeenCalled();
-      expect(changed).toHaveTextContent('2 lines read differently now:');
+      expect(changed).toHaveTextContent('3 lines read differently now:');
       expect(changed).toHaveTextContent(`Pool: ${second.toBase58()}`);
-      expect(changed).toHaveTextContent('Opening price: 1 token = 0.01 SOL. Market (Jupiter, read just now): 0.0102 SOL, 2.0% below');
+      expect(changed).toHaveTextContent('Opening price: 1 token = 0.01 SOL, 2.0% below the market');
+      expect(changed).toHaveTextContent('Market price: 0.0102 SOL (Jupiter, read just now)');
       expect(changed).toHaveTextContent(`In place of:Pool: ${first.toBase58()}`);
       expect(changed).not.toHaveTextContent('You put in');
       expect(changed).toHaveFocus();
-      // One more press signs the opening that is on screen now.
-      await act(async () => {
-        fireEvent.click(within(panel).getByRole('button', { name: 'Sign in wallet' }));
-      });
+      // One more held press signs the opening that is on screen now.
+      await holdPress(signButton(panel));
       expect(await within(panel).findByTestId('tx-outcome')).toHaveAttribute('data-status', 'confirmed');
       expect(submitPrepared.mock.calls.map((c: unknown[]) => c[2])).toEqual([fresh]);
       expect(prepareLpCreate).toHaveBeenCalledTimes(2);
     });
-  });
+  }, 20_000);
 });

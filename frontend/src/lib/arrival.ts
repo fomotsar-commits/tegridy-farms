@@ -1,4 +1,4 @@
-import { getActiveBungalow, BAYLA_ART } from './bungalows';
+import { getActiveBungalow, BAYLA_ART, BAYLA_BED_PIECE_IDS } from './bungalows';
 import { SITE_URL } from './constants';
 import { roomSpeaksOn } from './routeVoice';
 // Type only, so this eagerly loaded module never pulls the heat oracle into the entry chunk.
@@ -135,6 +135,8 @@ export const BAYLA_LINES = {
   doorDays: (degrees: string, days: number) => `${degrees}°. Resident in ${days} ${dayWord(days)}.`,
   doorWarming: (degrees: string) => `${degrees}°. Every held day counts toward the door.`,
   slow: (price: string, age: string) => `Jupiter is slow. The pool's own price is ${price}, read ${age} ago. Adding stays open.`,
+  /** In a room, for a wallet read to hold no share in its pool (island answer forty, §3 piece 2). One "$" of the coin's own is dropped. */
+  darkBrick: (coin: string) => `Your brick in $${coin.replace(/^\$/, '')}'s floor is dark.`,
   done: 'Done. Your fee went to the island. Read it.',
   intelFire: (bayla: string) => `The fire took ${bayla} $BAYLA this week.`,
   buttons: {
@@ -217,6 +219,10 @@ const LP_LINK = (roomIdOrMint: string) => `${SITE_URL}/lp/${roomIdOrMint}`;
 const BUY_POST = (coin: string) => `Just bought $${bare(coin)}. I'm on the shore now. Every light here holds it.`;
 /** The link it ends with: the room with its Buy open. */
 const BUY_LINK = (roomId: string) => `${SITE_URL}/${roomId}?sheet=buy`;
+/** A buy's post for a coin with no shore on the island (the moment for every coin, 11-19): what they did, nothing it is not. */
+const BUY_POST_ANY = (coin: string) => `Just bought $${bare(coin)}.`;
+/** The link it ends with: the venue's swap, buying that coin (solanaOpeningPair.ts, `?out=`). */
+const BUY_LINK_ANY = (mint: string) => `${SITE_URL}/solana?out=${mint}`;
 
 export const RECEIPT_WORDS = {
   bought: (amount: string, coin: string) => `Bought ${amount} ${coin}`,
@@ -229,6 +235,9 @@ export const RECEIPT_WORDS = {
   fee: 'Fee',
   toLps: "To this pool's LPs",
   toVenue: 'To the venue and the island',
+  /** A split's rows: the pool's fee is on our part of the order only, and Jupiter's part pays the site fee. */
+  splitPoolFee: "Fee on our pool's part",
+  splitSiteFee: "Site fee on Jupiter's part",
   signature: 'Signature',
   noFee: 'No venue fee on an add',
   dayOne: (coin: string) => `Day 1 of your clock on ${coin} starts tonight.`,
@@ -256,6 +265,8 @@ export const RECEIPT_WORDS = {
   lpIntent: (coin: string | null, roomIdOrMint: string) => `https://x.com/intent/post?text=${encodeURIComponent(`${LP_POST(coin)} ${LP_LINK(roomIdOrMint)}`)}`,
   buyPost: BUY_POST,
   buyLink: BUY_LINK,
+  buyPostAny: BUY_POST_ANY,
+  buyLinkAny: BUY_LINK_ANY,
   /** Under Share on X while the GIF is fetched (a phone tapped before it was in hand), then when it is. */
   momentGetting: 'Getting your GIF…',
   momentReady: 'Your GIF is ready. Tap Share on X.',
@@ -289,13 +300,14 @@ const VENUE_LOADER: LoaderIdentity = {
   sub: VENUE.markSub,
   subliminal: ['MEMETICS', 'HEAT', 'HELD TIME', 'JUNGLE BAY'],
   // Bayla canon pieces lead; the last shatters into the vortex that forms the venue's name.
-  gallery: BAYLA_ART.map((a) => ({ src: a.src, title: a.title })),
+  // The ape-in-bed piece is left out (owner, 2026-11-28): see BAYLA_BED_PIECE_IDS.
+  gallery: BAYLA_ART.filter((a) => !BAYLA_BED_PIECE_IDS.has(a.id)).map((a) => ({ src: a.src, title: a.title })),
 };
 
 const TOWELI_LOADER: LoaderIdentity = {
-  main: 'TEGRIDY',
-  sub: 'FARMS',
-  subliminal: ['TEGRIDY', 'FAFO', 'DM+T', 'WAGMI'],
+  main: 'TOWELI',
+  sub: 'FARM',
+  subliminal: ['TOWELI', 'FAFO', 'DM+T', 'WAGMI'],
   gallery: null,
 };
 

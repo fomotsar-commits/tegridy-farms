@@ -1,3 +1,4 @@
+import { FinePrint } from './ui/FinePrint';
 import { useNavigate } from 'react-router-dom';
 import { Modal } from './ui/Modal';
 import { artSrcSet } from '../lib/artSrcSet';
@@ -67,14 +68,17 @@ export function BungalowPicker({ open, onClose }: { open: boolean; onClose: () =
       dismissOnBackdrop={false}
       art={ART.jungleBus.src}
     >
-      <p className="text-white/80 text-[13px] leading-relaxed mb-4">
-        {/* The count is read from the registry, never typed: the open lot is no bungalow. */}
-        {isToweliVoice()
-          ? `${BUNGALOW_COUNT} bungalows, one island. Live bungalows dress the app\u2019s backgrounds in their own art; settled doors are open \u2014 plaque, contract and trade route \u2014 while their art drops arrive. Same farm, same rails, different vibes.`
-          /* ARRIVAL IDENTITY 2026-08-31: the venue speaks its own law here
-             (island-authored venue strings carry no em dashes, per lane law). */
-          : `${BUNGALOW_COUNT} bungalows, one island. Open doors show in full color; settled doors are greyed while their people move in, and each still opens to its plaque, contract and trade route. Walk in where you hold.`}
-      </p>
+      {/* The count is read from the registry, never typed: the open lot is no bungalow. */}
+      <p className="text-white/80 text-[13px] leading-relaxed">{`${BUNGALOW_COUNT} bungalows, one island. Walk in where you hold.`}</p>
+      <FinePrint summary="Why are some grey?" className="mb-4">
+        <p>
+          {isToweliVoice()
+            ? 'Live bungalows dress the app\u2019s backgrounds in their own art. The settled ones are open too: plaque, contract and trade route, while their art arrives.'
+            /* ARRIVAL IDENTITY 2026-08-31: the venue speaks its own law here
+               (island-authored venue strings carry no em dashes, per lane law). */
+            : 'Open doors show in full color. Settled doors are greyed while their people move in, and each still opens to its plaque, contract and trade route.'}
+        </p>
+      </FinePrint>
 
       <div
         className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-[52vh] overflow-y-auto p-2 rounded-xl"

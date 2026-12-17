@@ -1,11 +1,11 @@
-import type { Connection } from '@solana/web3.js';
 import { RECEIPT_WORDS } from '../../../lib/arrival';
 import { bungalowByAddress } from '../../../lib/bungalows';
 import { lastReading } from '../../../lib/heat/heatStore';
 import { clockFor, holdersFor, raiseReceipt, settleReceipt } from '../../../lib/receipt';
 import { SOLANA_FEE_ACCOUNT } from '../../../lib/solana';
 import type { PoolView } from '../../../lib/solana/lp/poolFinder';
-import { settleAddReceipt, type FeeRoute } from '../../../lib/solana/receiptRead';
+import { settleAddReceipt, type FeeRoute, type ReceiptRpc } from '../../../lib/solana/receiptRead';
+import { countLandedLpAdd } from '../../../lib/solana/landedCounts';
 import type { LpReaders } from './readers';
 
 /**
@@ -16,7 +16,7 @@ import type { LpReaders } from './readers';
  * that many bricks on the card's floor besides the adder's.
  */
 export function raiseAddReceipt(
-  rpc: Pick<Connection, 'getTransaction'>,
+  rpc: ReceiptRpc,
   signature: string,
   // `holders` is always passed, the reader's own or undefined: a call that forgets it is a type error.
   // `named`: `ticker` is a ticker of the coin's own (identity.ts ownTicker), not "tokens" or a copy's "fake X".
@@ -24,6 +24,8 @@ export function raiseAddReceipt(
 ): void {
   const { view } = a;
   const island = bungalowByAddress('solana', view.tokenMint) !== null;
+  // Every landed add is counted here: by the coin's own ticker (never "tokens" or a copy's), and with one coin or both.
+  countLandedLpAdd({ token: { mint: view.tokenMint, symbol: a.named ? a.ticker : null }, pairing: view.quote, oneCoin: a.leg !== undefined });
   raiseReceipt({
     signature,
     explorerUrl: `https://solscan.io/tx/${signature}`,
@@ -32,6 +34,7 @@ export function raiseAddReceipt(
     coin: { symbol: a.ticker, mint: view.tokenMint },
     island,
     pairing: view.quote.symbol,
+    pool: view.address,
     unnamed: !a.named,
     title: null,
     under: RECEIPT_WORDS.addedTo(view.quote.symbol, a.ticker),

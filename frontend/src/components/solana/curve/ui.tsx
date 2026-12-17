@@ -4,6 +4,7 @@
 
 import { useId, useState, type ReactNode, type Ref } from 'react';
 import { decimalCommaToPoint } from '../../../lib/launcher/solana/curve/format';
+import { Tell } from '../../ui/Tell';
 import {
   CARD,
   CARD_STYLE,
@@ -23,6 +24,7 @@ export function Card({
   title,
   children,
   testId,
+  id,
   headingRef,
   art,
   className,
@@ -30,6 +32,8 @@ export function Card({
   title: string;
   children: ReactNode;
   testId?: string;
+  /** For a `#section` link to land on the card (useSectionLink). */
+  id?: string;
   /** Appended to the card's box, for a state the card wears (the position ring). */
   className?: string;
   /** Set when focus may be sent to the heading (a flow ending with no button to return to). */
@@ -38,7 +42,7 @@ export function Card({
   art?: ReactNode;
 }) {
   return (
-    <section className={`${art ? `${CARD} isolate` : CARD}${className ? ` ${className}` : ''}`} style={CARD_STYLE} data-testid={testId}>
+    <section id={id} className={`${art ? `${CARD} isolate` : CARD}${className ? ` ${className}` : ''}`} style={CARD_STYLE} data-testid={testId} data-ui-card="">
       {art}
       <h2
         ref={headingRef}
@@ -90,7 +94,7 @@ export function Row({
   tone?: 'warn';
 }) {
   return (
-    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-white/75" data-review-line={line}>
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-white/75" data-review-line={line} data-ui-row="">
       <span className="break-words min-w-0">{label}</span>
       <span className={`text-right min-w-0 ${tone === 'warn' ? 'text-amber-300/90 ' : ''}${mono ? (words ? 'font-mono [overflow-wrap:anywhere]' : 'font-mono break-all') : '[overflow-wrap:anywhere]'}`}>{value}</span>
     </div>
@@ -135,7 +139,7 @@ export function Field({
     ...(error ? { 'aria-invalid': true as const } : {}),
   };
   return (
-    <label className="block mb-3">
+    <label className="block mb-3" data-ui-field="">
       <span id={labelId} className="text-white text-[11px] block mb-1.5" style={SHADOW}>
         {label}
       </span>
@@ -172,7 +176,9 @@ export function ExplorerLink({ href }: { href: string }) {
 
 /** A plain notice line. `tone` picks the colour only; the words carry the meaning. */
 /** `line`: as on `Row`. */
-export function Notice({ tone = 'info', children, line }: { tone?: 'info' | 'warn' | 'bad' | 'good'; children: ReactNode; line?: 'fee' }) {
+/** `short`: the line in a few words, with the whole of it in its drop-down (ui/Tell.tsx). */
+export function Notice({ tone = 'info', children, line, short }: { tone?: 'info' | 'warn' | 'bad' | 'good'; children: ReactNode; line?: 'fee'; short?: ReactNode }) {
+  if (short !== undefined) return <Tell tone={tone} short={short} line={line}>{children}</Tell>;
   const cls =
     tone === 'warn'
       ? 'text-amber-300/90'

@@ -1,16 +1,20 @@
 // ?resource=venue-tvl: what our pools hold and what is staked with us on every chain, for the
 // home page. The rules under test are the ones a visitor relies on: only SOL, USDC, the island's
-// coins and ETH add dollars in a pool (so a pile of worthless pools adds nothing), a range pool's own price
-// is never trusted, a staking pool counts at its own count of what is staked and its coin at the
+// coins and ETH add dollars in a pool (so a pile of worthless pools adds nothing), an island coin
+// counts at its market price and never at a price in our own pools, a range pool's own price is
+// never trusted, a staking pool counts at its own count of what is staked and its coin at the
 // market's price, a chain that cannot be read is named and left out instead of counted as zero,
 // and a good answer is cached so a visitor costs the chains nothing.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { base58 } from "@scure/base";
 import STAKE_POOL_IDL from "@streamflow/staking/solana/idl/stake_pool.json";
 import { toFunctionSelector } from "viem";
-import { EVM_CHAINS } from "../../../scripts/lib/venue-volume-chain.mjs";
+import { EVM_CHAINS, HYPEREVM_V3 } from "../../../scripts/lib/venue-volume-chain.mjs";
 import REGISTRY from "../../../scripts/addresses.json";
-import { POOL_DISCRIMINATOR_B58, POOL_STATE_LEN } from "../pool-index.js";
+import { POOL_DISCRIMINATOR_B58, POOL_STATE_LEN, QUOTE_COINS } from "../pool-index.js";
 import { RANGE_PROGRAM_ADDRESS } from "../../../src/lib/solana/clmm/programId.ts";
 import { ACCOUNT_POOL_STATE, POOL_STATE_LEN as RANGE_LEN_TS, POOL_STATE_OFFSETS } from "../../../src/lib/solana/clmm/program.ts";
 import { ACCOUNT_DISCRIMINATOR, POOL_SIZE as LADDER_POOL_SIZE, decodeLadderPool } from "../../../src/lib/ladder/program.ts";
@@ -24,6 +28,8 @@ vi.mock("../ratelimit.js", () => ({
 const {
   handleVenueTvl,
   readVenueTvl,
+  readSolana,
+  readMarketPrices,
   __resetVenueTvl,
   RANGE_PROGRAM,
   RANGE_POOL_LEN,
@@ -36,12 +42,18 @@ const {
   STAKE_CHAINS,
   NFT_COLLECTIONS,
   NFT_HOLDERS,
+  MARKET_DEPTH_USD,
+  MAX_OUTSIDE_COINS,
+  PUMP_BAYLA_POOL,
+  PUMP_BAYLA_VAULT,
 } = await import("../venueTvl.js");
+const { SOL_BASKET } = await import("../../../src/lib/islandBasket.ts");
 
 const SOL = "So11111111111111111111111111111111111111112";
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const BAYLA = "7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump";
 const BOBO = "4nV5gNwwP68zUDat26ySChREqVaQaLudfJBkSgEzpump";
+const SOY = "8zsZESzrGoYVi1dVH4QNWXJ2EfW4v287aEGNiDvQpump";
 const TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const TOKEN22 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 const key = (n) => base58.encode(Uint8Array.from({ length: 32 }, (_, i) => (i === 0 ? n : 7)));
@@ -71,6 +83,8 @@ function world() {
   w.mints = new Map(SOLANA_STAKE_POOLS.map((p) => [p.mint, { owner: p.mint === BAYLA ? TOKEN22 : TOKEN, decimals: 6 }]));
   w.evmStakes = {};
   w.jup = {};
+  // The liquidity Jupiter reports beside each price: deep by default; set to undefined for none at all.
+  w.depth = {};
   w.llama = {};
   w.priceCalls = [];
   let n = 10;
@@ -108,7 +122,8 @@ function world() {
         return json({ coins: Object.fromEntries(asked.filter((k) => k in w.llama).map((k) => [k, { price: w.llama[k], confidence: 0.99 }])) });
       }
       const ids = new URL(u).searchParams.get("ids").split(",");
-      return json(Object.fromEntries(ids.filter((m) => m in w.jup).map((m) => [m, { usdPrice: w.jup[m] }])));
+      const depth = (m) => (m in w.depth ? (w.depth[m] === undefined ? {} : { liquidity: w.depth[m] }) : { liquidity: 1e6 });
+      return json(Object.fromEntries(ids.filter((m) => m in w.jup).map((m) => [m, { usdPrice: w.jup[m], ...depth(m) }])));
     }
     const body = JSON.parse(init.body);
     w.calls.push(body.method);
@@ -134,11 +149,18 @@ function world() {
               const m = w.mints.get(k);
               if (m) return { owner: m.owner, data: { parsed: { type: "mint", info: { decimals: m.decimals } } } };
               const v = w.vaults.get(k);
-              return v ? { owner: v.owner, data: { parsed: { info: { mint: v.mint, tokenAmount: { amount: String(v.amount), decimals: v.decimals } } } } } : null;
+              return v ? { owner: v.owner, data: { parsed: { info: { mint: v.mint, owner: v.authority, tokenAmount: { amount: String(v.amount), decimals: v.decimals } } } } } : null;
             }),
           },
         });
       }
+    }
+    // HyperEVM (deployed 2026-11-25): our V3 factory, which has opened no pool yet, so every
+    // getPool answers the zero address and the row reads $0 from 0 pools.
+    if (HYPEREVM_V3.rpcs.includes(u) && body.method === "eth_call") {
+      if (w.down.has("hyperevm")) return new Response("busy", { status: 503 });
+      const { to, data } = body.params[0];
+      if (to.toLowerCase() === HYPEREVM_V3.factory.toLowerCase() && data.startsWith("0x1698ee82")) return json({ result: "0x" + word(0) });
     }
     const chain = chainOf.get(u);
     if (chain && body.method === "eth_call") {
@@ -195,36 +217,80 @@ describe("the range-pool program, as copied from src/lib/solana/clmm", () => {
 });
 
 describe("Solana: only SOL, USDC and the island's coins add dollars", () => {
-  it("values a pool at twice its top coin, and BAYLA at its price in our deepest BAYLA/SOL pool", async () => {
+  it("values a pool at twice its top coin, and BAYLA at its market price on Jupiter, never at a price in our pools", async () => {
     const w = world();
+    w.jup[BAYLA] = 0.5;
     w.pool(CP, [SOL, 2], [MEME, 1_000_000]); // 2 SOL: $400
     w.pool(CP, [USDC, 50], [MEME, 9_000]); // 50 USDC: $100
-    w.pool(CP, [SOL, 10], [BAYLA, 1_000]); // the deepest BAYLA/SOL: BAYLA = $1; the pool itself $2,000
-    w.pool(CP, [SOL, 1], [BAYLA, 10]); // a shallow one quoting BAYLA at $10, never used for its price
-    w.pool(CP, [BAYLA, 30], [MEME, 5]); // 30 BAYLA: $60
+    w.pool(CP, [SOL, 10], [BAYLA, 1_000]); // twice its SOL: $2,000; the $1 it says BAYLA is worth is never used
+    w.pool(CP, [SOL, 1], [BAYLA, 10]); // twice its SOL: $200
+    w.pool(CP, [BAYLA, 30], [MEME, 5]); // 30 BAYLA at Jupiter's $0.50: $30
     const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
-    expect(chain(body, "solana")).toEqual({ chain: "solana", read: true, usd: 2760, pools: 5, unvalued: 0 });
+    expect(chain(body, "solana")).toEqual({ chain: "solana", read: true, usd: 2730, pools: 5, unvalued: 0 });
   });
 
-  it("values every other island coin the same way: BOBO at its price in our deepest BOBO/SOL pool, and a pool of two island coins at twice its higher-ranked one", async () => {
+  it("values every other island coin the same way: BOBO at its market price, and a pool of two island coins at twice its higher-ranked one", async () => {
     const w = world();
-    w.pool(CP, [SOL, 10], [BAYLA, 1_000]); // BAYLA = $1; the pool itself $2,000
-    w.pool(CP, [USDC, 20], [BOBO, 400]); // a USDC pool: $40. Not BOBO's price: a SOL pool of it exists
-    w.pool(CP, [SOL, 1], [BOBO, 4_000]); // the deepest BOBO/SOL: BOBO = $0.025; the pool itself $200
-    w.pool(CP, [BOBO, 1_000], [MEME, 5]); // 1,000 BOBO: $50
+    w.jup[BAYLA] = 1;
+    w.jup[BOBO] = 0.05;
+    w.pool(CP, [SOL, 10], [BAYLA, 1_000]); // $2,000
+    w.pool(CP, [USDC, 20], [BOBO, 400]); // $40
+    w.pool(CP, [SOL, 1], [BOBO, 4_000]); // $200; the $0.025 it says BOBO is worth is never used
+    w.pool(CP, [BOBO, 1_000], [MEME, 5]); // 1,000 BOBO at $0.05: $100
     w.pool(CP, [BAYLA, 10], [BOBO, 100]); // two island coins: twice its BAYLA, $20; its BOBO side counts nothing
     const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
-    expect(chain(body, "solana")).toEqual({ chain: "solana", read: true, usd: 2310, pools: 5, unvalued: 0 });
+    expect(chain(body, "solana")).toEqual({ chain: "solana", read: true, usd: 2360, pools: 5, unvalued: 0 });
   });
 
-  it("prices an island coin from its USDC pool when it has no SOL pool, and leaves its pools out with neither", async () => {
+  it("leaves out the pools an island coin would value while Jupiter has no price for it, whatever our pools say, and says so", async () => {
     const w = world();
-    w.pool(CP, [USDC, 20], [BOBO, 400]); // BOBO = $0.05; the pool itself $40
-    w.pool(CP, [BOBO, 1_000], [MEME, 5]); // 1,000 BOBO: $100
-    w.pool(CP, [BAYLA, 30], [MEME, 5]); // BAYLA has no SOL or USDC pool here: left out
+    w.jup[BOBO] = 0.05;
+    w.pool(CP, [SOL, 10], [BAYLA, 1_000]); // a SOL pool, $2,000, whatever BAYLA is worth
+    w.pool(CP, [USDC, 20], [BOBO, 400]); // $40
+    w.pool(CP, [BOBO, 1_000], [MEME, 5]); // $100
+    w.pool(CP, [BAYLA, 30], [MEME, 5]); // BAYLA has no market price: left out, though our pool above says $2
     const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
-    expect(chain(body, "solana")).toEqual({ chain: "solana", read: true, usd: 140, pools: 2, unvalued: 1 });
+    expect(chain(body, "solana")).toEqual({ chain: "solana", read: true, usd: 2140, pools: 3, unvalued: 1 });
     expect(body.state).toBe("partial");
+  });
+
+  // Anyone can open a pool here at any ratio. Priced from our own pools, 0.01 SOL against 0.0001
+  // BAYLA said BAYLA was worth $10,000, so one BAYLA beside a junk token was a $20,000 pool:
+  // on the home page's total, and the junk token on the swap's list of our coins.
+  it("a lopsided pool of ours moves neither the total nor the $200 mark", async () => {
+    const w = world();
+    w.jup[BAYLA] = 0.001;
+    w.pool(CP, [SOL, 0.01], [BAYLA, 0.0001]); // twice its SOL: $2
+    w.pool(CP, [BAYLA, 1], [JUNK, 1e9]); // 1 BAYLA at Jupiter's $0.001: $0.002
+    const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(chain(body, "solana")).toEqual({ chain: "solana", read: true, usd: 2, pools: 2, unvalued: 0 });
+    expect(body.usd).toBe(2);
+    expect(body.poolCoins).toEqual([]);
+  });
+
+  it("still counts the SOL and USDC pools when Jupiter cannot be read, and leaves out the island coins' with the answer partial", async () => {
+    const w = world();
+    w.down.add("lite-api.jup.ag");
+    w.pool(CP, [SOL, 1], [MEME, 5]); // $200
+    w.pool(CP, [SOL, 10], [BAYLA, 1_000]); // twice its SOL: $2,000
+    w.pool(CP, [BAYLA, 30], [MEME, 5]); // no market price could be read: left out
+    const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(chain(body, "solana")).toEqual({ chain: "solana", read: true, usd: 2200, pools: 2, unvalued: 1 });
+    expect(body.state).toBe("partial");
+  });
+
+  it("asks Jupiter once for the island coins, for the pools and the staking pools together", async () => {
+    const w = world();
+    w.jup[BAYLA] = 0.25;
+    w.jup[BOBO] = 0.05;
+    w.pool(CP, [BAYLA, 40], [MEME, 5]); // 40 BAYLA: $20
+    w.stake(SOLANA_STAKE_POOLS[0].pool, 4_000_000n); // 4 BAYLA: $1
+    const bobo = SOLANA_STAKE_POOLS.find((p) => p.mint === BOBO);
+    w.stake(bobo.pool, 20_000_000n); // 20 BOBO: $1
+    const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(chain(body, "solana")).toMatchObject({ read: true, usd: 20, unvalued: 0 });
+    expect(staked(body, "solana")).toMatchObject({ read: true, usd: 2, unvalued: 0 });
+    expect(w.priceCalls.filter((c) => c.url.includes("/price/v3"))).toHaveLength(1);
   });
 
   it("names each coin with one pool worth $200 or more, at its deepest pool, deepest first", async () => {
@@ -240,6 +306,29 @@ describe("Solana: only SOL, USDC and the island's coins add dollars", () => {
     w.pool(CP, [JUNK, 1e12], [MEME, 1e12]); // no coin: worth nothing here
     const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
     expect(body.poolCoins).toEqual([{ mint: MEME, usd: 600 }, { mint: BIG, usd: 500 }]);
+  });
+
+  // The browser takes whatever list it reads as the whole list (poolCoins.ts). Jupiter not
+  // answering left every coin priced in an island coin off it, for minutes, on a read that failed.
+  it("sends no $200 list at all while Jupiter cannot be read, never a shorter one", async () => {
+    const w = world();
+    w.down.add("lite-api.jup.ag");
+    w.pool(CP, [SOL, 1], [MEME, 5]); // $200, whatever Jupiter says
+    w.pool(CP, [BAYLA, 1e6], [JUNK, 5]); // the pool this answer could not value
+    const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(chain(body, "solana")).toMatchObject({ read: true, usd: 200, unvalued: 1 });
+    expect(body.state).toBe("partial");
+    expect("poolCoins" in body).toBe(false);
+  });
+
+  it("still sends the list when Jupiter answers with no price for a coin: that coin's pools are left off it", async () => {
+    const w = world();
+    w.jup[BOBO] = 0.05; // BAYLA has none
+    w.pool(CP, [SOL, 1], [MEME, 5]); // $200
+    w.pool(CP, [BAYLA, 1e6], [JUNK, 5]); // left out: BAYLA has no market price
+    const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(body.state).toBe("partial");
+    expect(body.poolCoins).toEqual([{ mint: MEME, usd: 200 }]);
   });
 
   it("names no coin while Solana's pools are not read", async () => {
@@ -269,10 +358,60 @@ describe("Solana: only SOL, USDC and the island's coins add dollars", () => {
     expect(chain(body, "solana")).toMatchObject({ read: true, usd: 440, pools: 2 });
   });
 
-  it("leaves out the pools BAYLA would value when no pool gives BAYLA a price, and says so", async () => {
+  it("leaves out the pools BAYLA would value when Jupiter has no price for BAYLA, and says so", async () => {
     const w = world();
     w.pool(CP, [SOL, 1], [MEME, 5]);
     w.pool(CP, [BAYLA, 30], [MEME, 5]);
+    const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(chain(body, "solana")).toMatchObject({ read: true, usd: 200, pools: 1, unvalued: 1 });
+    expect(body.state).toBe("partial");
+  });
+
+  // A thin market's price is cheap to push for a minute, and every pool priced in that coin
+  // would move the total and the $200 mark with it (spec 2026-11-14, sections 5 and 6).
+  it("prices an island coin only while Jupiter reports MARKET_DEPTH_USD or more of liquidity for it", async () => {
+    const w = world();
+    const BIG = key(3);
+    w.jup[BAYLA] = 1;
+    w.depth[BAYLA] = MARKET_DEPTH_USD - 0.01; // just under the floor: left out
+    w.jup[BOBO] = 1;
+    w.depth[BOBO] = MARKET_DEPTH_USD; // at the floor: counted
+    w.jup[SOY] = 1;
+    w.depth[SOY] = undefined; // no figure at all: left out
+    w.pool(CP, [BAYLA, 300], [MEME, 5]); // would be $600
+    w.pool(CP, [BOBO, 150], [BIG, 5]); // $300
+    w.pool(CP, [SOY, 300], [JUNK, 5]); // would be $600
+    const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(chain(body, "solana")).toEqual({ chain: "solana", read: true, usd: 300, pools: 1, unvalued: 2 });
+    expect(body.state).toBe("partial");
+    expect(body.poolCoins).toEqual([{ mint: BIG, usd: 300 }]);
+  });
+
+  it("names the floor in the home page's small print", () => {
+    const text = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "src", "components", "VenueStats.tsx"), "utf8");
+    expect(text).toContain(`$${MARKET_DEPTH_USD.toLocaleString("en-US")} or more of liquidity`);
+  });
+
+  // A delisted coin's pools are withdraw-only (quotes.ts `delisted`): a swap in them is refused,
+  // so the swap must not list a token as ours on the strength of one.
+  it("names no coin for a pool priced in a delisted coin, though the money in it still counts", async () => {
+    const w = world();
+    const BIG = key(3);
+    const coins = QUOTE_COINS.map((c) => (c.mint === BOBO ? { ...c, delisted: true } : c));
+    w.pool(CP, [BOBO, 1_000], [MEME, 5]); // twice 1,000 BOBO at $1: $2,000, priced in a delisted coin
+    w.pool(RANGE, [BOBO, 500], [JUNK, 5]); // 500 BOBO: $500, priced in it too
+    w.pool(CP, [SOL, 1], [BIG, 5]); // $200, priced in SOL
+    const marketPrices = async (_chain, mints) => new Map(mints.map((m) => [m, { usd: 1, liquidity: 1e6 }]));
+    const r = await readSolana({ fetchImpl: w.fetchImpl, priceOf: async () => 100, marketPrices, coins });
+    expect(r).toMatchObject({ usd: 2700, pools: 3, unvalued: 0 });
+    expect(r.poolCoins).toEqual([{ mint: BIG, usd: 200 }]);
+  });
+
+  it("leaves out the pools of an island coin Jupiter prices at zero, never counting them at $0, and says so", async () => {
+    const w = world();
+    w.jup[BAYLA] = 0;
+    w.pool(CP, [SOL, 1], [MEME, 5]); // $200
+    w.pool(CP, [BAYLA, 30], [MEME, 5]); // a price of 0 is no price
     const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
     expect(chain(body, "solana")).toMatchObject({ read: true, usd: 200, pools: 1, unvalued: 1 });
     expect(body.state).toBe("partial");
@@ -287,6 +426,216 @@ describe("Solana: only SOL, USDC and the island's coins add dollars", () => {
     w.vaults.set(vault0, { ...w.vaults.get(vault0), mint: SOL, owner: TOKEN22 });
     __resetVenueTvl();
     expect(chain(await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW }), "solana")).toEqual({ chain: "solana", read: false });
+  });
+});
+
+// Any two tokens (owner, 2026-12-15): a pool holding none of SOL, USDC or an island coin.
+describe("Solana: the outside pairs, pools of two coins we do not quote", () => {
+  const A = key(40);
+  const B = key(41);
+  const vaultsAsked = (w) => w.fetchImpl.mock.calls.filter(([, i]) => i?.body?.includes("getMultipleAccounts")).flatMap(([, i]) => JSON.parse(i.body).params[0]);
+
+  it("values each side at its coin's market price, never doubled, on either program, and names neither coin for the $200 list", async () => {
+    const w = world();
+    w.jup[A] = 2;
+    w.jup[B] = 0.5;
+    w.jup[BAYLA] = 0.5;
+    w.pool(CP, [A, 100], [B, 1_000]); // $200 + $500
+    w.pool(RANGE, [A, 10], [B, 10]); // $20 + $5
+    w.pool(CP, [SOL, 1], [MEME, 5]); // twice its SOL, as before: $200
+    w.pool(CP, [BAYLA, 30], [MEME, 5]); // twice its BAYLA, as before: $30
+    const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(chain(body, "solana")).toEqual({ chain: "solana", read: true, usd: 955, pools: 4, unvalued: 0 });
+    expect(body.state).toBe("current");
+    expect(body.poolCoins).toEqual([{ mint: MEME, usd: 200 }]);
+  });
+
+  it("counts a pool of one priced coin and one unpriced token at its priced side alone, and never reads the other's vault", async () => {
+    const w = world();
+    w.jup[A] = 2;
+    const pool = w.pool(CP, [A, 100], [JUNK, 1e12]); // $200: never $400, JUNK is worth no price here
+    const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(chain(body, "solana")).toEqual({ chain: "solana", read: true, usd: 200, pools: 1, unvalued: 0 });
+    expect(body.state).toBe("current");
+    expect(vaultsAsked(w)).toContain(pool.vault0);
+    expect(vaultsAsked(w)).not.toContain(pool.vault1);
+  });
+
+  it("prices an outside coin only while Jupiter reports MARKET_DEPTH_USD or more for it; one without counts nothing and the answer stays current", async () => {
+    const w = world();
+    const C = key(42);
+    w.jup[A] = 1;
+    w.depth[A] = MARKET_DEPTH_USD - 0.01; // just under the floor: nothing
+    w.jup[B] = 1;
+    w.depth[B] = MARKET_DEPTH_USD; // at the floor: counted
+    w.jup[C] = 1;
+    w.depth[C] = undefined; // no figure at all: nothing
+    w.pool(CP, [A, 300], [B, 150]); // B's side alone: $150
+    w.pool(CP, [C, 300], [JUNK, 5]); // nothing priced: not a valued pool
+    const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(chain(body, "solana")).toEqual({ chain: "solana", read: true, usd: 150, pools: 1, unvalued: 0 });
+    expect(body.state).toBe("current");
+  });
+
+  it("counts each outside coin at most at the liquidity Jupiter reports for it, all its pools together", async () => {
+    const w = world();
+    w.jup[A] = 1;
+    w.depth[A] = 10_000;
+    w.jup[B] = 1;
+    w.pool(CP, [A, 8_000], [JUNK, 1]);
+    w.pool(CP, [A, 8_000], [MEME, 1]); // $16,000 of A in two pools: $10,000, A's market depth
+    w.pool(CP, [B, 3_000], [JUNK, 1]); // $3,000, far under B's depth
+    const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(chain(body, "solana")).toEqual({ chain: "solana", read: true, usd: 13_000, pools: 3, unvalued: 0 });
+  });
+
+  it("leaves the outside pairs out while Jupiter cannot be read, and says the answer is partial", async () => {
+    const w = world();
+    w.down.add("lite-api.jup.ag");
+    w.jup[A] = 2;
+    w.pool(CP, [SOL, 1], [MEME, 5]); // $200, whatever Jupiter says
+    w.pool(CP, [A, 100], [B, 100]); // could not be valued
+    const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(chain(body, "solana")).toEqual({ chain: "solana", read: true, usd: 200, pools: 1, unvalued: 1 });
+    expect(body.state).toBe("partial");
+    // No island coin was asked, so the list of coins with a $200 pool stands, as it did before.
+    expect(body.poolCoins).toEqual([{ mint: MEME, usd: 200 }]);
+
+    // With an island coin asked in the same read, the list goes, as it always has.
+    const v = world();
+    v.down.add("lite-api.jup.ag");
+    v.pool(CP, [SOL, 1], [MEME, 5]);
+    v.pool(CP, [BAYLA, 100], [JUNK, 5]);
+    v.pool(CP, [A, 100], [B, 100]);
+    const both = await readVenueTvl({ fetchImpl: v.fetchImpl, now: NOW });
+    expect(chain(both, "solana")).toEqual({ chain: "solana", read: true, usd: 200, pools: 1, unvalued: 2 });
+    expect(both.poolCoins).toBeUndefined();
+  });
+
+  it("asks for the island coins only when a pool is valued in one, as before, and the outside coins in the same read", async () => {
+    const asks = [];
+    const marketPrices = async (_chain, mints) => {
+      asks.push([...mints].sort());
+      return new Map(mints.map((m) => [m, { usd: 2, liquidity: 1e6 }]));
+    };
+    const w = world();
+    w.pool(CP, [SOL, 1], [MEME, 5]);
+    w.pool(CP, [A, 100], [JUNK, 5]);
+    const r = await readSolana({ fetchImpl: w.fetchImpl, priceOf: async () => 100, marketPrices });
+    expect(asks).toEqual([[A, JUNK].sort()]);
+    expect(r).toMatchObject({ usd: 200 + 200 + 10, pools: 2, unvalued: 0 });
+
+    asks.length = 0;
+    const v = world();
+    v.pool(CP, [BAYLA, 30], [MEME, 5]);
+    v.pool(CP, [A, 100], [JUNK, 5]);
+    await readSolana({ fetchImpl: v.fetchImpl, priceOf: async () => 100, marketPrices });
+    expect(asks).toEqual([[...QUOTE_COINS.slice(2).map((c) => c.mint), A, JUNK].sort()]);
+  });
+
+  it("asks Jupiter for at most MAX_OUTSIDE_COINS outside coins, those in the most pools first; a coin past the cut counts nothing", async () => {
+    const w = world();
+    const coin = (i) => base58.encode(Uint8Array.from({ length: 32 }, (_, j) => (j === 0 ? 250 : j === 1 ? i : 9)));
+    const HOT = coin(200);
+    // JUNK beside sixty coins of one pool each, and HOT in two pools.
+    const singles = Array.from({ length: 60 }, (_, i) => coin(i));
+    for (const m of singles) w.pool(CP, [m, 1], [JUNK, 1]);
+    w.pool(CP, [HOT, 10], [MEME, 1]);
+    w.pool(CP, [HOT, 10], [coin(201), 1]);
+    // JUNK (60 pools) and HOT (2) first, then the coins of one pool each by mint: the last ones are cut.
+    const ones = [...singles, MEME, coin(201)].sort();
+    const kept = ones.slice(0, MAX_OUTSIDE_COINS - 2);
+    const cut = ones.slice(MAX_OUTSIDE_COINS - 2);
+    w.jup[HOT] = 1;
+    w.jup[cut[0]] = 1_000; // priced, but never asked: it adds nothing
+    const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(chain(body, "solana")).toEqual({ chain: "solana", read: true, usd: 20, pools: 2, unvalued: 0 });
+    const ids = w.priceCalls.filter((c) => c.url.includes("/price/v3")).flatMap((c) => new URL(c.url).searchParams.get("ids").split(","));
+    expect(ids).toEqual(expect.arrayContaining([JUNK, HOT, ...kept]));
+    for (const m of cut) expect(ids).not.toContain(m);
+    expect(ids.filter((m) => !QUOTE_COINS.some((q) => q.mint === m))).toHaveLength(MAX_OUTSIDE_COINS);
+  });
+});
+
+describe("BAYLA's liberation bar: the BAYLA in our pools against her pump.fun pool's", () => {
+  /** Her pump.fun pool's BAYLA vault, as the chain answers it: owned by the pool, under Token-2022. */
+  const pumpVault = (w, bayla, over = {}) =>
+    w.vaults.set(PUMP_BAYLA_VAULT, { owner: TOKEN22, mint: BAYLA, authority: PUMP_BAYLA_POOL, amount: BigInt(Math.round(bayla * 1e6)), decimals: 6, ...over });
+
+  it("is the pool the room's market strip and the island order name as hers", () => {
+    expect(BUNGALOWS.find((b) => b.id === "bayla").market.pool).toBe(PUMP_BAYLA_POOL);
+    expect(SOL_BASKET.find((c) => c.room === "bayla").pool).toEqual({ dex: "pumpswap", address: PUMP_BAYLA_POOL, jupiterLabel: "Pump.fun Amm" });
+  });
+
+  it("counts only our BAYLA/SOL pools, on both programs and either side's order, beside the total", async () => {
+    const w = world();
+    w.pool(CP, [SOL, 10], [BAYLA, 1_000]);
+    w.pool(RANGE, [SOL, 1], [BAYLA, 50]);
+    w.pool(CP, [BAYLA, 7], [SOL, 2]); // BAYLA as the pool's first coin
+    // Her other pairings are not her SOL market (owner, 2026-11-28): none of these counts.
+    w.pool(CP, [USDC, 5], [BAYLA, 200]);
+    w.pool(CP, [BAYLA, 30], [MEME, 5]); // BAYLA against a coin of the venue's own
+    w.pool(CP, [BAYLA, 40], [BOBO, 400]); // against another island coin
+    w.pool(RANGE, [USDC, 1], [BAYLA, 60]);
+    w.pool(CP, [SOL, 3], [MEME, 9]); // no BAYLA
+    pumpVault(w, 4_000);
+    const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(body.baylaFlip).toEqual({ ours: 1_057, pump: 4_000 });
+    expect(chain(body, "solana")).toMatchObject({ read: true });
+  });
+
+  it("rounds each side against us, so a fraction of a coin never lifts the figure or calls the flip", async () => {
+    const w = world();
+    w.pool(CP, [SOL, 10], [BAYLA, 319.6]); // 31.96% of hers: the bar must say 31%, never 32%
+    pumpVault(w, 999.4);
+    expect((await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW })).baylaFlip).toEqual({ ours: 319, pump: 1_000 });
+    __resetVenueTvl();
+    const tie = world();
+    tie.pool(CP, [SOL, 10], [BAYLA, 1_000.6]); // ahead by a fraction: not a whole coin more
+    pumpVault(tie, 1_000.2);
+    expect((await readVenueTvl({ fetchImpl: tie.fetchImpl, now: NOW })).baylaFlip).toEqual({ ours: 1_000, pump: 1_001 });
+  });
+
+  it("reads her pump.fun pool in BAYLA held, never in dollars: it needs no price and moves no total", async () => {
+    const w = world();
+    w.pool(CP, [SOL, 10], [BAYLA, 1_000]);
+    const without = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    __resetVenueTvl();
+    pumpVault(w, 1e9);
+    const withIt = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(withIt.usd).toBe(without.usd);
+    expect(withIt.chains).toEqual(without.chains);
+    expect(withIt.baylaFlip).toEqual({ ours: 1_000, pump: 1e9 });
+  });
+
+  it("says no bar at all when the vault is not that pool's BAYLA account, and keeps Solana's row", async () => {
+    for (const over of [{ authority: key(9) }, { mint: BOBO }, { owner: TOKEN }, { amount: 0n }]) {
+      __resetVenueTvl();
+      const w = world();
+      w.pool(CP, [SOL, 10], [BAYLA, 1_000]);
+      pumpVault(w, 4_000, over);
+      const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+      expect(body.baylaFlip).toBeUndefined();
+      expect(chain(body, "solana")).toMatchObject({ read: true, usd: 2000 });
+    }
+  });
+
+  it("says no bar while our pools are not read: an outage is never an empty side", async () => {
+    const w = world();
+    const { vault0 } = w.pool(CP, [SOL, 10], [BAYLA, 1_000]);
+    w.vaults.set(vault0, { ...w.vaults.get(vault0), mint: JUNK });
+    pumpVault(w, 4_000);
+    const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(chain(body, "solana")).toEqual({ chain: "solana", read: false });
+    expect(body.baylaFlip).toBeUndefined();
+  });
+
+  it("reads our side as zero when the scan found no BAYLA/SOL pool, however much BAYLA sits in others", async () => {
+    const w = world();
+    w.pool(CP, [SOL, 3], [MEME, 9]);
+    w.pool(CP, [USDC, 5], [BAYLA, 9_000]);
+    pumpVault(w, 4_000);
+    expect((await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW })).baylaFlip).toEqual({ ours: 0, pump: 4_000 });
   });
 });
 
@@ -557,6 +906,17 @@ describe("staking: each pool's own count of what is staked, at the market's pric
     expect(body.state).toBe("partial");
   });
 
+  it("asks Jupiter for at most 50 coins at a time, and puts the answers together", async () => {
+    const w = world();
+    const coins = Array.from({ length: 120 }, (_, i) => key(100 + i));
+    for (const c of coins) w.jup[c] = 2;
+    const got = await readMarketPrices("solana", coins, w.fetchImpl);
+    expect(w.priceCalls.map((c) => new URL(c.url).searchParams.get("ids").split(",").length)).toEqual([50, 50, 20]);
+    expect([...got.keys()].sort()).toEqual([...coins].sort());
+    // Each with the liquidity Jupiter reports beside its price.
+    expect([...got.values()]).toEqual(coins.map(() => ({ usd: 2, liquidity: 1e6 })));
+  });
+
   it("asks Jupiter's keyed host when its key is set, and the keyless one when that refuses", async () => {
     vi.stubEnv("JUPITER_API_KEY", "server-key");
     const w = world();
@@ -580,7 +940,18 @@ describe("the total: every chain, or it says which it is missing", () => {
     w.pairs.ethereum = [pair("0x00000000000000000000000000000000000000e1", "0x00000000000000000000000000000000000000f1", EVM_CHAINS.ethereum.weth.toLowerCase(), 1n, 10n ** 17n)];
     const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
     expect(body).toMatchObject({ state: "current", usd: 800, readAt: new Date(NOW).toISOString() });
-    expect(body.chains.map((c) => c.chain)).toEqual(["solana", "ethereum", "base", "robinhood"]);
+    expect(body.chains.map((c) => c.chain)).toEqual(["solana", "ethereum", "base", "robinhood", "hyperevm"]);
+    // Our HyperEVM factory, read: no pool opened yet.
+    expect(chain(body, "hyperevm")).toEqual({ chain: "hyperevm", read: true, usd: 0, pools: 0, unvalued: 0 });
+  });
+
+  it("is partial when HyperEVM cannot be read: it is named, with no number", async () => {
+    const w = world();
+    w.pool(CP, [SOL, 2], [MEME, 1]);
+    w.down.add("hyperevm");
+    const body = await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW });
+    expect(body).toMatchObject({ state: "partial", usd: 400 });
+    expect(chain(body, "hyperevm")).toEqual({ chain: "hyperevm", read: false });
   });
 
   it("is partial when a chain cannot be read: that chain is named, with no number", async () => {
@@ -594,7 +965,7 @@ describe("the total: every chain, or it says which it is missing", () => {
 
   it("is unread, with no number at all, when no chain could be read", async () => {
     const w = world();
-    for (const c of ["solana", "ethereum", "base", "robinhood"]) w.down.add(c);
+    for (const c of ["solana", "ethereum", "base", "robinhood", "hyperevm"]) w.down.add(c);
     expect(await readVenueTvl({ fetchImpl: w.fetchImpl, now: NOW })).toEqual({ state: "unread" });
   });
 
@@ -648,7 +1019,7 @@ describe("handleVenueTvl", () => {
     expect(partial.out.body.state).toBe("partial");
     expect(partial.out.headers["Cache-Control"]).toMatch(/s-maxage=15$/);
     __resetVenueTvl();
-    for (const c of ["solana", "ethereum", "robinhood"]) w.down.add(c);
+    for (const c of ["solana", "ethereum", "robinhood", "hyperevm"]) w.down.add(c);
     const unread = makeRes();
     await handleVenueTvl(makeReq(), unread.res, { fetchImpl: w.fetchImpl, nowMs: NOW });
     expect(unread.out.status).toBe(502);

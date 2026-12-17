@@ -285,8 +285,9 @@ if (KIND === 'key') {
 } else {
   cpSync(join(HERE, 'scripts'), join(TMP, 'scripts'), { recursive: true });
   if (TIERS_ONLY) for (const f of ['0-program-key.mjs', '1-preflight.mjs', '2-verify-buffer.mjs', '3-deploy.mjs', '7-close-buffer.mjs']) rmSync(join(TMP, 'scripts', f));
-  // A fee-change folder holds its one check and the library; every other folder lacks that check.
-  for (const f of readdirSync(join(TMP, 'scripts'))) if (f.endsWith('.mjs') && (TIER_FEE ? f !== '8-verify-tier-fee.mjs' : f === '8-verify-tier-fee.mjs')) rmSync(join(TMP, 'scripts', f));
+  // A fee-change folder holds its one check and the library; every other folder lacks that check,
+  // and every folder this script makes lacks the pool-fee check (stage-pool-fee.mjs makes that one).
+  for (const f of readdirSync(join(TMP, 'scripts'))) if (f === '8-verify-pool-fee.mjs' || (f.endsWith('.mjs') && (TIER_FEE ? f !== '8-verify-tier-fee.mjs' : f === '8-verify-tier-fee.mjs'))) rmSync(join(TMP, 'scripts', f));
   if (KIND === 'devnet') for (const f of ['5-record-notice.mjs', '6-verify-tiers.mjs']) rmSync(join(TMP, 'scripts', f));
   else {
     mkdirSync(join(TMP, 'proposer'), { recursive: true });

@@ -9,6 +9,7 @@ import {
   type TelegramLink,
 } from './botLinkClient';
 import { CardArt } from '../ui/CardArt';
+import { Tell } from '../ui/Tell';
 
 // The browser half of the Telegram link, and the only place a binding can be created.
 //
@@ -100,7 +101,7 @@ export function TelegramLinkPanel({ fetchImpl }: Props) {
     const outcome = await claimLinkCode(pendingCode, { fetchImpl });
     setBusy(false);
     if (outcome.status === 'linked') {
-      setClaimMessage('Linked. That chat can now ask this wallet’s read-only questions, and nothing else.');
+      setClaimMessage('Linked: that chat can ask this wallet read-only questions, nothing else.');
       // Retire the offer so the button cannot be pressed twice against a code the
       // server has already spent. The URL is left alone on purpose — rewriting it
       // behind react-router's back desynchronises its location, and a refresh that
@@ -138,13 +139,12 @@ export function TelegramLinkPanel({ fetchImpl }: Props) {
       <h3 className="text-white text-[13px] font-medium">Telegram</h3>
 
       <p className="mt-2 text-white/70 text-[11px] leading-snug">
-        Link a chat to ask the bot read-only questions about this wallet.
+        Ask about this wallet from a chat. Read-only.
       </p>
 
       {/* Kept visible: it is the anti-phishing line. */}
       <p className="mt-2 text-white/70 text-[11px] leading-snug">
-        The bot holds no key and can sign nothing. It will never ask you for a recovery phrase, a private key or a
-        password — anything that does is not us, whatever it is called.
+        The bot holds no key and can sign nothing. It will never ask you for a recovery phrase, a key or a password. Anything that does is not us.
       </p>
 
       {pendingCode.length > 0 && (
@@ -163,9 +163,11 @@ export function TelegramLinkPanel({ fetchImpl }: Props) {
               {busy ? 'Linking…' : 'Link that chat to this wallet'}
             </button>
           ) : (
-            <p className="mt-1 text-white/70 text-[11px] leading-snug">
-              That is not the shape of a link code, so nothing was sent. Send the bot /link for a fresh one.
-            </p>
+            <div className="mt-1 text-white/70 text-[11px] leading-snug">
+              <Tell tone="warn" short="Not a link code: nothing sent">
+                That is not the shape of a link code, so nothing was sent. Send the bot /link for a fresh one.
+              </Tell>
+            </div>
           )}
         </div>
       )}
@@ -185,10 +187,12 @@ export function TelegramLinkPanel({ fetchImpl }: Props) {
       <h4 className="mt-4 text-white/80 text-[12px] font-medium">Chats linked to this wallet</h4>
 
       {!isConnected && (
-        <p className="mt-1 text-white/70 text-[11px] leading-snug">
-          Bindings are stored against your wallet, so nothing was read. Connect and sign in to see which chats can ask
-          about it — this is not a statement that none can.
-        </p>
+        <div className="mt-1 text-white/70 text-[11px] leading-snug">
+          <Tell short="Not read: connect and sign in">
+            Bindings are stored against your wallet, so nothing was read. Connect and sign in to see which chats can ask
+            about it: this is not a statement that none can.
+          </Tell>
+        </div>
       )}
 
       {isConnected && store === null && <p className="mt-1 text-white/50 text-[11px]">Reading…</p>}

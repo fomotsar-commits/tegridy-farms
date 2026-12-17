@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Tell } from '../ui/Tell';
 import { useAccount } from 'wagmi';
 import { parseUnits, formatUnits } from 'viem';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
@@ -298,10 +299,12 @@ export function TriggerOrderTab() {
               />
             </div>
             {derivedTrail !== null && (
-              <p className="col-span-2 text-[10px] text-white/70">
-                Stop sits at <span className="font-mono">{formatPrice(derivedTrail)}</span> WETH today. It only
-                moves up if something holds the high-water mark between now and the fill.
-              </p>
+              <div className="col-span-2 text-[10px] text-white/70">
+                <Tell short={<>Stop at <span className="font-mono">{formatPrice(derivedTrail)}</span> WETH today</>}>
+                  Stop sits at <span className="font-mono">{formatPrice(derivedTrail)}</span> WETH today. It only
+                  moves up if something holds the high-water mark between now and the fill.
+                </Tell>
+              </div>
             )}
           </div>
         )}
@@ -371,10 +374,12 @@ export function TriggerOrderTab() {
                   </div>
                 ))}
                 {plan.doubleFillRisk && (
-                  <p className="mt-2 text-amber-200 leading-snug">
-                    Both legs would be live at once. Nothing cancels the loser when the winner fills, so an OCO
-                    is only an OCO once an executor holds both legs.
-                  </p>
+                  <div className="mt-2 text-amber-200 leading-snug">
+                    <Tell tone="warn" short="Both legs could fill">
+                      Both legs would be live at once. Nothing cancels the loser when the winner fills, so an OCO
+                      is only an OCO once an executor holds both legs.
+                    </Tell>
+                  </div>
                 )}
               </>
             ) : (

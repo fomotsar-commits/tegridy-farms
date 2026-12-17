@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Tell } from "../../../components/ui/Tell";
 import { createNativeListing, fetchNativeListings, fulfillNativeOrder, cancelNativeListing } from "../../lib/orderbook";
 import { createItemOffer, fetchTokenOfferBook, acceptOffer } from "../../api-offers";
 import { chainTxUrl, walletChainLabel } from "../../lib/venue";
@@ -170,7 +171,9 @@ export default function TradeHereBase({ collection, item, wallet, onConnect, add
             {busy === "list" ? "Confirming..." : !wallet ? "Connect Wallet" : "List"}
           </button>
         </div>
-        <p className="ext-panel-note">{`You get the price minus the venue's 0.5%, which goes to the venue's ${chainName} treasury. Listed for 7 days, on Seaport on ${chainName}.`}</p>
+        <Tell className="ext-panel-note" short="You get the price minus the venue's 0.5%">
+          {`You get the price minus the venue's 0.5%, which goes to the venue's ${chainName} treasury. Listed for 7 days, on Seaport on ${chainName}.`}
+        </Tell>
       </form>
 
       <form className="ext-trade-form" onSubmit={(e) => { e.preventDefault(); offer(); }}>
@@ -181,7 +184,9 @@ export default function TradeHereBase({ collection, item, wallet, onConnect, add
             {busy === "offer" ? "Confirming..." : !wallet ? "Connect Wallet" : "Make offer"}
           </button>
         </div>
-        <p className="ext-panel-note">{`Paid in WETH on ${chainName}: your ETH is wrapped first if needed. If the owner accepts, they get your offer minus OpenSea's 1% and the venue's 0.5%. Open for 7 days.`}</p>
+        <Tell className="ext-panel-note" short="Owner gets it minus OpenSea's 1% and the venue's 0.5%">
+          {`Paid in WETH on ${chainName}: your ETH is wrapped first if needed. If the owner accepts, they get your offer minus OpenSea's 1% and the venue's 0.5%. Open for 7 days.`}
+        </Tell>
       </form>
 
       {notice && (

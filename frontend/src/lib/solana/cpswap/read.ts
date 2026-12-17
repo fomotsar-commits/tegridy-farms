@@ -135,16 +135,32 @@ export async function readVenue(
 ): Promise<VenueStatus> {
   if (!programId) return { kind: 'no-program-id' };
 
-  const deployment = await readDeployment(rpc, programId);
-  if (deployment.kind === 'unreadable') return { kind: 'unreadable', detail: deployment.detail };
-  if (deployment.kind !== 'deployed') return { kind: 'program', deployment };
-
+  // One round (island answer forty §6 B: the add form's wait is depth, not weight). The program,
+  // its ProgramData and the fee tier all follow from the program id, so they are asked together;
+  // the answers are taken in the order they always were, and a program that is not deployed still
+  // stops the read before any tier is said.
   const configAddress = deriveAmmConfig(programId, configIndex);
   // Asked for, the public tier is read alongside, not after: one more account, no more waiting.
+  // Asked in the order they always were: the program and its ProgramData, then the tiers.
+  const deploymentRead = readDeployment(rpc, programId, { programData: 'alongside' });
+  const configRead = fetchAccount(rpc, configAddress);
+  const tierRead = opts.publicTier ? readTier(rpc, publicTierConfig(programId)) : Promise.resolve<PublicTierRead>({ kind: 'not-asked' });
+  // The deployment's answer is waited for first: one that ends the read is said at once, never held for a
+  // tier it will not use (the train's review, #1422). A tier read that then fails is not left unheard.
+  configRead.catch(() => undefined);
+  tierRead.catch(() => undefined);
+  const deployment = await deploymentRead;
+  if (deployment.kind === 'unreadable') return { kind: 'unreadable', detail: deployment.detail };
+  if (deployment.kind !== 'deployed') return { kind: 'program', deployment };
+  const [rawAlongside, tierAlongside] = await Promise.all([configRead, tierRead]);
+  // A fee tier missing when asked alongside may predate its own create_amm_config (made between the reads): it is
+  // asked again after the deployment's answer, and only that absence is said (the train's second review, #1422).
+  // A tier that is there is used as it came, as before: one round when the venue is set up.
   const [raw, publicTier] = await Promise.all([
-    fetchAccount(rpc, configAddress),
-    opts.publicTier ? readTier(rpc, publicTierConfig(programId)) : Promise.resolve<PublicTierRead>({ kind: 'not-asked' }),
+    rawAlongside.kind === 'absent' ? fetchAccount(rpc, configAddress) : rawAlongside,
+    tierAlongside.kind === 'absent' ? readTier(rpc, publicTierConfig(programId)) : tierAlongside,
   ]);
+
   if (raw.kind === 'unreadable') return { kind: 'unreadable', detail: raw.detail };
   // An absent AmmConfig is NOT an outage — it is the operator's `create_amm_config`
   // step not having run. Naming it precisely is the difference between "come back
@@ -221,13 +237,13 @@ export async function readPoolAt(
   if (v0.kind !== 'ok') return v0;
   if (v1.kind !== 'ok') return v1;
   if (v0.value.owner.toBase58() !== pool.token0Program || v1.value.owner.toBase58() !== pool.token1Program) {
-    return { kind: 'unreadable', detail: 'a pool vault is not owned by the token program the pool names' };
+    return { kind: 'unreadable', detail: 'the pool’s own account for one of its coins is not owned by the token program the pool names' };
   }
 
   const vault0Amount = decodeTokenAccountAmount(v0.value.data);
   const vault1Amount = decodeTokenAccountAmount(v1.value.data);
   if (vault0Amount === null || vault1Amount === null) {
-    return { kind: 'unreadable', detail: 'a pool vault did not decode as a token account' };
+    return { kind: 'unreadable', detail: 'the pool’s own account for one of its coins did not decode as a token account' };
   }
 
   const reserve0 = vaultAmountWithoutFee(
@@ -239,7 +255,7 @@ export async function readPoolAt(
   if (reserve0 === null || reserve1 === null) {
     // The program's own `InsufficientVault`. Refuse rather than quote a pool
     // whose books do not balance.
-    return { kind: 'unreadable', detail: 'accrued fees exceed a pool vault balance' };
+    return { kind: 'unreadable', detail: 'the fees the pool owes are more than it holds of a coin' };
   }
 
   return { kind: 'ok', value: { pool, vault0Amount, vault1Amount, reserve0, reserve1 } };

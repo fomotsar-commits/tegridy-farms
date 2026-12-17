@@ -14,7 +14,8 @@ import { IX_DEPOSIT, IX_WITHDRAW, decodePoolState } from '../../../solana/cpswap
 import { depositIx, withdrawIx } from '../../../solana/cpswap/ix';
 import { lpTokensToTradingTokens } from '../../../solana/cpswap/math';
 import type { OutsidePrice } from '../../../solana/lp/outsidePrice';
-import { BAYLA_QUOTE, QUOTE_COINS_OR, SOL_QUOTE, USDC_QUOTE, type QuoteCoin } from '../../../solana/lp/quotes';
+import { BAYLA_QUOTE, SOL_QUOTE, USDC_QUOTE, type QuoteCoin } from '../../../solana/lp/quotes';
+import { shortAddress } from '../../../solana/lp/format';
 import { decodeIntent } from './intent';
 import {
   LP_COPY,
@@ -505,10 +506,12 @@ describe('prepareLpWithdraw: a pool paired with USDC or BAYLA', () => {
     expect(refused(await withdraw(w))).toBe(LP_COPY.foreignOwner(w.quoteAta.toBase58(), STRANGER.toBase58()));
   });
 
-  it('a coin that is not on the list cannot be built for, and the message says the shares are safe', async () => {
+  // Owner, 2026-12-15: a coin off the list may be a pool's pairing coin, but only as the page
+  // read it (`shownCoin`), never one named by mint alone.
+  it('a coin off the list the page did not read cannot be built for, and the message says the shares are safe', async () => {
     const w = holding(USDC_QUOTE);
     const msg = refused(await withdraw(w, { quoteMint: Keypair.generate().publicKey }));
-    expect(msg).toContain(`This site cannot build a withdrawal for this token yet (its pool is not paired with ${QUOTE_COINS_OR})`);
+    expect(msg).toContain('This site cannot build a withdrawal for this token yet (this page did not read the coin its pool is priced in)');
     expect(msg).toMatch(/Your pool shares stay in your wallet\./);
   });
 });
@@ -606,11 +609,11 @@ describe('a frozen vault on a pool paired with a coin: who is said to have froze
   it('USDC: the token’s issuer or USDC’s. BAYLA: the token’s issuer, as on a SOL pool', async () => {
     const usdc = world(USDC_QUOTE, { heldLp: LP_SUPPLY / 10n, frozenTokenVault: true });
     expect(refused(await withdraw(usdc))).toBe(
-      "The token's issuer, or USDC's, has frozen one of this pool's vaults, so nothing can move in or out, for anyone. That is the issuer's doing, not the pool program's.",
+      "The token's issuer, or USDC's, has frozen this pool's own account for one of its coins, so nothing can move in or out, for anyone. That is the issuer's doing, not the pool program's.",
     );
     const bayla = world(BAYLA_QUOTE, { heldLp: LP_SUPPLY / 10n, frozenTokenVault: true });
     expect(refused(await withdraw(bayla))).toBe(
-      "The token's issuer has frozen one of this pool's vaults, so nothing can move in or out, for anyone. That is the issuer's doing, not the pool program's.",
+      "The token's issuer has frozen this pool's own account for one of its coins, so nothing can move in or out, for anyone. That is the issuer's doing, not the pool program's.",
     );
   });
 });
@@ -739,5 +742,37 @@ describe('a refusal about the visitor’s own account for the coin names the coi
     expect(LP_COPY.memosRequired).toBe(
       'Your account for this token only accepts transfers that carry a memo, and the pool cannot add one. Switch off required memos in your wallet, then try again.',
     );
+  });
+});
+
+// ── a coin off the list (owner, 2026-12-15: "pair any token with any token") ─────
+
+describe('a pool priced in a coin off the list', () => {
+  // A key that sorts below any random token: with both under the classic program, the lower
+  // address is the pool's pairing coin (quotes.ts `outsideSideOf`).
+  const LOW = new PublicKey(Uint8Array.from({ length: 32 }, (_, i) => (i === 31 ? 7 : 0)));
+  const q: QuoteCoin = { mint: LOW.toBase58(), symbol: shortAddress(LOW.toBase58()), decimals: 6, native: false, program: TOKEN_PROGRAM_ID.toBase58(), risk: null, outside: true };
+
+  it('adds to it and takes out of it, once the page read its coin', async () => {
+    const w = world(q, { heldLp: 1_000_000n });
+    const d = prepared(await deposit(w, { shownCoin: q }));
+    expect(kinds(d)).toContain('pool-deposit');
+    const out = prepared(await withdraw(w, { shownCoin: q }));
+    expect(kinds(out)).toContain('pool-withdraw');
+  });
+
+  it('is never built for a coin named by its mint alone', async () => {
+    const w = world(q, { heldLp: 1_000_000n });
+    expect(refused(await deposit(w))).toBe(LP_COPY.notAPairingCoin);
+    expect(refused(await withdraw(w))).toContain('this page did not read the coin its pool is priced in');
+  });
+
+  it('refuses when the coin is not the one the page showed', async () => {
+    const w = world(q, { heldLp: 1_000_000n });
+    const changed = LP_COPY.coinChanged(q.symbol, 'what its mint says now differs from what this page showed');
+    expect(refused(await deposit(w, { shownCoin: { ...q, risk: 'a line the chain no longer says' } }))).toBe(changed);
+    expect(refused(await withdraw(w, { shownCoin: { ...q, symbol: 'FAKE' } }))).toBe(LP_COPY.coinChanged('FAKE', 'what its mint says now differs from what this page showed'));
+    // Other decimals are refused before that, by the pool's own record of its coin.
+    expect(refused(await withdraw(w, { shownCoin: { ...q, decimals: 9 } }))).toContain('does not have');
   });
 });

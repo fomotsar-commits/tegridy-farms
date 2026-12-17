@@ -102,6 +102,7 @@ describe('which word is lit', () => {
     // The island's own pages, which the drawer's Island row owned until 2026-10-18.
     ['/island', '', 'Island'],
     ['/gallery', '', 'Island'],
+    ['/city', '', 'Island'],
     ['/community', '', 'Island'],
     ['/tokenomics', '', 'Island'],
     ['/earn', '', 'Earn'],
@@ -164,6 +165,8 @@ describe('the drawer', () => {
       ['/liquidity', 'Add / Remove'],
       ['/pools', 'Add / Remove'],
       ['/range-pools', 'Range'],
+      // Our own Uniswap V3 pools on HyperEVM, shown since the venue was deployed (2026-11-25).
+      ['/hyperevm-pools', 'HyperEVM'],
       ['/zap', 'Zap'],
     ]);
   });
@@ -177,7 +180,7 @@ describe('the drawer', () => {
     }));
     try {
       const { POOLS_SECTION: withRange } = await import('./navConfig');
-      expect(withRange.items.map((i) => i.tabLabel ?? i.label)).toEqual(['Add / Remove', 'Add / Remove', 'Range', 'Zap']);
+      expect(withRange.items.map((i) => i.tabLabel ?? i.label)).toEqual(['Add / Remove', 'Add / Remove', 'Range', 'HyperEVM', 'Zap']);
       expect(withRange.items.some((i) => i.to === '/solana-lp')).toBe(false);
     } finally {
       vi.doUnmock('./solana/clmm/programId');
@@ -508,7 +511,7 @@ describe('tradeRoute', () => {
     const word = (label: string) => BAR_NAV.find((w) => w.label === label)?.to;
     expect(word('Swap')).toBe('/?sheet=buy');
     expect(opensSheet(word('Swap')!), 'a press on it is the sheet’s, so its Back pops back').toBe(true);
-    expect(readSheet('?sheet=buy'), 'no coin named: the row, nothing lit').toEqual({ kind: 'buy', coin: null, net: null, all: false });
+    expect(readSheet('?sheet=buy'), 'no coin named: the row, nothing lit').toEqual({ kind: 'buy', coin: null, net: null, all: false, vwap: false });
     expect(word('Add')).toBe('/pools');
     expect(word('Island')).toBe('/');
   });
@@ -685,9 +688,11 @@ describe("the menu's index", () => {
 
   // Owner, 2026-11-10: "hide all these except lore under island", and Launch under Island, "that
   // takes you to the launch page". Owner, 2026-11-12: the marketplace, back in the menu.
-  // Dashboard joins them once a wallet connects (NavDrawer.tsx).
-  it('lists only Lore, Launch and Marketplace under Island', () => {
+  // Owner, 2026-11-19: the city in the menu under Island too. Dashboard joins them once a
+  // wallet connects (NavDrawer.tsx).
+  it('lists only City, Lore, Launch and Marketplace under Island', () => {
     expect(group('Island').items.map((i) => [i.to, indexName(group('Island'), i)])).toEqual([
+      ['/city', 'City'],
       ['/lore', 'Lore'],
       ['/launch', 'Launch'],
       ['/nakamigos', 'Marketplace'],
@@ -740,6 +745,7 @@ describe("the menu's index", () => {
     expect(pools.items.map((i) => [i.to, indexName(pools, i)])).toEqual([
       ['/pools', 'Add / Remove'],
       ...(rangePoolsVisible() ? [['/range-pools', 'Range']] : []),
+      ['/hyperevm-pools', 'HyperEVM'],
     ]);
   });
 

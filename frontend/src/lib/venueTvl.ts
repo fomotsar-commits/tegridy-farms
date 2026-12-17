@@ -4,11 +4,18 @@
 // Anything the page cannot trust reads as unread, never as zero, and an answer that says
 // "current" while missing a chain is read as partial.
 
+import { hyperEvmLive } from './chains/hyperEvm';
+
 export const VENUE_TVL_URL = '/api/aggregator?resource=venue-tvl';
 
-/** Every chain the answer must name, in the order the page lists them. */
-export const TVL_CHAINS = Object.freeze({ solana: 'Solana', ethereum: 'Ethereum', base: 'Base', robinhood: 'Robinhood' });
-export type TvlChainName = keyof typeof TVL_CHAINS;
+/** Every chain the answer must name, in the order the page lists them: HyperEVM once its venue is live (the server's record is pinned to the site's). */
+const NAMES = { solana: 'Solana', ethereum: 'Ethereum', base: 'Base', robinhood: 'Robinhood', hyperevm: 'HyperEVM' } as const;
+export type TvlChainName = keyof typeof NAMES;
+export function tvlChains(hyperEvm: boolean = hyperEvmLive()): Readonly<Partial<Record<TvlChainName, string>>> {
+  const { hyperevm, ...rest } = NAMES;
+  return Object.freeze(hyperEvm ? { ...rest, hyperevm } : rest);
+}
+export const TVL_CHAINS: Readonly<Partial<Record<TvlChainName, string>>> = tvlChains();
 /** The chains with staking pools, in the order the answer lists them. */
 export const STAKE_CHAINS = Object.freeze(['solana', 'ethereum', 'base'] as const);
 export type StakeChainName = (typeof STAKE_CHAINS)[number];
@@ -81,4 +88,50 @@ export async function fetchVenueTvl(fetchImpl: typeof fetch = fetch): Promise<Ve
   } catch {
     return UNREAD;
   }
+}
+
+/**
+ * BAYLA's liberation bar, from the same answer (api/_lib/venueTvl.js, PUMP_BAYLA_POOL): the whole
+ * BAYLA in our BAYLA/SOL pools, and in her graduated pump.fun pool (also BAYLA/SOL). Null when the answer carries no reading:
+ * the server sends it only when both sides were read, so a missing one is an outage, never a zero.
+ */
+export interface BaylaFlip {
+  ours: number;
+  pump: number;
+}
+
+export function parseBaylaFlip(body: unknown): BaylaFlip | null {
+  const b = body as Record<string, unknown> | null;
+  if (!b || (b.state !== 'current' && b.state !== 'partial')) return null;
+  const f = b.baylaFlip as Record<string, unknown> | null | undefined;
+  if (!f || !isCount(f.ours) || !isCount(f.pump) || f.pump === 0) return null;
+  return { ours: f.ours, pump: f.pump };
+}
+
+export async function fetchBaylaFlip(fetchImpl: typeof fetch = fetch): Promise<BaylaFlip | null> {
+  try {
+    const r = await fetchImpl(VENUE_TVL_URL, { signal: AbortSignal.timeout(15_000) });
+    if (!r.ok) return null;
+    return parseBaylaFlip(await r.json());
+  } catch {
+    return null;
+  }
+}
+
+/** The flip: our pools hold MORE of her than pump.fun's does. A tie is not it. */
+export function isLiberated(f: BaylaFlip): boolean {
+  return f.ours > f.pump;
+}
+
+/** How full the bar is: our BAYLA over hers, 0 to 1. Full only once liberated; a tie stops at 0.99. */
+export function flipShare(f: BaylaFlip): number {
+  return isLiberated(f) ? 1 : Math.min(0.99, f.ours / f.pump);
+}
+
+/** The bar's figure, rounded DOWN so it never overstates: "32%", "under 1%", at most "99%" until liberated, then "100%". */
+export function flipPercent(f: BaylaFlip): string {
+  if (isLiberated(f)) return '100%';
+  if (f.ours === 0) return '0%';
+  const pct = Math.min(99, Math.floor((f.ours * 100) / f.pump));
+  return pct === 0 ? 'under 1%' : `${pct}%`;
 }

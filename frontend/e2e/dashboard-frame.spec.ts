@@ -20,7 +20,7 @@ async function openConnected(page: Page, width: number, height: number) {
   await page.setViewportSize({ width, height });
   await gotoRoute(page, '/dashboard');
   // Connected: the board reads the wallet, so the frame follows rows rather than standing still.
-  await expect(page.locator('#dashboard').getByText('What your wallet holds', { exact: false })).toBeVisible();
+  await expect(page.locator('#dashboard').getByText('Your coins and positions', { exact: false })).toBeVisible();
 }
 
 const position = (page: Page) => page.locator(FRAME).evaluate((el) => getComputedStyle(el).position);

@@ -15,6 +15,8 @@ import { usePendingTrades, type CheckSignature, type PendingTradesState } from '
 import { useLpGate } from '../curve/useWriteGate';
 import type { CreateFacts, CurveWriteConfig, GateRpc, LpGate, LpWriteApi, WriteRpc } from '../curve/ports';
 import { loadLpWriteApi } from './lpWriteApi';
+import { holdPress } from '../../../lib/bringIntoView';
+import { forgetBricks } from '../../../lib/brick';
 import type { LpReaders } from './readers';
 
 /**
@@ -137,7 +139,11 @@ export function LpWritesProvider({
   useEffect(() => {
     finishedRef.current = onFinished;
   }, [onFinished]);
-  const finished = useCallback(() => finishedRef.current?.(), []);
+  // Bayla's line holds the wallet's brick in a room pool (lib/brick.ts): a flow that ended may have lit it or put it out.
+  const finished = useCallback(() => {
+    forgetBricks();
+    finishedRef.current?.();
+  }, []);
 
   // The pool program the page reads (and, with no mismatch, writes to): the created
   // share's placement is keyed by it, exactly as the positions read keys it.
@@ -193,6 +199,9 @@ export function LpWritesProvider({
   );
   const close = useCallback(() => {
     if (busyRef.current) return;
+    // Focus goes back to the opener and the page jumps to it: a double tap's second tap on Close
+    // landed on the opener and opened the form again (Fable read, 2026-11-24).
+    holdPress();
     setActive(null);
     setFocusOpener((n) => n + 1);
   }, []);

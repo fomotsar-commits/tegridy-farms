@@ -838,7 +838,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable branch @ 2026-08-05
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
 
@@ -959,7 +959,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable branch @ 2026-08-05
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
 
@@ -1106,7 +1106,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable branch @ 2026-08-05
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
 
@@ -1231,10 +1231,12 @@ jobs:
       - name: Install JS deps
         run: yarn install --frozen-lockfile
 
-      # The same deployed cp-swap (this wallet its admin) also runs its fee rules, its swap guard
-      # and its keeper's fee: tests/cp-swap-fee-rules.test.ts, tests/cp-swap-swap-guard.test.ts
-      # and tests/cp-swap-keeper-fee.test.ts each open their own tiers, so no file needs another.
-      - name: Deploy both, run the rehearsal, cp-swap's fee rules, its swap guard and its keeper's fee
+      # The same deployed cp-swap (this wallet its admin) also runs its fee rules, its swap guard,
+      # its keeper's fee, the keeper's resignation and the fee sweep: tests/cp-swap-fee-rules.test.ts,
+      # tests/cp-swap-swap-guard.test.ts, tests/cp-swap-keeper-fee.test.ts,
+      # tests/cp-swap-keeper-resign.test.ts, tests/cp-swap-sweep-fees.test.ts and
+      # tests/cp-swap-price-record.test.ts each open their own tiers, so no file needs another.
+      - name: Deploy both, run the rehearsal, cp-swap's fee rules, its swap guard, its keeper's fee, its resignation and its fee sweep
         env:
           ANCHOR_PROVIDER_URL: http://127.0.0.1:8899
           ANCHOR_WALLET: /home/runner/.config/solana/id.json
@@ -1260,7 +1262,7 @@ jobs:
             --program-id tests/cpi-caller/target/deploy/cpi_caller-keypair.json tests/cpi-caller/target/deploy/cpi_caller.so
           export CPI_CALLER_ID=$(solana-keygen pubkey tests/cpi-caller/target/deploy/cpi_caller-keypair.json)
 
-          yarn run ts-mocha -p ./tsconfig.json -t 1000000 tests/tegridy-launch-migration.test.ts tests/cp-swap-fee-rules.test.ts tests/cp-swap-swap-guard.test.ts tests/cp-swap-keeper-fee.test.ts
+          yarn run ts-mocha -p ./tsconfig.json -t 1000000 tests/tegridy-launch-migration.test.ts tests/cp-swap-fee-rules.test.ts tests/cp-swap-swap-guard.test.ts tests/cp-swap-keeper-fee.test.ts tests/cp-swap-keeper-resign.test.ts tests/cp-swap-sweep-fees.test.ts tests/cp-swap-price-record.test.ts
 
   # ─────────────────────────────────────────────────────────────────────
   # Required-status aggregator, mirroring contracts-ci.yml's all-tests-pass.

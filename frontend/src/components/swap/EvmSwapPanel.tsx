@@ -6,14 +6,15 @@ import { ConnectButton } from '@rainbow-me/rainbowkit';
 import { CONNECT_ETHEREUM_WALLET } from '../../lib/copy';
 import { ClockLine } from '../ClockLine';
 import { getTxUrl } from '../../lib/explorer';
-import { RealYieldProof } from '../RealYieldProof';
 import { useSwap } from '../../hooks/useSwap';
 import { CHAIN_ID } from '../../lib/constants';
+import { getChainConfig } from '../../lib/chains/registry';
 import { swapTokensFor, tokenArt } from '../../lib/tokenList';
 import { useTOWELIPriceOptional } from '../../contexts/PriceContext';
 import { formatTokenAmountGrouped, formatBalance } from '../../lib/formatting';
 import { computeRouteSavings, aggOutUnits } from '../../lib/routeSavings';
 import { CowSwapPanel } from './CowSwapPanel';
+import { PendingSwapNotice } from './PendingSwapNotice';
 import { MevProtectionPanel } from './MevProtectionPanel';
 import { TokenSelectModal } from './TokenSelectModal';
 import { IslandBasketEvm } from './IslandBasketEvm';
@@ -22,7 +23,9 @@ import { universalRouterOn } from '../../lib/evm/universalRouter';
 import { ArtImg } from '../ArtImg';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import { useTowelie } from '../../hooks/useTowelie';
+import { heldLabel } from '../../hooks/useSwapHold';
 
 /**
  * Truncate to 6dp, never round up. The 50%/MAX quick-fills previously used
@@ -265,8 +268,9 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                 <div className="flex justify-center -my-1.5 relative z-10">
                   <button onClick={swap.flipDirection}
                     type="button"
+                    disabled={swap.turnLocked}
                     aria-label="Swap From/To tokens"
-                    className="w-11 h-11 rounded-full flex items-center justify-center transition-transform hover:rotate-180"
+                    className="w-11 h-11 rounded-full flex items-center justify-center transition-transform hover:rotate-180 disabled:opacity-40 disabled:hover:rotate-0"
                     style={{ background: 'rgba(13,21,48,0.98)', border: '1px solid rgba(139,92,246,0.70)', boxShadow: '0 4px 14px rgba(0,0,0,0.55)' }}
                   >
                     <span className="text-white text-[16px] font-bold leading-none" aria-hidden="true">&#8645;</span>
@@ -455,6 +459,9 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                     inputAmount={swap.inputAmount}
                     slippage={swap.slippage}
                     onChainOutputFormatted={swap.outputFormatted}
+                    held={swap.pendingSwap.held}
+                    heldLabel={heldLabel(swap.pendingSwap)}
+                    holdsNow={swap.pendingSwap.holdsNow}
                   />
                 )}
 
@@ -570,6 +577,8 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                 {/* Spacer — pushes the action button to the bottom of the tall card. */}
                 <div className="flex-1 min-h-[16px]" />
 
+                <PendingSwapNotice hold={swap.pendingSwap} chainId={swap.swapChainId} className="mb-2" />
+
                 {/* Action Button — sits directly on the art, matching the Liquidity tab's pattern.
                     T7: gated on connect — a disconnected visitor sees the live quote above
                     and a Connect CTA here instead of the Approve/Swap actions. */}
@@ -599,11 +608,11 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                   </button>
                 ) : (
                   <button onClick={swap.executeSwap}
-                    disabled={swap.isPending || swap.isConfirming || swap.insufficientBalance || swap.impactBlocked || !swap.inputAmount || swap.outputAmount === 0n}
+                    disabled={swap.isPending || swap.isConfirming || swap.pendingSwap.held || swap.insufficientBalance || swap.impactBlocked || !swap.inputAmount || swap.outputAmount === 0n}
                     className="w-full btn-primary min-h-[56px] text-[16px] font-extrabold rounded-2xl disabled:opacity-40"
                     style={{ boxShadow: '0 8px 24px rgba(76,175,80,0.28)' }}
                   >
-                    {swap.isPending ? 'Confirm in wallet...' : swap.isConfirming ? 'Confirming...' : swap.insufficientBalance ? 'Insufficient balance' : swap.impactBlocked ? 'Price impact too high' : 'Swap'}
+                    {swap.isPending ? 'Confirm in wallet...' : swap.isConfirming ? 'Confirming...' : swap.pendingSwap.waiting ? heldLabel(swap.pendingSwap) : swap.insufficientBalance ? 'Insufficient balance' : swap.impactBlocked ? 'Price impact too high' : 'Swap'}
                   </button>
                 )}
 
@@ -612,7 +621,7 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                     itself after four seconds, and the island ruled no timer. */}
                 <ClockLine />
 
-                {swap.isSuccess && swap.txHash && (
+                {swap.isSwapConfirmed && swap.txHash && (
                   <div className="mt-3 text-center text-emerald-400 text-[12px]">
                     Swap confirmed! <a href={getTxUrl(swap.swapChainId, swap.txHash)} target="_blank" rel="noopener noreferrer" className="underline">View on Explorer</a>
                   </div>
@@ -622,12 +631,13 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
           </m.div>
         {page && (
           <>
-            {/* The venue story, where a competitor's user first lands: fees here
-                are REAL yield to stakers, and the curve pays creators 0.40% of
-                every trade — a checkable on-chain number, not a superlative
-                (the honesty-vocabulary bar). Both claims link to their
-                checkable surfaces. */}
-            {onEthereum ? <RealYieldProof /> : <L2FeeLine name={swap.venue?.name ?? 'this chain'} islandV3={universalRouterOn(swap.swapChainId) !== null} />}
+            {/* Where the venue's fee goes on this chain, then what the curve pays creators:
+                both are on-chain numbers, not superlatives. */}
+            <SwapFeeLine
+              name={swap.venue?.name ?? 'this chain'}
+              islandV3={universalRouterOn(swap.swapChainId) !== null}
+              referral={getChainConfig(swap.swapChainId)?.contracts.referralSplitter != null}
+            />
             <div className="relative isolate glass-card rounded-2xl p-4 mt-4" style={{ border: '1px solid var(--color-purple-12)' }}>
               <CardArt pageId="trade" idx={4} />
               <p className="text-[13px] text-text-secondary leading-relaxed">
@@ -663,20 +673,21 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
 
 
 /**
- * The Swap tab's money line off Ethereum, where RealYieldProof (fees paid to stakers)
- * would not be true: on Base and Robinhood Chain the venue fee lands in the fee Safe on
- * that chain (registry feeSink 'remittance'). Where Uniswap's Universal Router carries an
- * island coin's own V3 pool (Base), that route pays the same fee to the same Safe; a swap
- * routed to Uniswap V2 pays the venue nothing (useSwap.ts sends it straight to V2's router).
+ * The Swap tab's money line, every chain: the venue fee lands in that chain's treasury Safe
+ * (registry `feeSink`, owner ruling 2026-11-15), after the referral share where the chain has a
+ * ReferralSplitter. An island coin's own V3 pool via Uniswap's Universal Router (Base) pays the
+ * same fee to the same Safe; a swap routed to Uniswap V2 pays the venue nothing (useSwap.ts).
  */
-function L2FeeLine({ name, islandV3 }: { name: string; islandV3: boolean }) {
+export function SwapFeeLine({ name, islandV3, referral }: { name: string; islandV3: boolean; referral: boolean }) {
   return (
     <div className="relative isolate glass-card rounded-2xl p-4 mt-4" style={{ border: '1px solid var(--color-purple-12)' }}>
       <CardArt pageId="trade" idx={6} />
-      <p className="text-[13px] text-text-secondary leading-relaxed">
-        <span className="text-text-primary font-medium">Where the fee goes on {name}.</span>{' '}
-        A swap through our pools{islandV3 ? <>, or through an island coin&apos;s own Uniswap V3 pool,</> : null} pays the venue its fee, kept in the venue&apos;s fee Safe on {name}. It does not reach TOWELI stakers. A swap routed to Uniswap{islandV3 ? ' V2' : ''} pays the venue nothing.
-      </p>
+      <div className="text-[13px] text-text-secondary leading-relaxed" data-testid="swap-fee-line">
+        <Tell short={`Our pools${islandV3 ? ' and island V3 pools' : ''} pay the venue its fee; Uniswap${islandV3 ? ' V2' : ''} pays none`}>
+          <span className="text-text-primary font-medium">Where the fee goes on {name}.</span>{' '}
+          A swap through our pools{islandV3 ? <>, or through an island coin&apos;s own Uniswap V3 pool,</> : null} pays the venue its fee (the quote shows it before you sign){referral ? <>. After a referral share, it goes</> : <>, which goes</>} to the venue&apos;s treasury on {name}. A swap routed to Uniswap{islandV3 ? ' V2' : ''} pays the venue nothing.
+        </Tell>
+      </div>
     </div>
   );
 }

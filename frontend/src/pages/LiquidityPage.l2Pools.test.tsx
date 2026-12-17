@@ -1,26 +1,32 @@
-// Owner, 2026-10-20: "someone created a base LP pool (BRB/ETH) but it's not showing". None had
-// been created, but one would not have shown either: off Ethereum the page drew only the form.
-// Base and Robinhood Chain now list the pools in their own factory, and Add / Remove open the
-// form on the pool picked.
+// Owner, 2026-10-20: "someone created a base LP pool (BRB/ETH) but it's not showing"; 2026-12-15:
+// "other chains need work their lps dont even show". Every network lists the pools in its own
+// factories, the same rows on each, and a row's Add, a position's Take out and a press on a tank
+// open the form on that pool.
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { BASE, fake, oneBrbPool, resetFake } from '../test/fakeFactory';
+import { BASE, BRB, BRB_PAIR, answer, fake, oneBrbPool, resetFake } from '../test/fakeFactory';
+import { liquidityVenueOn, openingVenueOn } from '../lib/chains/liquidityVenue';
+import { resetField } from '../lib/solana/lp/fieldStore';
 import type { LiquidityPick } from '../components/swap/LiquidityTab';
 
+const ME = '0xdddddddddddddddddddddddddddddddddddddddd';
+const wallet = vi.hoisted(() => ({ on: false }));
+const price = vi.hoisted(() => ({ eth: 0 }));
 vi.mock('wagmi', async () => {
   const f = await import('../test/fakeFactory');
   return {
-    useAccount: () => ({ isConnected: false }),
-    useChainId: () => 1,
+    useAccount: () => (wallet.on ? { isConnected: true, address: ME } : { isConnected: false }),
+    useChainId: () => 8453,
     useChains: () => [],
     useSwitchChain: () => ({ switchChain: () => {}, isPending: false }),
     useReadContract: f.useReadContract,
     useReadContracts: f.useReadContracts,
   };
 });
+vi.mock('@rainbow-me/rainbowkit', () => ({ ConnectButton: { Custom: () => null } }));
+vi.mock('../contexts/PriceContext', () => ({ useTOWELIPriceOptional: () => ({ ethUsdForDisplay: price.eth }) }));
 vi.mock('../hooks/usePageTitle', () => ({ usePageTitle: () => {} }));
-vi.mock('../hooks/usePoolTVL', () => ({ usePoolTVL: () => ({}) }));
 vi.mock('../components/swap/LiquidityTab', () => ({
   LiquidityTab: ({ chainId, pick }: { chainId?: number; pick?: LiquidityPick }) => (
     <div data-testid="form">{[chainId, pick?.chainId, pick?.a.symbol, pick?.b.symbol, pick?.b.address, pick?.mode].join('|')}</div>
@@ -28,7 +34,6 @@ vi.mock('../components/swap/LiquidityTab', () => ({
 }));
 vi.mock('../components/farm/ILCalculator', () => ({ ILCalculator: () => null }));
 vi.mock('../components/liquidity/LiquidityPrimer', () => ({ LiquidityPrimer: () => null }));
-vi.mock('../components/liquidity/VenuePoolTable', () => ({ VenuePoolTable: () => <div data-testid="pool-table" /> }));
 
 import LiquidityPage from './LiquidityPage';
 
@@ -38,37 +43,76 @@ const at = (url: string) =>
       <LiquidityPage />
     </MemoryRouter>,
   );
+const brbRow = () => document.querySelector<HTMLElement>(`[data-pool="${BRB_PAIR}"]`)!;
 
-beforeEach(resetFake);
+beforeEach(() => {
+  resetFake();
+  resetField();
+  wallet.on = false;
+  price.eth = 0;
+});
 
-describe("/liquidity off Ethereum lists that chain's own pools", () => {
-  it('shows a Base pool the factory holds, and Add / Remove open the form on it', () => {
+describe("/liquidity lists each network's own pools", () => {
+  it('shows a Base pool the factory holds, and its Add opens the form on it', () => {
     oneBrbPool();
     at('/liquidity?c=8453');
-    const row = screen.getByRole('rowheader', { name: /BRB \/ ETH/ }).closest('tr')!;
-    expect(row).toHaveTextContent('0.3% fee, all to providers');
-    expect(row).toHaveTextContent('100,000.0000 BRB');
-    expect(row).toHaveTextContent('0.0500 ETH');
+    const row = brbRow();
+    expect(row).toHaveTextContent('BRB / ETH');
+    expect(row).toHaveTextContent('Holds 100,000 BRB and 0.05 ETH');
+    expect(row).toHaveTextContent('1 ETH = 2,000,000 BRB');
 
-    fireEvent.click(within(row).getByRole('link', { name: 'Add' }));
-    expect(screen.getByTestId('form')).toHaveTextContent('8453|8453|ETH|BRB|0x0e86eFe5Ba52336c2173AD69EE726e054619e0d8|add');
-    fireEvent.click(within(row).getByRole('link', { name: 'Remove' }));
-    expect(screen.getByTestId('form')).toHaveTextContent(/\|remove$/);
+    fireEvent.click(within(row).getByRole('button', { name: 'Add to BRB / ETH' }));
+    expect(screen.getByTestId('form')).toHaveTextContent(`8453|8453|ETH|BRB|${BRB}|add`);
   });
 
-  it("reads Base's own factory, on Base", () => {
+  it('a press on the pool in the drawing opens the form on it too', () => {
     oneBrbPool();
     at('/liquidity?c=8453');
-    const lengthRead = fake.calls.find((c) => c.functionName === 'allPairsLength')!;
-    expect(lengthRead.address).toBe(BASE.factory);
+    const tank = document.querySelector('.p01-tank')!;
+    fireEvent.click(tank);
+    expect(screen.getByTestId('form')).toHaveTextContent(`8453|8453|ETH|BRB|${BRB}|add`);
+  });
+
+  it("with a share of it in the wallet, Take out opens the form on it, taking out", () => {
+    oneBrbPool();
+    wallet.on = true;
+    answer(BRB_PAIR, 'balanceOf', 25n, [ME]);
+    answer(BRB_PAIR, 'totalSupply', 200n);
+    at('/liquidity?c=8453');
+    const mine = screen.getByTestId('lp-position');
+    expect(mine).toHaveTextContent('12.5%');
+    fireEvent.click(within(mine).getByRole('button', { name: 'Take out of BRB / ETH' }));
+    expect(screen.getByTestId('form')).toHaveTextContent(`8453|8453|ETH|BRB|${BRB}|remove`);
+  });
+
+  it("reads Base's own factories, on Base", () => {
+    oneBrbPool();
+    at('/liquidity?c=8453');
+    const lengths = fake.calls.filter((c) => c.functionName === 'allPairsLength').map((c) => c.address);
+    expect(new Set(lengths)).toEqual(new Set([BASE.factory, openingVenueOn(8453)!.factory]));
     expect(fake.calls.every((c) => c.chainId === 8453)).toBe(true);
   });
 
-  it('keeps Ethereum on its own table and reads no L2 factory there', () => {
+  it("on Ethereum reads Ethereum's own factories and no other network's", () => {
     oneBrbPool();
-    at('/liquidity');
-    expect(screen.getByTestId('pool-table')).toBeInTheDocument();
-    expect(screen.queryByTestId('chain-pools')).toBeNull();
-    expect(fake.calls).toEqual([]);
+    at('/liquidity?c=1');
+    const lengths = fake.calls.filter((c) => c.functionName === 'allPairsLength').map((c) => c.address);
+    expect(new Set(lengths)).toEqual(new Set([liquidityVenueOn(1)!.factory, openingVenueOn(1)!.factory]));
+    expect(fake.calls.every((c) => c.chainId === 1)).toBe(true);
+    expect(brbRow()).toBeNull();
+  });
+
+  it("puts a pool's dollars on its row at Chainlink's ETH price, and none while that price is not read", () => {
+    oneBrbPool();
+    const { unmount } = at('/liquidity?c=8453');
+    expect(within(brbRow()).queryByTestId('lp-all-pools-worth')).toBeNull();
+    expect(list()).not.toHaveTextContent('$0');
+    unmount();
+    price.eth = 4_000;
+    at('/liquidity?c=8453');
+    // 0.05 ETH on one side, the same worth on the other: 0.1 ETH in all.
+    expect(within(brbRow()).getByTestId('lp-all-pools-worth')).toHaveTextContent('$400.00');
   });
 });
+
+const list = () => screen.getByTestId('lp-all-pools');

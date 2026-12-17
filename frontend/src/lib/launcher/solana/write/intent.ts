@@ -27,6 +27,11 @@
 // it wraps SOL only when SOL is what is paid in, and the only accounts it opens are the
 // signer's wrapped-SOL account and the signer's account for what is paid out.
 //
+// A split (`SwapIntent`, kind `split-swap`) is that swap and ONE more: the aggregator's
+// swap instruction for the rest of the order, after ours, held to the quote it was built
+// from (jupiterTxGuard.ts `jupiterSwapIxRefusal`): it spends from and pays into the
+// signer's own accounts for the same two coins, at that quote's amount, price and fee.
+//
 // This runs twice: on the transaction before any wallet sees it, and again on
 // whatever the wallet hands back. The review screen is built from the steps it
 // returns, so what a person reads is what the bytes say.
@@ -101,7 +106,8 @@ import {
   baylaAccountOf,
 } from './plant';
 import type { CurveIntent, IntentContext, IntentStep, LpKind, PoolIntent, PoolPins, RangeIntent, SwapIntent, TxConfig, TxKind } from './types';
-import { canPair, quoteCoin, type QuoteCoin } from '../../../solana/lp/quotes';
+import { SOL_QUOTE, canPair, quoteCoin, type QuoteCoin } from '../../../solana/lp/quotes';
+import { JUPITER_SWAP_PROGRAM, jupiterSwapIxRefusal } from '../../../solana/swap/jupiterTxGuard';
 
 /** Phantom's Lighthouse guard program: assertion-only instructions a wallet may append. */
 export const LIGHTHOUSE_PROGRAM_ID = new PublicKey('L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95');
@@ -122,10 +128,13 @@ export function isPoolIntent(c: IntentContext): c is PoolIntent {
   return isLpKind(c.kind);
 }
 
-/** A swap in one of our pools from the swap page, as opposed to a launch pool's swap (a `CurveIntent`). */
+/** A swap in one of our pools from the swap page (alone, or split with the aggregator), as opposed to a launch pool's swap (a `CurveIntent`). */
 export function isSwapIntent(c: IntentContext): c is SwapIntent {
-  return c.kind === 'venue-swap';
+  return c.kind === 'venue-swap' || c.kind === 'split-swap';
 }
+
+/** The aggregator's program, the one program a split adds. */
+const AGGREGATOR_PROGRAM_ID = new PublicKey(JUPITER_SWAP_PROGRAM);
 
 /** Opening, changing or closing a range position. */
 export function isRangeIntent(c: IntentContext): c is RangeIntent {
@@ -253,6 +262,9 @@ function system(ix: TransactionInstruction, ctx: IntentContext): IntentStep {
 function token(ix: TransactionInstruction, ctx: IntentContext): IntentStep {
   const d = ix.data;
   const wsolAta = associatedTokenAddress(WSOL_MINT, ctx.signer);
+  // A restart's top-up runs under either token program: the coin's own (familyOf).
+  if (isPoolIntent(ctx) && ctx.kind === 'lp-restart' && d[0] === TOKEN_IX_TRANSFER_CHECKED) return poolTopUp(ix, ctx);
+  if (!ix.programId.equals(TOKEN_PROGRAM_ID)) return refuse('a Token-2022 instruction other than a restart’s top-up');
   switch (d[0]) {
     case 20: {
       if (isPoolLike(ctx)) return refuse('this kind of transaction never creates a token');
@@ -309,14 +321,18 @@ function ata(ix: TransactionInstruction, ctx: IntentContext): IntentStep {
 }
 
 /**
- * The pool's pairing coin, looked up AGAIN in the site's own list (quotes.ts) by the
- * mint the pins name, and checked against the pins: it must be the row itself, and it
- * must sit on the side the pins say, under the program the pins say. So a pin can never
- * name a coin of its own, and nothing below trusts `pins.quote` for a program or a flag.
+ * The pool's pairing coin, checked against the pins. A LISTED coin is looked up AGAIN in
+ * the site's own list (quotes.ts) by the mint the pins name: it must be the row itself. An
+ * OUTSIDE coin (owner 2026-12-15) has no row: the builder read it from its own mint at
+ * Review (outsideCoin.ts), and here it must still be no listed coin, not native, never
+ * delisted, under one of the two token programs, and the side of this pair the site reads
+ * as its pairing coin (`outsideSideOf`, with both programs as pinned). Either way it must
+ * sit on the side the pins say, under the program the pins say, so nothing below trusts
+ * `pins.quote` for a program or a flag the pool itself does not carry.
  */
 function pinnedQuote(ctx: { pins: Pick<PoolPins, 'quote' | 'quoteIsToken0' | 'token0Mint' | 'token1Mint' | 'token0Program' | 'token1Program' | 'tokenMint' | 'tokenProgram'> }): QuoteCoin {
   const p = ctx.pins;
-  const q = quoteCoin(p.quote.mint);
+  const q = p.quote.outside === true ? outsidePinned(p) : quoteCoin(p.quote.mint);
   if (!q || q.program !== p.quote.program || q.native !== p.quote.native || q.decimals !== p.quote.decimals) {
     return refuse('the pool is paired with a coin this site does not build for');
   }
@@ -325,6 +341,14 @@ function pinnedQuote(ctx: { pins: Pick<PoolPins, 'quote' | 'quoteIsToken0' | 'to
   const [otherMint, otherProgram] = p.quoteIsToken0 ? [p.token1Mint, p.token1Program] : [p.token0Mint, p.token0Program];
   if (!otherMint.equals(p.tokenMint) || !otherProgram.equals(p.tokenProgram)) refuse('the pool’s token is not where the review says it is');
   return q;
+}
+
+/** An outside pairing coin as pinned, or null when it could not be one (`pinnedQuote`). */
+function outsidePinned(p: Pick<PoolPins, 'quote' | 'tokenMint' | 'tokenProgram'>): QuoteCoin | null {
+  const q = p.quote;
+  if (quoteCoin(q.mint) !== null || q.native || q.delisted) return null;
+  if (q.program !== TOKEN_PROGRAM_ID.toBase58() && q.program !== TOKEN_2022_PROGRAM_ID.toBase58()) return null;
+  return canPair(p.tokenMint.toBase58(), q, p.tokenProgram.toBase58()) ? q : null;
 }
 
 /**
@@ -430,8 +454,8 @@ function venueSwap(ix: TransactionInstruction, ctx: SwapIntent): IntentStep {
     [3, p.address, 'the swap is against a different pool than the one checked'],
     [4, associatedTokenAddress(input.mint, ctx.signer, input.program), 'the swap spends from an account that is not yours'],
     [5, associatedTokenAddress(output.mint, ctx.signer, output.program), 'the swap pays out to an account that is not yours'],
-    [6, input.vault, 'the swap names the wrong pool vault'],
-    [7, output.vault, 'the swap names the wrong pool vault'],
+    [6, input.vault, 'the swap names an account that is not the pool’s own'],
+    [7, output.vault, 'the swap names an account that is not the pool’s own'],
     [8, input.program, 'the swap names the wrong token program'],
     [9, output.program, 'the swap names the wrong token program'],
     [10, input.mint, 'the swap names the wrong token'],
@@ -446,6 +470,36 @@ function venueSwap(ix: TransactionInstruction, ctx: SwapIntent): IntentStep {
   if (amountIn === 0n) refuse('the swap amount is zero');
   if (minimumAmountOut === 0n) refuse('the swap accepts any price (no minimum)');
   return { kind: 'pool-swap', pool: p.address, inputMint: input.mint, outputMint: output.mint, amountIn, minimumAmountOut };
+}
+
+/**
+ * The aggregator's part of a split: its one swap instruction, held to the leg as quoted
+ * (`ctx.aggregator`). Same two coins as the pool's swap, in the same direction; the signer's
+ * own accounts at both ends; the quoted amount, price, slippage and venue fee exactly. Its
+ * floor is the quote less its slippage, which the aggregator's program enforces.
+ */
+function aggregatorSwap(ix: TransactionInstruction, ctx: IntentContext): IntentStep {
+  if (!isSwapIntent(ctx) || ctx.kind !== 'split-swap' || !ctx.aggregator) return refuse('it reaches the aggregator, and only a split swap does');
+  notWithdrawOnly(pinnedQuote(ctx));
+  const { input, output } = swapSides(ctx);
+  const leg = ctx.aggregator;
+  if (leg.quote.inputMint !== input.mint.toBase58() || leg.quote.outputMint !== output.mint.toBase58()) {
+    refuse('the aggregator’s part trades different coins than the pool’s');
+  }
+  const why = jupiterSwapIxRefusal(
+    ix.keys.map((k) => k.pubkey.toBase58()),
+    ix.data,
+    { kind: 'swap', user: ctx.signer.toBase58(), quote: leg.quote, feeBps: leg.feeBps, feeAccount: leg.feeAccount },
+  );
+  if (why) refuse(`the aggregator’s part fails its check: ${why}`);
+  // The instruction carries exactly these (checked just above).
+  const amountIn = BigInt(leg.quote.inAmount);
+  const quotedOut = BigInt(leg.quote.outAmount);
+  const slippageBps = leg.quote.slippageBps;
+  if (amountIn === 0n) refuse('the aggregator’s part sells nothing');
+  if (quotedOut === 0n || !Number.isInteger(slippageBps) || slippageBps < 0 || slippageBps >= 10_000) refuse('the aggregator’s part accepts any price (no minimum)');
+  const minimumAmountOut = (quotedOut * BigInt(10_000 - slippageBps)) / 10_000n;
+  return { kind: 'aggregator-swap', inputMint: input.mint, outputMint: output.mint, amountIn, quotedOut, slippageBps, feeBps: leg.feeBps, minimumAmountOut };
 }
 
 /**
@@ -565,21 +619,45 @@ function noPoolInstructionFor(_ctx: never): never {
   return refuse('it is a liquidity kind this page has no pool instruction for');
 }
 
+/**
+ * A pool priced in a delisted coin is withdraw-only (quotes.ts `delisted`): this refuses the
+ * kinds that put money in or trade in it (an opening, a deposit, a restart, a swap, a launch's own
+ * pool swap, a range opening or swap), from the site's own row, which `pinnedQuote` looked up again. Taking out
+ * never asks.
+ */
+function notWithdrawOnly(q: QuoteCoin): void {
+  if (q.delisted) refuse('the pool is priced in a coin this site no longer lists, so it is withdraw-only');
+}
+
 function cpswap(ix: TransactionInstruction, ctx: IntentContext): IntentStep {
   if (isPoolIntent(ctx)) {
     switch (ctx.kind) {
       case 'lp-deposit':
+        notWithdrawOnly(pinnedQuote(ctx));
         return poolDeposit(ix, ctx);
       case 'lp-withdraw':
         return poolWithdraw(ix, ctx);
       case 'lp-create':
+        // The coin first: the pins must name the site's own row, on the side they say.
+        notWithdrawOnly(pinnedQuote(ctx));
         return startsWith(ix.data, IX_CREATE_LP_METADATA) ? poolName(ix, ctx) : poolInitialize(ix, ctx);
+      case 'lp-restart':
+        // A restart puts money in: never into a pool priced in a delisted coin. Every restart holds exactly one deposit,
+        // so this runs on each one. Then the deposit, and the check-back that holds its price from below (restart.ts).
+        notWithdrawOnly(pinnedQuote(ctx));
+        return startsWith(ix.data, IX_WITHDRAW) ? poolWithdraw(ix, ctx) : poolDeposit(ix, ctx);
       default:
         return noPoolInstructionFor(ctx);
     }
   }
-  if (isSwapIntent(ctx)) return venueSwap(ix, ctx);
+  if (isSwapIntent(ctx)) {
+    notWithdrawOnly(pinnedQuote(ctx));
+    return venueSwap(ix, ctx);
+  }
   if (isRangeIntent(ctx)) return refuse('a range-position transaction never calls the constant-product pool program');
+  // What is left is a launch's own pool swap (pool-buy, pool-sell), priced in SOL: never once SOL is delisted, whatever
+  // the builder did.
+  notWithdrawOnly(SOL_QUOTE);
   const d = ix.data;
   if (!startsWith(d, IX_SWAP_BASE_INPUT) || d.length !== 24) refuse('a pool instruction other than a swap');
   expectKeyCount(ix, 13, 'pool swap');
@@ -596,8 +674,8 @@ function cpswap(ix: TransactionInstruction, ctx: IntentContext): IntentStep {
     [3, pool, 'the swap is against a different pool than this launch graduated into'],
     [4, associatedTokenAddress(inMint, ctx.signer), 'the swap spends from an account that is not yours'],
     [5, associatedTokenAddress(outMint, ctx.signer), 'the swap pays out to an account that is not yours'],
-    [6, deriveVault(cp, pool, inMint), 'the swap names the wrong pool vault'],
-    [7, deriveVault(cp, pool, outMint), 'the swap names the wrong pool vault'],
+    [6, deriveVault(cp, pool, inMint), 'the swap names an account that is not the pool’s own'],
+    [7, deriveVault(cp, pool, outMint), 'the swap names an account that is not the pool’s own'],
     [8, TOKEN_PROGRAM_ID, 'the swap names the wrong token program'],
     [9, TOKEN_PROGRAM_ID, 'the swap names the wrong token program'],
     [12, deriveObservation(cp, pool), 'the swap names the wrong price record'],
@@ -629,8 +707,8 @@ function poolSlots(ctx: PoolIntent, what: 'deposit' | 'withdrawal'): Array<[numb
     [2, p.address, what === 'deposit' ? 'the deposit goes into a different pool than the one checked' : 'the withdrawal comes out of a different pool than the one checked'],
     [4, mine(p.token0Mint, p.token0Program), own],
     [5, mine(p.token1Mint, p.token1Program), own],
-    [6, p.vault0, `the ${what} names the wrong pool vault`],
-    [7, p.vault1, `the ${what} names the wrong pool vault`],
+    [6, p.vault0, `the ${what} names an account that is not the pool’s own`],
+    [7, p.vault1, `the ${what} names an account that is not the pool’s own`],
     [8, TOKEN_PROGRAM_ID, `the ${what} names the wrong token program`],
     [9, TOKEN_2022_PROGRAM_ID, `the ${what} names the wrong token program`],
     [10, p.token0Mint, `the ${what} names the wrong token`],
@@ -681,6 +759,31 @@ function poolWithdraw(ix: TransactionInstruction, ctx: PoolIntent): IntentStep {
   return { kind: 'pool-withdraw', pool: p.address, lpAccount: p.lpAccount, lpAmount, min0, min1 };
 }
 
+/**
+ * A restart's top-up (restart.ts): `TransferChecked` of `amount` of one of the pool's two
+ * coins, from the signer's own account for it, straight into THAT coin's vault of the pinned
+ * pool, under that coin's own token program, signed by the signer alone. Nothing else may
+ * be sent anywhere: every other kind refuses a transfer outright.
+ */
+function poolTopUp(ix: TransactionInstruction, ctx: PoolIntent): IntentStep {
+  const d = ix.data;
+  if (d.length !== 1 + 8 + 1) refuse('a top-up of the wrong size');
+  expectKeyCount(ix, 4, 'pool top-up');
+  const p = ctx.pins;
+  pinnedQuote(ctx);
+  const mint = key(ix, 1);
+  const side = mint.equals(p.token0Mint) ? 0 : mint.equals(p.token1Mint) ? 1 : refuse('the top-up moves a coin this pool does not hold');
+  const program = side === 0 ? p.token0Program : p.token1Program;
+  if (!ix.programId.equals(program)) refuse('the top-up runs under another token program than its coin’s');
+  if (!key(ix, 0).equals(associatedTokenAddress(mint, ctx.signer, program))) refuse('the top-up spends from an account that is not yours');
+  const vault = side === 0 ? p.vault0 : p.vault1;
+  if (!key(ix, 2).equals(vault)) refuse('the top-up goes somewhere other than this pool’s own account for that coin');
+  if (!key(ix, 3).equals(ctx.signer)) refuse('the top-up is signed for by someone else');
+  const amount = u64(d, 1);
+  if (amount === 0n) refuse('the top-up moves nothing');
+  return { kind: 'pool-topup', pool: p.address, mint, vault, amount };
+}
+
 /** cp-swap `initialize`: `IX_INITIALIZE ‖ init_amount_0 u64 ‖ init_amount_1 u64 ‖ open_time u64`. */
 const INITIALIZE_DATA_LEN = 32;
 /** initialize.rs reads any account past these 20 as a support-mint record, so a 21st is refused. */
@@ -707,7 +810,7 @@ function poolInitialize(ix: TransactionInstruction, ctx: PoolIntent): IntentStep
   // Only a pair this site reads that way round (BAYLA/SOL is BAYLA priced in SOL).
   const quote = pinnedQuote(ctx);
   const quoteMint = new PublicKey(quote.mint);
-  if (!canPair(p.tokenMint.toBase58(), quote)) refuse('the opening pairs this token with a coin this site does not pair it with');
+  if (!canPair(p.tokenMint.toBase58(), quote, p.tokenProgram.toBase58())) refuse('the opening pairs this token with a coin this site does not pair it with');
   const { token0: t0, token1: t1 } = sortMints(quoteMint, p.tokenMint);
   const prog = (m: PublicKey) => (m.equals(quoteMint) ? new PublicKey(quote.program) : p.tokenProgram);
 
@@ -730,8 +833,8 @@ function poolInitialize(ix: TransactionInstruction, ctx: PoolIntent): IntentStep
     [7, associatedTokenAddress(t0, ctx.signer, prog(t0)), 'the opening spends from an account that is not yours'],
     [8, associatedTokenAddress(t1, ctx.signer, prog(t1)), 'the opening spends from an account that is not yours'],
     [9, associatedTokenAddress(lpMint, ctx.signer, TOKEN_PROGRAM_ID), 'the pool shares go to an account that is not yours'],
-    [10, deriveVault(cp, p.address, t0), 'the opening names the wrong pool vault'],
-    [11, deriveVault(cp, p.address, t1), 'the opening names the wrong pool vault'],
+    [10, deriveVault(cp, p.address, t0), 'the opening names an account that is not the pool’s own'],
+    [11, deriveVault(cp, p.address, t1), 'the opening names an account that is not the pool’s own'],
     [12, CP_CREATE_POOL_FEE_RECEIVER, "the fee to open a pool goes somewhere other than the pool program's fee account"],
     [13, deriveObservation(cp, p.address), 'the opening names the wrong price record'],
     [14, TOKEN_PROGRAM_ID, 'the opening names the wrong token program'],
@@ -839,7 +942,9 @@ function range(ix: TransactionInstruction, c: IntentContext): IntentStep {
   if (!isRangeIntent(c)) return refuse('it calls the range program, and this kind of transaction never does');
   const ctx = c;
   const p = ctx.pins;
-  pinnedQuote(ctx);
+  const quote = pinnedQuote(ctx);
+  // Putting money in or trading: never in a pool priced in a delisted coin. Taking out and closing stay open.
+  if (ctx.kind === 'range-open' || ctx.kind === 'range-create' || ctx.kind === 'range-swap') notWithdrawOnly(quote);
   const d = ix.data;
   const pool = rangePoolRef(ctx);
   const own0 = associatedTokenAddress(p.token0Mint, ctx.signer, p.token0Program);
@@ -978,7 +1083,7 @@ function range(ix: TransactionInstruction, c: IntentContext): IntentStep {
 
 // ── the whole transaction ────────────────────────────────────────────────────
 
-type ProgramFamily = 'compute' | 'system' | 'token' | 't22' | 'ata' | 'metadata' | 'launch' | 'pool' | 'range';
+type ProgramFamily = 'compute' | 'system' | 'token' | 't22' | 'ata' | 'metadata' | 'launch' | 'pool' | 'range' | 'aggregator';
 
 /**
  * The programs each kind of transaction may call at the top level, and nothing else.
@@ -995,6 +1100,8 @@ export const PROGRAMS_BY_KIND: Readonly<Record<TxKind, ReadonlySet<ProgramFamily
   'pool-sell': new Set<ProgramFamily>(['compute', 'system', 'token', 'ata', 'pool']),
   // The swap page's swap: wraps SOL when SOL is paid in, unwraps when SOL is paid out.
   'venue-swap': new Set<ProgramFamily>(['compute', 'system', 'token', 'ata', 'pool']),
+  // The same swap with the rest of the order through the aggregator: one more program.
+  'split-swap': new Set<ProgramFamily>(['compute', 'system', 'token', 'ata', 'pool', 'aggregator']),
   // Adding liquidity wraps SOL (System transfer, Token sync and close); taking it out
   // only unwraps, so it never reaches the System program.
   'lp-deposit': new Set<ProgramFamily>(['compute', 'system', 'token', 'ata', 'pool']),
@@ -1002,6 +1109,9 @@ export const PROGRAMS_BY_KIND: Readonly<Record<TxKind, ReadonlySet<ProgramFamily
   // Opening a pool wraps SOL exactly like adding liquidity, and nothing more: the pool
   // program creates the pool's own accounts and the pool-share account itself.
   'lp-create': new Set<ProgramFamily>(['compute', 'system', 'token', 'ata', 'pool']),
+  // A restart wraps SOL exactly like adding liquidity, and its top-up is a transfer under
+  // the coin's own token program, Token-2022 included (familyOf).
+  'lp-restart': new Set<ProgramFamily>(['compute', 'system', 'token', 'ata', 'pool']),
   // A range opening wraps SOL for a SOL pool; taking out and closing only unwrap. The
   // position's NFT is made by the range program itself, so Token-2022 is never called here.
   'range-open': new Set<ProgramFamily>(['compute', 'system', 'token', 'ata', 'range']),
@@ -1022,6 +1132,7 @@ const OWN_STEP: Readonly<Record<LpKind, { step: IntentStep['kind']; refuse: stri
   'lp-deposit': { step: 'pool-deposit', refuse: 'it does not hold exactly one deposit into the pool' },
   'lp-withdraw': { step: 'pool-withdraw', refuse: 'it does not hold exactly one withdrawal from the pool' },
   'lp-create': { step: 'pool-create', refuse: 'it does not open exactly one pool' },
+  'lp-restart': { step: 'pool-deposit', refuse: 'it does not hold exactly one deposit into the pool' },
 };
 
 function familyOf(p: PublicKey, ctx: IntentContext): ProgramFamily | null {
@@ -1031,12 +1142,16 @@ function familyOf(p: PublicKey, ctx: IntentContext): ProgramFamily | null {
   // Token-2022 is a family only for the launch-program kinds (it is the create's plant,
   // and PROGRAMS_BY_KIND refuses it in every other curve kind). A liquidity transaction
   // and a swap never call it at the top level, so to them it is a program this page never uses.
-  if (p.equals(TOKEN_2022_PROGRAM_ID)) return isPoolLike(ctx) ? null : 't22';
+  // A restart's top-up is the one exception: a transfer of the pool's own coin under its
+  // own program, which `token` holds to exactly that.
+  if (p.equals(TOKEN_2022_PROGRAM_ID)) return isPoolLike(ctx) ? (ctx.kind === 'lp-restart' ? 'token' : null) : 't22';
   if (p.equals(ASSOCIATED_TOKEN_PROGRAM_ID)) return 'ata';
   if (p.equals(METAPLEX_TOKEN_METADATA_ID)) return 'metadata';
   if (p.equals(ctx.cfg.programId)) return 'launch';
   if (p.equals(ctx.cfg.cpSwapProgram)) return 'pool';
   if (isRangeIntent(ctx) && p.equals(ctx.pins.program)) return 'range';
+  // Only a split reaches the aggregator; to every other kind it is a program this page never uses.
+  if (ctx.kind === 'split-swap' && p.equals(AGGREGATOR_PROGRAM_ID)) return 'aggregator';
   return null;
 }
 
@@ -1086,6 +1201,7 @@ export function decodeIntent(
       else if (family === 'metadata') steps.push(metaplex(ix, asCurve(ctx)));
       else if (family === 'launch') steps.push(launch(ix, asCurve(ctx)));
       else if (family === 'range') steps.push(range(ix, ctx));
+      else if (family === 'aggregator') steps.push(aggregatorSwap(ix, ctx));
       else steps.push(cpswap(ix, ctx));
     }
     if (isPoolIntent(ctx)) {
@@ -1100,9 +1216,16 @@ export function decodeIntent(
         refuse('it does not name the new pool share exactly once, right after opening the pool');
       }
       if (ctx.kind !== 'lp-create' && names !== 0) refuse('it names a pool share, and only an opening does');
+      if (ctx.kind === 'lp-restart') restartShape(steps);
     }
     // One swap per transaction, for the same reasons.
     if (isSwapIntent(ctx) && steps.filter((s) => s.kind === 'pool-swap').length !== 1) refuse('it does not hold exactly one swap in the pool');
+    // A split holds one more: the aggregator's, after ours, in the order the review says them.
+    if (ctx.kind === 'split-swap') {
+      const legs = steps.flatMap((s, i) => (s.kind === 'aggregator-swap' ? [i] : []));
+      if (legs.length !== 1) refuse('it does not hold exactly one swap through the aggregator');
+      if (legs[0]! < steps.findIndex((s) => s.kind === 'pool-swap')) refuse('it swaps through the aggregator before our pool');
+    }
     // A range transaction holds its own steps once each, and nothing of the others'.
     if (isRangeIntent(ctx)) {
       const count = (k: IntentStep['kind']) => steps.filter((s) => s.kind === k).length;
@@ -1156,6 +1279,21 @@ export function decodeIntent(
     if (e instanceof Refuse) return { ok: false, reason: `This transaction was blocked because ${e.message}.` };
     return { ok: false, reason: 'This transaction could not be checked, so it was blocked.' };
   }
+}
+
+/**
+ * A restart (restart.ts) in the order that makes it safe: at most one top-up into each of
+ * the pool's two vaults, all before the deposit, then exactly one withdrawal (the
+ * check-back), after it. A check-back before the deposit would test nothing.
+ */
+function restartShape(steps: readonly IntentStep[]): void {
+  const deposit = steps.findIndex((s) => s.kind === 'pool-deposit');
+  const checks = steps.flatMap((s, i) => (s.kind === 'pool-withdraw' ? [i] : []));
+  if (checks.length !== 1) refuse('a restart does not take exactly one check-back out of the pool');
+  if (checks[0]! < deposit) refuse('it takes the check-back out before the deposit goes in');
+  const ups = steps.flatMap((s, i) => (s.kind === 'pool-topup' ? [{ s, i }] : []));
+  if (new Set(ups.map((u) => u.s.vault.toBase58())).size !== ups.length) refuse('it tops up the pool’s account for one coin more than once');
+  if (ups.some((u) => u.i > deposit)) refuse('it tops up the pool after the deposit');
 }
 
 /** The runtime's default unit limit per instruction when a transaction sets none. */

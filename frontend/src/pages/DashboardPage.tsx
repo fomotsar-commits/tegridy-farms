@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { TOWELI_ADDRESS, REVENUE_DISTRIBUTOR_ADDRESS, POL_ACCUMULATOR_ADDRESS, SWAP_FEE_ROUTER_ADDRESS, CHAIN_ID, isDeployed } from '../lib/constants';
 import { ERC20_ABI, REVENUE_DISTRIBUTOR_ABI } from '../lib/contracts';
 import { getAddressUrl } from '../lib/explorer';
-import { stakingClaimPaid, NOTHING_PAID_COPY } from '../lib/stakingClaimPaid';
+import { stakingClaimPaid, NOTHING_PAID_COPY, RESERVE_EMPTY_COPY } from '../lib/stakingClaimPaid';
 import { stakingBetaPhase, betaReadsFromHooks, NEW_STAKES_CLOSED_LINE } from '../lib/stakingBetaOver';
 import { StakingBetaOverNotice } from '../components/farm/StakingBetaOverNotice';
 import { useUserPosition } from '../hooks/useUserPosition';
@@ -22,7 +22,7 @@ import { useDCA } from '../hooks/useDCA';
 import { useLimitOrders } from '../hooks/useLimitOrders';
 import { useMyLoans } from '../hooks/useMyLoans';
 import { pageArt, artStyle } from '../lib/artConfig';
-import { formatTokenAmount, formatCurrency, formatWholeNumber, formatWei } from '../lib/formatting';
+import { formatTokenAmount, formatCurrency, formatWholeNumber, formatWholeNumberCut, formatWei, toFixedUp } from '../lib/formatting';
 import { Skeleton } from '../components/ui/Skeleton';
 import { AnimatedCounter } from '../components/AnimatedCounter';
 import { Sparkline } from '../components/Sparkline';
@@ -48,6 +48,7 @@ import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
 import { PositionMark, positionHost } from '../components/ui/PositionMark';
 import { FinePrint } from '../components/ui/FinePrint';
+import { Tell } from '../components/ui/Tell';
 import { useTowelie } from '../hooks/useTowelie';
 import { useTabListKeys } from '../hooks/useTabListKeys';
 import { usePortfolio } from '../hooks/usePortfolio';
@@ -67,7 +68,7 @@ const EvmBungalowDashboardPanel = lazy(() =>
   import('../components/bungalow/EvmBungalowDashboardPanel').then((m) => ({ default: m.EvmBungalowDashboardPanel })),
 );
 import { artImgProps } from '../lib/artSrcSet';
-import { noteReplacement } from '../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../lib/txErrors';
 
 // AUDIT DASH-UX: tabbed view promised by commit b21fed0 but never shipped.
 // Header + summary stats stay above the tabs so at-a-glance portfolio value
@@ -84,6 +85,10 @@ const VALID_DASH_TABS: DashTab[] = ['overview', 'positions', 'loans', 'rewards']
 // dashboard:15-25 are the notice and status cards, 26-29 the four projection tiles
 // (the horizons below; idx wraps if a horizon is added).
 const PROJECTION_ART_SLOTS = 4;
+// The empty-reserve warning under each Claim button sits on the stat strip's dark plate with
+// the page's amber warning border, so it reads over light art and wraps inside a phone.
+const RESERVE_EMPTY_PLATE = { background: 'rgba(0,0,0,0.78)', border: '1px solid rgba(245,158,11,0.25)' } as const;
+const RESERVE_EMPTY_CLASS = 'text-amber-200 text-[12px] leading-snug mt-2 px-3 py-2 rounded-lg w-fit max-w-full';
 function dashTabFromQuery(v: string | null): DashTab | null {
   if (!v) return null;
   return (VALID_DASH_TABS as string[]).includes(v) ? (v as DashTab) : null;
@@ -263,18 +268,20 @@ function ToweliDashboard() {
 
   // Towelie nudge: surface unclaimed yield. Dedup by `key` so the bubble
   // doesn't re-fire on every price tick or remount — once per page load.
-  // R047 H1: depend on `nudgeKey = round(pendingTotal*100)` so sub-cent
+  // R047 H1: depend on `nudgeKey = floor(pendingTotal*100)` so sub-cent
   // floating-point churn from the position hook doesn't re-fire the effect
   // on every price tick. `say` is stable from `TowelieProvider` (useCallback).
+  // Silent until the reserve is read and not empty: a claim on an empty one pays 0.
   const { say } = useTowelie();
-  const nudgeKey = Math.round(pendingTotal * 100);
+  const nudgeKey = Math.floor(pendingTotal * 100);
+  const reserveEmptyOrUnread = pool.isDry || pool.rewardsRemainingUnread;
   useEffect(() => {
-    if (!isConnected || isWrongNetwork || claimsPaused) return;
+    if (!isConnected || isWrongNetwork || claimsPaused || reserveEmptyOrUnread) return;
     if (!pos.hasPosition || nudgeKey < 1) return;
-    const amount = (nudgeKey / 100).toFixed(2);
+    const amount = formatTokenAmount(pos.pendingFormatted, 2);
     say(`You've got ${amount} TOWELI waiting. Claim it.`, { key: 'unclaimed-yield' });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- say is stable; nudgeKey is the de-floated dep
-  }, [isConnected, isWrongNetwork, claimsPaused, pos.hasPosition, nudgeKey]);
+  }, [isConnected, isWrongNetwork, claimsPaused, reserveEmptyOrUnread, pos.hasPosition, nudgeKey]);
 
   // Price change indicator
   const priceChangeStr = price.priceChange !== 0
@@ -338,8 +345,8 @@ function ToweliDashboard() {
               // allowFailure defaults true, so it cannot see one failed leg —
               // which is the case that renders a fabricated 0.0000 ETH here.
               revenueStats.isDataError || revenueStats.globalUnread
-                ? { l: 'ETH Distributed', v: '–', sub: 'read unavailable' }
-                : { l: 'ETH Distributed', v: revenueStats.isDataLoading ? null : `${revenueStats.totalDistributed.toFixed(4)} ETH` },
+                ? { l: 'ETH Paid to Stakers', v: '–', sub: 'read unavailable' }
+                : { l: 'ETH Paid to Stakers', v: revenueStats.isDataLoading ? null : `${revenueStats.totalDistributed.toFixed(4)} ETH` },
             ] as { l: string; v: string | null; sub?: string; showSparkline?: boolean }[]).map((s) => (
               <div key={s.l} className="flex items-center gap-3 px-4 py-2.5 rounded-lg"
                 style={{ background: 'rgba(0,0,0,0.78)', border: '1px solid rgba(76,175,80,0.35)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}>
@@ -458,7 +465,7 @@ function ToweliDashboard() {
                   <span className="stat-value text-2xl" style={{ color: '#22c55e', textShadow: '0 1px 8px rgba(0,0,0,0.95)' }}>–</span>
                 ) : s.isPrice ? (
                   <FlashValue value={s.numVal}>
-                    <AnimatedCounter value={s.numVal} prefix={s.prefix} decimals={s.decimals} className="stat-value text-2xl" style={{ color: '#22c55e', textShadow: '0 1px 8px rgba(0,0,0,0.95)' }} />
+                    <AnimatedCounter value={s.numVal} prefix={s.prefix} decimals={s.decimals} nearest className="stat-value text-2xl" style={{ color: '#22c55e', textShadow: '0 1px 8px rgba(0,0,0,0.95)' }} />
                   </FlashValue>
                 ) : (
                   <AnimatedCounter value={s.numVal} prefix={s.prefix} decimals={s.decimals} className="stat-value text-2xl" style={{ color: '#22c55e', textShadow: '0 1px 8px rgba(0,0,0,0.95)' }} />
@@ -493,7 +500,7 @@ function ToweliDashboard() {
         {/* Position Health (#7) — proactive warnings (lock expiring, boost at
             risk, rewards to claim). Self-gates to null when there's no position. */}
         <div className="mb-6">
-          <PositionHealth />
+          <PositionHealth reserveEmpty={pool.isDry} />
         </div>
 
         {/* AUDIT DASH-UX: tab bar — Header + Summary Stats above the bar stay
@@ -596,11 +603,15 @@ function ToweliDashboard() {
               <m.div className="mb-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
                 <button onClick={handleClaim}
                   disabled={farmActions.isPending || farmActions.isConfirming || claimsPaused}
+                  aria-describedby={pool.isDry ? 'claim-reserve-empty-positions' : undefined}
                   className="btn-primary px-6 py-2.5 text-[13px] disabled:opacity-70 disabled:cursor-not-allowed">
                   {farmActions.isPending || farmActions.isConfirming
                     ? 'Claiming...'
-                    : `Claim Rewards (${formatTokenAmount(pendingTotal.toString(), 2)} TOWELI)`}
+                    : `Claim Rewards (${formatTokenAmount(pos.pendingFormatted, 2)} TOWELI)`}
                 </button>
+                {pool.isDry && (
+                  <p id="claim-reserve-empty-positions" className={RESERVE_EMPTY_CLASS} style={RESERVE_EMPTY_PLATE} data-testid="claim-reserve-empty">{RESERVE_EMPTY_COPY}</p>
+                )}
               </m.div>
             )}
 
@@ -624,7 +635,7 @@ function ToweliDashboard() {
                     </div>
                     <div>
                       <p className="text-white text-[10px] mb-0.5">Boost</p>
-                      <AnimatedCounter value={pos.boostMultiplier} decimals={2} suffix="x" className="stat-value text-[16px] text-white" />
+                      <AnimatedCounter value={pos.boostMultiplier} decimals={2} suffix="x" nearest className="stat-value text-[16px] text-white" />
                     </div>
                     <div>
                       <p className="text-white text-[10px] mb-0.5">Lock Expires</p>
@@ -658,10 +669,10 @@ function ToweliDashboard() {
                 data-testid="dashboard-position-unread"
               >
                 <CardArt pageId="dashboard" idx={19} />
-                <p>
+                <Tell tone="warn" short="Position not read. Retry before acting.">
                   Your staking position could not be read just now. Retry before acting on
                   this panel.
-                </p>
+                </Tell>
                 <button
                   type="button"
                   className="btn-secondary mt-3 px-4 py-1.5 text-[12px]"
@@ -752,7 +763,7 @@ function ToweliDashboard() {
                       <div>
                         <p className="text-white text-[10px] mb-0.5">Redeemable</p>
                         <p className="text-white text-[12px]">{lpPos.reservesUnread ? '–' : `${formatTokenAmount(lpPos.wethAmount.toString(), 4)} ETH`}</p>
-                        <p className="text-white text-[12px]">{lpPos.reservesUnread ? '–' : `${formatWholeNumber(lpPos.toweliAmount)} TOWELI`}</p>
+                        <p className="text-white text-[12px]">{lpPos.reservesUnread ? '\u2013' : `${formatWholeNumberCut(lpPos.toweliAmount)} TOWELI`}</p>
                       </div>
                       <div>
                         <p className="text-white text-[10px] mb-0.5">Value</p>
@@ -763,7 +774,7 @@ function ToweliDashboard() {
                       <div className="mt-4 px-3 py-2 rounded-lg flex items-start gap-2" style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.25)' }}>
                         <span className="text-amber-300 text-[13px] leading-none" aria-hidden="true">⚠</span>
                         <p className="text-amber-200 text-[11px] leading-snug">
-                          JBAC boost not applied: pending is accruing at the unboosted rate. Refresh it on the{' '}
+                          JBAC boost not applied: accruing at the unboosted rate. Refresh on the{' '}
                           <Link to="/earn/toweli" className="underline hover:text-amber-100">Farm page</Link>.
                         </p>
                       </div>
@@ -843,11 +854,15 @@ function ToweliDashboard() {
                   <p className="text-amber-300 text-[15px] mb-2">Some loan records couldn't be read</p>
                   <p className="text-white/70 text-[12px] max-w-sm mx-auto">
                     {myLoans.unreadCount === null
-                      ? 'Part of the loan sweep did not answer, so we cannot say how many records are missing.'
+                      ? 'An unknown number did not answer.'
                       : `${myLoans.unreadCount} loan ${myLoans.unreadCount === 1 ? 'record' : 'records'} could not be read.`}{' '}
-                    Reload before concluding anything here.
+                    Reload before concluding.
                   </p>
                   <FinePrint className="mt-1 max-w-sm mx-auto">
+                    {myLoans.unreadCount === null && (
+                      <p>Part of the loan sweep did not answer, so we cannot say how many records are missing.</p>
+                    )}
+                    <p>Reload before concluding anything here.</p>
                     <p>
                       None of the records that did come back are yours - but this is not a
                       statement that you have no loans.
@@ -884,11 +899,15 @@ function ToweliDashboard() {
               <m.div className="mb-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
                 <button onClick={handleClaim}
                   disabled={farmActions.isPending || farmActions.isConfirming || claimsPaused}
+                  aria-describedby={pool.isDry ? 'claim-reserve-empty-rewards' : undefined}
                   className="btn-primary px-6 py-2.5 text-[13px] disabled:opacity-70 disabled:cursor-not-allowed">
                   {farmActions.isPending || farmActions.isConfirming
                     ? 'Claiming...'
-                    : `Claim Staking Rewards (${formatTokenAmount(pendingTotal.toString(), 2)} TOWELI)`}
+                    : `Claim Staking Rewards (${formatTokenAmount(pos.pendingFormatted, 2)} TOWELI)`}
                 </button>
+                {pool.isDry && (
+                  <p id="claim-reserve-empty-rewards" className={RESERVE_EMPTY_CLASS} style={RESERVE_EMPTY_PLATE} data-testid="claim-reserve-empty">{RESERVE_EMPTY_COPY}</p>
+                )}
               </m.div>
             )}
 
@@ -1067,19 +1086,15 @@ export function POLAccumulatorCard() {
           <span className="px-2 py-0.5 rounded text-[9px] font-semibold tracking-wider uppercase" style={badgeStyle}>{badge}</span>
         </div>
 
-        {/* The original promise: it is still the design intent, and it is what the
-            status is measured against. Its first clause stays on screen with the badge,
-            which carries the status; the rest of the promise and the status's own
-            sentences sit one press away. */}
-        <p className="text-white text-[12px] leading-relaxed max-w-lg">
-          Protocol-Owned Liquidity will automatically accumulate LP positions from a share of swap fees.
-        </p>
+        {/* What the contract was built for, and where the swap fee goes instead (the routers pay
+            the treasury Safe since 2026-11-28). The badge carries the status; its sentences sit
+            one press away, under Status. */}
+        <Tell className="max-w-lg" short="Swap fees go to the treasury Safe, not here.">
+          Protocol-Owned Liquidity was built to turn a share of swap fees into LP. None goes to it: the swap fee goes to the treasury Safe (on Ethereum after a referral share).
+        </Tell>
 
         {deployed && (
           <FinePrint summary="Status" className="mt-2 max-w-lg">
-            <p className="text-white/70 text-[11px] leading-relaxed">
-              The aim: deepening TOWELI liquidity permanently and reducing reliance on external LPs.
-            </p>
             {wired ? (
               <p className="text-white/70 text-[11px] leading-relaxed">
                 Wired and earning: SwapFeeRouter routes {((shareBps ?? 0) / 100).toFixed(2)}% of each
@@ -1104,9 +1119,7 @@ export function POLAccumulatorCard() {
                 cannot be funded from swap fees as wired today. SwapFeeRouter&apos;s POL share is{' '}
                 <span className="font-mono text-white/85">{wiringKnown ? `${((shareBps ?? 0) / 100).toFixed(2)}%` : '—'}</span>
                 {wiringKnown && !targetMatches ? ' and its accumulator target is not set to this contract' : ''}
-                , so every fee that reaches the distributable pool goes to stakers and treasury instead.
-                Turning it on takes two timelocked governance calls, not a deploy — until then, treat
-                the paragraph above as a plan, not a running feature.
+                , so every fee that reaches the distributable pool goes to the treasury instead.
               </p>
             )}
             <a
@@ -1141,7 +1154,7 @@ export function ETHRevenueClaim({ address, isWrongNetwork }: { address: string; 
   });
 
   const { writeContract, data: hash, isPending } = useWriteContract();
-  const claimQuery = useWaitForTransactionReceipt({ hash, onReplaced: noteReplacement });
+  const claimQuery = useWaitForTransactionReceipt({ hash, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { isLoading: isConfirming } = claimQuery;
   // AUDIT (receipt-status, 2026-08-24): wagmi's isSuccess only means the receipt
   // was FETCHED. 2026-09-17: and a revert never reaches it — wagmi THROWS on a
@@ -1264,13 +1277,14 @@ function OutstandingLoans({ loans, unreadCount }: {
             // OUTAGE-AS-COMPLETE. Every figure below is a sum over the records that
             // came back. Some did not, so this panel is a floor, not a total - and a
             // missing record is exactly as likely to be the overdue one as any other.
-            <div className="mb-4 px-3 py-2 rounded-lg text-[11px] text-amber-300" style={{ background: 'rgba(255,178,55,0.10)', border: '1px solid rgba(255,178,55,0.35)' }}>
+            <Tell tone="warn" className="mb-4"
+              short={unreadCount === null ? 'Some loan records not read: totals are a floor' : `${unreadCount} loan ${unreadCount === 1 ? 'record' : 'records'} not read: totals are a floor`}>
               {unreadCount === null
                 ? 'Part of the loan sweep did not answer, so an unknown number of loan records are missing from this panel.'
                 : `${unreadCount} loan ${unreadCount === 1 ? 'record' : 'records'} could not be read.`}{' '}
               The counts and totals below cover only the records that came back. Reload before
               acting on these figures.
-            </div>
+            </Tell>
           )}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4 pb-4" style={{ borderBottom: '1px solid var(--color-purple-20)' }}>
             <div>
@@ -1280,9 +1294,9 @@ function OutstandingLoans({ loans, unreadCount }: {
             <div>
               <p className="text-white/60 text-[10px] uppercase tracking-wider mb-1">Borrowing</p>
               <p className="stat-value text-[18px] text-white">{borrower.length}</p>
-              {/* F140: bound decimals via formatWei and label as "principal" — the
-                  figure is loan principal only (accrued interest not summed here). */}
-              <p className="text-[10px] text-white/55 font-mono">{formatWei(owed, 18, 4)} ETH principal</p>
+              {/* Labelled "principal": loan principal only (accrued interest is not summed
+                  here). The borrower owes it back, so it is rounded up, as on the loan card. */}
+              <p className="text-[10px] text-white/55 font-mono">{toFixedUp(formatEther(owed), 4)} ETH principal</p>
             </div>
             <div>
               <p className="text-white/60 text-[10px] uppercase tracking-wider mb-1">Lending</p>
@@ -1332,7 +1346,7 @@ function LoanRow({ loan }: { loan: import('../hooks/useMyLoans').MyLoan }) {
     ? 'Overdue'
     : days > 0 ? `${days}d ${hours}h` : remaining < 3600 ? `${minutes}m` : `${hours}h`;
   const isUrgent = !isOverdue && remaining < 86400;
-  const roleLabel = loan.role === 'borrower' ? 'You owe' : 'You lent';
+  const roleLabel = loan.role === 'borrower' ? 'You borrowed' : 'You lent';
   const roleColor = loan.role === 'borrower' ? 'text-white' : 'text-success';
   const roleBadgeClass = loan.role === 'borrower'
     ? 'bg-orange-500/15 text-orange-200 border-orange-500/35'
@@ -1346,7 +1360,7 @@ function LoanRow({ loan }: { loan: import('../hooks/useMyLoans').MyLoan }) {
           <span className={`text-[9px] px-1.5 py-0.5 rounded border font-semibold uppercase tracking-wider ${roleBadgeClass}`}>{loan.role}</span>
           <span className="text-white text-[13px] font-semibold">#{loan.id}</span>
           <span className="text-white/60 text-[11px]">·</span>
-          <span className={`stat-value text-[13px] ${roleColor}`}>{roleLabel} {formatWei(loan.principal, 18, 4)} ETH</span>
+          <span className={`stat-value text-[13px] ${roleColor}`}>{roleLabel} {loan.role === 'borrower' ? toFixedUp(formatEther(loan.principal), 4) : formatWei(loan.principal, 18, 4)} ETH</span>
           <span className="text-white/60 text-[11px]">@ {(Number(loan.aprBps) / 100).toFixed(2)}% APR</span>
         </div>
         <p className="text-white/70 text-[11px]">Token #{loan.tokenId.toString()}</p>

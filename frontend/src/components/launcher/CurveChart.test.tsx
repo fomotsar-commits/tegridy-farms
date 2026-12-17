@@ -31,7 +31,8 @@ describe('CurveChart — honest states', () => {
   it('says the program is not deployed and draws nothing', () => {
     const { container } = render(<CurveChart state={{ status: 'not-deployed' }} />);
     expect(screen.getByText(/not deployed/i)).toBeTruthy();
-    expect(container.querySelector('svg')).toBeNull();
+    // The drop-down's own arrow is an svg too: the chart is any OTHER svg.
+    expect([...container.querySelectorAll('svg')].filter((s) => !s.closest('summary'))).toHaveLength(0);
   });
 
   // ⚠ THE ASSERTION ABOVE ONLY PINS THE TITLE. A reviewer replaced the whole BODY

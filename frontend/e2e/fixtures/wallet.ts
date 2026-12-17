@@ -33,6 +33,7 @@
 
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { keccak256, toBytes } from 'viem';
+import { HOLD_MS } from '../../src/lib/hold';
 import {
   GONDI_LOAN_ADDRESS,
   LOAN_OFFER_TYPES,
@@ -131,9 +132,9 @@ type Rpc = (method: string, params: unknown[]) => Promise<unknown>;
  * hash the previous leg returned and this waits for a link pointing somewhere else.
  *
  * ⚠ THIRD FALSE GREEN, and `notHash` cannot close it: an APPROVAL can leave a receipt too.
- * LiquidityTab renders its "Confirmed! View on Explorer" line for ANY confirmed write, so
- * the approval `advancePastApproval` sends just before a leg's click leaves a fresh
- * `/tx/0x…` link on the card — a hash equal to NEITHER leg. Pass `{ hash }` instead — the
+ * LiquidityTab rendered its "Confirmed! View on Explorer" line for ANY confirmed write (until
+ * 2026-09-16), so the approval `advancePastApproval` sends just before a leg's press left a
+ * fresh `/tx/0x…` link on the card, a hash equal to NEITHER leg. Pass `{ hash }` instead — the
  * transaction the click actually sent, from `expectMinedSuccessfully` — and only a link to
  * exactly that transaction satisfies this.
  *
@@ -302,13 +303,14 @@ export async function advancePastApproval(cta: Locator, actVerb: RegExp, what: s
       .toBeEnabled({ timeout: 20_000 });
     await cta.click();
     // An approval surfaces no receipt link by design. What proves it landed on the fork
-    // is the allowance refetch relabelling THIS button, so wait that out — through the
-    // transient "Granting permission…" the pending state renders.
+    // is the allowance refetch relabelling THIS button, so wait that out — through what the
+    // pending state renders: "Granting permission…", or on /liquidity "Confirm in wallet…",
+    // "Approving…" and "Approved. One moment…".
     await expect(
       cta,
       `${what}: "${label}" never cleared. The approval did not confirm on the fork, so the ` +
         `real action below could never be reached.`,
-    ).not.toHaveText(/^(approve|granting permission)/i, { timeout: 30_000 });
+    ).not.toHaveText(/^(approv(e|ing)|granting permission|confirm in wallet)/i, { timeout: 30_000 });
   }
 
   await expect(
@@ -318,6 +320,23 @@ export async function advancePastApproval(cta: Locator, actVerb: RegExp, what: s
   ).toHaveText(actVerb, { timeout: 20_000 });
   await expect(cta, `${what}: the CTA reached ${actVerb} but stayed disabled.`)
     .toBeEnabled({ timeout: 20_000 });
+}
+
+/**
+ * The last press of a money button that is HELD (src/components/HoldButton.tsx): a real press on
+ * its middle, kept down past the second by the clock, then let go. `click()` is a tap there, and
+ * a tap sends nothing.
+ */
+export async function holdCta(cta: Locator, what: string): Promise<void> {
+  await expect(cta, `${what}: the button to hold is off.`).toBeEnabled({ timeout: 20_000 });
+  await cta.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const box = await cta.boundingBox();
+  if (!box) throw new Error(`${what}: the button has no box to hold`);
+  const { mouse } = cta.page();
+  await mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await mouse.down();
+  await cta.page().waitForTimeout(HOLD_MS + 200);
+  await mouse.up();
 }
 
 /**

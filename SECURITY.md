@@ -1,6 +1,6 @@
 # Security Policy
 
-Tegridy Farms takes the security of its smart contracts, frontend, and user funds seriously. This document describes how to report vulnerabilities, what's in scope, and how we compensate responsible disclosure.
+memetics.finance takes the security of its smart contracts, frontend, and user funds seriously. This document describes how to report vulnerabilities, what's in scope, and how we compensate responsible disclosure.
 
 ## Reporting a Vulnerability
 
@@ -84,7 +84,7 @@ A formal bug bounty program — including reward tiers, payout currency, and fin
 
 ## Safe Harbor
 
-Tegridy Farms offers safe harbor to security researchers who act in good faith and follow this policy. Activities conducted in accordance with this policy are considered authorized conduct, and we will not pursue civil or criminal action against researchers who:
+memetics.finance offers safe harbor to security researchers who act in good faith and follow this policy. Activities conducted in accordance with this policy are considered authorized conduct, and we will not pursue civil or criminal action against researchers who:
 
 1. Make a good-faith effort to avoid privacy violations, data destruction, and interruption or degradation of the service
 2. Only test against contracts/systems listed as in-scope
@@ -93,7 +93,7 @@ Tegridy Farms offers safe harbor to security researchers who act in good faith a
 5. Report findings promptly and keep details confidential until a fix is deployed
 6. Comply with applicable laws
 
-This safe harbor is intended to be Immunefi-compatible once the program is live. Once Tegridy Farms publishes an Immunefi page, any conflict between this policy and Immunefi's standard terms while reporting via that platform will be resolved in favor of Immunefi's terms.
+This safe harbor is intended to be Immunefi-compatible once the program is live. Once memetics.finance publishes an Immunefi page, any conflict between this policy and Immunefi's standard terms while reporting via that platform will be resolved in favor of Immunefi's terms.
 
 If legal action is initiated by a third party against a researcher following this policy, we will take reasonable steps to make it known the activity was authorized.
 
@@ -113,7 +113,7 @@ If legal action is initiated by a third party against a researcher following thi
 - Don't perform testing on mainnet in ways that put user funds at risk
 - Don't disclose findings publicly (Twitter, Discord, blog) before a coordinated fix
 - Don't attempt social engineering of team members, validators, or infrastructure providers
-- Don't conduct phishing, DDoS, or physical attacks against Tegridy Farms or its users
+- Don't conduct phishing, DDoS, or physical attacks against memetics.finance or its users
 - Don't demand payment or threaten public disclosure as leverage (this voids safe harbor)
 - Don't submit duplicates of issues already reported or disclosed
 

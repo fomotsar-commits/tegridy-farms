@@ -1,6 +1,6 @@
 # Launchpad Guide
 
-A walkthrough for artists and collectors deploying an NFT collection through the Tegridy Farms Launchpad. Written for someone who is comfortable with a wallet but has never interacted with permanent storage (Arweave / Irys) before.
+A walkthrough for artists and collectors deploying an NFT collection through the memetics.finance Launchpad. Written for someone who is comfortable with a wallet but has never interacted with permanent storage (Arweave / Irys) before.
 
 ## 1. Overview
 
@@ -13,7 +13,7 @@ At the end, you'll have:
 - **OpenSea-ready collection metadata** (cover, banner, description, royalty) via ERC-7572 `contractURI()`.
 - **Admin controls**: pause, set mint phase (closed / allowlist / public / dutch), reveal, withdraw proceeds, cancel-and-refund.
 
-You stay the sole owner of the contract. The Tegridy Farms team does not take custody, cannot mint on your behalf, and cannot change your royalty or metadata after deploy.
+You stay the sole owner of the contract. The memetics.finance team does not take custody, cannot mint on your behalf, and cannot change your royalty or metadata after deploy.
 
 ## 2. Prerequisites
 

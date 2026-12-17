@@ -84,25 +84,19 @@ function useTypewriter(text: string | undefined, charMs = 18): string {
 // ─────────────────────────────────────────────────────────────────
 const ROUTE_TIPS: Record<string, string> = {
   '/':            "Welcome to the farm. Don't forget your towel.",
-  '/dashboard':   "This is your portfolio. Stake longer, earn more.",
-  '/earn/toweli': "4× boost at max lock. Math checks out, I think.",
+  '/dashboard':   "This is your portfolio. Claim what you've earned.",
+  '/earn/toweli': "Staking's closing. Claim what you earned.",
   '/swap':        "Trade TOWELI here. Or whatever — I'm just a towel.",
   '/liquidity':   "Add liquidity, earn fees. Easy money. Probably.",
   '/community':   "Talk to the crew, then go see the art.",
   '/nft-finance': "Lend, borrow, trade NFTs. No oracles, no rugs.",
   '/lore':        "The story of how the island was found.",
-  // CORRECTED 2026-09-03: this said "100% of fees flow back to stakers". That is
-  // the same overclaim the Farm strip carried — SwapFeeRouter.stakerShareBps is
-  // 10000, but ReferralSplitter carves 2000 bps off the top BEFORE the
-  // distributor sees anything, so the end-to-end ceiling is ~80% and cannot be
-  // raised from the app. No percentage here on purpose: this is a static hint
-  // string with no access to the live reads, and a hardcoded 80 would drift the
-  // moment governance retunes the split (it is settable to MAX_REFERRAL_FEE
-  // behind a timelock). The Farm strip quotes the live number; this points at it.
-  '/tokenomics':  "1B supply. Protocol fees route on-chain to stakers, after the referral carve.",
+  // Swap fees go to the treasury Safe after the referral share (owner ruling 2026-11-15).
+  // No percentage: a static hint cannot read the live, timelock-settable split.
+  '/tokenomics':  "1B supply. Protocol fees go on-chain to the treasury, after the referral share.",
   '/security':    "Internally red-teamed to hell and back. Safer than my last job.",
   '/changelog':   "Every shipped feature, receipts and all.",
-  '/premium':     "Randy's Gold Card. Bonus rewards for the loyal.",
+  '/premium':     "Randy's Gold Card is retired. Holding one? End it here for what its time left is worth.",
   '/gallery':     "All the art. Look, don't lick.",
   '/history':     "Your tx receipts. The chain keeps the books.",
   '/faq':         "Got questions? I probably have shrugs.",
@@ -133,7 +127,7 @@ function tipIsLive(pathname: string): boolean {
 
 const COMING_SOON_TIPS: Record<string, string> = {
   '/nft-finance': "NFT lending lands here soon. Contracts aren't live yet — sit tight.",
-  '/premium':     "Randy's Gold Card isn't open yet. I'll holler when it drops.",
+  '/premium':     "Randy's Gold Card is retired.",
 };
 
 const STORAGE_DISABLED = 'towelie:disabled';

@@ -1,69 +1,21 @@
 #!/usr/bin/env node
-/**
- * AUDIT R081 — `npm run e2e` orchestrator: spawn Anvil fork + run Playwright.
- *
- * ⚠ THIS SCRIPT SPENT ITS WHOLE LIFE UNREACHABLE. Its usage block said
- * `pnpm e2e`; this repo is npm, and no `e2e` script existed in
- * frontend/package.json under any name. So the harness that un-skips the
- * state-changing money-path specs shipped complete and was never once invoked
- * — which is why "40 money-path E2E tests are skipped" read as an operator
- * choice rather than a missing one-line script. It is `npm run e2e` now, and
- * .github/workflows/ci.yml runs it.
- *
- * What this does:
- *   1. Resolves an RPC fork URL from $ANVIL_FORK_URL (default: a keyless
- *      public mainnet endpoint that is verified to serve real state).
- *   2. Spawns `anvil` with deterministic mnemonic ("test test ... junk") so
- *      account #9 (0x71be...5788) lines up with DEFAULT_ACCOUNT in
- *      e2e/fixtures/wallet.ts. NO PRIVATE KEYS are committed; Anvil derives
- *      them from the public test mnemonic at runtime.
- *   3. Sets ANVIL_RPC_URL=http://127.0.0.1:<port> so the spec gates flip, the
- *      wallet bridge forwards writes to the fork, and the fixture redirects
- *      the app's own read transports at the fork too.
- *   4. Runs `playwright test`, forwarding any CLI args, then tears Anvil down.
- *
- * Exit code mirrors Playwright's.
- *
- * Usage:
- *   npm run e2e                                  # whole suite on a fork
- *   npm run e2e -- e2e/swap.spec.ts              # one spec
- *   ANVIL_FORK_URL=https://... npm run e2e       # custom fork
- *   ANVIL_FORK_BLOCK=19000000 npm run e2e        # pin to a specific block
- *   E2E_REQUIRE_ANVIL=1 npm run e2e              # CI: no silent mock fallback
- */
+// `npm run e2e [-- <playwright args>]`: fork mainnet with anvil (reads through fork-relay.mjs),
+// set ANVIL_RPC_URL so the money-path specs run on-chain, run Playwright, exit with its code.
+// The public "test … junk" mnemonic puts account #9 at e2e/fixtures/wallet.ts's DEFAULT_ACCOUNT;
+// no private key is committed. ANVIL_FORK_URL (http/https) picks the upstream, ANVIL_FORK_BLOCK pins a
+// block, E2E_REQUIRE_ANVIL=1 (CI) refuses the mock-mode fallback.
 import { spawn } from 'node:child_process';
-import { startForkRelay } from './fork-relay.mjs';
+import { DEADLINE_MS, startForkRelay } from './fork-relay.mjs';
 import { redactRpcUrl } from '../../scripts/lib/redact-url.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createServer } from 'node:net';
 import { pathToFileURL } from 'node:url';
 
-// THE FORK ENDPOINT IS A CONSUMABLE, NOT A CONSTANT. Two defaults have died
-// here now, and each death looked like a broken test suite first.
-//
-//   eth.llamarpc.com   HTTP 521, no ACAO (src/lib/wagmi.ts records the same).
-//   publicnode         HTTP 403 from 2026-09-09: "Archive requests require a
-//                      personal token". A fork IS an archive request, so this
-//                      is not a rate limit and waiting does not clear it. The
-//                      repo had already met the same gate on publicnode's
-//                      INDEXED requests (BungalowHolders.test.tsx:7); this is
-//                      that policy reaching archive.
-//
-// Reproduced locally against anvil 1.5.1, not inferred from a CI log: publicnode
-// fails with the exact 403 above, and drpc forks and serves a real state read
-// (WETH balanceOf came back non-zero). Plain `latest` reads still work on
-// publicnode, which is why every other script in this repo still points there
-// and only the FORK moved.
-//
-// If drpc starts rate-limiting under CI load, set the ANVIL_FORK_URL repo secret
-// (ci.yml reads it) to a funded endpoint rather than reaching for a fourth free
-// one. Probed the same day, so the next reader does not re-derive the roster:
-//   eth-mainnet.public.blastapi.io  FORKS -- verified keyless fallback
-//   eth.merkle.io                   HTTP 429 before the chain-id call
-//   rpc.payload.de                  connection refused
-// Probe a candidate by FORKING it and reading real state off the fork, e.g.
-// `eth_getBalance` on WETH: a bound port that answers nothing looks identical
-// to a healthy node until you ask it for something only an archive can serve.
+// The fork upstream is a consumable: llamarpc (521) and publicnode (403, archive gated from
+// 2026-09-09) died here. drpc's free plan forks but throttles CI's shared IPs; the durable fix
+// is a funded endpoint in the ANVIL_FORK_URL secret, not a fourth free one. Probe a candidate
+// by FORKING it and reading real state (WETH's balance): `latest` reads pass on nodes that
+// cannot fork. Probed when publicnode died: blastapi forks, eth.merkle.io 429s, payload.de refuses.
 const FORK_URL = process.env.ANVIL_FORK_URL ?? 'https://eth.drpc.org';
 const FORK_BLOCK = process.env.ANVIL_FORK_BLOCK; // optional pin
 const ANVIL_PORT = Number(process.env.ANVIL_PORT ?? 8545);
@@ -71,6 +23,10 @@ const ANVIL_PORT = Number(process.env.ANVIL_PORT ?? 8545);
 // then run the exact suite this job exists to escape, and report success.
 const REQUIRE_ANVIL = ['1', 'true', 'yes'].includes(String(process.env.E2E_REQUIRE_ANVIL ?? '').toLowerCase());
 const PW_ARGS = process.argv.slice(2);
+// anvil binds only after genesis, and genesis waits on the relay: up to DEADLINE_MS riding out
+// one rate-limited read, and DEADLINE_MS again if anvil retries what the relay handed back.
+const BIND_WAIT_MS = 2 * DEADLINE_MS + 10_000;
+const PROBE_TIMEOUT_MS = 5_000;
 
 // ─── Probe: is `anvil` on PATH? ──────────────────────────────────────────
 async function hasAnvil() {
@@ -94,13 +50,10 @@ async function portFree(port) {
   });
 }
 
-// Poll for the port, but ALSO lose the race the moment anvil dies. A refused
-// fork kills anvil in about two seconds; the old shape ignored that and kept
-// polling a port nothing would ever bind, so a policy rejection at the upstream
-// reported itself as "did not bind within 20s" — a timeout, which reads as a
-// slow network or a busy runner. `died()` returns anvil's exit once it has one,
-// and the caller uses it to say what actually happened instead of guessing.
-async function waitForPort(port, timeoutMs = 15_000, died = () => null) {
+// Poll for the port, and lose the race the moment anvil dies: a refused fork kills anvil in
+// ~2s, and polling on would report that refusal as a timeout, which reads as a slow runner.
+// `died()` returns anvil's exit once it has one, so the caller can say what happened.
+async function waitForPort(port, timeoutMs, died = () => null) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (!(await portFree(port))) return true;
@@ -111,15 +64,13 @@ async function waitForPort(port, timeoutMs = 15_000, died = () => null) {
 }
 
 // ─── Name the cause, so the next occurrence is not a mystery ─────────────
-//
-// Every death this script has seen upstream looked the same from inside CI: a
-// wall of red with no endpoint named in the headline. The 2026-09-09 publicnode
-// gate sat for a full trunk run and several PRs reading as a broken money-path
-// suite, when not one test had run. So the tail is CLASSIFIED before it is
-// printed, and the verdict leads.
-function diagnoseFork(tailText) {
+// An upstream death reads, from inside CI, as a broken money-path suite with no endpoint
+// named. So anvil's tail is classified before it is printed, and the verdict leads. A failed
+// fork-block read and a failed genesis account read are both the fork refusing us. anvil
+// waiting on reads the relay still has refused prints nothing, so the relay's count speaks.
+function diagnoseFork(tailText, relayStats = null) {
   const t = String(tailText);
-  const handshakeFailed = /failed to get fork block number/i.test(t);
+  const handshakeFailed = /failed to (get fork block number|create genesis)/i.test(t);
   if (/Archive requests require a personal token/i.test(t)) {
     return 'the upstream now gates ARCHIVE requests behind a paid token — and a fork IS an archive request';
   }
@@ -131,6 +82,15 @@ function diagnoseFork(tailText) {
   }
   if (/\b(404|410)\b/.test(t) && handshakeFailed) {
     return 'the upstream endpoint is GONE (HTTP 404/410) — the URL itself is dead, not throttled';
+  }
+  const refused = (relayStats?.exhausted ?? 0) + (relayStats?.retrying ?? 0);
+  const limited = relayStats?.answers?.['HTTP 429'] ?? 0;
+  if (refused > 0 && limited > 0) {
+    return (
+      `the upstream RATE-LIMITED the fork: the relay was answered HTTP 429 x${limited}, and ${refused} ` +
+      `read(s) were still refused after up to ${DEADLINE_MS / 1000}s of retries each. A free endpoint's ` +
+      'shared budget: a re-run may clear it, a keyed ANVIL_FORK_URL ends it'
+    );
   }
   if (handshakeFailed) {
     return 'anvil could not complete the fork handshake with the upstream';
@@ -173,14 +133,9 @@ function reportForkRefused(reason, tailText, fallbackHeadline) {
 function spawnPlaywright(envExtra) {
   const env = { ...process.env, ...envExtra };
   const cmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-  // `shell: true` on Windows is REQUIRED, not stylistic. Node >= 18.20 refuses to
-  // spawn a `.cmd` without a shell (the CVE-2024-27980 mitigation) and throws
-  // EINVAL, so `npm run e2e` died on Windows immediately after the fork came up:
-  //   [e2e] fork ready at block 25743051
-  //   [e2e] orchestrator error: Error: spawn EINVAL
-  // Linux CI never saw it, which is why an orchestrator nobody could run locally
-  // looked healthy. PW_ARGS is a module-level constant, never user input, so the
-  // shell adds no injection surface here.
+  // `shell: true` on Windows is required: Node >= 18.20 refuses to spawn a `.cmd` without a
+  // shell (the CVE-2024-27980 mitigation) and throws EINVAL. PW_ARGS comes only from whoever
+  // ran this script, who already has a shell, so it adds no injection surface.
   const useShell = process.platform === 'win32';
   return spawn(cmd, ['playwright', 'test', ...PW_ARGS], { stdio: 'inherit', env, shell: useShell });
 }
@@ -207,13 +162,17 @@ async function main() {
     process.exit(1);
   }
 
-  // anvil reads its fork THROUGH A RETRYING RELAY, never straight from FORK_URL. The free
-  // endpoint times reads out with HTTP 408, anvil cannot be told to retry a 408 (no flag
-  // reaches it), and one unretried 408 either fails a fixture cheatcode or panics anvil
-  // mid-suite. The relay retries only "no answer in time" and passes every refusal through
-  // untouched, so a dead endpoint still fails below exactly as loudly. What is and is never
-  // retried, and the measurement behind it: scripts/fork-relay.mjs. It reports on every exit.
-  const relay = await startForkRelay({ upstream: FORK_URL });
+  // anvil reads its fork THROUGH A RETRYING RELAY, never straight from FORK_URL: one 408 or
+  // long 429 that anvil does not ride out fails a cheatcode, kills genesis or panics a block.
+  // Refusals pass through untouched, so a dead endpoint still fails below as loudly. What is
+  // retried and why: scripts/fork-relay.mjs. It reports on every exit.
+  let relay;
+  try {
+    relay = await startForkRelay({ upstream: FORK_URL });
+  } catch (e) {
+    console.error(`::error title=Unusable ANVIL_FORK_URL::${e.message} (got ${redactRpcUrl(FORK_URL)}). NO TEST RAN.`);
+    process.exit(1);
+  }
   process.on('exit', () => relay.report());
 
   const anvilArgs = [
@@ -233,13 +192,25 @@ async function main() {
 
   console.log(
     `[e2e] spawning anvil --fork-url ${redactRpcUrl(FORK_URL)}${FORK_BLOCK ? ' @' + FORK_BLOCK : ''} on :${ANVIL_PORT}` +
-      (relay.bypassed ? '' : ` (reads relayed via ${relay.url})`),
+      ` (reads relayed via ${relay.url})`,
   );
   const anvil = spawn('anvil', anvilArgs, { stdio: ['ignore', 'pipe', 'pipe'], shell: false });
   anvil.on('error', (e) => {
     console.error('[e2e] anvil failed to start:', e.message);
     process.exit(1);
   });
+
+  // Forward Ctrl-C and a cancel from the moment anvil exists, not from Playwright's start:
+  // the startup wait can last BIND_WAIT_MS, and a runner that exits alone there leaves anvil
+  // alive to bind the port the next run needs.
+  let pw = null;
+  const onSig = () => {
+    pw?.kill('SIGTERM');
+    anvil.kill('SIGTERM');
+    process.exit(130);
+  };
+  process.on('SIGINT', onSig);
+  process.on('SIGTERM', onSig);
 
   // Latch the exit the instant it happens. A refused fork kills anvil in ~2s,
   // and without this latch the startup wait below has no way to tell "not yet"
@@ -259,15 +230,45 @@ async function main() {
   anvil.stdout.on('data', keepTail);
   anvil.stderr.on('data', keepTail);
 
-  const ready = await waitForPort(ANVIL_PORT, 20_000, () => anvilDied);
+  const ready = await waitForPort(ANVIL_PORT, BIND_WAIT_MS, () => anvilDied);
   if (!ready) {
     const tail = anvilTail.join('');
     reportForkRefused(
-      diagnoseFork(tail),
+      diagnoseFork(tail, relay.stats),
       tail,
       anvilDied
         ? `anvil exited (code=${anvilDied.code} signal=${anvilDied.signal}) before it ever bound :${ANVIL_PORT}.`
-        : `anvil did not bind :${ANVIL_PORT} within 20s and is still running.`,
+        : `anvil did not bind :${ANVIL_PORT} within ${BIND_WAIT_MS / 1000}s and is still running.`,
+    );
+    anvil.kill('SIGTERM');
+    process.exit(1);
+  }
+
+  // Bounded: a listener that accepts and never answers must not hold the run with no limit.
+  // anvil answers both startup probes from memory, at once.
+  const rpcUrl = `http://127.0.0.1:${ANVIL_PORT}`;
+  const rpc = async (method) => {
+    const res = await fetch(rpcUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: [] }),
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    });
+    return res.json();
+  };
+
+  // The port can change hands during the startup wait. Only this run's anvil forks from the
+  // URL this run gave it (the relay's, unique per run), so a listener whose node info names
+  // another is someone else's node, and Playwright's writes must not reach it.
+  const info = anvilDied ? null : await rpc('anvil_nodeInfo').catch(() => null);
+  if (info?.result?.forkConfig?.forkUrl !== relay.url) {
+    const why = anvilDied
+      ? `this run's anvil exited (code=${anvilDied.code} signal=${anvilDied.signal})`
+      : info?.result ? 'it forks from a different URL' : 'it did not answer anvil_nodeInfo';
+    console.error(
+      `::error title=Not this run's anvil::Something answered on :${ANVIL_PORT}, but ${why}, so it is ` +
+        'not provably the anvil this run started. NO TEST RAN. If another process holds the port, stop it ' +
+        'or set ANVIL_PORT.',
     );
     anvil.kill('SIGTERM');
     process.exit(1);
@@ -278,14 +279,8 @@ async function main() {
   // that answers on the port and errors on every call — under which the suite
   // would fail with a wall of confusing DOM timeouts instead of the real
   // cause. Prove the fork serves real state before handing it to Playwright.
-  const rpcUrl = `http://127.0.0.1:${ANVIL_PORT}`;
   try {
-    const res = await fetch(rpcUrl, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }),
-    });
-    const body = await res.json();
+    const body = await rpc('eth_blockNumber');
     const height = Number.parseInt(body?.result ?? '0x0', 16);
     if (!Number.isFinite(height) || height < 1_000_000) {
       throw new Error(`fork head is ${body?.result} — that is not mainnet state`);
@@ -294,7 +289,7 @@ async function main() {
   } catch (e) {
     const tail = anvilTail.join('');
     reportForkRefused(
-      diagnoseFork(tail),
+      diagnoseFork(tail, relay.stats),
       tail,
       `anvil is listening on :${ANVIL_PORT} but the fork is not usable: ${e.message}`,
     );
@@ -302,7 +297,16 @@ async function main() {
     process.exit(1);
   }
 
-  const pw = spawnPlaywright({
+  // Read the exit latch again in the same tick as the spawn: an anvil that died after the
+  // identity check no longer holds the port, and whatever answers there now is not it.
+  if (anvilDied) {
+    console.error(
+      `::error title=anvil exited before the suite::anvil exited (code=${anvilDied.code} ` +
+        `signal=${anvilDied.signal}) after it was checked and before Playwright started. NO TEST RAN.`,
+    );
+    process.exit(1);
+  }
+  pw = spawnPlaywright({
     ANVIL_RPC_URL: `http://127.0.0.1:${ANVIL_PORT}`,
   });
 
@@ -318,15 +322,6 @@ async function main() {
     finalCode = code ?? 1;
     anvil.kill('SIGTERM');
   });
-
-  // Forward Ctrl-C cleanly.
-  const onSig = () => {
-    pw.kill('SIGTERM');
-    anvil.kill('SIGTERM');
-    process.exit(130);
-  };
-  process.on('SIGINT', onSig);
-  process.on('SIGTERM', onSig);
 
   anvil.on('exit', (code, signal) => {
     if (!playwrightExited) {
@@ -351,11 +346,6 @@ if (invokedDirectly) {
   });
 }
 
-// Exported for the test. `diagnoseFork` is the piece whose correctness cannot be
-// observed by running this script: every branch but the archive one needs an
-// upstream that is failing in that specific way RIGHT NOW to exercise it, so
-// three of the four would sit unverified until the outage they exist to explain.
-// They shipped broken once already -- a `\b` that survived authoring as a raw
-// 0x08 byte, which matches nothing, and the live publicnode case passed anyway
-// because it hits the one branch that carries no word boundary.
-export { diagnoseFork };
+// Exported for the test: no run of this script can exercise `diagnoseFork`'s branches on
+// demand, and the bind wait must outlast the relay's deadline it is derived from.
+export { BIND_WAIT_MS, diagnoseFork };

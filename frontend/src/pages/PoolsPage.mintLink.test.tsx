@@ -77,7 +77,7 @@ function expectTopToBottom(named: [string, HTMLElement][]) {
 }
 
 const RISK_LINE =
-  "The team's vault can pause removing, change fees or replace the program, 48 hours after both its keys approve (as read on chain on 2026-11-14). No outside firm has checked our changes. Only add what you can afford to lose.";
+  "The team's vault can switch off withdrawals, change fees or replace the program, 48 hours after both keys approve (read on chain 2026‑11‑14). Our changes to Raydium's program have no outside audit. Only add what you can afford to lose.";
 const LP_PARTS = ['lp-earn-line', 'lp-finder', 'lp-positions', 'fee-tiers', 'lp-routes', 'lp-disclosure'];
 
 beforeEach(() => { vi.clearAllMocks(); readVenue.mockResolvedValue(LIVE); });
@@ -119,9 +119,11 @@ describe('/pools opens on the pool finder', () => {
     expect(screen.queryByRole('region', { name: 'Fee sheet' })).toBeNull();
     expect(screen.getAllByTestId('fee-tiers')).toHaveLength(1);
     expect(document.body.textContent).not.toContain('The full notice is below your positions.');
-    // The section is the hero's next neighbour: the one line on earning (fees need no claim), then
+    // The section comes next after the hero and its one row of networks: the one line on earning (fees need no claim), then
     // the finder; no risk line (owner, 2026-10-17). e2e/tab-target-size.spec.ts holds the finder on the first screen.
-    expect(h1.parentElement!.nextElementSibling!.firstElementChild).toBe(screen.getByTestId('lp-section'));
+    const networks = screen.getByTestId('pool-networks');
+    expect(h1.parentElement!.nextElementSibling).toBe(networks);
+    expect(networks.nextElementSibling!.firstElementChild).toBe(screen.getByTestId('lp-section'));
     expect(screen.queryByTestId('lp-risk-line')).toBeNull();
     expect(screen.getByTestId('lp-section').firstElementChild).toBe(screen.getByTestId('lp-earn-line'));
     expect(screen.getByTestId('lp-earn-line').nextElementSibling).toBe(screen.getByTestId('lp-finder'));
@@ -139,8 +141,8 @@ describe('/pools opens on the pool finder', () => {
     expect(screen.getByTestId('lp-positions').nextElementSibling).toBe(screen.getByTestId('fee-tiers'));
     expect(screen.getByTestId('fee-tiers').nextElementSibling).toBe(screen.getByTestId('lp-routes'));
     expect(screen.getByTestId('lp-routes').nextElementSibling).toBe(full);
-    expect(full).toHaveTextContent(/have not had their own independent review yet/);
-    expect(full).toHaveTextContent(/The vault can switch off adding, removing or trading on any pool/);
+    expect(full).toHaveTextContent(/Our changes to Raydium's program have no outside audit\./);
+    expect(full).toHaveTextContent(/The vault can switch off deposits, withdrawals or swaps on any pool/);
     expect(full).toHaveTextContent(PROGRAM);
     expect(screen.getAllByTestId('lp-disclosure')).toHaveLength(1);
   });
@@ -163,7 +165,7 @@ describe('the disclosure on /pools', () => {
     const d = await screen.findByTestId('lp-disclosure');
     expect(d).toHaveTextContent('(see “The program” below)');
     expect(within(d).queryByRole('link')).toBeNull();
-    expect(d).toHaveTextContent(/have not had their own independent review yet/);
+    expect(d).toHaveTextContent(/Our changes to Raydium's program have no outside audit\./);
     const program = screen.getByRole('region', { name: 'The program' });
     expect(d.compareDocumentPosition(program) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

@@ -1,6 +1,6 @@
 // Polyfill MUST load before any @solana/* import, the same rule as SolanaProviders.
 import '../../lib/solanaPolyfill';
-import { lazy, Suspense, useMemo } from 'react';
+import { lazy, Suspense, useEffect, useMemo } from 'react';
 import { LpInner } from '../solana/lp/SolanaLpSection';
 import { browserLpReaders } from '../solana/lp/readers';
 import { useVenueStatus } from '../../hooks/useVenueStatus';
@@ -39,6 +39,13 @@ function SheetAdd() {
   const sheet = useSheet()!;
   const readers = useMemo(() => browserLpReaders(), []);
   const { status, retry } = useVenueStatus();
+  // The room's own pool is searched while the venue is read, not after (island answer forty §6 B):
+  // the form below takes that search when it opens. Nothing is shown from it until the venue reads live.
+  const homeMint = sheet.all ? undefined : sheet.room?.address;
+  const homePool = sheet.all ? undefined : sheet.room?.venueSolPool;
+  useEffect(() => {
+    if (readers && homeMint && homePool) readers.prime?.(homeMint, homePool);
+  }, [readers, homeMint, homePool]);
   // Every pool: /pools' own forms (the finder with Open a pool, your positions with Remove and Claim fees), and none
   // of its lists or reading. Drawn outside the sheet's drawing, so each form is its page form with all its controls.
   if (sheet.all && readers && status?.kind === 'live') {

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { supplyLabel } from "../../lib/venue";
 import { formatMarketAmount } from "../../lib/marketAmount";
 import MarketButton from "./MarketButton";
+import HeatMark from "../HeatMark";
 import { explainerLine } from "./externalCopy";
 
 const DASH = "\u2014";
@@ -87,6 +88,7 @@ export default function ExternalHero({ collection, stats }) {
             {(collection.tags || []).map((tag) => (
               <span key={tag} className="pixel-badge blue">{tag}</span>
             ))}
+            <HeatMark collection={collection} className="pixel-badge" />
           </div>
           <h1 className="hero-title ext-hero-title">{collection.name}</h1>
           <p className="hero-desc">{explainerLine(collection)}</p>

@@ -40,7 +40,7 @@ import type { CreateLaunchInput } from '../../../lib/launcher/solana/write/launc
 import type { LpClaimBasis, LpDepositArgs, LpPrepareReads, LpWithdrawArgs } from '../../../lib/launcher/solana/write/liquidity';
 import type { LpCreateArgs } from '../../../lib/launcher/solana/write/createPool';
 import type { RangeCreateArgs, RangeOpenArgs, RangeOpenReads, RangeRemoveArgs } from '../../../lib/launcher/solana/write/range';
-import type { VenueSwapArgs } from '../../../lib/launcher/solana/write/venueSwap';
+import type { SplitSwapArgs, VenueSwapArgs } from '../../../lib/launcher/solana/write/venueSwap';
 import type { PlantBalance } from '../../../lib/launcher/solana/write/plant';
 import type { LaunchPool, LaunchPoolRead } from '../../../lib/launcher/solana/discover/pool';
 import type { TokenMetadata } from '../../../lib/launcher/solana/discover/metadata';
@@ -101,7 +101,7 @@ export type {
   WriteRpc,
 } from '../../../lib/launcher/solana/write/types';
 export type { GateRpc, CreateLaunchInput, PlantBalance, LaunchPool, LaunchPoolRead, TokenMetadata, LaunchListItem, LaunchListPage, LaunchOrigin };
-export type { LpClaimBasis, LpCreateArgs, LpDepositArgs, LpPrepareReads, LpWithdrawArgs, VenueSwapArgs };
+export type { LpClaimBasis, LpCreateArgs, LpDepositArgs, LpPrepareReads, LpWithdrawArgs, SplitSwapArgs, VenueSwapArgs };
 export type { Checked, ImageMime, LaunchLinks, LaunchMetadataJson, ReadLaunchMetadata } from '../../../lib/launchMetadata/validate.js';
 export type { MetadataRead, PreparedImage, PreparedImageResult, UploadInput, UploadResult } from '../../../lib/launchMetadata/upload';
 
@@ -218,6 +218,8 @@ export interface LpWriteApi {
   /** The public fee tier and the fee account, read beside the gate and never inside it. Never throws. */
   readCreateFacts(rpc: GateRpc, cfg: CurveWriteConfig): Promise<CreateFacts>;
   prepareLpDeposit(rpc: WriteRpc, gate: LpOpenGate, reads: LpPrepareReads, a: LpDepositArgs): Promise<Prepared>;
+  /** Adding to an almost empty pool at the market price (restart.ts): the same arguments as a deposit. */
+  prepareLpRestart(rpc: WriteRpc, gate: LpOpenGate, reads: LpPrepareReads, a: LpDepositArgs): Promise<Prepared>;
   prepareLpWithdraw(rpc: WriteRpc, gate: LpOpenGate, a: LpWithdrawArgs): Promise<Prepared>;
   prepareLpCreate(rpc: WriteRpc, gate: LpOpenGate, reads: LpPrepareReads, a: LpCreateArgs): Promise<Prepared>;
   submitPrepared(rpc: WriteRpc, signer: TxSigner, p: PreparedTx, deps?: SubmitDeps): Promise<TxOutcome>;
@@ -256,6 +258,8 @@ export interface VenueSwapApi {
   swapWriteConfig(): CurveWriteConfig | null;
   readSwapGate(rpc: GateRpc, cfg: CurveWriteConfig | null): Promise<SwapGate>;
   prepareVenueSwap(rpc: WriteRpc, gate: SwapOpenGate, a: VenueSwapArgs): Promise<Prepared>;
+  /** One order cut between one of our pools and the aggregator, in one transaction (version 1 only). */
+  prepareSplitSwap(rpc: WriteRpc, gate: SwapOpenGate, a: SplitSwapArgs): Promise<Prepared>;
   /** The same swap in one of our range pools: its builder is fetched only when a range pool is pressed. */
   prepareRangeSwap(rpc: WriteRpc, gate: SwapOpenGate, a: VenueSwapArgs): Promise<Prepared>;
   submitPrepared(rpc: WriteRpc, signer: TxSigner, p: PreparedTx, deps?: SubmitDeps): Promise<TxOutcome>;

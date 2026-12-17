@@ -329,12 +329,10 @@ export const ROUTES: readonly RouteSpec[] = [
       voice: slug === 'toweli' || slug === 'towelie' ? ('toweli' as const) : ('bungalow' as const),
       owner: 'pages/HomePage.tsx',
       gate: null,
-      // Measured per door class (re-measured 2026-08-30 when settled doors
-      // gained LANDINGS): the two TOWELI-skin doors still render HomePage and
-      // carry its heading-order violation; /bayla's token-first hero measures
-      // CLEAN; every settled door (and the quiet slot) now renders
-      // BungalowDoorLanding, whose plaque h1 orders correctly — CLEAN.
-      knownViolations: slug === 'toweli' || slug === 'towelie' ? ['heading-order'] : [],
+      // Every door measures CLEAN. The two TOWELI-skin doors render HomePage; their one
+      // heading-order violation was the yield calculator's h3, deleted on 2026-11-28 with
+      // the closed farm's estimate. Settled doors render BungalowDoorLanding, also CLEAN.
+      knownViolations: [],
     }),
   ),
   {
@@ -393,14 +391,14 @@ export const ROUTES: readonly RouteSpec[] = [
     gate: null,
     // ⚠️ EMPTIED, NOT CARRIED OVER — and the first draft of this entry got it
     // wrong by assuming the pin travelled with the form. `aria-valid-attr-value`
-    // was never LiquidityTab's: LiquidityTab has no aria-controls /
-    // aria-labelledby / aria-describedby at all. It was TRADEPAGE's inner strip,
+    // was never LiquidityTab's: every idref it carries names a node it draws in
+    // the same breath (SheetField's label, hint and error). It was TRADEPAGE's inner strip,
     // which puts `aria-controls={`trade-panel-${t}`}` on all six tab buttons
     // (TradePage.tsx:259) while mounting only the active panel, leaving five
     // idrefs dangling. /liquidity inherited it by rendering that page.
     //
     // /liquidity renders LiquidityPage now, whose only idrefs resolve
-    // (VenuePoolTable's aria-labelledby points at its own h2; RouteTabs points
+    // (each SheetCard's aria-labelledby points at its own h2; RouteTabs points
     // every tab at the one mounted `pools-panel`). /swap keeps the pin because
     // /swap still renders TradePage — which is the cross-check that this is an
     // attribution fix and not a suppression.
@@ -467,6 +465,28 @@ export const ROUTES: readonly RouteSpec[] = [
     why:
       'The venue’s own Cardano pools: routed only once CARDANO_OWN_POOLS_OPEN (lib/cardano/flags.ts), which waits on ' +
       'the deploy filling api/_lib/cardano-own-pools.js. Walked in a --mode cardano-preview build until then.',
+    knownViolations: [],
+  },
+  {
+    path: '/hyperevm',
+    voice: 'venue',
+    owner: 'pages/HyperEvmSwapPage.tsx',
+    gate: null,
+    why:
+      'The swap on our own Uniswap V3 pools on HyperEVM, routed since the venue was deployed (2026-11-25). ' +
+      'It reads our factory live from the HyperEVM RPC, so it audits whichever answer comes: a quote, or ' +
+      '"No pools are open on HyperEVM yet".',
+    knownViolations: [],
+  },
+  {
+    path: '/hyperevm-pools',
+    voice: 'venue',
+    owner: 'pages/HyperEvmPoolsPage.tsx',
+    tabOf: 'PoolsHostPage · hyperevm-pools',
+    gate: null,
+    why:
+      'Our HyperEVM pools and your positions, routed since the venue was deployed (2026-11-25). With no ' +
+      'wallet it audits the pool list read live (or "No pools are open yet") and the connect prompt.',
     knownViolations: [],
   },
   {
@@ -621,6 +641,16 @@ export const ROUTES: readonly RouteSpec[] = [
     // Nothing here can violate: static links, one h1, one h2-less grid. Left as
     // [] rather than guessed — a11y-routes.spec.ts asserts this by EQUALITY, so
     // a real violation fails loudly instead of hiding behind a pre-declared pin.
+    knownViolations: [],
+  },
+  {
+    path: '/city',
+    voice: 'venue',
+    owner: 'pages/CityPage.tsx',
+    gate: null,
+    why:
+      'The island drawn as a city on one canvas (2026-11-18). Read-only: no form and nothing to sign. ' +
+      'The canvas is aria-hidden; every plot it shows is a button in the list under it.',
     knownViolations: [],
   },
   { path: '/gallery', voice: 'venue', owner: 'pages/GalleryPage.tsx', gate: null, knownViolations: [] },

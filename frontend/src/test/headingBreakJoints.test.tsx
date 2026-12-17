@@ -6,7 +6,7 @@
  * heading list, a crawler, a link unfurl. Ruling 3 put the space into the venue
  * hero, and a review then found the same joint without it on every room hero
  * ("BAYLA.The muse was always here."), on the quiet door ("Unmarked.Someone is
- * building here.") and on the TOWELI home ("Farm TOWELI.Check our work.").
+ * building here.") and on the TOWELI home ("TOWELI.Check our work.").
  *
  * So this is a sweep of every heading in src, not a list of the three: a heading
  * added tomorrow with the same shape fails here. A space before a forced break is

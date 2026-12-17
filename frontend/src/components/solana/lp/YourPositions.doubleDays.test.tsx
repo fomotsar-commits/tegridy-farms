@@ -101,7 +101,7 @@ describe('the double-days line on a position row', () => {
     const heading = within(li).getByRole('heading', { level: 3 });
     expect(heading).toHaveTextContent('BAYLA / SOL');
     expect(heading.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(line.compareDocumentPosition(within(li).getByText('Your share: 10.0000% of the pool')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(within(li).getByTestId('lp-ledger')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(li.textContent).not.toMatch(/—/);
   });
 

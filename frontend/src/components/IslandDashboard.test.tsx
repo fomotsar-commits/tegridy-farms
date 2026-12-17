@@ -52,7 +52,7 @@ beforeEach(() => {
 describe('IslandDashboard: the wallet', () => {
   it('asks a visitor with no wallet to connect one, on either chain', () => {
     mount();
-    expect(screen.getByText(/Connect a wallet to see what it holds and your positions here/)).toBeInTheDocument();
+    expect(screen.getByText(/Connect a wallet to see its coins and positions/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Connect Solana wallet/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Connect Ethereum wallet/ })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Holdings' })).toBeNull();
@@ -207,7 +207,7 @@ describe('IslandDashboard: the wallet', () => {
     });
     mount();
     expect(screen.getByText('No SOL, ETH or coins worth $1 or more in this wallet.')).toBeInTheDocument();
-    expect(screen.getByText(/No locks, stakes or pool shares here yet/)).toBeInTheDocument();
+    expect(screen.getByText(/No locks, stakes, pool shares or range positions here yet/)).toBeInTheDocument();
     // Nothing to add up: no Positions figure, and never a $0 that reads as a read worth.
     expect(screen.queryByTestId('positions-worth')).toBeNull();
   });

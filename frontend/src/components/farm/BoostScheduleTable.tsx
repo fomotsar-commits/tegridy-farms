@@ -30,7 +30,7 @@ export function BoostScheduleTable({ selectedLockLabel, aprNum }: BoostScheduleT
         </div>
         <div className="relative z-10 p-4 sm:p-6">
         <h3 className="heading-luxury text-white text-[20px] mb-3" id="boost-schedule-heading">Boost Schedule</h3>
-        <p className="text-white text-[12px] mb-4">Lock longer, earn more.</p>
+        <p className="text-white text-[12px] mb-4">How locks were boosted. TOWELI staking takes no new locks.</p>
 
         {/* Desktop / tablet: flex-table layout with horizontal scroll fallback. Hidden below 480px.
             A11Y-R06: this used to declare role="table" over role="row" divs that

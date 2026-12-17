@@ -14,6 +14,7 @@ import { formatQuoteAmount } from '../../lib/copytrade/quoteTokens';
 import { shortenAddress } from '../../lib/formatting';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 
 // Your own mirrors: how late you were, and whether the mirror happened at all.
 //
@@ -89,11 +90,13 @@ export function FollowerRecord({
       />
 
       {unaddressed > 0 ? (
-        <p className="mt-3 text-[11px] leading-relaxed text-amber-200">
-          {unaddressed} logged mirror{unaddressed === 1 ? '' : 's'} sit on a venue whose address you
-          have not supplied here, so {unaddressed === 1 ? 'it is' : 'they are'} not judged either
-          way.
-        </p>
+        <div className="mt-3 text-[11px] leading-relaxed text-amber-200">
+          <Tell tone="warn" short={`${unaddressed} mirror${unaddressed === 1 ? '' : 's'} not judged: no address`}>
+            {unaddressed} logged mirror{unaddressed === 1 ? '' : 's'} sit on a venue whose address you
+            have not supplied here, so {unaddressed === 1 ? 'it is' : 'they are'} not judged either
+            way.
+          </Tell>
+        </div>
       ) : null}
 
       {!hasIdentity ? (
@@ -105,10 +108,12 @@ export function FollowerRecord({
           You have logged no mirrors from this browser.
         </p>
       ) : !readable ? (
-        <p className="mt-4 text-xs leading-relaxed text-white/70">
-          The island tape could not be read, so your {loggedCount} logged mirror
-          {loggedCount === 1 ? ' is' : 's are'} unchecked. Unread is not unfilled.
-        </p>
+        <div className="mt-4 text-xs leading-relaxed text-white/70">
+          <Tell tone="warn" short={`Tape not read: ${loggedCount} unchecked`}>
+            The island tape could not be read, so your {loggedCount} logged mirror
+            {loggedCount === 1 ? ' is' : 's are'} unchecked. Unread is not unfilled.
+          </Tell>
+        </div>
       ) : (
         <>
           <ul className="mt-4 space-y-1.5 text-xs text-white/85">

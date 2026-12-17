@@ -440,13 +440,8 @@ function HoldingItem({ n, row, share, onShow, figKey, current }: { n: number; ro
 function PositionItem({ n, row, onShow, figKey, current }: { n: number; row: PositionRow; onShow: () => void; figKey: string; current: boolean }) {
   const boost = boostOf(row.facts);
   const worth = row.usd !== null ? fmtUsd(row.usd) : 'worth not read';
-  return (
-    <m.li {...rise(n - 1)}>
-      {/* The facts sit beside the title from 1024px; below that (a phone, and an upright iPad, whose
-          board shares its width with the frame) they sit under it. */}
-      <Link to={row.to} aria-label={`${row.title}: ${worth}, ${row.facts.join(', ')}. Open it`} onMouseEnter={onShow} onFocus={onShow}
-        data-fig-key={figKey} data-current={current ? '' : undefined}
-        className={`${ROW_CLASS} grid-cols-[2.75rem_minmax(0,1fr)_2.5rem] md:grid-cols-[2rem_2.75rem_minmax(0,1fr)_auto_2.5rem] lg:grid-cols-[2rem_2.75rem_minmax(0,14rem)_minmax(0,1fr)_auto_2.5rem]`} style={{ color: EDITORIAL_INK }}>
+  const body = (
+    <>
         <RowRules accent={accentOf(row.roomId)} />
         <Index n={n} />
         <Thumb roomId={row.roomId} mint={row.mint} chain={row.chain} />
@@ -470,8 +465,23 @@ function PositionItem({ n, row, onShow, figKey, current }: { n: number; row: Pos
         </span>
         {/* Its worth at today's price, the holdings' figure for a position (walletRows.ts). */}
         <span className="hidden md:block text-right"><Worth usd={row.usd} text={worth} /></span>
-        <Arrow />
-      </Link>
+        {/* A row whose page is closed (walletRows.ts) still counts, and opens nothing. */}
+        {row.to ? <Arrow /> : <span aria-hidden="true" />}
+    </>
+  );
+  const cls = `${ROW_CLASS} grid-cols-[2.75rem_minmax(0,1fr)_2.5rem] md:grid-cols-[2rem_2.75rem_minmax(0,1fr)_auto_2.5rem] lg:grid-cols-[2rem_2.75rem_minmax(0,14rem)_minmax(0,1fr)_auto_2.5rem]`;
+  const fig = { 'data-fig-key': figKey, 'data-current': current ? '' : undefined };
+  return (
+    <m.li {...rise(n - 1)}>
+      {/* The facts sit beside the title from 1024px; below that (a phone, and an upright iPad, whose
+          board shares its width with the frame) they sit under it. */}
+      {row.to ? (
+        <Link to={row.to} aria-label={`${row.title}: ${worth}, ${row.facts.join(', ')}. Open it`} onMouseEnter={onShow} onFocus={onShow} className={cls} style={{ color: EDITORIAL_INK }} {...fig}>
+          {body}
+        </Link>
+      ) : (
+        <div className={cls} onMouseEnter={onShow} style={{ color: EDITORIAL_INK }} {...fig}>{body}</div>
+      )}
     </m.li>
   );
 }
@@ -517,7 +527,7 @@ function LegBlock<T extends { key: string }>({ n, title, legs, empty, render, no
         // The reader's own reason, on hover: the line itself stays one sentence.
         <p key={l.key} title={l.leg.status === 'unread' ? l.leg.detail : undefined}
           className="py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] border-b border-white/[0.10]" style={{ color: '#f0b26b' }}>
-          <span>Couldn&rsquo;t read {l.what} just now, so nothing is shown for them. Reading again on its own.</span>
+          <span>Couldn&rsquo;t read {l.what} just now: none shown. Reading again on its own.</span>
           <button type="button" onClick={l.retry} className="underline underline-offset-4" style={{ color: EDITORIAL_INK }}>Try again</button>
         </p>
       ))}
@@ -858,7 +868,7 @@ export function IslandDashboard({ headingLevel = 2 }: { headingLevel?: 1 | 2 }) 
             </span>
           </Heading>
           <p className="mt-3 text-[14px] md:text-[15px] leading-snug text-[#f5e4b8]/80">
-            {connected ? 'What your wallet holds, and your positions here, read from the chain.' : 'Connect a wallet to see what it holds and your positions here.'}
+            {connected ? 'Your coins and positions, read from the chain.' : 'Connect a wallet to see its coins and positions.'}
           </p>
           {connected && (
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 font-mono text-[11px] tracking-[0.08em] text-[#f5e4b8]/70">
@@ -923,7 +933,7 @@ export function IslandDashboard({ headingLevel = 2 }: { headingLevel?: 1 | 2 }) 
                   return <HoldingItem key={r.key} n={i + 1} row={r} share={shareOf.get(r.key)} onShow={show(f)} figKey={f.key} current={isCurrent(f)} />;
                 }} />
               <LegBlock n={2} title="Positions" legs={board.positions}
-                empty="No locks, stakes or pool shares here yet. Every pool is listed below."
+                empty="No locks, stakes, pool shares or range positions here yet. Every pool is listed below."
                 render={(r, i) => {
                   const f = positionFig(r, i);
                   return <PositionItem key={r.key} n={i + 1} row={r} onShow={show(f)} figKey={f.key} current={isCurrent(f)} />;

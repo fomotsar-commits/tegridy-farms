@@ -24,11 +24,12 @@ import type { PublicKey } from '@solana/web3.js';
 import { LpInner, type LpWritesOverrides } from './SolanaLpSection';
 import type { LpReaders } from './readers';
 import type { TokenSafety } from '../../../lib/solana/lp/tokenSafety';
-import { QUOTE_COINS_OR, SOL_QUOTE } from '../../../lib/solana/lp/quotes';
+import { SOL_QUOTE } from '../../../lib/solana/lp/quotes';
 import type { PoolSearchRead, PoolView } from '../../../lib/solana/lp/poolFinder';
 import { decodeAmmConfig, decodePoolState } from '../../../lib/solana/cpswap/program';
 import { buildPool, key } from '../../../lib/solana/lp/testkit.fixture';
 import { BUNGALOWS, BUNGALOW_STORAGE_KEY } from '../../../lib/bungalows';
+import { figure } from '../../../test/tell';
 import { TIER1_ADDRESS, fakeLpApi, readyFacts, unusedGateRpc } from './fakeLpWriteApi.fixture';
 import { recordedFeeTiers } from '../../../lib/solana/cpswap/mainnetVenueReplay.fixture';
 
@@ -167,10 +168,77 @@ describe('what a visitor can do is on the first card, as buttons', () => {
     mount();
     fireEvent.click(await task('Open a pool'));
     expect(await task('Open a pool')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('lp-task-line')).toHaveTextContent(`Pick a token. You can pair it with ${QUOTE_COINS_OR}.`);
+    expect(screen.getByTestId('lp-task-line')).toHaveTextContent('Pick a token. You can pair it with any other coin.');
     fireEvent.click(await task('Add liquidity'));
     expect(await task('Open a pool')).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByTestId('lp-task-line')).toHaveTextContent('If it has no pool yet, your deposit opens one.');
+  });
+
+  // 'nearest' moves nothing when the box is already on screen: a pull to the top on every press
+  // moved the button out from under the pointer (owner, 2026-11-15).
+  // Measured after the press's line is drawn: measured before, the line pushed Find pools under the bottom bar.
+  it('a press brings the tokens and the address box on screen as far as needed, never the card to the top', async () => {
+    mount();
+    for (const name of ['Open a pool', 'Add liquidity']) {
+      scrolled.mockClear();
+      let lineAtScroll: string | null = null;
+      scrolled.mockImplementationOnce(() => { lineAtScroll = screen.getByTestId('lp-task-line').textContent; });
+      fireEvent.click(await task(name));
+      const form = within(await finder()).getByLabelText('Token mint address').closest('form');
+      expect(form).not.toBeNull();
+      expect(scrolledTo()).toEqual([form]);
+      expect(scrolled.mock.calls[0]![0]).toEqual({ block: 'nearest' });
+      expect(lineAtScroll).toBe(name === 'Open a pool' ? 'Pick a token. You can pair it with any other coin.' : 'Pick a token. If it has no pool yet, your deposit opens one.');
+    }
+  });
+
+  // A double tap on Open a pool: the first tap moves the page, the second lands on whatever is
+  // under the finger now. At 430 wide that was a token, picked by nobody (Fable read, 2026-11-19).
+  it('the second tap of a double tap does not press what the first tap moved under the finger', async () => {
+    mount();
+    let moved = 0;
+    scrolled.mockImplementation(() => { moved = 255; });
+    const box = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 400 - moved, 100, 48));
+    try {
+      const finger = { clientX: 75, clientY: 439 };
+      const open = await task('Open a pool');
+      fireEvent.pointerDown(open, finger);
+      fireEvent.click(open, finger);
+      expect(moved).toBe(255);
+      const bayla = await chip('BAYLA');
+      fireEvent.pointerDown(bayla, finger);
+      fireEvent.click(bayla, { ...finger, detail: 2 });
+      await act(async () => {});
+      // A pick writes the token's address into the box at once.
+      const address = within(await finder()).getByLabelText('Token mint address');
+      expect(address).toHaveValue('');
+      expect(bayla).toHaveAttribute('aria-pressed', 'false');
+      // Tapped where it is drawn, it is picked.
+      fireEvent.pointerDown(bayla, { clientX: 60, clientY: 325 });
+      fireEvent.click(bayla, { clientX: 60, clientY: 325, detail: 1 });
+      await waitFor(() => expect(bayla).toHaveAttribute('aria-pressed', 'true'));
+    } finally {
+      box.mockRestore();
+      scrolled.mockReset();
+    }
+  });
+
+  // A pick draws "Open a pool and Add liquidity act on the token in the box below." above the
+  // tokens before its answer moves the page, one row tall: in WebKit a double tap on RIZZ then
+  // picked the token above it (Fable read, 2026-11-24).
+  it('the second tap of a double tap on a token does not pick the token that slid under the finger', async () => {
+    const r = mount();
+    const [above, tapped] = within(within(await finder()).getByTestId('lp-site-tokens')).getAllByRole('button');
+    const finger = { clientX: 300, clientY: 700 };
+    fireEvent.pointerDown(tapped!, finger);
+    fireEvent.click(tapped!, finger);
+    fireEvent.pointerDown(above!, finger);
+    fireEvent.click(above!, finger);
+    await waitFor(() => expect(r.findPools).toHaveBeenCalled());
+    await act(async () => {});
+    expect(tapped).toHaveAttribute('aria-pressed', 'true');
+    expect(above).toHaveAttribute('aria-pressed', 'false');
+    expect(r.findPools).toHaveBeenCalledTimes(1);
   });
 
   it('with adding paused, only Remove is offered and the card says so', async () => {
@@ -233,8 +301,10 @@ describe('a lookup asked for with a button ends in a form', () => {
     fireEvent.click(await task('Open a pool'));
     fireEvent.click(await chip('BAYLA'));
     const panel = await screen.findByTestId('lp-create-panel');
-    // Nobody pressed Open a pool: the card's own button is still there, and now says it is open.
-    expect(within(screen.getByTestId('lp-create')).getByRole('button', { name: 'Open a pool' })).toHaveAttribute('aria-expanded', 'true');
+    // Nobody pressed Open a pool: the form stands in the card where its button was, with its own Close.
+    expect(screen.getByTestId('lp-create')).toContainElement(panel);
+    expect(within(screen.getByTestId('lp-create')).queryByRole('button', { name: 'Open a pool' })).toBeNull();
+    expect(within(panel).getByRole('button', { name: 'Close' })).toBeVisible();
     // The panel's heading is what the page ends on, at the top of the screen.
     const heading = within(panel).getByRole('heading', { name: 'Open a pool for this token' });
     await waitFor(() => expect(scrolledTo()[scrolledTo().length - 1]).toBe(heading));
@@ -297,13 +367,16 @@ describe('a lookup asked for with a button ends in a form', () => {
     expect(card).toHaveAttribute('data-create', 'offer');
     expect(card).toHaveTextContent(`This token already has a pool on the public fee tier that passes the checks (above). The biggest is ${v.address}`);
     expect(card).toHaveTextContent('We suggest adding to it');
+    // In view, with no drop-down opened: the pair's tile says its pool is open, and is the press that adds to it.
+    const add = within(card).getByRole('button', { name: /Add ?to the SOL pool$/ });
+    expect(add).toBeVisible();
     expect(within(card).getByRole('button', { name: 'Open a pool' })).toBeEnabled();
     // Nothing was opened for them, not even the open-a-pool form they asked for: the
     // card, with the pool it points to, is what they see first.
     expect(screen.queryByTestId('lp-create-panel')).toBeNull();
     expect(screen.queryByTestId('lp-add-panel')).toBeNull();
     await waitFor(() => expect(scrolledTo()).toContain(card));
-    fireEvent.click(within(card).getByRole('button', { name: 'Go to that pool' }));
+    fireEvent.click(add);
     const panel = await screen.findByTestId('lp-add-panel');
     expect(screen.getByTestId('lp-pool')).toHaveAttribute('data-pool', v.address);
     expect(screen.getByTestId('lp-pool')).toContainElement(panel);
@@ -464,7 +537,7 @@ describe('a lookup asked for with a button ends in a form', () => {
 });
 
 describe('the form starts with what a phone needs', () => {
-  it('the wallet button and the amount boxes come before the long notes', async () => {
+  it('the amount boxes, what it costs and the wallet button come before the long notes', async () => {
     mount();
     fireEvent.click(await task('Open a pool'));
     fireEvent.click(await chip('BAYLA'));
@@ -474,23 +547,22 @@ describe('the form starts with what a phone needs', () => {
     const sol = within(panel).getByLabelText('SOL to put in');
     const review = within(panel).getByRole('button', { name: 'Review: open the pool' });
     const notes = within(panel).getByTestId('lp-before-you-open');
-    const terms = within(panel).getByTestId('lp-create-terms');
-    expect(before(connect, sol)).toBe(true);
-    expect(before(sol, review)).toBe(true);
-    expect(before(review, terms)).toBe(true);
-    expect(before(terms, notes)).toBe(true);
-    // The notes are still on the page, whole, and the form says where.
-    expect(notes).toHaveTextContent('Put in only what you can afford to lose.');
+    const cost = within(panel).getByText('To open');
+    expect(before(sol, cost)).toBe(true);
+    expect(before(cost, connect)).toBe(true);
+    expect(before(connect, notes)).toBe(true);
+    // The notes are still on the page, whole.
+    expect(notes).toHaveTextContent('Only add what you can afford to lose.');
     // With no wallet the deposits are not called unread: they are read with the wallet, and the page has them.
-    expect(notes).toHaveTextContent('account deposits that never come back (the fee tiers list on this page has their amount)');
+    expect(notes).toHaveTextContent('account deposits that never come back (Rates, on this page, has their amount)');
     expect(notes).not.toHaveTextContent('could not be read');
-    // The greyed Review says why, right above it.
-    const why = within(panel).getByTestId('lp-review-why');
-    expect(why).toHaveTextContent('Review needs a wallet: the Connect button is at the top of this form.');
-    expect(before(why, review)).toBe(true);
+    // One press at the foot of the form: with no wallet it is Connect, and Review waits out of sight, off.
     expect(review).toBeDisabled();
-    expect(terms).toHaveTextContent('Fee to open');
-    expect(panel).toHaveTextContent('Read the notes under this form before you review. The main ones are shown again before you sign.');
+    expect(review).toHaveClass('hidden');
+    // What opening costs, what LPs earn and what the venue keeps are numbers in view, not in the notes.
+    expect(figure(panel, 'To open')).toMatch(/^~?[\d.]+\+? SOL$/);
+    expect(figure(panel, 'LPs earn')).toMatch(/^[\d.]+% of a trade$/);
+    expect(figure(panel, 'Venue keeps')).toMatch(/^[\d.]+% of a trade$/);
   });
 });
 

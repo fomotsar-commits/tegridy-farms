@@ -11,7 +11,8 @@ import { FlameCatch, type FlameState } from './FlameCatch';
 import { FloorHead } from './FloorHead';
 import { hueOf, type FloorState } from '../lib/floorMoment';
 import { momentClip } from '../lib/momentShare';
-import { useMomentShare } from '../hooks/useMomentShare';
+import { useMomentShare, type MomentAmounts } from '../hooks/useMomentShare';
+import { amountsLine } from '../lib/momentAmounts';
 
 /** The veil first, then the card rises (its 300 ms transition). */
 const RISE_AFTER_MS = 250;
@@ -122,7 +123,11 @@ function OpenReceipt({ receipt }: { receipt: Receipt }) {
   const lpTarget = receipt.action === 'added' ? (sheetRoom(receipt.coin.mint)?.id ?? receipt.coin.mint) : null;
   // A buy or an add in a room shares its moment as a GIF with the post (island answer thirty-six, the owner's word 11-14).
   const clip = momentClip(receipt);
-  const moment = useMomentShare(clip);
+  // An add's GIF says what went in, once its transaction is read (the owner's word, 11-28): no wallet, the two figures.
+  const amounts: MomentAmounts = clip?.kind !== 'flash' ? null : receipt.fee.kind === 'reading' ? 'reading' : amountsLine(receipt);
+  // An add's Share hands the flash, always (the owner's word, 12-09; the island's answer forty-four). The add's own
+  // picture (lib/momentShare.ts addClip) is not asked for here and never takes the flash's place.
+  const moment = useMomentShare(clip, amounts);
 
   return createPortal(
     <div ref={layerRef} className="fixed inset-0 z-[85] flex items-start justify-center overflow-y-auto px-4" data-testid="receipt-layer">
@@ -308,10 +313,11 @@ function FeeRows({ receipt }: { receipt: Receipt }) {
   if (f.kind === 'site') return <Row label={RECEIPT_WORDS.toVenue}>{f.venue ?? 'nothing on this route'}</Row>;
   return (
     <>
-      <Row label={RECEIPT_WORDS.fee}>{f.fee}</Row>
+      <Row label={f.site === undefined ? RECEIPT_WORDS.fee : RECEIPT_WORDS.splitPoolFee}>{f.fee}</Row>
       <Row label={RECEIPT_WORDS.toLps}>{f.lps}</Row>
       <Row label={RECEIPT_WORDS.toVenue}>{f.venue}</Row>
       {f.creator && <Row label="To the pool's creator">{f.creator}</Row>}
+      {f.site !== undefined && <Row label={RECEIPT_WORDS.splitSiteFee}>{f.site ?? 'none on this route'}</Row>}
     </>
   );
 }

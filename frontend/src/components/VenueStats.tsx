@@ -3,6 +3,9 @@ import { fetchVenueTvl, TVL_CHAINS, type TvlChain, type TvlNfts, type TvlStaking
 import { fetchVenueVolume, type VenueVolume } from '../lib/venueVolume';
 import { FinePrint } from './ui/FinePrint';
 
+/** Our HyperEVM pools count in both figures once the site shows them (the server's record is pinned to the site's). */
+const HYPEREVM_SHOWN = 'hyperevm' in TVL_CHAINS;
+
 const usdFmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const whenFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -102,7 +105,7 @@ export function VenueStats() {
               <p data-testid="venue-tvl-staking">Staked: {byChain(tvlRead.staking)}</p>
               <p data-testid="venue-tvl-nfts">NFTs held: {byChain(tvlRead.nfts)}</p>
               {tvlRead.chains.some((c) => c.read && c.unvalued > 0) && (
-                <p>Pools paired with an island coin are left out while none of our pools gives that coin a price.</p>
+                <p>Pools whose coins have no usable market price just now are left out.</p>
               )}
               {tvlRead.staking.some((c) => c.read && c.unvalued > 0) && <p>A staked coin with no market price just now is left out.</p>}
               {tvlRead.nfts.some((c) => c.read && c.unvalued > 0) && <p>An NFT whose collection has no OpenSea floor just now is left out.</p>}
@@ -110,18 +113,21 @@ export function VenueStats() {
                 TVL is what our pools hold, what is staked in our staking pools, and the NFTs our contracts hold, read
                 from each chain every minute.
                 A pool counts at twice its SOL, USDC or ETH, or twice the island coin it is paired with (BAYLA, BOBO, SOY,
-                BRAINLET or RIZZ, each priced from our deepest pool of it against SOL or USDC); a range pool counts only
-                those coins; other tokens in a pool never add to it. A staked coin counts at its market price: Jupiter's on
+                BRAINLET or RIZZ, each at its market price on Jupiter when it has $5,000 or more of liquidity there, never a
+                price in our own pools); a range pool counts only
+                those coins; the token paired with one of them never adds to it. A pool of two other coins counts each coin
+                that has such a market price, once, and never more of a coin than its liquidity on Jupiter. A staked coin counts at its market price: Jupiter's on
                 Solana, DefiLlama's on Ethereum and Base. An NFT held as a loan's collateral on NFT Lending, in a liquidation
                 auction, or in the JBAC staking vault counts at its collection's OpenSea floor; the WETH lent against it is
                 in the borrower's wallet, not ours.
+                {HYPEREVM_SHOWN && ' A HyperEVM pool counts its USD₮0 and USDC at a dollar and its WHYPE at HYPE\'s price.'}
               </p>
             </>
           )}
           {volumeRead && (
             <p>
               Volume: {volumeRead.swaps.toLocaleString('en-US')} trades: swaps in our Solana pools, Jupiter swaps made here,
-              our pools on Ethereum, Base and Robinhood, new loans on NFT Lending (the WETH lent) and sales on our own NFT
+              our pools on {HYPEREVM_SHOWN ? 'Ethereum, Base, Robinhood and HyperEVM' : 'Ethereum, Base and Robinhood'}, new loans on NFT Lending (the WETH lent) and sales on our own NFT
               order book. Each is valued in dollars when it is counted. Last counted{' '}
               {whenFmt.format(volumeRead.asOf)}.
             </p>

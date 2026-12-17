@@ -171,7 +171,7 @@ describe('/curve-launch, launching off (the read-only view): the door reads, and
 describe('/curve-launch, launching on (the write section): the door is unchanged', () => {
   it('no wallet: asks for the wallet that will sign the launch', async () => {
     await enter('no wallet', writeSection);
-    expect(door()).toHaveTextContent('Connect the Solana wallet that will sign the launch');
+    expect(door()).toHaveTextContent('Connect the Solana wallet that will sign, or read any address.');
     expect(door()).toHaveTextContent('The lane opens for the connected wallet');
     expect(door()).not.toHaveTextContent(SAYS_LAUNCHING_IS_OFF);
   });

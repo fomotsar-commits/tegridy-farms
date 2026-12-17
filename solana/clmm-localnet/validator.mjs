@@ -1,7 +1,7 @@
 // Step 2: start solana-test-validator in WSL with the copies setup.mjs wrote, detached so it
 // outlives this process. Our program loads at the id lib.rs declares, with the vault as its upgrade
 // authority; no program key exists or is made. `--stop` kills only the PID this script started.
-// usage: node validator.mjs [--real-lock] [--no-clmm] | --stop     env: CLMM_SO (WSL path of the .so), CLMM_LEDGER
+// usage: node validator.mjs [--real-lock] [--no-clmm] | --stop     env: CLMM_SO (WSL path of the .so), CLMM_LEDGER, CLMM_EXTRA_ARGS
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -41,6 +41,13 @@ const args = [
   '--account', A.bayla, `${W}/local/bayla.json`,
   '--account', A.wsol, `${W}/mainnet/wsol.json`,
 ];
+// CLMM_EXTRA_ARGS: a JSON list of more validator arguments (the pool-fee rehearsal loads the
+// standard-pool program and the fee settings it changes).
+if (process.env.CLMM_EXTRA_ARGS) {
+  const extra = JSON.parse(process.env.CLMM_EXTRA_ARGS);
+  if (!Array.isArray(extra) || !extra.every((x) => typeof x === 'string')) throw new Error('CLMM_EXTRA_ARGS is not a JSON list of strings');
+  args.push(...extra);
+}
 const off = join(WORK, 'deactivate-features.txt');
 if (existsSync(off)) for (const f of readFileSync(off, 'utf-8').split('\n').filter(Boolean)) args.push('--deactivate-feature', f.trim());
 

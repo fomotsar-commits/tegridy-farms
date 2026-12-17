@@ -5,7 +5,7 @@ import { encodeFunctionData } from 'viem';
 import { BUNGALOWS, type Bungalow } from '../bungalows';
 import { LIGHTHOUSE_LADDER_ABI } from '../contracts';
 import { callsId, sendCalls, type Eip1193Like } from '../eip5792';
-import { extractErrorMessage, isUserRejection, waitForReceiptOutcome, type DirectReceiptOutcome } from '../txErrors';
+import { extractErrorMessage, isUserRejection, STILL_PENDING_ADVICE, waitForReceiptOutcome, type DirectReceiptOutcome } from '../txErrors';
 import { fmtAmount } from '../wallet/walletRows';
 import { parseCallsStatus } from '../zap/batchStatus';
 import type { SendTogether } from './run';
@@ -87,11 +87,11 @@ export function planEvmPool(room: EvmHarvestRoom, read: EvmPoolRead): HarvestPla
 /** One claim's receipt, read the way every direct wait reads it (lib/txErrors), as Harvest says it. */
 export function receiptResult(outcome: DirectReceiptOutcome<unknown>, hash: `0x${string}`): ClaimResult {
   if (outcome.kind === 'success') return { kind: 'claimed', tx: outcome.replacement?.hash ?? hash };
-  if (outcome.kind === 'reverted') return { kind: 'reverted', reason: 'Refused on chain: nothing was claimed, and only the network fee was spent.', tx: hash };
+  if (outcome.kind === 'reverted') return { kind: 'reverted', reason: 'Nothing was claimed, so it stays owed. Only the network fee was spent.', tx: hash };
   if (outcome.kind === 'replaced') {
     return { kind: 'unconfirmed', reason: 'Your wallet replaced this transaction (a cancel, or another call), so this claim did not run.', tx: hash, stop: true };
   }
-  return { kind: 'unconfirmed', reason: 'Sent, but its receipt could not be read. Check it on the explorer before claiming again.', tx: hash, stop: true };
+  return { kind: 'unconfirmed', reason: `Sent, but its receipt could not be read. Check it on the explorer before claiming again. ${STILL_PENDING_ADVICE}`, tx: hash, stop: true };
 }
 
 export interface EvmBatchDeps {

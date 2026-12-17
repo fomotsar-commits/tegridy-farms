@@ -7,11 +7,11 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { useSolanaConnect } from '../components/solana/useSolanaConnect';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { trackPageView } from '../lib/analytics';
 import { ArtImg } from '../components/ArtImg';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { CardArt } from '../components/ui/CardArt';
 import { FinePrint } from '../components/ui/FinePrint';
+import { Tell } from '../components/ui/Tell';
 import { LaunchGate } from '../components/LaunchGate';
 import { VenueLaunchLines } from '../components/launcher/VenueLaunchLines';
 import { SolanaProviders } from '../components/solana/SolanaProviders';
@@ -310,7 +310,7 @@ export function TradePanel({
         label={side === 'buy' ? 'Spend (SOL)' : decimals === null ? 'Sell (token base units)' : 'Sell (tokens)'}
         hint={
           side === 'buy'
-            ? 'A ceiling, not a spend. The program caps the last buy of a launch at the graduation line.'
+            ? 'A ceiling: the last buy stops at the graduation line.'
             : decimals === null
               ? "The mint's decimals could not be read, so this is in raw base units."
               : undefined
@@ -367,9 +367,10 @@ export function TradePanel({
           <p className="text-white/40 text-[10px] leading-relaxed mt-3 pt-3" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>
             {gateNotOpen
               ? 'Launching and trading are not available right now; see the note above.'
-              : 'There is no signing path on this page. Launching and trading from this site are switched off for now.'}
+              : 'Launching and trading here are switched off for now.'}
           </p>
           <FinePrint>
+            {!gateNotOpen && <p>There is no signing path on this page.</p>}
             <p>
               {gateNotOpen
                 ? 'The quote above is the same arithmetic the program runs.'
@@ -403,17 +404,17 @@ function BuyQuoteRows({
   return (
     <div className="space-y-1.5 pt-1">
       {quote.capped && (
-        <p className="text-amber-300/90">
-          Capped at the graduation line. You will spend {formatSol(quote.lamportsIn)} SOL, not the amount entered. The
+        <Tell tone="warn" short={`Capped: you spend ${formatSol(quote.lamportsIn, 4, { up: true })} SOL, not the amount entered`}>
+          Capped at the graduation line. You will spend {formatSol(quote.lamportsIn, 4, { up: true })} SOL, not the amount entered. The
           remainder is never taken and never leaves your wallet.
-        </p>
+        </Tell>
       )}
-      <Row label="You pay" value={`${formatSol(quote.lamportsIn)} SOL`} />
-      <Row label="…of which fee" value={`${formatSol(quote.feeLamports)} SOL`} />
+      <Row label="You pay" value={`${formatSol(quote.lamportsIn, 4, { up: true })} SOL`} />
+      <Row label="…of which fee" value={`${formatSol(quote.feeLamports, 4, { up: true })} SOL`} />
       <Row label={`You receive${out.isBaseUnits ? ' (base units)' : ''}`} value={out.text} />
       <Row label="Minimum received" value={floor === null ? 'not computable at that tolerance' : floor.text} />
       <p className="text-white/35 text-[10px] leading-relaxed">
-        Network fees and the rent for a token account, if you do not already have one, are on top of this.
+        Plus network fees, and token account rent if you have none.
       </p>
       <FinePrint>
         <p>
@@ -436,7 +437,7 @@ function SellQuoteRows({
   return (
     <div className="space-y-1.5 pt-1">
       <Row label="You receive" value={`${formatSol(quote.lamportsOut)} SOL`} />
-      <Row label="Fee" value={`${formatSol(quote.feeLamports)} SOL`} />
+      <Row label="Fee" value={`${formatSol(quote.feeLamports, 4, { up: true })} SOL`} />
       <Row
         label="Minimum received"
         value={floor === null ? 'not computable at that tolerance' : `${formatSol(floor)} SOL`}
@@ -480,10 +481,10 @@ function CreateCostRows({ cost }: { cost: Read<CreateLaunchCost> | null }) {
   if (cost === null) return null;
   if (cost.kind !== 'ok') {
     return (
-      <p className="text-amber-300/90">
+      <Tell tone="warn" short="Rent not read: your cost is not shown">
         Could not read the rent, so what you would pay is not shown.
         {cost.kind === 'unreadable' ? ` ${cost.detail}` : ''}
-      </p>
+      </Tell>
     );
   }
   const c = cost.value;
@@ -491,6 +492,7 @@ function CreateCostRows({ cost }: { cost: Read<CreateLaunchCost> | null }) {
   return (
     <>
       <Row label="You pay (account rent)" value={sol(c.total)} />
+      <FinePrint summary="What it is made of">
       <p className="text-white/55 text-[10px]">
         The curve account {sol(c.curve)}, its token vault {sol(c.vault)}, and{' '}
         {c.treasuryTokenExists
@@ -499,6 +501,7 @@ function CreateCostRows({ cost }: { cost: Read<CreateLaunchCost> | null }) {
         These are read from the cluster&apos;s current rent rate. Network fees, and the rent for your mint, which you
         create first, are extra.
       </p>
+      </FinePrint>
     </>
   );
 }
@@ -1056,9 +1059,6 @@ function CurveLaunchInner() {
 
 export default function CurveLaunchPage() {
   usePageTitle('Memetics Curve', 'Our own Solana bonding curve. Every state on this page is read live from the chain.');
-  useEffect(() => {
-    trackPageView('curve-launch');
-  }, []);
 
   return (
     <SolanaProviders>

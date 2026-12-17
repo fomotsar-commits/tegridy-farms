@@ -2,7 +2,7 @@ import { useBlock, useWaitForTransactionReceipt } from 'wagmi';
 import type { Hex } from 'viem';
 import type { Invoice } from '../lib/commerce/invoice';
 import { judgeReceipt, type ReceiptVerdict } from '../lib/commerce/receiptProof';
-import { noteReplacement, receiptOutcome } from '../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome } from '../lib/txErrors';
 import { useTrackedTransactionReceipt } from './useTransactionReceipt';
 
 // Turning a transaction hash into a verdict about one invoice.
@@ -44,7 +44,7 @@ export function useReceiptProof(invoice: Invoice | null, txHash: Hex | null): Re
   const chainId = invoice?.chainId;
 
   const tracked = useTrackedTransactionReceipt(hash, 1);
-  const receiptQuery = useWaitForTransactionReceipt({ hash, confirmations: 1, chainId, onReplaced: noteReplacement });
+  const receiptQuery = useWaitForTransactionReceipt({ hash, confirmations: 1, chainId, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS });
   const { data: receipt } = receiptQuery;
   // wagmi THROWS on a reverted receipt instead of returning it, so a revert on
   // the invoice's chain arrives here as an error, with no receipt to judge.

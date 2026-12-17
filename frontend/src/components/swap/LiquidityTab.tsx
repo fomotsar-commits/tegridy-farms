@@ -1,20 +1,34 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import { useAccount, useBalance, useChainId, useWalletClient } from 'wagmi';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
 import { CONNECT_ETHEREUM_WALLET } from '../../lib/copy';
-import { formatEther, formatUnits, parseUnits } from 'viem';
+import { formatEther, formatUnits } from 'viem';
 import { toast } from 'sonner';
 import { useAddLiquidity } from '../../hooks/useAddLiquidity';
-import { useUniswapV2MarketPrice, matchAtMarket, gapFromMarketBps, formatMarketPrice } from '../../hooks/useUniswapV2MarketPrice';
-import { DEFAULT_TOKENS, defaultTokensFor, headlineTokenFor, type TokenInfo, tokenArt } from '../../lib/tokenList';
+import { useUniswapV2MarketPrice, matchAtMarket, gapFromMarketBps } from '../../hooks/useUniswapV2MarketPrice';
+import { DEFAULT_TOKENS, defaultTokensFor, headlineTokenFor, swapTokensFor, type TokenInfo, tokenArt } from '../../lib/tokenList';
 import { TokenSelectModal } from './TokenSelectModal';
 import { getTxUrl } from '../../lib/explorer';
 import { CHAIN_ID } from '../../lib/constants';
 import { liquidityVenueOn } from '../../lib/chains/liquidityVenue';
 import { CONFIGURED_CHAIN_IDS, getChainConfig } from '../../lib/chains/registry';
-import { formatTokenAmount, formatNumber, shortenAddress } from '../../lib/formatting';
+import { decimalCommaToPoint, formatTokenAmount, shortenAddress } from '../../lib/formatting';
+import { plainNumber } from '../../lib/evm/pairView';
+import { bringIntoView } from '../../lib/bringIntoView';
+import { otherSide, pourHues, pourLevels, tidyDown, type PourSide, type PourState } from '../../lib/pour/pourMath';
 import { ArtImg } from '../ArtImg';
-import { FinePrint } from '../ui/FinePrint';
+import { HoldButton } from '../HoldButton';
+import { CoinDisc } from '../pour/CoinDisc';
+import { DrainTank } from '../pour/DrainTank';
+import { Pour } from '../pour/Pour';
+import type { PourGate } from '../pour/PourTank';
+import { PriceNeedle } from '../pour/PriceNeedle';
+import { inputCls, inputStyle } from '../solana/curve/uiFormat';
+import { PercentPicker } from '../solana/lp/PercentPicker';
+import { SheetField, SheetRow } from '../ui/SheetCard';
+import { Stat, StatGrid, Tell } from '../ui/Tell';
 
 export type LiquidityMode = 'add' | 'remove';
 
@@ -38,22 +52,27 @@ const VENUE_CHAIN_NAMES = (() => {
 // don't surprise users who toggle between Swap and Liquidity tabs.
 const SLIPPAGE_BPS = [10, 50, 100, 200] as const;
 
-const blockNegativeKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
-  if (e.key === '-' || e.key === 'e') e.preventDefault();
-};
-
-/** A typed amount in base units, or null when it is empty, zero or does not parse. */
+/**
+ * A typed amount in base units, or null when it is empty, zero or not a plain number this coin can hold
+ * (a comma, a letter, more decimals than it has): never a figure the person did not type.
+ */
 const toUnits = (v: string, decimals: number): bigint | null => {
-  if (!v) return null;
-  try {
-    const n = parseUnits(v, decimals);
-    return n > 0n ? n : null;
-  } catch { return null; }
+  const t = v.trim();
+  if (!/^(?:\d+\.?\d*|\.\d+)$/.test(t)) return null;
+  const [w = '', f = ''] = t.split('.');
+  if (f.length > decimals) return null;
+  const n = BigInt((w || '0') + f.padEnd(decimals, '0'));
+  return n > 0n ? n : null;
 };
+/** Base units as a box holds them; '' for none. */
+const boxText = (v: bigint, decimals: number) => (v > 0n ? formatUnits(v, decimals) : '');
+
+/** What Max and a full pour leave of the ETH for the network fee. An opening also creates the pool's contract. */
+const gasKept = (chainId: number, opens: boolean) => (chainId === CHAIN_ID ? (opens ? 8n : 3n) * 10n ** 15n : (opens ? 6n : 2n) * 10n ** 14n);
 
 /** A gap under this many basis points reads as "matches the market". */
 const MATCHES_BPS = 10;
-/** From this gap up, the form says what opening off the market costs. */
+/** From this gap up, the form says what opening off the market costs: the edge of the needle's safe band. */
 const WARN_BPS = 300;
 
 // MULTICHAIN (2026-08-20): chain-scoped key, matching useSwap's
@@ -118,13 +137,42 @@ function loadCustomTokens(chainId: number): TokenInfo[] {
   } catch { return []; }
 }
 
+/** What the visitor came to do, as Solana's three tabs (components/solana/lp/PoolFinder.tsx). Open and Add are one form. */
+type Task = 'open' | LiquidityMode;
+const TASKS: readonly { id: Task; label: string; n: string }[] = [
+  { id: 'open', label: 'Open a pool', n: 'A' },
+  { id: 'add', label: 'Add liquidity', n: 'B' },
+  { id: 'remove', label: 'Remove liquidity', n: 'C' },
+];
+
+/** Who keeps what of each trade, by what the pool's own kLast said (lib/evm/venueCut.ts). Not read: the least and the most it can be. */
+const EARN = { on: '0.25%', off: '0.3%', unread: '0.25%+' } as const;
+const VENUE = { on: '0.05%', off: '0% for now', unread: 'up to 0.05%' } as const;
+
+/** "12.5%", "<0.01%": the wallet's part of the pool, cut down, never up. */
+function toShare(lp: bigint, supply: bigint): string {
+  if (supply <= 0n) return '0%';
+  const hundredths = Number((lp * 10_000n) / supply);
+  return hundredths === 0 ? '<0.01%' : `${hundredths / 100}%`;
+}
+
 /**
+ * Open a pool, add to one, take out of one, on the venue's EVM networks: the same tank, needle and hold as Solana's
+ * forms (components/pour, components/HoldButton.tsx). The tank only fills the two boxes; every transaction is the
+ * hook's (hooks/useAddLiquidity.ts), as it was when the amounts were typed.
+ *
  * `chainId`: the page's chain (useLiquidityChainId); without it, wagmi's chain as before.
  * The page keys this on the chain and on each pick, so a network change starts a fresh pair
  * and reloads that chain's pasted tokens, and `pick` (a pool from the page's list) opens it
- * on that pair and mode.
+ * on that pair and mode. `onSheet`: the page draws the card round it. `onDone`: an add or a
+ * removal landed, so what the page read of the wallet is old.
  */
-export function LiquidityTab({ chainId: chainIdProp, pick }: { chainId?: number; pick?: LiquidityPick | null } = {}) {
+export function LiquidityTab({
+  chainId: chainIdProp,
+  pick,
+  onSheet = false,
+  onDone,
+}: { chainId?: number; pick?: LiquidityPick | null; onSheet?: boolean; onDone?: () => void } = {}) {
   const { address, isConnected } = useAccount();
   const walletChainId = useChainId();
   const chainId = chainIdProp ?? walletChainId;
@@ -139,26 +187,29 @@ export function LiquidityTab({ chainId: chainIdProp, pick }: { chainId?: number;
    */
   const curatedTokens = useMemo(() => defaultTokensFor(chainId), [chainId]);
 
-  const ethToken = DEFAULT_TOKENS.find(t => t.symbol === 'ETH')!;
+  const ethToken = DEFAULT_TOKENS.find((t) => t.symbol === 'ETH')!;
 
   // A pick made on another chain is ignored: its addresses mean another contract here.
   const picked = pick && pick.chainId === chainId ? pick : null;
-  const [mode, setMode] = useState<LiquidityMode>(picked?.mode ?? 'add');
+  const [task, setTask] = useState<Task>(picked?.mode ?? 'add');
+  const removing = task === 'remove';
   const [tokenA, setTokenA] = useState<TokenInfo>(picked?.a ?? ethToken);
   // Token B opens on the chain's headline token, the one the swap opens on (USDC on Base,
   // USDG on Robinhood Chain). Never Ethereum's TOWELI off Ethereum: that address holds no
   // token there, and the form opened on a balance it could not read. Null on a chain with
   // nothing listed but ETH and WETH: the visitor picks or pastes one.
   const [tokenB, setTokenB] = useState<TokenInfo | null>(() => picked?.b ?? headlineTokenFor(chainId));
-  const symB = tokenB?.symbol ?? 'Token B';
+  const symA = tokenA.symbol;
+  const symB = tokenB?.symbol ?? 'the other coin';
   const decimalsB = tokenB?.decimals ?? 18;
-  const [showPicker, setShowPicker] = useState<'A' | 'B' | null>(null);
+  const [showPicker, setShowPicker] = useState<PourSide | null>(null);
   const [customTokens, setCustomTokens] = useState<TokenInfo[]>(() => loadCustomTokens(chainId));
 
-  const [amountA, setAmountA] = useState('');
-  const [amountB, setAmountB] = useState('');
-  const [lastEdited, setLastEdited] = useState<'A' | 'B'>('A');
-  const [removePct, setRemovePct] = useState(0);
+  const [boxes, setBoxes] = useState({ a: '', b: '' });
+  const [driving, setDriving] = useState<PourSide>('a');
+  /** The box the form filled to follow the other one: it keeps following until a person types in it. */
+  const [auto, setAuto] = useState<PourSide | null>(null);
+  const [removeBps, setRemoveBps] = useState<{ bps: bigint | null; bad: boolean }>({ bps: null, bad: false });
   const [slippageBps, setSlippageBps] = useState<number>(50);
 
   const liq = useAddLiquidity(tokenA, tokenB, chainId);
@@ -169,7 +220,10 @@ export function LiquidityTab({ chainId: chainIdProp, pick }: { chainId?: number;
   // This one-tap import (EIP-747 watchAsset) makes the position visible in-wallet.
   const addLpToWallet = async () => {
     if (!liq.pairAddress) return;
-    if (!walletClient) { toast.error('Connect a wallet that supports adding tokens'); return; }
+    if (!walletClient) {
+      toast.error('Connect a wallet that supports adding tokens');
+      return;
+    }
     try {
       await walletClient.watchAsset({
         type: 'ERC20',
@@ -180,41 +234,18 @@ export function LiquidityTab({ chainId: chainIdProp, pick }: { chainId?: number;
     }
   };
 
-  // The two underlying tokens this LP position is currently redeemable for (pro-rata
-  // share of reserves), so users see what their TGLP is actually "worth" right now.
-  const yourUnderlying = useMemo(() => {
-    if (liq.lpTotalSupply === 0n || liq.lpBalance === 0n) return null;
-    try {
-      const a = (liq.reserveA * liq.lpBalance) / liq.lpTotalSupply;
-      const b = (liq.reserveB * liq.lpBalance) / liq.lpTotalSupply;
-      return { a: formatUnits(a, tokenA.decimals), b: formatUnits(b, decimalsB) };
-    } catch { return null; }
-  }, [liq.reserveA, liq.reserveB, liq.lpBalance, liq.lpTotalSupply, tokenA.decimals, decimalsB]);
-
-  // Native ETH balance (useAddLiquidity reads the WETH ERC20 balance for native tokens,
-  // which is wrong — user might hold ETH but no WETH). Fetch real native balance here.
+  // ── what the wallet has ──
+  // Native ETH is read on its own (useAddLiquidity reads the WETH balance for a native side,
+  // which is wrong — user might hold ETH but no WETH). Every figure is null until it was READ:
+  // a balance that did not answer is never 0, which would be a claim about a wallet nobody read.
   const { data: nativeBalanceA, isError: nativeBalanceAError } = useBalance({
     address, chainId: venue?.chainId ?? 0, query: { enabled: !!address && !!venue && tokenA.isNative },
   });
   const { data: nativeBalanceB, isError: nativeBalanceBError } = useBalance({
     address, chainId: venue?.chainId ?? 0, query: { enabled: !!address && !!venue && !!tokenB?.isNative },
   });
-
-  const balanceADisplay = tokenA.isNative
-    ? (nativeBalanceA ? parseFloat(formatUnits(nativeBalanceA.value, nativeBalanceA.decimals)) : 0)
-    : parseFloat(liq.tokenABalanceFormatted || '0');
-  const balanceBDisplay = tokenB?.isNative
-    ? (nativeBalanceB ? parseFloat(formatUnits(nativeBalanceB.value, nativeBalanceB.decimals)) : 0)
-    : parseFloat(liq.tokenBBalanceFormatted || '0');
-
-  // OUTAGE-AS-EMPTY-WALLET. Both displays above collapse an unread balance to 0,
-  // and here a 0 is a claim: "Balance: 0.0000", then "Not enough TOWELI" on the
-  // CTA, about a wallet nobody read. A balance becomes a claim only once it was
-  // READ; until then the figure is a dash and the CTA names the missing balance.
-  // The CTA was already disabled in that state (0 is short of any amount), so no
-  // control changes here - only what it asserts.
-  const balanceAKnown = tokenA.isNative ? nativeBalanceA !== undefined : liq.tokenABalanceReadOk;
-  const balanceBKnown = !tokenB ? false : tokenB.isNative ? nativeBalanceB !== undefined : liq.tokenBBalanceReadOk;
+  const balanceA = tokenA.isNative ? (nativeBalanceA?.value ?? null) : liq.tokenABalanceReadOk ? liq.tokenABalance : null;
+  const balanceB = !tokenB ? null : tokenB.isNative ? (nativeBalanceB?.value ?? null) : liq.tokenBBalanceReadOk ? liq.tokenBBalance : null;
   const balanceAUnread = tokenA.isNative ? nativeBalanceAError : liq.tokenABalanceUnread;
   const balanceBUnread = !tokenB ? false : tokenB.isNative ? nativeBalanceBError : liq.tokenBBalanceUnread;
 
@@ -222,599 +253,705 @@ export function LiquidityTab({ chainId: chainIdProp, pick }: { chainId?: number;
   // it rides on the ETH side; on a token/token pair the wallet still pays it in ETH, so that
   // balance is read here too. 0 whenever this add does not open a pool.
   const openingFee = liq.openingFeeWei ?? 0n;
-  const openingFeeEth = parseFloat(formatEther(openingFee));
   const feeNeedsOwnBalance = liq.opensPoolWithFee && !tokenA.isNative && !tokenB?.isNative;
   const { data: nativeBalanceFee } = useBalance({
     address, chainId: venue?.chainId ?? 0, query: { enabled: !!address && !!venue && feeNeedsOwnBalance },
   });
-
-  // Auto-pair inputs
-  const handleAmountAChange = (v: string) => {
-    setAmountA(v);
-    setLastEdited('A');
-    if (!liq.isEmptyPool) setAmountB(liq.getAmountB(v));
+  // The fee is read from the factory; an add that opens a pool waits for it.
+  const openingFeePending = liq.opensPoolWithFee && liq.openingFeeWei === undefined;
+  /** The most a side can put in: ETH keeps the network fee and the opening fee back. */
+  const spendable = (balance: bigint | null, native: boolean | undefined) => {
+    if (balance === null || !native) return balance;
+    const held = gasKept(chainId, liq.knownNewPool) + openingFee;
+    return balance > held ? balance - held : 0n;
   };
-  const handleAmountBChange = (v: string) => {
-    setAmountB(v);
-    setLastEdited('B');
-    if (!liq.isEmptyPool) setAmountA(liq.getAmountA(v));
-  };
+  const availableA = spendable(balanceA, tokenA.isNative);
+  const availableB = spendable(balanceB, tokenB?.isNative);
 
+  // ── the price ──
   // A NEW pool opens at whatever price its two amounts set. Offer the market's: the
   // Uniswap V2 pool for the same pair on this chain (hooks/useUniswapV2MarketPrice.ts).
   // Only once the pool is KNOWN to be new: on a pool with reserves the amounts already
   // follow the pool's own price, and while that read is out nothing is known yet.
-  const market = useUniswapV2MarketPrice(tokenA, tokenB, chainId, mode === 'add' && liq.knownNewPool);
+  const market = useUniswapV2MarketPrice(tokenA, tokenB, chainId, !removing && liq.knownNewPool);
   const marketChain = chainId === CHAIN_ID ? 'Ethereum' : (venue?.name ?? '');
-  const pairLabel = `${tokenA.symbol}/${symB}`;
-  const unitsA = toUnits(amountA, tokenA.decimals);
-  const unitsB = tokenB ? toUnits(amountB, tokenB.decimals) : null;
-  // The side typed last drives, as on Solana's Open a pool: Match fills the OTHER box.
-  const matchFrom: 'A' | 'B' | null = lastEdited === 'B' && unitsB !== null ? 'B' : unitsA !== null ? 'A' : unitsB !== null ? 'B' : null;
-  const matchMarket = () => {
-    if (market.price.kind !== 'ok' || !tokenB) return;
-    const { reserveA, reserveB } = market.price;
-    if (matchFrom === 'A' && unitsA !== null) setAmountB(formatUnits(matchAtMarket(unitsA, reserveA, reserveB), tokenB.decimals));
-    if (matchFrom === 'B' && unitsB !== null) setAmountA(formatUnits(matchAtMarket(unitsB, reserveB, reserveA), tokenA.decimals));
+  const hasReserves = liq.reserveA > 0n && liq.reserveB > 0n;
+  const ratio = hasReserves
+    ? { a: liq.reserveA, b: liq.reserveB }
+    : market.price.kind === 'ok'
+      ? { a: market.price.reserveA, b: market.price.reserveB }
+      : null;
+  // Cut to ten figures, down: 18 decimals of a matched amount are not read by anyone, and the router takes the other side to match.
+  const match = (side: PourSide, amount: bigint): bigint | null => {
+    if (!ratio) return null;
+    return tidyDown(side === 'a' ? matchAtMarket(amount, ratio.a, ratio.b) : matchAtMarket(amount, ratio.b, ratio.a), 10);
   };
-  const marketGapBps = market.price.kind === 'ok' && unitsA !== null && unitsB !== null
-    ? gapFromMarketBps(unitsA, unitsB, market.price.reserveA, market.price.reserveB)
-    : null;
-  const marketPrice = market.price.kind === 'ok'
-    ? Number(formatUnits(market.price.reserveB, decimalsB)) / Number(formatUnits(market.price.reserveA, tokenA.decimals))
-    : 0;
+  const unitsA = toUnits(boxes.a, tokenA.decimals);
+  const unitsB = tokenB ? toUnits(boxes.b, decimalsB) : null;
+  const unitsOf = (side: PourSide) => (side === 'a' ? unitsA : unitsB);
+  const decimalsOf = (side: PourSide) => (side === 'a' ? tokenA.decimals : decimalsB);
+
+  /**
+   * One box takes an amount. A pool with money in it sets the other box at its own ratio, always; a new pool's
+   * other box follows the market price until it holds an amount a person typed.
+   */
+  const fill = (side: PourSide, text: string, follow = hasReserves || auto === otherSide(side) || boxes[otherSide(side)].trim() === '') => {
+    const to = otherSide(side);
+    const amount = toUnits(text, decimalsOf(side));
+    const matched = follow && ratio ? (amount === null ? 0n : match(side, amount)) : null;
+    setDriving(side);
+    setAuto(matched !== null ? to : null);
+    setBoxes((was) => ({ ...was, [side]: text, ...(matched !== null ? { [to]: boxText(matched, decimalsOf(to)) } : {}) }));
+  };
+  // The side typed last drives, as on Solana's Open a pool: Match fills the OTHER box.
+  const matchFrom: PourSide | null = unitsOf(driving) !== null ? driving : unitsOf(otherSide(driving)) !== null ? otherSide(driving) : null;
+  const marketGapBps =
+    market.price.kind === 'ok' && unitsA !== null && unitsB !== null
+      ? gapFromMarketBps(unitsA, unitsB, market.price.reserveA, market.price.reserveB)
+      : null;
+  const priceOf = (a: bigint, b: bigint) => Number(formatUnits(b, decimalsB)) / Number(formatUnits(a, tokenA.decimals));
+  const marketPrice = market.price.kind === 'ok' ? priceOf(market.price.reserveA, market.price.reserveB) : 0;
 
   // Reset amounts when token pair changes
   useEffect(() => {
-    setAmountA(''); setAmountB(''); setRemovePct(0);
+    setBoxes({ a: '', b: '' });
+    setAuto(null);
+    setRemoveBps({ bps: null, bad: false });
   }, [tokenA.address, tokenB?.address]);
 
-  // LP amount derived from percent slider. Compute the burn from the EXACT on-chain LP
-  // bigint (liq.lpBalance), not a lossy float of the formatted balance: at 100% this burns
-  // exactly liq.lpBalance (float rounding could otherwise exceed it and revert the burn),
-  // and tiny balances never round-trip through exponential strings that parseUnits rejects.
-  // formatUnits(x,18) -> parseUnits(x,18) is exact, so downstream tx math is unchanged.
-  const lpRemoveAmount = useMemo(() => {
-    if (removePct === 0 || liq.lpBalance === 0n) return '';
-    const lpWei = (liq.lpBalance * BigInt(removePct)) / 100n;
-    if (lpWei === 0n) return '';
-    return formatUnits(lpWei, 18);
-  }, [removePct, liq.lpBalance]);
+  // ── taking out ──
+  // Worked out from the EXACT on-chain LP bigint, not a lossy float of the formatted balance: "All" burns exactly
+  // liq.lpBalance, and tiny balances never round-trip through exponential strings that parseUnits rejects.
+  const lpOut = removeBps.bps === null ? 0n : (liq.lpBalance * removeBps.bps) / 10_000n;
+  const lpOutText = lpOut > 0n ? formatUnits(lpOut, 18) : '';
+  const ofPool = (lp: bigint, reserve: bigint) => (liq.lpTotalSupply > 0n ? (lp * reserve) / liq.lpTotalSupply : 0n);
+  const coins = (raw: bigint, side: PourSide) => plainNumber(Number(formatUnits(raw, decimalsOf(side))));
+  const hasLP = liq.lpBalance > 0n;
 
-  // Approval checks — bigint-safe comparison
-  const needsApproveA = useMemo(() => {
-    if (tokenA.isNative || !amountA) return false;
-    try {
-      const needed = parseUnits(amountA, tokenA.decimals);
-      return liq.tokenAAllowance < needed;
-    } catch { return false; }
-  }, [tokenA, amountA, liq.tokenAAllowance]);
-
-  const needsApproveB = useMemo(() => {
-    if (!tokenB || tokenB.isNative || !amountB) return false;
-    try {
-      const needed = parseUnits(amountB, tokenB.decimals);
-      return liq.tokenBAllowance < needed;
-    } catch { return false; }
-  }, [tokenB, amountB, liq.tokenBAllowance]);
-
-  const needsApproveLP = useMemo(() => {
-    if (!lpRemoveAmount) return false;
-    try {
-      const needed = parseUnits(lpRemoveAmount, 18);
-      return liq.lpAllowance < needed;
-    } catch { return false; }
-  }, [lpRemoveAmount, liq.lpAllowance]);
-
-  // Expected remove outputs
-  const expectedRemoveA = useMemo(() => {
-    if (!lpRemoveAmount || liq.reserveA === 0n || liq.lpTotalSupply === 0n) return '0';
-    try {
-      const lp = parseUnits(lpRemoveAmount, 18);
-      return formatUnits((lp * liq.reserveA) / liq.lpTotalSupply, tokenA.decimals);
-    } catch { return '0'; }
-  }, [lpRemoveAmount, liq.reserveA, liq.lpTotalSupply, tokenA.decimals]);
-
-  const expectedRemoveB = useMemo(() => {
-    if (!lpRemoveAmount || liq.reserveB === 0n || liq.lpTotalSupply === 0n) return '0';
-    try {
-      const lp = parseUnits(lpRemoveAmount, 18);
-      return formatUnits((lp * liq.reserveB) / liq.lpTotalSupply, decimalsB);
-    } catch { return '0'; }
-  }, [lpRemoveAmount, liq.reserveB, liq.lpTotalSupply, decimalsB]);
-
-  const poolShare = amountA ? liq.getPoolShare(amountA) : 0;
-
-  const insufficientA = balanceAKnown && !!amountA
-    && parseFloat(amountA) + (tokenA.isNative ? openingFeeEth : 0) > balanceADisplay;
-  const insufficientB = balanceBKnown && !!amountB
-    && parseFloat(amountB) + (tokenB?.isNative ? openingFeeEth : 0) > balanceBDisplay;
-  const insufficientFee = feeNeedsOwnBalance && !!nativeBalanceFee && nativeBalanceFee.value < openingFee;
-  const balanceUnknown = (!!amountA && !balanceAKnown) || (!!amountB && !balanceBKnown)
-    || (feeNeedsOwnBalance && !nativeBalanceFee);
-  // The fee is read from the factory; an add that opens a pool waits for it.
-  const openingFeePending = liq.opensPoolWithFee && liq.openingFeeWei === undefined;
+  // ── the send ──
+  const busy = liq.isPending || liq.isConfirming;
+  const [act, setAct] = useState<'approve' | 'add' | 'remove' | null>(null);
+  const holding = busy && (act === 'add' || act === 'remove');
+  const [rising, setRising] = useState(false);
+  /** The tank as it stood when the send began: its boxes are emptied once it lands. */
+  const [kept, setKept] = useState<{ a: number; b: number } | null>(null);
+  /** A transaction that reached the router and landed (never an approval: see useAddLiquidity's isLiquidityReceipt). */
+  const doneHash = liq.isSuccess && liq.hash && liq.isLiquidityReceipt ? liq.hash : null;
+  const [landed, setLanded] = useState<{ hash: string; removed: boolean } | null>(null);
+  /** The landing already shown: the hook holds its hash for a few seconds after "Add more" puts this one away. */
+  const [seenHash, setSeenHash] = useState<string | null>(null);
+  if (doneHash && seenHash !== doneHash) {
+    // The amounts go with it: a form still holding them is one hold away from the same add again.
+    setSeenHash(doneHash);
+    setLanded({ hash: doneHash, removed: act === 'remove' });
+    setBoxes({ a: '', b: '' });
+    setAuto(null);
+    setRemoveBps({ bps: null, bad: false });
+  }
+  const tellPage = useRef(onDone);
+  useEffect(() => {
+    tellPage.current = onDone;
+  }, [onDone]);
+  useEffect(() => {
+    if (seenHash) tellPage.current?.();
+  }, [seenHash]);
+  const again = () => {
+    setLanded(null);
+    setKept(null);
+    setAct(null);
+  };
+  const choose = (next: Task) => {
+    if (busy) return;
+    setTask(next);
+    again();
+    // "Open a pool" starts on no second coin; the other two go back to one if none was picked.
+    if (next === 'open') {
+      if (liq.pairExists) setTokenB(null);
+    } else if (!tokenB) {
+      const headline = headlineTokenFor(chainId);
+      setTokenB(headline && headline.address.toLowerCase() !== tokenA.address.toLowerCase() ? headline : tokenA.isNative ? null : ethToken);
+    }
+  };
 
   const handleTokenPick = (tok: TokenInfo) => {
-    if (showPicker === 'A') {
-      if (tok.address.toLowerCase() === tokenB?.address.toLowerCase()) { setTokenB(tokenA); }
+    again();
+    if (showPicker === 'a') {
+      if (tok.address.toLowerCase() === tokenB?.address.toLowerCase()) setTokenB(tokenA);
       setTokenA(tok);
-    } else if (showPicker === 'B') {
-      if (tokenB && tok.address.toLowerCase() === tokenA.address.toLowerCase()) { setTokenA(tokenB); }
+    } else if (showPicker === 'b') {
+      if (tokenB && tok.address.toLowerCase() === tokenA.address.toLowerCase()) setTokenA(tokenB);
       setTokenB(tok);
     }
     setShowPicker(null);
   };
 
   const handleAddCustom = (tok: TokenInfo) => {
-    setCustomTokens(prev => {
-      if (prev.some(t => t.address.toLowerCase() === tok.address.toLowerCase())) return prev;
+    setCustomTokens((prev) => {
+      if (prev.some((t) => t.address.toLowerCase() === tok.address.toLowerCase())) return prev;
       const next = [...prev, tok];
       try { localStorage.setItem(customTokensKeyFor(chainId), JSON.stringify(next)); } catch { /* ignore */ }
       return next;
     });
   };
 
-  const hasLP = parseFloat(liq.lpBalanceFormatted || '0') > 0;
+  // ── why the last button is off, in its own words ──
+  const feeWords = `${formatEther(openingFee)} ETH`;
+  const over = (units: bigint, balance: bigint, native: boolean | undefined) => units + (native ? openingFee : 0n) > balance;
+  const notEnough = (symbol: string, native: boolean | undefined) =>
+    native && openingFee > 0n ? `Not enough ETH (+${formatEther(openingFee)} to open)` : `Not enough ${symbol}`;
+  const addOff = (): string | null => {
+    if (!tokenB) return null;
+    if (liq.pairPending) return liq.pairUnread ? 'Pool not read: reload' : 'Finding the pool…';
+    if (unitsA === null || unitsB === null) return 'Enter both amounts';
+    if (liq.reservesUnread) return 'Pool not read: reload';
+    if (balanceA === null) return balanceAUnread ? `${symA} balance not read: reload` : `Reading ${symA} balance…`;
+    if (balanceB === null) return balanceBUnread ? `${symB} balance not read: reload` : `Reading ${symB} balance…`;
+    if (feeNeedsOwnBalance && !nativeBalanceFee) return 'Reading ETH balance…';
+    if (openingFeePending) return liq.openingFeeUnread ? 'Opening fee not read: reload' : 'Reading the opening fee…';
+    if (over(unitsA, balanceA, tokenA.isNative)) return notEnough(symA, tokenA.isNative);
+    if (over(unitsB, balanceB, tokenB.isNative)) return notEnough(symB, tokenB.isNative);
+    if (feeNeedsOwnBalance && nativeBalanceFee && nativeBalanceFee.value < openingFee) return `Not enough ETH for the ${feeWords} opening fee`;
+    return null;
+  };
+  const removeOff = (): string | null => {
+    if (liq.pairPending) return liq.pairUnread ? 'Pool not read: reload' : 'Finding the pool…';
+    if (!liq.pairExists) return 'No pool to take out of';
+    // The least it may pay back comes from the pool's amounts: with those unread there would be no price protection.
+    if (liq.reservesUnread) return 'Pool not read: reload';
+    if (liq.lpUnread) return 'Your shares not read: reload';
+    if (!hasLP) return 'You hold none of this pool';
+    if (removeBps.bad) return '0.01 to 100 only';
+    return lpOut === 0n ? 'Pick how much' : null;
+  };
+  const off = removing ? removeOff() : addOff();
 
-  return (
-    <div className="relative">
-      <div className="absolute inset-0 rounded-2xl overflow-hidden pointer-events-none" aria-hidden="true">
-        <ArtImg pageId="liquidity-tab" idx={0} alt="" className="w-full h-full object-cover opacity-100" loading="lazy" />
-      </div>
+  // ── approvals: each is a tap of its own before the hold ──
+  // An allowance that did not answer reads 0, "not approved": at worst a second approval (useAddLiquidity's note).
+  const steps: { symbol: string; amount: string; run: () => void }[] = [];
+  if (off === null && removing && liq.lpAllowance < lpOut) {
+    steps.push({ symbol: 'pool shares', amount: `${formatTokenAmount(lpOutText)} pool shares`, run: () => liq.approveLP(lpOutText) });
+  }
+  if (off === null && !removing && tokenB && unitsA !== null && unitsB !== null) {
+    if (!tokenA.isNative && liq.tokenAAllowance < unitsA) steps.push({ symbol: symA, amount: `${boxes.a} ${symA}`, run: () => liq.approveTokenA(boxes.a) });
+    if (!tokenB.isNative && liq.tokenBAllowance < unitsB) steps.push({ symbol: symB, amount: `${boxes.b} ${symB}`, run: () => liq.approveTokenB(boxes.b) });
+  }
+  const step = steps[0];
+  const justApproved = liq.isSuccess && !!liq.hash && !liq.isLiquidityReceipt && act === 'approve';
 
-      <div className="relative p-5">
-        {/* Mode toggle */}
-        <div className="flex gap-1.5 mb-4 p-1 rounded-xl" style={{ background: 'rgba(0,0,0,0.40)', border: '1px solid rgba(255,255,255,0.15)' }}>
-          <button onClick={() => setMode('add')} aria-pressed={mode === 'add'}
-            className="flex-1 px-3 py-2 min-h-[40px] rounded-lg text-[12px] font-medium transition-all"
-            style={{ background: mode === 'add' ? 'var(--color-purple-40)' : 'transparent', color: 'white', border: mode === 'add' ? '1px solid var(--color-purple-60)' : '1px solid transparent' }}>
-            Add
-          </button>
-          <button onClick={() => setMode('remove')} aria-pressed={mode === 'remove'}
-            className="flex-1 px-3 py-2 min-h-[40px] rounded-lg text-[12px] font-medium transition-all"
-            style={{ background: mode === 'remove' ? 'var(--color-purple-40)' : 'transparent', color: 'white', border: mode === 'remove' ? '1px solid var(--color-purple-60)' : '1px solid transparent' }}>
-            Remove
-          </button>
-        </div>
+  // ── the tank ──
+  // No wallet yet: the taps still run, on amounts to play with. They only fill the boxes, as typing does; nothing can
+  // be sent without a wallet, and a connected one is held to what it has.
+  const toyA = isConnected || !tokenB ? null : 10n ** BigInt(tokenA.decimals);
+  const toyB = toyA === null ? null : (match('a', toyA) ?? 1_000n * 10n ** BigInt(decimalsB));
+  const toy = toyA !== null && toyB !== null && toyB > 0n ? { a: toyA, b: toyB } : null;
+  const inA = toy ? toy.a : availableA;
+  const inB = toy ? toy.b : availableB;
+  const mostBoth = (() => {
+    if (!ratio || inA === null || inB === null) return null;
+    const bForA = match('a', inA)!;
+    return bForA <= inB ? { a: inA, b: bForA } : { a: match('b', inB)!, b: inB };
+  })();
+  const pourState: PourState = {
+    a: unitsA,
+    b: unitsB,
+    aDecimals: tokenA.decimals,
+    bDecimals: decimalsB,
+    availableA: inA,
+    availableB: inB,
+    price: ratio ? 1 / priceOf(ratio.a, ratio.b) : null,
+    linked: ratio !== null && (hasReserves || auto !== null || (boxes.a.trim() === '' && boxes.b.trim() === '')),
+    mostBoth,
+    match,
+  };
+  const onPour = (side: PourSide, next: { a?: bigint; b?: bigint }) => {
+    setDriving(side);
+    setAuto(next.a !== undefined && next.b !== undefined ? otherSide(side) : null);
+    setBoxes((was) => ({
+      a: next.a === undefined ? was.a : boxText(next.a, tokenA.decimals),
+      b: next.b === undefined ? was.b : boxText(next.b, decimalsB),
+    }));
+  };
+  const gate: PourGate = landed ? 'open' : holding ? 'mixing' : rising ? 'rising' : 'shut';
+  const needs = useRef<HTMLDivElement | null>(null);
+  const lines = useRef<HTMLDivElement | null>(null);
 
-        <p className="text-white/70 text-[11px] mb-4">
-          {mode === 'add'
-            ? 'Earn a cut of every swap through your pool. LP goes to your wallet.'
-            : 'Burn your LP for the two underlying tokens.'}
-        </p>
+  const opening = liq.isEmptyPool && liq.knownNewPool;
+  const poolShare = unitsA !== null && !liq.pairPending && !liq.reservesUnread ? liq.getPoolShare(boxes.a) : 0;
+  const shareText = opening ? '100%' : poolShare > 0 ? (poolShare < 0.01 ? '<0.01%' : `${poolShare.toFixed(2)}%`) : unitsA !== null && hasReserves ? '<0.01%' : '–';
+  const getLink = (t: TokenInfo | null): ReactNode =>
+    t && !t.isNative && swapTokensFor(chainId).some((x) => x.address.toLowerCase() === t.address.toLowerCase()) ? (
+      <Link to={`/swap?c=${chainId}&buy=${t.address}`} className="inline-flex items-center min-h-[44px] underline underline-offset-4 font-bold">
+        Get {t.symbol}
+      </Link>
+    ) : null;
 
-        {/* "Where did my LP go?" reassurance — shown whenever the user holds LP in this
-            pair, in both Add and Remove modes. Directly answers the most common support
-            question: the position is a token in your wallet, not lost. */}
-        {isConnected && liq.lpUnread && (
-          <div className="mb-4 rounded-xl p-3 text-[11px] text-amber-300" style={{ background: 'rgba(255,178,55,0.10)', border: '1px solid rgba(255,178,55,0.35)' }}>
-            Your LP balance could not be read. Any TGLP you hold is still in your
-            wallet and still redeemable.
-          </div>
-        )}
+  const coinChip = (side: PourSide) => {
+    const t = side === 'a' ? tokenA : tokenB;
+    return (
+      <button
+        type="button"
+        className="coin-chip"
+        style={{ '--hue': t ? pourHues(t.symbol, t.symbol).a : 44 } as CSSProperties}
+        onClick={() => setShowPicker(side)}
+        disabled={busy}
+        aria-label={t ? `${t.symbol}: change this coin` : 'Pick the other coin'}
+        data-testid={`liquidity-coin-${side}`}
+      >
+        {t && <CoinDisc symbol={t.symbol} logo={tokenArt(t) || null} />}
+        <span>{t ? t.symbol : 'Pick a coin'}</span>
+        <span aria-hidden="true" className="opacity-60">
+          ▾
+        </span>
+      </button>
+    );
+  };
 
-        {isConnected && hasLP && (
-          <div className="mb-4 rounded-xl p-3" style={{ background: 'rgba(16,185,129,0.07)', border: '1px solid rgba(16,185,129,0.22)' }}>
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-emerald-300 text-[12px] font-semibold">🌿 Your liquidity is safe</span>
-              <span className="text-white/70 text-[10px] font-mono">{formatTokenAmount(liq.lpBalanceFormatted)} TGLP</span>
-            </div>
-            <p className="text-white/75 text-[11px] leading-relaxed mb-2.5">
-              It&apos;s in your wallet as <span className="font-mono text-white">TGLP</span>. Wallets hide
-              tokens they don&apos;t recognize.
-              {yourUnderlying && (
-                <> Redeemable now for about{' '}
-                  <span className="text-white font-mono">{parseFloat(yourUnderlying.a).toFixed(4)} {tokenA.symbol}</span> +{' '}
-                  <span className="text-white font-mono">{parseFloat(yourUnderlying.b).toFixed(2)} {symB}</span>,
-                  and it earns a cut of every swap through the pool.</>
-              )}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <button onClick={addLpToWallet}
-                className="px-3 py-1.5 min-h-[34px] rounded-lg text-[11px] font-medium transition-colors"
-                style={{ background: 'var(--color-weed-20, rgba(45,139,78,0.25))', color: 'white', border: '1px solid var(--color-weed-60, rgba(45,139,78,0.55))' }}>
-                + Add TGLP to wallet
-              </button>
-              {mode === 'add' && (
-                <button onClick={() => setMode('remove')}
-                  className="px-3 py-1.5 min-h-[34px] rounded-lg text-[11px] font-medium text-white/80 hover:text-white transition-colors"
-                  style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.12)' }}>
-                  Withdraw it
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* F201: wrong-network banner. The form runs only where our venue is deployed
-            (Ethereum, Base, Robinhood Chain), so on any other chain pool data is empty
-            by design. Tell the user to switch rather than letting them read "No pool
-            exists" as the pair's truth. */}
-        {isConnected && !liq.onRightChain && (
-          <div className="mb-3 px-3 py-2 rounded-lg flex items-start gap-2"
-            style={{ background: 'rgba(255,178,55,0.10)', border: '1px solid rgba(255,178,55,0.35)' }}
-            role="alert">
-            <span className="text-warning text-[14px] leading-none mt-0.5" aria-hidden="true">&#9888;</span>
-            <div className="text-warning text-[11px] leading-snug">
-              <strong className="font-semibold">Wrong network</strong>{' — '}
-              switch to {VENUE_CHAIN_NAMES} to view pool data and add or remove liquidity.
-            </div>
-          </div>
-        )}
-
-        {!isConnected ? (
-          <div className="text-center py-8">
-            <p className="text-white/70 text-[13px] mb-4">Connect a wallet to add liquidity.</p>
-            {/* The form's own green button (as the swap's): RainbowKit still opens its list. */}
-            <ConnectButton.Custom>
-              {({ openConnectModal, mounted }) => (
+  const amountBox = (side: PourSide) => {
+    const t = side === 'a' ? tokenA : tokenB;
+    const text = boxes[side];
+    const balance = side === 'a' ? balanceA : balanceB;
+    const can = side === 'a' ? availableA : availableB;
+    const symbol = t?.symbol ?? 'Coin';
+    const allForGas = !!t?.isNative && balance !== null && balance > 0n && can === 0n;
+    const bad = t !== null && text.trim() !== '' && toUnits(text, t.decimals) === null && Number(text) !== 0;
+    return (
+      <div className="min-w-0">
+        <SheetField
+          label={`${symbol} to put in`}
+          hint={isConnected && t ? `You have ${balance === null ? '–' : coins(balance, side)}${allForGas ? ': the network fee needs it' : ''}` : undefined}
+          error={bad ? `Digits only, up to ${t.decimals} decimals` : null}
+        >
+          {(a11y) => (
+            <div className="flex flex-col">
+              <input
+                {...a11y}
+                className={`${inputCls} flex-1 min-w-0 disabled:opacity-50`}
+                style={inputStyle}
+                value={text}
+                onChange={(e) => fill(side, decimalCommaToPoint(e.target.value.trim(), text))}
+                placeholder="0.0"
+                inputMode="decimal"
+                spellCheck={false}
+                autoComplete="off"
+                disabled={!t || busy}
+              />
+              {can !== null && can > 0n && (
                 <button
                   type="button"
-                  onClick={openConnectModal}
-                  disabled={!mounted}
-                  className="w-full btn-primary min-h-[56px] text-[16px] font-extrabold rounded-2xl disabled:opacity-40"
-                  style={{ boxShadow: '0 8px 24px rgba(76,175,80,0.28)' }}
+                  className="self-start min-h-[44px] -mb-3 pr-3 text-[12px] font-bold text-white/85 underline underline-offset-4 disabled:opacity-50"
+                  aria-label={`Max ${symbol}`}
+                  disabled={busy}
+                  onClick={() => fill(side, boxText(can, decimalsOf(side)))}
                 >
-                  {CONNECT_ETHEREUM_WALLET}
+                  Max
                 </button>
               )}
-            </ConnectButton.Custom>
+            </div>
+          )}
+        </SheetField>
+        {balance === 0n && getLink(t)}
+      </div>
+    );
+  };
+
+  const slippage = (
+    <Stat label="Price slip" value={`${slippageBps / 100}%`}>
+      <p>If the price moves more than this before it lands, it is refused: nothing moves but the network fee.</p>
+      <div className="flex gap-1.5">
+        {SLIPPAGE_BPS.map((bps) => (
+          <button
+            key={bps}
+            type="button"
+            onClick={() => setSlippageBps(bps)}
+            aria-pressed={slippageBps === bps}
+            disabled={busy}
+            className="flex-1 min-h-[44px] rounded-lg text-[12px] text-white font-semibold"
+            style={{
+              background: slippageBps === bps ? 'var(--color-stan)' : 'rgba(0,0,0,0.45)',
+              border: `1px solid ${slippageBps === bps ? 'var(--color-stan)' : 'rgba(255,255,255,0.12)'}`,
+            }}
+          >
+            {bps / 100}%
+          </button>
+        ))}
+      </div>
+    </Stat>
+  );
+
+  // The wallet's own part of this pool, in every task: "where did my LP go?" is the commonest question.
+  const position = (
+    <>
+      {isConnected && liq.lpUnread && (
+        <Tell tone="warn" short="Your shares were not read">
+          <p>Any pool shares (TGLP) you hold are still in your wallet and can still be taken out. Reload to read them again.</p>
+        </Tell>
+      )}
+      {isConnected && hasLP && (
+        <Tell tone="good" testId="liquidity-position" short={`You hold ${toShare(liq.lpBalance, liq.lpTotalSupply)} of this pool`}>
+          <p>
+            Worth {coins(ofPool(liq.lpBalance, liq.reserveA), 'a')} {symA} and {coins(ofPool(liq.lpBalance, liq.reserveB), 'b')} {symB} now. It is{' '}
+            {formatTokenAmount(liq.lpBalanceFormatted)} TGLP in your own wallet. Wallets hide coins they do not know.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={addLpToWallet} className="btn-secondary min-h-[44px] px-4 text-[13px]">
+              Show TGLP in my wallet
+            </button>
+            {!removing && (
+              <button type="button" onClick={() => choose('remove')} className="btn-secondary min-h-[44px] px-4 text-[13px]">
+                Take it out
+              </button>
+            )}
           </div>
-        ) : mode === 'add' ? (
-          <>
-            {/* Token A */}
-            <div className="mb-2">
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-white/70 text-[11px]">Token A</span>
-                <span className="text-white/70 text-[10px] font-mono">Balance: {balanceAKnown ? balanceADisplay.toFixed(4) : '–'}</span>
-              </div>
-              <div className="flex items-center gap-3 rounded-xl p-3" style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.10)' }}>
-                <button onClick={() => setShowPicker('A')} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg min-h-[36px] hover:bg-white/5 transition-colors">
-                  {tokenArt(tokenA) && <img src={tokenArt(tokenA)} alt="" className="w-5 h-5 rounded-full object-cover" />}
-                  <span className="text-white font-medium text-[14px]">{tokenA.symbol}</span>
-                  <span className="text-white/70">▾</span>
-                </button>
-                <input type="number" inputMode="decimal" placeholder="0.0" value={amountA}
-                  onChange={e => handleAmountAChange(e.target.value)} onKeyDown={blockNegativeKey}
-                  className="flex-1 bg-transparent text-right text-white text-[18px] font-mono outline-none min-w-0" />
-              </div>
-            </div>
+        </Tell>
+      )}
+    </>
+  );
 
-            <div className="flex justify-center -my-0.5 relative z-10">
-              <div className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: 'var(--color-weed-20, rgba(45,139,78,0.25))', border: '1px solid var(--color-weed-60, rgba(45,139,78,0.60))' }}>
-                <span className="text-white text-[16px] leading-none">+</span>
-              </div>
-            </div>
+  /*
+   * The one last button. `data-testid="liquidity-submit"` is on every form it takes with a wallet (off with its reason,
+   * an approval, the hold) because they share one position and swap in and out by state: e2e/liquidity.spec.ts finds it
+   * by that. Keep the attribute on every branch; a branch without it makes the spec skip that state.
+   */
+  const cta = 'w-full btn-primary min-h-[52px] text-[15px] font-extrabold rounded-xl disabled:opacity-40';
+  const submit = !isConnected ? (
+    // The form's own green button (as the swap's): RainbowKit still opens its list.
+    <ConnectButton.Custom>
+      {({ openConnectModal, mounted }) => (
+        <button type="button" onClick={openConnectModal} disabled={!mounted} className={cta}>
+          {CONNECT_ETHEREUM_WALLET}
+        </button>
+      )}
+    </ConnectButton.Custom>
+  ) : !tokenB ? (
+    <button type="button" data-testid="liquidity-submit" onClick={() => setShowPicker('b')} className={cta}>
+      Pick the other coin
+    </button>
+  ) : off !== null && !holding ? (
+    <button type="button" data-testid="liquidity-submit" disabled className={cta}>
+      {off}
+    </button>
+  ) : step && !holding ? (
+    <div className="space-y-1">
+      <button
+        type="button"
+        data-testid="liquidity-submit"
+        className={cta}
+        disabled={busy || justApproved}
+        onClick={() => {
+          setAct('approve');
+          step.run();
+        }}
+      >
+        {liq.isPending ? 'Confirm in wallet…' : liq.isConfirming ? 'Approving…' : justApproved ? 'Approved. One moment…' : `Approve ${step.symbol}`}
+      </button>
+      <p className="text-white/70 text-[12px]" data-testid="liquidity-step">
+        {steps.length > 1 ? `${steps.length} approvals, then the hold.` : 'One approval, then the hold.'} Allows exactly {step.amount}; nothing moves yet.
+      </p>
+    </div>
+  ) : (
+    <HoldButton
+      key={task}
+      testId="liquidity-submit"
+      label={removing ? 'Hold to take it out' : opening ? 'Hold to open the pool' : 'Hold to add liquidity'}
+      busyLabel={holding ? (liq.isPending ? 'Confirm in wallet…' : removing ? 'Taking it out…' : opening ? 'Opening…' : 'Adding…') : null}
+      className={cta}
+      lines={lines}
+      armedFor={[address, chainId, tokenA.address, tokenB?.address, removing ? lpOut : `${unitsA}:${unitsB}:${openingFee}`, slippageBps].join('|')}
+      onPress={(what) => setRising(what === 'begin')}
+      onHeld={() => {
+        setKept(removing ? null : pourLevels(pourState));
+        setAct(removing ? 'remove' : 'add');
+        if (removing) liq.removeLiquidity(lpOutText, slippageBps);
+        else liq.addLiquidity(boxes.a, boxes.b, slippageBps);
+      }}
+    />
+  );
 
-            {/* Token B */}
-            <div className="mb-3">
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-white/70 text-[11px]">Token B</span>
-                <span className="text-white/70 text-[10px] font-mono">Balance: {balanceBKnown ? balanceBDisplay.toFixed(4) : '–'}</span>
-              </div>
-              <div className="flex items-center gap-3 rounded-xl p-3" style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.10)' }}>
-                <button onClick={() => setShowPicker('B')} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg min-h-[36px] hover:bg-white/5 transition-colors">
-                  {tokenArt(tokenB) && <img src={tokenArt(tokenB)} alt="" className="w-5 h-5 rounded-full object-cover" />}
-                  <span className="text-white font-medium text-[14px]">{tokenB?.symbol ?? 'Select'}</span>
-                  <span className="text-white/70">▾</span>
-                </button>
-                <input type="number" inputMode="decimal" placeholder="0.0" value={amountB}
-                  onChange={e => handleAmountBChange(e.target.value)} onKeyDown={blockNegativeKey}
-                  disabled={!tokenB}
-                  className="flex-1 bg-transparent text-right text-white text-[18px] font-mono outline-none min-w-0" />
-              </div>
-            </div>
+  const landedLine = landed && (
+    <div className="space-y-2" data-testid="liquidity-landed">
+      <p role="status" className="text-emerald-300 text-[15px] font-bold">
+        {landed.removed ? 'Out, and in your wallet.' : 'You’re in.'}{' '}
+        <span className="text-[13px] font-medium">
+          Confirmed!{' '}
+          <a href={getTxUrl(chainId, landed.hash)} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+            View on Explorer
+          </a>
+        </span>
+      </p>
+      <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={again}>
+        {landed.removed ? 'Take out more' : 'Add more'}
+      </button>
+    </div>
+  );
 
-            {/* The market price a new pool can open at. Drawn only once the pool is known to
-                be new (market.price is 'off' otherwise). */}
-            {market.price.kind !== 'off' && (
-              <div data-testid="liquidity-market" className="mb-3 rounded-lg p-3 text-[11px] space-y-2"
-                style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.12)' }}>
-                <p className="text-white/80">
-                  {market.price.kind === 'reading' && <>Market price: reading Uniswap V2 on {marketChain}…</>}
-                  {market.price.kind === 'none' && <>No Uniswap V2 pool for {pairLabel} on {marketChain}, so there is no market price to match. You set the first price yourself.</>}
-                  {market.price.kind === 'unread' && <>The market price could not be read from Uniswap V2 on {marketChain}.</>}
-                  {market.price.kind === 'ok' && <>Market price (Uniswap V2 on {marketChain}): <span className="text-white font-mono">1 {tokenA.symbol} = {formatMarketPrice(marketPrice)} {symB}</span></>}
-                </p>
-                {market.price.kind === 'ok' && (
-                  <button type="button" data-testid="liquidity-match" onClick={matchMarket} disabled={matchFrom === null}
-                    className="w-full py-2 min-h-[40px] rounded-lg text-[12px] font-medium text-white transition-colors disabled:opacity-50"
-                    style={{ background: 'var(--color-purple-40)', border: '1px solid var(--color-purple-60)' }}>
-                    {matchFrom === null ? 'Type an amount to match the market price' : 'Match the market price'}
-                  </button>
-                )}
-                {market.price.kind === 'unread' && (
-                  <button type="button" onClick={market.readAgain}
-                    className="w-full py-2 min-h-[40px] rounded-lg text-[12px] font-medium text-white"
-                    style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.12)' }}>
+  const offList = [tokenA, tokenB].filter(
+    (t): t is TokenInfo => t !== null && !t.isNative && !curatedTokens.some((x) => x.address.toLowerCase() === t.address.toLowerCase()),
+  );
+
+  const removeForm = (
+    <>
+      {position}
+      {!liq.pairExists && !liq.pairPending && liq.pairAddress === null && tokenB && <Tell tone="warn" short={`No ${symA} / ${symB} pool here`} />}
+      {!landed && (
+        <>
+          {hasLP && (
+            <DrainTank
+              a={{ symbol: symA, logo: tokenArt(tokenA) || null }}
+              b={{ symbol: tokenB?.symbol ?? '?', logo: tokenB ? tokenArt(tokenB) || null : null }}
+              out={removeBps.bps === null ? 0 : Number(removeBps.bps) / 10_000}
+              testId="liquidity-drain"
+            />
+          )}
+          <PercentPicker valueBps={removeBps.bps} onChange={setRemoveBps} disabled={!hasLP || busy} />
+          <div ref={lines} className="space-y-1" data-testid="liquidity-back">
+            {lpOut > 0n && !liq.reservesUnread && (
+              <>
+                <SheetRow label={`${symA} back`} value={`about ${coins(ofPool(lpOut, liq.reserveA), 'a')}`} />
+                <SheetRow label={`${symB} back`} value={`about ${coins(ofPool(lpOut, liq.reserveB), 'b')}`} />
+              </>
+            )}
+          </div>
+          <StatGrid>{slippage}</StatGrid>
+        </>
+      )}
+    </>
+  );
+
+  const addForm = (
+    <>
+      <Pour
+        tall
+        state={pourState}
+        a={{ symbol: symA, logo: tokenArt(tokenA) || null, amount: boxes.a === '' ? `No ${symA}` : `${boxes.a} ${symA}` }}
+        b={{ symbol: tokenB?.symbol ?? '?', logo: tokenB ? tokenArt(tokenB) || null : null, amount: boxes.b === '' ? `No ${symB}` : `${boxes.b} ${symB}` }}
+        gate={gate}
+        kept={landed || busy ? ((landed || act === 'add' ? kept : null) ?? pourLevels(pourState)) : null}
+        onAmounts={onPour}
+        onBlocked={() => {
+          // A tap with nothing behind it: the coin that is missing, or the boxes that say what the wallet has.
+          if (!tokenB) setShowPicker('b');
+          else bringIntoView(needs.current, { block: 'center' });
+        }}
+        testId="liquidity-pour"
+      />
+      {landed ? (
+        position
+      ) : (
+        <>
+          <div ref={needs} className="pour-boxes">
+            {amountBox('a')}
+            {amountBox('b')}
+          </div>
+
+          {(balanceAUnread || balanceBUnread) && (
+            <Tell
+              testId="liquidity-balance-unread"
+              tone="warn"
+              short={`${[balanceAUnread && symA, balanceBUnread && symB].filter(Boolean).join(' and ')} balance not read`}
+            >
+              <p>It could not be read just now. This does not mean you hold none. Reload before adding.</p>
+            </Tell>
+          )}
+          {liq.reservesUnread && (
+            <Tell tone="warn" short="This pool was not read">
+              <p>Its price and your share are unknown until it is. It is not an empty pool. Reload before adding.</p>
+            </Tell>
+          )}
+
+          {/* The market price a new pool can open at. Drawn only once the pool is known to
+              be new (market.price is 'off' otherwise). */}
+          {market.price.kind !== 'off' && (
+            <PriceNeedle
+              testId="liquidity-market"
+              gap={marketGapBps === null ? null : marketGapBps / 10_000}
+              band={WARN_BPS / 10_000}
+              price={unitsA !== null && unitsB !== null ? `1 ${symA} = ${plainNumber(priceOf(unitsA, unitsB))} ${symB}` : 'Pour both coins to set the price'}
+              onSnap={market.price.kind === 'ok' ? () => matchFrom && fill(matchFrom, boxes[matchFrom], true) : undefined}
+              snapOff={matchFrom === null || busy}
+              snapTestId="liquidity-match"
+            >
+              {market.price.kind === 'reading' && <Tell short="Reading the market price…" />}
+              {market.price.kind === 'ok' && (
+                <Tell short={`Market: 1 ${symA} = ${plainNumber(marketPrice)} ${symB}`}>
+                  <p>
+                    From the Uniswap V2 pool {shortenAddress(market.price.pair)} on {marketChain}, which holds{' '}
+                    {formatTokenAmount(formatUnits(market.price.reserveA, tokenA.decimals))} {symA} and {formatTokenAmount(formatUnits(market.price.reserveB, decimalsB))}{' '}
+                    {symB}. A small pool&apos;s price can be far off: check it before you open.
+                  </p>
+                </Tell>
+              )}
+              {market.price.kind === 'none' && (
+                <Tell tone="warn" short="No market price: you set the first price">
+                  <p>
+                    There is no Uniswap V2 pool for {symA}/{symB} on {marketChain} to compare with. Your two amounts set the price.
+                  </p>
+                </Tell>
+              )}
+              {market.price.kind === 'unread' && (
+                <Tell tone="warn" short="Market price not read: yours is not checked">
+                  <p>Uniswap V2 on {marketChain} did not answer.</p>
+                  <button type="button" className="min-h-[44px] font-bold underline underline-offset-4" onClick={market.readAgain}>
                     Read the market price again
                   </button>
-                )}
-                {marketGapBps !== null && (
-                  <p data-testid="liquidity-market-gap" className={Math.abs(marketGapBps) >= WARN_BPS ? 'text-amber-300' : 'text-white/80'}>
-                    {Math.abs(marketGapBps) < MATCHES_BPS
-                      ? 'Your price matches the market.'
-                      : <>Your price is {(Math.abs(marketGapBps) / 100).toFixed(1)}% {marketGapBps > 0 ? 'above' : 'below'} the market.{Math.abs(marketGapBps) >= WARN_BPS && ' Traders will trade your pool back to the market price, and you lose the difference.'}</>}
-                  </p>
-                )}
-                {market.price.kind === 'ok' && (
-                  <FinePrint summary="Where this price comes from">
-                    <p>
-                      The Uniswap V2 pool {shortenAddress(market.price.pair)} on {marketChain}, which
-                      holds {formatTokenAmount(formatUnits(market.price.reserveA, tokenA.decimals))} {tokenA.symbol} and{' '}
-                      {formatTokenAmount(formatUnits(market.price.reserveB, decimalsB))} {symB}. It is the pool our
-                      swap compares against. A small pool&apos;s price can be far off: check it before you add.
-                    </p>
-                  </FinePrint>
-                )}
-              </div>
-            )}
+                </Tell>
+              )}
+              {marketGapBps !== null && (
+                <Tell
+                  testId="liquidity-market-gap"
+                  tone={Math.abs(marketGapBps) >= WARN_BPS ? 'warn' : 'good'}
+                  short={
+                    Math.abs(marketGapBps) < MATCHES_BPS
+                      ? 'Your price matches the market'
+                      : `Your price is ${(Math.abs(marketGapBps) / 100).toFixed(1)}% ${marketGapBps > 0 ? 'above' : 'below'} the market`
+                  }
+                >
+                  {Math.abs(marketGapBps) >= WARN_BPS && <p>Traders will trade your pool back to the market price, and you lose the difference.</p>}
+                </Tell>
+              )}
+            </PriceNeedle>
+          )}
+          {hasReserves && (
+            <p className="text-white text-[14px] font-bold tabular-nums text-center pt-2" data-testid="liquidity-pool-price">
+              1 {symA} = {plainNumber(priceOf(liq.reserveA, liq.reserveB))} {symB}
+            </p>
+          )}
 
-            {/* Pool stats — transparent so the page background shows through */}
-            {liq.pairExists && !liq.isEmptyPool && (
-              <div className="mb-3 rounded-lg p-3 text-[11px]" style={{ background: 'transparent', border: '1px solid rgba(16,185,129,0.18)' }}>
-                <div className="flex justify-between text-white/70 mb-1">
-                  <span>Your share of the pool</span>
-                  <span className="text-emerald-400 font-mono">{poolShare.toFixed(4)}%</span>
-                </div>
-                <div className="flex justify-between text-white/70 mb-1">
-                  <span>Rate</span>
-                  <span className="text-white font-mono" title={liq.priceRatio > 0 ? `${liq.priceRatio.toFixed(8)} ${symB} per 1 ${tokenA.symbol}` : ''}>
-                    1 {tokenA.symbol} {liq.priceRatio > 0 ? '≈' : '='} {liq.priceRatio > 0 ? formatNumber(liq.priceRatio, 4) : '—'} {symB}
-                  </span>
-                </div>
-                <div className="flex justify-between text-white/70">
-                  <span>Your LP tokens</span>
-                  <span className="text-white font-mono">{formatTokenAmount(liq.lpBalanceFormatted)}</span>
-                </div>
-              </div>
-            )}
-
-            {liq.reservesUnread && (
-              <div className="mb-3 px-3 py-2 rounded-lg text-[11px] text-amber-300" style={{ background: 'rgba(255,178,55,0.10)', border: '1px solid rgba(255,178,55,0.35)' }}>
-                This pair&apos;s reserves could not be read, so price and share are unknown.
-                Reload before adding; it is not an empty pool.
-              </div>
-            )}
-
-            {(balanceAUnread || balanceBUnread) && (
-              <div data-testid="liquidity-balance-unread" className="mb-3 px-3 py-2 rounded-lg text-[11px] text-amber-300" style={{ background: 'rgba(255,178,55,0.10)', border: '1px solid rgba(255,178,55,0.35)' }}>
-                Your {[balanceAUnread && tokenA.symbol, balanceBUnread && symB].filter(Boolean).join(' and ')} balance
-                could not be read. This is not a statement that you hold none; reload before adding.
-              </div>
-            )}
-
-            {liq.isEmptyPool && amountA && amountB && (
-              <div className="mb-3 px-3 py-2 rounded-lg text-[11px] text-amber-400" style={{ background: 'rgba(255,178,55,0.08)', border: '1px solid rgba(255,178,55,0.25)' }}>
-                New field — you're the first farmer. You set the initial price and own 100% of the crop.
-              </div>
-            )}
-
-            {/* Owner ruling 2026-10-25: opening a pool costs 0.006 ETH. Shown before any
-                amount is typed, so the cost is known before the wallet asks for it. */}
+          {/* The numbers, each with its own words one press away. How a provider earns and what the venue keeps stay in view. */}
+          {tokenB && <StatGrid>
             {liq.opensPoolWithFee && (
-              <div data-testid="liquidity-opening-fee" className="mb-3 px-3 py-2 rounded-lg text-[11px] text-white/85" style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.15)' }}>
-                {liq.openingFeeWei !== undefined
-                  ? <>Opening this pool costs {formatEther(liq.openingFeeWei)} ETH, paid to the Tegridy treasury on top of your deposit.</>
-                  : liq.openingFeeUnread
-                    ? <>The pool-opening fee could not be read. Reload before opening this pool.</>
-                    : <>Reading the pool-opening fee…</>}
-                <FinePrint summary="About this fee">
-                  <p>
-                    Only the deposit that opens a pool pays it. Adding to a pool that is already
-                    open costs nothing extra. The fee is not part of your liquidity, and it does not
-                    come back when you remove liquidity.
-                  </p>
-                </FinePrint>
-              </div>
-            )}
-
-            {/* Slippage */}
-            <div className="mb-4">
-              <span className="text-white/70 text-[11px] mb-1.5 block">Crop windstorm tolerance</span>
-              <div className="flex gap-1.5">
-                {SLIPPAGE_BPS.map(bps => (
-                  <button key={bps} onClick={() => setSlippageBps(bps)} aria-pressed={slippageBps === bps}
-                    className="flex-1 py-2 min-h-[40px] rounded-lg text-[11px] font-medium transition-all"
-                    style={{
-                      background: slippageBps === bps ? 'var(--color-purple-40)' : 'rgba(0,0,0,0.35)',
-                      color: 'white',
-                      border: slippageBps === bps ? '1px solid var(--color-purple-60)' : '1px solid rgba(255,255,255,0.12)',
-                    }}>
-                    {(bps / 100).toFixed(1)}%
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* AUDIT LP-UX: impermanent-loss disclosure. The add-liquidity
-                flow used to ship users into an AMM LP position without any
-                mention of IL risk. Only shown once the user has entered
-                non-trivial amounts on an existing pair — first-pool seeders
-                already see a separate "you set the initial price" banner
-                above, and showing two risk callouts stacked is noise. */}
-            {liq.pairExists && !liq.isEmptyPool && amountA && amountB &&
-             parseFloat(amountA) > 0 && parseFloat(amountB) > 0 && (
-              <div
-                role="note"
-                className="mb-4 px-3 py-2.5 rounded-lg text-[11.5px] leading-relaxed"
-                style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.25)' }}
+              <Stat
+                testId="liquidity-opening-fee"
+                label="To open"
+                value={liq.openingFeeWei !== undefined ? `${formatEther(liq.openingFeeWei)} ETH` : liq.openingFeeUnread ? 'not read' : 'reading…'}
+                unit={liq.openingFeeWei !== undefined ? 'to the venue' : undefined}
               >
-                <p className="text-amber-300 font-semibold mb-0.5">Heads up — impermanent loss</p>
-                <p className="text-white/80">
-                  LP positions lose value vs. just holding the two tokens when their
-                  price ratio diverges.
+                <p>
+                  Paid once to the venue&apos;s treasury by whoever opens the pool, on top of the deposit and not part of it. It does not come back when you take your money
+                  out. Adding to a pool that is already open costs nothing extra.
                 </p>
-                <FinePrint summary="How much">
-                  <p>
-                    A 2× move one way costs you ~5.7% vs. holding; a 4× move costs ~20%.
-                    Fees earned must outweigh this drift for the position to be net
-                    profitable. Don&apos;t LP volatile pairs with funds you need short-term.
-                  </p>
-                </FinePrint>
-              </div>
+              </Stat>
             )}
+            <Stat label="Your share" value={shareText} unit="of the pool">
+              <p>Your part after this add. It falls as others add, and you earn that part of every trade&apos;s fee.</p>
+            </Stat>
+            <Stat label="Providers earn" value={EARN[liq.venueCut]} unit="of each trade">
+              <p>
+                The pool takes 0.3% of each trade.{' '}
+                {liq.venueCut === 'off'
+                  ? 'The venue has not switched its part on here yet, so providers keep all of it for now. Once it does, they keep 0.25%.'
+                  : 'Providers split 0.25% by their share, and all 0.3% until the venue switches its part on.'}{' '}
+                It stays in the pool and comes out with your money.
+              </p>
+            </Stat>
+            <Stat label="Venue keeps" value={VENUE[liq.venueCut]} unit="of each trade">
+              <p>One sixth of the pool&apos;s fee, once the venue has switched this pool on. It also earns its own fee on swaps made through this site.</p>
+            </Stat>
+            {hasReserves && slippage}
+          </StatGrid>}
 
-            {/* Action cascade.
-                `data-testid="liquidity-submit"` is on all FIVE actions below (approve A,
-                approve B, add, approve LP, remove) because they share one position and
-                swap in and out by state. e2e/liquidity.spec.ts used to find this button
-                as `button:not([aria-pressed])` + `.last()`, which resolved correctly but
-                POSITIONALLY — appending any button here would have silently retargeted
-                the spec's submit onto something else and it would have gone on passing.
-                Keep the attribute on every branch; a branch without it makes the spec
-                skip that state. */}
-            {needsApproveA ? (
-              <button data-testid="liquidity-submit" onClick={() => liq.approveTokenA(amountA)} disabled={liq.isPending || liq.isConfirming}
-                className="w-full btn-primary py-3 min-h-[48px] text-[14px] font-semibold rounded-xl">
-                {liq.isPending ? 'Granting permission…' : `Approve ${tokenA.symbol}`}
-              </button>
-            ) : needsApproveB ? (
-              <button data-testid="liquidity-submit" onClick={() => liq.approveTokenB(amountB)} disabled={liq.isPending || liq.isConfirming}
-                className="w-full btn-primary py-3 min-h-[48px] text-[14px] font-semibold rounded-xl">
-                {liq.isPending ? 'Granting permission…' : `Approve ${symB}`}
-              </button>
-            ) : (
-              <button data-testid="liquidity-submit" onClick={() => liq.addLiquidity(amountA, amountB, slippageBps)}
-                disabled={liq.isPending || liq.isConfirming || !amountA || !amountB || parseFloat(amountA) <= 0 || parseFloat(amountB) <= 0 || balanceUnknown || insufficientA || insufficientB || insufficientFee || openingFeePending}
-                className="w-full btn-primary py-3 min-h-[48px] text-[14px] font-semibold rounded-xl disabled:opacity-40">
-                {liq.isPending ? 'Confirm in wallet…'
-                  : liq.isConfirming ? 'Adding…'
-                  : !tokenB ? 'Pick token B'
-                  : !amountA || !amountB ? 'Enter amounts'
-                  : !balanceAKnown ? (balanceAUnread ? `${tokenA.symbol} balance unavailable — reload` : `Reading ${tokenA.symbol} balance…`)
-                  : !balanceBKnown ? (balanceBUnread ? `${symB} balance unavailable — reload` : `Reading ${symB} balance…`)
-                  : feeNeedsOwnBalance && !nativeBalanceFee ? 'Reading ETH balance…'
-                  : openingFeePending ? (liq.openingFeeUnread ? 'Opening fee unavailable. Reload' : 'Reading the opening fee…')
-                  : insufficientA ? (tokenA.isNative && openingFee > 0n ? `Not enough ETH (incl. ${formatEther(openingFee)} ETH to open)` : `Not enough ${tokenA.symbol}`)
-                  : insufficientB ? (tokenB?.isNative && openingFee > 0n ? `Not enough ETH (incl. ${formatEther(openingFee)} ETH to open)` : `Not enough ${symB}`)
-                  : insufficientFee ? `Not enough ETH for the ${formatEther(openingFee)} ETH opening fee`
-                  : liq.opensPoolWithFee ? `Open pool (+${formatEther(openingFee)} ETH)`
-                  : 'Add liquidity'}
-              </button>
-            )}
-          </>
-        ) : (
-          // REMOVE MODE
-          <>
-            <div className="mb-3 rounded-xl p-3" style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.10)' }}>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-white/70 text-[11px]">Your LP in {tokenA.symbol} / {symB}</span>
-                <span className="text-white/70 text-[10px] font-mono">{formatTokenAmount(liq.lpBalanceFormatted)} LP</span>
-              </div>
-              <div className="flex items-baseline gap-2">
-                <span className="text-white text-[24px] font-mono">{removePct}%</span>
-                <span className="text-white/50 text-[11px]">of your position</span>
-              </div>
-              <input type="range" min="0" max="100" value={removePct} aria-label="Remove percentage"
-                onChange={e => setRemovePct(parseInt(e.target.value))}
-                disabled={!hasLP}
-                className="w-full mt-2 accent-purple-500" />
-              <div className="flex mt-1.5 gap-1.5">
-                {[25, 50, 75, 100].map(pct => (
-                  <button key={pct} onClick={() => setRemovePct(pct)} disabled={!hasLP} aria-pressed={removePct === pct}
-                    className="flex-1 py-1.5 min-h-[36px] rounded-lg text-[10px] font-medium transition-all disabled:opacity-40"
-                    style={{
-                      background: removePct === pct ? 'var(--color-purple-40)' : 'rgba(0,0,0,0.45)',
-                      color: 'white',
-                      border: removePct === pct ? '1px solid var(--color-purple-60)' : '1px solid rgba(255,255,255,0.10)',
-                    }}>
-                    {pct}%
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {removePct > 0 && hasLP && (
-              <div className="mb-3 px-3 py-2 rounded-lg text-[11px]" style={{ background: 'rgba(139,92,246,0.06)', border: '1px solid rgba(139,92,246,0.18)' }}>
-                <div className="text-white/70 mb-1.5">You'll get back</div>
-                <div className="flex justify-between text-white font-mono text-[12px]">
-                  <span>{tokenA.symbol}</span>
-                  <span>~{parseFloat(expectedRemoveA).toFixed(6)}</span>
-                </div>
-                <div className="flex justify-between text-white font-mono text-[12px] mt-0.5">
-                  <span>{symB}</span>
-                  <span>~{parseFloat(expectedRemoveB).toFixed(6)}</span>
-                </div>
-              </div>
-            )}
-
-            {/* Slippage for remove */}
-            <div className="mb-4">
-              <span className="text-white/70 text-[11px] mb-1.5 block">Slippage tolerance</span>
-              <div className="flex gap-1.5">
-                {SLIPPAGE_BPS.map(bps => (
-                  <button key={bps} onClick={() => setSlippageBps(bps)} aria-pressed={slippageBps === bps}
-                    className="flex-1 py-2 min-h-[40px] rounded-lg text-[11px] font-medium transition-all"
-                    style={{
-                      background: slippageBps === bps ? 'var(--color-purple-40)' : 'rgba(0,0,0,0.35)',
-                      color: 'white',
-                      border: slippageBps === bps ? '1px solid var(--color-purple-60)' : '1px solid rgba(255,255,255,0.12)',
-                    }}>
-                    {(bps / 100).toFixed(1)}%
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {!liq.pairExists ? (
-              <div className="mb-3 px-3 py-2 rounded-lg text-[11px] text-amber-400" style={{ background: 'rgba(255,178,55,0.08)', border: '1px solid rgba(255,178,55,0.25)' }}>
-                No pool exists for this pair yet. Switch to Add to open one.
-              </div>
-            ) : liq.lpUnread ? (
-              <div className="mb-3 px-3 py-2 rounded-lg text-[11px] text-amber-300" style={{ background: 'rgba(255,178,55,0.10)', border: '1px solid rgba(255,178,55,0.35)' }}>
-                Your LP balance could not be read. This is not a statement that you hold
-                none. Reload; the controls stay disabled until the balance is known.
-              </div>
-            ) : !hasLP ? (
-              <div className="mb-3 px-3 py-2 rounded-lg text-[11px] text-white/60" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.10)' }}>
-                You don't hold any LP for this pair.
-              </div>
-            ) : null}
-
-            {hasLP && (
-              needsApproveLP ? (
-                <button data-testid="liquidity-submit" onClick={() => liq.approveLP(lpRemoveAmount)} disabled={liq.isPending || liq.isConfirming || removePct === 0}
-                  className="w-full btn-primary py-3 min-h-[48px] text-[14px] font-semibold rounded-xl disabled:opacity-40">
-                  {liq.isPending ? 'Granting permission…' : 'Approve LP'}
-                </button>
-              ) : (
-                <button data-testid="liquidity-submit" onClick={() => liq.removeLiquidity(lpRemoveAmount, slippageBps)}
-                  disabled={liq.isPending || liq.isConfirming || removePct === 0}
-                  className="w-full btn-primary py-3 min-h-[48px] text-[14px] font-semibold rounded-xl disabled:opacity-40">
-                  {liq.isPending ? 'Confirm in wallet…'
-                    : liq.isConfirming ? 'Removing…'
-                    : removePct === 0 ? 'Move the slider'
-                    : 'Remove liquidity'}
-                </button>
-              )
-            )}
-          </>
-        )}
-
-        {/* `isLiquidityReceipt` bars an APPROVAL from rendering this — see the note in
-            useAddLiquidity. "Confirmed!" under a form that still has an unsent add is
-            the "looks finished but it's only an approval" read FarmPage already closed. */}
-        {liq.isSuccess && liq.hash && liq.isLiquidityReceipt && (
-          <div className="mt-3 text-center text-emerald-400 text-[12px]">
-            Confirmed! <a href={getTxUrl(chainId, liq.hash)} target="_blank" rel="noopener noreferrer" className="underline">View on Explorer</a>
+          {liq.pairExists && liq.venueCut === 'off' && (
+            <Tell tone="warn" short="New pool: this site sends it no swaps yet">
+              <p>The venue switches each new pool on itself. Until then trades reach it only from elsewhere, so it may earn little.</p>
+            </Tell>
+          )}
+          {/* AUDIT LP-UX: the impermanent-loss disclosure, in view on every add. */}
+          <div role="note">
+            <Tell tone="warn" short="If the price moves, you can end with less than holding both">
+              <p>
+                The pool sells the coin that rises for the one that falls. Price doubled or halved: about 5.7% less than holding. Four times or a quarter: 20% less. Fees
+                may make up for it, or not. Only add what you can afford to lose.
+              </p>
+            </Tell>
           </div>
-        )}
+          {position}
+
+          <div ref={lines} className="space-y-1" data-testid="liquidity-lines">
+            {unitsA !== null && unitsB !== null && tokenB && (
+              <>
+                <SheetRow label={`${symA} in`} value={boxes.a} />
+                <SheetRow label={`${symB} in`} value={boxes.b} />
+                {openingFee > 0n && <SheetRow label="To open, on top" value={feeWords} />}
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </>
+  );
+
+  const form = (
+    <div className="space-y-3">
+      <div data-testid="lp-tasks">
+        <div className="flex gap-2" role="group" aria-label="What do you want to do?">
+          {TASKS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              data-n={t.n}
+              className={`${task === t.id ? 'btn-primary' : 'btn-secondary'} flex-1 min-w-0 min-h-[48px] px-2 text-[13px] leading-tight`}
+              aria-pressed={task === t.id}
+              onClick={() => choose(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {showPicker && (
-        <TokenSelectModal
-          open={true}
-          onClose={() => setShowPicker(null)}
-          onSelect={handleTokenPick}
-          disabledAddress={showPicker === 'A' ? tokenB?.address : tokenA.address}
-          customTokens={customTokens}
-          tokens={curatedTokens}
-          chainId={chainId}
-          onAddCustomToken={handleAddCustom}
-        />
+      {/* F201: the form runs only where our venue is deployed, so on any other chain its reads are empty by design.
+          Said, rather than letting "no pool" read as the pair's truth. */}
+      {isConnected && !liq.onRightChain && (
+        <div role="alert">
+          <Tell tone="warn" short="Wrong network">
+            <p>Switch to {VENUE_CHAIN_NAMES} to see pools and add or remove.</p>
+          </Tell>
+        </div>
       )}
+
+      <div className="coin-chips" role="group" aria-label="The two coins">
+        {coinChip('a')}
+        {coinChip('b')}
+      </div>
+      {/* A coin off our list: its ticker is its own claim, so its whole address is said with it. */}
+      {offList.map((t) => (
+        <p key={t.address} className="text-white/70 text-[11px] [overflow-wrap:anywhere]">
+          {t.symbol} <span className="font-mono">{t.address}</span>
+        </p>
+      ))}
+
+      {removing ? removeForm : addForm}
+      {landedLine || submit}
+    </div>
+  );
+
+  return (
+    <div className="relative" data-testid="liquidity-form" data-task={task}>
+      {onSheet ? (
+        form
+      ) : (
+        <>
+          <div className="absolute inset-0 rounded-2xl overflow-hidden pointer-events-none" aria-hidden="true">
+            <ArtImg pageId="liquidity-tab" idx={0} alt="" className="w-full h-full object-cover opacity-100" loading="lazy" />
+          </div>
+          <div className="relative p-5">{form}</div>
+        </>
+      )}
+
+      {/* On the body: the sheet's card is its own stacking context, which would hold the picker under the tab strip. */}
+      {showPicker &&
+        createPortal(
+          <TokenSelectModal
+            open={true}
+            onClose={() => setShowPicker(null)}
+            onSelect={handleTokenPick}
+            disabledAddress={showPicker === 'a' ? tokenB?.address : tokenA.address}
+            customTokens={customTokens}
+            tokens={curatedTokens}
+            chainId={chainId}
+            onAddCustomToken={handleAddCustom}
+          />,
+          document.body,
+        )}
     </div>
   );
 }

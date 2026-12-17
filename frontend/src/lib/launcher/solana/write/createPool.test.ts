@@ -64,7 +64,8 @@ import {
   legacyTx,
 } from './testkit.fixture';
 import type { IntentStep, LpCreateSummary, LpOpenGate, PreparedTx, TierTerms, WriteRpc } from './types';
-import { SOL_QUOTE } from '../../../solana/lp/quotes';
+import { SOL_QUOTE, withdrawOnlyRefusal } from '../../../solana/lp/quotes';
+import { whileDelisted } from '../../../solana/lp/delisted.fixture';
 
 const W = (c: FakeChain) => c as unknown as WriteRpc;
 const ME = Keypair.generate().publicKey;
@@ -105,7 +106,7 @@ const NO_MARKET_OPENING =
 const COPY_OPENING =
   'It calls itself by a well-known token’s name but has a different mint, so it is not that token. If the copy turns out to be worth nothing, so is your share of the pool you open.';
 const FREEZE_OPENING =
-  'Its creator can freeze the vault of the pool you open, and while it is frozen nobody can take liquidity out, you included. They can also freeze your own account for the token.';
+  'Its creator can freeze it inside the pool you open, and while it is frozen nobody can take liquidity out, you included. They can also freeze your own account for the token.';
 const AMOUNTS =
   'The amount a wallet displays for this token changes over time. This site shows and moves raw token units, so check the amounts against your wallet before you sign.';
 
@@ -492,6 +493,13 @@ describe('prepareLpCreate: what refuses it, each in its own words', () => {
     expect(refused(await create(w, { token: 1n }))).toBe(CREATE_COPY.tooSmall);
   });
 
+  // Spec 2026-11-14: a pool priced in a delisted coin is withdraw-only, so no new one is opened.
+  it('a pool priced in a delisted coin is not opened', async () => {
+    const w = world();
+    await whileDelisted(SOL_QUOTE, async () => expect(refused(await create(w))).toBe(withdrawOnlyRefusal(SOL_QUOTE)));
+    ok(await create(w));
+  });
+
   // Owner ruling 2026-10-04: these two open a pool, and the review is handed the warning.
   it('a token whose creator can freeze accounts opens a pool, and the summary says what a freeze means for that pool and for the holder', async () => {
     const s = summaryOf(ok(await create(world({ freezeAuthority: STRANGER }))));
@@ -499,7 +507,7 @@ describe('prepareLpCreate: what refuses it, each in its own words', () => {
     expect(s.priceGap).toBeNull();
     const own = s.tokenWarnings.find((x) => x.code === 'freeze-authority')!;
     expect(own.text).toContain(STRANGER.toBase58());
-    expect(own.text).toMatch(/a pool’s own vault and your own account included/);
+    expect(own.text).toMatch(/a pool’s own and yours included/);
   });
 
   it('a copy of a well-known name opens a pool, and the copy warning is on the summary', async () => {
