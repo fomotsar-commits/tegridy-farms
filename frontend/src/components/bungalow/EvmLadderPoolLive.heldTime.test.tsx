@@ -26,6 +26,7 @@ vi.mock('wagmi', () => ({
   useAccount: () => ({ address: undefined, isConnected: false }),
   useChainId: () => 8453,
   useSwitchChain: () => ({ switchChain: () => {} }),
+  usePublicClient: () => undefined,
   useReadContracts: ({ contracts }: { contracts: Query[] }) => ({
     data: wagmiState.loading
       ? undefined

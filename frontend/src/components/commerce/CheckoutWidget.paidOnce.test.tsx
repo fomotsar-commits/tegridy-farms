@@ -84,6 +84,7 @@ vi.mock('wagmi', async () => {
 
 import type { Invoice } from '../../lib/commerce/invoice';
 import type { PaymentLinkState } from '../../hooks/usePaymentLink';
+import { readPendingSwaps } from '../../lib/evm/pendingSwap';
 import { CheckoutWidget } from './CheckoutWidget';
 import { NO_FUNDS, REFUSED, REQUEST_EXPIRED, walletError } from '../../test-utils/walletErrors';
 import { recordSentPayment, sentPaymentKey } from '../../lib/commerce/sentPayments';
@@ -138,6 +139,12 @@ async function press() {
   await act(async () => {
     fireEvent.click(button);
   });
+}
+
+/** The payment's own note as storage holds it: [key, value]. */
+function sentNote(): [string, string] {
+  const key = Object.keys(localStorage).find((k) => k.startsWith('tegridy:checkout-sent:'))!;
+  return [key, localStorage.getItem(key)!];
 }
 
 /** Sent, then the page is left (or reloaded: the same loss of component state). */
@@ -216,7 +223,7 @@ describe('a paid invoice is not offered again', () => {
     h.answers.set(HASH, paid());
     // The other tab is this same module's storage, written under the same key.
     await payAndLeave();
-    const [key, value] = [localStorage.key(0)!, localStorage.getItem(localStorage.key(0)!)!];
+    const [key, value] = sentNote();
     localStorage.clear();
     draw();
     expect(await screen.findByRole('button', { name: /pay the exact amount/i })).toBeInTheDocument();
@@ -230,7 +237,7 @@ describe('a paid invoice is not offered again', () => {
 
   it('asks again right before the wallet, so a tab not yet told sends nothing', async () => {
     await payAndLeave();
-    const [key, value] = [localStorage.key(0)!, localStorage.getItem(localStorage.key(0)!)!];
+    const [key, value] = sentNote();
     localStorage.clear();
     draw();
     const button = await screen.findByRole('button', { name: /pay the exact amount/i });
@@ -517,6 +524,87 @@ describe('Pay comes back when no money moved, or the buyer says so', () => {
     await screen.findByText(/what you will sign/i);
     expect(payButton()).toBeNull();
     expect(release()).not.toBeNull();
+  });
+});
+
+// The hold every trade button shares (hooks/useSwapHold.ts): one note per wallet and chain.
+describe('the shared pending hold', () => {
+  const HOLD_KEY = `tegridy:swap-pending:v1:1:${BUYER}`;
+  const holdNotes = () => [...readPendingSwaps(HOLD_KEY)];
+  const swapOut = () =>
+    localStorage.setItem(HOLD_KEY, JSON.stringify([{ hash: `0x${'77'.repeat(32)}`, nonce: 3, what: 'Swap 1 ETH for USDC', sentAt: Date.now() - 60_000 }]));
+
+  it('keeps Pay off while another transaction from this wallet is unanswered, until the buyer says they checked', async () => {
+    swapOut();
+    draw();
+    expect(await screen.findByRole('button', { name: /waiting for your earlier swap/i })).toBeDisabled();
+    expect(screen.getByTestId('swap-pending')).toHaveTextContent('Paying now could pay twice.');
+    await act(async () => {
+      fireEvent.click(release()!);
+    });
+    expect(await screen.findByRole('button', { name: /pay the exact amount/i })).toBeEnabled();
+  });
+
+  it('says nothing about waiting to a wallet that cannot pay anyway', async () => {
+    swapOut();
+    h.balance = 0n;
+    draw();
+    expect(await screen.findByText(/step 1 happens on the trade surface/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('swap-pending')).toBeNull();
+  });
+
+  it('notes the payment for every held button', async () => {
+    draw();
+    await press();
+    expect(holdNotes()).toMatchObject([{ hash: HASH, other: true }]);
+    expect(holdNotes()[0]!.what).toBe('Pay 1 WETH');
+  });
+
+  it('notes it when the page was left while the wallet was asking', async () => {
+    let answer!: (hash: string) => void;
+    h.send.mockReturnValue(new Promise<string>((resolve) => (answer = resolve)));
+    const first = draw();
+    await press();
+    first.unmount();
+    await act(async () => answer(HASH));
+    expect(holdNotes().map((n) => n.hash)).toEqual([HASH]);
+  });
+
+  it('asks again right before the wallet: another tab\'s note counts before its event', async () => {
+    draw();
+    const button = await screen.findByRole('button', { name: /pay the exact amount/i });
+    swapOut();
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it('leaves nothing held once the payment confirms', async () => {
+    h.answers.set(HASH, paid());
+    draw();
+    await press();
+    expect(await screen.findByText(/^Paid\. This transaction sent/)).toBeInTheDocument();
+    expect(holdNotes()).toEqual([]);
+  });
+
+  it('lets go of the hold with the payment the buyer says they checked', async () => {
+    h.answers.set(HASH, 'unreadable');
+    await payAndLeave();
+    draw();
+    await screen.findByText(/can.?t tell whether\s+the merchant was paid/i);
+    await act(async () => {
+      fireEvent.click(release()!);
+    });
+    expect(holdNotes()).toEqual([]);
+    expect(await screen.findByRole('button', { name: /pay the exact amount/i })).toBeEnabled();
+  });
+
+  it('says this invoice\'s own payment once, not again in the shared notice', async () => {
+    await payAndLeave();
+    draw();
+    expect(await screen.findByRole('button', { name: /waiting for the chain/i })).toBeDisabled();
+    expect(screen.queryByTestId('swap-pending')).toBeNull();
   });
 });
 

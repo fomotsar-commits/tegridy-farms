@@ -13,6 +13,7 @@ import { ERC20_ABI } from '../lib/contracts';
 import { getTxUrl } from '../lib/explorer';
 import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome, surfaceReplacedTx, surfaceTxError, surfaceUnconfirmedTx } from '../lib/txErrors';
 import { useWithdrawOnAnswer } from './useReceiptOutcome';
+import { useSwapHold, type SwapHold } from './useSwapHold';
 import {
   depositPlan,
   YIELD_CHAIN_ID,
@@ -80,6 +81,8 @@ export interface YieldDepositState {
   allowance: bigint | null;
   submit: () => void;
   reset: () => void;
+  /** A deposit or wrap sent and not answered holds the next one, across reloads and tabs. */
+  hold: SwapHold;
 }
 
 export interface UseYieldDepositArgs {
@@ -149,7 +152,12 @@ export function useYieldDeposit({ venue, amountText, rocket }: UseYieldDepositAr
   const [phase, setPhase] = useState<StepPhase>('idle');
   const [receiptBalances, setReceiptBalances] = useState<ReceiptBalanceReport | null>(null);
   const client = usePublicClient({ chainId: YIELD_CHAIN_ID });
-  const { writeContract, data: hash, reset: resetWrite } = useWriteContract();
+  /** Set at a deposit's or wrap's press (useSwapHold's `sender`), null for an approval. */
+  const noteSentRef = useRef<((sent: string) => void) | null>(null);
+  const { writeContract, data: hash, reset: resetWrite } = useWriteContract({
+    // The call's own callbacks are dropped when the panel was closed while the wallet was asking.
+    mutation: { onSuccess: (sent) => noteSentRef.current?.(sent) },
+  });
 
   // The account that SUBMITTED the in-flight transaction. Deliberately NOT
   // cleared when the wallet changes: clearing it would make the receipt effect's
@@ -192,6 +200,18 @@ export function useYieldDeposit({ venue, amountText, rocket }: UseYieldDepositAr
     receiptOutcome(receiptQuery, hash);
   // A receipt read after the unread warning is announced below, so that warning comes down.
   useWithdrawOnAnswer(receiptFetched || receiptReverted, hash);
+
+  // An approval is never noted, so this hook's wait on one is harmless.
+  const answeredHere = receiptFetched || receiptReverted || isReplaced;
+  const hold = useSwapHold({
+    chainId: YIELD_CHAIN_ID,
+    wallet: address,
+    waitingOn: hash && !answeredHere && !isReceiptUnreadable ? hash : null,
+  });
+  const { answered, sender, holdsNow, notSent } = hold;
+  useEffect(() => {
+    if (hash && answeredHere) answered(hash);
+  }, [hash, answeredHere, answered]);
 
   useEffect(() => {
     if (!receiptFetched || !receipt || !hash) return;
@@ -312,6 +332,14 @@ export function useYieldDeposit({ venue, amountText, rocket }: UseYieldDepositAr
     if (plan.state !== 'ready' && plan.state !== 'needs-approval') return;
     const step: DepositStep | undefined = plan.steps[stepIndex];
     if (step === undefined) return;
+    const moves = step.functionName !== 'approve';
+    // Asked again at the press: another tab may have sent since this panel drew.
+    if (moves && holdsNow()) {
+      toast.error(notSent());
+      return;
+    }
+    const unit = venue.route.kind === 'erc20-supply' ? venue.route.asset.symbol : 'ETH';
+    noteSentRef.current = moves ? sender(`${amountText.trim()} ${unit}: ${step.label}`, { other: true }) : null;
     txAccountRef.current = address;
     stepCountRef.current = plan.steps.length;
     setPhase('submitting');
@@ -337,7 +365,7 @@ export function useYieldDeposit({ venue, amountText, rocket }: UseYieldDepositAr
       setPhase('failed');
       surfaceTxError(err, toast, { component: 'YieldDeposit' });
     }
-  }, [plan, stepIndex, writeContract, address]);
+  }, [plan, stepIndex, writeContract, address, venue, amountText, holdsNow, notSent, sender]);
 
   const reset = useCallback(() => {
     setStepIndex(0);
@@ -360,6 +388,7 @@ export function useYieldDeposit({ venue, amountText, rocket }: UseYieldDepositAr
     allowance,
     submit,
     reset,
+    hold,
   };
 }
 

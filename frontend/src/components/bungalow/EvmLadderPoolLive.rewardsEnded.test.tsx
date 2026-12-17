@@ -18,6 +18,7 @@ vi.mock('wagmi', () => ({
   useAccount: () => ({ address: '0x00000000000000000000000000000000000000a1', isConnected: true }),
   useChainId: () => 8453,
   useSwitchChain: () => ({ switchChain: () => {} }),
+  usePublicClient: () => undefined,
   useReadContracts: ({ contracts }: { contracts: Query[] }) => ({
     data: contracts.map((q) => wagmiState.answers.get(keyOf(q)) ?? { status: 'failure', error: new Error(`unmocked ${keyOf(q)}`) }),
     isLoading: wagmiState.loading,
