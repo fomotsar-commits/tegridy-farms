@@ -63,7 +63,8 @@ export function venuePoolRows(): VenuePoolRow[] {
       name: toweli.name,
       chain: toweli.chain,
       accent: toweli.accent,
-      terms: poolShape({ poolKind: 'ladder', chain: toweli.chain }),
+      // Staking v1 takes no new stakes (stakingBetaOver.ts): the row offers the claim, not a lock.
+      terms: 'Closing: claim only',
     });
   }
   return rows;

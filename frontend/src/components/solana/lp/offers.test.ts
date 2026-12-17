@@ -15,6 +15,7 @@ import type { CreateFacts } from '../../../lib/launcher/solana/write/types';
 import type { PendingTrade } from '../curve/pendingTrade';
 import type { CurveWriteConfig, LpGate } from '../curve/ports';
 import { BAYLA_QUOTE, BOBO_QUOTE, QUOTE_COINS, SOL_QUOTE, USDC_QUOTE, type QuoteCoin } from '../../../lib/solana/lp/quotes';
+import { whileDelisted } from '../../../lib/solana/lp/delisted.fixture';
 import { POOL_RISK_CODES, createAdvice, createHeld, createOffer, depositOffer, depositWarned, lpHeld, openingCautions, pairFacts, poolListCut, priceWarned, standardState, withdrawOffer, type CreateOffer } from './offers';
 
 const mint = key();
@@ -187,13 +188,23 @@ describe('the leave rule, row by row (spec 3.7)', () => {
     expect(remove(position(view({ sol: 0n })))).toBe('dust');
   });
 
-  // Audit CM-2, 2026-11-03: a pool too empty to hold its price takes no deposit (poolHealth.ts).
-  // Whoever holds its last shares can still take them out.
-  it('a pool almost everyone has left: Add is refused by its checks, and Remove is still offered', () => {
+  // Audit CM-2, 2026-11-03: a pool too empty to hold its price takes no ordinary deposit (poolHealth.ts).
+  // Whoever holds its last shares can still take them out, and while anyone does, it is not
+  // restarted either: the top-up would be theirs (restart.ts).
+  it('a pool almost everyone has left: Add is refused by its checks, at any price, and Remove is still offered', () => {
     // 1,100 shares, the locked 100 among them, over 3,480 lamports and 348 units: 0.01 SOL a token.
     const v = view({ sol: 3_480n, tok: 348n, lpSupply: 1_100n });
     expect(add(v)).toBe('checks');
+    expect(add(v, { price: 'unread' })).toBe('checks');
     expect(remove(position(v, { lpAmount: 1_000n }))).toBe('offer');
+  });
+
+  // Owner, 2026-11-26: a pool EVERYONE has left (the locked 100 shares alone) is restarted at a read price.
+  it('a pool everyone has left: Add is a restart at a read price, and refused without one', () => {
+    const v = view({ sol: 18n, tok: 567n, lpSupply: 100n });
+    expect(add(v)).toBe('restart');
+    expect(add(v, { price: 'unread' })).toBe('checks');
+    expect(add(v, { price: 'no-route' })).toBe('checks');
   });
 
   it('a share whose token payout the transfer fee would take whole is dust, though it is enough without the fee', () => {
@@ -297,7 +308,7 @@ describe('createOffer', () => {
   };
   const READY: CreateFacts = { tier: { kind: 'ready', address: TIER1, config: tierConfig }, feeAccount: { kind: 'ready' } };
   const healthOf = (verdict: PoolHealth['deposits']['verdict']): PoolHealth => ({
-    swaps: { state: 'open' }, withdrawals: 'open', price: { state: 'empty-pool' }, deposits: { verdict, reasons: [], warnings: [] },
+    swaps: { state: 'open' }, withdrawals: 'open', price: { state: 'empty-pool' }, deposits: { verdict, reasons: [], warnings: [] }, restart: null,
   });
   /** A TOKEN/SOL pool for `mint` on fee tier `tier` (its standard address), or at a one-off address. */
   const poolOn = (tier: number, address?: PublicKey, sol: bigint = SOL) =>
@@ -649,6 +660,15 @@ describe('createOffer', () => {
         expect(facts(base(), { tokenMint: BAYLA_QUOTE.mint }).map((x) => x.coin)).toEqual([SOL_QUOTE, USDC_QUOTE]);
         expect(facts(base(), { tokenMint: USDC_QUOTE.mint }).map((x) => x.coin)).toEqual([SOL_QUOTE]);
         expect(facts(base(), { tokenMint: SOL_QUOTE.mint })).toEqual([]);
+      });
+
+      // Spec 2026-11-14: no new pool is priced in a delisted coin, so the Open form does not offer it.
+      it('a delisted coin is not offered for a new pool; every other coin still is, in rank order', async () => {
+        await whileDelisted(USDC_QUOTE, () => {
+          expect(facts(base()).map((x) => x.coin)).toEqual(QUOTE_COINS.filter((q) => q !== USDC_QUOTE));
+          expect(facts(base(), { tokenMint: BAYLA_QUOTE.mint }).map((x) => x.coin)).toEqual([SOL_QUOTE]);
+        });
+        expect(facts(base()).map((x) => x.coin)).toEqual([...QUOTE_COINS]);
       });
 
       it('each coin gets its own pool to add to, and whether it has any pool at all', () => {

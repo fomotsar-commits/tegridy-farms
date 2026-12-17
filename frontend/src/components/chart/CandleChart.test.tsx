@@ -57,7 +57,8 @@ describe('CandleChart with nothing drawable', () => {
   it('states that the window was empty instead of drawing a bare axis', () => {
     const empty = buildCandleSeries([], HOUR, { truncated: false });
     const { container } = render(<CandleChart series={empty} baseSymbol="TOWELI" quoteSymbol="WETH" />);
-    expect(container.querySelector('svg')).toBeNull();
+    // No plot: the only svg left is the drop-down's own arrow (aria-hidden).
+    expect(container.querySelector('svg:not([aria-hidden])')).toBeNull();
     expect(screen.getByText(/no candle to draw/i)).toBeInTheDocument();
     // A blank plot area would read as a price of zero. The words are the fix.
     expect(screen.getByText(/not the price being zero/i)).toBeInTheDocument();

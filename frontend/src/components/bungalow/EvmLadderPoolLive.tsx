@@ -9,8 +9,8 @@ import {
   deriveLadder, boostLabel, boostBpsFor, projectedRawPerSec, penaltyOn, penaltyPct, penaltyShare, lockRemaining, MIN_STAKE_RAW,
   isC1UnsafeLadder,
 } from '../../lib/lighthouseLadder';
-import { fmtRaw, fmtRunway } from '../../lib/evmLighthouse';
-import { noteReplacement, receiptOutcome, surfaceTxError } from '../../lib/txErrors';
+import { fmtRaw, fmtRawUp, fmtRunway } from '../../lib/evmLighthouse';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome, STILL_PENDING_ADVICE, surfaceTxError } from '../../lib/txErrors';
 import { getTxUrl, getAddressUrl } from '../../lib/explorer';
 import { LOCK_DURATIONS } from '../../lib/copy';
 import { CopyButton } from '../ui/CopyButton';
@@ -19,6 +19,7 @@ import { HeldTimeLine } from './HeldTimeLine';
 import { CardArt } from '../ui/CardArt';
 import { useOnStakesChanged } from '../../lib/harvest/stakesChanged';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import { rewardsEndedLine, rewardsHaveEnded, rewardsZeroLine } from '../../lib/rewardsEnded';
 
 import { PositionMark, positionHost } from '../ui/PositionMark';
@@ -185,7 +186,7 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
   // And a receipt is only proof of its OWN transaction: a deposit the wallet
   // cancelled resolves with the cancel's success receipt (see lib/txErrors.ts).
   const lastOutcome = receiptOutcome(
-    useWaitForTransactionReceipt({ hash: lastHash, chainId: poolChainId, onReplaced: noteReplacement }),
+    useWaitForTransactionReceipt({ hash: lastHash, chainId: poolChainId, onReplaced: noteReplacement, timeout: RECEIPT_WAIT_TIMEOUT_MS }),
     lastHash,
   );
 
@@ -227,7 +228,7 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
   const stakeClosed = depositsFrozen || rewardsEnded || paysNothing || periodFinishRaw === null || big(3) === null;
 
   return (
-    <div className={positionHost('relative isolate overflow-hidden rounded-2xl glass-card-animated', positions.length > 0)} style={{ border: '1px solid var(--color-purple-75)' }}>
+    <div className={positionHost('relative isolate overflow-hidden rounded-2xl glass-card-animated', positions.length > 0)} data-ladder-card="evm" style={{ border: '1px solid var(--color-purple-75)' }}>
       <PositionMark inPosition={positions.length > 0} />
       <CardArt pageId="evm-ladder-pool-live" idx={0} scrim="transparent" />
       {/* ART VISIBILITY 2026-08-31 (owner): this scrim was 0.85 and the
@@ -248,18 +249,18 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
         </div>
 
         {identityMismatch ? (
-          <p className="text-[13px] rounded-lg p-3" style={{ background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.4)', color: '#fca5a5' }}>
+          <Tell tone="bad" short="Wrong staking token: nothing shown or sent">
             This pool does not stake {bungalow.symbol}. It reports {shortenAddress(poolToken ?? '', 6)} as its staking
             token. That is a configuration error, not a network problem, so no figures are shown and nothing here
             will send a transaction.
-          </p>
+          </Tell>
         ) : !view.coreKnown && !isLoading ? (
-          <p className="text-[13px]" style={{ color: '#f0b26b' }}>
+          <Tell tone="warn" short="Pool not read: figures withheld">
             The pool could not be read just now. Figures are withheld rather than shown as zeros.
-          </p>
+          </Tell>
         ) : (
           <>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4" data-s01="stats">
               <Stat label="Reward vault" value={`${fmtRaw(view.vaultRaw, decimals)} ${bungalow.symbol}`} title="The contract's own rewardSurplus(): its balance minus every staker's principal. This is what it can actually pay." />
               <Stat label="Total staked" value={`${fmtRaw(big(0), decimals)} ${bungalow.symbol}`} />
               <Stat label="Pool pays (all stakers)" value={view.payingNowRawPerSec === null ? '—' : `${fmtRaw(view.payingNowRawPerSec * 86_400n, decimals)}/day`} title="Pool-wide, shared across every staker by lock weight — not your personal rate." />
@@ -319,9 +320,9 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                 connect a wallet to even SEE is a ladder nobody climbs. Only the
                 amount field and the buttons below need a wallet. */}
             <p className="text-[10px] uppercase tracking-wider text-white/50 mb-2">Lock duration</p>
-            <div className="grid grid-cols-3 gap-2 mb-3">
+            <div className="grid grid-cols-3 gap-2 mb-3" data-s01="rungs">
               {RUNGS.map((r, i) => (
-                <button key={r.length} type="button" onClick={() => setRung(i)}
+                <button key={r.length} type="button" onClick={() => setRung(i)} data-rung={i === rung ? 'on' : 'off'}
                   className="rounded-lg px-2 py-2 text-[12px] border transition-colors"
                   style={{
                     background: i === rung ? 'rgba(127,224,176,0.14)' : 'rgba(0,0,0,0.4)',
@@ -359,7 +360,7 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
               </button>
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-3 mb-4">
+                <div className="grid grid-cols-2 gap-3 mb-4" data-s01="stats">
                   <Stat label="Your principal" value={`${fmtRaw(myPrincipalRaw, decimals)} ${bungalow.symbol}`} />
                   <Stat label="Claimable" value={`${fmtRaw(earnedRaw, decimals)} ${bungalow.symbol}`} />
                 </div>
@@ -373,36 +374,51 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                   <button type="button" className="text-[11px] text-white/60 hover:text-white underline underline-offset-2"
                     onClick={() => walletRaw !== null && setAmount(fmtRaw(walletRaw, decimals, 6).replace(/,/g, ''))}>max</button>
                 </div>
-                <p className="text-[11px] text-white/50 mb-3">
+                <p className={`text-[11px] text-white/50 ${amountRaw !== null && amountRaw > 0n && soloPool ? 'mb-1' : 'mb-3'}`}>
                   Wallet: {fmtRaw(walletRaw, decimals)} {bungalow.symbol}
                   {belowMin && (
                     <span
                       className="text-amber-300/90"
                       title="Smaller positions are refused because their lock weight would be small enough to distort every staker's share."
                     >
-                      {' · '}minimum {fmtRaw(MIN_STAKE_RAW, decimals)} {bungalow.symbol}
+                      {' · '}minimum {fmtRawUp(MIN_STAKE_RAW, decimals)} {bungalow.symbol}
                     </span>
                   )}
                   {amountRaw !== null && amountRaw > 0n && (
                     <>
                       {' · '}at {boostLabel(chosen.secs)}
                       {soloPool
-                        ? ', you would be the only staker, so you would earn the whole rate whatever you lock'
+                        ? ''
                         : projected !== null && projected > 0n
-                          ? `, about ${fmtRaw(projected * 86_400n, decimals)} ${bungalow.symbol}/day at today's total weight`
+                          ? `, about ${fmtRaw(projected * 86_400n, decimals)} ${bungalow.symbol}/day`
                           : ''}
                     </>
                   )}
                 </p>
+                {amountRaw !== null && amountRaw > 0n && soloPool && (
+                  <Tell tone="good" short="Only staker: you earn the whole rate" className="mb-3">
+                    At {boostLabel(chosen.secs)}, you would be the only staker, so you would earn the whole rate whatever you lock.
+                  </Tell>
+                )}
+                {amountRaw !== null && amountRaw > 0n && !soloPool && projected !== null && projected > 0n && (
+                  <FinePrint summary="Per day at today's total weight" className="mb-3">
+                    <p className="m-0">
+                      About {fmtRaw(projected * 86_400n, decimals)} {bungalow.symbol}/day at today's total weight. It moves as others stake and leave.
+                    </p>
+                  </FinePrint>
+                )}
                 </>)}
 
                 {depositsFrozen && (
                   <div className="rounded-xl p-3 mb-3 text-[12px]" style={{ background: 'rgba(120,20,20,0.30)', border: '1px solid rgba(255,120,120,0.40)' }}>
                     <p className="text-red-200/95">
-                      <strong>Deposits are closed on this pool.</strong> Nothing is stuck: claiming and
-                      withdrawing below are unaffected.
+                      <strong>Deposits closed.</strong> Claim and withdraw still work.
                     </p>
                     <FinePrint summary="Why">
+                      <p className="m-0">
+                        Deposits are closed on this pool. Nothing is stuck: claiming and
+                        withdrawing below are unaffected.
+                      </p>
                       <p className="m-0">
                         An internal audit found that this
                         deployment can pay rewards out of other stakers&rsquo; principal, so we are not taking
@@ -423,7 +439,7 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                     <button type="button" disabled={busy !== null || !amountRaw || amountRaw === 0n || belowMin || (walletRaw !== null && amountRaw > walletRaw)}
                       className="btn-primary px-5 py-2 text-[13px] disabled:opacity-50"
                       onClick={() => send('stake', () => writeContractAsync({ ...poolC, functionName: 'stake', args: [amountRaw ?? 0n, chosen.secs] }))}>
-                      {busy === 'stake' ? 'Staking…' : belowMin ? `Minimum ${fmtRaw(MIN_STAKE_RAW, decimals, 0)} ${bungalow.symbol}` : walletRaw !== null && amountRaw !== null && amountRaw > walletRaw ? 'More than your balance' : `Stake for ${chosen.length}`}
+                      {busy === 'stake' ? 'Staking…' : belowMin ? `Minimum ${fmtRawUp(MIN_STAKE_RAW, decimals, 0)} ${bungalow.symbol}` : walletRaw !== null && amountRaw !== null && amountRaw > walletRaw ? 'More than your balance' : `Stake for ${chosen.length}`}
                     </button>
                   )}
                   <button type="button" disabled={busy !== null || earnedRaw === null || earnedRaw === 0n} className="btn-secondary px-5 py-2 text-[13px] disabled:opacity-50"
@@ -434,10 +450,10 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
 
                 {positionsUnread && (
                   <div className="rounded-xl p-3 text-[12px]" style={{ background: 'rgba(120,60,0,0.28)', border: '1px solid rgba(255,170,60,0.35)' }}>
-                    <p className="text-amber-200/95">
+                    <Tell tone="warn" short="Positions not read. Your stake is still staked.">
                       Your positions could not be read. Anything you staked is still staked.
                       Retry before acting on this panel.
-                    </p>
+                    </Tell>
                     <button type="button" className="btn-secondary mt-2 px-4 py-1.5 text-[12px]" onClick={() => { void refetch(); }}>
                       Retry
                     </button>
@@ -473,10 +489,10 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                                 title={fee === null
                                   ? 'The penalty could not be read just now. The pool charges it either way, and it stays in the pool for the stakers who waited.'
                                   : flatBps !== null
-                                    ? `Leaving early costs ${fmtRaw(fee, decimals)} ${bungalow.symbol} (${penaltyWord}), which stays in the pool for the stakers who waited.`
-                                    : `Leaving now costs ${fmtRaw(fee, decimals)} ${bungalow.symbol} (about ${penaltyShare(fee, p.amount)}): the time left on your lock over four years, capped at ${capWord}. It stays in the pool for the stakers who waited.`}
+                                    ? `Leaving early costs ${fmtRawUp(fee, decimals)} ${bungalow.symbol} (${penaltyWord}), which stays in the pool for the stakers who waited.`
+                                    : `Leaving now costs ${fmtRawUp(fee, decimals)} ${bungalow.symbol} (about ${penaltyShare(fee, p.amount)}): the time left on your lock over four years, capped at ${capWord}. It stays in the pool for the stakers who waited.`}
                                 onClick={() => send('e' + p.id, () => writeContractAsync({ ...poolC, functionName: 'earlyExit', args: [p.id] }))}>
-                                {fee === null ? 'Exit early' : `Exit early (−${fmtRaw(fee, decimals)})`}
+                                {fee === null ? 'Exit early' : `Exit early (−${fmtRawUp(fee, decimals)})`}
                               </button>
                             )}
                             {/* AUDIT (2026-09-01): this used to promise "Principal
@@ -491,14 +507,14 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                                 only the matured case claims to be free. */}
                             <button type="button" disabled={busy !== null} className="text-[11px] text-white/45 hover:text-white underline underline-offset-2"
                               title={open
-                                ? 'Principal only, forfeiting unclaimed rewards, using nothing from the reward side. Always available — this is the last resort if rewards are ever broken.'
+                                ? 'Principal only, forfeiting unclaimed rewards, using nothing from the reward side. Always available: this is the last resort if rewards are ever broken.'
                                 : fee === null
                                   ? 'Still locked, so this costs the same penalty as exiting early (it could not be read just now), AND forfeits unclaimed rewards. It uses nothing from the reward side, so it works even if rewards are broken, which is the only reason to prefer it over Exit early.'
                                   : flatBps !== null
-                                    ? `Still locked, so this costs the same ${fmtRaw(fee, decimals)} ${bungalow.symbol} (${penaltyWord}) as exiting early, AND forfeits unclaimed rewards. It uses nothing from the reward side, so it works even if rewards are broken — that is the only reason to prefer it over Exit early.`
-                                    : `Still locked, so this costs the same ${fmtRaw(fee, decimals)} ${bungalow.symbol} (about ${penaltyShare(fee, p.amount)}) as exiting early, AND forfeits unclaimed rewards. It uses nothing from the reward side, so it works even if rewards are broken, which is the only reason to prefer it over Exit early.`}
+                                    ? `Still locked, so this costs the same ${fmtRawUp(fee, decimals)} ${bungalow.symbol} (${penaltyWord}) as exiting early, AND forfeits unclaimed rewards. It uses nothing from the reward side, so it works even if rewards are broken, which is the only reason to prefer it over Exit early.`
+                                    : `Still locked, so this costs the same ${fmtRawUp(fee, decimals)} ${bungalow.symbol} (about ${penaltyShare(fee, p.amount)}) as exiting early, AND forfeits unclaimed rewards. It uses nothing from the reward side, so it works even if rewards are broken, which is the only reason to prefer it over Exit early.`}
                               onClick={() => send('x' + p.id, () => writeContractAsync({ ...poolC, functionName: 'emergencyWithdraw', args: [p.id] }))}>
-                              {open || fee === null ? 'emergency' : `emergency (−${fmtRaw(fee, decimals)})`}
+                              {open || fee === null ? 'emergency' : `emergency (−${fmtRawUp(fee, decimals)})`}
                             </button>
                           </div>
                         );
@@ -508,7 +524,8 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                 )}
 
                 {lastHash && (
-                  <p className="text-[11px] text-white/55 mt-3">
+                  <div className="text-[11px] text-white/55 mt-3">
+                  <p className="m-0">
                     Last tx:{' '}
                     <a href={getTxUrl(poolChainId, lastHash)} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
                       {shortenAddress(lastHash, 6)} ↗
@@ -518,7 +535,7 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                       : lastOutcome.isReverted
                         ? '· REVERTED on-chain'
                         : lastOutcome.isReceiptUnreadable
-                          ? "· couldn't read the result, so we can't tell whether it went through. Check the link before sending it again"
+                          ? '· result not read'
                           : lastOutcome.isReplaced
                             ? lastOutcome.replacement?.reason === 'cancelled'
                               ? '· cancelled in your wallet, so it did not happen'
@@ -527,6 +544,12 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
                                 : '· another transaction from your wallet confirmed in its place. Check the link before sending it again'
                             : '· pending'}
                   </p>
+                  {lastOutcome.isReceiptUnreadable && (
+                    <Tell tone="warn" short="Sent. Check the link before sending again.">
+                      {`Couldn't read the result, so we can't tell whether it went through. Check the link before sending it again. ${STILL_PENDING_ADVICE}`}
+                    </Tell>
+                  )}
+                  </div>
                 )}
               </>
             ) : null}
@@ -539,7 +562,7 @@ export function EvmLadderPoolLive({ bungalow, harvest }: { bungalow: Bungalow & 
 
 function Stat({ label, value, title }: { label: string; value: string; title?: string }) {
   return (
-    <div className="rounded-xl px-3 py-2.5" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)' }} title={title}>
+    <div className="rounded-xl px-3 py-2.5" data-stat="" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)' }} title={title}>
       <p className="text-[10px] uppercase tracking-wider text-white/50 mb-1">{label}</p>
       <p className="text-white text-[14px] tabular-nums">{value}</p>
     </div>

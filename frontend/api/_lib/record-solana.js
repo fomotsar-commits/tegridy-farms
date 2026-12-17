@@ -4,6 +4,7 @@
 // instruction and the creator are declared `unread`, never guessed. It reads the upstream RPC
 // directly: /api/solrpc is origin-gated, so a lambda-to-lambda call would get a 403 and spend
 // the browser's shared per-IP budget.
+import { solanaRpcFetch } from "./solanaUpstreams.js";
 
 /** SPL Token mint account layout — a fixed 82 bytes. */
 const MINT_ACCOUNT_BYTES = 82;
@@ -42,26 +43,19 @@ function isToken2022MintWithExtensions(owner, buf) {
 /** One call's bound, headers and body together: a host that stops part-way is a failed read. */
 const RPC_TIMEOUT_MS = 6000;
 
-function rpcUrl() {
-  return process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
-}
-
 async function solRpc(method, params) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), RPC_TIMEOUT_MS);
-  let json;
-  try {
-    const res = await fetch(rpcUrl(), {
+  // The keyed upstream, then the spares when it cannot answer (solanaUpstreams.js). Each
+  // try's deadline covers its body too.
+  const res = await solanaRpcFetch(
+    {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-      signal: ctrl.signal,
-    });
-    if (!res.ok) throw new Error(`solana rpc ${res.status}`);
-    json = await res.json();
-  } finally {
-    clearTimeout(timer);
-  }
+    },
+    { timeoutMs: RPC_TIMEOUT_MS },
+  );
+  if (!res.ok) throw new Error(`solana rpc ${res.status}`);
+  const json = await res.json();
   if (json.error) throw new Error(json.error.message || "solana rpc error");
   return json.result;
 }

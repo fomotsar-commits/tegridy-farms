@@ -1,10 +1,10 @@
 import { depositEnabled, swapEnabled, withdrawEnabled } from '../cpswap/program';
 import type { PoolSnapshot } from '../cpswap/read';
-import { tooFewShares } from './liquidityMath';
+import { LOCKED_LP, tooFewShares } from './liquidityMath';
 import { priceInQuote, solPriceIn, type OutsidePrice } from './outsidePrice';
 import { ownAveragePrice, TRUSTED_HISTORY_SECS, type OwnPrice } from './ownPrice';
 import { LAUNCH_TIER_POOL, type PoolView } from './poolFinder';
-import { readPair, type QuoteCoin } from './quotes';
+import { WITHDRAW_ONLY_LINE, isWithdrawOnly, readPairWith, type QuoteCoin } from './quotes';
 import { TOKEN_2022_NATIVE_MINT, type SafetyReason, type TokenSafety } from './tokenSafety';
 import { MIN_HISTORY_TEXT, TOO_NEW_WHY } from './ownPrice';
 
@@ -27,7 +27,8 @@ import { MIN_HISTORY_TEXT, TOO_NEW_WHY } from './ownPrice';
  *     of it (`tooFewShares`). Its price can be moved for a few lamports, whatever it is
  *     checked against, and a deposit's limits are worked out from that same price;
  *   - the token itself is blocked (tokenSafety.ts);
- *   - the pool is on the launch tier and is not the launch pool (`LAUNCH_TIER_POOL`).
+ *   - the pool is on the launch tier and is not the launch pool (`LAUNCH_TIER_POOL`);
+ *   - the pool is priced in a delisted coin, so it is withdraw-only (quotes.ts `isWithdrawOnly`).
  *
  * A deposit is WARNED ABOUT, and allowed (owner ruling 2026-10-04), when:
  *   - its price is more than 3% from the reference price: the trade that moves it back
@@ -211,6 +212,16 @@ export interface PoolHealth {
    * (empty when there are none) and do not change the verdict: `allowed` may carry them.
    */
   deposits: { verdict: 'allowed' | 'refused' | 'unchecked'; reasons: string[]; warnings: string[] };
+  /**
+   * Set when the ONE thing refusing a deposit is that the pool is almost empty, the pool
+   * holds exactly the 100 shares the pool program locks and no others (nobody owns any of
+   * it), and the outside price was read: the pool can be restarted at that price instead
+   * (restart.ts). With any share still held, the top-up would be that holder's to take out.
+   * `perToken` is that price in the pool's own coin, as `PriceCheck.reference` is. Its
+   * `warnings` are the token's only: a restart sets the pool's price, so how far off it
+   * was costs nothing. Null in every other case.
+   */
+  restart: { perToken: number; readAtMs?: number; warnings: string[] } | null;
 }
 
 /**
@@ -237,9 +248,11 @@ export function withdrawalsState(view: Pick<PoolView, 'vaultsFrozen'> & { snapsh
  * The pool's price: whole pairing coins per whole token, from its tradeable reserves.
  * Null when the pool is empty on a side, or is not `tokenMint` paired with a pairing
  * coin (`readPair`: BAYLA/SOL is BAYLA's pool, so it has no price as "SOL's pool").
+ * `coin` is the pool's own pairing coin as the page read it: needed for a pool of two
+ * outside coins (`readPairWith`), ignored for a listed one.
  */
-export function poolPricePerToken(snapshot: PoolSnapshot, tokenMint: string, tokenDecimals: number): number | null {
-  const pair = readPair(snapshot.pool.token0Mint, snapshot.pool.token1Mint);
+export function poolPricePerToken(snapshot: PoolSnapshot, tokenMint: string, tokenDecimals: number, coin?: QuoteCoin | null): number | null {
+  const pair = readPairWith(snapshot.pool.token0Mint, snapshot.pool.token1Mint, coin);
   if (!pair || pair.tokenMint !== tokenMint) return null;
   const quoteRes = pair.quoteIsToken0 ? snapshot.reserve0 : snapshot.reserve1;
   const tokRes = pair.quoteIsToken0 ? snapshot.reserve1 : snapshot.reserve0;
@@ -339,7 +352,7 @@ export function launchReference(check: PriceCheck | null | undefined): number | 
  * an absent token and a blocked one are refused.
  *
  * `warned` is what the person must be told before they put money beside this token, and
- * may still go on: it copies a well-known name, its creator can freeze the pool's vault,
+ * may still go on: it copies a well-known name, its creator can freeze it inside the pool,
  * or a wallet displays a changing amount for it. Only the token warnings that change what
  * a deposit or an opening risks are repeated here; the rest stay on the token itself.
  * `action` names the pool in those sentences: the one being added to, or the one opened.
@@ -365,7 +378,7 @@ export function tokenReasons(safety: TokenSafety | null, action: 'deposits' | 'p
     // USDC and USDT as the TOKEN are freezable like any other: the same line, said of their issuer.
     if (has('freeze-authority') || has('freeze-authority-accepted')) {
       warned.push(
-        `Its ${has('freeze-authority') ? 'creator' : 'issuer'} can freeze the vault of ${pool}, and while it is frozen nobody can take liquidity out, you included. They can also freeze your own account for the token.`,
+        `Its ${has('freeze-authority') ? 'creator' : 'issuer'} can freeze it inside ${pool}, and while it is frozen nobody can take liquidity out, you included. They can also freeze your own account for the token.`,
       );
     }
     if (has('interest-bearing') || has('scaled-amount')) {
@@ -428,8 +441,10 @@ export function assessPool(input: {
   // it by name (opening.ts); so does a deposit into a pool someone opened with another
   // tool, whatever its price check says (review, 2026-10-04).
   if (view.tokenMint === TOKEN_2022_NATIVE_MINT) refused.push('This is SOL under the newer token program. This site does not add to a pool for it.');
-  if (view.vaultsFrozen) refused.push(`One of this pool’s vaults is frozen by ${vaultFreezer(view.quote)}, so nothing can move in or out of it.`);
+  if (view.vaultsFrozen) refused.push(`This pool’s own account for one of its coins is frozen by ${vaultFreezer(view.quote)}, so nothing can move in or out of the pool.`);
   if (view.launchTierWithoutLaunch) refused.push(LAUNCH_TIER_POOL);
+  // Priced in a delisted coin (quotes.ts): no deposit, and the card says why in its small print.
+  if (isWithdrawOnly(view.quote)) refused.push(WITHDRAW_ONLY_LINE);
   if (swaps.state === 'not-open-yet') {
     refused.push(
       swaps.farFuture
@@ -442,7 +457,7 @@ export function assessPool(input: {
     unchecked.push('We could not read the network clock, so we cannot tell whether this pool is open.');
   }
 
-  const poolPrice = tokenDecimals === null ? null : poolPricePerToken(snapshot, view.tokenMint, tokenDecimals);
+  const poolPrice = tokenDecimals === null ? null : poolPricePerToken(snapshot, view.tokenMint, tokenDecimals, view.quote);
   let price: PriceCheck;
   // What an unread price could not be compared with, for a pool anyone could open.
   let unreadAgainst = 'an outside price';
@@ -485,8 +500,9 @@ export function assessPool(input: {
     const listed = reference?.kind === 'unread' && reference.row === true;
     price = { state: 'unread', pool: poolPrice, detail: listed ? reference.detail : 'Outside price not read yet', outside: true };
   }
+  const nearlyEmpty = price.state !== 'empty-pool' && tooFewShares(pool.lpSupply);
   if (price.state === 'empty-pool') refused.push('The pool is empty on one side, so it has no price.');
-  else if (tooFewShares(pool.lpSupply)) refused.push(NEARLY_EMPTY);
+  else if (nearlyEmpty) refused.push(NEARLY_EMPTY);
   if (price.state === 'unread' && !price.outside) {
     unchecked.push(isLaunchPool ? `We could not check its price (${price.detail}).` : `We could not check its price against ${unreadAgainst} (${price.detail}).`);
   }
@@ -514,10 +530,18 @@ export function assessPool(input: {
   if (price.state === 'reserves-moved') warnings.push(RESERVES_MOVED_WARNING);
   if (price.state === 'too-quiet') warnings.push(TOO_QUIET_WARNING);
 
+  // A restart (restart.ts) replaces only the almost-empty refusal, only for a pool nobody owns
+  // any of (its shares are the locked 100 alone), and only at a price that was read.
+  const restart =
+    nearlyEmpty && pool.lpSupply === LOCKED_LP && reference?.kind === 'ok' && unchecked.length === 0 && refused.every((r) => r === NEARLY_EMPTY)
+      ? { perToken: reference.perToken, ...(reference.readAtMs !== undefined ? { readAtMs: reference.readAtMs } : {}), warnings: [...token.warned] }
+      : null;
+
   return {
     swaps,
     withdrawals,
     price,
+    restart,
     deposits: refused.length
       ? { verdict: 'refused', reasons: [...refused, ...unchecked], warnings }
       : unchecked.length

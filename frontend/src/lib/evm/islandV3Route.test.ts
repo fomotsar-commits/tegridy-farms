@@ -41,6 +41,12 @@ describe('swapTokensFor', () => {
     const swap = swapTokensFor(8453).map((t) => t.symbol);
     expect(swap).toEqual(expect.arrayContaining(['ETH', 'WETH', 'USDC', 'BNKR', 'DRB', 'JBM', '$mfer', 'TOWELI', 'RIZZ']));
     expect(defaultTokensFor(8453).map((t) => t.symbol)).toEqual(['ETH', 'WETH', 'USDC']);
-    expect(swapTokensFor(1)).toBe(defaultTokensFor(1));
+  });
+
+  it("Ethereum's swap is its default list plus APEMAN, and only the swap carries APEMAN", () => {
+    const apeman = swapTokensFor(1).filter((t) => t.symbol === 'APEMAN');
+    expect(apeman).toEqual([{ address: '0xabAb3B0DB38f2303ACbCAB672905E41A18e396d8', symbol: 'APEMAN', name: 'Ape Man', decimals: 9, logoURI: '' }]);
+    expect(swapTokensFor(1).filter((t) => t.symbol !== 'APEMAN')).toEqual([...defaultTokensFor(1)]);
+    expect(defaultTokensFor(1).map((t) => t.symbol)).not.toContain('APEMAN');
   });
 });

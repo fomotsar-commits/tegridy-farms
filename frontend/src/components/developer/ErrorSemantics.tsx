@@ -1,3 +1,4 @@
+import { FinePrint } from '../ui/FinePrint';
 import type { ApiErrorSemantic } from '../../../api/_lib/apiTiers';
 import { API_ERROR_SEMANTICS } from '../../../api/_lib/apiTiers.js';
 import { CardArt } from '../ui/CardArt';
@@ -29,17 +30,20 @@ export function ErrorSemantics() {
         data-testid="scanned-flag-contract"
       >
         <CardArt pageId="developer" idx={1} />
-        <p className="mb-2">
-          Every scan response carries a top-level <code>scanned</code> boolean, and every refusal
-          omits <code>distribution</code> entirely. A <strong>502 is not a clean scan</strong> — it
-          means no scan happened. If you branch on the presence of a result field rather than the
-          status code, you will still find nothing to misread.
+        <p>
+          A <strong>502 is not a clean scan</strong>: no scan happened. Check <code>scanned</code>.
         </p>
-        <p className="opacity-80">
-          The single exception is <code>422 not_a_token</code>: the upstream looked and the address
-          is not an ERC-20. That is an answer about the address, so it reports{' '}
-          <code>scanned: true</code>.
-        </p>
+        <FinePrint summary="How it is marked" className="mt-2">
+          <p>
+            Every scan response carries a top-level <code>scanned</code> boolean, and every refusal omits{' '}
+            <code>distribution</code> entirely. If you branch on the presence of a result field rather than the status
+            code, you will still find nothing to misread.
+          </p>
+          <p>
+            The single exception is <code>422 not_a_token</code>: the upstream looked and the address is not an ERC-20.
+            That is an answer about the address, so it reports <code>scanned: true</code>.
+          </p>
+        </FinePrint>
       </div>
 
       <div className="overflow-x-auto">
@@ -72,10 +76,7 @@ export function ErrorSemantics() {
         </table>
       </div>
 
-      <p className="mt-3 text-xs opacity-70">
-        A 401 is always about your key and a 5xx is always about ours. They are never merged: a
-        deployment gap reported as 401 sends you to re-read a key that was correct all along.
-      </p>
+      <p className="mt-3 text-xs opacity-70">A 401 is always about your key. A 5xx is always about ours.</p>
     </section>
   );
 }

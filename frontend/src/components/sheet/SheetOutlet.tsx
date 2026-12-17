@@ -22,7 +22,7 @@ export function SheetBodyOutlet({ page = true }: { page?: boolean }) {
   // Bumped by `reopen`: the form is drawn afresh on the same coin (SheetBuyRow).
   const [opened, setOpened] = useState(0);
   const place = useMemo<SheetPlace | null>(
-    () => (open ? { kind: open.kind, room: open.room, bayla: <SheetBaylaRow />, all: open.all, reopen: () => setOpened((n) => n + 1) } : null),
+    () => (open ? { kind: open.kind, room: open.room, bayla: <SheetBaylaRow />, all: open.all, vwap: open.vwap, reopen: () => setOpened((n) => n + 1) } : null),
     [open],
   );
   if (!open || !place) return null;
@@ -32,6 +32,7 @@ export function SheetBodyOutlet({ page = true }: { page?: boolean }) {
     <ModuleNetworkProvider active="solana" pick={open.pickNet}>
     <SheetContext.Provider value={place}>
       <Suspense fallback={<p role="status" className={`text-white/70 text-[13px] py-3 ${SHEET_WAIT[place.kind].line}`}>Reading the pool…</p>}>
+        {/* Swap and VWAP are one form: a press between them keeps it, and a VWAP order it is running. */}
         <SheetBody key={`${place.kind}:${place.all ? 'all' : (place.room?.id ?? '')}:${opened}`} />
       </Suspense>
     </SheetContext.Provider>

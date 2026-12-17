@@ -15,6 +15,865 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-10: a step sent from one wallet was judged by whichever wallet was on screen
+
+**Believed:** a form's pending wrap or approval belongs to the form, so after a wallet switch the
+wallet on screen can wait on it, prove it and be told about it.
+
+**Measured** (NFT lending, #1448 and #1463: vitest with the wagmi double, and a read-only walk
+at 390 on `vite preview` with a stub wallet): the other wallet's WETH was taken as proof the step
+landed, its button was held as "Wrapping..." for a step it never sent, the notices spoke to it,
+and back on the sender within the app's 30 s read cache the same step was offered again. Freed,
+the other wallet's press of the same step replaced the first one's transaction in wagmi's one
+write slot, and nothing more was said about it. A card listed per wallet left with the switch.
+
+**Do:** new forms copy this policy: keep the earlier wallet's transaction through a switch and tie
+everything about it to its sender. Only the sender's read proves it and only its screen shows the
+wait; another wallet's press that would reuse the same `useWriteContract` slot waits and names
+the sender. A notice or warning shown to another wallet names the sender by short address. A card
+listed per wallet stays while its step is out (`useCarriedRows`), and the sender's reads run
+again when it is back, a new card included (`useRereadOnReturn`, `useStepSenders`).
+
+## 2026-12-10: the Upstash client sends every command to `/pipeline`, and a call its signal cuts off does not always throw
+
+**Believed:** `@upstash/redis` makes one REST call a command (`["SET", key, value]` to `/`), so
+a small local server answering that shape stands in for Upstash. And a call the abort signal
+cuts off rejects, so "it did not throw" means the store took the write.
+
+**Measured** (`@upstash/redis` 1.38.4, the real client over HTTP to a local Node server,
+2026-12-10): every command went to `/pipeline` as a list of commands, names and options in lower
+case (`[["set","k","v","nx","px",100000]]`), with `Upstash-Encoding: base64`: a string comes back
+in base64, except `"OK"`. Against a server that took only `/`, every call threw, and an empty
+store read as "could not be read". Once the server spoke `/pipeline`: `get` of a missing key is
+`null`; `set(k, v, { nx: true, px })` is `"OK"`, then `null` while the key is held; an `eval` of
+compare-and-delete is `0` or `1`; a value written with `JSON.stringify` comes back from `get`
+parsed, an object and not a string. A call cut off by `signal: AbortSignal.timeout(300)` threw
+`TypeError: res.map is not a function`: the client answers its own cut-off call with a made-up
+200, `{ result: <the abort reason> }`, and the pipeline code wanted a list. On the path for a
+single command that made-up answer is returned as the result (read in `request()`, not run).
+With `signal: () => AbortSignal.timeout(300)`, a function, the same call threw `TimeoutError`
+after 306 ms. A plain signal is also built once: a timeout made with the client is spent that
+long after the cold start, and every later call on the instance is cut off by it.
+
+**Do:**
+
+- Give the client its signal as a function, so each call gets its own limit and a cut-off call
+  throws.
+- Count a lock or a write as done only on the exact reply (`"OK"`), never on "it did not throw".
+- Race each call against a timer of your own as well, and say which call ran out.
+- Build a stand-in on `/pipeline` with base64, and prove it with one real-client call before
+  measuring anything through it. A fake with the client's methods cannot show any of the above.
+
+## 2026-12-10: `vi.fn(aMock)` hands back the same mock, so "the second caller asked nothing" fails on the first caller's calls
+
+**Believed:** `vi.fn(w.fetchImpl)` makes a new spy that calls through to `w.fetchImpl`, so
+`expect(spy).not.toHaveBeenCalled()` says whether this caller used it.
+
+**Measured** (vitest 5.0.3): with `inner = vi.fn(...)` already called twice,
+`outer = vi.fn(inner)` gave `outer === inner`, and `outer.mock.calls.length` was 2 before
+anything called `outer`. `vi.fn((x) => inner(x))` was a new mock with 0 calls. A test of two
+runs behind a lock failed with "called 2 times" on the run that had made no call at all.
+
+**Do:** wrap an existing mock in an arrow function when a second, separate record is wanted.
+
+## 2026-12-10: "the Pay button is gone" passed before the page had drawn the Pay button
+
+**Believed:** `expect(payButton()).toBeNull()` after the receipt text had appeared proved that a
+paid invoice offers nothing.
+
+**Found:** the receipt box draws before the token check answers, and the button only after it.
+Mutants that brought Pay back stayed green. Wait for something the button depends on ("what
+you will sign") before saying it is absent. And a component's own `isPending` dies on a tab
+switch: what the wallet is being asked has to live outside the component.
+
+## 2026-12-10: a checkout that shows the confirmed receipt can still be offering the same payment right above it
+
+**Believed:** the checkout was done with a payment once its receipt box said confirmed, so its
+tests only read the box.
+
+**Found:** Pay was off only while `isPending || isConfirming`, so it came back enabled the
+moment the receipt landed, and after a reload nothing remembered the payment at all. A test of
+a send has to say what the send button does after the answer, after an unmount and after a
+remount. `writeContractAsync().then()` still runs once the component is gone; a per-call
+`mutate` callback does not.
+
+## 2026-12-10: splitting one storage write into one per item kept the fallback for saving and lost it for removing
+
+**Believed:** the per-entry store handled a browser that refuses storage as the single list
+had: its test made `setItem` throw, and held, learned and let go all passed.
+
+**Measured:** that note lived only in memory. For a note already stored, a refused `setItem`
+or `removeItem` left it there and Release did nothing. The one `write` it replaced had caught
+both and kept the shorter list in memory (found in review).
+
+**Do:** when one write becomes several, test each operation refusing AFTER the data is stored.
+
+## 2026-12-10: a test that reads one storage key keeps passing after the data moves, when it asserts there is nothing there
+
+**Believed:** the tests that read the pending-swap key would go red when notes moved to one key
+each (`<key>:<hash>`, so no tab's write can drop another's).
+
+**Measured:** only the three expecting something went red. A removal in a `beforeEach` still
+passes (it removes nothing), and so would `expect(localStorage.getItem(key)).toBeNull()`.
+
+**Do:** assert over every key under the prefix, or read through the store's own reader. Where a
+test removes a seeded entry, first assert that it was there.
+
+## 2026-12-09: a failed contract write that viem calls "reverted" may be a wallet timeout, and the swap may still be sent
+
+**Believed:** a `ContractFunctionRevertedError` from `writeContract` means the chain refused the
+call, so an error from the wallet can be read by its viem class.
+
+**Measured** (viem 2.58.8, its real `writeContract` and `sendTransaction` over a transport that
+throws the wallet's answer): any `-32603` from a contract write comes back as
+`ContractFunctionRevertedError`, a bare "Internal JSON-RPC error." and "request timed out"
+included; the toast said the swap had reverted. A `-32000` "Request expired" is
+`InvalidInputRpcError`, and viem first asks the wallet again as `wallet_sendTransaction`.
+MetaMask puts the node's real refusal inside `data.message`, where no viem class sees it. On a
+mainnet fork a swap the page was told had expired was then sent and confirmed.
+
+**Do:** treat a send as not sent only on proof: the wallet's refusal, an error thrown before the
+wallet was asked, or the node's own words (`ExecutionRevertedError.nodeMessage`,
+`InsufficientFundsError.nodeMessage`). `lib/evm/nothingSent.ts`; its test builds every error
+through viem, never by hand.
+
+## 2026-12-09: a swap held only from the moment the wallet gives back its hash is blind to a reload under the open prompt
+
+**Believed:** noting a swap when its hash arrives is enough to keep Swap off across a reload
+(#1429): from then on the note survives leaving the page, a reload and another tab.
+
+**Measured** (the Fable read of #1429, mainnet fork on Anvil, 390 px, Chromium and iPhone
+WebKit, step 10): press Swap, reload while the wallet still asks, say yes in the wallet, press
+Swap again on the new page. Both swaps landed, 0.020019 ETH left the wallet for one intended
+0.01 ETH trade. Before the hash there is nothing in storage, and the answer goes to a page
+that no longer exists.
+
+**Measured, the fix** (2026-12-09, the same kind of walk on a production build, wagmi 3.7.11,
+@tanstack/query-core 5.103.1): the mark is already in localStorage while the prompt is open,
+because TanStack awaits a mutation's `onMutate` before it calls the wallet
+(`mutation.js`, `onMutate` then `retryer.start()`). A reloaded page holds Swap and draws its
+own notice; a forced press sent nothing. A "no" from the wallet leaves nothing behind.
+
+**Do:** mark in `onMutate`, convert in `onSuccess`, clear in `onError` only when the error proves
+nothing was sent (the entry above): all three run even when
+the page that pressed is gone, as long as the JS context lives. When it does not, nothing can
+clear the mark but the person ("I checked my wallet"), and that is the design: the page cannot
+know whether the wallet sent anything. A hold that waits for the hash is a hold for the
+visits that did not reload.
+
+## 2026-12-07: a Jupiter swap instruction can open an account with the wallet's SOL, so a strict "SOL out" check refuses a good trade
+
+**Believed:** once the site opens the wallet's own token accounts itself, the only SOL a Jupiter
+swap instruction (`swap-instructions`) takes from the wallet is the amount in. A simulation
+check that refuses any other SOL leaving the wallet is then strict and still lets every good
+trade through.
+
+**Measured** (mainnet `simulateTransaction`, read-only, nothing signed: one version 1
+transaction holding our pool's swap and Jupiter's swap instruction, BAYLA bought with SOL,
+Jupiter's part routed through Pump.fun's AMM, from a wallet that had never traded there): inside
+Jupiter's instruction, the Pump.fun AMM program (`pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA`)
+ran a System `createAccount` paid by the wallet: 137 bytes, owned by that program, 1,346,200
+lamports. The check refused the trade as more SOL leaving the wallet than the screen said.
+(Not measured: a wallet that already holds that account should not pay this again, so a walk
+with a wallet that has traded there before would miss it. Walk with a fresh wallet.)
+
+**Do:** don't raise the SOL-out ceiling to make room. Hold the extra narrowly instead:
+
+- Watch the accounts the third party's instruction names, and count SOL as a deposit only
+  where it lands in an account that held none before the run.
+- Cap those deposits on their own (we allow two token accounts' rent, read live). Before the
+  wallet signs, pin the cap to the exact figure the simulation showed, so the check after
+  signing allows not a lamport more.
+- Show it on the review as a one-time deposit of the wallet's own SOL, held in the new account.
+  It is not a fee, and nobody else receives it.
+
+### Mainnet rent is no longer 6,960 lamports a byte
+
+**Believed:** a token account's rent deposit is 2,039,280 lamports (0.00203928 SOL).
+
+**Measured** (2026-12-07, `getMinimumBalanceForRentExemption` on api.mainnet-beta): 137 bytes
+cost 1,346,200; 165 bytes (an SPL token account) 1,488,440; 170 bytes 1,513,840. That is 5,080
+lamports a byte, counting the 128-byte account header. 2,039,280 is the old 6,960 a byte. The
+simulation above opened the wallet's 170-byte Token-2022 account at exactly 1,513,840.
+
+**Do:** read rent from the chain, never from a constant. A fixture that still holds 2,039,280
+keeps passing, because it tests the arithmetic, not the network, so a green test run won't
+catch a stale figure.
+
+## 2026-12-04: a test row typed from memory kept a dead field green, because the code was written from the same memory
+
+**Believed:** OpenSea marks a trait bid with `criteria.trait = { type, value }`. The reading code's comment said so, and
+the test built its trait bid the same way and passed, so the trait panels were known to read trait bids.
+
+**Measured** (`offers/collection/nakamigos/all` through `/api/opensea`, one request, 2026-12-04): 32 of 50 rows were
+trait bids, each `criteria.traits: [{ type: "Type", value: "Ghost" }]` with `numeric_traits` and `encoded_token_ids`
+beside it. No row carried `criteria.trait`. A collection bid read `traits: null, numeric_traits: null,
+encoded_token_ids: "*"`. So the trait panels had said "No trait offers" against live bids, while the test agreed with
+the code. A second check written the same way, `numericTraits`, had matched nothing either: the field is
+`numeric_traits`. Fixed in #1433.
+
+**Do:** build a fixture for another company's API from a saved live response, cut down but never retyped, and say in
+the file when and how it was read (`frontend/src/nakamigos/__fixtures__/openseaOfferRows.js`). A test and the code
+agreeing on a field name proves nothing about the service: read it once. Copied rows carry real end times (these bids
+ended 7 minutes after the read), so a test that uses them holds the clock at the read time (`vi.setSystemTime`).
+
+## 2026-12-03: a Toaster `offset` that puts toasts under the header does it on a phone too
+
+**Believed:** `<Toaster offset="calc(4.5rem + env(safe-area-inset-top, 0px))">` (sonner) holds every toast below
+the fixed header.
+
+**Measured** (sonner 2.0.8, production build, Chromium at 390 x 844, the "couldn't confirm" warning): the toast's
+top was at 16 px and the header's bottom at 57, so it lay 41 px into the header, over the wallet button. At 600 px
+and under, sonner's stylesheet reads only `--mobile-offset-*`, which come from a second prop, `mobileOffset`
+(16 px by default). With `mobileOffset={{ top: ... }}` the same toast's top moved to 65. The same sheet draws a
+toast's action button at `height: 24px`, so a 44 px target needs `min-height`;
+`toastOptions.classNames.actionButton` carries it.
+
+**Do:** set `mobileOffset` beside `offset`, as an object (a bare string is applied to all four sides; an object
+leaves the unnamed sides at the default). Assert the toast's box against the header's box at 390: the prop reading
+right proves nothing.
+
+## 2026-12-03: a callback on whoever deletes a shared record is not told to everyone who read it
+
+**Believed:** when a pending swap is answered, the form that holds is told, because dropping the note calls `onCleared`.
+
+**Measured** (the read of #1429, mainnet fork, 390 px): the Ethereum form and the island order inside it each run
+`useSwapHold` over one note. The child's look ran first and dropped it, so the form's `onCleared` never ran. Its
+allowance read has no timer: after an exact approval was spent, the button still read Swap, and the next sale went to
+the wallet and reverted on chain. Every unit test had one instance, and passed.
+
+**Do:** each reader of a shared store derives "it ended" from the store (what this instance showed against what is
+there now), never from having done the delete. Test with two instances over one record.
+
+## 2026-12-03: vitest's testTimeout does not end a test whose component re-renders for ever
+
+**Believed:** a test that never finishes is failed at `testTimeout`, 5 s by default, so a hung run is a slow machine.
+
+**Measured** (`HyperEvmSwapCard.pendingHold.test.tsx`, first draft): the `usePools` mock returned a new object, with a
+new `pools` array, on every call. The card's quote effect depends on the pools and sets state, so every render
+scheduled the next. The run passed 300 s with no verdict and was stopped by hand. With one hoisted object returned
+from the mock, the file passed.
+
+**Do:** a mocked hook whose result an effect depends on returns the same object every call (`vi.hoisted`). Run a new
+test file under an outer limit (`timeout 200 npx vitest run <file>`), and after stopping one, check that no `node`
+process of that worktree is left.
+
+## 2026-12-04: a focus check right after `findBy` races the effect that moves focus, and `waitFor` around it hides the race
+
+**Believed:** the refused-pool cases of `LpDoor.test.tsx` failed now and then on CI (#1109, #1159,
+2026-11-08) because the runner was slow, so waiting for the heading to take focus
+(`await waitFor(() => expect(heading).toHaveFocus())`, #1107) fixed them.
+
+**Measured** (React 19.3.1, scheduler 0.28.0, @testing-library/react 16.3.3, jsdom 30.1.1, Node 24;
+the file run 24 times, 6 at a time, on an 18-core PC): the card moved focus in a `useEffect`. A
+commit that no click caused (here, the answer to the lookup the press starts) runs its passive
+effects in a later scheduler task, a `setImmediate` under Node. `findBy*` resolves in an observer
+callback right after the commit, then RTL's `asyncWrapper` waits a `setTimeout(0)` before the test
+goes on; which fires first depends on load. The check without `waitFor` failed 7 of 24 runs, six
+different cases, focus on `<body>` each time. With `waitFor` it passed 24 of 24, while the card
+still drew its reason a task before its heading took focus. A `MutationObserver` that reads
+`document.activeElement` when the reason lands failed 24 of 24 on that card (all 12 cases) and
+passed 24 of 24 once the move was a `useLayoutEffect`.
+
+**Do:** move focus, and scroll, in `useLayoutEffect`, with a ref so one request acts once. Test
+it with the observer (the 2026-10-10 entry below), never with `waitFor` on focus: that passes on
+code that moves focus late. A click is not the risk: RTL fires it inside `act()`, so its effects
+have run when `fireEvent` returns. The risk is the effects of an async answer.
+
+## 2026-12-03: a line added to a warning was not read as long as the warning lasted
+
+**Believed:** a long-lived toast with a "Check on Explorer" button stays while the visitor checks, and the callers of
+the shared receipt helpers are all the screens that word an unread receipt.
+
+**Measured** (sonner 2.0.8 rendered for real, and a phone-width walk on a production build, 2026-12-03):
+- sonner closes a toast when its action button is pressed unless the handler calls `event.preventDefault()`. The press
+  that went to the explorer threw away the advice and the hash. A fake toast in a unit test cannot show this.
+- `useHyperEvm.ts` waits through the shared helper but writes its own failure line, so it never raised the shared
+  warning. A sweep for the helper's warning callers missed it; its words were "could not be confirmed yet".
+
+**Do:** render the real toaster for anything about what survives a press, and when changing what a warning says,
+search for the words an outcome is told in (`unreadable`, "could not be confirmed"), not only for the helper.
+
+**Also believed:** an unread warning ends a transaction's story. It does not: a return to the tab starts the wait
+again. `useYieldDeposit` marked the hash settled when it warned, so the later success was thrown away. **Do:** give
+"warned unread" its own marker, and test unread followed by a receipt, not only unread on its own.
+
+## 2026-12-03: a free RPC's 429 on CI is the runner IP's budget, not our burst, and it outlasts anvil's retries
+
+**Believed:** anvil rides out a 429 itself (alloy's retry layer accepts 429), so the fork relay need only retry
+what anvil will not; and anvil's genesis burst (ten dev accounts read at once) is what trips drpc's free limit,
+so capping concurrency would stop it.
+
+**Measured:**
+- 150 concurrent `eth_getBalance` reads at eth.drpc.org from a home connection: 150 answered 200, none 429. On CI
+  the 429 (`You reached Public endpoint rate limit`, code 15) also came mid-suite, at about 5 reads/s: job
+  144063338235 lost anvil to SIGABRT on the EIP-2935 read 3.5 minutes in. The budget is spent by the shared
+  runner IP, so a concurrency cap would not have helped.
+- anvil 1.5.1 forking a fake upstream that answered drpc's verbatim 429 for 15 s: dead at 5.3 s after 6 requests,
+  `Max retries exceeded HTTP error 429`. On CI, anvil 1.7.1 died at genesis about 10 s after spawn. anvil's 429
+  retries last about 5 s.
+- The same storm through the relay retrying 429 (jittered backoff 250 ms to 8 s, `Retry-After` as a floor, 40 s
+  deadline): anvil bound at 19.8 s and served real WETH state. A 50 s storm: the relay gave up at 40 s, anvil's
+  own retry went back through it, and anvil bound at 57.9 s.
+- With the relay on CI (job 144356094110, 15:12Z): 76 reads, 543 attempts in 90 s, 498 of them 429 (92%), at
+  about 6 attempts/s. drpc's docs put the per-IP floor at about 40 eth_call/s, so that refusal was not this run's
+  rate, and no retry policy rides it. The same job on another branch 10 minutes earlier met no 429. anvil, still
+  waiting on refused reads, printed nothing: the failure box said "cause: unknown" above the relay's 429 count.
+
+**Do:**
+- A client that retries a status may still give up long before the upstream relents. Measure the client's retry
+  budget against how long the refusal lasts.
+- Before capping concurrency against a rate limit, burst the endpoint from another IP. If it does not trip, the
+  limit is other people's traffic and only waiting helps.
+- A startup wait in front of a retrying dependency must outlast its retry budget: derive it from that deadline.
+- A process waiting on a retrying middleman says nothing while it waits. Name the cause from the middleman's count.
+
+## 2026-12-02: an RPC quota running out is not a blip the indexer rides out on its fallback list
+
+**Believed:** with `PONDER_RPC_URL_1..3` set, a provider that stops answering costs the EVM indexer a few
+retries, then viem's `fallback` moves on and the service stays up.
+
+**Measured** (Railway logs of the 2026-09-04 build, ponder 0.8.33, viem 2.48.1; read 2026-12-02): on
+2026-11-30 at 14:57Z every call in the log came back "Monthly capacity limit exceeded" from Alchemy. Ponder
+retries a request 10 times (`RETRY_COUNT = 9` in `src/utils/requestQueue.ts`), then treats the error as
+uncaught and exits with code 1. Railway restarted it at 14:58Z, it died the same way at 15:01Z, and the card
+has read "Crashed" ever since. The final error named the Alchemy URL, and viem's fallback throws the last provider's error, so
+the list never reached a provider that answered. nginx stayed up: it refused `/metrics` itself in 3.6 s,
+while `/health`, `/ready` and `/graphql` hung 120 s and then returned nginx's own 504. With no
+`pollingInterval`, Ponder asks for the head every 1 s (`?? 1_000` in `src/build/configAndIndexingFunctions.ts`),
+twelve times per 12 s mainnet block.
+
+**Do:** when `/ready` times out, look past nginx first: a fast 404 on `/metrics` next to a slow 504 on
+`/health` means nginx is up and Ponder did not answer in time. Only the Railway service card and its
+logs tell a stopped process from a hung one. Keep one RPC in the list on a different provider or
+account from the others, and set `pollingInterval` per network.
+
+## 2026-12-02: with a page change held, the browser's history is already one entry ahead, and a state reset can be dropped
+
+**Believed:** while the old page is held (the note below), the router's location and the browser agree, so a press on
+the page on screen can replace its address, and a press record cleared on `popstate` with `setPressed(null)` is gone.
+
+**Measured** (review of #1416; React 19.3.1, react-router 7.18.3, jsdom and Chromium/WebKit builds): `BrowserRouter`
+calls `pushState` AT the press and commits the location later, in the transition. A take-back by `replace` overwrote
+the pushed entry with the old page's address: two entries of one page, and the next Back seemed dead. And the bar's
+render-phase reset (`if (pressed.at !== key) setPressed(null)`) ran inside the HELD render for the next page; React
+then kept null as the hook's last rendered value, so the `popstate` handler's `setPressed(null)` was bailed out as no
+change and the pressed word stayed lit after Back.
+
+**Do:** take back a change on its way through history (`navigate(here - now)`, the slots from `history.state.idx`;
+`hooks/useStayHere.ts`), and replace only when no entry is ahead. To end a state on an outside event, change something
+that always differs (a counter), never a set-to-null that a held render may already have set.
+
+## 2026-12-02: a router that navigates in a transition keeps the old page only if the boundary that suspends was already on screen
+
+**Believed:** React Router 7's `BrowserRouter` applies each navigation inside `startTransition`, so a lazy page
+never blanks the screen: React holds the old page until the new chunk is here.
+
+**Measured** (island answer forty §6 D; React 19.3.1, react-router 7.18.3; production build on `vite preview`, 390x844,
+each new JS/CSS file held 500 ms after the home settled): from the home, a tap on Add showed a skeleton for 1,145 ms
+(WebKit) and 1,027 ms (Chromium), then the strip over a loading ring, then the page. Every route wore its own
+`<Suspense>` under `PageTransition`'s `m.div key={pathname}`, so each navigation mounted a FRESH boundary, and a fresh
+boundary shows its fallback at once even in a transition. In jsdom the same two routes held the old page: both route
+elements were `<Suspense>` at one position with no key above, so React reused the boundary, already on screen. With no
+boundary of the page's own after the tab's first page (one boundary in the layout, outside the keyed wrapper), the
+time with no page on screen went to 0 in both engines. The page's own fade from opacity 0 then showed one dark frame
+(Chromium) to five (WebKit video) at the swap.
+
+**Do:** a boundary that should hold the old page must sit ABOVE whatever is keyed by the route. A jsdom test of it
+must key the page by path as the app does, or it passes on the broken code. And with the old page held, show the press
+at once (a pressed tab in local state) and do not start the new page from opacity 0. Any scroll the arriving page
+needs (its top, a `#section`) goes in a LAYOUT effect: a transition's passive effects can run after its first paint,
+and a passive one drew the home at the farm page's old place for a frame or two, then jumped (section-links.spec).
+
+## 2026-12-02: `page.screenshot` in a loop stops a WebKit page, and the run then measures nothing
+
+**Believed:** screenshots taken as fast as Playwright returns them are a frame record of a page change.
+
+**Measured** (same walk, Playwright WebKit 26.5 on Windows): a loop of `page.screenshot` after the tap took 2 shots in
+3 s, the page drew 2 frames, and the route handler holding the chunks was never called: the tap had not even reached
+the page (the click was queued behind the shots). Without the loop, the same tap reached /pools at 831 ms with 5 chunk
+files held. `recordVideo` does not stop the page; Playwright's own ffmpeg (ms-playwright/ffmpeg-*) decodes its VP8 to
+PNG with `-r 25` (it has no `fps` filter). The video runs a few hundred ms behind the page's clock.
+
+**Do:** record video for pictures and log frames in the page (rAF, or a MutationObserver for commits) for timings.
+
+## 2026-12-01: a minor viem bump with one red test was one assertion to re-pin
+
+**Believed:** Dependabot's viem 2.56.8 to 2.58.8 (wagmi 3.7.7 to 3.7.11) changed one error shape, so one of the
+14 tests in `lib/txErrors.receipt.test.ts` needed a new expectation.
+
+**Measured** (the real actions against a scripted EIP-1193 provider, and `config.getClient()` per chain, 2026-12-01):
+- A mined transaction whose receipt reads `null`: 2.56.8 threw `TransactionReceiptNotFoundError`; 2.58.8 keeps
+  polling. wagmi's action passes `timeout: 0` unless told, which is no timer, so a hook wait had no end.
+- A `timeout` is per attempt: with a TanStack client on `retry: 2` the timed-out wait ran three times
+  (`failureCount` 3).
+- viem reads the receipt again only when the head moves. A scripted node with a fixed `eth_blockNumber` read it
+  twice in 600 ms and looks like a wait that stopped; with an advancing head, more than ten times.
+- Base's client polling went from 1000 ms to 500 ms (the chain gained `blockTime: 200`). Nothing failed over it.
+- `package-lock.json` is marked `binary` in `.gitattributes`, so a rebase conflicts on it even when the two sides
+  touch different packages. `git merge-file -p trunk base theirs` merged it, with the same changed lines as the bump.
+- Green unit tests, red fork job (2026-12-02): three specs in `e2e/` pin "could not confirm" for a mined
+  transaction whose receipt reads `null`. A timeout in minutes never showed it in their window. The unit pin had
+  been re-pinned to the library's new behaviour, which hid that the site's own behaviour had moved.
+- A warning at about 30 s still failed the swap spec's second half: a quote older than 30 s only refreshes on the
+  next press, so "press Swap again" sent nothing. Locally, `CI=1 npm run e2e` is the run to believe: without it
+  the specs share one fork in parallel and fail for reasons of their own.
+- A 180 s bound also reached merely pending transactions, and handlers treat that as final: read in the code,
+  seven screens would not show a later landing. Screens now wait 30 minutes; `lib/minedUnread.ts` ends only the
+  mined-and-unread wait early. It overrides the client's `waitForTransactionReceipt`, which wagmi calls and
+  `client.extend(publicActions)` keeps.
+- That watch passed its tests and was wrong twice: one empty or refused read ended a wait, and a receipt it read
+  one look late was thrown away while viem waited for a new block. A fault pin that answers `null` forever sees
+  neither; script the node to answer late, empty once, and refused. Base's `cacheTime` had moved too (1000 to 100).
+
+**Do:** on a viem or wagmi bump, read `waitForTransactionReceipt`'s diff, print each chain's
+`pollingInterval` and `cacheTime` before and after, and run the fork specs (`CI=1 npm run e2e`) before calling it safe.
+Bound a wait where it is made, check the query client's retry, and ask what a caller does at the bound for a
+pending one.
+
+## 2026-12-01: the advisory gate's "none published" does not mean no release fixes it
+
+**Believed:** a blocking row whose fix column reads `none published` names an advisory with no patched release, so
+the only way past it is a dated acceptance.
+
+**Measured** (GHSA-37g9-w4hg-h9qr, `ws`, on `df2d79886` with npm 11.6.2): the frontend row read `none published` and
+the indexer row `semver-major`. The advisory itself (`gh api advisories/GHSA-37g9-w4hg-h9qr`) named patched
+releases 8.23.0 and 7.5.14, both published 2026-11-12. The column prints npm's `fixAvailable`, which is about what
+npm can reach through the tree: `ethers` 6.17.0 and `viem` pin `ws` exactly, so npm answered `false` in one
+project, and offered a downgrade to `viem` 0.2.1 in the other. `overrides` on those parents moved both trees, and
+the gate passed.
+
+**Do:** before writing that an advisory has no fix, read its `first_patched_version` from the advisory. If a patched
+release exists, an `overrides` entry on the exact pin is usually the whole fix (read 2026-10-06 below first when it
+crosses a major).
+
+## 2026-12-01: a mutant that does not compile reads RED, so a red is not a catch
+
+**Believed:** a mutation run that exits non-zero on the mutant's test file proves the test caught the defect.
+
+**Measured** (island answer forty §7 E and F, 25 mutants, a runner keyed on vitest's exit code): the mutant
+"the mark is a link" swapped `<span ...>` for `<a ...>` and left `</span>`. The file did not parse, vitest
+exited 1 with `Tests  no tests`, and the runner printed RED. Rewritten with both tags swapped, the same defect
+went red for its own reason: `1 failed | 10 passed`. This is the 2026-11-29 entry below turned over: there a
+mutant that never ran read STILL-GREEN.
+
+**Do:** count a mutant red only when the output names a failed test (a `×` line, or `FAIL <file> > <test name>`)
+and its `Tests` line counts at least one failed; that line only counts, it names nothing. `no tests`, or a
+`FAIL <file> [ <file> ]` with no test name, is a mutant that never ran: fix the mutant and run it again.
+
+## 2026-11-29: a Playwright count of zero inside a closed details means the button is gone
+
+**Believed:** `expect(row.getByRole('button', { name: 'Remove liquidity' })).toHaveCount(0)` proves the row
+offers no Remove, wherever in the row the button would sit.
+
+**Measured** (PR for island answer forty's add road, which folded each /pools position into a `<details>` row;
+Playwright on Chromium 151.0.7922.34 and WebKit 26.5, `page.setContent` of one closed `<details>` holding a
+`<button>` and a `<p>`, 2026-11-29): `getByRole` counted the button 0 in both engines (1 with `includeHidden:
+true`, 1 by a CSS locator, 1 after a click on the summary). `textContent` read the folded `<p>`; `innerText` read
+it empty; `isVisible` was false. So `toContainText` on a folded row still passes, and a count of zero passes for
+every button in it, there or not.
+
+**Do:** open the fold before pressing or counting anything in it (e2e-solana/fixtures/ui.ts `openShare`), or count
+with `includeHidden: true`. A helper cannot find the fold from a getByRole locator of a folded control: that locator
+never resolves (`toBeAttached` times out), so a generic "open whatever fold holds this control" helper does not work
+for it. The first cut had one; the PR's review caught it. Pass the row and open it.
+
+## 2026-11-29: the mutation runner's STILL-GREEN can mean the mutant did not compile
+
+**Believed:** `tools/mutate.py` (island-handoff) reports STILL-GREEN only when the guard is loose or the mutant is
+equivalent, as its own docstring says.
+
+**Measured** (same PR, 29 mutants): one mutant moved a JSX element out of a ternary branch, leaving two siblings
+with no fragment. The test file failed to load: vitest printed `FAIL <file> [ <file> ]` and no test name, so the
+runner found no failing line naming the expected test and printed STILL-GREEN. Rewritten as valid JSX, the same
+defect went RED.
+
+**Do:** read a STILL-GREEN's captured lines before deciding it survived. A `FAIL <file> [ <file> ]` with no test
+name is a mutant that never ran.
+
+## 2026-11-28: a changed pixel in someone else's GIF frame costs kilobytes, rows added above it cost nothing
+
+**Believed:** to write new words into frames of an animated GIF another tool encoded, decode each frame, change
+the pixels, and encode it again; and if that comes out too big, write the original stream's own LZW codes again
+wherever the pixels are unchanged, so only the changed stretch costs more than it did.
+
+**Measured** (PR #1376, the island's `flash-bayla.gif`: 720 x 900, 175 frames, made by gifski, 4,669,695 bytes,
+already near X's 5,000,000-byte cap for a GIF posted from a phone; Node 24 and Pillow 12.2, 2026-11-28):
+
+- gifski packs a frame about twice as tight as plain greedy LZW does on the very same indices. Its first frame
+  is 58,799 bytes; greedy LZW writes it in 125,483 and Pillow 12.2 in 185,026. Every frame encoded again
+  losslessly: 4.61 MB of image data became 5.88 MB.
+- Writing the original codes again keeps an unchanged frame byte for byte (175 of 175). One changed pixel, though,
+  puts the dictionary out of step: every later code that extends a string begun in the changed stretch has no
+  match, and the writer, which adds one entry per code and needs more codes there, fills its table first. It then
+  stays out of step until the original's next clear, or to the end of the frame when the original runs on a full
+  table. Frames with about 220 changed pixels grew by 6 to 30 KB each. Repainting a 512 x 38 title through the 115
+  frames that draw on it grew the file by 1.66 MB. Matching the original's codes by their strings (their prefix
+  chains) instead of by number did not help: 1.66 MB became 1.70 MB.
+- Rows added before the first frame's pixels cost almost nothing. Write the new rows, a clear, then the original
+  codes one for one. Each code's width depends only on how many codes have been read since the last clear, so it
+  comes out exactly as the reader read it. Every later frame moves down by the new rows and keeps its own bytes.
+  A 720 x 72 band added 3,547 bytes, and Pillow reads all 175 frames pixel-identical below it.
+
+**Do:** to put something on a GIF someone else encoded, give it new rows of its own above the picture (new pixels
+first in raster order, so nothing after them is out of step), not new pixels inside the frames. Check the result
+with a decoder that is not your own. Code: `frontend/src/lib/gifBand.ts`.
+
+## 2026-11-26: a deposit's maxima do not hold a topped-up cp-swap pool to its price, and a top-up is any holder's to take
+
+**Believed:** to restart a near-empty cp-swap pool at the market price, send its short side up to
+the target ratio and deposit with tight maxima in the same transaction: anyone who moves the pool
+first makes a maximum fail. And a pool with only a few shares besides the locked 100 is close
+enough to empty that the top-up goes to nobody.
+
+**Measured** (PR #1338, "restart a pool everyone has left, at Jupiter's price"; read-only mainnet
+simulations of the site's own builder on the dead BIG BRAIN / BAYLA pool, nothing signed, 2026-11-26):
+
+- A trade or a gift into a vault makes a share cost more, and a maximum refuses it. But someone
+  who first deposits their own shares at the old dust price adds shares, so the top-up is spread
+  over more of them and a share costs less: every maximum still passes and the deposit lands
+  between the old price and the market's. Only a floor catches that, and the pool program's only
+  floor is a withdrawal's minimum. With 1,000 shares added at the dust price first, the restart
+  failed at its check-back with `ExceededSlippage` (6005); the same attack with the check-back's
+  minima set to 1 went through.
+- A top-up into a pool that anyone still holds shares in is theirs to withdraw, and a holder can
+  inflate it first by sending coins into the vaults. The program counts every share not withdrawn
+  in `lp_supply`, ones destroyed with a plain SPL burn included, so a count above 100 cannot tell
+  a held share from a burned one: exactly 100 (`LOCKED_LP`) is the only count that proves nobody
+  holds any. The first version (never pushed) offered a restart for any pool under 100,000 shares;
+  in an independent review's run a 0.05 SOL restart handed another LP about 1 SOL.
+- Putting an attacker's instruction into a transaction the site built made a later instruction die
+  of "exceeded CUs meter", because the builder sets a tight compute-unit limit. That failure says
+  nothing about the guard.
+
+**Do:** after topping a pool up, take a sliver of the new shares straight back out in the same
+transaction (a check-back), its minima set from your own plan, so the deposit is held from below as
+well as above. Restart only a pool whose `lp_supply` is exactly 100. To test a guard by simulating
+an attack on a built transaction, raise the compute-unit limit in the simulated copy (to 1,400,000,
+say) so the guard itself is what passes or fails. Code: `frontend/src/lib/solana/lp/restart.ts`.
+
+## 2026-11-25: a test that lifts a fault after a reload can lose to the page's own check of it
+
+**Believed:** once a reloaded page shows its "may still be landing" card, a test can stop failing
+`getSignatureStatuses` and press Check again: nothing else asks the chain in between.
+
+**Measured** (CI run 45554002434, `frontend/e2e-solana/lp-create.spec.ts` P2, 2026-11-25): in a
+run of 1h11m (a passing one: 48m, P2 1.6m), P2 waited out its 12 minutes on chromium and
+mobile-chrome at the press, after the card had passed its visibility check. The page checks a
+standing note once on each load, when its config has arrived (`usePendingTrades`). That check
+went out after the release, settled the note and took the card away under the press.
+
+**Do:** after a load with a fault in place, wait for the page's own attempt to be refused before
+lifting it: count refusals from before the load and poll past that. Where the page before the
+load was still asking the same thing, a count can be that page's: wait for the card's answer.
+
+## 2026-11-20: Uniswap's SDK builds a deposit from the amount typed, even when the range cannot take that coin
+
+**Believed:** `Position.fromAmount0` (and `fromAmount1`) from `@uniswap/v3-sdk` 3.31.11 turns
+"I put in this much of token0" into a position that uses about that much token0.
+
+**Measured** (a unit test on a WHYPE / USD₮0 pool at 40, 2026-11-20): for a range wholly below
+the price, which holds only token1, `fromAmount0(1e18)` returned a position whose mint amounts
+were 0 token0 and an enormous token1. The SDK passes the other side as `MaxUint256` to
+`maxLiquidityForAmounts`, so when the range cannot take the coin typed, the other coin alone
+sets the liquidity, unbounded. The same holds above the price for `fromAmount1`.
+
+**Do:** before `fromAmount0`, refuse a range with `tick >= tickUpper`; before `fromAmount1`, one
+with `tick < tickLower`, and tell the visitor to type the other coin
+(`frontend/src/lib/hyperevm/positions.ts` `pairedAmount`).
+
+## 2026-11-20: vi.doMock reached none of the modules loaded together with Promise.all
+
+**Believed:** after `vi.resetModules()` and `vi.doMock('./x', ...)`, `await Promise.all([import(a),
+import(b), ...])` loads every module against the mock.
+
+**Measured** (`frontend/src/lib/chains/hyperEvm.test.ts`, vitest 5.0.3, 2026-11-20): with seven
+modules imported in one `Promise.all`, none saw the mocked record. The same imports awaited one
+at a time all saw it, and a lone `import()` did too.
+
+**Do:** after a `doMock`, await each dynamic import in turn.
+
+## 2026-11-20: on this PC a failed npm install can leave a package half-written, and a clean npm ci can skip native builds
+
+**Believed:** an `npm install` that dies on `ECONNRESET` leaves `node_modules` as it was, and a
+fresh `npm ci` from a lockfile that lists `@rolldown/binding-win32-x64-msvc` installs it.
+
+**Measured** (private installs under `C:\Users\jimbo\dev\wt\`, 2026-11-20): after two installs
+died on `ECONNRESET`, `@solana/kit` 8.3.0 had its `.d.ts` files and `index.browser.mjs` missing
+(tsc: "Cannot find module '@solana/kit'"), and the rolldown binding's `.node` file was "not a
+valid Win32 application". A clean `npm ci` into a new folder (exit 0) then had no
+`@rolldown/binding-win32-x64-msvc` and no `lightningcss-win32-x64-msvc` at all, so vitest
+would not start ("Cannot find native binding"). The lockfile still listed every platform's
+package (72 before and after).
+
+**Do:** after an install on a flaky network, run tsc and start vitest before trusting it. To mend
+one package without a reinstall: `npm pack <name>@<locked version>`, extract the tarball, copy
+`package/` over the folder, and `require()` it to prove it loads. Check the version against the
+lockfile: an unpinned `npm pack` fetched lightningcss 1.33.0 where the lock says 1.32.0.
+
+## 2026-11-19: a press that scrolls the page makes a double tap's second tap press what moved under the finger
+
+**Believed:** a scroll that brings the next step onto the screen is harmless to the finger: the
+button that was pressed has already done its job.
+
+**Measured** (Playwright, Chromium and WebKit touch, 430x740 and 390x664, two taps at one point
+300 ms apart on /pools "Open a pool"): the first tap moved the page 179 / 255 px in one frame. The
+second landed on a token button (picked it: a lookup and a 1,951 px move) or on the address box's
+label (focus, so a phone's keyboard). jsdom never moves anything, so no unit test could see it.
+
+**Do:** send every move a page makes on its own through one helper that, when the move shifts
+the target on screen, drops touchend, mousedown and click near the press for 500 ms
+(`frontend/src/lib/bringIntoView.ts`, with a source test that fails on a raw `scrollIntoView`).
+Measured with it at 25 px: the same double tap pressed nothing; a tap on a token 38 px away 150 ms
+after the press, and the same spot 800 ms after, each picked the token.
+
+**And a move is more than `scrollIntoView`** (Fable read at 390, 2026-11-24, same harness, Chromium
+and WebKit). A pick draws a line one row tall above the tokens before its answer scrolls: in WebKit
+a double tap on RIZZ picked the token above it. Close puts focus back on the form's opener, which
+scrolls the page ~900 px: the second tap of a double tap on Close opened the form again. Neither is
+a `scrollIntoView`, so the helper never saw them; each now calls `holdPress()` at the press. Two
+more: a finger down on the fixed bottom bar while a read landed lost its tap (one in ten to twenty),
+so a tap that lands on what its press pressed now goes through (a touch's events all go to what it
+began on, and a fixed bar does not move); and 25 px was narrower than a double tap's spread (a
+second tap 30 px off picked RIZZ), so the hold is now 30 px round.
+
+**Too wide is its own swallow** (Fable re-read at 390, 2026-11-25, same harness). At 45 px round the
+tokens a task press brings under the thumb did not answer for half a second: at 430x740, SOY 39 px
+off after Add liquidity and BAYLA 44 px off after Open a pool; on a 390x760 screen most of the token
+under the finger and half of the next. 30 px round holds the measured double tap and lets the next
+token through. And a look-up is not always a press: the island's sheet and the door's link call the
+same `lookUp()` with none, and a hold armed there sat on the spot of the press that opened the
+sheet, where Back now was, so a prompt Back did nothing once. Hold only where a press asked.
+What is left (narrow re-read, 2026-11-25): the token that slides under the finger still does not
+answer for the half second, its centre 6 to 28 px from the press on tall phones (12 of 17 sizes),
+because that is where a double tap's second tap lands; and a second tap 31 to 45 px off does what
+trunk does.
+
+**But a spot-and-time hold swallows automation.** e2e-solana's `press()` scrolls each target to
+the middle of the screen, then clicks it: every press lands on one spot, within milliseconds. On
+#1301's first CI run three specs failed with a press that did nothing ("Pair with SOL" stayed on
+USDC; Review: remove liquidity never enabled). A mouse counts its own clicks (`detail` is 2 on a
+double click's second), so a mouse is held only at `detail >= 2`; touch keeps the spot and time.
+
+## 2026-11-18: letting three equal flex steps shrink fixed a phone and cut a name short on a tablet
+
+**Believed:** a row that runs past its box because its children cannot shrink is fixed by letting
+them shrink: `min-width: 0` on each, and the label's own `truncate` does the rest.
+
+**Measured** (the Lend form's three steps, "Wrap ETH", "Approve WETH", "Sign Offer"; Chromium on a
+production build, 2026-11-18): each step was `flex: 1 1 0%` with the default `min-width: auto`, so
+none could be narrower than its name. The three names need 368px. A 390px phone gives the row
+328px, and the last step ended 9px past the screen. With `min-width: 0` added, the phone fitted.
+At 834px wide the row is 379px: the names had fitted there before with 11px to spare, and now
+"Approve WETH" was cut short, because equal shares of 379px ignore that one name is longer. Sized
+by content (`flex: 1 1 auto`) under a container query on the row's own width, with `min-width: 0`
+kept as the last guard, no name was cut at any of twelve widths from 360px to 1280px.
+
+**Do:** treat `min-width: 0` on equal flex items as a change to how the row is shared out, not
+only as a way out of an overflow. Where labels differ in length, size the items by their content
+in the narrow case. Decide "narrow" by the row's own width (`container-type: inline-size` and
+`@container`), not the screen's: this row is narrowest on a phone and again on a tablet, where its
+column is one of two. A rule inside `@container` cannot style the container itself, so a gap for
+the row goes on its children. Measure at tablet widths as well as phone widths before calling it
+fixed.
+
+## 2026-11-18: rounding a cost up can print it at twenty times its size, and an estimate rounded up can pass its own cap
+
+**Believed:** an amount the visitor pays is safe to round up at the digits shown, because the
+figure can then only read above the real amount, never below it.
+
+**Measured** (the amounts change, PR #1293; the site's own formatters, run from node and from
+tests):
+
+- A fee under the last digit shown. 50,000 lamports (0.00005 SOL) rounded up at four decimals
+  printed "0.0001 SOL", twice the fee. The 1% fee on a 0.001 SOL test buy read ten times its size,
+  and 5,000 lamports, the network's base fee, printed "0.0001 SOL", twenty times its size.
+- An estimate beside its own bound. Adding 0.7 tokens to a pool of 10 SOL and 1,000 tokens at 1%
+  slippage, "You put in about" rounded up to 0.007 SOL, above the row "At most 0.0069993 SOL",
+  which is the exact cap the transaction carries. The test written for it failed with `expected
+  7000000 to be less than or equal to 6999300`.
+
+**Do:** round up only from one unit of the last digit shown. Under that, print the "<0.0001" form:
+it is true of the amount and closer to it. Where an exact bound is printed beside an estimate,
+cut the estimate. The bound is the promise.
+
+## 2026-11-18: a row's printed text can be an input, so changing its digits changed when the wallet opens
+
+**Believed:** how many digits a row prints is display only, and cannot change what the page does.
+
+**Measured** (same change; `compare()` in `frontend/src/components/solana/curve/useTxFlow.ts`, run
+with the real formatters): a Solana review older than 30 seconds is rebuilt when Sign is pressed.
+The wallet opens without showing the review again only if the fee lines read the same as before,
+or the lamports match exactly. With the priority fee printed to the lamport, a move from 12,000 to
+12,100 lamports, while the SOL moved shifted by 50 lamports, gave "1 line reads differently:
+Priority fee: 0.0000121 SOL" and the wallet stayed shut. Printed at four decimals, as trunk does,
+both lines read "<0.0001 SOL" and the wallet opened. No test covered this until one was written
+and seen failing against the lamport form.
+
+**Do:** before changing how a row is written, search for whatever reads rendered text back: a
+comparison of two renders, a copy or an export, a screen reader's copy of the figure, a browser
+test that pins the string. Treat each one as a caller of the formatter.
+
+## 2026-11-18: a float difference rounded up reads one digit high, and a large amount rounded to nearest through a float changes its digits
+
+**Believed:** `Number(x).toFixed(n)` is good enough for a figure on screen, and the result of a
+subtraction can be rounded up as it stands.
+
+**Measured** (node 24.13):
+
+- `1.1 - 0.28` is `0.8200000000000001`. Rounded up at four decimals as it stands, it reads 0.8201
+  where the real difference is 0.82. Read through 15 significant digits first
+  (`toPrecision(15)`, which gives `0.820000000000000`), it rounds up to 0.82.
+- `Number('12345678901234.5678').toFixed(4)` is `12345678901234.5684`. A pool reserve of a
+  large-supply coin, rounded to nearest through a float, prints digits it never had. Cut from the
+  digit string, the same reserve printed `.5678`.
+
+**Do:** cut and round up on the digit string or on the raw integer. If a number is all there is,
+read it through 15 significant digits before rounding it up. Keep float rounding to nearest for
+prices and rates, whose size is modest.
+
+## 2026-11-18: tests each seen failing first still left one changed line in six unguarded, and a reverted line can fail a test for the wrong reason
+
+**Believed:** when every new test has been seen failing on the old code, every changed line is
+guarded: put any one of them back and some test fails.
+
+**Measured** (PR #1293, 2026-11-17): each of the 115 changed source lines was put back to trunk's
+form, one at a time, and the tests were run. 91 reverts failed a test and 24 did not. Of the 24, 20
+were real gaps: sibling call sites of a helper whose own behaviour was tested, a line that only
+sets a style, a line reached only by a coin with more than 6 decimals. 3 sat on a page that no
+test renders, and 1 was a type annotation. Two more things came out of the run:
+
+- One revert was counted as caught because its test failed with a ReferenceError: the old line
+  called a helper the change had removed. The test pinned nothing about the figure, and the figure
+  could not differ either way (compare the 2026-10-04 entry on lines that do nothing).
+- `vitest related <file>`, for a file that half the panels import, ran past 9 minutes for one
+  line. The file's own tests plus the tests the change had touched took about 47 seconds a line.
+
+**Do:** when a change repeats one edit across many call sites, revert each changed line by itself
+against a bounded set of tests, and write a test for every line nothing notices. Read why a
+revert failed before counting it. A script of about 130 lines does it: for each changed line in
+`git diff -U0 HEAD`, write the old line back, run the tests, restore the file and compare its
+sha256. It reads the working tree against HEAD, so it must run before the commit.
+
+## 2026-11-18: most conflicts an open pull request shows against a branch are already there against trunk
+
+**Believed:** when `git merge-tree` reports a conflict between my branch and an open pull request,
+my change caused it.
+
+**Measured** (2026-11-18; the heads of the 42 open pull requests that are not dependency bumps,
+each merged in memory with my commit and, separately, with trunk's head): 18 conflicted with my
+commit, and 17 of those 18 conflicted with trunk alone, most of them in CHANGELOG.md. Comparing
+the two lists file by file, my change added a conflict in three pull requests: a changelog
+heading, one loans file, and one panel where two of my new lines sat inside another draft's hunks.
+Moving those two lines by one statement each made that panel merge cleanly.
+
+**Do:** run the simulation twice, once from the branch and once from trunk's head, and count only
+the files the first list has and the second lacks. The command is `git merge-tree --write-tree
+--name-only --no-messages <mine> <their head>`: exit 0 is clean, exit 1 lists the files. Before
+committing, a throwaway commit made from a second index answers the same question
+(`GIT_INDEX_FILE=<tmp> git read-tree HEAD`, `git add -A`, `git write-tree`, `git commit-tree`),
+early enough to move a line out of a sibling's way before the tests run.
+
+## 2026-11-17: a build with none of a package's strings shows it is not shipped, and `npm explain` reads a lockfile
+
+**Believed:** to show a dependency never reaches the browser, search a production build for its
+strings, and any recent build from the same lockfile will do. And `npm explain <pkg>` reads the
+lockfile as `npm audit` does, so neither needs an install.
+
+**Measured** (triage of GHSA-fc5q-39xc-vjpf in picomatch, 2026-11-17; npm 11.6.2, Node 24.13):
+
+- The newest build on this PC from trunk's lockfile held none of picomatch's strings. It also held
+  none of WalletConnect's storage code, the only thing in `dependencies` that brings picomatch: it
+  was built without `VITE_WALLETCONNECT_PROJECT_ID`, so the chain under test had been compiled
+  away and the search could not have found anything. Of 37 builds here from that lockfile, 3 held
+  `WALLET_CONNECT_V2_INDEXED_DB`. Only those could answer.
+- `npm explain picomatch` in `frontend/` and in `indexer/`, with no `node_modules`, printed "No
+  dependencies found matching picomatch" and exited 1. Each lockfile has two copies. `npm audit
+  --json` in the same folders worked.
+- `npm audit` lists only the packages a lockfile names. In the indexer, vite 5.0.7 and rollup
+  4.60.1 each carry picomatch's code inside their own dist files; in the frontend, playwright-core
+  and rollup-plugin-visualizer do. No audit names any of them.
+
+**Do:** before reading "absent" from a build, pick a string from the package's nearest parent that
+must be there, and count the search only if that one is found. Read who brings a package from the
+lockfile's `packages` map, resolving each dependency name as Node does (the package's own
+`node_modules`, then each ancestor's), or run `npm explain` in an installed tree. To find the
+copies no audit lists, search the installed tree for a string from the flawed file:
+`grep -rl -F POSIX_REGEX_SOURCE node_modules`.
+
+## 2026-11-16: importing one helper from `lib/chains` loads only the registry
+
+**Believed:** `import { getChainConfig } from '../../lib/chains'` pulls in the chain records and
+nothing else.
+
+**Measured** (vitest, this worktree, 2026-11-16): `lib/chains/index.ts` also re-exports
+`./viemChains`, which imports `fallback` from wagmi. Once `EvmSwapPanel.tsx` imported the index,
+all three `TradePage.*.test.tsx` files failed before a test ran: each mocks `wagmi` without
+`fallback`, and vitest refuses the module ("No "fallback" export is defined on the "wagmi" mock").
+Importing `lib/chains/registry` instead, as `swapVenue.ts` does, made all three pass.
+
+**Do:** code that needs only chain records imports `lib/chains/registry`. Keep the index for code
+that also wants the wagmi chains and transports.
+
+## 2026-11-16: a partial `vi.mock` of a module breaks code that merely imports a new export from it
+
+**Believed:** `vi.mock('../lib/analytics', () => ({ trackPageView: vi.fn() }))` matters only to
+code that calls `trackPageView`.
+
+**Measured** (full `npx vitest run`, Windows, 2026-11-16): adding one `trackSiteFeeWaived()` call
+inside `prepareJupiterSwap` turned 16 page tests red (SolanaSwapPage.feeRetry 7, .ownPool 9).
+Vitest throws when code reads an export the mock factory did not define, so the swap path threw,
+and the page reported a failed build. In production nothing throws.
+
+**Do:** before adding an import to a shared module, grep the tests for partial mocks of the module
+you import from. A side-effect-only call (a count, a log) on a money path goes in `try/catch`: it
+must never stop the trade it records.
+
+## 2026-11-16: a harness that answers every chain read with one value hides a new read from its tests
+
+**Believed:** a hook test whose `publicClient.readContract` is `mockResolvedValue([in, out])` keeps
+testing the same swap after the hook adds a read before it.
+
+**Measured** (same run): the limit-order and DCA hooks began reading `getPair` and `kLast` first.
+The array answered `getPair`, the new check called the pool unread, and 24 limit-order tests went
+red. The two DCA files stayed green but no longer tested our pool: ETH-in DCA quietly fell back to
+Uniswap.
+
+**Do:** answer reads by `functionName` (`mockImplementation`), and when a guard is added, look
+for tests that stayed green for the wrong reason, not just the ones that went red. A build guard in
+a Vite plugin is testable without bundling: `resolveConfig({ configFile }, 'build', 'production')`
+runs every plugin's `configResolved`, in about a second.
+
+## 2026-11-16: a guard that reads a doc line by line has read its claims
+
+**Believed:** `frontend/src/lib/docsClaimHonesty.test.ts`, testing each line of every published
+doc against its banned claim shapes, sees every claim in those docs.
+
+**Measured** (on trunk d8066da45): the README's fee bullet named where the swap fee went with the
+word for stakers wrapped onto the next line. Markdown wraps prose near 100 characters, so a
+claim's subject and its audience often sit on different lines, and a per-line regex sees neither
+half as a claim. Joining each wrapped paragraph
+(table rows, headings, list items and fences kept apart) caught it, and the 16 older shapes found
+nothing new in the 187 scanned files, so the switch cost nothing.
+
+A claim that a ruling made false, rather than one that was never true, also needs a history
+exemption for that shape alone (old plans, changelog lines), or the guard demands rewriting history.
+
+## 2026-11-15: a scroll-to-top keyed on the navigation's type fires on a page's own query change
+
+**Believed:** keying the "new page opens at the top" jump on `${navType} ${pathname}` (null on
+POP) jumps only when the path changes, since a page's own `?mint=` push keeps the same key.
+
+**Measured** (memetics.finance/pools, Playwright, iPhone 14 and 1440x900, a scroll listener on the
+window): it keeps the same key only after a PUSH arrival. Opened from its address (a POP, key null),
+the first token pick (a PUSH on the same path) is a new key, and the window went to 0 before the
+answer scrolled it to 732 then 1873. A REPLACE after a PUSH on one page flips the key the same way.
+
+**Do:** key the jump on the arrival at a new path (`frontend/src/hooks/useNewPageKey.ts`), so a move
+that changes only the query never jumps whatever its type. Separately, a `scrollIntoView` run in a
+click handler measures the layout before that click's own re-render: run it in a layout effect when
+the click also draws something above the target.
+
 ## 2026-11-15: a timer set for the time left can fire while `Date.now()` still shows time left
 
 **Believed:** `setTimeout(f, stopBy - Date.now())` runs `f` only once `Date.now() >= stopBy`, so

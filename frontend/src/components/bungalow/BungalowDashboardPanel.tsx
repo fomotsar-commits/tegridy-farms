@@ -23,10 +23,11 @@ import {
 } from '../../lib/bungalowStaking';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { CopyButton } from '../ui/CopyButton';
-import { shortenAddress } from '../../lib/formatting';
+import { localeCut, shortenAddress } from '../../lib/formatting';
 import { ArtImg } from '../ArtImg';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import { HeatCard } from './HeatCard';
 import { BungalowMarket } from './BungalowMarket';
 import { BungalowHolders } from './BungalowHolders';
@@ -284,16 +285,17 @@ function Inner({ bungalow }: { bungalow: Bungalow & { identity: BungalowIdentity
       {/* Without the pool's reward pools, splitAccruedByRisk sees none: at-risk
           accrual would read as ordinary and an empty vault could not show. */}
       {poolReadFailed && (
-        <p role="status" className="text-[11px] mb-3" style={{ color: '#f0b26b' }}>
-          The pool could not be read: rewards at risk could not be separated and the vault
-          could not be checked. An outage.{' '}
+        <div role="status" className="mb-3">
+          <Tell tone="warn" short="Pool not read: vault unchecked">
+            The pool could not be read: rewards at risk could not be separated and the vault
+            could not be checked. An outage.
+          </Tell>
           <button type="button" onClick={retryReads} className="min-h-[44px] underline underline-offset-2">Try again</button>
-        </p>
+        </div>
       )}
       {atRiskCount > 0 && (
         <p className="text-[11px] mb-3" style={{ color: '#e3b341' }}>
-          {atRiskCount === 1 ? 'One position' : `${atRiskCount} positions`} may not claim. Try
-          anyway: a revert costs the network fee only. Your principal is safe.
+          {atRiskCount === 1 ? 'One position' : `${atRiskCount} positions`} may not claim. Your principal is safe.
         </p>
       )}
       {vaultRaw === 0n && (
@@ -304,6 +306,9 @@ function Inner({ bungalow }: { bungalow: Bungalow & { identity: BungalowIdentity
       <Link to={`/earn/${bungalow.id}`} className="btn-secondary px-4 py-2 text-[12px] inline-block">Manage position</Link>
       {(atRiskCount > 0 || vaultRaw === 0n) && (
         <FinePrint className="mt-2">
+          {atRiskCount > 0 && (
+            <p>Try anyway: a revert costs the network fee only.</p>
+          )}
           {atRiskCount > 0 && (
             <p>
               {atRiskCount === 1 ? 'One position is' : `${atRiskCount} positions are`}{' '}
@@ -380,7 +385,7 @@ function Inner({ bungalow }: { bungalow: Bungalow & { identity: BungalowIdentity
                   </div>
                   <p className="text-[10px] uppercase tracking-wider mb-1 text-white/60">In your wallet</p>
                   <p className="stat-value text-3xl text-white mb-1 leading-tight">
-                    {balanceLoading ? '…' : human !== null ? Number(human).toLocaleString(undefined, { maximumFractionDigits: 2 }) : '–'}
+                    {balanceLoading ? '…' : human !== null ? localeCut(human, 2) : '\u2013'}
                     <span className="text-[14px] text-white/60 ml-2">{bungalow.symbol}</span>
                   </p>
                   {usdValue !== null && (
@@ -422,11 +427,13 @@ function Inner({ bungalow }: { bungalow: Bungalow & { identity: BungalowIdentity
               ) : stakeReadFailed ? (
                 // Before the "nothing staked" branch, which a failed read (no
                 // entries) would otherwise fall straight into.
-                <p role="status" className="text-[12px] mb-0" style={{ color: '#f0b26b' }}>
-                  This wallet could not be checked for a position in the lighthouse pool.
-                  That is an outage, not an empty result.{' '}
+                <div role="status">
+                  <Tell tone="warn" short="Position not read: not an empty result">
+                    This wallet could not be checked for a position in the lighthouse pool.
+                    That is an outage, not an empty result.
+                  </Tell>
                   <button type="button" onClick={retryReads} className="min-h-[44px] underline underline-offset-2">Try again</button>
-                </p>
+                </div>
               ) : openEntries.length === 0 ? (
                 <>
                   <h2 className="heading-luxury text-lg text-white mb-2">
@@ -470,8 +477,7 @@ function Inner({ bungalow }: { bungalow: Bungalow & { identity: BungalowIdentity
               <CardArt pageId="bungalow-dashboard" idx={3} />
               <p className="text-[10px] uppercase tracking-wider mb-2" style={{ color: 'var(--color-kyle)' }}>The lighthouse pool · retired</p>
               <p className="text-white/60 text-[11px] leading-relaxed mb-3">
-                This pool takes no new stakes. Claims and withdrawals are on the pool page,
-                under the lock ladder.
+                It takes no new stakes. Claim and withdraw under the lock ladder.
               </p>
               {position}
             </div>
@@ -491,11 +497,13 @@ function Inner({ bungalow }: { bungalow: Bungalow & { identity: BungalowIdentity
                 </p>
               </FinePrint>
               {stakeReadFailed && (
-                <p role="status" className="text-[12px] mt-3 mb-0" style={{ color: '#f0b26b' }}>
-                  Your {bungalow.symbol} positions could not be checked right now. That is an
-                  outage, not an empty result.{' '}
+                <div role="status" className="mt-3">
+                  <Tell tone="warn" short="Positions not read: not an empty result">
+                    Your {bungalow.symbol} positions could not be checked right now. That is an
+                    outage, not an empty result.
+                  </Tell>
                   <button type="button" onClick={retryReads} className="min-h-[44px] underline underline-offset-2">Try again</button>
-                </p>
+                </div>
               )}
             </div>
           ))}
@@ -583,10 +591,12 @@ function PoolFacts({ facts, failed, onRetry, symbol }: {
 }) {
   if (failed) {
     return (
-      <p role="status" className="text-[12px] mb-3" style={{ color: '#f0b26b' }}>
-        The pool&rsquo;s rate and reward vault could not be read. An outage, not an empty vault.{' '}
+      <div role="status" className="mb-3">
+        <Tell tone="warn" short="Rate and vault: not read">
+          The pool&rsquo;s rate and reward vault could not be read. An outage, not an empty vault.
+        </Tell>
         <button type="button" onClick={onRetry} className="min-h-[44px] underline underline-offset-2">Try again</button>
-      </p>
+      </div>
     );
   }
   if (!facts) return null;
@@ -665,7 +675,11 @@ function RoomPositions({ bungalow, wallet, readGen }: { bungalow: Bungalow; wall
             {rows.map((r) => (
               <li key={r.key} className="py-2.5 flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <Link to={r.to} className="text-white text-[14px] font-semibold underline-offset-2 hover:underline">{r.title}</Link>
+                  {r.to ? (
+                    <Link to={r.to} className="text-white text-[14px] font-semibold underline-offset-2 hover:underline">{r.title}</Link>
+                  ) : (
+                    <span className="text-white text-[14px] font-semibold">{r.title}</span>
+                  )}
                   <p className="mt-0.5 flex flex-wrap gap-x-3 font-mono text-[12px] text-white/60">
                     {r.facts.map((f) => <span key={f}>{f}</span>)}
                   </p>
@@ -677,10 +691,12 @@ function RoomPositions({ bungalow, wallet, readGen }: { bungalow: Bungalow; wall
         </>
       )}
       {unread && (
-        <p role="status" className="text-[12px] mt-2 mb-0" style={{ color: '#f0b26b' }}>
-          Some of your {bungalow.symbol} locks or pool shares could not be read. That is an outage, not an empty result.{' '}
+        <div role="status" className="mt-2">
+          <Tell tone="warn" short="Some positions not read: no total">
+            Some of your {bungalow.symbol} locks or pool shares could not be read. That is an outage, not an empty result.
+          </Tell>
           <button type="button" onClick={() => setRetries((n) => n + 1)} className="min-h-[44px] underline underline-offset-2">Try again</button>
-        </p>
+        </div>
       )}
     </div>
   );

@@ -75,7 +75,8 @@ import type { RawAccount } from '../../../solana/lp/accounts';
 import { LOCKED_LP, LOCKED_SHARES_TEXT, U64_MAX, feeReserveFor, isqrt, lockedBehind, planCreate, solSetAside, spendableSol, type CreateProblem } from '../../../solana/lp/liquidityMath';
 import { TOKEN_2022_NATIVE_MINT, assessOpening, estimatedLoss } from '../../../solana/lp/opening';
 import { coinPriceDetail, type OutsidePrice } from '../../../solana/lp/outsidePrice';
-import { QUOTE_COINS_OR, canPair, quoteCoin, type QuoteCoin } from '../../../solana/lp/quotes';
+import { canPair, isWithdrawOnly, quoteCoin, withdrawOnlyRefusal, type QuoteCoin } from '../../../solana/lp/quotes';
+import { pairingCoinOf, samePairingCoin } from '../../../solana/lp/outsideCoin';
 import { CLOCK_SYSVAR, chainEpochOf } from '../../../solana/lp/poolFinder';
 import { BUILDABLE_EXTENSIONS, EXACT_EXTENSIONS, classifyToken, decodeMintAccount, extensionPlain } from '../../../solana/lp/tokenSafety';
 import { afterFee, epochFee, feeOf, feeRateText } from '../../../solana/lp/transferFee';
@@ -110,8 +111,8 @@ export const CREATE_COPY = {
     `The account that receives the fee to open a pool is not set up (${detail}), so opening a pool would fail. Nothing was built.`,
   tokenUnread: 'We could not read the token just now, so we did not build the opening. Try again in a moment.',
   tokenRefused: (reason: string) => `This site does not open pools for this token: ${reason}`,
-  native2022: `This is SOL under the newer token program. Pools here pair a token with ${QUOTE_COINS_OR}.`,
-  notAPairingCoin: `Pools opened from this site pair a token with ${QUOTE_COINS_OR} only.`,
+  native2022: 'This is SOL under the newer token program. To pair a coin with SOL, pick SOL itself.',
+  notAPairingCoin: 'This page did not read the coin to pair with, so nothing was built. Choose it again.',
   // The fee to open is most of this sum, so it is named first: "the network fee and the
   // account deposits" alone would not explain 0.19 SOL.
   needSol: (need: string, have: string) =>
@@ -119,7 +120,7 @@ export const CREATE_COPY = {
   cannotPair: (symbol: string) => `This site does not open a pool that prices this token in ${symbol}.`,
   coinPriceUnread: (symbol: string, detail: string) =>
     `We could not get the price of ${symbol} from Jupiter just now (${detail}), so we could not check the opening price. Try again in a moment.`,
-  cannotSizeVault: (why: string) => `This site cannot work out the deposit for this token's pool vault (${why}), so nothing was built.`,
+  cannotSizeVault: (why: string) => `This site cannot work out the deposit the pool’s own account for this token needs (${why}), so nothing was built.`,
   justOpened:
     'Someone opened a pool for this token at the standard address since this page read it. Read the pools again: you may be able to add to it instead.',
   freshTaken: "Something is already at the new pool's address. Press Review again for a fresh one.",
@@ -154,7 +155,7 @@ export function createPins(
 ): PoolPins | string {
   if (a.tokenMint.equals(WSOL_MINT)) return 'a pool here pairs a token with SOL, not SOL with itself';
   // A coin is only priced in the coins that outrank it (quotes.ts): BAYLA in SOL or USDC, never SOL in BAYLA.
-  if (!canPair(a.tokenMint.toBase58(), a.quote)) return `this site does not open a pool that prices this token in ${a.quote.symbol}`;
+  if (!canPair(a.tokenMint.toBase58(), a.quote, a.tokenProgram.toBase58())) return `this site does not open a pool that prices this token in ${a.quote.symbol}`;
   if (!a.tokenProgram.equals(TOKEN_PROGRAM_ID) && !a.tokenProgram.equals(TOKEN_2022_PROGRAM_ID)) {
     return 'the token is not owned by either token program';
   }
@@ -239,6 +240,8 @@ export interface CreateSnapshot {
   quoteAccount: { address: PublicKey; account: RawAccount | null };
   /** The pairing coin's mint, read in the same slot. Null for SOL (the native mint is not read). */
   quoteMint: RawAccount | null;
+  /** An OUTSIDE pairing coin's Metaplex name record, read in the same slot; undefined for a listed coin. */
+  quoteName?: RawAccount | null;
   standard: { address: PublicKey; accounts: Five };
   fresh: { address: PublicKey; accounts: Five };
   /** The network's epoch, from the Clock read in the same call. */
@@ -284,6 +287,8 @@ export async function readCreateSnapshot(
     ...fiveKeys(cp, a.fresh, token0, token1),
     // After them, so the 18 before it are the keys a SOL opening has always read, in order.
     ...(a.quote.native ? [] : [quoteMintKey]),
+    // An outside coin's name record: its name is read again, never taken from the page.
+    ...(a.quote.outside ? [metadataPda(quoteMintKey)] : []),
     new PublicKey(CLOCK_SYSVAR),
   ];
   let accs: (RawAccount | null)[];
@@ -303,6 +308,7 @@ export async function readCreateSnapshot(
     tokenAccounts: { classic: opened(classic), token2022: opened(token2022) },
     quoteAccount: { address: wsolAddress, account: opened(wsol) },
     quoteMint: a.quote.native ? null : accs[18] ?? null,
+    ...(a.quote.outside ? { quoteName: accs[19] ?? null } : {}),
     standard: { address: standard, accounts: accs.slice(8, 13) as Five },
     fresh: { address: a.fresh, accounts: accs.slice(13, 18) as Five },
     chainEpoch: chainEpochOf(accs[accs.length - 1] ?? null),
@@ -358,8 +364,14 @@ export interface LpCreateArgs {
   /** The format the connected wallet signs (txVersion.ts); legacy when unset. */
   txVersion?: TxVersion;
   tokenMint: PublicKey;
-  /** The coin the pool pairs the token with: wrapped SOL's mint, USDC's or BAYLA's. */
+  /** The coin the pool pairs the token with: a listed coin's mint (wrapped SOL's for SOL), or an outside coin's. */
   quoteMint: PublicKey;
+  /**
+   * An OUTSIDE pairing coin as the panel showed it (outsideCoin.ts). Required when
+   * `quoteMint` is not listed; the builder reads the coin again and refuses unless it is
+   * the very same coin (`samePairingCoin`). Ignored for a listed coin.
+   */
+  shownCoin?: QuoteCoin;
   /**
    * Exactly what goes in, on each side: `quote` of the pairing coin, in its own base
    * units (lamports for SOL). There is no slippage: an opening sets the price.
@@ -431,9 +443,15 @@ export async function prepareLpCreate(rpc: WriteRpc, gate: LpOpenGate, reads: Lp
   if (gate.kind !== 'open' || gate.mode !== 'on') return notSent('build', CREATE_COPY.paused);
   if (a.quote < 1n || a.token < 1n) return notSent('build', CREATE_COPY.emptySide);
   if (a.quote > U64_MAX || a.token > U64_MAX) return notSent('build', CREATE_COPY.tooLarge);
-  const quote = quoteCoin(a.quoteMint.toBase58());
+  // A listed coin is looked up here; an outside one is the panel's, read again below.
+  const listed = quoteCoin(a.quoteMint.toBase58());
+  const shownOutside = a.shownCoin?.outside && a.shownCoin.mint === a.quoteMint.toBase58() ? a.shownCoin : null;
+  const quote = listed ?? shownOutside;
   if (!quote) return notSent('build', CREATE_COPY.notAPairingCoin);
-  if (!canPair(a.tokenMint.toBase58(), quote) && !a.tokenMint.equals(WSOL_MINT)) return notSent('build', CREATE_COPY.cannotPair(quote.symbol));
+  // No new pool priced in a delisted coin: its pools are withdraw-only (quotes.ts).
+  if (isWithdrawOnly(quote)) return notSent('build', withdrawOnlyRefusal(quote));
+  // An outside coin's side needs the token's program (read in step 6), so it is checked there.
+  if (!quote.outside && !canPair(a.tokenMint.toBase58(), quote) && !a.tokenMint.equals(WSOL_MINT)) return notSent('build', CREATE_COPY.cannotPair(quote.symbol));
   const quoteMintKey = new PublicKey(quote.mint);
   const cfg = gate.cfg;
   const cp = cfg.cpSwapProgram;
@@ -488,6 +506,15 @@ export async function prepareLpCreate(rpc: WriteRpc, gate: LpOpenGate, reads: Lp
   const outsideSet = facts.extensions.find((e) => !BUILDABLE_EXTENSIONS.has(e));
   if (outsideSet !== undefined) return notSent('build', CREATE_COPY.tokenRefused(`It uses ${extensionPlain(outsideSet)}.`));
   if (mintText === TOKEN_2022_NATIVE_MINT) return notSent('build', CREATE_COPY.native2022);
+  // 6a. An outside pairing coin, read again from its own mint and name record: it must be the
+  // very coin the panel showed (name, decimals, program, risk line), still move exact amounts,
+  // and be the side of this pair the site reads as its pairing coin.
+  if (quote.outside) {
+    const fresh = pairingCoinOf(classifyToken(quote.mint, snap.quoteMint, snap.quoteName ?? null));
+    if (!fresh.ok) return notSent('build', fresh.reason);
+    if (!samePairingCoin(quote, fresh.coin)) return notSent('build', LP_COPY.coinChanged(quote.symbol, 'what its mint says now differs from what this page showed'));
+    if (!canPair(mintText, quote, tokenProgram.toBase58())) return notSent('build', CREATE_COPY.cannotPair(quote.symbol));
+  }
   const vaultSize = vaultAccountSize(mint);
   if (typeof vaultSize === 'string') return notSent('build', CREATE_COPY.cannotSizeVault(vaultSize));
   const decimals = facts.decimals;

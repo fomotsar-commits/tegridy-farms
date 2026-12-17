@@ -72,7 +72,7 @@ describe('OnboardingModal', () => {
   });
 
   // ARRIVAL FLOW 2026-08-31: the venue tour's first move is the island, not the
-  // farm. Start Farming renders only inside the TOWELI bungalow's tour.
+  // farm. Go to the Farm renders only inside the TOWELI bungalow's tour.
   it('shows Walk the doors + Scan a token on the last step (venue voice)', () => {
     renderWithRouter();
     fireEvent.click(screen.getByText('Next'));
@@ -81,7 +81,7 @@ describe('OnboardingModal', () => {
     fireEvent.click(screen.getByText('Next'));
     expect(screen.getByText('Walk the doors')).toBeInTheDocument();
     expect(screen.getByText('Scan a token')).toBeInTheDocument();
-    expect(screen.queryByText('Start Farming')).not.toBeInTheDocument();
+    expect(screen.queryByText('Go to the Farm')).not.toBeInTheDocument();
   });
 
   it('starts the clock where the island does, at a first hold (venue voice)', () => {
@@ -107,7 +107,7 @@ describe('OnboardingModal', () => {
 
   it('Escape key closes modal and sets localStorage', () => {
     // R039: Modal primitive handles Escape internally; the only "close" surfaces
-    // the user sees are Start Farming, the Farm/Trade nav links, and Escape.
+    // the user sees are Go to the Farm, the Farm/Trade nav links, and Escape.
     // There is intentionally no X-close button — the onboarding is treated as
     // a TOS-style explicit-acknowledgment flow.
     renderWithRouter();

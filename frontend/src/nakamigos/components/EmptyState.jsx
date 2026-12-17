@@ -80,7 +80,7 @@ const EMPTY_STATES = {
   myListings: {
     icon: "\uD83D\uDCCB",
     title: "No active listings",
-    description: "Nothing of yours is listed on the Tegridy order book for this collection.",
+    description: "Nothing of yours is listed on our order book for this collection.",
     detail: "This page shows only orders created here. A listing you made on OpenSea won't appear. List from the My NFTs tab to see it here.",
   },
 

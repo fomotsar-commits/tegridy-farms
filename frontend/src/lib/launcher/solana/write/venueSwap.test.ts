@@ -16,9 +16,11 @@ import {
   deriveAmmConfig,
   publicTierConfig,
 } from '../../../solana/cpswap/program';
-import { BAYLA_QUOTE, SOL_QUOTE, USDC_QUOTE, type QuoteCoin } from '../../../solana/lp/quotes';
+import { BAYLA_QUOTE, SOL_QUOTE, USDC_QUOTE, withdrawOnlyRefusal, type QuoteCoin } from '../../../solana/lp/quotes';
+import { whileDelisted } from '../../../solana/lp/delisted.fixture';
 import { BAYLA_MINT } from '../../../solana/lp/tokenSafety';
 import { decodeIntent } from './intent';
+import { shortAddress } from '../../../solana/lp/format';
 import { LP_COPY } from './liquidity';
 import { CPSWAP, EXT, FakeChain, LAUNCH, addPool, cfgLocal, legacyTx, openAccount, rent, setClock, setTransferFee, skewTestRun, tokenFeeTaken, type PoolFixture, type SimHandler } from './testkit.fixture';
 import type { AggregatorSeen, PreparedTx, SwapIntent, SwapOpenGate, VenueSwapSummary, WriteRpc } from './types';
@@ -395,6 +397,16 @@ describe('each pool is priced and traded with its own fee settings', () => {
     }
   });
 
+  // Spec 2026-11-14: a pool priced in a delisted coin is withdraw-only: nobody trades in it here.
+  it('a pool priced in a delisted coin builds nothing, either way round', async () => {
+    const w = world({ coin: USDC_QUOTE, heldTokens: null });
+    await whileDelisted(USDC_QUOTE, async () => {
+      expect((await refusal(w, buy(w, { amountIn: 100n * TOK }))).message).toBe(withdrawOnlyRefusal(USDC_QUOTE));
+      expect((await refusal(w, sell(w))).message).toBe(withdrawOnlyRefusal(USDC_QUOTE));
+    });
+    ok(await prepareVenueSwap(W(w.chain), OPEN, buy(w, { amountIn: 100n * TOK })));
+  });
+
   it('a pool at its own address is traded at that address', async () => {
     const w = world({ address: Keypair.generate().publicKey });
     const p = ok(await prepareVenueSwap(W(w.chain), OPEN, buy(w)));
@@ -424,6 +436,33 @@ describe('a pool paired with USDC or BAYLA moves no SOL', () => {
     expect(ix.keys[5]!.pubkey.equals(associatedTokenAddress(new PublicKey(BAYLA_MINT), ME, TOKEN_2022_PROGRAM_ID))).toBe(true);
     expect(ix.keys[9]!.pubkey.equals(TOKEN_2022_PROGRAM_ID)).toBe(true);
     expect(p.fees.newAccountRentLamports).toBe(BigInt(rent(170)));
+  });
+});
+
+describe('a pool priced in a coin off the list (owner, 2026-12-15: any token with any token)', () => {
+  // Sorts below any random token: with both under the classic program, the lower address prices the pool.
+  const LOW = new PublicKey(Uint8Array.from({ length: 32 }, (_, i) => (i === 31 ? 7 : 0)));
+  const q: QuoteCoin = { mint: LOW.toBase58(), symbol: shortAddress(LOW.toBase58()), decimals: 6, native: false, program: TOKEN_PROGRAM_ID.toBase58(), risk: null, outside: true };
+
+  it('buys and sells in it, moving no SOL, once the page read its coin', async () => {
+    const w = world({ coin: q });
+    const b = ok(await prepareVenueSwap(W(w.chain), OPEN, buy(w, { amountIn: 100n * TOK, shownCoin: q })));
+    expect(summaryOf(b)).toMatchObject({ paysCoin: true, unwrapsWsol: false });
+    expect(summaryOf(b).quoted.outAmount).toBe(expectedOut(100n * TOK, COIN_RESERVE, TOKEN_RESERVE, 10_000n));
+    expect(b.simulated.tokenDeltas.find((t) => t.account.equals(w.coinAta))?.delta).toBe(-100n * TOK);
+    const s = ok(await prepareVenueSwap(W(w.chain), OPEN, sell(w, { shownCoin: q })));
+    expect(summaryOf(s)).toMatchObject({ paysCoin: false, unwrapsWsol: false });
+  });
+
+  it('builds nothing for a coin named by its mint alone', async () => {
+    const w = world({ coin: q });
+    expect((await refusal(w, buy(w, { amountIn: 100n * TOK }))).message).toBe(VENUE_SWAP_COPY.notOurPair);
+  });
+
+  it('builds nothing when the coin is not the one the page showed', async () => {
+    const w = world({ coin: q });
+    const o = await refusal(w, buy(w, { amountIn: 100n * TOK, shownCoin: { ...q, risk: 'a line the chain no longer says' } }));
+    expect(o.message).toBe(LP_COPY.coinChanged(q.symbol, 'what its mint says now differs from what this page showed'));
   });
 });
 
@@ -528,14 +567,24 @@ describe('what it refuses to build, in words', () => {
     expect((await refusal(off, buy(off))).message).toBe(VENUE_SWAP_COPY.cannotPrice);
     const early = world({ openTime: NOW + 60n });
     expect((await refusal(early, buy(early))).message).toBe(VENUE_SWAP_COPY.cannotPrice);
+    // Verdicts on the pool, unlike the clock that could not be read: asking again may work.
+    for (const w of [frozen, off, early]) expect((await refusal(w, buy(w))).retry).toBeUndefined();
     const noClock = world({ clock: null });
-    expect((await refusal(noClock, buy(noClock))).message).toBe(VENUE_SWAP_COPY.noClock);
+    expect(await refusal(noClock, buy(noClock))).toMatchObject({ message: VENUE_SWAP_COPY.noClock, retry: true });
+  });
+
+  it('a pool read that fails is said as such, and asking again may work', async () => {
+    const w = world();
+    w.chain.getMultipleAccountsInfo = async () => {
+      throw new Error('HTTP 502');
+    };
+    expect(await refusal(w, buy(w))).toMatchObject({ stage: 'build', message: VENUE_SWAP_COPY.poolUnread, retry: true });
   });
 
   it('a pool whose fee settings cannot be read', async () => {
     const w = world();
     w.chain.accounts.delete(TIER1.toBase58());
-    expect((await refusal(w, buy(w))).message).toBe(VENUE_SWAP_COPY.feesUnread);
+    expect(await refusal(w, buy(w))).toMatchObject({ message: VENUE_SWAP_COPY.feesUnread, retry: true });
   });
 
   it('a sale of a token the wallet has no account for, or holds too little of', async () => {
@@ -553,7 +602,7 @@ describe('what it refuses to build, in words', () => {
 
   it('an amount too small to be protected by a price limit', async () => {
     const w = world();
-    expect((await refusal(w, sell(w, { amountIn: 1n }))).message).toMatch(/cannot price this trade|too small/);
+    expect((await refusal(w, sell(w, { amountIn: 1n }))).message).toMatch(/no price for this trade|too small/);
   });
 
   it('a pairing coin under Token-2022 whose own mint takes a fee on every transfer', async () => {
@@ -652,8 +701,8 @@ describe('the checker: a venue swap read back out of its bytes', () => {
       3: /different pool than the one checked/,
       4: /spends from an account that is not yours/,
       5: /pays out to an account that is not yours/,
-      6: /wrong pool vault/,
-      7: /wrong pool vault/,
+      6: /names an account that is not the pool’s own/,
+      7: /names an account that is not the pool’s own/,
       8: /wrong token program/,
       9: /wrong token program/,
       10: /wrong token/,
@@ -672,6 +721,12 @@ describe('the checker: a venue swap read back out of its bytes', () => {
     const tier0 = deriveAmmConfig(CPSWAP, 0);
     const onTier0: SwapIntent = { ...intent, pins: { ...intent.pins, ammConfig: tier0 } };
     expect(reasonOf(decodeIntent(replacing(ixs, sw, withKey(sw, 2, tier0)), onTier0))).toMatch(/launch tier \(fee tier 0\) without a launch/);
+  });
+
+  it('refuses a swap in a pool priced in a delisted coin, from the site’s own row', async () => {
+    const { ixs, intent } = await built();
+    await whileDelisted(SOL_QUOTE, () => expect(reasonOf(decodeIntent(ixs, intent))).toMatch(/priced in a coin this site no longer lists, so it is withdraw-only/));
+    expect(decodeIntent(ixs, intent).ok).toBe(true);
   });
 
   it('accepts a swap in the launch pool on the launch tier', async () => {

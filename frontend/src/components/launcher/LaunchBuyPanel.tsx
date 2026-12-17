@@ -34,6 +34,8 @@ import { NATIVE_ETH } from '../../lib/launcher/airlock';
 import { CHAIN_ID } from '../../lib/constants';
 import { safeParseEther } from '../../lib/safeParseEther';
 import { sanitizeDecimalInput } from '../../lib/formatting';
+import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 
 /** How long a quote may be acted on. A Dutch auction reprices every epoch; a minute-old
  *  floor is a number the user was shown but the pool no longer stands behind. */
@@ -192,11 +194,13 @@ export function LaunchBuyPanel({
   return (
     <div className="mt-3 pt-3 border-t border-emerald-500/20" data-testid="launch-buy-panel">
       <div className="font-semibold text-emerald-100 mb-1">Buy your launch in one signature</div>
-      <p className="text-emerald-200/60 text-xs leading-relaxed mb-3">
-        One wallet, one confirmation, one address: the whole buy is visible in a single
-        transaction from the address you launched with. This is disclosure, not concealment:
-        it is the opposite of splitting a buy across fresh wallets to hide concentration.
-      </p>
+      <FinePrint summary="Why one signature" className="mb-3">
+        <p className="text-emerald-200/60 text-xs leading-relaxed">
+          One wallet, one confirmation, one address: the whole buy is visible in a single
+          transaction from the address you launched with. This is disclosure, not concealment:
+          it is the opposite of splitting a buy across fresh wallets to hide concentration.
+        </p>
+      </FinePrint>
 
       {pool.k === 'loading' && <Note tone="slate">Reading the auction pool…</Note>}
 
@@ -293,10 +297,10 @@ export function LaunchBuyPanel({
                 <span className="text-emerald-200/60">Slippage encoded</span>
                 <span className="font-mono">{phase.plan.slippageBps} bps</span>
               </div>
-              <p className="text-emerald-200/80 pt-1 leading-relaxed">
+              <Tell short={`Below the minimum it reverts: you keep your ${numeraireLabel}`}>
                 The minimum above is the exact figure inside the transaction you’ll sign. If the
                 pool can’t deliver it, the whole batch reverts and you keep your {numeraireLabel}.
-              </p>
+              </Tell>
               {phase.plan.tokenOut.toLowerCase() !== tokenAddress.toLowerCase() && (
                 <Note tone="amber">
                   This pool pays out a different token than the one just launched. Refusing to buy.
@@ -317,8 +321,7 @@ export function LaunchBuyPanel({
               </button>
               {stale && (
                 <span className="text-amber-200 text-xs">
-                  This quote is over {QUOTE_TTL_SECONDS}s old and the auction has repriced. Refresh it
-                  before buying.
+                  Quote over {QUOTE_TTL_SECONDS}s old, auction repriced: refresh first.
                 </span>
               )}
             </div>

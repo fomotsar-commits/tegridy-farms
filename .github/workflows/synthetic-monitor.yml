@@ -33,6 +33,120 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # THE PRICE ROBOT'S ALARM (roadmap item 13, 2026-12-07).
+  #
+  # The robot runs on its own server and reported only on two pages bound to that server's
+  # 127.0.0.1, so it could stop, run out of SOL, keep failing or leave a pool off the market and
+  # nobody would hear. A live robot now posts a signed heartbeat to /api/keeper-heartbeat once a
+  # minute (frontend/src/lib/solana/keeper/heartbeat.ts); this job reads the last one back and
+  # sends a Telegram when it is missing, old, or says something is wrong
+  # (scripts/monitoring/lib/keeperHeartbeat.mjs says exactly what). It holds no heartbeat secret
+  # and no key: reading needs none.
+  #
+  # Its own job, so a robot problem never opens a `prod-incident` issue or reads as the venue being
+  # down: it keeps one `keeper-alert` issue instead, which also remembers what was already sent, so
+  # Telegram hears when the alarm starts, changes, every 6 hours while it lasts, and once when it
+  # clears. The job is red while anything is wrong.
+  #
+  # Settings (all optional; without the two secrets the issue is the alarm):
+  #   secrets  TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+  #   vars     KEEPER_ALERT_SILENT_MIN (10), KEEPER_ALERT_MIN_SOL (0.1),
+  #            KEEPER_ALERT_FAILURES_PER_HOUR (3), KEEPER_ALERT_BAND_MIN (30)
+  keeper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      # The rules that decide whether to wake the owner, proven before they are trusted (the same
+      # command ci.yml runs on every pull request). A red here is an engineering bug, not the robot.
+      - name: Test the robot alarm's rules
+        shell: bash
+        run: node --test scripts/monitoring/lib/keeperHeartbeat.test.mjs
+
+      - name: Check the price robot's heartbeat
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          VENUE_SITE_URL: ${{ vars.VENUE_SITE_URL }}
+          KEEPER_ALERT_SILENT_MIN: ${{ vars.KEEPER_ALERT_SILENT_MIN }}
+          KEEPER_ALERT_MIN_SOL: ${{ vars.KEEPER_ALERT_MIN_SOL }}
+          KEEPER_ALERT_FAILURES_PER_HOUR: ${{ vars.KEEPER_ALERT_FAILURES_PER_HOUR }}
+          KEEPER_ALERT_BAND_MIN: ${{ vars.KEEPER_ALERT_BAND_MIN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/monitoring/keeperWatch.mjs
+
+  # THE SWAP ALARM (2026-12-16).
+  #
+  # From 2026-10-25 to 2026-12-02 the site refused every swap between two majors (SOL, USDC, USDT,
+  # staked SOL): the quote asked Jupiter for the 5 bp major-pair fee while the builder held the swap
+  # to 50, so the site's own check refused every build (fixed by d1dab10bd). Nothing noticed for
+  # five and a half weeks, because the probes below check pages, API routes and RPC, never a swap.
+  # This job asks the production site's own /api/jupiter proxy (the path users hit, the server's
+  # Jupiter key included) to quote and build SOL -> USDC, SOL -> BAYLA and BAYLA -> USDC exactly as
+  # the swap page does, and holds each build to the site's own check of Jupiter's transaction and
+  # to the vault's fee account (scripts/monitoring/lib/swapBuild.mjs says what each verdict means).
+  # Nothing is signed or sent. Six calls a run at most, two seconds apart: the site's Jupiter key is
+  # a free one that every visitor shares, and a burst trips Vercel's firewall.
+  #
+  # Its own job and its own `swap-build-alert` issue, so it never opens a `prod-incident`. A pair
+  # broken in two runs in a row is the alarm: Telegram when it starts, when it changes, every 6
+  # hours while it lasts, and once when it clears. One broken run is a warning only, and a run that
+  # got no answer to judge (a rate limit, a 502, no route, the firewall) is never counted as broken;
+  # 12 of those in a row (6 hours) are an alarm of their own. The job is red while an alarm is on.
+  # The issue remembers what was sent; the runs in a row are kept in the Actions cache.
+  #
+  # Settings (all optional; without the two secrets the issue is the alarm):
+  #   secrets  TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+  #   vars     VENUE_SITE_URL
+  swap-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      # The same command ci.yml runs on every pull request. A red here is an engineering bug (the
+      # rules, or a change to the site's check that this job can no longer load), not the venue.
+      - name: Test the swap alarm's rules
+        shell: bash
+        run: node --test scripts/monitoring/lib/swapBuild.test.mjs
+
+      - name: Recall the runs before this one
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .swap-build-alert
+          key: swap-build-alert-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: swap-build-alert-
+
+      - name: Quote and build three swaps through the site
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          VENUE_SITE_URL: ${{ vars.VENUE_SITE_URL }}
+          SWAP_ALERT_MEMORY: .swap-build-alert/memory.json
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          mkdir -p .swap-build-alert
+          node scripts/monitoring/swapBuildWatch.mjs
+
+      - name: Keep this run for the next
+        if: ${{ !cancelled() && steps.check.outcome != 'skipped' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .swap-build-alert
+          key: swap-build-alert-${{ github.run_id }}-${{ github.run_attempt }}
+
   probe:
     runs-on: ubuntu-latest
     # 8, not 5: step 6 adds four requests with a 20s per-request ceiling, and
@@ -41,7 +155,7 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
 

@@ -1,7 +1,6 @@
-import { lazy, useEffect } from 'react';
+import { lazy } from 'react';
 import { Countdown } from '../components/heat/Countdown';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { trackPageView } from '../lib/analytics';
 import { useLastReading } from '../lib/heat/heatStore';
 import { isLaunchDoorOpen } from '../lib/launcher/door';
 
@@ -17,9 +16,6 @@ const LaunchHubPage = lazy(() => import('./LaunchHubPage'));
  */
 export default function LaunchDoorPage() {
   usePageTitle('Launch', "The launch door opens on the island's word.");
-  useEffect(() => {
-    trackPageView('/launch');
-  }, []);
   const reading = useLastReading();
   if (isLaunchDoorOpen()) return <LaunchHubPage />;
   return <Countdown reading={reading} look="screen" />;

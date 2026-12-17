@@ -1,7 +1,7 @@
 // Your positions, with what each one earned. A position is headed like its pool, its
 // addresses are short with the whole one a press away, and it says with no press that fees
-// are already in the shares. The earnings block reads by itself on the first two main
-// positions and on a press everywhere else; never for a set-aside or unplaced share. A read
+// are already in the shares. The earnings block reads by itself on every main position, one
+// at a time, top first; never for a set-aside or unplaced share. A read
 // that is running, paused, unread or worth-only says so and never prints a zero; a figure
 // under the rounding bound reads "none yet" with no sign and no digit; the only line that
 // names a yearly figure is the pace sentence, whole. The readers are fakes: no chain here.
@@ -155,8 +155,9 @@ const block = (r: HTMLElement) => within(r).getByTestId('lp-ledger');
 const state = (r: HTMLElement) => block(r).getAttribute('data-ledger');
 /** A Row's value: the text beside its label. */
 const value = (scope: HTMLElement, label: string) => within(scope).getByText(label, { exact: true }).nextElementSibling?.textContent ?? null;
-/** The sentence under an earnings line. */
-const note = (scope: HTMLElement, label: string) => within(scope).getByText(label, { exact: true }).parentElement?.nextElementSibling?.textContent ?? null;
+/** What an earnings line means: its sentence in the one fold under the figures. */
+const meaning = (scope: HTMLElement) => within(scope).getByTestId('lp-ledger-meaning');
+const note = (scope: HTMLElement, label: string) => within(meaning(scope)).getByText(`${label}:`, { exact: true }).parentElement!.textContent!.slice(label.length + 2);
 /** The block's one status line: always on the page, so a screen reader hears each answer when it arrives. */
 const status = (scope: HTMLElement) => within(scope).getByRole('status');
 /** The paragraphs of a scope, whole (a date inside a sentence is its own element, so it is never split across lines). */
@@ -175,14 +176,14 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('the row, top to bottom', () => {
-  it('is headed like its pool, says the share as a sentence, shows the pool short, and prints its worth to the unit', async () => {
+  it('is headed like its pool with the share beside it, prints its worth to the unit, and keeps the pool and its open switches in the fold', async () => {
     const v = view();
     const p = position(v);
     mount(readers({}, [p]));
     const li = await rowOf(p);
     // The registry names the pair, never the token's own metadata: this mint has no room, so its short address heads the row.
     expect(within(li).getByRole('heading', { level: 3 })).toHaveTextContent(`${TICKER} / SOL · 1% tier`);
-    expect(within(li).getByText('Your share: 10.0000% of the pool')).toBeInTheDocument();
+    expect(within(li).getByTestId('lp-position-row')).toHaveTextContent('10.0000%');
     const pool = within(li).getByRole('group', { name: 'Pool' });
     expect(pool).toHaveTextContent(shortAddress(v.address));
     expect(within(pool).queryByText(v.address)).toBeNull();
@@ -191,10 +192,11 @@ describe('the row, top to bottom', () => {
     fireEvent.click(within(pool).getByRole('button', { name: /Show full address/ }));
     expect(within(pool).getByText(v.address)).toBeInTheDocument();
     expect(value(li, 'Worth now')).toBe(`1 SOL and 100 ${TICKER}`);
-    expect(value(li, 'Pool swaps')).toBe('open');
-    expect(value(li, 'Withdrawals')).toBe('open');
-    // The rest is behind one fold, closed, with a 44px summary.
+    // The rest is behind one fold, closed, with a 44px summary. Open is the ordinary state, so it is in there too.
     const fold = within(li).getByText('More about this share').closest('details')!;
+    expect(fold).toContainElement(pool);
+    expect(value(fold, 'Pool swaps')).toBe('open');
+    expect(value(fold, 'Withdrawals')).toBe('open');
     expect(fold).not.toHaveAttribute('open');
     expect(within(fold).getByText('More about this share')).toHaveClass('min-h-[44px]');
     expect(within(fold).getByRole('group', { name: 'Pool share token' })).toHaveTextContent(shortAddress(p.lpMint));
@@ -205,6 +207,20 @@ describe('the row, top to bottom', () => {
     expect(value(fold, 'Token check')).toBe('no problems found');
     expect(within(li).getAllByText('Token check')).toHaveLength(1);
     expect(li.textContent).not.toMatch(/—/);
+  });
+
+  it('a pool whose swaps or withdrawals are not open says so on the row, not in the fold', async () => {
+    const open = view();
+    // Bit 1 is withdrawals, bit 2 is swaps (the pool program's status byte), and an open time still to come.
+    const off = { ...open, snapshot: { ...open.snapshot, pool: { ...open.snapshot.pool, status: 0b110 } } } as PoolView;
+    const p = position(off);
+    mount(readers({}, [p]));
+    const li = await rowOf(p);
+    const fold = within(li).getByText('More about this share').closest('details')!;
+    expect(value(li, 'Pool swaps')).toBe('switched off');
+    expect(fold).not.toContainElement(within(li).getByText('Pool swaps'));
+    expect(fold).not.toContainElement(within(li).getByText('Withdrawals'));
+    expect(value(li, 'Withdrawals')).not.toBe('open');
   });
 
   it('says with no press that fees grow the shares and come out with them: once on every share whose pool was read, set aside or not, and with no reader for history at all', async () => {
@@ -242,7 +258,8 @@ describe('the row, top to bottom', () => {
     const li = await rowOf(p);
     const check = within(li).getByText('Token check');
     expect(check.nextElementSibling).toHaveTextContent('allowed, with warnings');
-    expect(check.closest('details')).toBeNull();
+    // On the long card itself (its row's fold, one tap in: island answer forty), not in its small print.
+    expect(check.closest('details')).toHaveAttribute('data-testid', 'lp-position-fold');
     expect(within(li).getAllByText('Token check')).toHaveLength(1);
   });
 
@@ -273,31 +290,54 @@ describe('the row, top to bottom', () => {
 });
 
 describe('which shares work out their earnings by themselves', () => {
-  it('the first two main positions read with no press; the third reads nothing until its button is pressed', async () => {
+  it('every main position reads with no press, top first: the third too, so a pool of two island coins listed under the SOL pools still shows its figures', async () => {
     const v = view();
     const [a, b, c] = [position(v), position(v), position(v)];
     const ledger = vi.fn(async () => okRead());
     mount(readers({ ledger }, [a, b, c]));
     const [ra, rb, rc] = [await rowOf(a), await rowOf(b), await rowOf(c)];
-    await waitFor(() => expect([state(ra), state(rb)]).toEqual(['ok', 'ok']));
-    expect(ledger).toHaveBeenCalledTimes(2);
-    expect(ledger).toHaveBeenCalledWith({ lpAccount: a.lpAccount, lpMint: a.lpMint, owner: OWNER, lpAmount: a.lpAmount }, v);
-    expect(ledger).toHaveBeenCalledWith({ lpAccount: b.lpAccount, lpMint: b.lpMint, owner: OWNER, lpAmount: b.lpAmount }, v);
-    for (const r of [ra, rb]) {
+    await waitFor(() => expect([state(ra), state(rb), state(rc)]).toEqual(['ok', 'ok', 'ok']));
+    expect(ledger).toHaveBeenCalledTimes(3);
+    expect(ledger.mock.calls.map((call) => (call as unknown as [{ lpAccount: string }])[0].lpAccount)).toEqual([a.lpAccount, b.lpAccount, c.lpAccount]);
+    for (const p of [a, b, c]) expect(ledger).toHaveBeenCalledWith({ lpAccount: p.lpAccount, lpMint: p.lpMint, owner: OWNER, lpAmount: p.lpAmount }, v);
+    for (const r of [ra, rb, rc]) {
       expect(within(r).getByText('Put in')).toBeInTheDocument();
       expect(within(r).queryByRole('button', { name: BUTTON })).toBeNull();
+      // Worked out once, each row keeps a 44px button to work it out again.
+      expect(within(r).getByRole('button', { name: AGAIN })).toHaveClass('min-h-[44px]');
     }
-    // The third: the press, 44px tall, and nothing read or printed before it. The nothing-to-claim sentence needs no press.
-    expect(state(rc)).toBe('idle');
-    expect(within(rc).getByText(FEES)).toBeInTheDocument();
-    expect(within(rc).queryByText('Put in')).toBeNull();
-    expect(value(rc, 'Worth now')).toBe(`1 SOL and 100 ${TICKER}`);
-    const press = within(rc).getByRole('button', { name: BUTTON });
-    expect(press).toHaveClass('min-h-[44px]');
-    fireEvent.click(press);
-    await within(rc).findByText('Put in');
-    expect(ledger).toHaveBeenCalledTimes(3);
-    expect(ledger).toHaveBeenLastCalledWith({ lpAccount: c.lpAccount, lpMint: c.lpMint, owner: OWNER, lpAmount: c.lpAmount }, v);
+  });
+
+  it('one read at a time: the next row starts only once the row above has its answer, and waits saying it is working', async () => {
+    const v = view();
+    const [a, b, c] = [position(v), position(v), position(v)];
+    const answers = new Map<string, (r: LedgerRead) => void>();
+    let running = 0;
+    let most = 0;
+    const ledger = vi.fn((share: { lpAccount: string }) => {
+      most = Math.max(most, ++running);
+      return new Promise<LedgerRead>((resolve) => answers.set(share.lpAccount, (r) => { running--; resolve(r); }));
+    });
+    mount(readers({ ledger }, [a, b, c]));
+    const [ra, rb, rc] = [await rowOf(a), await rowOf(b), await rowOf(c)];
+    await waitFor(() => expect(ledger).toHaveBeenCalledTimes(1));
+    // Long enough for a second read to have started, had it not waited.
+    await new Promise((r) => setTimeout(r, 30));
+    expect(ledger).toHaveBeenCalledTimes(1);
+    // The rows below are waiting, not idle: they say they are working, and their button is off.
+    for (const r of [rb, rc]) {
+      expect(state(r)).toBe('reading');
+      expect(within(r).getByRole('button', { name: BUTTON })).toHaveAttribute('aria-disabled', 'true');
+    }
+    await act(async () => answers.get(a.lpAccount)!(okRead()));
+    await waitFor(() => expect(ledger).toHaveBeenCalledTimes(2));
+    expect(state(ra)).toBe('ok');
+    await act(async () => answers.get(b.lpAccount)!(okRead()));
+    await waitFor(() => expect(ledger).toHaveBeenCalledTimes(3));
+    await act(async () => answers.get(c.lpAccount)!(okRead()));
+    await waitFor(() => expect(state(rc)).toBe('ok'));
+    expect(ledger.mock.calls.map((call) => (call as unknown as [{ lpAccount: string }])[0].lpAccount)).toEqual([a.lpAccount, b.lpAccount, c.lpAccount]);
+    expect(most).toBe(1);
   });
 
   it('never a set-aside share: no read, no block and no press, even with a reader that could and no other share to read', async () => {
@@ -316,7 +356,7 @@ describe('which shares work out their earnings by themselves', () => {
     expect(ledger).not.toHaveBeenCalled();
   });
 
-  it('a share with no pool, or whose pool could not be read, never reads and does not use up one of the two', async () => {
+  it('a share with no pool, or whose pool could not be read, never reads and holds up no other row', async () => {
     const v = view();
     const unplaced = position(v, { lpMint: key().toBase58(), placement: 'not-found', pool: null, value: null });
     const unreadPool = position(v, { lpMint: key().toBase58(), pool: { kind: 'unread', address: key().toBase58(), detail: 'HTTP 502' }, value: null });
@@ -324,10 +364,9 @@ describe('which shares work out their earnings by themselves', () => {
     const ledger = vi.fn(async () => okRead());
     mount(readers({ ledger }, [unplaced, unreadPool, a, b, c]));
     const [ra, rb, rc] = [await rowOf(a), await rowOf(b), await rowOf(c)];
-    await waitFor(() => expect([state(ra), state(rb)]).toEqual(['ok', 'ok']));
-    expect(ledger).toHaveBeenCalledTimes(2);
-    expect(ledger.mock.calls.map((call) => (call as unknown as [{ lpAccount: string }])[0].lpAccount).sort()).toEqual([a.lpAccount, b.lpAccount].sort());
-    expect(state(rc)).toBe('idle');
+    await waitFor(() => expect([state(ra), state(rb), state(rc)]).toEqual(['ok', 'ok', 'ok']));
+    expect(ledger).toHaveBeenCalledTimes(3);
+    expect(ledger.mock.calls.map((call) => (call as unknown as [{ lpAccount: string }])[0].lpAccount).sort()).toEqual([a.lpAccount, b.lpAccount, c.lpAccount].sort());
     for (const p of [unplaced, unreadPool]) expect(within(await rowOf(p)).queryByTestId('lp-ledger')).toBeNull();
   });
 
@@ -386,7 +425,7 @@ describe('which shares work out their earnings by themselves', () => {
     expect(ledger).toHaveBeenCalledTimes(1);
   });
 
-  it('a share whose amount changed is worked out again: by itself on a first row, on a new press elsewhere; nothing stale stays', async () => {
+  it('a share whose amount changed is worked out again by itself, top first; an unchanged one is not; nothing stale stays', async () => {
     const v = view();
     const [a, b, c] = [position(v), position(v), position(v)];
     const half = 5n * SOL;
@@ -396,18 +435,18 @@ describe('which shares work out their earnings by themselves', () => {
       .mockResolvedValue({ kind: 'ok', positions: [{ ...a, lpAmount: half }, b, { ...c, lpAmount: half }], chainNow: 6n, totalShares: 3 });
     mount(readers({ ledger, positions }, []));
     const [ra, rb, rc] = [await rowOf(a), await rowOf(b), await rowOf(c)];
-    fireEvent.click(within(rc).getByRole('button', { name: BUTTON }));
     await waitFor(() => expect([state(ra), state(rb), state(rc)]).toEqual(['ok', 'ok', 'ok']));
     expect(ledger).toHaveBeenCalledTimes(3);
     fireEvent.click(screen.getByRole('button', { name: 'Read my positions again' }));
-    // The first row reads again by itself for the shares it holds now; the second, unchanged, does not; the third offers its press again.
-    await waitFor(() => expect(value(ra, 'Put in')).toBe(`0.5 SOL and 50 ${TICKER}`));
-    expect(ledger).toHaveBeenCalledTimes(4);
-    expect(ledger).toHaveBeenLastCalledWith({ lpAccount: a.lpAccount, lpMint: a.lpMint, owner: OWNER, lpAmount: half }, v);
+    // The first and third rows read again by themselves for the shares they hold now; the second, unchanged, does not.
+    await waitFor(() => expect([value(ra, 'Put in'), value(rc, 'Put in')]).toEqual([`0.5 SOL and 50 ${TICKER}`, `0.5 SOL and 50 ${TICKER}`]));
+    expect(ledger).toHaveBeenCalledTimes(5);
+    expect(ledger.mock.calls.slice(3).map((call) => (call as unknown as [{ lpAccount: string; lpAmount: bigint }])[0])).toEqual([
+      { lpAccount: a.lpAccount, lpMint: a.lpMint, owner: OWNER, lpAmount: half },
+      { lpAccount: c.lpAccount, lpMint: c.lpMint, owner: OWNER, lpAmount: half },
+    ]);
     expect(state(rb)).toBe('ok');
-    expect(state(rc)).toBe('idle');
-    expect(within(rc).queryByText('Put in')).toBeNull();
-    expect(within(rc).getByRole('button', { name: BUTTON })).toBeInTheDocument();
+    expect(value(rb, 'Put in')).toBe(`1 SOL and 100 ${TICKER}`);
   });
 
   it('with no history reader at all: no button, no block, and the worth still printed', async () => {
@@ -442,14 +481,15 @@ describe('the earnings block, answered', () => {
     // The chain's clock at the read: 2026-10-10 02:31:00 UTC.
     const li = await shown(readers({ ledger: vi.fn(async () => read) }, [p], 1_791_599_460n), p);
     expect(within(li).getByRole('heading', { level: 3 })).toHaveTextContent('BAYLA / SOL · 1% tier');
-    expect(within(li).getByText('Your share: 22.2935% of the pool')).toBeInTheDocument();
+    expect(within(li).getByTestId('lp-position-row')).toHaveTextContent('22.2935%');
     expect(within(li).getByText(FEES)).toBeInTheDocument();
     const blk = block(li);
     // In reading order.
     const labels = ['Put in', 'Worth now', 'Fees earned', 'Versus just holding', 'Price effect'];
     const seen = labels.map((l) => within(blk).getByText(l, { exact: true }));
     for (let i = 1; i < seen.length; i++) expect(seen[i - 1]!.compareDocumentPosition(seen[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The figure alone beside its label; how and since when is the sentence under it, like every other line.
+    // The figure alone beside its label; what each one means is one press away, closed until then.
+    expect(meaning(blk)).not.toHaveAttribute('open');
     expect(value(blk, 'Put in')).toBe('5.603960397 SOL and 1,231,466.144058 BAYLA');
     expect(note(blk, 'Put in')).toBe('In 1 opening and 3 deposits, since 2026-10-03 19:18 UTC.');
     expect(value(blk, 'Worth now')).toBe('5.717756621 SOL and 1,207,160.127729 BAYLA');
@@ -458,7 +498,7 @@ describe('the earnings block, answered', () => {
     // 961,245 over 11,435,513,242 is 0.0084%; 544,377 seconds is 6.3 days; x 31,536,000 / 544,377 is 0.48% (pace.test.ts).
     const pace = within(blk).getByTestId('lp-pace');
     expect(pace).toHaveTextContent(/^0\.0084% of this position in 6\.3 days\. At that pace, about 0\.48% a year\. Past trades, not a forecast\.$/);
-    expect(within(blk).getByText('Fees earned').parentElement!.parentElement).toContainElement(pace);
+    expect(within(blk).getByText('Fees earned:').closest('div')).toContainElement(pace);
     expect(value(blk, 'Versus just holding')).toBe('-0.001330082 SOL');
     expect(note(blk, 'Versus just holding')).toBe(`${VERSUS} ${PRICE_DID_IT}`);
     expect(value(blk, 'Price effect')).toBe('-0.002291314 SOL');
@@ -531,8 +571,9 @@ describe('the earnings block, answered', () => {
     expect(value(b, 'Versus just holding')).toBe('-0.003 SOL');
     expect(note(b, 'Versus just holding')).toBe(`${VERSUS} ${PRICE_DID_IT}`);
     expect(value(b, 'Price effect')).toBe('-0.005 SOL');
-    expect(value(b, 'Put in')).toBe(`1 SOL and 100 ${TICKER}`);
-    expect(note(b, 'Put in')).toBe(`In 1 deposit, since ${AT_TEXT}. (not final yet)`);
+    // Not final yet is said beside the figure itself, with the fold closed.
+    expect(value(b, 'Put in')).toBe(`1 SOL and 100 ${TICKER} (not final yet)`);
+    expect(note(b, 'Put in')).toBe(`In 1 deposit, since ${AT_TEXT}.`);
     cleanup();
     // The same figures on a pool no trade has ever reached: the growth is not called fees, and no pace is drawn from it.
     const never = position(view());
@@ -682,13 +723,18 @@ describe('pressing a button never loses the keyboard, and each answer is read ou
     const v = view();
     const [a, b, c] = [position(v), position(v), position(v)];
     let answer: (r: LedgerRead) => void = () => {};
-    const ledger = vi.fn((share: { lpAccount: string }) => (share.lpAccount === c.lpAccount ? new Promise<LedgerRead>((resolve) => { answer = resolve; }) : Promise.resolve(okRead())));
+    // Each row's first read answers at once; the third row's second read (the press) waits.
+    const ledger = vi.fn((share: { lpAccount: string }) =>
+      share.lpAccount === c.lpAccount && ledger.mock.calls.filter((call) => (call as unknown as [{ lpAccount: string }])[0].lpAccount === c.lpAccount).length > 1
+        ? new Promise<LedgerRead>((resolve) => { answer = resolve; })
+        : Promise.resolve(okRead()));
     mount(readers({ ledger }, [a, b, c]));
     const rc = await rowOf(c);
     const blk = block(rc);
-    const press = within(blk).getByRole('button', { name: BUTTON });
-    // Before any press: the status line is already on the page, and silent.
-    expect(status(blk)).toBeEmptyDOMElement();
+    // Before the row's turn: the status line is already on the page, its button switched off.
+    expect(within(blk).getAllByRole('status')).toHaveLength(1);
+    await waitFor(() => expect(state(rc)).toBe('ok'));
+    const press = within(blk).getByRole('button', { name: AGAIN });
     press.focus();
     fireEvent.click(press);
     await waitFor(() => expect(status(blk)).toHaveTextContent(READING));
@@ -698,15 +744,15 @@ describe('pressing a button never loses the keyboard, and each answer is read ou
     await act(async () => {
       answer(okRead());
     });
-    await within(blk).findByText('Put in');
-    // The same button, now named for the next press; focus never went to the page body.
+    await waitFor(() => expect(status(blk)).toHaveTextContent(WORKED_OUT));
+    // The same button, ready for the next press; focus never went to the page body.
     expect(document.activeElement).toBe(press);
     expect(press).toHaveAccessibleName(AGAIN);
     expect(press).not.toHaveAttribute('aria-disabled', 'true');
     expect(document.activeElement).not.toBe(document.body);
     // One status line, the same element throughout, now saying it is done.
     expect(within(blk).getAllByRole('status')).toHaveLength(1);
-    expect(status(blk)).toHaveTextContent(WORKED_OUT);
+    expect(ledger).toHaveBeenCalledTimes(4);
   });
 
   it('Read 20 more that reads the last page hands focus to the button that stays', async () => {
@@ -743,7 +789,7 @@ describe('pressing a button never loses the keyboard, and each answer is read ou
 });
 
 describe('the automatic read fires once, and an answer is shown only for its own question', () => {
-  it('under React StrictMode, which runs every effect twice, three positions still make exactly two reads', async () => {
+  it('under React StrictMode, which runs every effect twice, three positions still make exactly three reads', async () => {
     const v = view();
     const [a, b, c] = [position(v), position(v), position(v)];
     const ledger = vi.fn(async () => okRead());
@@ -753,13 +799,13 @@ describe('the automatic read fires once, and an answer is shown only for its own
       </StrictMode>,
     );
     const [ra, rb, rc] = [await rowOf(a), await rowOf(b), await rowOf(c)];
-    await waitFor(() => expect([state(ra), state(rb), state(rc)]).toEqual(['ok', 'ok', 'idle']));
+    await waitFor(() => expect([state(ra), state(rb), state(rc)]).toEqual(['ok', 'ok', 'ok']));
     // Long enough for a second effect to have run.
     await new Promise((r) => setTimeout(r, 30));
-    expect(ledger).toHaveBeenCalledTimes(2);
+    expect(ledger).toHaveBeenCalledTimes(3);
   });
 
-  it('a row read on a press and then moved into the first two does not read again', async () => {
+  it('a row that moves up the list keeps its answer and does not read again', async () => {
     const v = view();
     const [a, b, c] = [position(v), position(v), position(v)];
     const ledger = vi.fn(async () => okRead());
@@ -768,17 +814,32 @@ describe('the automatic read fires once, and an answer is shown only for its own
       .mockResolvedValue({ kind: 'ok', positions: [c, a, b], chainNow: 6n, totalShares: 3 });
     mount(readers({ ledger, positions }, []));
     const [ra, rc] = [await rowOf(a), await rowOf(c)];
-    await waitFor(() => expect(state(ra)).toBe('ok'));
-    fireEvent.click(within(rc).getByRole('button', { name: BUTTON }));
-    await waitFor(() => expect(state(rc)).toBe('ok'));
+    await waitFor(() => expect([state(ra), state(rc)]).toEqual(['ok', 'ok']));
     expect(ledger).toHaveBeenCalledTimes(3);
     fireEvent.click(screen.getByRole('button', { name: 'Read my positions again' }));
     await waitFor(() => expect(positions).toHaveBeenCalledTimes(2));
     await waitFor(async () => expect((await screen.findAllByTestId('lp-position'))[0]).toBe(rc));
     await new Promise((r) => setTimeout(r, 30));
-    // The third row is first now and holds its answer; the row pushed out of the first two keeps its own.
+    // The third row is first now and holds its answer; the rows pushed down keep theirs.
     expect(ledger).toHaveBeenCalledTimes(3);
-    expect(state(rc)).toBe('ok');
+    expect([state(rc), state(ra)]).toEqual(['ok', 'ok']);
+  });
+
+  it('a row that leaves the page mid-read gives its turn up: the rows below it still read', async () => {
+    const v = view();
+    const [a, b] = [position(v), position(v)];
+    const ledger = vi.fn((share: { lpAccount: string }) => (share.lpAccount === a.lpAccount ? new Promise<LedgerRead>(() => {}) : Promise.resolve(okRead())));
+    const positions = vi.fn()
+      .mockResolvedValueOnce({ kind: 'ok', positions: [a, b], chainNow: 5n, totalShares: 2 })
+      .mockResolvedValue({ kind: 'ok', positions: [b], chainNow: 6n, totalShares: 1 });
+    mount(readers({ ledger, positions }, []));
+    const rb = await rowOf(b);
+    await waitFor(() => expect(ledger).toHaveBeenCalledTimes(1));
+    expect(state(rb)).toBe('reading');
+    // The first share is gone (sold or moved); its read never answers.
+    fireEvent.click(screen.getByRole('button', { name: 'Read my positions again' }));
+    await waitFor(() => expect(state(rb)).toBe('ok'));
+    expect(ledger).toHaveBeenCalledTimes(2);
   });
 
   it('an answer that arrives late, for shares that have since changed, never replaces the answer for the shares held now', async () => {

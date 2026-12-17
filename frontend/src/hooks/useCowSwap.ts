@@ -115,6 +115,9 @@ async function fetchCowQuote(
   }
 }
 
+/** Said when a swap this wallet sent turns up unanswered between the press and the order. */
+export const COW_HELD_MESSAGE = 'Your earlier swap is not confirmed yet, so nothing was sent to CoW';
+
 export function useCowSwap() {
   const { address } = useAccount();
   const chainId = useChainId();
@@ -153,6 +156,8 @@ export function useCowSwap() {
       buyToken: TokenRef;
       sellAmount: bigint;
       slippagePct: number;
+      /** True once a swap this wallet sent is unanswered: nothing is then signed or submitted. */
+      held?: () => boolean;
     }): Promise<string | null> => {
       if (!address) {
         toast.error('Connect your wallet');
@@ -177,6 +182,11 @@ export function useCowSwap() {
 
       const sellToken = params.sellToken.address as Address;
       const buyToken = params.buyToken.address as Address;
+      const stoppedByHold = () => {
+        if (!params.held?.()) return false;
+        toast.error(COW_HELD_MESSAGE);
+        return true;
+      };
       setIsPlacing(true);
       try {
         // 1. Fetch a FRESH quote at submit time so we sign against the current
@@ -249,12 +259,15 @@ export function useCowSwap() {
           toast.error('Order expiry overflow');
           return null;
         }
+        if (stoppedByHold()) return null;
         const signature = await signTypedDataAsync({
           domain: cowDomain(CHAIN_ID),
           types: COW_ORDER_TYPES,
           primaryType: 'Order',
           message: order,
         });
+        // The wallet can take its time: asked again before the signed order leaves this browser.
+        if (stoppedByHold()) return null;
 
         // 5. Submit to the orderbook. Returns the order UID as a quoted string.
         const submission = {

@@ -27,7 +27,7 @@ export interface VenuePair {
   readonly token1: VenuePairToken | null;
   readonly reserve0: bigint | null;
   readonly reserve1: bigint | null;
-  /** Non-zero once the venue's one-sixth cut is switched on for this pool. */
+  /** Non-zero once the venue's one-sixth cut is switched on for this pool; 0 until then (lib/evm/venueCut.ts). */
   readonly kLast: bigint | null;
 }
 
@@ -49,6 +49,10 @@ const PAIR_CALLS = ['token0', 'token1', 'getReserves', 'kLast'] as const;
  * open a pool once it is deployed (owner ruling 2026-10-25). Each factory is read the same way
  * (useFactoryPairs). The list is "empty" only when every factory answered 0, and "unread" when
  * any did not answer: a pool list that silently drops a factory would read as complete.
+ *
+ * A pool whose venue cut is still off (kLast 0) is listed with the rest (owner, 2026-12-15: "other
+ * chains … their lps dont even show"); from 2026-11 it was left out. The list says it is off and
+ * offers no Add there, and the swap still never routes through one (lib/evm/venueCut.ts).
  */
 export function useVenuePairs(chainId: number): VenuePairsRead {
   const venue = useMemo(() => liquidityVenueOn(chainId), [chainId]);

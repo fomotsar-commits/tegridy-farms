@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { raiseAddReceipt } from './addReceipt';
+import { momentWanted } from '../../../hooks/useMomentShare';
+import { askMoment, momentClip } from '../../../lib/momentShare';
 import { useConnection } from '@solana/wallet-adapter-react';
 import { ownTicker, tokenTicker } from '../../../lib/solana/lp/identity';
 import { PublicKey } from '@solana/web3.js';
 import { parseDecimalToBaseUnits } from '../../../lib/launcher/solana/curve/format';
 import { displaySafe } from '../../../lib/launchMetadata/validate';
-import { feeReserveFor, isPlanProblem, planDeposit, poolFeesOf, solSetAside, spendableSol, type DepositPlan, type PlanProblem } from '../../../lib/solana/lp/liquidityMath';
+import { feeReserveFor, planDeposit, poolFeesOf, solSetAside, spendableSol, type DepositPlan } from '../../../lib/solana/lp/liquidityMath';
+import { planRestart, type RestartPlan, type RestartProblem } from '../../../lib/solana/lp/restart';
 import { feeNow, feeRateText } from '../../../lib/solana/lp/transferFee';
 import { estimatedLoss } from '../../../lib/solana/lp/opening';
 import type { PoolView } from '../../../lib/solana/lp/poolFinder';
 import { REFERENCE_NAME, type PoolHealth } from '../../../lib/solana/lp/poolHealth';
 import type { TokenSafety } from '../../../lib/solana/lp/tokenSafety';
-import { solText, tokenText } from '../../../lib/solana/lp/format';
+import { priceText, solText, tokenText, worthText } from '../../../lib/solana/lp/format';
 import { Notice, Row, SlippagePicker } from '../curve/ui';
 import { DEFAULT_SLIPPAGE_BPS, baseUnitsToInput } from '../curve/uiFormat';
 import { TxFlowView } from '../curve/TxFlowView';
@@ -24,11 +27,20 @@ import { LpAmountPair, type LpSide } from './LpAmountPair';
 import { LpBeforeYouAdd, LpReviewDisclosure } from './LpDisclosures';
 import { PanelFrame } from './PanelFrame';
 import { FinePrint } from '../../ui/FinePrint';
+import { Tell } from '../../ui/Tell';
+import { shortCannotFund, shortCheckLine, shortTokenWarning } from '../../../lib/solana/lp/shortWords';
 import { ALL_BPS, PercentPicker } from './PercentPicker';
-import { NOTES_BELOW, cannotFundText, coinAbout, coinExact, priceGapLossText, reviewOffWhy, sharePct, solExact, tokensAbout, unitsExact, useDebounced, useFlowReports, useSettledAlert, useWalletFacts } from './panelKit';
+import { cannotFundText, coinAbout, coinExact, priceGapLossText, reviewOffWhy, sharePct, solExact, tokensAbout, unitsExact, useDebounced, useFlowReports, useSettledAlert, useWalletFacts } from './panelKit';
 import { lpHeld } from './offers';
 import { useLpWrites, type LpWrites } from './useLpWrites';
 import { WhatIfPriceMoves } from './WhatIfPriceMoves';
+import { Pour } from '../../pour/Pour';
+import type { PourGate } from '../../pour/PourTank';
+import { Stat, StatGrid } from '../../ui/Tell';
+import { bringIntoView } from '../../../lib/bringIntoView';
+import { poolPricePerToken } from '../../../lib/solana/lp/poolHealth';
+import { pourLevels, type PourSide, type PourState } from '../../../lib/pour/pourMath';
+import { coinPicture } from './coinPicture';
 
 const ADD_HINT = 'If the pool’s price moves more than this before your deposit runs, it is refused and only the network fees are spent.';
 /** The words while the review is read and test-run: the form's own, and the wait before a review that opens by itself. */
@@ -56,6 +68,11 @@ export const OPEN_ON_REVIEW_MS = 8_000;
  * Each is said here, above Review, and again on the review, which reads everything fresh.
  * A price that is off also gets what it is estimated to cost at the amounts typed, in the
  * pool's own coin. A warning never switches Review off: the visitor is told, and decides.
+ *
+ * A RESTART (restart.ts). A pool whose one refusal is that it is almost empty, with the
+ * outside price read (`health.restart`), is added to as a restart: the same form, worked
+ * out on the pool as the top-up to that price leaves it (`planRestart`), with the top-up
+ * and the check-back said, and Review builds `prepareLpRestart`.
  */
 export function AddLiquidityPanel(p: AddPanelProps) {
   const writes = useLpWrites();
@@ -76,6 +93,8 @@ interface AddPanelProps {
    * wallet's balances are read and the amounts stand; Cancel on that review is this form.
    */
   initial?: { side: LpSide; text: string; bps?: bigint; review?: boolean };
+  /** THE HOLD (step 2b): the review's Sign is held, with these words. Only the Add sheet's step 2 passes it. */
+  hold?: { label: string; onPress?: (what: 'begin' | 'abort' | 'sent') => void };
   title?: string;
   lead?: ReactNode;
   onSettled?: OnSettled;
@@ -90,10 +109,11 @@ function AddInner({
   tokenDecimals,
   onClose,
   initial,
-  title = 'Add liquidity to this pool',
+  title: titleGiven,
   lead,
   onSettled,
   leg,
+  hold,
   writes,
   api,
   gate,
@@ -104,6 +124,9 @@ function AddInner({
 }) {
   const pool = view.snapshot.pool;
   const coin = view.quote;
+  // A restart at the market price, when that is the only way in (restart.ts); null for an ordinary add.
+  const restartAt = health.deposits.verdict !== 'allowed' ? health.restart : null;
+  const title = titleGiven ?? (restartAt ? 'Restart this pool at the market price' : 'Add liquidity to this pool');
   // The pool records its token's decimals; the token read must agree before Review
   // builds anything, so the record is a safe fallback for the preview.
   const decimals = tokenDecimals ?? (view.quoteIsToken0 ? pool.mint1Decimals : pool.mint0Decimals);
@@ -131,6 +154,14 @@ function AddInner({
     [record, onSettled, connection, owner, view, ticker, named, decimals, leg, writes.readers.holders],
   );
   const flow = useTxFlow(api, writes.rpc, settled, writes.pending.sent);
+  // The moment for every coin (the island, 11-19): the review signed, the add's clip is asked of the island, so the
+  // receipt's first tap carries the GIF even when the island is making it for the first time.
+  useEffect(() => {
+    if (flow.state.step !== 'submitting' || !momentWanted()) return;
+    askMoment(momentClip({ action: 'added', coin: { symbol: ticker, mint: view.tokenMint }, pairing: coin.symbol, unnamed: !named }));
+    // One ask a signing: the step is what moves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flow.state.step]);
   const { target: reviewRef, fallback: headingRef } = useReturnFocus(flow.state.step);
   const reread = useCallback(() => setFactsNonce((n) => n + 1), []);
   useFlowReports(writes, flow.state.step, flow.locked, reread);
@@ -171,23 +202,33 @@ function AddInner({
     availableQuote,
     availableToken,
   });
+  const cannotShort = shortCannotFund({ quote: coin, lamports: facts?.kind === 'ok' ? facts.lamports : null, setAside, availableQuote, availableToken });
 
   // The token's transfer fee, sent on top of what the pool takes. The page does not read
   // the network's epoch: with a change pending this is the larger of the two settings, and
   // the review says exactly (transferFee.ts `feeNow`).
   const tokenFee = feeNow(safety?.kind === 'read' ? safety.facts?.transferFee : null, null);
-  const plans = useMemo(() => {
+  /** The pool's answer for an amount on one side, held to these balances (null: no balance rule). */
+  const planAt = (driving: LpSide, amount: bigint, have: { quote: bigint | null; token: bigint | null }): DepositPlan | RestartPlan | RestartProblem => {
+    const base = { quoteIsToken0: view.quoteIsToken0, driving, maxIn: amount, bps: slippageBps ?? DEFAULT_SLIPPAGE_BPS, fees: poolFeesOf(view.quoteIsToken0, tokenFee), availableQuote: have.quote, availableToken: have.token };
+    return restartAt
+      ? planRestart(view.snapshot, { ...base, quoteDecimals: coin.decimals, tokenDecimals: decimals, perToken: restartAt.perToken })
+      : planDeposit(view.snapshot, base);
+  };
+  const ANY = { quote: null, token: null };
+  const plans = useMemo((): { free: DepositPlan | RestartPlan | RestartProblem; plan: DepositPlan | RestartPlan | RestartProblem } | null => {
     if (!typed || maxIn === null || maxIn === 0n) return null;
-    const base = { quoteIsToken0: view.quoteIsToken0, driving: typed.side, maxIn, bps: slippageBps ?? DEFAULT_SLIPPAGE_BPS, fees: poolFeesOf(view.quoteIsToken0, tokenFee) };
-    return {
-      // The pool's own answer, with no balance rule: what the other box shows.
-      free: planDeposit(view.snapshot, { ...base, availableQuote: null, availableToken: null }),
-      plan: planDeposit(view.snapshot, { ...base, availableQuote, availableToken }),
-    };
-  }, [typed, maxIn, slippageBps, view, availableQuote, availableToken, tokenFee]);
-  const free = plans && !isPlanProblem(plans.free) ? plans.free : null;
-  const plan: DepositPlan | null = plans && !isPlanProblem(plans.plan) ? plans.plan : null;
-  const problem: PlanProblem | null = plans && isPlanProblem(plans.plan) ? plans.plan : null;
+    // `free`: the pool's own answer, with no balance rule: what the other box shows.
+    return { free: planAt(typed.side, maxIn, ANY), plan: planAt(typed.side, maxIn, { quote: availableQuote, token: availableToken }) };
+    // `planAt` is made of the values below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typed, maxIn, slippageBps, view, availableQuote, availableToken, tokenFee, restartAt, coin.decimals, decimals]);
+  // A restart's deposit is a deposit like any other, on the pool as its top-up leaves it.
+  const depositOf = (x: DepositPlan | RestartPlan | RestartProblem | undefined): DepositPlan | null => (!x || 'problem' in x ? null : 'deposit' in x ? x.deposit : x);
+  const free = depositOf(plans?.free);
+  const plan = depositOf(plans?.plan);
+  const restarted: RestartPlan | null = plans && !('problem' in plans.plan) && 'deposit' in plans.plan ? plans.plan : null;
+  const problem: RestartProblem | null = plans && 'problem' in plans.plan ? plans.plan : null;
 
   // The coin's side of a plan, in the coin's own base units, and the token's.
   const coinOf = (pl: DepositPlan) => ({ cost: view.quoteIsToken0 ? pl.cost0 : pl.cost1, max: view.quoteIsToken0 ? pl.max0 : pl.max1 });
@@ -224,20 +265,15 @@ function AddInner({
 
   // ── hints ──
   const balanceHint = (side: LpSide): string => {
-    if (!signer) return 'Connect a wallet to see what you can put in.';
+    if (!signer) return '';
     if (!facts) return 'Reading your wallet…';
     if (facts.kind === 'unread') return `You have: could not read (${facts.detail})`;
     if (side === 'token') return `You have ${tokenText(availableToken ?? 0n, decimals)}.`;
-    if (coin.native) return `You have ${solText(facts.lamports)}. Up to ${solText(availableQuote ?? 0n)} can go in after fees and account deposits.`;
+    // After the network fees and the account deposits: the most that can go in, not the wallet's balance.
+    if (coin.native) return `You can add up to ${solText(availableQuote ?? 0n)}.`;
     // Not SOL: the whole balance can go in, because the fees are not paid out of the coin.
     if (!facts.coin) return `You have: could not read (this wallet’s ${coin.symbol} was not read)`;
     return facts.coin.exists ? `You have ${coinExact(facts.coin.amount, coin)}.` : `You have no ${coin.symbol}: this wallet has no account for it.`;
-  };
-  const hintFor = (side: LpSide): string => {
-    const base = balanceHint(side);
-    if (!free || !typed || typed.side === side) return base;
-    const max = side === 'quote' ? coinExact(coinOf(plan ?? free).max, coin) : `${unitsExact(tokOf(plan ?? free).max, decimals)} tokens`;
-    return `Worked out from the ${typed.side === 'quote' ? coin.symbol : 'token'} amount: at most ${max} can leave your wallet. ${base}`;
   };
   const parseError = (side: LpSide) =>
     typed?.side === side && typedBad
@@ -249,15 +285,19 @@ function AddInner({
   // ── the problems line ──
   const tok = (v: bigint) => tokensAbout(v, decimals);
   let problemText = '';
+  // The fact in a few words, over the whole of `problemText`; empty when the whole line is already short.
+  let problemShort = '';
   let fix: { label: string; run: () => void } | null = null;
   if (problem && typed) {
     switch (problem.problem) {
       case 'too-small':
         problemText = 'Too small: at this pool’s size one side would round to zero. Add a larger amount.';
+        problemShort = 'Too small: one side rounds to zero';
         break;
       case 'over-balance':
         if (problem.side === 'quote' && coin.native) {
           problemText = `That would leave your wallet with too little SOL to stay open on the network. The most you can add is ${solExact(problem.have)}.`;
+          problemShort = `Leaves too little SOL: most is ${solExact(problem.have)}`;
           fix = { label: `Use ${solExact(problem.have)}`, run: () => setDriving('quote', problem.have) };
         } else if (problem.side === 'quote') {
           // Not SOL: `have` is the wallet's whole balance of the coin, so it is said as that.
@@ -265,19 +305,35 @@ function AddInner({
           problemText = `This needs up to ${coinExact(problem.need, coin)} and your wallet has ${coinExact(have, coin)}.`;
           if (have > 0n) fix = { label: `Use ${coinExact(have, coin)}`, run: () => setDriving('quote', have) };
         } else {
-          problemText = `This needs up to ${tok(problem.need)} and your wallet has ${tok(problem.have)}. Lower the ${typed.side === 'quote' ? coin.symbol : 'token'} amount, or use the most both balances allow.`;
+          problemText = `This needs up to ${tokensAbout(problem.need, decimals, true)} and your wallet has ${tok(problem.have)}. Lower the ${typed.side === 'quote' ? coin.symbol : 'token'} amount, or use the most both balances allow.`;
+          problemShort = `Needs ${tokensAbout(problem.need, decimals, true)}, has ${tok(problem.have)}`;
           const most = problem.mostBoth;
           if (most !== null && most > 0n) fix = { label: 'Use the most both balances allow', run: () => setDriving(typed.side, most) };
         }
         break;
       case 'no-price':
         problemText = 'This pool is empty on one side, so it has no price to add at.';
+        problemShort = 'One side is empty: no price';
         break;
       case 'overflow':
         problemText = 'These amounts are too large for one transaction.';
         break;
       case 'transfer-fee':
         problemText = 'The pool program would refuse this token’s transfer fee at exactly this amount. Change the amount a little.';
+        problemShort = 'Transfer fee refuses this exact amount';
+        break;
+      case 'too-small-to-restart': {
+        const least = problem.least;
+        problemText =
+          least === null
+            ? 'Too small to restart this pool. Put in more.'
+            : `Too small to restart this pool. Put in at least ${typed.side === 'quote' ? coinExact(least, coin) : `${unitsExact(least, decimals)} tokens`}.`;
+        if (least !== null) fix = { label: 'Use the least that restarts it', run: () => setDriving(typed.side, least) };
+        break;
+      }
+      case 'no-target':
+        problemText = 'This pool could not be set to the market price just read. Close this and read the pool again.';
+        problemShort = 'Could not set the market price';
         break;
       default:
         problemText = 'These amounts could not be worked out.';
@@ -289,11 +345,15 @@ function AddInner({
   // ── the preview ──
   const S = pool.lpSupply;
   const held = writes.heldShares(pool.lpMint);
+  // A restart keeps its shares less the check-back's.
+  const gets = restarted ? restarted.keep : (plan?.lp ?? 0n);
   const shareRow = plan
     ? held === null
-      ? `about ${sharePct(plan.lp, S + plan.lp)} from this deposit`
-      : `${sharePct(held, S)} → ${sharePct(held + plan.lp, S + plan.lp)}`
+      ? `about ${sharePct(gets, S + gets)} from this deposit`
+      : `${sharePct(held, S)} → ${sharePct(held + gets, S + gets)}`
     : '';
+  /** The share after this add, in one figure: the way there is in its drop-down. */
+  const shareNow = plan ? (held === null ? `+${sharePct(gets, S + gets)}` : sharePct(held + gets, S + gets)) : '';
   const wsolKept = facts?.kind === 'ok' && facts.wsol.exists && facts.wsol.amount > 0n;
 
   // ── the warnings ──
@@ -302,7 +362,8 @@ function AddInner({
   // the review's (opening.ts `estimatedLoss`), fed what goes in (not the maximums) and
   // the price the check compared with. The answer is in the COIN's base units and is
   // printed in the coin's decimals. Null is "could not be worked out", never 0.
-  const off = health.price.state === 'disagrees' ? health.price : null;
+  // A restart sets the pool's price, so how far off it was costs nothing.
+  const off = !restartAt && health.price.state === 'disagrees' ? health.price : null;
   const loss =
     off && plan
       ? estimatedLoss({ quoteAmount: coinOf(plan).cost, token: tokOf(plan).cost - tokOf(plan).fee, tokenDecimals: decimals, marketPricePerToken: off.reference, quote: coin })
@@ -315,13 +376,18 @@ function AddInner({
         : 'Type an amount to see about how much that could cost you.'
       : priceGapLossText(loss === null ? null : coinExact(loss, coin), REFERENCE_NAME[off.against]);
   // The pool's own warnings, then the cost line: the same order as on the review.
-  const warningLines = lossLine ? [...health.deposits.warnings, lossLine] : health.deposits.warnings;
+  const ownWarnings = restartAt ? restartAt.warnings : health.deposits.warnings;
+  const warningLines = lossLine ? [...ownWarnings, lossLine] : ownWarnings;
+  // Each line's fact in a few words (shortWords.ts); the whole line stays in its drop-down.
+  // The cost line keeps its number in view: it is what a press would lose.
+  const lossShort = !off || !plan ? null : loss === null ? 'Cost of the price gap not worked out' : `Could lose up to about ${coinExact(loss, coin)}`;
+  const shortOf = (w: string) => (w === lossLine ? lossShort : shortCheckLine(w));
   // An open form stays open when its pool is read again, so it can sit under a card that
   // no longer takes deposits. That is said whenever the pool's check is not 'allowed',
   // with warnings or with none: drawn only beside warnings, a form on a pool with none
   // said nothing at all (review, 2026-10-04). Review is left as it is: the builder reads
   // everything again and refuses.
-  const allowed = health.deposits.verdict === 'allowed';
+  const allowed = health.deposits.verdict === 'allowed' || restartAt !== null;
   const showWarnings = warningLines.length > 0 || !allowed;
   // "You can still add" is about the pool AND this wallet: not said when the form has just
   // told this wallet, above, that it cannot add.
@@ -330,6 +396,7 @@ function AddInner({
     : cannotAdd
       ? 'Read these before you review. Each one is a risk to what you put in:'
       : 'Read these before you review. You can still add, and each one is a risk to what you put in:';
+  const warningsHeadShort = !allowed ? 'Deposits no longer allowed here' : 'Risks to what you put in';
   // Review is described by them, so a screen reader says them when focus reaches the
   // button: the pool's warnings, then what the pool's coin itself adds to the risks
   // (quotes.ts `risk`), which sat outside the description on a pool with no other warning.
@@ -340,7 +407,7 @@ function AddInner({
   // A price that is off is read out with the amounts: its cost changes with them.
   const status = useDebounced(
     plan
-      ? `You would add about ${coinAbout(coinOf(plan).cost, coin)} and ${tok(tokOf(plan).cost)} and get ${unitsExact(plan.lp, pool.lpMintDecimals)} pool shares.${lossLine ? ` ${lossLine}` : ''}`
+      ? `You would add about ${coinAbout(coinOf(plan).cost, coin)} and ${tok(tokOf(plan).cost)} and get ${unitsExact(gets, pool.lpMintDecimals)} pool shares.${lossLine ? ` ${lossLine}` : ''}`
       : '',
   );
 
@@ -352,17 +419,21 @@ function AddInner({
     if (!signer || !plan || !typed || maxIn === null || slippageBps === null) return;
     const shownOtherMax = typed.side === 'quote' ? tokOf(plan).max : coinOf(plan).max;
     const build = () =>
-      api.prepareLpDeposit(writes.rpc, gate, writes.readers, {
+      (restartAt ? api.prepareLpRestart : api.prepareLpDeposit)(writes.rpc, gate, writes.readers, {
         owner: signer.publicKey,
         txVersion: txVersionOf(signer),
         pool: new PublicKey(view.address),
         tokenMint: new PublicKey(view.tokenMint),
         quoteMint: new PublicKey(view.quote.mint),
+        // A coin off the list is built only as this page read it (write/liquidity.ts). A listed coin is looked up there.
+        ...(view.quote.outside ? { shownCoin: view.quote } : {}),
         driving: typed.side,
         maxIn,
         slippageBps,
         shownOtherMax,
       });
+    setKept(pourLevels(pourState));
+    setLift('shut');
     void flow.prepare(build, { repeatable: true });
   };
 
@@ -393,6 +464,73 @@ function AddInner({
   }, [opening]);
   const waitsForReview = opening && !cannotOpen;
 
+  // ── the pour (components/pour): the pool's own price levels the two waters, so one tap fills both ──
+  const needsRef = useRef<HTMLDivElement | null>(null);
+  const [kept, setKept] = useState<{ a: number; b: number } | null>(null);
+  const [lift, setLift] = useState<'shut' | 'rising' | 'mixing'>('shut');
+  const matched = (side: LpSide, amount: bigint): bigint | null => {
+    const d = amount > 0n ? depositOf(planAt(side, amount, ANY)) : null;
+    return d ? (side === 'quote' ? tokOf(d).cost : coinOf(d).cost) : null;
+  };
+  // No wallet yet: the taps run on amounts to play with, as on Open a pool. Nothing can be reviewed without one.
+  const toyQuote = signer ? null : (coin.native ? 5n : 1_000n) * 10n ** BigInt(coin.decimals);
+  const most = useMemo((): { a: bigint; b: bigint } | null => {
+    const quote = toyQuote ?? availableQuote;
+    const token = toyQuote === null ? availableToken : null;
+    if (quote === null || quote <= 0n || (toyQuote === null && (token === null || token <= 0n))) return null;
+    const p = planAt('quote', quote, { quote, token });
+    const a = !('problem' in p) ? quote : 'mostBoth' in p && p.problem === 'over-balance' ? p.mostBoth : null;
+    const b = a === null || a <= 0n ? null : matched('quote', a);
+    return a === null || b === null || b <= 0n ? null : { a, b };
+    // As `plans`: `planAt` is made of the values below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toyQuote, slippageBps, view, availableQuote, availableToken, tokenFee, restartAt, coin.decimals, decimals]);
+  const rawOf = (side: LpSide) => parseDecimalToBaseUnits(boxes[side], sideDecimals(side));
+  const pourState: PourState = {
+    a: boxes.quote.trim() === '' ? null : rawOf('quote'),
+    b: boxes.token.trim() === '' ? null : rawOf('token'),
+    aDecimals: coin.decimals,
+    bDecimals: decimals,
+    availableA: toyQuote ?? availableQuote,
+    availableB: toyQuote === null ? availableToken : (most?.b ?? null),
+    price: restartAt ? restartAt.perToken : poolPricePerToken(view.snapshot, view.tokenMint, decimals, coin),
+    linked: true,
+    mostBoth: most,
+    match: (side, amount) => matched(side === 'a' ? 'quote' : 'token', amount),
+  };
+  const onPour = (side: PourSide, next: { a?: bigint; b?: bigint }) => {
+    const poured = side === 'a' ? next.a : next.b;
+    if (poured === undefined) return;
+    if (poured <= 0n) setTyped(null);
+    else setDriving(side === 'a' ? 'quote' : 'token', poured);
+  };
+  const step = flow.state.step;
+  const gateAt: PourGate =
+    flow.state.step === 'outcome' ? (flow.state.outcome.status === 'confirmed' ? 'open' : 'shut') : step === 'submitting' || step === 'sent' ? 'mixing' : step === 'review' ? lift : 'shut';
+  const tank = (
+    <Pour
+      state={pourState}
+      a={{ symbol: coin.symbol, logo: coinPicture(coin.mint), amount: boxes.quote.trim() === '' ? `No ${coin.symbol}` : `${boxes.quote} ${coin.symbol}` }}
+      b={{ symbol: ticker, amount: boxes.token.trim() === '' ? `No ${ticker}` : `${boxes.token} ${ticker}` }}
+      gate={gateAt}
+      kept={step === 'idle' ? null : (kept ?? pourLevels(pourState))}
+      onAmounts={onPour}
+      onBlocked={() => {
+        needsRef.current?.querySelector('details')?.setAttribute('open', '');
+        bringIntoView(needsRef.current, { block: 'center' });
+      }}
+      testId="lp-add-pour"
+    />
+  );
+  // Every add is held to send, as an opening is; a caller with its own words (the Add sheet's step 2) keeps them.
+  const holding = {
+    label: hold?.label ?? (restartAt ? 'Hold to restart this pool' : 'Hold to add liquidity'),
+    onPress: (what: 'begin' | 'abort' | 'sent') => {
+      setLift(what === 'begin' ? 'rising' : what === 'sent' ? 'mixing' : 'shut');
+      hold?.onPress?.(what);
+    },
+  };
+
   const warnings = safety?.kind === 'read' && safety.verdict === 'warn' ? safety.warnings : [];
   const walletReady = writes.signerState.kind === 'ready';
   const reviewWhy = reviewOffWhy({ hasWallet: !!signer, cannot: cannotAdd !== null, hasAmounts: !!typed && typed.text.trim() !== '', amountsWord: 'an amount' });
@@ -403,13 +541,21 @@ function AddInner({
   return (
     <PanelFrame testId="lp-add-panel" title={title} headingRef={headingRef}>
       {lead}
-      <div className="space-y-1.5">
+      <Tell
+        short={
+          <>
+            {named && <b>{ticker} </b>}
+            <span className="font-mono text-[10.5px] tracking-tight [overflow-wrap:anywhere]">{view.tokenMint}</span>
+          </>
+        }
+      >
         <Row label="Pool" value={view.address} />
-        <Row label="Token" value={view.tokenMint} />
         {callsItself && <Row label="Calls itself" value={callsItself} mono={false} />}
-      </div>
+      </Tell>
       {flow.state.step !== 'idle' ? (
-        <TxFlowView
+        <>
+          {tank}
+          <TxFlowView
           flow={flow}
           api={api}
           cluster={gate.cfg.cluster}
@@ -417,7 +563,9 @@ function AddInner({
           signer={signer}
           extraReview={<LpReviewDisclosure kind="add" origin={view.origin} />}
           preparingText={PREPARING_TEXT}
-        />
+          hold={holding}
+          />
+        </>
       ) : waitsForReview ? (
         <p role="status" data-testid="lp-add-opening" className="text-white/55">
           {PREPARING_TEXT}
@@ -426,30 +574,21 @@ function AddInner({
         <>
           {warnings.length > 0 && (
             <div className="space-y-1">
-              <Notice tone="warn">Read these about this token first:</Notice>
-              <ul className="list-disc pl-4 text-amber-300/90 space-y-0.5 [overflow-wrap:anywhere]">
+              <ul className="space-y-0.5 [overflow-wrap:anywhere]" aria-label="Read these about this token first">
                 {warnings.map((w) => (
-                  <li key={w.code}>{w.text}</li>
+                  <li key={w.code}>
+                    <Tell tone="warn" short={shortTokenWarning(w.code) ?? w.text}>
+                      {w.text}
+                    </Tell>
+                  </li>
                 ))}
               </ul>
             </div>
           )}
-          {/* First on the form: no wallet yet, or a wallet that cannot pay for a deposit. */}
-          {!walletReady && <WalletNeeded state={writes.signerState} />}
-          {cannotAdd && (
-            <div data-testid="lp-add-cannot" className="text-[13px] leading-relaxed space-y-1">
-              <Notice tone="warn">{cannotAdd}</Notice>
-              <FundingNextStep
-                coin={coin}
-                needsSol={coin.native ? availableQuote === 0n : shortOfSol}
-                needsCoin={availableQuote === 0n}
-                needsToken={availableToken === 0n}
-                mint={view.tokenMint}
-                wallet={signer?.publicKey.toBase58() ?? null}
-              />
-            </div>
-          )}
+          {tank}
           <LpAmountPair
+            pour
+            labels={{ quote: `${coin.symbol} to add`, token: `${named ? ticker : 'Tokens'} to add` }}
             coin={coin}
             quote={boxes.quote}
             token={boxes.token}
@@ -462,37 +601,78 @@ function AddInner({
               if (side === 'token' && availableToken !== null) setDriving('token', availableToken);
             }}
             canMax={{ quote: availableQuote !== null, token: availableToken !== null }}
-            hints={{ quote: hintFor('quote'), token: hintFor('token') }}
+            hints={{ quote: balanceHint('quote'), token: balanceHint('token') }}
             errors={{ quote: parseError('quote'), token: parseError('token') }}
             extra={{
               quote: partsFor('quote', coin.native ? 'Part of the SOL that can go in' : `Part of your ${coin.symbol}`),
               token: partsFor('token', 'Part of your tokens'),
             }}
           />
-          <SlippagePicker valueBps={slippageBps} onChange={setSlippageBps} hint={ADD_HINT} />
+          {/* A wallet that cannot pay for a deposit: what it is short of, under the boxes it is short for. */}
+          <div ref={needsRef}>
+            {cannotAdd && (
+              <div data-testid="lp-add-cannot">
+                <Notice tone="warn" short={cannotShort ?? cannotAdd}>
+                  <span className="block">{cannotAdd}</span>
+                  <FundingNextStep
+                    coin={coin}
+                    needsSol={coin.native ? availableQuote === 0n : shortOfSol}
+                    needsCoin={availableQuote === 0n}
+                    needsToken={availableToken === 0n}
+                    mint={view.tokenMint}
+                    wallet={signer?.publicKey.toBase58() ?? null}
+                  />
+                </Notice>
+              </div>
+            )}
+          </div>
+          <StatGrid testId="lp-add-figures">
+            <Stat label="Your share" value={plan ? shareNow : '–'}>
+              <p>{plan ? shareRow : 'Type or pour an amount to see it.'}</p>
+            </Stat>
+            <Stat label="Slippage" value={slippageBps === null ? '–' : `${Number(slippageBps) / 100}%`} tone={slippageBps === null ? 'warn' : undefined}>
+              <SlippagePicker valueBps={slippageBps} onChange={setSlippageBps} hint={ADD_HINT} />
+            </Stat>
+          </StatGrid>
           {plan && (
             <div className="space-y-1.5" data-testid="lp-add-preview">
-              <p className="text-white/45 text-[10px]">Worked out from the pool as the page read it; checked again on fresh reads when you press Review.</p>
-              <Row label="You put in about" value={`${coinAbout(coinOf(plan).cost, coin)} and ${tok(tokOf(plan).cost)}`} mono={false} />
-              <Row label="At most" value={`${coinExact(coinOf(plan).max, coin)} and ${unitsExact(tokOf(plan).max, decimals)} tokens`} mono={false} />
+              <Row label="At most" value={`${coinExact(coinOf(plan).max, coin)} and ${unitsExact(tokOf(plan).max, decimals)} ${named ? ticker : 'tokens'}`} mono={false} />
               {tokenFee && (
                 <Row
                   label="The token’s own transfer fee"
-                  value={`about ${tok(tokOf(plan).fee)} of those (${feeRateText(tokenFee)}), kept by the token for its fee collector; the pool gets the rest`}
+                  value={`about ${tokensAbout(tokOf(plan).fee, decimals, true)} of those (${feeRateText(tokenFee)}), kept by the token for its fee collector; the pool gets the rest`}
                   mono={false}
                 />
               )}
-              <Row label="You get" value={`${unitsExact(plan.lp, pool.lpMintDecimals)} pool shares, exactly`} mono={false} />
-              <Row label="Your share of the pool" value={shareRow} mono={false} />
-              <Row label="Pool fee to add" value="none" mono={false} />
+              {restarted && restartAt && (
+                <>
+                  <Row label="Restarts at" value={`${priceText(restartAt.perToken, coin)} (Jupiter)`} mono={false} />
+                  <Row
+                    label="Also goes in, for good"
+                    value={`${coinExact(view.quoteIsToken0 ? restarted.topUpSent0 : restarted.topUpSent1, coin)} and ${unitsExact(view.quoteIsToken0 ? restarted.topUpSent1 : restarted.topUpSent0, decimals)} tokens (${worthText(coinAbout(restarted.costQuote, coin, true))}), to set the pool to that price`}
+                    mono={false}
+                  />
+                </>
+              )}
+              <FinePrint summary="Estimate">
+                <Row label="You put in about" value={`${coinAbout(coinOf(plan).cost, coin)} and ${tok(tokOf(plan).cost)}`} mono={false} />
+                <Row label="You get" value={`${unitsExact(gets, pool.lpMintDecimals)} pool shares, exactly`} mono={false} />
+                <Row label="Pool fee to add" value="none" mono={false} />
+                <p>Worked out from the pool as the page read it; checked again on fresh reads when you press Review.</p>
+              </FinePrint>
             </div>
           )}
-          {walletReady && <WalletNeeded state={writes.signerState} />}
           {/* Always there, so a new problem is read out the moment it appears. */}
           <div className="space-y-2">
-            <p role="alert" className="text-rose-300/90">
-              {alertText}
-            </p>
+            <div role="alert" className="text-rose-300/90">
+              {alertText && alertText === problemText && problemShort ? (
+                <Tell tone="bad" short={problemShort}>
+                  {alertText}
+                </Tell>
+              ) : (
+                alertText
+              )}
+            </div>
             {fix && (
               <button type="button" className="btn-secondary w-full min-h-[44px] text-[12px]" onClick={fix.run}>
                 {fix.label}
@@ -503,43 +683,60 @@ function AddInner({
               switches Review off. Also here: that the pool's checks no longer let a deposit through. */}
           {showWarnings && (
             <div id={warningsId} data-testid="lp-add-warnings" className="space-y-1">
-              <Notice tone="warn">{warningsHead}</Notice>
+              <Notice tone="warn" short={warningsHeadShort}>
+                {warningsHead}
+              </Notice>
               {warningLines.map((w) => (
-                <Notice key={w} tone="warn">
+                <Notice key={w} tone="warn" short={shortOf(w) ?? undefined}>
                   {w}
                 </Notice>
               ))}
             </div>
           )}
-          {/* What this coin adds to the risks (quotes.ts), said before Review and again on it. */}
+          {/* What this coin adds to the risks (quotes.ts), said before Review and again on it. Its short line is that
+              coin's own: one whose mint can only print more is never said to be freezable. */}
           {coin.risk && (
             <div id={coinRiskId} data-testid="lp-add-coin-risk">
-              <Notice tone="warn">{coin.risk}</Notice>
+              <Notice tone="warn" short={shortCheckLine(coin.risk) ?? undefined}>
+                {coin.risk}
+              </Notice>
             </div>
           )}
-          <p className="text-white/60">{NOTES_BELOW}</p>
-          {!canReview && reviewWhy && (
+          {signer && !canReview && reviewWhy && (
             <p className="text-amber-300/90 text-[12px]" data-testid="lp-review-why">
               {reviewWhy}
             </p>
           )}
+          {/* One big press: Connect until there is a wallet, then Review. */}
+          {!walletReady && <WalletNeeded state={writes.signerState} />}
           <div className="flex flex-col sm:flex-row gap-2">
             <button
               ref={reviewRef}
               type="button"
-              className="btn-primary w-full min-h-[44px] text-[13px] disabled:opacity-60 disabled:grayscale"
+              className={`btn-primary w-full min-h-[48px] text-[14px] font-bold disabled:opacity-60 disabled:grayscale${walletReady ? '' : ' hidden'}`}
               aria-describedby={describedBy}
               disabled={!canReview}
               onClick={review}
             >
-              Review: add liquidity
+              {restartAt ? 'Review: restart this pool' : 'Review: add liquidity'}
             </button>
             <button type="button" className="btn-secondary min-h-[44px] px-4 text-[13px]" onClick={onClose}>
               Close
             </button>
           </div>
+          {owner && (
+            <Tell short={`From ${owner.slice(0, 4)}…${owner.slice(-4)}`}>
+              <Row label="Your wallet" value={owner} />
+            </Tell>
+          )}
           {/* Only SOL is wrapped. The coin's words are the review's own (TxFlowView.tsx). */}
           <FinePrint summary={`Your ${coin.symbol}`}>
+            {/* Why the box says less than the wallet holds. */}
+            {coin.native && facts?.kind === 'ok' && availableQuote !== null && availableQuote > 0n && (
+              <p>
+                This wallet has {solExact(facts.lamports)}. Up to {solText(availableQuote)} can go in after fees and account deposits.
+              </p>
+            )}
             <p>
               {!coin.native
                 ? `Your ${coin.symbol} is spent straight from your own ${coin.symbol} account. Nothing is wrapped, and what the pool does not use never leaves that account. The network fee and any account deposit are paid in SOL.`

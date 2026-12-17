@@ -41,6 +41,13 @@ export function repayCovered(loan: Loan, nowUnix: bigint): bigint {
 
 export type RepayStep = 'wrap' | 'approve' | 'repay';
 
+const STEP_ORDER: Record<RepayStep, number> = { wrap: 0, approve: 1, repay: 2 };
+
+/** True when the step now due comes after `sent`: the chain shows `sent` done. */
+export function repayStepPast(sent: RepayStep, due: RepayStep | null | undefined): boolean {
+  return !!due && STEP_ORDER[due] > STEP_ORDER[sent];
+}
+
 /**
  * Which of the three transactions comes next: wrap the WETH short, approve it, then repay.
  * `needed` (repayNeeded) sizes the wrap; `covered` (repayCovered) is the lower bar the

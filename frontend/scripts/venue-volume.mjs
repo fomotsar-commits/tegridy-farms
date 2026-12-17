@@ -11,19 +11,25 @@
 // together in one request, so a run that fails leaves the row as it was and the next run
 // reads the same swaps again. Each new swap is valued in dollars here, once, at the price
 // of the run that first sees it, and never revalued. Exit 1 when any source did not finish.
+// Our Solana pools' swaps are also kept one row each (venue_pool_swaps, migration 034), before
+// their cursor moves, for the brick's count of trades (api/_lib/brick.js).
 
 import { pathToFileURL } from "node:url";
-import { VOLUME_SOURCES } from "../api/_lib/venueVolumePolicy.js";
+import { volumeSources } from "../api/_lib/venueVolumePolicy.js";
 import {
   EVM_CHAINS,
+  HYPEREVM_V3,
   ISLAND_COINS,
-  ISLAND_DECIMALS,
+  KEPT,
+  PRICE_IDS_MAX,
   SOLANA_BOTS,
   SOL_MINT,
   USDC_MINT,
   USDT_MINT,
   evmRpc,
+  hyperEvmCounted,
   readEvmChain,
+  readHyperEvm,
   readJupiter,
   readNftLoans,
   readSolanaPools,
@@ -34,14 +40,44 @@ const REQUIRED = ["SUPABASE_URL", "SUPABASE_SERVICE_KEY"];
 
 /** Each source's reader: (cursor, deps) => { swaps, cursor, countedTo }. */
 export const READERS = {
-  "solana-pools": (cursor, d) => readSolanaPools(d.solana, cursor ?? {}),
+  "solana-pools": async (cursor, d) => keepPoolSwaps(d.db, await readSolanaPools(d.solana, cursor ?? {})),
   jupiter: (cursor, d) => readJupiter(d.solana, cursor ?? {}),
   ethereum: (cursor, d) => readEvmChain(d.evm("ethereum"), EVM_CHAINS.ethereum, cursor, d),
   base: (cursor, d) => readEvmChain(d.evm("base"), EVM_CHAINS.base, cursor, d),
   robinhood: (cursor, d) => readEvmChain(d.evm("robinhood"), EVM_CHAINS.robinhood, cursor, d),
+  // Our Uniswap V3 pools on HyperEVM; a source only once deployed (volumeSources).
+  hyperevm: (cursor, d) => readHyperEvm(d.evm("hyperevm"), cursor, d),
   "nft-lending": (cursor, d) => readNftLoans(d.evm("ethereum"), cursor, d),
   "nft-orderbook": (cursor, d) => readOrderBookFills(d.db, cursor),
 };
+
+const KEEP_PAGE = 500;
+const missingTable = (r) => r.status === 404 || r.body?.code === "PGRST205" || r.body?.code === "42P01";
+
+/**
+ * A row for each swap in our pools, its pool, signature and time (venue_pool_swaps, migration
+ * 034), for the brick's count (api/_lib/brick.js). Kept before the cursor moves past them, and
+ * kept again harmlessly when two runs read the same swaps. Any refusal stops the source, so the
+ * cursor never moves past a swap that is not kept. Before 034 there is nowhere to keep them: the
+ * volume counts as always, and the cursor carries no marks, so the brick says its trades are
+ * not counted. With no database (the dry run) nothing is kept.
+ */
+export async function keepPoolSwaps(db, got) {
+  if (!db) return got;
+  const rows = got.swaps.filter((s) => s.pool && Number.isSafeInteger(s.at)).map((s) => ({ pool: s.pool, signature: s.id, block_time: s.at }));
+  const pages = [];
+  for (let i = 0; i < rows.length; i += KEEP_PAGE) pages.push(rows.slice(i, i + KEEP_PAGE));
+  // With no swap to keep, the table is still asked for: its marks must not outlive it.
+  const asks = pages.length
+    ? pages.map((page) => () => db("venue_pool_swaps?on_conflict=pool,signature", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(page) }))
+    : [() => db("venue_pool_swaps?select=pool&limit=1")];
+  for (const ask of asks) {
+    const r = await ask();
+    if (missingTable(r)) return { ...got, cursor: { ...got.cursor, [KEPT]: {} }, note: "venue_pool_swaps does not exist yet (migration 034): no swap kept for the brick's count" };
+    if (r.status !== (pages.length ? 201 : 200)) throw new Error(`the pool swaps could not be kept (HTTP ${r.status})`);
+  }
+  return got;
+}
 
 // Native ETH, or each chain's WETH: an order-book sale paid in either is ETH-priced.
 const ETH_CURRENCIES = new Set([
@@ -103,6 +139,11 @@ const PRICE_SOURCES = {
     ["https://api.coinbase.com/v2/prices/ETH-USD/spot", (j) => j?.data?.amount],
     ["https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd", (j) => j?.ethereum?.usd],
   ],
+  // HyperEVM gas and WHYPE, both answered 2026-11-20.
+  HYPE: [
+    ["https://api.coinbase.com/v2/prices/HYPE-USD/spot", (j) => j?.data?.amount],
+    ["https://api.coingecko.com/api/v3/simple/price?ids=hyperliquid&vs_currencies=usd", (j) => j?.hyperliquid?.usd],
+  ],
 };
 
 /**
@@ -127,45 +168,56 @@ export async function spotPrice(symbol, fetchImpl) {
   return quotes[0];
 }
 
-const ISLAND_MINTS = new Set(ISLAND_COINS.map((c) => c.mint));
+const ISLAND_BY_MINT = new Map(ISLAND_COINS.map((c) => [c.mint, c]));
 
 /**
  * The island coins' market prices from Jupiter (the keyed host when its server-only key is
- * set), one read for all five: `{ mint: usd | null }`, null for a coin Jupiter has no price
- * for. Throws when Jupiter cannot be read, so the source is counted on the next run instead.
+ * set), at most PRICE_IDS_MAX coins a read: `{ mint: usd | null }`, null for a coin Jupiter has
+ * no price for. Throws when Jupiter cannot be read, so the source is counted on the next run instead.
  */
-export async function islandPrices(fetchImpl, key = (process.env.JUPITER_API_KEY || "").trim()) {
-  const ids = ISLAND_COINS.map((c) => c.mint).join(",");
+export async function islandPrices(fetchImpl, key = (process.env.JUPITER_API_KEY || "").trim(), coins = ISLAND_COINS) {
   const hosts = key ? [["https://api.jup.ag", { "x-api-key": key }], ["https://lite-api.jup.ag", {}]] : [["https://lite-api.jup.ag", {}]];
-  let last = "";
-  for (const [host, headers] of hosts) {
-    try {
-      const r = await fetchImpl(`${host}/price/v3?ids=${ids}`, { headers: { Accept: "application/json", ...headers }, signal: AbortSignal.timeout(10_000) });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const j = await r.json();
-      return Object.fromEntries(ISLAND_COINS.map((c) => [c.mint, Number(j?.[c.mint]?.usdPrice) > 0 ? Number(j[c.mint].usdPrice) : null]));
-    } catch (e) {
-      last = `${new URL(host).host} ${e?.message ?? e}`;
+  const out = {};
+  for (let i = 0; i < coins.length; i += PRICE_IDS_MAX) {
+    const turn = coins.slice(i, i + PRICE_IDS_MAX);
+    const ids = turn.map((c) => c.mint).join(",");
+    let j;
+    let last = "";
+    for (const [host, headers] of hosts) {
+      try {
+        const r = await fetchImpl(`${host}/price/v3?ids=${ids}`, { headers: { Accept: "application/json", ...headers }, signal: AbortSignal.timeout(10_000) });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        j = await r.json();
+        break;
+      } catch (e) {
+        last = `${new URL(host).host} ${e?.message ?? e}`;
+      }
     }
+    if (j === undefined) throw new Error(`no island coin price could be read (${last})`);
+    for (const c of turn) out[c.mint] = Number(j?.[c.mint]?.usdPrice) > 0 ? Number(j[c.mint].usdPrice) : null;
   }
-  throw new Error(`no island coin price could be read (${last})`);
+  return out;
 }
 
 /**
  * The dollars of one leg. USDC and USDT are dollars; SOL and WETH take today's price, an
- * island coin its market price (null when it has none).
+ * island coin its market price at its own decimals (null when it has no price).
  */
-export function legUsd(leg, prices) {
+export function legUsd(leg, prices, coins = ISLAND_COINS) {
   if (!leg) return null;
   if (leg.mint === USDC_MINT || leg.mint === USDT_MINT) return Number(leg.raw) / 1e6;
   if (leg.mint === SOL_MINT) return (Number(leg.raw) / 1e9) * prices.SOL;
   if (leg.mint === "WETH") return (Number(leg.raw) / 1e18) * prices.ETH;
-  if (ISLAND_MINTS.has(leg.mint)) return prices[leg.mint] > 0 ? (Number(leg.raw) / 10 ** ISLAND_DECIMALS) * prices[leg.mint] : null;
+  // HyperEVM: WHYPE at HYPE's price; USD₮0 and USDC (6 decimals) are dollars.
+  if (leg.mint === "HYPE") return (Number(leg.raw) / 1e18) * prices.HYPE;
+  if (leg.mint === "USD6") return Number(leg.raw) / 1e6;
+  const island = coins.find((c) => c.mint === leg.mint);
+  if (island) return prices[leg.mint] > 0 ? (Number(leg.raw) / 10 ** island.decimals) * prices[leg.mint] : null;
   return null;
 }
 
-/** The price `priceOf` is asked for to value a leg: SOL, ETH or an island coin's mint. */
-const priceKey = (leg) => (leg?.mint === SOL_MINT ? "SOL" : leg?.mint === "WETH" ? "ETH" : ISLAND_MINTS.has(leg?.mint) ? leg.mint : null);
+/** The price `priceOf` is asked for to value a leg: SOL, ETH, HYPE or an island coin's mint. */
+const priceKey = (leg) => (leg?.mint === SOL_MINT ? "SOL" : leg?.mint === "WETH" ? "ETH" : leg?.mint === "HYPE" ? "HYPE" : ISLAND_BY_MINT.has(leg?.mint) ? leg.mint : null);
 
 /**
  * New totals for one source: its old row plus the new swaps, each valued once. `repriced`
@@ -216,7 +268,7 @@ function botsOf(source) {
 // The longest one database call waits: the run's time limit leaves room for two after it.
 export const DB_TIMEOUT_MS = 30_000;
 
-function postgrest(env, fetchImpl) {
+export function postgrest(env, fetchImpl) {
   return async (path, init = {}) => {
     const r = await fetchImpl(`${env.SUPABASE_URL}/rest/v1/${path}`, {
       ...init,
@@ -296,7 +348,7 @@ function pricer(fetchImpl) {
   let island = null;
   const priceOf = async (sym) => {
     if (sym in used) return used[sym];
-    if (ISLAND_MINTS.has(sym)) {
+    if (ISLAND_BY_MINT.has(sym)) {
       island ??= islandPrices(fetchImpl);
       used[sym] = (await island)[sym];
     } else {
@@ -311,7 +363,7 @@ function pricer(fetchImpl) {
 function defaultDeps(fetchImpl) {
   return {
     solana: solanaRpc({ fetchImpl }),
-    evm: (name) => evmRpc({ fetchImpl, rpcs: EVM_CHAINS[name].rpcs, pauseMs: 200 }),
+    evm: (name) => evmRpc({ fetchImpl, rpcs: name === "hyperevm" ? HYPEREVM_V3.rpcs : EVM_CHAINS[name].rpcs, pauseMs: 200 }),
     fetchImpl,
   };
 }
@@ -320,7 +372,7 @@ export async function main({
   env = process.env,
   fetchImpl = globalThis.fetch,
   deps = null,
-  sources = VOLUME_SOURCES,
+  sources = volumeSources(hyperEvmCounted()),
   readers = READERS,
   log = console.log,
   error = console.error,
@@ -368,6 +420,7 @@ export async function main({
       };
       const { got, totals } = await inTime(count(), left);
       if (got.repriced?.length) log(`${source}: ${got.repriced.length} swap(s) counted earlier with no dollars now priced`);
+      if (got.note) log(`::notice title=Volume source ${source}::${got.note}`);
       const now = new Date().toISOString();
       if (got.incomplete) {
         // Keep what was read and resume from it next run; the source stays as counted as it

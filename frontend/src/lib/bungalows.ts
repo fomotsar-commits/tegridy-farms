@@ -101,13 +101,19 @@ export function bungalowArtFor(id: string, name: string): ArtPiece[] | undefined
 /** Bayla background pool (public/art/bayla); also the venue intro gallery (lib/arrival.ts). */
 export const BAYLA_ART: ArtPiece[] = bungalowArtFor('bayla', 'Bayla') ?? [];
 
+/** The CoppyBoyz ape-in-bed piece, in her pool twice under two names (same bytes). The Jungle Bay
+ *  curator asked for it out of her room's prominent moments (2026-11-26), so bungalowArtOverrides.ts
+ *  pins every spot the rotation would give it, and the owner took it out of the intro film too
+ *  (2026-11-28, lib/arrival.ts). It stays in the pool and on /gallery, the catalogue of every piece. */
+export const BAYLA_BED_PIECE_IDS: ReadonlySet<string> = new Set(['bayla-08', '7B6AC336-C1CA-4C2F-A38C-D5DB91C09917']);
+
 export const DEFAULT_BUNGALOW_ID = 'toweli';
 
 /** The TOWELI room's hero heading, which HomePage's classic cluster renders. Its door's
  *  static frame (scripts/render-bungalow-doors.mjs) and React fallback (DoorFrame) read
  *  the same two lines. Not an `identity`: one would swap that cluster for BungalowHero. */
 export const TOWELI_HERO: Pick<BungalowIdentity, 'heroTitle' | 'heroLine'> = {
-  heroTitle: 'Farm TOWELI.',
+  heroTitle: 'TOWELI.',
   heroLine: 'Check our work.',
 };
 
@@ -220,7 +226,7 @@ export const BUNGALOWS: Bungalow[] = [
     chain: 'ethereum',
     address: TOWELI_ADDRESS,
     status: 'SETTLED',
-    tagline: 'The original bungalow. Classic Tegridy art.',
+    tagline: 'The original bungalow. Classic TOWELI art.',
     accent: '#6fd9a8',
     swapUrl: `https://app.uniswap.org/swap?outputCurrency=${TOWELI_ADDRESS}&chain=mainnet`,
     thumb: '/art/bobowelie.jpg',

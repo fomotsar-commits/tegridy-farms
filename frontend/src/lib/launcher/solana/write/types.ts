@@ -27,6 +27,7 @@ import type { PriceCheck } from '../../../solana/lp/poolHealth';
 import type { QuoteCoin } from '../../../solana/lp/quotes';
 import type { SafetyReason } from '../../../solana/lp/tokenSafety';
 import type { RangePriceCheck } from '../../../solana/clmm/priceCheck';
+import type { SwapCountHint } from '../../../solana/landedCounts';
 
 export type SolanaCluster = 'mainnet' | 'devnet' | 'localnet';
 
@@ -161,8 +162,12 @@ export interface ActionAvailability {
   poolSwap: boolean;
 }
 
-/** Adding and removing liquidity in one of our cp-swap pools, and opening a new one. */
-export type LpKind = 'lp-deposit' | 'lp-withdraw' | 'lp-create';
+/**
+ * Adding and removing liquidity in one of our cp-swap pools, and opening a new one.
+ * `lp-restart`: adding to an almost empty pool at the market price (restart.ts): a
+ * top-up, the deposit and a check-back withdrawal in one transaction.
+ */
+export type LpKind = 'lp-deposit' | 'lp-withdraw' | 'lp-create' | 'lp-restart';
 
 /**
  * The venue's range program (solana/tegridy-clmm): opening a position with its Token-2022
@@ -176,8 +181,9 @@ export type RangeKind = 'range-open' | 'range-remove' | 'range-close' | 'range-c
 /**
  * `pool-buy` / `pool-sell`: a graduated launch's own pool, from its launch page.
  * `venue-swap`: any pool of ours for the pair, found by address, from the swap page.
+ * `split-swap`: one order cut between a pool of ours and the aggregator, in one transaction.
  */
-export type TxKind = 'create' | 'buy' | 'sell' | 'migrate' | 'pool-buy' | 'pool-sell' | 'venue-swap' | LpKind | RangeKind;
+export type TxKind = 'create' | 'buy' | 'sell' | 'migrate' | 'pool-buy' | 'pool-sell' | 'venue-swap' | 'split-swap' | LpKind | RangeKind;
 
 /**
  * What a watched token account is, so the review can name it and print it in its
@@ -249,6 +255,11 @@ export type IntentStep =
   /** cp-swap `withdraw`: `lpAmount` pool shares out of `lpAccount`, at least `min0` / `min1` back. */
   | { kind: 'pool-withdraw'; pool: PublicKey; lpAccount: PublicKey; lpAmount: bigint; min0: bigint; min1: bigint }
   /**
+   * A restart's top-up (restart.ts): `amount` of `mint` from the signer's own account for it
+   * straight into `vault`, that coin's vault in `pool`. Only a restart holds one.
+   */
+  | { kind: 'pool-topup'; pool: PublicKey; mint: PublicKey; vault: PublicKey; amount: bigint }
+  /**
    * cp-swap `initialize`: open `pool` on fee tier `ammConfig` (always tier 1) with exactly
    * `init0` / `init1`. Its open time is always 0 (the decoder refuses any other), so it is
    * not carried.
@@ -269,7 +280,12 @@ export type IntentStep =
   /** Range program `close_position`: the NFT burned, the record closed, their deposits back to the owner. */
   | { kind: 'range-close'; position: PublicKey; nftMint: PublicKey }
   /** A swap in a range pool: exact in, no price limit, the floor on what comes out. */
-  | { kind: 'range-swap'; pool: PublicKey; inputMint: PublicKey; outputMint: PublicKey; amountIn: bigint; minimumAmountOut: bigint };
+  | { kind: 'range-swap'; pool: PublicKey; inputMint: PublicKey; outputMint: PublicKey; amountIn: bigint; minimumAmountOut: bigint }
+  /**
+   * The aggregator's leg of a split: its one swap, read from its own bytes. `minimumAmountOut`
+   * is the floor its program enforces: quotedOut less its slippage.
+   */
+  | { kind: 'aggregator-swap'; inputMint: PublicKey; outputMint: PublicKey; amountIn: bigint; quotedOut: bigint; slippageBps: number; feeBps: number; minimumAmountOut: bigint };
 
 export type TxSummary =
   | {
@@ -356,6 +372,7 @@ export type TxSummary =
       unwrapsWsol: boolean;
     }
   | VenueSwapSummary
+  | SplitSwapSummary
   | LpDepositSummary
   | LpWithdrawSummary
   | LpCreateSummary
@@ -533,6 +550,35 @@ export interface VenueSwapSummary {
 }
 
 /**
+ * One order cut between a pool of ours and the aggregator, as the review shows it. Each
+ * leg's amounts are decoded from the prepared bytes; `ownOnly` and `aggregatorOnly` are
+ * what each venue quoted for the WHOLE order just before it was built: the split was held
+ * to pay more than both, and than `rangeOnly` (our best range pool, as the form showed it).
+ */
+export interface SplitSwapSummary {
+  kind: 'split-swap';
+  own: Omit<VenueSwapSummary, 'kind' | 'aggregator' | 'unwrapsWsol' | 'wsolHeldBefore' | 'notices'>;
+  aggregator: {
+    label: string;
+    amountIn: bigint;
+    quotedOut: bigint;
+    minimumAmountOut: bigint;
+    /** The venue's fee on this leg, in basis points (0 when none is taken). */
+    feeBps: number;
+    /** The venues the aggregator routes this leg through, as it names them. */
+    via: string[];
+  };
+  /** What each venue quoted for the whole order, just before this was built. */
+  ownOnly: bigint;
+  aggregatorOnly: bigint;
+  /** Our best range pool's quote for the whole order, as the form showed it; 0n when none quoted. */
+  rangeOnly: bigint;
+  unwrapsWsol: boolean;
+  wsolHeldBefore: bigint;
+  notices: string[];
+}
+
+/**
  * A token's own transfer fee on one transaction (lp/transferFee.ts), from the builder's
  * fresh read: its rate at the network's epoch, and what it keeps back of the token's side
  * here, at the amounts the review shows. The token keeps it for its fee collector; neither
@@ -609,6 +655,30 @@ export interface LpDepositSummary {
   unwrapsWsol: boolean;
   wsolHeldBefore: bigint;
   notices: string[];
+  /** Set on a restart of an almost empty pool (restart.ts); absent on an ordinary deposit. */
+  restart?: LpRestartFacts;
+}
+
+/**
+ * What a restart adds to the deposit's review. Amounts by side, in each side's own base
+ * units. `topUp` and the check-back's `checkLp` / `checkMin` are decoded from the bytes.
+ */
+export interface LpRestartFacts {
+  /** The market price the pool is set to: whole pairing coins per whole token. */
+  perToken: number;
+  /** When the shared list read that price; absent for a fresh read. */
+  readAtMs?: number;
+  /** What leaves the wallet for the top-up. It stays in the pool for good. */
+  topUp: { quote: bigint; token: bigint };
+  /** What the top-up is worth at that price, in the pairing coin's base units. Display only. */
+  costQuote: bigint;
+  /** The check-back: these shares come straight back out, paying at least `checkMin`. */
+  checkLp: bigint;
+  checkMin: { quote: bigint; token: bigint };
+  /** What the check-back pays at the fresh read. Display only. */
+  checkOut: { quote: bigint; token: bigint };
+  /** The shares the wallet keeps: the deposit's less the check-back's. */
+  keep: bigint;
 }
 
 /** Removing liquidity, as the review shows it. `min` is decoded from the bytes. */
@@ -737,6 +807,13 @@ export interface SimulatedEffect {
   tokenDeltas: Array<{ mint: PublicKey; account: PublicKey; delta: bigint; role?: TokenRole; decimals?: number }>;
   /** Change in each watched wallet's SOL (`WatchList.solAccounts`), in lamports. */
   solDeltas?: Array<{ account: PublicKey; delta: bigint }>;
+  /**
+   * The SOL each `WatchList.mayOpen` account holds after the run, when it held none before:
+   * the deposit a step opening it took. 0 for one still unopened, or one that already existed.
+   * `size`: its data, in bytes, for its rent. `notOpened`: SOL reached it, but it is not an
+   * account opened for the signer (prepare.ts notOpenedFor), and why: refused, never a deposit.
+   */
+  opened?: Array<{ account: PublicKey; deposit: bigint; size?: number; notOpened?: string }>;
 }
 
 export interface PreparedTx {
@@ -787,7 +864,7 @@ export interface PreparedCheck {
 export interface PreState {
   signerLamports: bigint;
   tokens: Map<string, PreToken>;
-  /** Each watched wallet's SOL before (`WatchList.solAccounts`). */
+  /** Each watched wallet's SOL before (`WatchList.solAccounts`, then `WatchList.mayOpen`). */
   sol?: Map<string, bigint>;
 }
 
@@ -871,7 +948,7 @@ export interface CurveIntent {
    * What this transaction is for. Each kind may call only its own programs: a create
    * never reaches the pool program, a curve trade never reaches Token Metadata.
    */
-  kind: Exclude<TxKind, LpKind | 'venue-swap'>;
+  kind: Exclude<TxKind, LpKind | 'venue-swap' | 'split-swap'>;
   signer: PublicKey;
   cfg: CurveWriteConfig;
   /** Read off the decoded global, never guessed. */
@@ -933,7 +1010,7 @@ export interface PoolIntent {
  * for liquidity. What is paid out goes to the signer's own account for the other mint.
  */
 export interface SwapIntent {
-  kind: 'venue-swap';
+  kind: 'venue-swap' | 'split-swap';
   signer: PublicKey;
   cfg: CurveWriteConfig;
   /** The most priority fee this transaction may carry, in lamports. */
@@ -942,6 +1019,21 @@ export interface SwapIntent {
   pins: PoolPins;
   /** The mint paid in: one of the pool's two. */
   inputMint: PublicKey;
+  /**
+   * `split-swap` only: the aggregator's leg as it was quoted. Its one instruction (of the
+   * aggregator's own program, intent.ts) must sell exactly `quote.inAmount` at
+   * `quote.outAmount` and `quote.slippageBps`, spend from and pay into the signer's own
+   * accounts and take exactly the venue's fee.
+   */
+  aggregator?: AggregatorLeg;
+}
+
+/** The aggregator's part of a split, as quoted: what its one instruction is held to. */
+export interface AggregatorLeg {
+  quote: { inputMint: string; outputMint: string; inAmount: string; outAmount: string; slippageBps: number };
+  /** The venue's fee on this leg and the venue's own account for it, or 0 and null. */
+  feeBps: number;
+  feeAccount: string | null;
 }
 
 /**
@@ -957,6 +1049,17 @@ export interface Expectation {
   tokens: Array<{ account: PublicKey; mint: PublicKey; minDelta: bigint; maxDelta: bigint }>;
   /** What a watched wallet (`WatchList.solAccounts`) must gain, in lamports, and the refusal's words when it does not. */
   solIn?: Array<{ account: PublicKey; min: bigint; max: bigint; refuse: string }>;
+  /**
+   * The most the `WatchList.mayOpen` accounts may take together as opening deposits, paid
+   * from the signer's SOL. What they take is allowed on top of `maxSolOut` (and off
+   * `minSolIn`), and nothing more. Unset: none may take any.
+   */
+  maxOpened?: bigint;
+  /**
+   * The network's rent per byte (an account's 128-byte header counted), read while preparing.
+   * Set, each opening deposit is held to its account's rent: a lamport more is SOL paid away.
+   */
+  rentPerByte?: bigint;
 }
 
 export interface WatchList {
@@ -969,6 +1072,13 @@ export interface WatchList {
   tokenAccounts: Array<{ account: PublicKey; mint: PublicKey; role?: TokenRole; decimals?: number }>;
   /** Plain wallets whose SOL alone is watched (a fee a program pays straight to the vault), never read as token accounts. */
   solAccounts?: PublicKey[];
+  /**
+   * Accounts a step this site did not write (the aggregator's, in a split) names as writable
+   * and that did not exist when read. A venue on its route may open one for the signer
+   * (Pump.fun's AMM opens one on a wallet's first buy there), paid from the signer's SOL.
+   * Watched for their SOL alone (`SimulatedEffect.opened`, `Expectation.maxOpened`).
+   */
+  mayOpen?: PublicKey[];
 }
 
 export type NotSent = {
@@ -1022,6 +1132,7 @@ export type WriteRpc = Pick<
   | 'getAccountInfo'
   | 'getMinimumBalanceForRentExemption'
   | 'getMultipleAccountsInfo'
+  | 'getMultipleAccountsInfoAndContext'
   | 'getBlockHeight'
   | 'getSlot'
 >;
@@ -1039,4 +1150,6 @@ export interface SubmitDeps {
   timeoutMs?: number;
   /** How often to re-send and re-check. */
   intervalMs?: number;
+  /** A swap's route kind and the tickers its screen showed, for the count once it lands (lib/solana/landedCounts.ts). */
+  count?: SwapCountHint;
 }

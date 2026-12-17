@@ -5,7 +5,7 @@
  * `getBungalowIdentity()`. Both return null when NOTHING is chosen, so "the
  * venue, speaking as itself" and "the TOWELI bungalow" were the same branch —
  * and a stranger's first visit to either page got the classic TOWELI stack in
- * full dress: "Stake TOWELI and earn rewards · FAFO", TOWELI price, TOWELI
+ * full dress: "Staking is closing: claim what you earned · FAFO", TOWELI price, TOWELI
  * balance. About forty-five occurrences of one resident's ticker across the two
  * pages, on surfaces the venue was supposed to be speaking on.
  *

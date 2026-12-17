@@ -14,6 +14,9 @@
  *   /read/<addr>  held-time share links — the card IS the holder's number, and
  *                 is the whole reason the share exists (wave seven, element M).
  *                 Its picture is the island's painted card for a wallet it reads.
+ *   /lp/<room|mint>  the add's share link: a card for bots, the Add for people.
+ *   /solana?out=<mint>  a trade's share link: the coin it buys, by its ticker
+ *                 and its whole address (roadmap item 16).
  *
  * HONESTY RULE, one law for every card here: a card ASSERTS NOTHING OF THE
  * VENUE'S OWN. It states what the page measures, identifies the subject, and
@@ -45,7 +48,7 @@
  */
 
 export const config = {
-  matcher: ["/nakamigos/:path*", "/scan", "/deployer", "/read/:path*", "/lp/:path*"],
+  matcher: ["/nakamigos/:path*", "/scan", "/deployer", "/read/:path*", "/lp/:path*", "/solana"],
 };
 
 /**
@@ -99,7 +102,7 @@ export const OG_COLLECTIONS = {
     features: TRADING_FEATURES,
   },
   junglebay: {
-    name: "Jungle Bay Ape Club",
+    name: "Jungle Bay",
     contract: "0xd37264c71e9AF940E49795f0D3A8336aFAaFdda9",
     supply: "5,555",
     image: "https://nft-cdn.alchemy.com/eth-mainnet/5da8fc69b3357b9bfe42717280e7c102",
@@ -251,14 +254,14 @@ async function trustCard(url) {
   // The PATH is the crawler's; the HOST is ours. See CANONICAL_ORIGIN.
   const pageUrl = CANONICAL_ORIGIN + url.pathname + url.search;
   const image = VENUE_CARD;
-  const siteName = "Tegridy Farms";
+  const siteName = "memetics.finance";
 
   if (url.pathname === "/scan") {
     const token = (url.searchParams.get("token") || "").trim();
     const valid = EVM_ADDRESS_RE.test(token) || SOLANA_MINT_RE.test(token);
     if (!valid) {
       return respond(ogHtml({
-        title: "Token Scanner — Tegridy Farms",
+        title: "Token Scanner | memetics.finance",
         description:
           "Paste any Ethereum or Solana token address for a holder-concentration and distribution read: effective holder count, top-holder shares, every exclusion listed, and a timestamp. A descriptive measurement, not a verdict.",
         image, url: `${CANONICAL_ORIGIN}/scan`, siteName,
@@ -268,7 +271,7 @@ async function trustCard(url) {
     const label = id ? `${id.name || id.symbol}${id.symbol && id.name ? ` (${id.symbol})` : ""}` : shortAddr(token);
     return respond(ogHtml({
       // NO verdict in the title — identity only. The read itself lives on the page.
-      title: `${label} — token scan`,
+      title: `${label}: token scan`,
       description:
         "Holder concentration and distribution, measured on-chain: effective holder count, top-holder shares, HHI and Nakamoto, with burns and contracts excluded and every exclusion listed. Open the scan for the full method and timestamp.",
       image, url: pageUrl, siteName,
@@ -279,14 +282,14 @@ async function trustCard(url) {
   const address = (url.searchParams.get("address") || "").trim();
   if (!EVM_ADDRESS_RE.test(address)) {
     return respond(ogHtml({
-      title: "Deployer Graph — Tegridy Farms",
+      title: "Deployer Graph | memetics.finance",
       description:
         "Look up any wallet to see the tokens it deployed directly and where each one stands today. Gaps are stated plainly — factory-launched tokens and launch-time baselines are not covered.",
       image, url: `${CANONICAL_ORIGIN}/deployer`, siteName,
     }));
   }
   return respond(ogHtml({
-    title: `Deployer report — ${shortAddr(address)}`,
+    title: `Deployer report: ${shortAddr(address)}`,
     description:
       "The tokens this wallet deployed directly, and each one's current market state. A descriptive, method-disclosed read — not a fraud verdict — with its gaps stated plainly.",
     image, url: pageUrl, siteName,
@@ -362,8 +365,9 @@ async function readCard(url) {
   return respond(ogHtml({
     title: `${r.tier} · ${r.days.toLocaleString("en-US")} days held · ${r.degrees.toFixed(1)}° on Jungle Bay Island`,
     description: READ_DESCRIPTION,
-    image: `${CARD_BASE}?w=${address}`,
-    url: `${CANONICAL_ORIGIN}/read/${address}`,
+    // The heat rides both addresses: X keeps a card per address, so a new number is a new card.
+    image: `${CARD_BASE}?w=${address}&h=${r.degrees.toFixed(2)}`,
+    url: `${CANONICAL_ORIGIN}/read/${address}?h=${r.degrees.toFixed(2)}`,
     siteName,
   }));
 }
@@ -461,6 +465,47 @@ async function lpLink(req) {
   }));
 }
 
+// ── A trade's share link (/solana?out=<mint>), roadmap item 16 ──────────────
+//
+// The swap page's "Trade link copied" (SolanaSwapPage handleShare), a room's trade button
+// (bungalowTradeRoute) and a buy's post for a coin with no room (arrival.ts BUY_LINK_ANY) all end
+// in /solana?out=<mint>, and each one unfurled as the front page's card. This card names the coin
+// the link buys, as the page opens on it (solanaOpeningPair.ts: a link's ?out= wins): its ticker
+// and its whole address, and nothing else. No price, no route, no "beats Jupiter": those are the
+// venue's own figures (the honesty rule above). A copy of a known coin reads "fake X", as the
+// venue's screens print it (src/lib/solana/lp/identity.ts claimedTicker), and is not offered to buy.
+// A person is not answered here: the swap page opens the trade (a room's coin, on its Buy sheet).
+
+/** The coin a card names: a coin the venue names itself by its own label, with nothing read; any
+ *  other by its one identity read. `copy`: that ticker reads as a known coin's and this mint is not
+ *  that coin. Null when no plain ticker can be printed. */
+async function coinTicker(mint) {
+  const known = LP_KNOWN.find((k) => k.mint === mint);
+  if (known) return { ticker: known.label, copy: false };
+  const read = cardSymbol((await tokenIdentity(mint))?.symbol);
+  return read ? { ticker: read, copy: lpCopy(mint, read) } : null;
+}
+
+async function swapCard(url) {
+  const out = (url.searchParams.get("out") || "").trim();
+  // No coin named: the page opens on its own default, so the site's own card stays.
+  if (!SOLANA_MINT_RE.test(out)) return undefined;
+  const coin = await coinTicker(out);
+  const mint = `Mint: ${out}`;
+  const words = !coin
+    ? { title: "Buy this coin on memetics.finance", description: `On Solana. ${mint}` }
+    : coin.copy
+      ? { title: `fake ${coin.ticker} on memetics.finance`, description: `fake ${coin.ticker} on Solana. Its ticker copies another coin's. ${mint}` }
+      : { title: `Buy $${coin.ticker} on memetics.finance`, description: `$${coin.ticker} on Solana. ${mint}` };
+  return respond(ogHtml({
+    ...words,
+    image: VENUE_CARD,
+    // The card is the coin's: what pays for it, and how much, are the sharer's and not the card's.
+    url: `${CANONICAL_ORIGIN}/solana?out=${out}`,
+    siteName: "memetics.finance",
+  }));
+}
+
 export default async function middleware(req) {
   const lp = await lpLink(req); // before the bot gate: a person is answered here too
   if (lp) return lp;
@@ -473,6 +518,9 @@ export default async function middleware(req) {
   // nothing a crawler ever reads. A preview build must hit its own functions, so
   // this one genuinely is the request's. Every public stamp uses CANONICAL_ORIGIN.
   const selfOrigin = url.origin;
+
+  // A trade's share link. With no coin named it answers nothing, and the site's own card stays.
+  if (url.pathname === "/solana") return swapCard(url);
 
   // Held-time share links (element M). Checked before the trust tools purely
   // because it is the most-shared surface of the wave.

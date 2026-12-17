@@ -1,11 +1,11 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { isCreatedPool, type PoolEntry, type PoolView } from '../../../lib/solana/lp/poolFinder';
 import { REFERENCE_NAME, formatWhen, vaultFreezer, type PoolHealth, type PriceReference, type WithdrawalsState } from '../../../lib/solana/lp/poolHealth';
 import { feeRateText, formatSolPrice, priceText, quoteText, tokenText, tradeCostText, turnedDiff } from '../../../lib/solana/lp/format';
 import { SHEET_WORDS } from '../../../lib/arrival';
 import { useSheet } from '../../sheet/sheetContext';
 import { pairLabel, tokenTicker } from '../../../lib/solana/lp/identity';
-import type { QuoteCoin } from '../../../lib/solana/lp/quotes';
+import { isWithdrawOnly, withdrawOnlyWhy, type QuoteCoin } from '../../../lib/solana/lp/quotes';
 import { NOTHING_WHY, noPriceClause } from '../../../lib/solana/lp/poolHealth';
 import { readAgo } from '../../../lib/solana/lp/outsidePrice';
 import { publishRoomPrice } from '../../../lib/solana/lp/roomPrice';
@@ -28,6 +28,9 @@ import { HISTORY_PAGES_MAX } from '../../../lib/solana/lp/txHistory';
 import { Notice, Row } from '../curve/ui';
 import { CARD, CARD_STYLE, DIVIDER, SHADOW } from '../curve/uiFormat';
 import { CardArt } from '../../ui/CardArt';
+import { FinePrint } from '../../ui/FinePrint';
+import { Tell } from '../../ui/Tell';
+import { shortCheckLine } from '../../../lib/solana/lp/shortWords';
 import { PoolTradeDialWhenOpen } from './PoolTradeDial';
 import { CoinName } from '../../ui/CoinName';
 import { AddLiquidityPanel } from './AddLiquidityPanel';
@@ -41,8 +44,10 @@ import type { LpReaders } from './readers';
 import { useLpWrites, type LpWrites } from './useLpWrites';
 import { WholeDates } from './WholeDates';
 import { DoorPortal } from './LpDoorFrame';
+import { LpSummary } from './LpDisclosures';
 import { Link } from 'react-router-dom';
 import { pairSwapLink } from '../../../lib/solana/lp/poolList';
+import { bringIntoView } from '../../../lib/bringIntoView';
 
 const ORIGIN_LABEL: Record<PoolView['origin'], string> = {
   'launch-pool': 'Launch pool: opened by the launch program when the token graduated',
@@ -62,7 +67,7 @@ const tokenUnits = (mint: string, safety: TokenSafety | null): { one: string; ma
 /** A group of the card's lines under its name, which a screen reader lists as a heading. */
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="space-y-2 pt-3" style={DIVIDER}>
+    <div className="space-y-2 pt-3" style={DIVIDER} data-dwg="part">
       <h4 className="text-[10px] uppercase tracking-[0.18em] text-white/55 font-semibold">{title}</h4>
       {children}
     </div>
@@ -74,7 +79,7 @@ const withdrawalsText = (state: WithdrawalsState, quote: QuoteCoin): string =>
     ? 'Open'
     : state === 'switched-off'
       ? 'Switched off by the pool program’s admin'
-      : `Blocked: one of the pool’s vaults is frozen by ${vaultFreezer(quote)}`;
+      : `Blocked: the pool’s own account for a coin is frozen by ${vaultFreezer(quote)}`;
 
 function swapsText(h: PoolHealth): { text: string; tone: 'good' | 'warn' | 'bad' } {
   switch (h.swaps.state) {
@@ -97,7 +102,8 @@ function swapsText(h: PoolHealth): { text: string; tone: 'good' | 'warn' | 'bad'
  * name or can be frozen) is never called a clean pass: the heading says there are
  * warnings, in the warning colour, and they are listed under it.
  */
-function depositHeading(d: PoolHealth['deposits']): { title: string; tone: string } {
+function depositHeading(d: PoolHealth['deposits'], restart: boolean): { title: string; tone: string } {
+  if (d.verdict === 'refused' && restart) return { title: 'Deposits: only as a restart at the market price', tone: 'text-amber-300/90' };
   if (d.verdict === 'refused') return { title: 'Deposits: refused here', tone: 'text-rose-300/90' };
   if (d.verdict === 'unchecked') return { title: 'Deposits: a check did not run', tone: 'text-amber-300/90' };
   return d.warnings.length > 0
@@ -152,7 +158,7 @@ function PriceRows({ price, quote, unit }: { price: PoolHealth['price']; quote: 
       return (
         <>
           <Row label="Price here" value={here(price.pool)} mono={false} />
-          <Row label="Checked against" value="Nothing needed: nobody has traded since the launch program opened this pool at this price" mono={false} />
+          <Row label="Checked against" value="Nothing needed: untraded since launch, at its launch price" mono={false} />
         </>
       );
     case 'skipped':
@@ -263,20 +269,20 @@ function SheetPoolRows({ price, quote, unit, split }: { price: PoolHealth['price
 }
 
 /**
- * A wish that names this pool and cannot end in its Add form (PoolFinder `LpWish.pool`:
- * the pool refuses deposits, could not be checked or read, has a deposit pending, or
- * adding is paused). The card comes onto the screen and its heading takes focus, once,
- * so this pool's own reason is what the visitor reads, by eye, keyboard or screen
- * reader. Nothing else opens in its place.
+ * A wish naming this pool that cannot end in its Add form (PoolFinder `LpWish.pool`: refused,
+ * unchecked, unread, a deposit pending, or adding paused): nothing opens; the heading takes focus
+ * and the card comes onto the screen, once, so the visitor reads its reason by eye, keyboard or
+ * screen reader. In a layout effect, so both land in the commit that draws the reason; the ref
+ * keeps a Suspense boundary's re-show from repeating it (NOTES 2026-10-10).
  */
 function useShownOnce(showNow: number, onActed: ((n: number) => void) | undefined, card: RefObject<HTMLLIElement | null>, heading: RefObject<HTMLHeadingElement | null>, atTop = false) {
   const shown = useRef(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!showNow || shown.current === showNow) return;
     shown.current = showNow;
     heading.current?.focus({ preventScroll: true });
     // The door's reason is drawn in the door, at the top, where the visitor already is.
-    if (!atTop) card.current?.scrollIntoView?.({ block: 'start' });
+    if (!atTop) bringIntoView(card.current, { block: 'start' });
     onActed?.(showNow);
   }, [showNow, onActed, card, heading, atTop]);
 }
@@ -294,6 +300,8 @@ function notOpenedWhy(offer: DepositOffer, health: PoolHealth, listedBelow: bool
       return 'adding liquidity from this site is paused right now.';
     case 'held':
       return 'a deposit you sent to this pool is not confirmed yet.';
+    case 'restart':
+      return 'this pool is almost empty, so it can only be restarted at the market price (under Deposits, below).';
     case 'checks':
       return health.deposits.verdict === 'refused'
         ? `this pool does not pass the checks a deposit needs${reasons}`
@@ -389,7 +397,8 @@ export function PoolCard({
   const quoteFees = view.quoteIsToken0 ? [pool.protocolFeesToken0 + pool.fundFeesToken0, pool.creatorFeesToken0] : [pool.protocolFeesToken1 + pool.fundFeesToken1, pool.creatorFeesToken1];
   const tokFees = view.quoteIsToken0 ? [pool.protocolFeesToken1 + pool.fundFeesToken1, pool.creatorFeesToken1] : [pool.protocolFeesToken0 + pool.fundFeesToken0, pool.creatorFeesToken0];
   const price = health.price;
-  const depositsHead = depositHeading(health.deposits);
+  const depositsHead = depositHeading(health.deposits, health.restart !== null);
+  const cardWarnings = health.restart ? health.restart.warnings : health.deposits.warnings;
   // The room's own pool tells Bayla's line its price and how old its outside price is (answer twenty-four, build 4).
   useEffect(() => {
     if ((price.state !== 'agrees' && price.state !== 'disagrees') || price.readAtMs === undefined) return;
@@ -547,15 +556,26 @@ export function PoolCard({
             <p className={`text-[12px] font-semibold ${depositsHead.tone}`}>{depositsHead.title}</p>
             <div id={reasonsId}>
               {health.deposits.reasons.map((r) => (
-                <Notice key={r} tone={health.deposits.verdict === 'refused' ? 'bad' : 'warn'}>{r}</Notice>
+                <Notice key={r} tone={health.deposits.verdict === 'refused' && !health.restart ? 'bad' : 'warn'} short={shortCheckLine(r) ?? undefined}>
+                  {r}
+                </Notice>
               ))}
             </div>
+            {/* Withdraw only (quotes.ts): its one line is among the reasons above; why, in the small print. */}
+            {isWithdrawOnly(view.quote) && (
+              <FinePrint summary="Why" testId="lp-pool-withdraw-only-why">
+                <p>{withdrawOnlyWhy(view.quote)}</p>
+              </FinePrint>
+            )}
             {/* Said whatever the verdict is: a pool that is refused or unchecked for another reason still has them. */}
-            {health.deposits.warnings.length > 0 && (
+            {/* A restart sets the pool's price (restart.ts), so its gap to the market is no warning there: only the token's are said. */}
+            {cardWarnings.length > 0 && (
               <div data-testid="lp-pool-warnings" className="space-y-1">
                 {health.deposits.verdict !== 'allowed' && <p className="text-amber-300/90 font-semibold">Warnings about this pool, apart from that:</p>}
-                {health.deposits.warnings.map((w) => (
-                  <Notice key={w} tone="warn">{w}</Notice>
+                {cardWarnings.map((w) => (
+                  <Notice key={w} tone="warn" short={shortCheckLine(w) ?? undefined}>
+                    {w}
+                  </Notice>
                 ))}
               </div>
             )}
@@ -568,7 +588,7 @@ export function PoolCard({
 
         {/* The pool's other accounts, a press away, as a position keeps its own (YourPositions.tsx). */}
         <details data-testid="lp-pool-more" className="rounded-lg" style={{ border: '1px solid rgba(255,255,255,0.08)' }}>
-          <summary className="min-h-[44px] flex items-center px-3 cursor-pointer text-white/75 text-[12px]">More about this pool</summary>
+          <LpSummary className="text-[12px]">More about this pool</LpSummary>
           <div className="space-y-2 px-3 pb-3">
             <PoolTradeDialWhenOpen view={view} creatorFeeRate={creatorRate} />
             <div className="space-y-3 pb-1">
@@ -713,13 +733,13 @@ function DepositOfferBlock({
   // transfers do not move exactly what is sent (EXACT_EXTENSIONS) is added with both coins.
   const oneCoinOff = safety?.kind === 'read' && (safety.facts?.extensions ?? []).some((e) => !EXACT_EXTENSIONS.has(e));
   // The LP door asks for Add with one coin (`openForm`); every other wish, Add liquidity.
-  const wishKey = openForm === 'one' && !oneCoinOff ? `one:${view.address}` : key;
+  const wishKey = openForm === 'one' && !oneCoinOff && offer === 'offer' ? `one:${view.address}` : key;
   useEffect(() => {
-    if (!openNow || acted.current === openNow || offer !== 'offer') return;
+    if (!openNow || acted.current === openNow || (offer !== 'offer' && offer !== 'restart')) return;
     acted.current = openNow;
     // Already open, or another form is mid-flow: the press still shows where its form is.
     if (writes.active?.key !== wishKey && !busy) openPanel('add', wishKey, addButton.current);
-    else (blockRef.current?.querySelector('h4') ?? addButton.current)?.scrollIntoView?.({ block: 'start' });
+    else bringIntoView(blockRef.current?.querySelector('h4') ?? addButton.current, { block: 'start' });
     onActed?.(openNow);
   }, [openNow, offer, writes.active?.key, wishKey, busy, openPanel, onActed]);
   // Another panel's flow is running: this one cannot open over it.
@@ -781,9 +801,33 @@ function DepositOfferBlock({
               </button>
             )}
           </div>
-          {oneCoinOff && <p className="text-white/45 text-[11px]">Add with one coin is not offered for a token with a transfer fee: add both sides.</p>}
+          {oneCoinOff && (
+            <Tell short="No one-coin add: transfer fee">Add with one coin is not offered for a token with a transfer fee: add both sides.</Tell>
+          )}
           {(blockedByOther || blockedOne) && <Notice>Finish or close the open liquidity panel first.</Notice>}
           {/* The checks run again at Review, where they are said; nothing about them here (owner, 2026-10-17). */}
+        </>
+      )}
+      {offer === 'restart' && (
+        <>
+          <Tell tone="warn" short="Pool emptied: restart at market price">
+            {RESTART_LINE}
+          </Tell>
+          <button
+            ref={addButton}
+            type="button"
+            data-testid="lp-pool-restart"
+            className="btn-primary w-full sm:w-auto min-h-[44px] px-4 text-[13px] disabled:opacity-60"
+            disabled={blockedByOther}
+            aria-expanded={open}
+            onClick={(e) => writes.open('add', key, e.currentTarget)}
+          >
+            Restart at market price
+          </button>
+          <FinePrint summary="How a restart keeps your deposit safe">
+            <p>{RESTART_FINE}</p>
+          </FinePrint>
+          {blockedByOther && <Notice>Finish or close the open liquidity panel first.</Notice>}
         </>
       )}
       {inDoor ? <DoorPortal>{panel}</DoorPortal> : panel}
@@ -791,12 +835,22 @@ function DepositOfferBlock({
   );
 }
 
+/** A restart (restart.ts), in one line on the card; how it is kept safe, in the small print under it. */
+export const RESTART_LINE =
+  'Everyone has taken their money out of this pool. You can restart it: a few units top it up to Jupiter’s price and stay in it for good, then your deposit goes in at that price.';
+const RESTART_FINE =
+  'A pool this empty can be pushed to any price for almost nothing, so the restart is one transaction. It tops the pool up to Jupiter’s price, adds your deposit, then takes a sliver of your new shares straight back out. If the pool changed by more than your price tolerance before it runs, the deposit or that sliver falls outside its limits and the whole transaction fails: nothing goes in and only the network fee is spent. The review shows the exact amounts.';
+
 function OfferLine({ offer, health }: { offer: DepositOffer; health: PoolHealth }) {
   switch (offer) {
     case 'paused-here':
       return <Notice>Adding liquidity from this site is paused. Removing it still works.</Notice>;
     case 'held':
-      return <Notice tone="warn">A deposit you sent to this pool is not confirmed yet (see the top of this section).</Notice>;
+      return (
+        <Notice tone="warn" short="Your deposit here is not confirmed yet">
+          A deposit you sent to this pool is not confirmed yet (see the top of this section).
+        </Notice>
+      );
     case 'checks':
       // Not about the outside price alone any more: a pool with no market price at all is
       // offered, with a warning. What stops it here is a check that could not be RUN (the
@@ -805,6 +859,7 @@ function OfferLine({ offer, health }: { offer: DepositOffer; health: PoolHealth 
         <Notice>Adding is off: a check above could not be run just now.</Notice>
       ) : null;
     case 'offer':
+    case 'restart':
     case 'gate':
     case 'off':
       return null;
@@ -833,7 +888,9 @@ export function UnreadPoolCard({
       {shownFor > 0 && <WishWhy id={whyId} why="this pool could not be read just now. Press Add more liquidity on your position again in a minute." />}
       <div className="text-white/60 text-[11px] leading-relaxed space-y-2">
         <Row label="Pool address" value={entry.address} />
-        <Notice tone="warn">We could not read this pool ({entry.detail}). Nothing about it is checked.</Notice>
+        <Notice tone="warn" short="Pool not read: nothing checked">
+          We could not read this pool ({entry.detail}). Nothing about it is checked.
+        </Notice>
       </div>
     </li>
   );

@@ -1,7 +1,8 @@
 /**
  * Opening a pool costs 0.006 ETH (owner ruling 2026-10-25). Once the fee factory is deployed,
  * the liquidity tab says so before any amount is typed, counts the fee in "enough ETH?", and
- * names the cost on its button. With no fee factory (today), none of it shows.
+ * names the cost on the lines the last button lights as it is held. With no fee factory, none
+ * of it shows.
  *
  * Driven through the REAL hook; the wagmi mock answers each read by function and address.
  */
@@ -67,17 +68,20 @@ vi.mock('../../lib/chains/liquidityVenue', async (importOriginal) => {
 });
 
 import { LiquidityTab } from './LiquidityTab';
+import { figure } from '../../test/tell';
 import { TEGRIDY_FACTORY_ADDRESS } from '../../lib/constants';
 
 const TOWELI = TOWELI_ADDRESS.toLowerCase();
 
 function renderAndType(amountEth: string, amountToweli: string) {
   render(<LiquidityTab />);
-  const [a, b] = screen.getAllByRole('spinbutton');
-  fireEvent.change(a!, { target: { value: amountEth } });
-  fireEvent.change(b!, { target: { value: amountToweli } });
+  fireEvent.change(box('ETH'), { target: { value: amountEth } });
+  fireEvent.change(box('TOWELI'), { target: { value: amountToweli } });
 }
+const box = (coin: string) => screen.getByRole('textbox', { name: `${coin} to put in` });
 const cta = () => screen.getByTestId('liquidity-submit');
+/** The lines above the last button, which it lights one by one as it is held. */
+const lines = () => screen.getByTestId('liquidity-lines');
 const feeNotice = () => screen.queryByTestId('liquidity-opening-fee');
 
 beforeEach(() => {
@@ -97,24 +101,37 @@ describe('LiquidityTab: the pool-opening fee', () => {
   it('with no fee factory deployed, nothing about a fee shows', () => {
     renderAndType('0.5', '100');
     expect(feeNotice()).toBeNull();
-    expect(cta()).toHaveTextContent('Add liquidity');
+    expect(lines()).not.toHaveTextContent('To open');
+    expect(cta()).toHaveTextContent('Hold to open the pool');
   });
 
-  it('says what opening costs, and names it on the button', () => {
+  it('says what opening costs and who gets it before any amount is typed, then on the lines over the button', () => {
     h.opening = true;
+    const { unmount } = render(<LiquidityTab />);
+    expect(figure(feeNotice()!, 'To open')).toBe('0.006 ETH to the venue');
+    expect(feeNotice()).toHaveTextContent("Paid once to the venue's treasury by whoever opens the pool, on top of the deposit and not part of it.");
+    expect(feeNotice()).toHaveTextContent('Adding to a pool that is already open costs nothing extra.');
+    unmount();
     renderAndType('0.5', '100');
-    expect(feeNotice()).toHaveTextContent(
-      'Opening this pool costs 0.006 ETH, paid to the Tegridy treasury on top of your deposit.',
-    );
-    expect(cta()).toHaveTextContent('Open pool (+0.006 ETH)');
+    expect(lines()).toHaveTextContent('To open, on top0.006 ETH');
+    expect(cta()).toHaveTextContent('Hold to open the pool');
     expect(cta()).toBeEnabled();
+  });
+
+  it('a fee that did not answer is said as that, and nothing can be sent', () => {
+    h.opening = true;
+    h.single.delete(`POOL_OPENING_FEE:${OPENING_FACTORY}`);
+    renderAndType('0.5', '100');
+    expect(figure(feeNotice()!, 'To open')).toBe('reading…');
+    expect(cta()).toHaveTextContent('Reading the opening fee…');
+    expect(cta()).toBeDisabled();
   });
 
   it('counts the fee in "enough ETH?"', () => {
     h.opening = true;
     h.native.value = parseEther('0.5'); // enough for 0.5 ETH of liquidity, not for the fee on top
     renderAndType('0.5', '100');
-    expect(cta()).toHaveTextContent('Not enough ETH (incl. 0.006 ETH to open)');
+    expect(cta()).toHaveTextContent('Not enough ETH (+0.006 to open)');
     expect(cta()).toBeDisabled();
   });
 

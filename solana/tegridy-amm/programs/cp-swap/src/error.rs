@@ -44,4 +44,43 @@ pub enum ErrorCode {
     /// (states/config.rs refuses_swap). Last, so every code above keeps its number.
     #[msg("This pool's swaps must be sent directly, not called by another program")]
     SwapNotDirect,
+    /// memetics.finance, 2026-11-14: `resign_keeper` signed by someone who is not the tier's
+    /// keeper, or called by another program (lib.rs). After SwapNotDirect, so every code above
+    /// keeps its number.
+    #[msg("Only this fee tier's keeper can resign as its keeper, sending it directly")]
+    NotKeeper,
+    /// memetics.finance, 2026-11-14: update_config.rs param 9 named a key that is not a
+    /// wallet's (states/config.rs `may_name_keeper`).
+    #[msg("A keeper must be a wallet, not a program's address")]
+    KeeperNotAWallet,
+    /// memetics.finance, 2026-11-15: lib.rs `sweep_fees` was handed a destination that is not
+    /// the fee owner's own associated token account for that coin, or one its owner gave away.
+    /// After KeeperNotAWallet, so every code above keeps its number.
+    #[msg("A swept fee goes only to its owner's own token account")]
+    NotFeeOwnersAccount,
+    /// memetics.finance, 2026-11-20: lib.rs `sweep_fees` was asked for the protocol owner's share
+    /// while the tier names anyone but the admin as that owner; it is collected by hand then.
+    /// After NotFeeOwnersAccount, so every code above keeps its number.
+    #[msg("A protocol fee is swept only while the admin owns it; collect it by hand")]
+    ProtocolOwnerNotAdmin,
+    /// memetics.finance, 2026-11-21: lib.rs `sweep_fees` was handed a destination with a delegate
+    /// or a close authority, which could take what lands in it (all of a wrapped-SOL account's
+    /// SOL, closing it). Only its owner can set either. After ProtocolOwnerNotAdmin, so every code
+    /// above keeps its number.
+    #[msg("A swept fee goes only to a token account with no delegate and no close authority")]
+    FeeAccountNotOwnerOnly,
+    /// memetics.finance, 2026-12-16: the fair price rule is on for this pool and the swap did
+    /// not hand its price reference (the reference pool, then its vault of the pool's token 0,
+    /// then of token 1) as its first remaining accounts (states/fair_price.rs). After
+    /// FeeAccountNotOwnerOnly, so every code above keeps its number.
+    #[msg("This pool's swap needs its price reference accounts after its own")]
+    FairPriceReferenceMissing,
+    /// memetics.finance, 2026-12-16: the pool's price reference is not its venue's pool, does not
+    /// name its vaults, or holds nothing on one side, so it gives no price (states/fair_price.rs).
+    #[msg("This pool's price reference cannot be read")]
+    FairPriceReferenceUnreadable,
+    /// memetics.finance, 2026-12-16: the swap would take this pool's flow past what the fair
+    /// price rule allows in the current few slots (states/fair_price.rs `window_limit`).
+    #[msg("This pool's swap limit for this moment is used up: trade less, or a moment later")]
+    FairPriceLimit,
 }

@@ -636,9 +636,12 @@ export function detailsDigestInput(d) {
  * rebuilt bytes, so nothing is parsed out of it. Name and symbol cannot contain a
  * line break (checkName, checkSymbol), so they cannot fake a line below them.
  */
+/** The first line of every upload message; e2e-solana's test wallet signs only messages that start with it. */
+export const UPLOAD_AUTH_HEAD = "memetics.finance launch upload v1";
+
 export function uploadAuthMessage(m) {
   return [
-    "Tegridy launch upload v1",
+    UPLOAD_AUTH_HEAD,
     "Sign to put your token's picture and details on IPFS. This is not a transaction and costs nothing.",
     "",
     `Name: ${m.name}`,

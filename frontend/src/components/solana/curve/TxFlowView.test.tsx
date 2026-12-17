@@ -13,6 +13,7 @@ import { TOO_NEW_WHY } from '../../../lib/solana/lp/ownPrice';
 import { PLATFORM_TREASURY_VAULT } from '../../../lib/launcher/solana/curve/program';
 import { RANGE_COPY } from '../../../lib/launcher/solana/write/range';
 import { serializeBody } from '../../../lib/launcher/solana/write/prepare';
+import { expectTold, toldWarnings } from '../../../test/tell';
 
 const SOL_1 = 1_000_000_000n;
 const MINT_X = KEY(15);
@@ -26,6 +27,10 @@ function outcome(o: TxOutcome) {
 
 afterEach(() => {
   vi.useRealTimers();
+  // A key press forgets the last finger (bringIntoView). fireEvent.click sends no pointerdown and
+  // lands at 0,0, so a pointerdown left at 0,0 by one test made the next test's Start over hold
+  // its own next click there. On a real screen every tap brings its own pointerdown.
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
 });
 
 // ---------------------------------------------------------------------------
@@ -60,7 +65,7 @@ describe('outcome copy', () => {
       message: 'This did not go through, and it can no longer go through. Nothing was charged. It is safe to try again.',
     });
     const text = screen.getByTestId('tx-outcome').textContent ?? '';
-    expect(text).toMatch(/Did not go through, and it can no longer go through\. Nothing was charged\. It is safe to try again\./);
+    expect(text).toMatch(/Did not go through\. Nothing was charged: it is safe to try again\./);
     expect(text.match(/Nothing was charged/g)).toHaveLength(1);
     expect(text.match(/safe to try again/g)).toHaveLength(1);
   });
@@ -80,8 +85,8 @@ describe('outcome copy', () => {
     );
     expect(screen.getByText('The price moved past your limit.')).toBeInTheDocument();
     const text = screen.getByTestId('tx-outcome').textContent ?? '';
-    // The amount is in the review's own format (5,000 + 12,000 lamports is under 0.0001 SOL).
-    expect(text).toMatch(/Nothing moved except the fees: <0\.0001 SOL \(the network fee and the priority fee\)\./);
+    // Said after the fact and compared with nothing, so to the lamport: 5,000 + 12,000 lamports.
+    expect(text).toMatch(/Nothing moved except the fees: 0\.000017 SOL \(the network fee and the priority fee\)\./);
     expect(text).not.toMatch(/only the network fee|except the network fee\./);
     expect(text.match(/fee/g)?.length).toBe(3);
   });
@@ -156,8 +161,11 @@ describe('review', () => {
     expect(screen.getByText('You receive at least')).toBeInTheDocument();
     expect(screen.getByText('3,000')).toBeInTheDocument(); // minTokensOut 3_000_000_000 at 6 decimals
     expect(screen.getByText("…creator's share")).toBeInTheDocument();
-    expect(screen.getByText(/Test run passed/)).toBeInTheDocument();
-    expect(screen.getByText('Test run: your SOL changes by')).toBeInTheDocument();
+    expectTold(screen.getByTestId('tx-review'), 'Test run passed', /the network ran this exact transaction without sending it/);
+    // What the wallet's SOL does is in view; the fee rows are in the drop-down under it.
+    expect(screen.getByText('Test run: your SOL changes by')).toBeVisible();
+    expect(screen.getByText('You pay (at most)')).toBeVisible();
+    expect(screen.getByText('You receive at least')).toBeVisible();
     expect(screen.getByText('One-time account rent')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in wallet' })).not.toBeDisabled();
   });
@@ -318,6 +326,39 @@ describe('review', () => {
     expect(screen.getByText('Test run: your $BAYLA changes by').parentElement).toHaveTextContent(/^Test run: your \$BAYLA changes by-100,000$/);
   });
 
+  // Live, 12-07: Pump.fun's AMM on Jupiter's part opened an account for the wallet. Its
+  // deposit is in the rent line's amount, and the line says whose part opened it.
+  describe('a split whose aggregator part opens an account', () => {
+    const split = (rent: bigint, deposit: bigint) =>
+      prepared(
+        {
+          kind: 'split-swap',
+          own: { coin: SOL_QUOTE, paysCoin: true, amountIn: 1_000_000_000n, quoted: { outAmount: 5n } },
+          aggregator: { label: 'Jupiter', amountIn: 3_000_000_000n, quotedOut: 9n, minimumAmountOut: 8n, feeBps: 50, via: ['Pump.fun Amm'] },
+        } as unknown as TxSummary,
+        {
+          fees: { baseLamports: 5_000n, priorityLamports: 0n, priorityFeeRead: true, newAccountRentLamports: rent },
+          simulated: { signerLamportsDelta: -4_000_000_000n - rent, tokenDeltas: [], opened: [{ account: KEY(40), deposit }] },
+        },
+      );
+    const rentRow = () => screen.getByText(/^One-time deposit/).parentElement;
+
+    it('only theirs: the line names the part that opened it', () => {
+      render(<FeeRows prepared={split(1_346_200n, 1_346_200n)} decimals={6} />);
+      expect(rentRow()).toHaveTextContent(/^One-time deposit for a new account Jupiter's part opens \(it stays in that account\)0\.0013462 SOL$/);
+    });
+
+    it('theirs and a new token account of yours: one line, both named', () => {
+      render(<FeeRows prepared={split(2_039_280n + 1_346_200n, 1_346_200n)} decimals={6} />);
+      expect(rentRow()).toHaveTextContent(/^One-time deposits for your new token account and for a new account Jupiter's part opens \(each stays in its own account\)0\.00338548 SOL$/);
+    });
+
+    it('none opened: the usual line', () => {
+      render(<FeeRows prepared={split(2_039_280n, 0n)} decimals={6} />);
+      expect(rentRow()).toHaveTextContent(/^One-time deposit for your new token account \(it stays in that account\)/);
+    });
+  });
+
   // F3: graduation's rent is paid back inside the same instruction.
   it('migrate: does not call the refunded rent a cost', async () => {
     const api = fakeApi();
@@ -366,7 +407,9 @@ describe('review', () => {
     const { result } = flowAt(api);
     await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
     render(<TxFlowView flow={result.current} api={api} cluster="localnet" decimals={6} signer={signer} />);
-    expect(screen.getByText(/Test run passed/)).not.toHaveTextContent(/compute|61,234/);
+    const tell = expectTold(screen.getByTestId('tx-review'), 'Test run passed', /the network ran this exact transaction without sending it/);
+    expect(tell).not.toHaveTextContent(/compute|61,234/);
+    expect(screen.getByTestId('tx-review')).not.toHaveTextContent(/compute|61,234/);
   });
 
   it('cannot be signed without a wallet that signs', async () => {
@@ -384,6 +427,62 @@ describe('review', () => {
 // what it is.
 // ---------------------------------------------------------------------------
 
+// THE HOLD (the island, answer forty §1; the owner's ruling 11-29): the button that opens the wallet is held for one
+// second. On a review that button is Sign in wallet, held only where a flow asks for it (the Buy sheet's own-pool buy).
+describe('a review whose Sign is held', () => {
+  const holdClock = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+
+  it('a click sends nothing and says so; held one second, it asks the wallet once, and the review rows light one by one', async () => {
+    const api = fakeApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
+    const flow = { ...result.current, confirm: vi.fn(async () => true) };
+    render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} hold={{ label: 'Hold to buy BAYLA' }} />);
+    expect(screen.queryByRole('button', { name: 'Sign in wallet' })).toBeNull();
+    const go = screen.getByRole('button', { name: 'Hold to buy BAYLA' });
+    // A finger's tap: its press, let go at once, then its click.
+    fireEvent.pointerDown(go, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(go, { button: 0, pointerId: 1 });
+    fireEvent.click(go);
+    expect(flow.confirm).not.toHaveBeenCalled();
+    expect(screen.getByTestId('tx-sign-hold-hint')).toHaveTextContent('Nothing was sent.');
+    holdClock();
+    act(() => void vi.advanceTimersByTime(2_000)); // past the tap: the next press is a hold of its own
+    act(() => void fireEvent.pointerDown(go, { button: 0, pointerId: 1 }));
+    act(() => void vi.advanceTimersByTime(500));
+    expect(screen.getByTestId('tx-review').querySelectorAll('[data-hold-lit]').length).toBeGreaterThan(0);
+    act(() => void vi.advanceTimersByTime(520));
+    act(() => void fireEvent.pointerUp(go, { button: 0, pointerId: 1 }));
+    expect(flow.confirm).toHaveBeenCalledTimes(1);
+    expect(flow.confirm).toHaveBeenCalledWith(signer, expect.any(Function));
+  });
+
+  it('let go early: the wallet is never asked', async () => {
+    const api = fakeApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
+    const flow = { ...result.current, confirm: vi.fn(async () => true) };
+    render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} hold={{ label: 'Hold to buy BAYLA' }} />);
+    holdClock();
+    const go = screen.getByRole('button', { name: 'Hold to buy BAYLA' });
+    act(() => void fireEvent.pointerDown(go, { button: 0, pointerId: 1 }));
+    act(() => void vi.advanceTimersByTime(700));
+    act(() => void fireEvent.pointerUp(go, { button: 0, pointerId: 1 }));
+    expect(flow.confirm).not.toHaveBeenCalled();
+  });
+
+  it('every other review keeps its tapped Sign in wallet', async () => {
+    const api = fakeApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
+    const flow = { ...result.current, confirm: vi.fn(async () => true) };
+    render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} />);
+    expect(screen.queryByTestId('tx-sign-hold')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in wallet' }));
+    expect(flow.confirm).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('announced and focused', () => {
   it('building is a status that takes focus', async () => {
     const api = fakeApi();
@@ -394,7 +493,7 @@ describe('announced and focused', () => {
     });
     render(<TxFlowView flow={result.current} api={api} cluster="localnet" decimals={6} signer={signer} />);
     const status = screen.getByRole('status');
-    expect(status).toHaveTextContent(/Building the transaction/);
+    expect(status).toHaveTextContent('Building and test-running it…');
     expect(document.activeElement).toBe(status);
     await act(async () => finish({ ok: true, prepared: prepared(buySummary()) }));
   });
@@ -458,7 +557,7 @@ describe('useTxFlow', () => {
     const { result } = flowAt(api);
     await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
     const confirm = result.current.confirm;
-    let p1: Promise<void> = Promise.resolve();
+    let p1: Promise<unknown> = Promise.resolve();
     act(() => {
       p1 = confirm(signer);
       void confirm(signer);
@@ -567,7 +666,7 @@ describe('useTxFlow', () => {
     const settled = vi.fn();
     const { result } = renderHook(() => useTxFlow(api, rpc, settled, sent));
     await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
-    let done: Promise<void> = Promise.resolve();
+    let done: Promise<unknown> = Promise.resolve();
     await act(async () => {
       done = result.current.confirm(signer);
       await vi.waitFor(() => expect(sent).toHaveBeenCalled());
@@ -578,8 +677,10 @@ describe('useTxFlow', () => {
     const view = render(<TxFlowView flow={result.current} api={api} cluster="localnet" decimals={6} signer={signer} />);
     const step = screen.getByTestId('tx-sent');
     expect(step).toHaveTextContent(SIG);
-    expect(step).toHaveTextContent(/Sent\. Waiting for the network to confirm it/);
-    expect(step).not.toHaveTextContent(/Waiting for your wallet/);
+    expect(within(step).getByText('Sent. Confirming: up to two minutes.')).toBeVisible();
+    // The one thing not to do now is in view, with why under it.
+    expectTold(step, 'Do not send it again', /If you leave or reload, this browser keeps a note of it/);
+    expect(step).not.toHaveTextContent(/in your wallet/);
     expect(screen.getByRole('link', { name: /explorer/i })).toHaveAttribute('href', `https://explorer.test/tx/${SIG}`);
     expect(document.activeElement).toBe(step);
     // Reloading or closing the tab now asks first.
@@ -636,7 +737,7 @@ describe('useTxFlow', () => {
     const api = fakeApi({ submitPrepared: vi.fn(async () => ({ status: 'confirmed' as const, signature: SIG, slot: 1 })) });
     const { result } = renderHook(() => useTxFlow(api, heightRpc));
     await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
-    let done: Promise<void> = Promise.resolve();
+    let done: Promise<unknown> = Promise.resolve();
     act(() => {
       done = result.current.confirm(signer);
     });
@@ -927,7 +1028,7 @@ describe('a review left open past its blockhash', () => {
     const { result } = flowAt(api);
     await act(() => result.current.prepare(build, { repeatable: true }));
     pastItsClock();
-    let done: Promise<void> = Promise.resolve();
+    let done: Promise<unknown> = Promise.resolve();
     await act(async () => {
       done = result.current.confirm(signer, lines);
     });
@@ -956,7 +1057,7 @@ describe('a review left open past its blockhash', () => {
     const { result } = renderHook(() => useTxFlow(api, rpc, settled));
     await act(() => result.current.prepare(build, { repeatable: true }));
     pastItsClock();
-    let done: Promise<void> = Promise.resolve();
+    let done: Promise<unknown> = Promise.resolve();
     await act(async () => {
       done = result.current.confirm(signer, lines);
     });
@@ -978,7 +1079,7 @@ describe('a review left open past its blockhash', () => {
     const { result } = renderHook(() => useTxFlow(api, heightRpc));
     await act(() => result.current.prepare(builds(prepared(buySummary()), again()), { repeatable: true }));
     pastItsClock();
-    let done: Promise<void> = Promise.resolve();
+    let done: Promise<unknown> = Promise.resolve();
     await act(async () => {
       done = result.current.confirm(signer, lines);
     });
@@ -1000,7 +1101,7 @@ describe('a review left open past its blockhash', () => {
     const { result, unmount } = flowAt(api);
     await act(() => result.current.prepare(build, { repeatable: true }));
     pastItsClock();
-    let done: Promise<void> = Promise.resolve();
+    let done: Promise<unknown> = Promise.resolve();
     await act(async () => {
       done = result.current.confirm(signer, lines);
     });
@@ -1021,7 +1122,7 @@ describe('a review left open past its blockhash', () => {
     await act(() => result.current.prepare(build, { repeatable: true }));
     pastItsClock();
     const confirm = result.current.confirm;
-    let first: Promise<void> = Promise.resolve();
+    let first: Promise<unknown> = Promise.resolve();
     await act(async () => {
       first = confirm(signer, lines);
       void confirm(signer, lines);
@@ -1034,17 +1135,124 @@ describe('a review left open past its blockhash', () => {
 });
 
 // The same, through the button a visitor presses and the review they read.
-function Flow({ api, build }: { api: WriteApi; build: () => Promise<Prepared> }) {
-  const flow = useTxFlow(api, rpc);
+function Flow({ api, build, signWhenReady, at = rpc, who = signer }: { api: WriteApi; build: () => Promise<Prepared>; signWhenReady?: boolean; at?: WriteRpc; who?: TxSigner | null }) {
+  const flow = useTxFlow(api, at);
   return (
     <>
       <button type="button" onClick={() => void flow.prepare(build, { repeatable: true })}>
         Review
       </button>
-      <TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} />
+      <TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={who} signWhenReady={signWhenReady} />
     </>
   );
 }
+
+// Owner, 2026-11-19: "claiming yield from lps is 3 different clicks just to harvest".
+describe('one press (signWhenReady): a claim goes to the wallet once its test run passes', () => {
+  const press = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+    });
+  };
+
+  it('opens the wallet with no Sign press, once, and keeps the review on screen beside it', async () => {
+    let answer: (o: TxOutcome) => void = () => undefined;
+    const api = fakeApi({ submitPrepared: vi.fn(() => new Promise<TxOutcome>((r) => (answer = r))) });
+    const first = prepared(buySummary());
+    render(<Flow api={api} build={builds(first)} signWhenReady />);
+    await press();
+    await vi.waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(1));
+    expect(signed(api)).toEqual([first]);
+    expect(screen.queryByRole('button', { name: 'Sign in wallet' })).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('Approve it in your wallet if it matches what is below.');
+    expect(screen.getByTestId('tx-review')).toHaveTextContent('Test run passed');
+    await act(async () => {
+      answer({ status: 'confirmed', signature: SIG, slot: 1 });
+    });
+    expect(screen.getByText(/Done\. The network confirmed it\./)).toBeInTheDocument();
+    expect(api.submitPrepared).toHaveBeenCalledTimes(1);
+  });
+
+  it('after Start over, the next press goes to the wallet again by itself', async () => {
+    const api = fakeApi({ submitPrepared: vi.fn(async (): Promise<TxOutcome> => ({ status: 'not-sent', stage: 'sign', message: 'User rejected the request.' })) });
+    render(<Flow api={api} build={builds(prepared(buySummary()), again())} signWhenReady />);
+    await press();
+    await vi.waitFor(() => expect(screen.getByTestId('tx-outcome')).toHaveAttribute('data-status', 'not-sent'));
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    await press();
+    await vi.waitFor(() => expect(api.submitPrepared).toHaveBeenCalledTimes(2));
+  });
+
+  it('without it, nothing reaches the wallet until Sign in wallet is pressed', async () => {
+    const api = confirmedApi();
+    render(<Flow api={api} build={builds(prepared(buySummary()))} />);
+    await press();
+    expect(screen.getByRole('button', { name: 'Sign in wallet' })).toBeEnabled();
+    expect(api.submitPrepared).not.toHaveBeenCalled();
+  });
+
+  it('with no wallet that can sign, it waits and says so', async () => {
+    const api = confirmedApi();
+    render(<Flow api={api} build={builds(prepared(buySummary()))} signWhenReady who={null} />);
+    await press();
+    expect(screen.getByText('Connect a wallet that can sign to continue.')).toBeInTheDocument();
+    expect(api.submitPrepared).not.toHaveBeenCalled();
+  });
+
+  it('a review built again that reads differently is shown and waits for Sign in wallet', async () => {
+    // The network is past the first build's blockhash, so the wallet's turn builds it again.
+    const late = { getBlockHeight: async () => 1_234 } as unknown as WriteRpc;
+    const fresh = again(buyWith({ minTokensOut: 2_900_000_000n }), { lastValidBlockHeight: 1_000_000 });
+    const api = confirmedApi();
+    render(<Flow api={api} build={builds(prepared(buySummary()), fresh)} signWhenReady at={late} />);
+    await press();
+    await vi.waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('1 line reads differently now:'));
+    expect(api.submitPrepared).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in wallet' }));
+      await vi.waitFor(() => expect(api.submitPrepared).toHaveBeenCalled());
+    });
+    expect(signed(api)).toEqual([fresh]);
+  });
+});
+
+// #1301 held a double tap's second tap on the Pools page when a press moved the screen; the
+// swap, launcher and Range flows were left out. Cancel, Start over and the outcome's buttons
+// take the flow back to its form: the button pressed is gone and the form is drawn where it
+// was, so a double tap's second tap pressed what slid under the finger (often Review again).
+describe('a double tap on a button that ends the flow presses nothing that appears under it', () => {
+  const at = { clientX: 140, clientY: 320 };
+  const tap = (el: HTMLElement) => {
+    fireEvent.pointerDown(el, { ...at, pointerType: 'touch' });
+    fireEvent.click(el, at);
+  };
+
+  it('Cancel on the review: the second tap does not open the review again', async () => {
+    const build = builds(prepared(buySummary()), again());
+    render(<Flow api={confirmedApi()} build={build} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Review' }), { clientX: 10, clientY: 10 });
+    });
+    expect(build).toHaveBeenCalledTimes(1);
+    await act(async () => tap(screen.getByRole('button', { name: 'Cancel' })));
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    await act(async () => tap(screen.getByRole('button', { name: 'Review' })));
+    expect(build).toHaveBeenCalledTimes(1);
+  });
+
+  it('Start over on an outcome: the second tap does not start the next review', async () => {
+    const api = fakeApi({ submitPrepared: vi.fn(async (): Promise<TxOutcome> => ({ status: 'not-sent', stage: 'sign', message: 'User rejected the request.' })) });
+    const build = builds(prepared(buySummary()), again());
+    render(<Flow api={api} build={build} signWhenReady />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Review' }), { clientX: 10, clientY: 10 });
+    });
+    await vi.waitFor(() => expect(screen.getByTestId('tx-outcome')).toHaveAttribute('data-status', 'not-sent'));
+    await act(async () => tap(screen.getByRole('button', { name: 'Start over' })));
+    await act(async () => tap(screen.getByRole('button', { name: 'Review' })));
+    expect(build).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('the stale review on screen', () => {
   const openStale = async (api: WriteApi, build: () => Promise<Prepared>) => {
@@ -1066,7 +1274,7 @@ describe('the stale review on screen', () => {
     expect(sign).toBeEnabled();
     expect(sign).not.toHaveAttribute('aria-disabled');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Your wallet will show this transaction next. Sign only if it matches what is above.');
+    expect(screen.getByRole('status')).toHaveTextContent('Sign only if your wallet shows the same.');
     expect(document.body).not.toHaveTextContent(/too old/i);
     expect(document.activeElement).toBe(sign);
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
@@ -1093,7 +1301,7 @@ describe('the stale review on screen', () => {
       fireEvent.click(sign);
     });
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Getting fresh numbers and test-running it again before your wallet opens. It opens unless something you would sign for has changed.',
+      'Getting fresh numbers. Your wallet opens unless something you would sign for has changed.',
     );
     expect(sign).not.toBeDisabled();
     expect(sign).toHaveAttribute('aria-disabled', 'true');
@@ -1114,11 +1322,11 @@ describe('the stale review on screen', () => {
       fireEvent.click(sign);
     });
     const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent('This review was built again on fresh numbers. 1 line reads differently now:');
+    expect(alert).toHaveTextContent('Built again on fresh numbers. 1 line reads differently now:');
     expect(alert).toHaveTextContent('You receive at least: 2,900');
     expect(alert).toHaveTextContent('In place of:');
     expect(alert).toHaveTextContent('You receive at least: 3,000');
-    expect(alert).toHaveTextContent('Every other line reads as it did. Sign in wallet if this is still what you want.');
+    expect(alert).toHaveTextContent('Nothing else changed.');
     expect(alert).not.toHaveTextContent('You pay (at most)');
     expect(document.activeElement).toBe(alert);
     // It sits with the buttons, after the review, so nobody scrolls back up to find it.
@@ -1148,9 +1356,9 @@ describe('the stale review on screen', () => {
       fireEvent.click(sign);
     });
     const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent('This review was built again on fresh numbers. 2 lines read differently now:');
-    expect(alert).toHaveTextContent('Read these warnings first.');
-    expect(alert).toHaveTextContent(NEW);
+    expect(alert).toHaveTextContent('Built again on fresh numbers. 1 line reads differently now:');
+    // Whole, not its short line: what is new must be read before the next press.
+    expect(within(alert).getByText(NEW)).toBeVisible();
     expect(api.submitPrepared).not.toHaveBeenCalled();
     // The new review has the warning at its head.
     expect(within(screen.getByTestId('tx-review-warnings')).getByText(NEW)).toBeInTheDocument();
@@ -1163,7 +1371,7 @@ describe('the stale review on screen', () => {
       fireEvent.click(sign);
     });
     expect(screen.getByRole('alert')).toHaveTextContent(
-      /^This review was built again on fresh numbers, and this page cannot say it is the same as the one you were reading\. Read it through again before you sign\.$/,
+      /^Built again on fresh numbers, and it may not be the same: read it through again before you sign\.$/,
     );
     expect(api.submitPrepared).not.toHaveBeenCalled();
   });
@@ -1248,6 +1456,20 @@ describe('built again at the press: what shuts the wallet and what only moved', 
     expect(signed(api)).toEqual([fresh]);
   });
 
+  // The fee lines are read at 0.0001 SOL: a priority fee that moved 100 lamports reads as it did,
+  // so they hold although the SOL the test run moved, fees aside, shifted 50 lamports.
+  it('a priority fee of 12,000 then 12,100 lamports: the fee lines read the same, and the wallet opens', async () => {
+    const first = prepared(buySummary(), CAP);
+    const fresh = again(buySummary(), {
+      ...CAP,
+      fees: { ...first.fees, priorityLamports: 12_100n },
+      simulated: { ...first.simulated, signerLamportsDelta: first.simulated.signerLamportsDelta - 150n },
+    });
+    expect(viewLines(fresh).fees).toEqual(viewLines(first).fees);
+    const { api } = await pressPastItsClock(first, fresh);
+    expect(signed(api)).toEqual([fresh]);
+  });
+
   it.each<[string, Partial<PreparedTx>, bigint]>([
     ['the SOL the test run moved shifted by more than the fees', { simulated: { signerLamportsDelta: -(SOL_1 / 10n) - 36_000n, tokenDeltas: [] } }, 1_000_000n],
     ["the priority fee is above the page's cap", { simulated: { signerLamportsDelta: -(SOL_1 / 10n) - 35_000n, tokenDeltas: [] } }, 20_000n],
@@ -1319,7 +1541,7 @@ describe('built again at the press: what shuts the wallet and what only moved', 
     expect(api.submitPrepared).not.toHaveBeenCalled();
     expect(state).toMatchObject({ step: 'review', prepared: fresh, replaced: { n: 1 } });
     const now = state.step === 'review' ? (state.replaced?.now ?? []) : [];
-    expect(now.some((l) => /5\.6% of each fee .* to the team’s shared wallet/.test(l))).toBe(true);
+    expect(now.some((l) => /5\.6% of each fee .* to the team’s vault/.test(l))).toBe(true);
   });
 
   it('a range swap whose tier’s split moved between its wallets (the same 16%): shut, never signed unread', async () => {
@@ -1375,7 +1597,7 @@ describe('built again at the press: what shuts the wallet and what only moved', 
     expect(api.submitPrepared).not.toHaveBeenCalled();
     expect(state).toMatchObject({ step: 'review', prepared: fresh, replaced: { n: 1 } });
     const now = state.step === 'review' ? (state.replaced?.now ?? []) : [];
-    expect(now.some((l) => /holds less than the position is owed, so it pays 50/.test(l))).toBe(true);
+    expect(now.some((l) => /holds less of this reward than the position is owed, so it pays 50/.test(l))).toBe(true);
   });
 
   // Only the price gap differs here, over the same bytes: what the gap check alone decides.
@@ -1421,9 +1643,9 @@ describe('built again at the press: what shuts the wallet and what only moved', 
       fireEvent.click(screen.getByRole('button', { name: 'Sign in wallet' }));
       await vi.waitFor(() => expect(api.submitPrepared).toHaveBeenCalled());
     });
-    expect(screen.getByRole('status')).toHaveTextContent('Waiting for your wallet.');
+    expect(screen.getByRole('status')).toHaveTextContent('Approve it in your wallet.');
     const moved = screen.getByTestId('tx-moved');
-    expect(moved).toHaveTextContent("These moved with the market, the network's fees or the chain's clock since you read the review; every other line, and every instruction, is the same:");
+    expect(moved).toHaveTextContent('Fresh numbers: only these moved, with the market, the fees or the clock:');
     expect(moved).toHaveTextContent('Price check: 0.9% above the outside price (Jupiter), read just now');
     expect(moved).toHaveTextContent('In place of:');
     expect(moved).toHaveTextContent('Price check: 0.4% above the outside price (Jupiter), read just now');
@@ -1463,7 +1685,7 @@ describe('built again at the press: what shuts the wallet and what only moved', 
     });
     expect(api.submitPrepared).not.toHaveBeenCalled();
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Your wallet did not open: the network moved on while this was checked. Sign in wallet builds it again on fresh numbers.',
+      'Your wallet did not open: the network moved on. Press again for fresh numbers.',
     );
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Sign in wallet' }));
@@ -1477,10 +1699,15 @@ describe('the review, sorted by what can move each line', () => {
   it('a deposit: the price rows are market lines, its warnings are warnings, the fee rows and the SOL test run are fee lines', () => {
     const got = viewLines(prepared(offDeposit(0.04, 2_000_000n)));
     expect(got.market).toEqual(['Price check: 4.0% above the outside price (Jupiter), read just now. That is off by more than 3%.', 'Estimated cost of that gap: up to about 0.002 SOL of what you put in']);
-    expect(got.warnings).toEqual(['Read these warnings first. Nothing here stops you signing, and each one is a risk to what you put in:', offBy('4.0')]);
-    expect(got.fees).toEqual(['Network fee: <0.0001 SOL', 'Priority fee: <0.0001 SOL (0.01% of this trade)', 'Test run: your SOL changes by: -0.1 SOL']);
+    expect(got.warnings).toEqual([offBy('4.0')]);
+    expect(got.fees).toEqual(['Test run: your SOL changes by: -0.1 SOL', 'Network fee: <0.0001 SOL', 'Priority fee: <0.0001 SOL (0.01% of this trade)']);
     expect(got.lines.some((l) => /^(Price check|Estimated cost|Network fee|Priority fee|Test run: your SOL)/.test(l))).toBe(false);
     expect(got.lines).toContain('At most: 0.101 SOL and 10.1 tokens');
+  });
+
+  it('a network fee and a priority fee are paid: from 0.0001 SOL up they read rounded up, 250,000 lamports as 0.0003 SOL', () => {
+    const p = prepared(buySummary(), { fees: { baseLamports: 105_000n, priorityLamports: 250_000n, priorityFeeRead: true, newAccountRentLamports: 2_039_280n } });
+    expect(viewLines(p).fees.filter((l) => /^(Network|Priority) fee:/.test(l))).toEqual(['Network fee: 0.0002 SOL', 'Priority fee: 0.0003 SOL (0.25% of this trade)']);
   });
 
   it('a fee that could not be read: its notice is a fee line', () => {
@@ -1500,7 +1727,9 @@ describe('the review, sorted by what can move each line', () => {
 });
 
 // What the flow compares is what a visitor reads: every piece of text on the review is
-// in one of its lines, for every kind, so nothing on screen can change unseen.
+// in one of its lines, for every kind, so nothing on screen can change unseen. A folded
+// line's few words are the one thing beside them: they stand for the whole sentence under
+// them, which is a line, and never carry a figure that sentence does not.
 describe('the review as lines', () => {
   it('a row is "label: value"; the heading and each notice are lines of their own', () => {
     const got = reviewLines(<TxReview prepared={prepared(buySummary())} decimals={6} display={(s) => s} />);
@@ -1535,7 +1764,7 @@ describe('the review as lines', () => {
     ['lp-withdraw', lpWithdrawSummary(KEY(30), KEY(31), KEY(32), { all: true, notices: ['Swaps on this pool are switched off.'] })],
     ['lp-create', lpCreateSummary(KEY(30), KEY(31), { ...withWarnings, origin: 'other' })],
     ['lp-create with warnings', lpCreateSummary(KEY(30), KEY(31), { ...offPrice, origin: 'other' })],
-  ])('%s: no text on the review is outside its lines', (_kind, summary) => {
+  ])('%s: no text on the review is outside its lines, but the short name of one that is', (_kind, summary) => {
     const p = prepared(summary, {
       simulated: { signerLamportsDelta: -SOL_1, tokenDeltas: [{ mint: KEY(20), account: KEY(21), delta: 2_500_000n, role: 'token' }] },
     });
@@ -1544,9 +1773,27 @@ describe('the review as lines', () => {
     render(review);
     const walker = document.createTreeWalker(screen.getByTestId('tx-review'), NodeFilter.SHOW_TEXT);
     const texts: string[] = [];
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.textContent?.trim()) texts.push(n.textContent);
+    const shorts: Element[] = [];
+    const drawers: string[] = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!n.textContent?.trim()) continue;
+      const summaryOf = n.parentElement!.closest('summary');
+      const short = n.parentElement!.closest('.tell-short');
+      if (short && summaryOf) shorts.push(short);
+      else if (summaryOf) drawers.push(n.textContent);
+      else texts.push(n.textContent);
+    }
     expect(texts.length).toBeGreaterThan(8);
     for (const t of texts) expect(got.some((l) => l.includes(t)), t).toBe(true);
+    const squash = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
+    expect(shorts.length).toBeGreaterThan(0);
+    for (const s of shorts) {
+      const whole = squash(s.closest('.tell')!.querySelector('.tell-full')!.textContent);
+      expect(got.some((l) => squash(l) === whole), whole).toBe(true);
+      for (const figure of s.textContent!.match(/\d[\d.,]*%?/g) ?? []) expect(whole).toContain(figure);
+    }
+    // A drop-down's own name says what is in it, and nothing of this transaction.
+    for (const d of drawers) expect(['Every detail', 'Fees and the test run']).toContain(d);
     expect(got.every((l) => l.trim() !== '')).toBe(true);
   });
 
@@ -1557,7 +1804,7 @@ describe('the review as lines', () => {
     ['lp-create', lpCreateSummary(KEY(30), KEY(31), offPrice)],
   ])('%s: each warning is a line of its own, right under the heading, and the cost is a row', (_kind, summary) => {
     const got = reviewLines(<TxReview prepared={prepared(summary)} decimals={6} display={(s) => s} />);
-    expect(got.warnings).toEqual(['Read these warnings first. Nothing here stops you signing, and each one is a risk to what you put in:', ...SAID]);
+    expect(got.warnings).toEqual(SAID);
     expect(got.market).toContain('Estimated cost of that gap: up to about 0.002 SOL of what you put in');
   });
 });
@@ -1672,16 +1919,20 @@ describe('liquidity reviews', () => {
     expect(value('Pool')).toBe(KEY(30).toBase58());
     expect(value('Pool kind')).toBe('Standard address for fee tier 1');
     expect(value('Token (mint)')).toBe(KEY(31).toBase58());
-    expect(value('Fee tier')).toBe('1: traders pay 0.25% a trade; LPs keep 0.220% of each trade');
+    expect(value('Fee tier')).toBe('Tier 1: traders pay 0.25% a trade; LPs keep 0.220% of each trade, the venue 0.030%');
     expect(value('You put in about')).toBe('2 SOL and 5 tokens');
     expect(value('At most')).toBe('2.020000001 SOL and 5.050001 tokens');
     expect(value('You get')).toBe('123.456789012 pool shares, exactly');
     expect(value('Your share of the pool')).toBe('none → 12.50%');
     expect(value('Price check')).toBe('1.2% below the outside price (Jupiter), read just now');
     expect(value('Pool fee to add')).toBe('none');
-    expect(screen.getByText('Read these about this token first:')).toBeInTheDocument();
-    expect(screen.getByText('Its creator can still mint more.')).toBeInTheDocument();
-    expect(screen.getByText('An approved spender can move tokens.')).toBeInTheDocument();
+    // How LPs earn and what the venue keeps is in view, with the amounts and the price; the rest is under "Every detail".
+    expect(value('Each trade pays')).toBe('LPs 0.22%, the venue 0.03%');
+    for (const label of ['Token (mint)', 'You put in about', 'At most', 'You get', 'Your share of the pool', 'Price check', 'Each trade pays']) expect(screen.getByText(label)).toBeVisible();
+    const more = screen.getByTestId('tx-review-more');
+    for (const label of ['Pool', 'Pool kind', 'Fee tier', 'Pool fee to add']) expect(more).toContainElement(screen.getByText(label));
+    expectTold(screen.getByTestId('tx-review'), 'Creator can mint more', 'Its creator can still mint more.');
+    expect(screen.getByText('An approved spender can move tokens.')).toBeVisible();
     expect(screen.getByText(/closed at the end, so anything not used comes back as plain SOL/)).toBeInTheDocument();
   });
 
@@ -1698,7 +1949,10 @@ describe('liquidity reviews', () => {
     expect(value('Fee tier')).toBe('not read');
     expect(value('Price check')).toBe('2.1% from its own average over the last 30 minutes');
     expect(screen.getByText(/You already hold 0\.5 wrapped SOL\. None of it is spent\. Up to 0\.020000001 SOL/)).toBeInTheDocument();
-    expect(screen.queryByText('Read these about this token first:')).not.toBeInTheDocument();
+    // Nothing to warn of: no line in the warning tone, and fees that were not read are never shown as a share of 0.
+    expect(screen.getByTestId('tx-review').querySelector('.tell[data-tone="warn"]')).toBeNull();
+    // Fee settings that were not read are said, not left out: how the venue earns stays in view.
+    expect(screen.getByText('Each trade pays').nextElementSibling).toHaveTextContent('not read');
   });
 
   it('adding to a launch pool nobody has traded yet', async () => {
@@ -1714,7 +1968,7 @@ describe('liquidity reviews', () => {
     expect(value('Price check')).toBe('not checked against anything: this pool has traded for under 24 minutes and Jupiter has no price for this token');
     expect(value('Price check')).toBe(`not checked against anything: ${TOO_NEW_WHY}`);
     const box = screen.getByTestId('tx-review-warnings');
-    expect(Array.from(box.querySelectorAll('li')).map((li) => li.textContent)).toEqual([
+    expect(toldWarnings(box)).toEqual([
       'This pool has traded for under 24 minutes and Jupiter has no price for this token, so its price was checked against nothing. If someone has just pushed it, a deposit now pays for that.',
     ]);
     expect(screen.getByRole('heading', { name: 'Review: add liquidity' })).toHaveAttribute('aria-describedby', box.id);
@@ -1740,7 +1994,7 @@ describe('liquidity reviews', () => {
     await review(deposit({ origin: 'launch-pool', price, warnings: [warning] }));
     expect(value('Price check')).toBe(row);
     const box = screen.getByTestId('tx-review-warnings');
-    expect(Array.from(box.querySelectorAll('li')).map((li) => li.textContent)).toEqual([warning]);
+    expect(toldWarnings(box)).toEqual([warning]);
     expect(screen.queryByText('Estimated cost of that gap')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in wallet' })).toBeEnabled();
   });
@@ -1760,13 +2014,13 @@ describe('liquidity reviews', () => {
       ...over,
     });
 
-  it('adding with warnings: every sentence is shown first, under a line that says to read them first, in the warning colour', async () => {
+  it('adding with warnings: each is said first, its few words in view in the warning colour and the whole of it one press away', async () => {
     await review(off());
     const box = screen.getByTestId('tx-review-warnings');
-    expect(box.querySelector('p')).toHaveTextContent('Read these warnings first. Nothing here stops you signing, and each one is a risk to what you put in:');
-    expect(Array.from(box.querySelectorAll('li')).map((li) => li.textContent)).toEqual([COPY, GAP, COST]);
-    expect(box.querySelector('p')).toHaveClass('text-amber-300/90');
-    expect(box.querySelector('ul')).toHaveClass('text-amber-300/90');
+    expect(toldWarnings(box)).toEqual([COPY, GAP, COST]);
+    expectTold(box, 'Copies a well-known name', COPY);
+    expectTold(box, 'Price 10.0% above market', GAP);
+    expectTold(box, 'Could lose up to about 0.0045 SOL', COST);
     // First on the review: before its first row, and before the Sign button.
     const heading = screen.getByRole('heading', { name: 'Review: add liquidity' });
     expect(heading.nextElementSibling).toBe(box);
@@ -1776,7 +2030,7 @@ describe('liquidity reviews', () => {
     // A screen reader lands on the heading: the warnings are what it is described by.
     expect(heading).toHaveAttribute('aria-describedby', box.id);
     // The token's own warnings keep their place, further down.
-    expect(after(screen.getByText('Read these about this token first:'))).toBeTruthy();
+    expect(after(screen.getByText('Creator can mint more'))).toBeTruthy();
     // A warning is not a stop: Sign is on.
     expect(screen.getByRole('button', { name: 'Sign in wallet' })).toBeEnabled();
   });
@@ -1820,12 +2074,11 @@ describe('liquidity reviews', () => {
   it('with nothing to warn of, the review has no warnings box and its heading is described by nothing', async () => {
     await review(deposit());
     expect(screen.queryByTestId('tx-review-warnings')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Read these warnings first/)).not.toBeInTheDocument();
     expect(screen.queryByText('Estimated cost of that gap')).not.toBeInTheDocument();
     const heading = screen.getByRole('heading', { name: 'Review: add liquidity' });
     expect(heading).not.toHaveAttribute('aria-describedby');
     // The first thing under the heading is the first row, as before.
-    expect(heading.nextElementSibling).toHaveTextContent(`Pool${KEY(30).toBase58()}`);
+    expect(heading.nextElementSibling).toHaveTextContent(`Token (mint)${KEY(31).toBase58()}`);
   });
 
   // Taking liquidity out is never held up: a removal carries no warnings, and gets no box.
@@ -1944,29 +2197,34 @@ describe('opening a pool: the review', () => {
     expect(value('Pool')).toBe(KEY(40).toBase58());
     expect(value('Pool kind')).toBe('Standard address for fee tier 1');
     expect(value('Token (mint)')).toBe(KEY(41).toBase58());
-    expect(value('Fee tier')).toMatch(/^1: traders pay 1% a trade; LPs keep \d+\.\d{3}% of each trade$/);
-    expect(value('You put in')).toBe('1 SOL and 5 tokens, exactly');
-    expect(value('Opening price')).toBe('1 token = 0.2 SOL. Market (Jupiter, read just now): 0.195 SOL, 2.6% above');
+    expect(value('Fee tier')).toMatch(/^Tier 1: traders pay 1% a trade; LPs keep \d+\.\d{3}% of each trade, the venue \d+\.\d{3}%$/);
+    expect(value('You put in')).toBe('1 SOL and 5 tokens');
+    expect(value('Opening price')).toBe('1 token = 0.2 SOL, 2.6% above the market');
+    expect(value('Market price')).toBe('0.195 SOL (Jupiter, read just now)');
     expect(value('Opens for trading')).toBe('At once (one second after it lands)');
-    expect(value('Fee to open the pool')).toBe(
-      `0.15 SOL, paid to the team's vault (into ${KEY(8).toBase58()}, the account the pool program fixes); not refundable`,
-    );
-    expect(value('Account deposits that never come back')).toBe(
-      '0.04 SOL (the pool, its price record, its share token and its two vaults; none can be closed)',
-    );
-    // How the money moves: Metaplex's fee and the record's own deposit, both the opener's, none to the team.
-    expect(value('Name record of the pool share')).toBe(
-      "0.0137338 SOL: 0.01 SOL is Metaplex's fee for making it, 0.0037338 SOL stays in the record for good. It gives the share its name and picture in wallets; the team gets none of it",
-    );
-    expect(value('Your pool-share account')).toBe('0.00203928 SOL (it comes back if you close that account later)');
-    expect(value('You get')).toBe('0.070710578 pool shares, exactly');
-    expect(value('Locked in the pool forever')).toMatch(/^0\.0000001 pool shares \(100 of the smallest unit\), worth about .+ SOL and .+ tokens at these amounts$/);
+    expect(value('Fee to open the pool')).toBe("0.15 SOL, to the team's vault, not refundable");
+    expect(value("Fee account of the team's vault")).toBe(KEY(8).toBase58());
+    expect(value('Account deposits that never come back')).toBe('0.04 SOL');
+    // How the money moves: what the opener pays and never gets back, and whose fee part of it is.
+    expect(value('Name record of the pool share')).toBe("0.0137338 SOL, never returned (0.01 SOL is Metaplex's fee)");
+    expect(value('Your pool-share account')).toBe('0.00203928 SOL, back if you close it later');
+    expect(value('You get')).toBe('0.070710578 pool shares');
+    expect(value('Locked in the pool forever')).toMatch(/^0\.0000001 pool shares, worth about .+ SOL and .+ tokens$/);
     expect(value('Your share of the pool')).toBe('100.00%');
-    expect(screen.getByText('Read these about this token first:')).toBeInTheDocument();
-    expect(screen.getByText('Its creator can still mint more.')).toBeInTheDocument();
-    expect(screen.getByText('Whoever holds that mint authority can make new tokens at any time and sell them into your pool for its SOL.')).toBeInTheDocument();
-    expect(screen.getByText('A spender is approved on your token account.')).toBeInTheDocument();
-    expect(screen.getByText(/wrapped into a token account for the opening, and that account is closed in the same transaction/)).toBeInTheDocument();
+    // In view: what goes in, the price, what opening costs in all and how the pool pays; the parts of that cost are under "Every detail".
+    expect(value('Costs to open')).toBe('0.2058 SOL, not refundable');
+    expect(value('Each trade pays')).toMatch(/^LPs [\d.]+%, the venue [\d.]+%$/);
+    for (const label of ['You put in', 'Opening price', 'Costs to open', 'Your share of the pool', 'Each trade pays']) expect(screen.getByText(label)).toBeVisible();
+    const more = screen.getByTestId('tx-review-more');
+    for (const label of ['Token (mint)', 'Pool', 'Market price', 'Fee to open the pool', 'Account deposits that never come back', 'Name record of the pool share', 'Locked in the pool forever']) expect(more).toContainElement(screen.getByText(label));
+    expectTold(
+      screen.getByTestId('tx-review'),
+      'Creator can mint more',
+      'Its creator can still mint more. Whoever holds that mint authority can make new tokens at any time and sell them into your pool for its SOL.',
+    );
+    expect(screen.getByText('A spender is approved on your token account.')).toBeVisible();
+    // Wrapped SOL is named only when the wallet already holds some (the next test).
+    expect(screen.queryByText(/wrapped SOL/)).not.toBeInTheDocument();
     expect(screen.queryByText(/needs a second signature/)).not.toBeInTheDocument();
   });
 
@@ -1976,24 +2234,21 @@ describe('opening a pool: the review', () => {
     expect(
       screen.getByText(/Your wallet will show that this transaction needs a second signature\. That is the new pool's own address: this page signs it after you, then forgets the key\./),
     ).toBeInTheDocument();
+    expect(screen.getByText('Your wallet will show a second signature')).toBeVisible();
     expect(screen.getByText('You already hold 0.5 wrapped SOL. None of it is spent.')).toBeInTheDocument();
-    expect(screen.queryByText('Read these about this token first:')).not.toBeInTheDocument();
+    expect(Array.from(screen.getByTestId('tx-review').querySelectorAll('.tell[data-tone="warn"] .tell-short')).map((t) => t.textContent)).toEqual(['Your wallet will show a second signature']);
   });
 
-  it("the rent line names the pool's accounts and the pool-share account, and the fee account's line names the vault", async () => {
+  it("the deposit line says only the share account's comes back, and the fee account's line names the vault", async () => {
     await review(create(), {
       simulated: {
         signerLamportsDelta: -1_192_039_280n,
         tokenDeltas: [{ mint: KEY(9), account: KEY(8), delta: 150_000_000n, role: 'treasury', decimals: 9 }],
       },
     });
-    expect(
-      screen.getByText(
-        "One-time account deposits: the new pool's own accounts (never returned) and your pool-share account (yours to close later)",
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText("One-time deposits (only your share account's comes back)")).toBeInTheDocument();
     expect(screen.queryByText('One-time account rent')).not.toBeInTheDocument();
-    expect(value("Test run: the team's vault account gains, in SOL (the fee, plus any SOL that account was already holding)")).toBe('+0.15');
+    expect(value("Test run: the team's vault gains, in SOL (the fee, plus any already there)")).toBe('+0.15');
     expect(screen.queryByText('Test run: the platform treasury receives')).not.toBeInTheDocument();
   });
 
@@ -2016,12 +2271,14 @@ describe('opening a pool: the review', () => {
       }),
     );
     const box = screen.getByTestId('tx-review-warnings');
-    expect(Array.from(box.querySelectorAll('li')).map((li) => li.textContent)).toEqual([OFF, COST]);
+    expect(toldWarnings(box)).toEqual([OFF, COST]);
+    expectTold(box, 'Opening 50.0% above market', OFF);
     const heading = screen.getByRole('heading', { name: 'Review: open a pool' });
     expect(heading.nextElementSibling).toBe(box);
     expect(heading).toHaveAttribute('aria-describedby', box.id);
     expect(box.compareDocumentPosition(screen.getByRole('button', { name: 'Sign in wallet' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(value('Opening price')).toBe('1 token = 0.3 SOL. Market (Jupiter, read just now): 0.2 SOL, 50.0% above. That is off by more than 3%.');
+    expect(value('Opening price')).toBe('1 token = 0.3 SOL, 50.0% above the market. That is off by more than 3%.');
+    expect(value('Market price')).toBe('0.2 SOL (Jupiter, read just now)');
     expect(value('Estimated cost of that gap')).toBe('up to about 0.0334 SOL of what you put in');
     expect(screen.getByRole('button', { name: 'Sign in wallet' })).toBeEnabled();
   });
@@ -2029,9 +2286,8 @@ describe('opening a pool: the review', () => {
   it('an opening with no market price: the opening price is still said, and that nothing checks it', async () => {
     const ALONE = 'Jupiter has no market price for this token, so there is nothing to compare your opening price with.';
     await review(create({ price: { state: 'no-market', of: 'token', pool: 0.2, detail: 'Jupiter has no route for this token' }, warnings: [ALONE] }));
-    expect(value('Opening price')).toBe(
-      '1 token = 0.2 SOL. Jupiter has no market price for this token, so there is nothing to compare it with: you are setting the price yourself',
-    );
+    expect(value('Opening price')).toBe('1 token = 0.2 SOL. No market price: you set it');
+    expect(screen.queryByText('Market price')).not.toBeInTheDocument();
     expect(within(screen.getByTestId('tx-review-warnings')).getByText(ALONE)).toBeInTheDocument();
     expect(screen.queryByText('Estimated cost of that gap')).not.toBeInTheDocument();
   });
@@ -2098,5 +2354,150 @@ describe('opening a pool: the review wraps sentences between words', () => {
       expect(valueOf(label).className, label).not.toMatch(/break-all/);
     }
     for (const label of ['Pool', 'Token (mint)']) expect(valueOf(label).className, label).toMatch(/break-all/);
+  });
+});
+
+// HOLD THE FLOOR: a held Sign starts a pour under the thumb. A press that ends with the wallet never asked (the
+// review built again and reading differently, or too old to sign) must settle it, as a press let go early does.
+describe('a held Sign that never reached the wallet', () => {
+  it('confirm says so: false for a review built again that reads differently, true once one is signed', async () => {
+    vi.useFakeTimers();
+    const api = confirmedApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(builds(prepared(buySummary()), again(buyWith({ minTokensOut: 2_900_000_000n }), txOf(CREATOR, ix([9])))), { repeatable: true }));
+    pastItsClock();
+    let reached: boolean | undefined;
+    await act(async () => {
+      reached = await result.current.confirm(signer, lines);
+    });
+    expect(api.submitPrepared).not.toHaveBeenCalled();
+    expect(reached).toBe(false);
+    await act(async () => {
+      reached = await result.current.confirm(signer, lines);
+    });
+    expect(api.submitPrepared).toHaveBeenCalledTimes(1);
+    expect(reached).toBe(true);
+  });
+
+  it('an earlier press that ends late (Start over during its rebuild) never settles the press after it', async () => {
+    const api = fakeApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
+    const answers: ((reached: boolean) => void)[] = [];
+    const confirm = vi.fn(() => new Promise<boolean>((r) => answers.push(r)));
+    const reviewing = { ...result.current, confirm };
+    const idle = { ...result.current, state: { step: 'idle' as const }, confirm };
+    const onPress = vi.fn();
+    const view = (flow: typeof reviewing) => <TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} hold={{ label: 'Hold the floor', onPress }} />;
+    const { rerender } = render(view(reviewing));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+    const press = () => {
+      const go = screen.getByRole('button', { name: 'Hold the floor' });
+      act(() => void fireEvent.pointerDown(go, { button: 0, pointerId: 1 }));
+      act(() => void vi.advanceTimersByTime(1_020));
+      act(() => void fireEvent.pointerUp(go, { button: 0, pointerId: 1 }));
+    };
+    press();
+    // Start over: the review goes, and a new one comes while the first press's rebuild is still out.
+    rerender(view(idle));
+    rerender(view(reviewing));
+    act(() => void vi.advanceTimersByTime(2_000));
+    press();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    onPress.mockClear();
+    await act(async () => {
+      answers[0]!(false);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onPress).not.toHaveBeenCalled();
+    await act(async () => {
+      answers[1]!(false);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onPress.mock.calls.map((c) => c[0])).toEqual(['abort']);
+  });
+
+  it('a press still being held when the earlier one ends late is not settled by it', async () => {
+    const api = fakeApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
+    const answers: ((reached: boolean) => void)[] = [];
+    const confirm = vi.fn(() => new Promise<boolean>((r) => answers.push(r)));
+    const reviewing = { ...result.current, confirm };
+    const idle = { ...result.current, state: { step: 'idle' as const }, confirm };
+    const onPress = vi.fn();
+    const view = (flow: typeof reviewing) => <TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} hold={{ label: 'Hold the floor', onPress }} />;
+    const { rerender } = render(view(reviewing));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+    let go = screen.getByRole('button', { name: 'Hold the floor' });
+    act(() => void fireEvent.pointerDown(go, { button: 0, pointerId: 1 }));
+    act(() => void vi.advanceTimersByTime(1_020));
+    act(() => void fireEvent.pointerUp(go, { button: 0, pointerId: 1 }));
+    rerender(view(idle));
+    rerender(view(reviewing));
+    act(() => void vi.advanceTimersByTime(2_000));
+    // The next press has begun, and is still held, when the first one's rebuild comes back. As it begins, the first
+    // press, still unanswered, is settled: the new press pours its own.
+    go = screen.getByRole('button', { name: 'Hold the floor' });
+    onPress.mockClear();
+    act(() => void fireEvent.pointerDown(go, { button: 0, pointerId: 1 }));
+    act(() => void vi.advanceTimersByTime(300));
+    expect(onPress.mock.calls.map((c) => c[0])).toEqual(['abort', 'begin']);
+    onPress.mockClear();
+    await act(async () => {
+      answers[0]!(false);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onPress).not.toHaveBeenCalled();
+  });
+
+  it('a held review that leaves the screen before its press is answered settles that press as it goes, and says nothing after', async () => {
+    const api = fakeApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
+    let answer: (reached: boolean) => void = () => undefined;
+    const flow = { ...result.current, confirm: vi.fn(() => new Promise<boolean>((r) => (answer = r))) };
+    const onPress = vi.fn();
+    const { unmount } = render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} hold={{ label: 'Hold the floor', onPress }} />);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+    const go = screen.getByRole('button', { name: 'Hold the floor' });
+    act(() => void fireEvent.pointerDown(go, { button: 0, pointerId: 1 }));
+    act(() => void vi.advanceTimersByTime(1_020));
+    act(() => void fireEvent.pointerUp(go, { button: 0, pointerId: 1 }));
+    onPress.mockClear();
+    unmount();
+    expect(onPress.mock.calls.map((c) => c[0])).toEqual(['abort']);
+    await act(async () => {
+      answer(false);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, boolean, string[]]>([
+    ['never reached the wallet: the press is said ended with nothing sent', false, ['begin', 'sent', 'abort']],
+    ['reached the wallet: nothing more is said', true, ['begin', 'sent']],
+  ])('a held Sign that %s', async (_what, reached, said) => {
+    const api = fakeApi();
+    const { result } = flowAt(api);
+    await act(() => result.current.prepare(async () => ({ ok: true, prepared: prepared(buySummary()) })));
+    const flow = { ...result.current, confirm: vi.fn(async () => reached) };
+    const onPress = vi.fn();
+    render(<TxFlowView flow={flow} api={api} cluster="localnet" decimals={6} signer={signer} hold={{ label: 'Hold the floor', onPress }} />);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+    const go = screen.getByRole('button', { name: 'Hold the floor' });
+    act(() => void fireEvent.pointerDown(go, { button: 0, pointerId: 1 }));
+    act(() => void vi.advanceTimersByTime(1_020));
+    act(() => void fireEvent.pointerUp(go, { button: 0, pointerId: 1 }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(flow.confirm).toHaveBeenCalledTimes(1);
+    expect(onPress.mock.calls.map((c) => c[0])).toEqual(said);
   });
 });

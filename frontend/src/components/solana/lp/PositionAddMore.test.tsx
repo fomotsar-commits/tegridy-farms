@@ -31,7 +31,8 @@ import { PublicKey } from '@solana/web3.js';
 import { LpInner, type LpWritesOverrides } from './SolanaLpSection';
 import type { LpReaders } from './readers';
 import type { TokenSafety } from '../../../lib/solana/lp/tokenSafety';
-import { BAYLA_QUOTE, QUOTE_COINS_OR, SOL_QUOTE, USDC_QUOTE, type QuoteCoin } from '../../../lib/solana/lp/quotes';
+import { BAYLA_QUOTE, SOL_QUOTE, USDC_QUOTE, WITHDRAW_ONLY_LINE, withdrawOnlyWhy, type QuoteCoin } from '../../../lib/solana/lp/quotes';
+import { whileDelisted } from '../../../lib/solana/lp/delisted.fixture';
 import { LAUNCH_TIER_POOL, type PoolSearchRead, type PoolView } from '../../../lib/solana/lp/poolFinder';
 import { pairLabel } from '../../../lib/solana/lp/identity';
 import { decodeAmmConfig, decodePoolState } from '../../../lib/solana/cpswap/program';
@@ -247,7 +248,7 @@ describe('Add more liquidity is on a position', () => {
     // The fold's label is short; why they are set aside is the first line inside it.
     expect(aside.querySelector('summary')).toHaveTextContent(/^3 other pool shares, set aside$/);
     expect(aside).toHaveTextContent(
-      `Set aside without their names: tokens this site does not open or add to pools for, pools that are not paired with ${QUOTE_COINS_OR}, or pools we could not confirm.`,
+      'Set aside without their names: tokens this site does not open or add to pools for, pools priced in a coin this site never prices a pool in, or pools we could not confirm.',
     );
     const refusedRow = within(aside).getAllByTestId('lp-position').find((el) => el.getAttribute('data-pool') === ofBlocked.address)!;
     expect(refusedRow).toHaveTextContent('Set aside: this site does not open or add to pools for its token.');
@@ -290,6 +291,20 @@ describe('Add more liquidity is on a position', () => {
     const panel = await screen.findByTestId('lp-add-panel');
     expect(card(mine.address)).toHaveAttribute('data-quote', quote.symbol);
     expect(card(mine.address)).toContainElement(panel);
+  });
+
+  // Add more is a look-up in the finder, as a row's View is: held at the press, like a picked
+  // token (Fable narrow re-read at 390, 2026-11-25: no test pinned it).
+  it('the second tap of a double tap on Add more does not press what slid under the finger', async () => {
+    const mine = view();
+    mount(readers({ positions: held(position(mine)) }));
+    const add = await addMore(mine.address);
+    const under = within(await row(mine.address)).getByRole('button', { name: 'Remove liquidity' });
+    const finger = { clientX: 210, clientY: 530 };
+    fireEvent.pointerDown(add, finger);
+    fireEvent.click(add, finger);
+    fireEvent.pointerDown(under, finger);
+    expect(fireEvent.click(under, finger)).toBe(false);
   });
 
   // A warning is not a refusal (owner ruling 2026-10-04). A pool whose price is off still
@@ -424,6 +439,7 @@ describe('it goes to that pool or to nowhere', () => {
     },
     // Audit CM-2, 2026-11-03: everyone else has left. 1,100 shares, the locked 100 among them
     // and the holder's 1,000, over 3,480 lamports and 348 units: the market's own 0.01 SOL a token.
+    // Not restarted either, at a price read (restart.ts): a restart's top-up would be the holder's.
     {
       name: 'is almost empty (at the market price, too)',
       mine: () => view({ sol: 3_480n, tok: 348n, lpSupply: 1_100n }),
@@ -898,6 +914,29 @@ describe('Remove liquidity is as it was', () => {
     fireEvent.click(within(panel).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByTestId('lp-remove-panel')).toBeNull());
     expect(remove).toHaveFocus();
+  });
+});
+
+// Spec 2026-11-14: a pool priced in a delisted coin is withdraw-only.
+describe('a pool priced in a delisted coin', () => {
+  it('its row offers no Add more liquidity, says so in one line with why in the small print, and keeps Remove liquidity', async () => {
+    const mine = view({ quote: USDC_QUOTE, sol: 1_000n * 10n ** 6n });
+    const open = view();
+    await whileDelisted(USDC_QUOTE, async () => {
+      mount(readers({ positions: held(position(mine), position(open)) }));
+      // The other row has its button, so the section can add: this is about the pool.
+      await addMore(open.address);
+      const r = await row(mine.address);
+      await waitFor(() => expect(r).toHaveAttribute('data-remove', 'offer'));
+      expect(within(r).queryByRole('button', { name: ADD_MORE })).toBeNull();
+      expect(within(r).getByRole('button', { name: 'Remove liquidity' })).toBeInTheDocument();
+      const line = within(r).getByTestId('lp-position-withdraw-only');
+      // The line on the long card itself (its row's fold: island answer forty), the why in its small print.
+      expect(within(line).getByText(WITHDRAW_ONLY_LINE).closest('details')).toHaveAttribute('data-testid', 'lp-position-fold');
+      const why = within(line).getByText(withdrawOnlyWhy(USDC_QUOTE)).closest('details');
+      expect(why).not.toBeNull();
+      expect(why).not.toHaveAttribute('data-testid', 'lp-position-fold');
+    });
   });
 });
 

@@ -1,19 +1,23 @@
 // The fee-tier page, or in a fee-change folder (config.json's `change`) the page that sets one tier's
-// fee. Bundled with rolldown by stage.mjs into app.bundle.js. Every action re-reads the chain and
+// fee, or in a pool-fee folder (config.json's `changes`) the page that sets the fee of fee settings
+// on both pool programs. Bundled with rolldown by stage.mjs into app.bundle.js. Every action re-reads the chain and
 // re-decides first, then asks the network to work the transaction out without sending it, and only
 // then hands it to your wallet to sign.
 import * as web3 from '@solana/web3.js';
 import { Buffer } from 'buffer';
 import { makeCore, decide } from '../scripts/lib/tiers.mjs';
-import { decideFee } from '../scripts/lib/tierFee.mjs';
+import { decideFee, decidePoolFee, feeEffectProblem, settingName } from '../scripts/lib/tierFee.mjs';
+import { land } from '../scripts/lib/land.mjs';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const log = (w) => { const li = document.createElement('li'); li.textContent = `${new Date().toISOString().slice(11, 19)}  ${w}`; $('log').prepend(li); };
 const cfg = await (await fetch('/config.json')).json();
 const FEE = cfg.change ?? null;
+const POOLFEE = cfg.changes ?? null;
 const conn = new web3.Connection(`${location.origin}/rpc`, { commitment: 'confirmed', disableRetryOnRateLimit: true });
-// A second RPC, for reads only: before a signature the page checks one against the other.
+// A second RPC: before a signature the page checks one against the other, and after it the page
+// sends the signed transaction through both.
 const check = new web3.Connection(`${location.origin}/rpc-check`, { commitment: 'confirmed', disableRetryOnRateLimit: true });
 const core = makeCore({ web3, cfg });
 const sha256hex = async (bytes) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((x) => x.toString(16).padStart(2, '0')).join('');
@@ -21,7 +25,7 @@ let member = null;
 let busy = false;
 
 // ---- one tab at a time ------------------------------------------------------------------------
-const tabs = new BroadcastChannel(FEE ? 'range-pools-tier-fee-page' : 'range-pools-fee-tier-page');
+const tabs = new BroadcastChannel(POOLFEE ? 'pools-fee-page' : FEE ? 'range-pools-tier-fee-page' : 'range-pools-fee-tier-page');
 let otherTab = false;
 tabs.onmessage = (e) => { if (e.data === 'is anyone here?') tabs.postMessage('here'); if (e.data === 'here') { otherTab = true; render(); } };
 tabs.postMessage('is anyone here?');
@@ -34,7 +38,20 @@ $('net').className = `net ${net}`;
 const okNet = (cfg.kind === 'mainnet' && net === 'mainnet') || (cfg.kind === 'rehearsal' && net === 'local');
 const pct = (r) => `${(r / 10000).toLocaleString('en-US', { maximumFractionDigits: 4 })}%`;
 const split = (t, fee) => `<td>${pct((fee * (1e6 - t.protocolFeeRate - t.fundFeeRate)) / 1e6)}</td><td>${pct((fee * t.protocolFeeRate) / 1e6)}</td><td>${pct((fee * t.fundFeeRate) / 1e6)}</td>`;
-if (FEE) {
+if (POOLFEE) {
+  const want = (c) => (c.program === 'pool' ? cfg.pool.tiers : cfg.tiers).find((x) => x.index === c.index);
+  const to = [...new Set(POOLFEE.map((c) => pct(c.to)))].join(', ');
+  const from = [...new Set(POOLFEE.map((c) => pct(c.from)))].join(', ');
+  document.title = `Our pools: the swap fee to ${to}`;
+  $('title').textContent = `Our pools on Solana: the swap fee, from ${from} to ${to}`;
+  const row = (c) => `<tr><td>${esc(settingName(c))}</td><td>${pct(c.from)}</td><td>${pct(c.to)}</td>${split(want(c), c.to)}<td><code>${core.settingOf(c).toBase58()}</code></td></tr>`;
+  $('what').innerHTML = `<h2>What this one proposal does, when it executes</h2>
+<p>It sets the fee of each swap on the fee settings below from ${from} to ${to}, and changes nothing else about them: the split, the owners and every other field stay as they are. It applies to every pool on each setting, and to every position in them. The vault signs it; it costs the vault nothing. ${cfg.notice.waived ? `The owner waived the seven days' notice for this change on ${esc(String(cfg.notice.waived.at).slice(0, 10))} (&ldquo;${esc(cfg.notice.waived.words)}&rdquo;): it can execute 48 hours after the second approval.` : `It cannot execute before the notice's end: seven days after the notice line went public on mvp-launch, and not before ${esc(cfg.notice.notBefore)}.`}</p>
+<table><tr><th>Fee setting</th><th>Now</th><th>After</th><th>LPs keep, after</th><th>Venue (vault), after</th><th>Island (Workshop), after</th><th>Account</th></tr>
+${POOLFEE.map(row).join('\n')}</table>
+<p>Range program <code>${esc(cfg.programId)}</code> · standard-pool program <code>${esc(cfg.pool.programId)}</code> · vault <code>${esc(cfg.addr.vault)}</code> · Workshop <code>${esc(cfg.addr.workshop)}</code></p>
+<p>${cfg.notice.waived ? 'The notice as it went public on mvp-launch (its date no longer holds the execute)' : 'The notice, exactly as it must stand on mvp-launch'}: <q>${esc(cfg.notice.line)}</q></p>`;
+} else if (FEE) {
   const t = cfg.tiers.find((x) => x.index === FEE.index);
   document.title = `Range pools: fee tier ${FEE.index} to ${pct(FEE.to)}`;
   $('title').textContent = `Range pools: fee tier ${FEE.index}, from ${pct(FEE.from)} to ${pct(FEE.to)}`;
@@ -65,6 +82,7 @@ let last = null;
 async function notice() { try { return (await (await fetch('/notice')).json()).record; } catch { return null; } }
 async function positionLink() { try { return await (await fetch('/position-link')).json(); } catch (e) { return { ok: null, why: `the position link could not be asked (${e.message})` }; } }
 async function read() {
+  if (POOLFEE) return decidePoolFee(cfg, await core.readState(conn, { sha256hex, member, notice: await notice() }));
   if (FEE) return decideFee(cfg, await core.readState(conn, { sha256hex, member }));
   return decide(cfg, await core.readState(conn, { sha256hex, member, notice: await notice(), positionLink: await positionLink() }));
 }
@@ -91,8 +109,9 @@ function render() {
   if (!okNet) { act.innerHTML = '<div class="halt">STOP: this pack is not for this network.</div>'; return; }
   if (otherTab) { act.innerHTML = '<div class="halt">STOP: this page is open in another tab. Close every other tab of it, then reload this one.</div>'; return; }
   if (!d) { act.innerHTML = ''; return; }
-  const words = { propose: `Sign: create the ${FEE ? 'fee' : 'tier'} proposal and approve it`, approve: `Approve proposal #${d.index}`, execute: `EXECUTE proposal #${d.index}` };
-  if (d.action === 'done') act.innerHTML = FEE ? `<div class="ready">ALREADY DONE: fee tier ${FEE.index} charges ${pct(FEE.to)}. Nothing to sign. Run 8-verify-tier-fee.mjs.</div>`
+  const words = { propose: `Sign: create the ${FEE || POOLFEE ? 'fee' : 'tier'} proposal and approve it`, approve: `Approve proposal #${d.index}`, execute: `EXECUTE proposal #${d.index}` };
+  if (d.action === 'done' && POOLFEE) act.innerHTML = '<div class="ready">ALREADY DONE: every fee setting of this proposal charges the new fee. Nothing to sign. Run 8-verify-pool-fee.mjs.</div>';
+  else if (d.action === 'done') act.innerHTML = FEE ? `<div class="ready">ALREADY DONE: fee tier ${FEE.index} charges ${pct(FEE.to)}. Nothing to sign. Run 8-verify-tier-fee.mjs.</div>`
     : '<div class="ready">ALREADY DONE: both fee tiers exist. Nothing to sign. Run 6-verify-tiers.mjs.</div>';
   else if (d.action) act.innerHTML = `<div class="ready">Ready. <button id="go">${words[d.action]}</button> <button id="again">Check again</button></div>`;
   else act.innerHTML = '<div class="halt">Nothing for this wallet to sign now. <button id="again">Check again</button></div>';
@@ -118,22 +137,35 @@ async function run(action) {
     if (disagree) { log(`STOP: ${disagree}. Nothing was signed. Check again in a minute; if it stays, stop and ask`); return refresh(); }
     const sim = await core.simulate(conn, member, ixs);
     if (!sim.ok) { log(`STOP: the network says this would fail (${JSON.stringify(sim.err)}). Nothing was signed. Last lines: ${sim.logs.slice(-3).join(' | ')}`); return refresh(); }
-    log(`the network worked it out without sending: it would succeed${action !== 'execute' ? '' : FEE ? ` and set tier ${FEE.index}'s fee to ${pct(FEE.to)}` : ' and make both tiers'}`);
-    const { vtx, lastValidBlockHeight } = await core.txFor(conn, member, ixs);
+    if (POOLFEE && action === 'execute') {
+      // The network's own working-out of the execute: each fee setting as it would be after it.
+      // Only its trade fee may differ from now, and it must be the new fee.
+      const keys = core.changedSettings();
+      const now = (await conn.getMultipleAccountsInfo(keys, 'confirmed')).map((a) => (a ? Buffer.from(a.data) : null));
+      const seen = await core.simulate(conn, member, ixs, keys);
+      const wrong = !seen.ok ? `the network says the execute would fail (${JSON.stringify(seen.err)})` : feeEffectProblem(cfg, now, seen.after);
+      if (wrong) { log(`STOP: ${wrong}. Nothing was signed`); return refresh(); }
+    }
+    log(`the network worked it out without sending: it would succeed${action !== 'execute' ? '' : POOLFEE ? ` and set ${POOLFEE.map((c) => `${settingName(c)}'s fee to ${pct(c.to)}`).join(', ')}, and nothing else` : FEE ? ` and set tier ${FEE.index}'s fee to ${pct(FEE.to)}` : ' and make both tiers'}`);
+    // Asks for only the compute the network's working-out used (plus a margin), at cfg.cuPrice.
+    const { vtx, lastValidBlockHeight } = await core.txFor(conn, member, ixs, sim.units);
     const signed = await provider().signTransaction(vtx);
     if (!Buffer.from(signed.message.serialize()).equals(Buffer.from(vtx.message.serialize()))) { log('STOP: your wallet changed the transaction before signing it. Nothing was sent'); return refresh(); }
-    const sig = await conn.sendRawTransaction(signed.serialize(), { skipPreflight: false, maxRetries: 5 });
-    log(`sent ${sig}`);
-    for (;;) {
-      const st = (await conn.getSignatureStatuses([sig])).value[0];
-      if (st?.err) { log(`FAILED: ${JSON.stringify(st.err)}. A failed transaction uses nothing up: check again`); break; }
-      if (st?.confirmationStatus === 'confirmed' || st?.confirmationStatus === 'finalized') {
-        log({ propose: `Done: proposal #${index} is created and you approved it.`, approve: `Done: you approved proposal #${index}.`, execute: `Done: proposal #${index} is EXECUTED. Run ${FEE ? '8-verify-tier-fee.mjs' : '6-verify-tiers.mjs'}.` }[action]);
-        break;
-      }
-      if ((await conn.getBlockHeight('confirmed')) > lastValidBlockHeight) { log('UNKNOWN: the answer could not be read. It does not mean it failed. Do not sign again: check again'); break; }
-      await new Promise((r) => setTimeout(r, 1500));
-    }
+    const resend = (c) => (raw) => c.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 });
+    const r = await land({
+      raw: signed.serialize(),
+      first: (raw) => conn.sendRawTransaction(raw, { skipPreflight: false }),
+      again: [resend(conn), resend(check)],
+      status: async (sig) => (await conn.getSignatureStatuses([sig])).value[0],
+      height: () => conn.getBlockHeight('confirmed'),
+      lastValidBlockHeight,
+      sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
+      log,
+    });
+    if (r.outcome === 'late') log('NOT SENT: the transaction\'s time ran out while your wallet was signing it, so nothing was sent and nothing was spent. Check again, then sign again');
+    else if (r.outcome === 'failed') log(`FAILED: ${JSON.stringify(r.err)}. Only the network fee was spent: check again`);
+    else if (r.outcome === 'confirmed') log({ propose: `Done: proposal #${index} is created and you approved it.`, approve: `Done: you approved proposal #${index}.`, execute: `Done: proposal #${index} is EXECUTED. Run ${POOLFEE ? '8-verify-pool-fee.mjs' : FEE ? '8-verify-tier-fee.mjs' : '6-verify-tiers.mjs'}.` }[action]);
+    else log(`UNKNOWN: sent ${r.resends + 1} times, and its time ran out with no answer. It does not mean it failed. Do not sign again: check again`);
   } catch (e) { log(`stopped: ${e.message}. Check again before anything else`); } finally { busy = false; }
   await refresh();
 }

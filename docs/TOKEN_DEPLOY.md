@@ -71,7 +71,7 @@ The token itself has a renounced owner (`owner() == 0x0…0`) and cannot be paus
 
 ## Migration safety
 
-If a future Tegridy Farms version requires migrating to a new token contract (e.g. for an ERC-20 → ERC-20+votes upgrade), this document will be updated with a burn/mint bridge address and migration window. Until then: the token at `0x420698…78F9D` is the only canonical TOWELI.
+If a future memetics.finance version requires migrating to a new token contract (e.g. for an ERC-20 → ERC-20+votes upgrade), this document will be updated with a burn/mint bridge address and migration window. Until then: the token at `0x420698…78F9D` is the only canonical TOWELI.
 
 ---
 

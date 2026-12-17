@@ -64,9 +64,10 @@ export const LAMPORTS_PER_SOL = 1_000_000_000n;
 /**
  * Format a lamport amount as SOL.
  *
- * Exact: the integer part comes from BigInt division and the fraction is padded
- * from the remainder, so nothing is routed through a float. Truncates, never
- * rounds, so a displayed amount is never overstated.
+ * Exact: the integer part comes from BigInt division and the fraction is padded from the remainder, so
+ * nothing goes through a float. It cuts, so an amount received or held is never overstated; `up` rounds
+ * away from zero instead, so an amount paid is never understated. Under one unit of the last digit shown,
+ * `up` keeps the floor below: "<0.0001" is true of the amount, and closer to it than 0.0001.
  *
  * THE FLOOR IS THE POINT. A NON-ZERO balance never renders as "0" or "0.0000" —
  * it renders as `<0.0001`, because a real balance shown as zero is the bug this
@@ -82,10 +83,14 @@ export const LAMPORTS_PER_SOL = 1_000_000_000n;
 export function formatSol(
   lamports: bigint,
   maxFractionDigits = 4,
-  options: { fixed?: boolean } = {},
+  options: { fixed?: boolean; up?: boolean } = {},
 ): string {
   const neg = lamports < 0n;
-  const abs = neg ? -lamports : lamports;
+  let abs = neg ? -lamports : lamports;
+  if (options.up && Number.isInteger(maxFractionDigits) && maxFractionDigits >= 0 && maxFractionDigits < 9) {
+    const unit = 10n ** BigInt(9 - maxFractionDigits);
+    if (abs >= unit) abs = ((abs + unit - 1n) / unit) * unit;
+  }
   const whole = abs / LAMPORTS_PER_SOL;
   const frac = abs % LAMPORTS_PER_SOL;
   const truncated = frac.toString().padStart(9, '0').slice(0, maxFractionDigits);
@@ -108,20 +113,26 @@ export function formatSol(
  * mint passes `null` and gets base units back with `isBaseUnits: true`, so the
  * page can say which one it is showing instead of silently assuming 9.
  *
- * Truncates like {@link formatSol}, with the same floor: a non-zero amount under the
- * shown precision reads `<0.0001`, never "0".
+ * Cuts like {@link formatSol}, or with `up` rounds away from zero, with the same floor:
+ * a non-zero amount under the shown precision reads `<0.0001`, never "0".
  */
 export function formatTokenAmount(
   baseUnits: bigint,
   decimals: number | null,
   maxFractionDigits = 4,
+  options: { up?: boolean } = {},
 ): { text: string; isBaseUnits: boolean } {
   if (decimals === null || !Number.isInteger(decimals) || decimals < 0 || decimals > 18) {
     return { text: baseUnits.toString(), isBaseUnits: true };
   }
   const scale = 10n ** BigInt(decimals);
-  const whole = baseUnits / scale;
-  const frac = baseUnits % scale;
+  let units = baseUnits;
+  if (options.up && Number.isInteger(maxFractionDigits) && maxFractionDigits >= 0 && maxFractionDigits < decimals) {
+    const unit = 10n ** BigInt(decimals - maxFractionDigits);
+    if (units >= unit) units = ((units + unit - 1n) / unit) * unit;
+  }
+  const whole = units / scale;
+  const frac = units % scale;
   const digits = frac.toString().padStart(decimals, '0').slice(0, maxFractionDigits).replace(/0+$/, '');
   if (whole === 0n && frac > 0n && digits === '') {
     return { text: maxFractionDigits > 0 ? `<0.${'0'.repeat(maxFractionDigits - 1)}1` : '<1', isBaseUnits: false };
@@ -129,25 +140,8 @@ export function formatTokenAmount(
   return { text: `${whole.toLocaleString('en-US')}${digits ? `.${digits}` : ''}`, isBaseUnits: false };
 }
 
-/**
- * What an amount box holds after a change, with a decimal comma turned into a point.
- *
- * A phone set to a comma-decimal region shows a keypad with "," and no "." for
- * `inputMode="decimal"`, so a comma has to work. The rule: `next` is digits around ONE
- * comma, with no point, and NOT exactly three digits after the comma. Then the comma is
- * the decimal point ("0,5" is 0.5), and the box shows it as one. Typed at the end of a
- * number, a comma has nothing after it yet, so it is taken.
- *
- * Everything else is returned untouched, for {@link parseDecimalToBaseUnits} to refuse
- * as before. Three digits after the comma is how this site prints thousands ("68,066"),
- * and a pasted "68,066" must never be read as 68.066. Nor is a comma already in the box
- * (`prev`) ever read again: deleting a comma from a refused "1,393,591" must not leave
- * 1.393591.
- */
-export function decimalCommaToPoint(next: string, prev: string): string {
-  if (prev.includes(',') || !/^\d*,(?!\d{3}$)\d*$/.test(next)) return next;
-  return next.replace(',', '.');
-}
+// A typed comma's rule, shared with the forms that load no Solana code.
+export { decimalCommaToPoint } from '../../../formatting';
 
 /**
  * Parse a decimal string into base units, exactly.

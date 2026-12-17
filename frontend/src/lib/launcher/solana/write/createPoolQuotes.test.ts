@@ -33,6 +33,8 @@ import type { OutsidePrice } from '../../../solana/lp/outsidePrice';
 import { BAYLA_QUOTE, SOL_QUOTE, USDC_QUOTE, type QuoteCoin } from '../../../solana/lp/quotes';
 import { CLOCK_SYSVAR } from '../../../solana/lp/poolFinder';
 import { USDT_MINT, type TokenSafety } from '../../../solana/lp/tokenSafety';
+import { shortAddress } from '../../../solana/lp/format';
+import { outsideRisk } from '../../../solana/lp/outsideCoin';
 import { CP_CREATE_POOL_FEE_RECEIVER } from './config';
 import { CREATE_COPY, createPins, createStepsProblem, prepareLpCreate, readCreateSnapshot, type CreateSnapshot, type LpCreateArgs } from './createPool';
 import { decodeIntent } from './intent';
@@ -53,6 +55,7 @@ import {
   type AmmConfigOverrides,
   type FeeReceiverOptions,
   legacyTx,
+  setTransferFee,
 } from './testkit.fixture';
 import type { IntentStep, LpCreateSummary, LpOpenGate, PoolIntent, PoolPins, PreparedTx, TierTerms, WriteRpc } from './types';
 
@@ -1072,6 +1075,40 @@ describe('decodeIntent: opening a pool paired with USDC or BAYLA', () => {
   const judge = (ixs: TransactionInstruction[], pins: PoolPins) => reasonOf(decodeIntent(ixs, ctxFor(pins)));
   const otherProgram = (program: PublicKey) => (program.equals(TOKEN_PROGRAM_ID) ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID);
 
+  // Owner, 2026-12-15: a coin off the list. It has no row to look up, so the checker holds it
+  // to everything it can see: no listed mint, not native, a token program, the side of the
+  // pair the site reads as its pairing coin, exactly where the pins put it.
+  describe('a coin off the list', () => {
+    const coinOf = (mint: PublicKey, program: PublicKey = TOKEN_PROGRAM_ID): QuoteCoin => ({
+      mint: mint.toBase58(), symbol: shortAddress(mint.toBase58()), decimals: 6, native: false, program: program.toBase58(), risk: null, outside: true,
+    });
+    const coin = fresh();
+    const q = coinOf(coin);
+    const p = pinsFor(q, { tokenMint: mintSorted('above', coin) });
+
+    it('the site’s own opening of it is accepted', () => {
+      expect(judge(siteOpening(p), p)).toBe('accepted');
+    });
+
+    it('refuses pins that dress a listed coin, a native coin or an unknown program as one', () => {
+      const refusal = 'the pool is paired with a coin this site does not build for';
+      expect(judge(siteOpening(p), { ...p, quote: { ...q, mint: USDC_QUOTE.mint } })).toContain(refusal);
+      expect(judge(siteOpening(p), { ...p, quote: { ...q, native: true } })).toContain(refusal);
+      expect(judge(siteOpening(p), { ...p, quote: { ...q, program: STRANGER.toBase58() } })).toContain(refusal);
+    });
+
+    it('refuses it on the side the site reads as the token: the lower address, both classic', () => {
+      const wrong = { ...p, tokenMint: coin, quote: coinOf(p.tokenMint), quoteIsToken0: !p.quoteIsToken0 };
+      expect(judge(siteOpening(p), wrong)).toContain('the pool is paired with a coin this site does not build for');
+    });
+
+    it('no pins for it the wrong way round, or against a listed token', () => {
+      const at = { address: fresh(), tokenProgram: TOKEN_PROGRAM_ID, signer: ME };
+      expect(createPins(cfgLocal, { ...at, tokenMint: mintSorted('below', coin), quote: q })).toBe(`this site does not open a pool that prices this token in ${q.symbol}`);
+      expect(createPins(cfgLocal, { ...at, tokenMint: BAYLA, tokenProgram: TOKEN_2022_PROGRAM_ID, quote: q })).toBe(`this site does not open a pool that prices this token in ${q.symbol}`);
+    });
+  });
+
   it.each(COIN_ROWS)('%s: the site’s own opening is one pool-create and its share’s name, nothing else, at the standard address and at a one-off one', (_n, quote) => {
     for (const oneOff of [false, true]) {
       const p = pinsFor(quote, { oneOff });
@@ -1109,8 +1146,8 @@ describe('decodeIntent: opening a pool paired with USDC or BAYLA', () => {
       [7, /spends from an account that is not yours/],
       [8, /spends from an account that is not yours/],
       [9, /pool shares go to an account that is not yours/],
-      [10, /wrong pool vault/],
-      [11, /wrong pool vault/],
+      [10, /names an account that is not the pool’s own/],
+      [11, /names an account that is not the pool’s own/],
       [12, /fee to open a pool goes somewhere other than the pool program's fee account/],
       [13, /wrong price record/],
       [14, /wrong token program/],
@@ -1393,5 +1430,75 @@ describe('size', () => {
     expect(summaryOf(p).origin).toBe('other');
     expect(legacyTx(p).compileMessage().header.numRequiredSignatures).toBe(2);
     expect(p.sizeBytes).toBeLessThanOrEqual(TX_SIZE_LIMIT - 150);
+  });
+});
+
+// ── a coin off the list (owner, 2026-12-15: "pair any token with any token") ─────
+
+describe('an outside pairing coin', () => {
+  /** The coin as the page reads it: no name record, so its short address; world() gives its mint ISSUER's two authorities. */
+  const outside = (mint: PublicKey, o: { program?: PublicKey } = {}): QuoteCoin => {
+    const symbol = shortAddress(mint.toBase58());
+    return {
+      mint: mint.toBase58(),
+      symbol,
+      decimals: 6,
+      native: false,
+      program: (o.program ?? TOKEN_PROGRAM_ID).toBase58(),
+      risk: outsideRisk(symbol, { freezeAuthority: ISSUER.toBase58(), mintAuthority: ISSUER.toBase58() }),
+      outside: true,
+    };
+  };
+  /** A coin off the list and a token that sorts above it: both classic, so the coin is the pool's pairing coin. */
+  const pair = () => {
+    const q = outside(fresh());
+    return { q, w: world(q, { mint: mintSorted('above', new PublicKey(q.mint)) }) };
+  };
+
+  it('opens a pool of two coins off the list, priced in the coin the page read, every step checked', async () => {
+    const { q, w } = pair();
+    const r = priced(q);
+    const p = ok(await create(w, { shownCoin: q }, r));
+    expect(summaryOf(p).quote).toEqual(q);
+    expect(summaryOf(p).origin).toBe('standard');
+    // Checked in the coin's own price, as for USDC.
+    expect(r.asked.map(([m]) => m)).toContain(q.mint);
+    // Preparing ran the transaction checker on what it built (prepare.ts), and it agreed.
+  });
+
+  it('is never built from a mint alone: the page must have read the coin', async () => {
+    const { w } = pair();
+    expect(refused(await create(w))).toBe(CREATE_COPY.notAPairingCoin);
+  });
+
+  it('refuses when the coin is not the one the page showed (its risk line, its name, its decimals)', async () => {
+    const { q, w } = pair();
+    const changed = 'what its mint says now differs from what this page showed';
+    expect(refused(await create(w, { shownCoin: { ...q, risk: null } }))).toBe(LP_COPY.coinChanged(q.symbol, changed));
+    expect(refused(await create(w, { shownCoin: { ...q, symbol: 'USDC' } }))).toBe(LP_COPY.coinChanged('USDC', changed));
+    expect(refused(await create(w, { shownCoin: { ...q, decimals: 9 } }))).toBe(LP_COPY.coinChanged(q.symbol, changed));
+  });
+
+  it('refuses the pair the wrong way round: the coin the rule reads as the token is never priced in', async () => {
+    const q = outside(fresh());
+    // The token sorts BELOW the coin, both classic: the token is the pool's pairing coin, not q.
+    const w = world(q, { mint: mintSorted('below', new PublicKey(q.mint)) });
+    expect(refused(await create(w, { shownCoin: q }))).toBe(CREATE_COPY.cannotPair(q.symbol));
+  });
+
+  it('never prices a listed coin in a coin off the list: the listed coin is the pairing coin', async () => {
+    const q = outside(fresh());
+    const w = world(q, { token: 'BAYLA' });
+    expect(refused(await create(w, { shownCoin: q }))).toBe(CREATE_COPY.cannotPair(q.symbol));
+  });
+
+  it('refuses a coin that keeps back part of every transfer, whatever the page showed', async () => {
+    const coin = fresh();
+    const q = outside(coin, { program: TOKEN_2022_PROGRAM_ID });
+    // Both sides under Token-2022, so the lower address (the coin) is the pairing coin.
+    const w = world(q, { token: 'token-2022', mint: mintSorted('above', coin) });
+    w.chain.mint2022(coin, [[EXT.TransferFeeConfig, 108]], { decimals: 6 });
+    setTransferFee(w.chain, coin, { basisPoints: 300 });
+    expect(refused(await create(w, { shownCoin: q }))).toMatch(/keeps back part of every transfer, so this site never prices a pool in it/);
   });
 });

@@ -15,6 +15,7 @@ import {
   type LaunchState,
 } from '../../../lib/launcher/solana/curve';
 import { CardArt } from '../../ui/CardArt';
+import { FinePrint } from '../../ui/FinePrint';
 import { Card, Field, ImpactRows, Notice, Row, SlippagePicker } from './ui';
 import { DEFAULT_SLIPPAGE_BPS, TOGGLE_CLS, feeSplitLabel, inputCls, inputStyle } from './uiFormat';
 import { TxFlowView } from './TxFlowView';
@@ -168,15 +169,19 @@ export function CurveTradePanel({
             ))}
           </div>
 
-          {reasonCopy && <Notice tone="warn">{reasonCopy}</Notice>}
+          {reasonCopy && (
+            <Notice tone="warn" short={side === 'sell' && !sellReason && allowed && rentFloor === null ? 'Rent floor not read: sell unchecked' : undefined}>
+              {reasonCopy}
+            </Notice>
+          )}
 
           <Field
             label={side === 'buy' ? 'Spend at most (SOL)' : decimals === null ? 'Sell (token base units)' : 'Sell (tokens)'}
             hint={
               side === 'buy'
-                ? 'The trade fee comes out of this amount. The last buy of a launch uses only what the curve can take.'
+                ? 'The trade fee comes out of this amount.'
                 : decimals === null
-                  ? "The token's decimals could not be read, so this is in raw base units."
+                  ? 'Decimals not read: raw base units.'
                   : undefined
             }
             error={amount.trim() !== '' && raw === null ? 'That is not an amount this token can hold.' : null}
@@ -206,13 +211,13 @@ export function CurveTradePanel({
           {quote?.side === 'buy' && (
             <div className="space-y-1.5 pt-1">
               {quote.capped && raw !== null && (
-                <Notice tone="warn">
-                  This buy fills the curve: only {formatSol(quote.lamportsIn)} of your {formatSol(raw)} SOL is used. The
+                <Notice tone="warn" short={`Fills the curve: only ${formatSol(quote.lamportsIn, 4, { up: true })} SOL used`}>
+                  This buy fills the curve: only {formatSol(quote.lamportsIn, 4, { up: true })} of your {formatSol(raw)} SOL is used. The
                   rest never leaves your wallet.
                 </Notice>
               )}
-              <Row label="You pay (at most)" value={`${formatSol(quote.lamportsIn)} SOL`} />
-              <Row label="Trade fee (inside that amount)" value={`${formatSol(quote.feeLamports)} SOL`} />
+              <Row label="You pay (at most)" value={`${formatSol(quote.lamportsIn, 4, { up: true })} SOL`} />
+              <Row label="Trade fee (inside that amount)" value={`${formatSol(quote.feeLamports, 4, { up: true })} SOL`} />
               {split && <Row label="Fee goes to" value={split} mono={false} />}
               <Row label="You receive (quoted)" value={tok(quote.tokensOut)} />
               <Row
@@ -228,7 +233,7 @@ export function CurveTradePanel({
           {quote?.side === 'sell' && raw !== null && (
             <div className="space-y-1.5 pt-1">
               <Row label="You receive (quoted)" value={`${formatSol(quote.lamportsOut)} SOL`} />
-              <Row label="Fee" value={`${formatSol(quote.feeLamports)} SOL`} />
+              <Row label="Fee" value={`${formatSol(quote.feeLamports, 4, { up: true })} SOL`} />
               {split && <Row label="Fee goes to" value={split} mono={false} />}
               <Row
                 label="You receive at least"
@@ -253,10 +258,14 @@ export function CurveTradePanel({
           >
             Review {side}
           </button>
-          <p className="text-white/35 text-[10px] leading-relaxed">
-            Review builds the transaction and test-runs it first. Nothing is signed until you press Sign in wallet on the
-            next step.
-          </p>
+          <FinePrint summary="Nothing signed yet">
+            <p>
+              Review builds the transaction and test-runs it first. Nothing is signed until you press Sign in wallet on the
+              next step.
+            </p>
+            {side === 'buy' && <p>The last buy of a launch uses only what the curve can take.</p>}
+            {side === 'sell' && decimals === null && <p>The token&apos;s decimals could not be read, so this is in raw base units.</p>}
+          </FinePrint>
         </>
       )}
     </Card>

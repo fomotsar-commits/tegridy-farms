@@ -1,6 +1,6 @@
 # Security Hall of Fame
 
-Researchers who have responsibly disclosed security vulnerabilities to Tegridy Farms and helped the protocol stay safer.
+Researchers who have responsibly disclosed security vulnerabilities to memetics.finance and helped the protocol stay safer.
 
 This page is where we publicly thank you (with your permission). If you'd prefer to stay anonymous after your report is resolved, just say so in your disclosure email and we'll skip your entry here.
 

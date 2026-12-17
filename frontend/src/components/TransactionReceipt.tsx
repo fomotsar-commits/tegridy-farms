@@ -8,9 +8,9 @@ import {
   type ReceiptData,
   type ReceiptType,
 } from '../hooks/useTransactionReceipt';
-import { formatTokenAmount } from '../lib/formatting';
+import { formatTokenAmount, formatTokenAmountUp } from '../lib/formatting';
 import { getTxUrl, getChainLabel } from '../lib/explorer';
-import { noteReplacement, receiptOutcome } from '../lib/txErrors';
+import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS, receiptOutcome } from '../lib/txErrors';
 import { pageArt } from '../lib/artConfig';
 import { RECEIPT_COPY } from '../lib/copy';
 import { VENUE } from '../lib/arrival';
@@ -119,7 +119,7 @@ function buildDetailRows(receipt: ReceiptData): { label: string; value: string }
   switch (type) {
     case 'swap':
       if (data.fromAmount && data.fromToken && data.toAmount && data.toToken) {
-        rows.push({ label: 'From', value: `${formatTokenAmount(data.fromAmount, 6)} ${sanitize(data.fromToken)}` });
+        rows.push({ label: 'From', value: `${formatTokenAmountUp(data.fromAmount, 6)} ${sanitize(data.fromToken)}` });
         rows.push({ label: 'To', value: `${formatTokenAmount(data.toAmount, 6)} ${sanitize(data.toToken)}` });
       }
       if (data.rate) rows.push({ label: 'Rate', value: sanitize(data.rate) });
@@ -152,12 +152,12 @@ function buildDetailRows(receipt: ReceiptData): { label: string; value: string }
     case 'approve':
       if (data.token) rows.push({ label: 'Token', value: sanitize(data.token) });
       if (data.spender) rows.push({ label: 'Spender', value: sanitize(data.spender) });
-      if (data.amount) rows.push({ label: 'Amount', value: `${formatTokenAmount(data.amount, 4)} ${sanitize(data.token)}` });
+      if (data.amount) rows.push({ label: 'Amount', value: `${formatTokenAmountUp(data.amount, 4)} ${sanitize(data.token)}` });
       break;
 
     case 'liquidity_add':
-      if (data.tokenA && data.amountA) rows.push({ label: 'Token A', value: `${formatTokenAmount(data.amountA, 6)} ${sanitize(data.tokenA)}` });
-      if (data.tokenB && data.amountB) rows.push({ label: 'Token B', value: `${formatTokenAmount(data.amountB, 6)} ${sanitize(data.tokenB)}` });
+      if (data.tokenA && data.amountA) rows.push({ label: 'Token A', value: `${formatTokenAmountUp(data.amountA, 6)} ${sanitize(data.tokenA)}` });
+      if (data.tokenB && data.amountB) rows.push({ label: 'Token B', value: `${formatTokenAmountUp(data.amountB, 6)} ${sanitize(data.tokenB)}` });
       if (data.poolName) rows.push({ label: 'Pool', value: sanitize(data.poolName) });
       break;
 
@@ -170,7 +170,7 @@ function buildDetailRows(receipt: ReceiptData): { label: string; value: string }
 
     case 'subscribe':
       if (data.tier) rows.push({ label: 'Tier', value: sanitize(data.tier) });
-      if (data.amount && data.token) rows.push({ label: 'Cost', value: `${formatTokenAmount(data.amount, 4)} ${sanitize(data.token)}` });
+      if (data.amount && data.token) rows.push({ label: 'Cost', value: `${formatTokenAmountUp(data.amount, 4)} ${sanitize(data.token)}` });
       if (data.duration) rows.push({ label: 'Duration', value: sanitize(data.duration) });
       break;
 
@@ -242,6 +242,7 @@ function TransactionReceiptOverlay({
     confirmations: 2,
     query: { enabled: !!safeTxHash },
     onReplaced: noteReplacement,
+    timeout: RECEIPT_WAIT_TIMEOUT_MS,
   });
   const {
     isSuccess: rcptOk, isReverted: rcptReverted, isReceiptUnreadable: rcptUnreadable,
@@ -485,8 +486,10 @@ function TransactionReceiptOverlay({
 
         {/* Content — text-shadow (inherited) keeps amounts/hashes crisp over art */}
         <div className="relative z-10 p-6" style={{ textShadow: '0 1px 10px rgba(0,0,0,0.95), 0 0 3px rgba(0,0,0,0.9)' }}>
-          {/* Header */}
-          <div className="flex items-center justify-between mb-4">
+          {/* Header. The venue's name and the two chips can be wider than the card, even
+              at its full width, so the row wraps: the chips take their own line rather
+              than run off the right edge. */}
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div className="flex items-center gap-2">
               <span className="text-[18px]">{'\u{1F33F}'}</span>
               <span
@@ -496,7 +499,7 @@ function TransactionReceiptOverlay({
                 {VENUE.name}
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 ml-auto">
               <div className="badge badge-primary text-[10px] px-2 py-0.5">
                 {chainLabel}
               </div>
@@ -521,7 +524,7 @@ function TransactionReceiptOverlay({
                       ? 'Replaced'
                       : status === 'unconfirmed'
                       ? 'Unconfirmed'
-                      : 'Pending'}
+                      : 'Confirming'}
               </div>
             </div>
           </div>
@@ -546,7 +549,7 @@ function TransactionReceiptOverlay({
             <div className="mb-5 px-4 py-3 rounded-xl" style={{ background: 'var(--color-purple-75)', border: '1px solid var(--color-purple-75)' }}>
               <div className="flex items-center justify-center gap-2 md:gap-3 flex-wrap">
                 <span className="stat-value text-[14px] md:text-[16px] text-white">
-                  {formatTokenAmount(receipt.data.fromAmount, 6)} {sanitize(receipt.data.fromToken)}
+                  {formatTokenAmountUp(receipt.data.fromAmount, 6)} {sanitize(receipt.data.fromToken)}
                 </span>
                 <span className="text-white text-[14px] md:text-[16px]">{'\u{2192}'}</span>
                 <span className="stat-value text-[14px] md:text-[16px] text-white">
@@ -601,7 +604,7 @@ function TransactionReceiptOverlay({
                   : status === 'replaced'
                     ? 'Nothing to share: your wallet cancelled or replaced this transaction, so it did not happen'
                   : status === 'pending'
-                    ? 'Tx still pending — confirm before sharing'
+                    ? 'Still confirming. Wait a few seconds before you share.'
                     : status === 'unconfirmed'
                       ? "We couldn't read this tx's result — check the explorer before sharing"
                       : 'Share this receipt to X'
@@ -681,12 +684,12 @@ function TransactionReceiptOverlay({
                 onClick={(e) => e.stopPropagation()}
               >
                 <p id="pending-share-title" className="text-[13px] text-amber-300 font-semibold mb-2">
-                  {status === 'unconfirmed' ? "Couldn't confirm this tx" : 'Tx still pending'}
+                  {status === 'unconfirmed' ? "Couldn't confirm this tx" : 'Still confirming'}
                 </p>
                 <p id="pending-share-desc" className="text-[12px] text-white/75 mb-4">
                   {status === 'unconfirmed'
-                    ? "We couldn't read its result, so we can't tell whether it went through. Check the explorer before sharing."
-                    : 'Wait for confirmation before sharing — pending transactions can revert under reorg.'}
+                    ? "We can't tell whether it went through. Check the explorer before sharing."
+                    : 'It just went through. Wait a few seconds: a transaction this new can still be undone.'}
                 </p>
                 <div className="flex gap-2">
                   <button

@@ -23,6 +23,7 @@ vi.mock('../lib/wallet/readSolanaWallet', () => ({
   readSolanaLadder: async () => ok,
   readSolanaPoolShares: async () => ok,
   readSolanaStakes: async () => ok,
+  readSolanaRangePositions: async () => ok,
 }));
 
 import { HEAL_MS, useWalletBoard } from './useWalletBoard';

@@ -3,6 +3,7 @@ import { fetchHeat, isSupportedHeatAddress } from '../../lib/heat/heatClient';
 import { printedTier, type HeatReading } from '../../lib/heat/heatOracle';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import { HEAT_WORDS } from '../../lib/arrival';
 
 /**
@@ -42,7 +43,7 @@ export function HeatCard({ defaultAddress }: { defaultAddress?: string }) {
   };
 
   return (
-    <div className="relative isolate mt-6 rounded-2xl p-6" style={{ background: 'rgba(4,9,18,0.72)', border: '1px solid var(--color-purple-25)' }}>
+    <div className="relative isolate mt-6 rounded-2xl p-6" data-heat-card="" style={{ background: 'rgba(4,9,18,0.72)', border: '1px solid var(--color-purple-25)' }}>
       <CardArt pageId="bungalow-heat-card" idx={0} />
       {/* The kicker is the card's one heading now; one line under it, the rest folded below. */}
       <h2 className="heading-luxury text-xl text-white mb-1">Check your heat</h2>
@@ -76,7 +77,7 @@ export function HeatCard({ defaultAddress }: { defaultAddress?: string }) {
         <p className="text-white/50 text-[11px] mt-2">Enter a full Solana address or a 0x… Ethereum/Base address.</p>
       )}
       {error && (
-        <p className="text-[12px] mt-3" style={{ color: '#f0b26b' }}>{error}</p>
+        <Tell tone="warn" className="mt-3" short="Island not read: an outage, not a zero">{error}</Tell>
       )}
       <FinePrint className="mt-1">
         <p>Time held is what counts. Give the Island an address and it answers with what you held.</p>

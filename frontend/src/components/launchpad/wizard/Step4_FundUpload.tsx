@@ -7,11 +7,13 @@ import {
   matchCsvToFiles,
 } from '../../../lib/nftMetadata';
 import { arweaveUri } from '../../../lib/irysClient';
+import { toFixedUp } from '../../../lib/formatting';
 import { useIrysUpload } from '../../../hooks/useIrysUpload';
 import { REVENUE_DISTRIBUTOR_ADDRESS } from '../../../lib/constants';
 import type { WizardState, WizardAction } from './wizardReducer';
 import { BTN_EMERALD, LABEL } from '../launchpadConstants';
 import { ArtCard } from '../../ui/ArtCard';
+import { FinePrint } from '../../ui/FinePrint';
 
 /// Upload cost estimate overshoots slightly (20%) so dust funding covers surge
 /// pricing between quote and actual upload. Any excess is retained by Irys for
@@ -165,18 +167,20 @@ export function Step4_FundUpload({
       <ArtCard pageId="wizard" idx={0} padding="p-4">
         <label className={LABEL}>Arweave upload cost</label>
         <p className="text-emerald-400 text-2xl font-semibold mt-1">
-          {phase === 'idle' ? 'Calculating…' : `~${Number(quoteEth).toFixed(5)} ETH`}
+          {phase === 'idle' ? 'Calculating…' : `~${toFixedUp(quoteEth, 5)} ETH`}
         </p>
-        <p className="text-white/60 text-[11px] mt-1">
-          Includes {FUNDING_BUFFER_BPS / 100}% buffer for surge pricing. Dust leftover stays
-          in your Irys balance and can be reclaimed later.
-          {state.fundTxId && state.fundedBytes !== null && state.fundedBytes >= bytesToPay && (
-            <span className="text-emerald-400/80"> · Wallet already funded — retries skip funding.</span>
-          )}
-          {state.fundTxId && (state.fundedBytes === null || state.fundedBytes < bytesToPay) && (
-            <span className="text-amber-400/80"> · The file set grew since funding — a top-up tx is required.</span>
-          )}
-        </p>
+        <FinePrint summary={`Includes a ${FUNDING_BUFFER_BPS / 100}% buffer`}>
+          <p>
+            Includes {FUNDING_BUFFER_BPS / 100}% buffer for surge pricing. Dust leftover stays
+            in your Irys balance and can be reclaimed later.
+          </p>
+        </FinePrint>
+        {state.fundTxId && state.fundedBytes !== null && state.fundedBytes >= bytesToPay && (
+          <p className="text-emerald-400/80 text-[11px]">Wallet already funded — retries skip funding.</p>
+        )}
+        {state.fundTxId && (state.fundedBytes === null || state.fundedBytes < bytesToPay) && (
+          <p className="text-amber-400/80 text-[11px]">The file set grew since funding — a top-up tx is required.</p>
+        )}
       </ArtCard>
 
       {phase === 'uploading' && irys.progress.total > 0 && (

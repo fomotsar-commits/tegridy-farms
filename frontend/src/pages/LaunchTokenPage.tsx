@@ -8,6 +8,7 @@ import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { ArtImg } from '../components/ArtImg';
 import { CardArt } from '../components/ui/CardArt';
 import { FinePrint } from '../components/ui/FinePrint';
+import { Tell } from '../components/ui/Tell';
 import { shortenAddress, formatTimeAgo } from '../lib/formatting';
 import { collectTokenFacts, viemChainReader } from '../lib/launcher/collector';
 import { buildFactSheet } from '../lib/launcher/gate';
@@ -175,10 +176,10 @@ export default function LaunchTokenPage() {
         {state.phase === 'error' && (
           <StateCard tone="danger" title="Couldn’t complete the read">
             <p className="break-words">{clip(state.message)}</p>
-            <p className="mt-2 text-text-muted">
+            <Tell short="Our read failed: not a finding about the token" className="mt-2">
               Nothing below is shown because nothing was read. This is a failure of our read, not a
               finding about the token.
-            </p>
+            </Tell>
             <button onClick={() => void load()} className="btn-secondary text-[12px] px-3 py-1.5 mt-3" type="button">
               Try again
             </button>
@@ -500,12 +501,12 @@ function FactSheetSection({
             ))}
           </ul>
         ) : (
-          <p className="text-[12px] text-text-muted leading-relaxed">
+          <Tell tone="warn" short="Not enumerated: off-template, powers not inspected">
             Not enumerated. This contract is not the recognised Doppler template, so its mint,
             pause, blacklist, transfer-tax and upgrade powers were not inspected. Our gate treats
             that as disqualifying, but it is not evidence that any of those powers exist — read the
             contract on Etherscan before drawing a conclusion.
-          </p>
+          </Tell>
         )}
       </div>
 

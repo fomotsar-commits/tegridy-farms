@@ -17,7 +17,10 @@ import type { PoolSnapshot } from '../cpswap/read';
 import { getMultipleAccounts, type RawAccount } from './accounts';
 import { decodeObservationState, type ObservationStateView } from './ownPrice';
 import { POOL_INDEX_MAX, readPoolIndex, type PoolIndexRead } from './poolIndex';
-import { QUOTE_COINS, quotesFor, readPair, type QuoteCoin } from './quotes';
+import { metadataPda } from '../../launcher/solana/write/metaplex';
+import { pairingCoinOf } from './outsideCoin';
+import { QUOTE_COINS, outsideSideOf, quoteRank, quotesFor, readPair, type QuoteCoin } from './quotes';
+import { classifyToken } from './tokenSafety';
 
 /**
  * Every pool for a token, found without trusting any single address.
@@ -39,7 +42,10 @@ import { QUOTE_COINS, quotesFor, readPair, type QuoteCoin } from './quotes';
  *
  * Then, in the browser, each candidate must be owned by the pool program, decode as a
  * pool, and trade THIS token against one of those coins (`readPair`: every pool has one
- * reading, so a BAYLA/SOL pool is BAYLA's and never SOL's); its vaults must be initialized accounts of the
+ * reading, so a BAYLA/SOL pool is BAYLA's and never SOL's), or, when neither side is
+ * listed, against an OUTSIDE coin (`outsideSideOf`, owner 2026-12-15), whose mint and
+ * name record are read in the second round and must agree with what the pool records of
+ * it (outsideCoin.ts); its vaults must be initialized accounts of the
  * token programs it names (and a frozen vault is said); its fee settings are read from
  * its own config account; its own price record is read too (every pool's: it says when
  * the pool last traded, poolPast.ts). Reads cost two RPC rounds in all, however many
@@ -95,7 +101,11 @@ export type PoolEntry =
   | { kind: 'pool'; view: PoolView }
   | { kind: 'absent'; address: string }
   | { kind: 'unread'; address: string; detail: string }
-  /** A real pool, but neither side is a pairing coin (quotes.ts). Out of scope for this site. */
+  /**
+   * A real pool this site does not read: neither side is listed and the side that would be
+   * its outside pairing coin cannot be one here (it keeps back part of every transfer, or
+   * is not a token this site can use: outsideCoin.ts), or the caller read no coin for it.
+   */
   | { kind: 'other-pair'; address: string; token0Mint: string; token1Mint: string }
   | { kind: 'not-a-pool'; address: string; detail: string };
 
@@ -146,19 +156,43 @@ type DecodedPool = NonNullable<ReturnType<typeof decodePoolState>>;
 
 /**
  * The first look at a candidate address: is it one of our pools with a pairing coin at
- * all? Either an entry that ends the read, or the decoded pool (and whether it sits at
- * the launch program's address for its token) to read further. A launch pool pairs
- * with SOL: the launch program opens no other kind.
+ * all? Either an entry that ends the read, or the decoded pool (whether it sits at the
+ * launch program's address for its token, and the mint of its OUTSIDE pairing coin when
+ * neither side is listed, null otherwise) to read further. A launch pool pairs with SOL:
+ * the launch program opens no other kind.
  */
-function firstLook(address: string, a: RawAccount | null, opts: ReadPoolsOptions): { entry: PoolEntry } | { pool: DecodedPool; launchPool: boolean } {
+function firstLook(address: string, a: RawAccount | null, opts: ReadPoolsOptions): { entry: PoolEntry } | { pool: DecodedPool; launchPool: boolean; outsideQuote: string | null } {
   if (!a) return { entry: { kind: 'absent', address } };
   if (a.owner !== opts.programId.toBase58()) return { entry: { kind: 'not-a-pool', address, detail: 'the account is not owned by the pool program' } };
   const pool = decodePoolState(address, a.data);
   if (!pool) return { entry: { kind: 'not-a-pool', address, detail: 'the account does not decode as a pool' } };
   const pair = readPair(pool.token0Mint, pool.token1Mint);
-  if (!pair) return { entry: { kind: 'other-pair', address, token0Mint: pool.token0Mint, token1Mint: pool.token1Mint } };
+  if (!pair) {
+    const outside = outsideSideOf({ mint: pool.token0Mint, program: pool.token0Program }, { mint: pool.token1Mint, program: pool.token1Program });
+    if (!outside) return { entry: { kind: 'other-pair', address, token0Mint: pool.token0Mint, token1Mint: pool.token1Mint } };
+    return { pool, launchPool: false, outsideQuote: outside.quoteMint };
+  }
   const launchPool = pair.quote.native && address === poolStatePda(new PublicKey(pair.tokenMint), opts.launchProgramId).toBase58();
-  return { pool, launchPool };
+  return { pool, launchPool, outsideQuote: null };
+}
+
+/**
+ * A pool's OUTSIDE pairing coin from its mint and name record, as read: the coin, or the
+ * entry that ends the read. The mint must agree with what the pool records of that side
+ * (its decimals and its token program), or the pool is unread.
+ */
+function outsideQuoteOf(address: string, pool: DecodedPool, quoteMint: string, mint: RawAccount | null | undefined, name: RawAccount | null | undefined): QuoteCoin | PoolEntry {
+  const other: PoolEntry = { kind: 'other-pair', address, token0Mint: pool.token0Mint, token1Mint: pool.token1Mint };
+  // The caller read no coin for it (a single-pool read that does not know outside coins).
+  if (mint === undefined || name === undefined) return other;
+  if (mint === null) return { kind: 'unread', address, detail: 'the mint of one of its coins is missing' };
+  const read = pairingCoinOf(classifyToken(quoteMint, mint, name));
+  if (!read.ok) return other;
+  const is0 = quoteMint === pool.token0Mint;
+  if (read.coin.decimals !== (is0 ? pool.mint0Decimals : pool.mint1Decimals) || read.coin.program !== (is0 ? pool.token0Program : pool.token1Program)) {
+    return { kind: 'unread', address, detail: 'what the pool records of one of its coins does not match that coin’s mint' };
+  }
+  return read.coin;
 }
 
 /**
@@ -169,24 +203,41 @@ function secondLook(
   address: string,
   pool: DecodedPool,
   launchPool: boolean,
-  a: { vault0: RawAccount | null; vault1: RawAccount | null; config: RawAccount | null; observation: RawAccount | null; opts: ReadPoolsOptions },
+  outsideQuote: string | null,
+  a: {
+    vault0: RawAccount | null;
+    vault1: RawAccount | null;
+    config: RawAccount | null;
+    observation: RawAccount | null;
+    /** The outside pairing coin's mint and its Metaplex name record; undefined = not read. */
+    quoteMint?: RawAccount | null;
+    quoteName?: RawAccount | null;
+    opts: ReadPoolsOptions;
+  },
 ): PoolEntry {
   const program = a.opts.programId.toBase58();
   const t0 = tokenVault(a.vault0, pool.token0Program);
   const t1 = tokenVault(a.vault1, pool.token1Program);
   if (t0 === null || t1 === null) {
-    return { kind: 'unread', address, detail: 'a pool vault is missing, is not a working token account, or is not owned by the token program the pool names' };
+    return { kind: 'unread', address, detail: 'the pool’s own account for one of its coins is missing, is not a working token account, or is not owned by the token program the pool names' };
   }
   const reserve0 = vaultAmountWithoutFee(t0.amount, pool.protocolFeesToken0, pool.fundFeesToken0, pool.creatorFeesToken0);
   const reserve1 = vaultAmountWithoutFee(t1.amount, pool.protocolFeesToken1, pool.fundFeesToken1, pool.creatorFeesToken1);
   if (reserve0 === null || reserve1 === null) {
-    return { kind: 'unread', address, detail: 'the fees a pool owes are more than its vault holds' };
+    return { kind: 'unread', address, detail: 'the fees a pool owes are more than it holds of a coin' };
   }
   const cfgAcc = a.config;
   const config = cfgAcc && cfgAcc.owner === program ? decodeAmmConfig(pool.ammConfig, cfgAcc.data) : null;
 
-  // `firstLook` already found the reading; a pool that reached here has one.
-  const pair = readPair(pool.token0Mint, pool.token1Mint);
+  // `firstLook` already found the reading; a pool that reached here has one: a listed coin's,
+  // or its outside coin's, read now.
+  let pair = readPair(pool.token0Mint, pool.token1Mint);
+  if (!pair && outsideQuote !== null) {
+    const coin = outsideQuoteOf(address, pool, outsideQuote, a.quoteMint, a.quoteName);
+    if ('kind' in coin) return coin;
+    const quoteIsToken0 = outsideQuote === pool.token0Mint;
+    pair = { quote: coin, quoteIsToken0, tokenMint: quoteIsToken0 ? pool.token1Mint : pool.token0Mint };
+  }
   if (!pair) return { kind: 'other-pair', address, token0Mint: pool.token0Mint, token1Mint: pool.token1Mint };
   const { quote, quoteIsToken0, tokenMint } = pair;
   const { token0, token1 } = sortMints(new PublicKey(pool.token0Mint), new PublicKey(pool.token1Mint));
@@ -236,11 +287,29 @@ export function poolViewFrom(a: {
   vault1: RawAccount | null;
   config: RawAccount | null;
   observation: RawAccount | null;
+  /**
+   * For a pool of two outside coins: its pairing coin's mint and Metaplex name record
+   * (`outsidePairingReads` says which). Left out, such a pool is `other-pair`: a caller
+   * that does not read them never writes to it.
+   */
+  quoteMint?: RawAccount | null;
+  quoteName?: RawAccount | null;
   opts: ReadPoolsOptions;
 }): PoolEntry {
   const first = firstLook(a.address, a.pool, a.opts);
   if ('entry' in first) return first.entry;
-  return secondLook(a.address, first.pool, first.launchPool, a);
+  return secondLook(a.address, first.pool, first.launchPool, first.outsideQuote, a);
+}
+
+/**
+ * The two extra accounts a single-pool read needs for a pool of two outside coins: its
+ * pairing coin's mint and that mint's Metaplex name record. Empty for any other pool (or an
+ * account that is not one of our pools), so a caller can always append them to its read.
+ */
+export function outsidePairingReads(address: string, pool: RawAccount | null, opts: ReadPoolsOptions): string[] {
+  const first = firstLook(address, pool, opts);
+  if ('entry' in first || first.outsideQuote === null) return [];
+  return [first.outsideQuote, metadataPda(new PublicKey(first.outsideQuote)).toBase58()];
 }
 
 /**
@@ -259,18 +328,27 @@ export async function readPools(rpc: SolanaRpc, addresses: string[], opts: ReadP
   const chainEpoch = chainEpochOf(first[addresses.length] ?? null);
 
   const entries: PoolEntry[] = [];
-  const candidates: { i: number; pool: DecodedPool; launchPool: boolean }[] = [];
+  const candidates: { i: number; pool: DecodedPool; launchPool: boolean; outsideQuote: string | null; at: number }[] = [];
+  let at = 0;
   addresses.forEach((address, i) => {
     const look = firstLook(address, first[i] ?? null, opts);
     if ('entry' in look) return entries.push(look.entry);
     entries.push({ kind: 'unread', address, detail: 'not read yet' });
-    candidates.push({ i, pool: look.pool, launchPool: look.launchPool });
+    candidates.push({ i, pool: look.pool, launchPool: look.launchPool, outsideQuote: look.outsideQuote, at });
+    at += look.outsideQuote === null ? 4 : 6;
   });
   if (!candidates.length) return { kind: 'ok', entries, chainNow, chainEpoch };
 
   // Four accounts a pool: both vaults, its config and its price record (the record says
-  // when the pool last traded, so every pool's is read, not only the launch pool's).
-  const second = candidates.flatMap(({ pool }) => [pool.token0Vault, pool.token1Vault, pool.ammConfig, pool.observationKey]);
+  // when the pool last traded, so every pool's is read, not only the launch pool's). A pool
+  // of two outside coins adds its pairing coin's mint and name record, in the same round.
+  const second = candidates.flatMap(({ pool, outsideQuote }) => [
+    pool.token0Vault,
+    pool.token1Vault,
+    pool.ammConfig,
+    pool.observationKey,
+    ...(outsideQuote === null ? [] : [outsideQuote, metadataPda(new PublicKey(outsideQuote)).toBase58()]),
+  ]);
   let vaults: (RawAccount | null)[];
   try {
     vaults = await getMultipleAccounts(rpc, second);
@@ -280,12 +358,13 @@ export async function readPools(rpc: SolanaRpc, addresses: string[], opts: ReadP
     return { kind: 'ok', entries, chainNow, chainEpoch };
   }
 
-  candidates.forEach(({ i, pool, launchPool }, k) => {
-    entries[i] = secondLook(addresses[i]!, pool, launchPool, {
-      vault0: vaults[4 * k] ?? null,
-      vault1: vaults[4 * k + 1] ?? null,
-      config: vaults[4 * k + 2] ?? null,
-      observation: vaults[4 * k + 3] ?? null,
+  candidates.forEach(({ i, pool, launchPool, outsideQuote, at: k }) => {
+    entries[i] = secondLook(addresses[i]!, pool, launchPool, outsideQuote, {
+      vault0: vaults[k] ?? null,
+      vault1: vaults[k + 1] ?? null,
+      config: vaults[k + 2] ?? null,
+      observation: vaults[k + 3] ?? null,
+      ...(outsideQuote === null ? {} : { quoteMint: vaults[k + 4] ?? null, quoteName: vaults[k + 5] ?? null }),
       opts,
     });
   });
@@ -309,14 +388,18 @@ export interface KnownAddresses {
  * address on each fee tier for each coin the token can be paired with (`quotesFor`: a
  * pairing coin is paired only with the coins that outrank it, and SOL with none).
  */
-export function knownPoolAddresses(mint: PublicKey, programId: PublicKey, launchProgramId: PublicKey): KnownAddresses {
+export function knownPoolAddresses(mint: PublicKey, programId: PublicKey, launchProgramId: PublicKey, pairWith: readonly string[] = []): KnownAddresses {
+  const m = mint.toBase58();
+  // A coin off the list the visitor chose to pair with (the opening form): its standard
+  // address too, so an opening never aims at one already taken.
+  const extra = pairWith.filter((q) => q !== m && !quotesFor(m).some((c) => c.mint === q));
   return {
     launchPool: poolStatePda(mint, launchProgramId).toBase58(),
-    standard: quotesFor(mint.toBase58()).flatMap((quote) => {
-      const { token0, token1 } = sortMints(mint, new PublicKey(quote.mint));
+    standard: [...quotesFor(m).map((q) => q.mint), ...new Set(extra)].flatMap((quote) => {
+      const { token0, token1 } = sortMints(mint, new PublicKey(quote));
       return STANDARD_CONFIG_INDICES.map((index) => {
         const config = deriveAmmConfig(programId, index);
-        return { index, config: config.toBase58(), address: derivePool(programId, config, token0, token1).toBase58(), quote: quote.mint };
+        return { index, config: config.toBase58(), address: derivePool(programId, config, token0, token1).toBase58(), quote };
       });
     }),
   };
@@ -331,8 +414,14 @@ export interface PoolSearch {
    * first, then USDC, then BAYLA; within one coin, the deepest side of that coin first.
    */
   pools: Extract<PoolEntry, { kind: 'pool' | 'unread' }>[];
-  /** Pools holding this token against something that is not a pairing coin. */
+  /** Pools holding this token that this site does not read (`other-pair`). */
   otherPairs: number;
+  /**
+   * Pools that price ANOTHER coin in this one, where neither is listed (`outsideSideOf`
+   * made this token the pool's pairing coin): each is read and listed under that coin,
+   * so the page points there.
+   */
+  listedUnder?: { pool: string; tokenMint: string }[];
   /** This token's pools on the launch tier that are not its launch pool: read, and left out of `pools`. */
   launchTierPools: string[];
   /** What each known address held. */
@@ -386,12 +475,13 @@ export function isCreatedPool(pool: string): boolean {
 export async function findPools(
   rpc: SolanaRpc,
   mint: PublicKey,
-  opts: ReadPoolsOptions & { fetchImpl?: typeof fetch; also?: readonly string[] },
+  opts: ReadPoolsOptions & { fetchImpl?: typeof fetch; also?: readonly string[]; pairWith?: readonly string[] },
 ): Promise<PoolSearchRead> {
   const m = mint.toBase58();
-  const known = knownPoolAddresses(mint, opts.programId, opts.launchProgramId);
+  const known = knownPoolAddresses(mint, opts.programId, opts.launchProgramId, opts.pairWith);
   const index = await readPoolIndex({ mint: m }, opts.programId.toBase58(), opts.fetchImpl);
-  const named = [...new Set([known.launchPool, ...known.standard.map((s) => s.address), ...(index.kind === 'ok' ? index.pools : [])])].slice(0, MAX_CANDIDATES);
+  const extraKnown = known.standard.length - STANDARD_CONFIG_INDICES.length * quotesFor(m).length;
+  const named = [...new Set([known.launchPool, ...known.standard.map((s) => s.address), ...(index.kind === 'ok' ? index.pools : [])])].slice(0, MAX_CANDIDATES + extraKnown);
   const namedSet = new Set(named);
   const remembered = [...createdPools].filter(([pool, token]) => !namedSet.has(pool) && (token === null || token === m)).map(([pool]) => pool);
   const addresses = [...new Set([...named, ...remembered, ...(opts.also ?? [])])];
@@ -403,14 +493,19 @@ export async function findPools(
   const knownState: Record<string, PoolEntry['kind']> = {};
   const pools: PoolSearch['pools'] = [];
   const launchTierPools: string[] = [];
+  const listedUnder: NonNullable<PoolSearch['listedUnder']> = [];
   let otherPairs = 0;
   for (const e of read.entries) {
     const address = e.kind === 'pool' ? e.view.address : e.address;
     if (knownSet.has(address)) knownState[address] = e.kind;
     if (e.kind === 'pool') {
       // A pool that is ANOTHER token's (the index is not trusted to have filtered). A pool
-      // where this token is the quote coin (X/BAYLA in a search for BAYLA) is X's pool.
-      if (e.view.tokenMint !== m) continue;
+      // where this token is the quote coin (X/BAYLA in a search for BAYLA) is X's pool; when
+      // this token is an OUTSIDE pairing coin, the page points to X.
+      if (e.view.tokenMint !== m) {
+        if (e.view.quote.outside && e.view.quote.mint === m) listedUnder.push({ pool: address, tokenMint: e.view.tokenMint });
+        continue;
+      }
       if (e.view.launchTierWithoutLaunch) launchTierPools.push(address);
       else pools.push(e);
     } else if (e.kind === 'unread') {
@@ -422,15 +517,17 @@ export async function findPools(
   pools.sort((a, b) => {
     if (a.kind !== b.kind) return a.kind === 'pool' ? -1 : 1;
     if (a.kind === 'pool' && b.kind === 'pool') {
-      // Amounts of different coins are never compared: each coin's pools stay together.
-      const rank = (v: PoolView) => QUOTE_COINS.findIndex((q) => q.mint === v.quote.mint);
+      // Amounts of different coins are never compared: each coin's pools stay together,
+      // listed coins in rank order, then each outside coin's, by its address.
+      const rank = (v: PoolView) => quoteRank(v.quote.mint);
       if (rank(a.view) !== rank(b.view)) return rank(a.view) - rank(b.view);
+      if (a.view.quote.mint !== b.view.quote.mint) return a.view.quote.mint < b.view.quote.mint ? -1 : 1;
       if (a.view.quoteReserve !== b.view.quoteReserve) return a.view.quoteReserve > b.view.quoteReserve ? -1 : 1;
       return a.view.address < b.view.address ? -1 : 1;
     }
     return 0;
   });
-  return { kind: 'ok', search: { mint: m, known, index, pools, otherPairs, launchTierPools, knownState, chainNow: read.chainNow, chainEpoch: read.chainEpoch ?? null } };
+  return { kind: 'ok', search: { mint: m, known, index, pools, otherPairs, listedUnder, launchTierPools, knownState, chainNow: read.chainNow, chainEpoch: read.chainEpoch ?? null } };
 }
 
 /**
