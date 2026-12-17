@@ -30,7 +30,7 @@ const planned = () => planZap({
   inputSymbol: 'TOWELI', inputIsNative: false, amountIn: (100n * 10n ** 18n).toString(), slippageBps: 50, lockDurationSeconds: '7776000',
 }, { toTowelie: null }, 1);
 
-const hold = (over: Partial<SwapHold>): SwapHold => ({ held: false, shown: [], look: null, holdsNow: () => false, noun: 'transaction', nounNow: () => 'transaction', notSent: () => '', tellOnce: () => false, sender: () => () => {}, answered: () => {}, release: vi.fn(), ...over });
+const hold = (over: Partial<SwapHold>): SwapHold => ({ held: false, shown: [], asked: [], waiting: false, look: null, holdsNow: () => false, noun: 'transaction', nounNow: () => 'transaction', notSent: () => '', tellOnce: () => false, sender: () => Object.assign(() => {}, { asking: () => {}, refused: () => {}, unclear: () => {} }), answered: () => {}, release: vi.fn(), ...over });
 
 describe('the zap panel while a trade is unanswered', () => {
   it('says why, offers the way out, and keeps the button off', () => {

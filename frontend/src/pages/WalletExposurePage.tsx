@@ -22,6 +22,7 @@ import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { HeatCard } from '../components/HeatCard';
 import { CardArt } from '../components/ui/CardArt';
 import { FinePrint } from '../components/ui/FinePrint';
+import { Tell } from '../components/ui/Tell';
 
 // WalletExposurePage — connect a wallet, see every ERC-20 position, and read each
 // one's concentration / bundle / rug exposure from the shared detection core.
@@ -406,19 +407,29 @@ export default function WalletExposurePage() {
               </div>
 
               {discovery.kind === 'failed' && (
-                <p className="text-[12px] text-amber-300 mt-2 leading-relaxed">
+                <Tell tone="warn" className="mt-2" short="Transfer log not read. Not an empty wallet.">
                   Could not read the transfer log: {discovery.detail} A failed read, not an empty wallet.
-                </p>
+                </Tell>
               )}
 
               {discovery.kind === 'done' && (
-                <p className="text-white/55 text-[12px] mt-2 leading-relaxed">
-                  {discovery.distinct === 0
-                    ? 'The explorer returned no ERC-20 transfers for this wallet.'
-                    : `${discovery.distinct} distinct token${discovery.distinct === 1 ? '' : 's'} ever received; ${discovery.added} added to the reads below.`}
-                  {discovery.overCap && ` Only the ${DISCOVERY_CAP} most recent were added — the rest are not being read.`}
-                  {discovery.partialLog && ' The log came back full at one page, so transfers older than that page were not read.'}
-                </p>
+                <div className="mt-2">
+                  <p className="text-white/55 text-[12px] leading-relaxed m-0">
+                    {discovery.distinct === 0
+                      ? 'The explorer returned no ERC-20 transfers for this wallet.'
+                      : `${discovery.distinct} distinct token${discovery.distinct === 1 ? '' : 's'} ever received; ${discovery.added} added to the reads below.`}
+                  </p>
+                  {discovery.overCap && (
+                    <Tell tone="warn" short={`${DISCOVERY_CAP} most recent read, the rest not`}>
+                      {`Only the ${DISCOVERY_CAP} most recent were added — the rest are not being read.`}
+                    </Tell>
+                  )}
+                  {discovery.partialLog && (
+                    <Tell tone="warn" short="Older transfers not read">
+                      The log came back full at one page, so transfers older than that page were not read.
+                    </Tell>
+                  )}
+                </div>
               )}
             </div>
             {extraTokens.length > 0 && (

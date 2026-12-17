@@ -8,7 +8,8 @@ import { emptyTwins } from '../../../lib/solana/lp/poolList';
 import type { TokenSafety } from '../../../lib/solana/lp/tokenSafety';
 import { LAUNCH_TIER_POOL, type FeeTierRead, type PoolSearch, type PoolSearchRead } from '../../../lib/solana/lp/poolFinder';
 import type { OutsidePrice } from '../../../lib/solana/lp/outsidePrice';
-import { QUOTE_COINS_IN_TURN, QUOTE_COINS_OR, otherSideLine, quoteCoin, quotesFor, searchedCoinsOr } from '../../../lib/solana/lp/quotes';
+import { choosePair, type PairChoice } from '../../../lib/solana/lp/outsideCoin';
+import { QUOTE_COINS_IN_TURN, otherSideLine, quoteCoin, quotesFor, searchedCoinsOr, type QuoteCoin } from '../../../lib/solana/lp/quotes';
 import { siteTokens } from '../../../lib/solana/lp/siteTokens';
 import { useActiveBungalowId } from '../../../hooks/useActiveBungalowId';
 import { Card, Field, Notice } from '../curve/ui';
@@ -87,6 +88,8 @@ export interface PoolFinderHandle {
    * `ask.form` 'one' opens Add with one coin. The same lookup and checks as every other press.
    */
   openAdd(mint: string, ask: AddAsk): void;
+  /** A link's ?task=create: look `mint` up as a press does and end in the Open a pool form. */
+  openCreate(mint: string): void;
 }
 
 /** Is this pool in the lookup's answer, read or not? A lookup that failed lists nothing. */
@@ -126,7 +129,7 @@ const TASK_LABEL: Record<LpTask, string> = { create: 'Open a pool', add: 'Add li
 /** Each task button's index-tab letter on /pools' sheet (styles/dwg-pools.css draws it from data-n). */
 const TASK_TAB = ['A', 'B', 'C'] as const;
 const TASK_LINE: Record<LpTask, string> = {
-  create: `Pick a token. You can pair it with ${QUOTE_COINS_OR}.`,
+  create: 'Pick a token. You can pair it with any other coin.',
   add: 'Pick a token. If it has no pool yet, your deposit opens one.',
   remove: 'Shares you can take out have a Remove button under Your positions.',
 };
@@ -157,6 +160,19 @@ type SearchState =
       coins: CoinPrices;
       outsideAt: number | null;
       refreshing?: boolean;
+      /**
+       * The chain has answered and the outside price has not yet (island, answer forty-four): the
+       * first answer of a search that names its pool (`also`), so that pool's form opens on the
+       * chain's reads. The price follows in a second answer under the same key. Until then its
+       * row reads "not read yet", a wish that names no pool waits (SearchResults), and the Open
+       * a pool card is not drawn.
+       */
+      outsidePending?: true;
+      /**
+       * The coin the address asks to pair this token with (`?pair=`), as read with this lookup,
+       * and where a pool of the two opens (outsideCoin.ts `choosePair`). Absent with no `?pair=`.
+       */
+      pair?: { mint: string; choice: PairChoice };
     };
 
 /** Each pairing coin's own outside price in SOL, by its mint. */
@@ -173,8 +189,19 @@ type Done = Extract<SearchState, { status: 'done' }>;
  *
  * `also`: a pool address to read whatever the index says (a position's own pool).
  */
-function usePoolSearch(readers: LpReaders, mint: string | null, nonce: number, reloadKey: number, wantOutside: boolean, also: string | null, freshRead = false): SearchState {
-  const key = mint ? `${mint}#${nonce}#${reloadKey}#${wantOutside ? 'o' : ''}#${also ?? ''}` : null;
+function usePoolSearch(
+  readers: LpReaders,
+  mint: string | null,
+  nonce: number,
+  reloadKey: number,
+  wantOutside: boolean,
+  also: string | null,
+  freshRead = false,
+  pair: string | null = null,
+): SearchState {
+  // A pair coin is read with the token, and its pair's own pool address with the pools.
+  const pairMint = pair !== null && pair !== mint ? pair : null;
+  const key = mint ? `${mint}#${nonce}#${reloadKey}#${wantOutside ? 'o' : ''}#${also ?? ''}#${pairMint ?? ''}` : null;
   const [answer, setAnswer] = useState<{ key: string; value: Done } | null>(null);
   useEffect(() => {
     if (!mint || !key) return;
@@ -183,8 +210,16 @@ function usePoolSearch(readers: LpReaders, mint: string | null, nonce: number, r
       if (live) setAnswer({ key, value });
     };
     (async () => {
-      const [safetyMap, pools] = await Promise.all([readers.safety([mint]), also ? readers.findPools(new PublicKey(mint), [also]) : readers.findPools(new PublicKey(mint))]);
+      const [safetyMap, pools] = await Promise.all([
+        readers.safety(pairMint ? [mint, pairMint] : [mint]),
+        pairMint
+          ? readers.findPools(new PublicKey(mint), also ? [also] : undefined, [pairMint])
+          : also
+            ? readers.findPools(new PublicKey(mint), [also])
+            : readers.findPools(new PublicKey(mint)),
+      ]);
       const safety: TokenSafety = safetyMap.get(mint) ?? { kind: 'unread', mint, detail: 'no answer for this token' };
+      const pairRead = pairMint ? { mint: pairMint, choice: choosePair(safety, safetyMap.get(pairMint) ?? { kind: 'unread', mint: pairMint, detail: 'no answer for this coin' }) } : null;
       // The outside price only matters when there is a pool to compare, or (with opening
       // pools offered, `wantOutside`) an opening price to check, and a token we could
       // read; it costs two Jupiter calls, so it is not asked for otherwise.
@@ -195,7 +230,21 @@ function usePoolSearch(readers: LpReaders, mint: string | null, nonce: number, r
       // own price: two more Jupiter calls each, so it is asked only for a coin that has a
       // pool here. (An opening priced in a coin reads that coin's price in its own panel.)
       const paired = new Set(pools.kind === 'ok' ? pools.search.pools.flatMap((p) => (p.kind === 'pool' ? [p.view.quote.mint] : [])) : []);
-      const wanted = ask ? quotesFor(mint).filter((q) => !q.native && paired.has(q.mint)) : [];
+      // A coin off the list that a pool here is priced in: its price too, after the listed ones.
+      const offList = new Map<string, QuoteCoin>();
+      if (pools.kind === 'ok') for (const p of pools.search.pools) if (p.kind === 'pool' && p.view.quote.outside) offList.set(p.view.quote.mint, p.view.quote);
+      const wanted = ask ? [...quotesFor(mint).filter((q) => !q.native && paired.has(q.mint)), ...offList.values()] : [];
+      // A search that names its pool (`also`: the LP door, a position's Add more, the home card)
+      // answers as soon as the chain has, when that pool was read. The shared price list is one
+      // paced loop for everyone, and the first visitor of a quiet ten minutes waits for all of it:
+      // 54 s on 2026-12-09, with every chain read in by 3.5 s. The price is a row and no gate
+      // (answer twenty-seven), and Review reads it fresh (write/liquidity.ts). Only on a first
+      // read: a re-read keeps the answer on screen, price and all, until the whole new one lands.
+      const namedRead = also !== null && pools.kind === 'ok' && pools.search.pools.some((p) => p.kind === 'pool' && p.view.address === also);
+      if (ask && namedRead && live) {
+        const early: Done = { status: 'done', mint, safety, pools, outside: null, coins: {}, outsideAt: null, outsidePending: true, ...(pairRead ? { pair: pairRead } : {}) };
+        setAnswer((last) => (last?.value.mint === mint ? last : { key, value: early }));
+      }
       // A visitor's own Read again (`freshRead`) asks Jupiter itself; every other look, a link's
       // wish and a retry included, takes the shared list (outsidePrice.ts; answer twenty-four).
       const price = (m: string, d: number) => (freshRead ? readers.outsidePrice(m, d, { fresh: true }) : readers.outsidePrice(m, d));
@@ -204,7 +253,7 @@ function usePoolSearch(readers: LpReaders, mint: string | null, nonce: number, r
       wanted.forEach((q, i) => {
         coins[q.mint] = coinPrices[i]!;
       });
-      finish({ status: 'done', mint, safety, pools, outside, coins, outsideAt: ask ? Date.now() : null });
+      finish({ status: 'done', mint, safety, pools, outside, coins, outsideAt: ask ? Date.now() : null, ...(pairRead ? { pair: pairRead } : {}) });
     })().catch((e: unknown) => {
       const detail = e instanceof Error ? e.message : String(e);
       finish({ status: 'done', mint, safety: { kind: 'unread', mint, detail }, pools: { kind: 'unread', detail, index: { kind: 'unread', detail } }, outside: null, coins: {}, outsideAt: null });
@@ -212,7 +261,7 @@ function usePoolSearch(readers: LpReaders, mint: string | null, nonce: number, r
     return () => {
       live = false;
     };
-  }, [readers, mint, key, nonce, wantOutside, also, freshRead]);
+  }, [readers, mint, key, nonce, wantOutside, also, freshRead, pairMint]);
   if (!mint || !key) return { status: 'idle' };
   if (answer?.key === key) return answer.value;
   return answer?.value.mint === mint ? { ...answer.value, refreshing: true } : { status: 'loading', mint };
@@ -234,6 +283,8 @@ export function PoolFinder({
   only,
   doorAt,
   doorAsked = false,
+  pair = null,
+  onPair,
   ref,
 }: {
   /** For the section: a position's "Add more liquidity" starts its lookup here. */
@@ -267,6 +318,10 @@ export function PoolFinder({
   doorAt?: HTMLElement | null;
   /** The address asks for the door, and the form is not asked for yet: the door holds its place. */
   doorAsked?: boolean;
+  /** The coin the address asks to pair the token with (`?pair=`): read with every lookup. */
+  pair?: string | null;
+  /** The Open a pool form's Another coin: the coin to pair with, written to the address. */
+  onPair?: (m: string | null) => void;
 }) {
   const [input, setInput] = useState(mint ?? linkError?.raw ?? '');
   const [error, setError] = useState<string | null>(linkError?.reason ?? null);
@@ -283,7 +338,7 @@ export function PoolFinder({
   // on, and it is only ever read with its own token's lookups.
   const [extra, setExtra] = useState<{ mint: string; pool: string } | null>(null);
   // The home card's pool is read with every lookup, as a position's pool is from its press on.
-  const state = usePoolSearch(readers, mint, nonce, reloadKey, wantOutside, extra && extra.mint === mint ? extra.pool : only ?? null, freshRead);
+  const state = usePoolSearch(readers, mint, nonce, reloadKey, wantOutside, extra && extra.mint === mint ? extra.pool : only ?? null, freshRead, only ? null : pair);
   const reread = useCallback(() => again(true), [again]);
   // The home card reads again by itself when a read failed, a few times and spaced out: a busy
   // RPC answers a later ask more often than not, and the card has no field to press Find in.
@@ -422,8 +477,14 @@ export function PoolFinder({
         setTask('add');
         lookUp(next, 'add', ask.pool, { form: ask.form, quote: ask.quote, door: true, top: ask.top });
       },
+      openCreate(next) {
+        setInput(next);
+        setError(null);
+        setTask('create');
+        lookUp(next, canAdd ? 'create' : null);
+      },
     }),
-    [lookUp],
+    [lookUp, canAdd],
   );
   useEffect(() => {
     if (!asked.current || state.status === 'idle') return;
@@ -638,6 +699,7 @@ export function PoolFinder({
           onActed={spent}
           only={only}
           onRetry={reread}
+          onPair={onPair}
         />
       )}
     </>
@@ -653,6 +715,10 @@ export function PoolFinder({
 }
 
 const count = (n: number, one: string, many: string) => (n === 1 ? `One ${one}` : `${n} ${many}`);
+
+/** Pools of this token priced in a coin this site never prices a pool in (poolFinder.ts `other-pair`). */
+const otherPairsLine = (n: number) =>
+  `${count(n, 'pool pairs', 'pools pair')} this token with a coin this site never prices a pool in (one that keeps back part of every transfer, say), so ${n === 1 ? 'it is' : 'they are'} not shown.`;
 
 /** The home card's line: it shows one pool, so it speaks of that one, never of a count it does not show. */
 function announceOne(s: Extract<SearchState, { status: 'done' }>, only: string): string {
@@ -704,7 +770,10 @@ function SearchResults({
   onActed,
   only,
   onRetry,
+  onPair,
 }: {
+  /** The Open a pool form's Another coin (PoolFinder `onPair`). */
+  onPair?: (m: string | null) => void;
   /** The home card's one pool (PoolFinder `only`). */
   only?: string;
   /** The home card's Read again. */
@@ -746,8 +815,13 @@ function SearchResults({
   const mode = writes?.mode ?? 'off';
   const notes = writes?.pending.notes;
   const named = wish?.task === 'add' ? wish.pool ?? null : null;
+  // An early answer (`outsidePending`): the chain's reads without the outside price.
+  const early = state.outsidePending === true;
   const addTo = useMemo(() => {
     if (wish?.task !== 'add' || pools.kind !== 'ok' || !notes) return null;
+    // A wish that names no pool is placed by each pool's price check (`priceWarned` below),
+    // so on an early answer it waits for the price, as it always did.
+    if (early && named === null) return null;
     let warned: string | null = null;
     const quote = named === null ? wish.quote ?? null : null;
     for (const p of pools.search.pools) {
@@ -762,10 +836,12 @@ function SearchResults({
     }
     // A wish that names its pool looked at that pool alone, so it gets it whatever its price.
     return warned;
-  }, [wish, named, pools, healths, mode, gate, notes]);
+  }, [wish, named, pools, healths, mode, gate, notes, early]);
   // Waits for the gate: until it has answered, no pool can say whether it offers adding.
   const gateAnswered = writes !== null && writes.status !== 'loading' && gate !== null;
-  const due = wish && gateAnswered ? wish.n : 0;
+  // On an early answer only the pool the wish named opens, and only its form: a named pool
+  // that cannot offer adding as read (its card, `showNamed`) waits for the whole answer too.
+  const due = wish && gateAnswered && (!early || addTo !== null) ? wish.n : 0;
   const openCreate = wish && named === null && (wish.task === 'create' || addTo === null) ? due : 0;
   // The named pool cannot open its form: its card is shown instead, once.
   const showNamed = named !== null && addTo === null ? due : 0;
@@ -830,7 +906,7 @@ function SearchResults({
               </p>
               {pools.search.otherPairs > 0 && (
                 <Notice>
-                  {pools.search.otherPairs} pool(s) pair this token with something else. This site only shows pools paired with {QUOTE_COINS_OR}.
+                  {otherPairsLine(pools.search.otherPairs)}
                 </Notice>
               )}
             </Card>
@@ -865,7 +941,7 @@ function SearchResults({
           {/* The notes under the list, at the cards' size (a Notice sets no size of its own). */}
           {!only && pools.search.pools.length > 0 && pools.search.otherPairs > 0 && (
             <div className="text-[12px] leading-relaxed">
-              <Notice>{pools.search.otherPairs} more pool(s) pair this token with something other than {QUOTE_COINS_OR} and are not shown.</Notice>
+              <Notice>{otherPairsLine(pools.search.otherPairs)}</Notice>
             </div>
           )}
           {!only && pools.search.launchTierPools.length > 0 && (
@@ -875,16 +951,33 @@ function SearchResults({
               </Notice>
             </div>
           )}
+          {/* Pools priced in this token, a coin off the list: each is another token's pool, listed on its page. */}
+          {!only && (pools.search.listedUnder?.length ?? 0) > 0 && (
+            <div data-testid="lp-listed-under" className="text-[12px] leading-relaxed">
+              <Notice>
+                {count(pools.search.listedUnder!.length, 'pool is', 'pools are')} priced in this token. Each is listed under its other coin:{' '}
+                {pools.search.listedUnder!.map((u, i) => (
+                  <span key={u.pool}>
+                    {i > 0 && ', '}
+                    <Link className="underline font-mono [overflow-wrap:anywhere]" to={`/pools?mint=${u.tokenMint}`}>
+                      {u.tokenMint}
+                    </Link>
+                  </span>
+                ))}
+                .
+              </Notice>
+            </div>
+          )}
           {/* With pools listed there is no "no pools" sentence to carry it, so it is said under the list,
               once: the Open a pool card below does not say it again. */}
           {pools.search.pools.length > 0 && otherSide && (
             <div data-testid="lp-other-side" className="text-[12px] leading-relaxed">
-              <Notice>{otherSide}</Notice>
+              <Notice short="Other pairs open from the other coin">{otherSide}</Notice>
             </div>
           )}
         </div>
       )}
-      {!only && <CreatePoolCard
+      {!only && !state.outsidePending && <CreatePoolCard
         mint={mint}
         safety={safety}
         decimals={decimals}
@@ -898,6 +991,8 @@ function SearchResults({
         refreshing={state.refreshing === true}
         openNow={openCreate}
         onActed={onActed}
+        pairChoice={state.pair ?? null}
+        onPair={onPair}
       />}
     </div>
   );

@@ -1,7 +1,7 @@
 // The Swap tab's money line on every chain (owner ruling 2026-11-15): the venue fee lands in that
 // chain's treasury Safe, after the referral share where the chain has a ReferralSplitter.
 import { describe, it, expect, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
+import { render, cleanup, screen } from '@testing-library/react';
 import { SwapFeeLine } from './EvmSwapPanel';
 import { getChainConfig } from '../../lib/chains/registry';
 import { universalRouterOn } from '../../lib/evm/universalRouter';
@@ -18,7 +18,8 @@ const lineOn = (chainId: number) => {
       referral={config.contracts.referralSplitter != null}
     />,
   );
-  return container.querySelector('[data-testid="swap-fee-line"]')?.textContent ?? '';
+  // The whole sentence, one press away: the short line in view is checked on its own below.
+  return container.querySelector('[data-testid="swap-fee-line"] .tell-full')?.textContent ?? '';
 };
 
 describe('SwapFeeLine', () => {
@@ -38,6 +39,14 @@ describe('SwapFeeLine', () => {
     expect(lineOn(4663)).toBe(
       "Where the fee goes on Robinhood Chain. A swap through our pools pays the venue its fee (the quote shows it before you sign), which goes to the venue's treasury on Robinhood Chain. A swap routed to Uniswap pays the venue nothing.",
     );
+  });
+
+  it('in view with the drop-down closed: who pays the venue its fee, and that Uniswap pays none', () => {
+    render(<SwapFeeLine name="Base" islandV3 referral={false} />);
+    expect(screen.getByText('Our pools and island V3 pools pay the venue its fee; Uniswap V2 pays none')).toBeInTheDocument();
+    cleanup();
+    render(<SwapFeeLine name="Ethereum" islandV3={false} referral />);
+    expect(screen.getByText('Our pools pay the venue its fee; Uniswap pays none')).toBeInTheDocument();
   });
 
   it('never names stakers, the old fee Safe, or an em dash', () => {

@@ -3,8 +3,8 @@
  * nothing. tokenSafety.ts re-exports every one, so each is still read from there.
  *
  * WHY A MODULE OF THEIR OWN. quotes.ts builds its rows from these at load, and
- * tokenSafety.ts names the pairing coins in its copy from quotes.ts (`QUOTE_COINS_OR`).
- * Kept in tokenSafety.ts, that is an import cycle: a page that loaded tokenSafety.ts
+ * tokenSafety.ts once named the pairing coins in its copy from quotes.ts (`QUOTE_COINS_OR`).
+ * Kept in tokenSafety.ts, that was an import cycle: a page that loaded tokenSafety.ts
  * first built every quote row with an undefined mint.
  */
 

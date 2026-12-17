@@ -39,7 +39,7 @@ vi.mock('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }
 // that was free to drift from `LaunchBuyParams` without anything noticing.
 const buyOneClick = vi.fn<(params: LaunchBuyParams) => Promise<string>>(async () => '0xbatchid');
 // A buy asks the shared pending-trade hold; its own tests are LaunchBuyPanel.pendingHold.test.tsx.
-const noHold = { held: false, shown: [], look: null, holdsNow: () => false, noun: 'swap', notSent: () => '', sender: () => () => {}, answered: () => {}, release: () => {} };
+const noHold = { held: false, waiting: false, shown: [], asked: [], look: null, holdsNow: () => false, noun: 'swap', notSent: () => '', sender: () => () => {}, answered: () => {}, release: () => {} };
 const hookState = { canBatch: true, buyOneClick, hold: noHold };
 vi.mock('../../hooks/useOneClickLaunchBuy', () => ({ useOneClickLaunchBuy: () => hookState }));
 

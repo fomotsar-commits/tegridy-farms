@@ -5,6 +5,7 @@ import { clockFor, holdersFor, raiseReceipt, settleReceipt } from '../../../lib/
 import { SOLANA_FEE_ACCOUNT } from '../../../lib/solana';
 import type { PoolView } from '../../../lib/solana/lp/poolFinder';
 import { settleAddReceipt, type FeeRoute, type ReceiptRpc } from '../../../lib/solana/receiptRead';
+import { countLandedLpAdd } from '../../../lib/solana/landedCounts';
 import type { LpReaders } from './readers';
 
 /**
@@ -23,6 +24,8 @@ export function raiseAddReceipt(
 ): void {
   const { view } = a;
   const island = bungalowByAddress('solana', view.tokenMint) !== null;
+  // Every landed add is counted here: by the coin's own ticker (never "tokens" or a copy's), and with one coin or both.
+  countLandedLpAdd({ token: { mint: view.tokenMint, symbol: a.named ? a.ticker : null }, pairing: view.quote, oneCoin: a.leg !== undefined });
   raiseReceipt({
     signature,
     explorerUrl: `https://solscan.io/tx/${signature}`,
@@ -31,6 +34,7 @@ export function raiseAddReceipt(
     coin: { symbol: a.ticker, mint: view.tokenMint },
     island,
     pairing: view.quote.symbol,
+    pool: view.address,
     unnamed: !a.named,
     title: null,
     under: RECEIPT_WORDS.addedTo(view.quote.symbol, a.ticker),

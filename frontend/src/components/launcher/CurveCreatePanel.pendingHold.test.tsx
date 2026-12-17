@@ -38,13 +38,14 @@ vi.mock('../../lib/heat/heatClient', () => ({
 
 import { TransactionReceiptNotFoundError } from 'viem';
 import { CurveCreatePanel } from './CurveCreatePanel';
+import { readPendingSwaps } from '../../lib/evm/pendingSwap';
 
 const LAUNCHER = ('0x' + '1'.repeat(40)) as `0x${string}`;
 const MAKER = '0x71be63f3384f5fb98995898a86b02fb2426c5788';
 const HASH = `0x${'ab'.repeat(32)}`;
 const KEY = `tegridy:swap-pending:v1:1:${MAKER}`;
 const held = JSON.stringify([{ hash: HASH, nonce: 5, what: 'Create TWLJR with 0.5 ETH', sentAt: Date.now(), other: true }]);
-const notes = () => JSON.parse(localStorage.getItem(KEY) ?? '[]') as { hash: string; what: string; other?: boolean }[];
+const notes = () => [...readPendingSwaps(KEY)];
 
 function reading() {
   const now = Math.floor(Date.now() / 1000);

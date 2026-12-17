@@ -19,6 +19,8 @@ interface Props {
   onChainOutputFormatted?: string;
   /** A swap this wallet sent is not answered yet: no order is signed beside it. */
   held?: boolean;
+  /** The held button's words, from the hold. */
+  heldLabel?: string;
   /** The same, read at the moment of signing: another tab can send one after the press. */
   holdsNow?: () => boolean;
   /** What is unanswered, in the hold's own word. */
@@ -33,7 +35,7 @@ const QUOTE_DEBOUNCE_MS = 700;
  * nothing). Shows a CoW quote only when one comes back, sells ERC-20s only, and sits
  * next to the on-chain quote so the choice is visible.
  */
-export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChainOutputFormatted, held = false, holdsNow, heldNoun = 'swap' }: Props) {
+export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChainOutputFormatted, held = false, heldNoun = 'swap', heldLabel = `Waiting for your earlier ${heldNoun}`, holdsNow }: Props) {
   const { isConnected } = useAccount();
   const chainId = useChainId();
   const cow = useCowSwap();
@@ -131,7 +133,7 @@ export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChai
       {/* Self-gated states — honest, never a fake number. */}
       {isNativeSell ? (
         <p className="mt-2 text-[10px] text-amber-300" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.8)' }}>
-          CoW sells ERC-20s. Wrap ETH to WETH (Liquidity tab) to route this trade through CoW.
+          CoW sells WETH, not ETH. Wrap it first (Liquidity tab).
         </p>
       ) : !isConnected ? (
         <p className="mt-2 text-[10px] text-white/60">Connect your wallet to price a CoW swap.</p>
@@ -182,7 +184,7 @@ export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChai
             className="mt-2 w-full py-2.5 min-h-[40px] rounded-lg text-[12px] font-semibold text-white transition-all disabled:opacity-50"
             style={{ background: 'var(--color-stan)', border: '1px solid var(--color-stan)' }}
           >
-            {held ? `Waiting for your earlier ${heldNoun}` : cow.isPlacing ? 'Placing on CoW…' : 'Swap via CoW'}
+            {held ? heldLabel : cow.isPlacing ? 'Placing on CoW…' : 'Swap via CoW'}
           </button>
         </>
       )}

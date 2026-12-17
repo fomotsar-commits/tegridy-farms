@@ -53,7 +53,7 @@ describe('the pairing coins', () => {
     expect(new Set(QUOTE_COINS.map((q) => q.mint)).size).toBe(7);
     expect(ISLAND_QUOTES).toEqual([BAYLA_QUOTE, BOBO_QUOTE, SOY_QUOTE, BRAINLET_QUOTE, RIZZ_QUOTE]);
     expect(QUOTE_COINS_OR).toBe('SOL, USDC, BAYLA, BOBO, SOY, BRAINLET or RIZZ');
-    expect(QUOTE_COINS_IN_TURN).toBe('SOL pools first, then USDC, then BAYLA, then BOBO, then SOY, then BRAINLET, then RIZZ');
+    expect(QUOTE_COINS_IN_TURN).toBe('SOL pools first, then USDC, then BAYLA, then BOBO, then SOY, then BRAINLET, then RIZZ, then any other coin');
   });
 
   // Spec 2026-11-14 (rule 12): a coin is only ever APPENDED. The earlier of two coins is a

@@ -13,8 +13,27 @@
 //     other side at that price would let anyone make the total say anything.
 //   - Ethereum, Base and Robinhood: every pair our factories made (the first one, and the one
 //     that charges to open a pool, where new pools open) that holds WETH, at twice it.
-// Only those coins add dollars, so pools of worthless tokens add nothing: the figure moves
-// only when SOL, USDC, an island coin or ETH really sit in our pools.
+// Only those coins add dollars in a pool that holds one, so a junk token beside them adds
+// nothing: the figure moves only when SOL, USDC, an island coin or ETH really sit in our pools.
+//
+// THE OUTSIDE PAIRS (owner, 2026-12-15: "i want to be able to pair any token with any token
+// when opening a pool"): a Solana pool, on either program, that holds none of those coins.
+//   - Each side counts on its own, at its coin's market price on Jupiter, by the same rule as
+//     an island coin (PRICES below): only while Jupiter reports MARKET_DEPTH_USD or more of
+//     liquidity beside the price. A side with no such price counts nothing. Never doubled:
+//     doubling one side is pricing the other at our own pool's ratio, which anyone sets. So a
+//     pool of one priced coin and one unpriced token is worth its priced side alone, and a pool
+//     of two priced coins both sides at their market prices.
+//   - Each such coin adds at most the liquidity Jupiter reports for it, all its pools together.
+//     Anyone can mint a token, give it $5,000 of liquidity somewhere, and put a billion of it in
+//     a pool here: at the market price that would be any figure they liked.
+//   - At most MAX_OUTSIDE_COINS coins are priced a read (one Jupiter read of ids), those in the
+//     most such pools first: anyone can open pools of new tokens, and Jupiter's key is shared by
+//     the whole site. A coin past the cut counts nothing that minute.
+//   - A token with no price is the normal case, not an outage, so it never makes the answer
+//     partial. Jupiter not answering does: the pools it would value are left out and counted.
+//   - Never named in `poolCoins`: a $200 pool of two coins we do not quote is no reason for the
+//     swap to list either as ours.
 //
 // THE COINS WITH A $200 POOL (`poolCoins`, POOL_COIN_USD): each Solana pool's other coin, with
 // the worth of its deepest pool here, for the swap's list of the venue's own coins. Read from the
@@ -221,6 +240,8 @@ const GLOBAL = { limit: 60, windowSec: 60, identifier: "venue-tvl" };
 
 /** The island's coins: every pairing coin after SOL and USDC, each at its market price (PRICES above). */
 const ISLAND_MINTS = Object.freeze(QUOTE_COINS.slice(2).map((c) => c.mint));
+/** The most outside coins priced a read (THE OUTSIDE PAIRS above): one Jupiter read's worth of ids, so at most one more read a minute. */
+export const MAX_OUTSIDE_COINS = PRICE_IDS_MAX;
 /** BAYLA's token program, as the pairing-coin table has it (readPumpBayla). */
 const BAYLA_PROGRAM = QUOTE_COINS.find((c) => c.mint === BAYLA_MINT).program;
 
@@ -292,7 +313,11 @@ async function scanPrograms(layout, fetchImpl) {
   });
 }
 
-/** Each vault's balance in whole coins, checked to hold the coin under the coin's own token program. */
+/**
+ * Each vault's balance in whole coins, checked to hold the coin under the coin's own token
+ * program. An outside coin's program is not known here (`program: null`): its vault must be
+ * under one of the two token programs, and hold the coin.
+ */
 async function readVaults(wanted, fetchImpl) {
   const keys = [...wanted.keys()];
   const out = new Map();
@@ -305,7 +330,8 @@ async function readVaults(wanted, fetchImpl) {
       const info = acc?.data?.parsed?.info;
       const amount = info?.tokenAmount?.amount;
       const decimals = info?.tokenAmount?.decimals;
-      if (!acc || acc.owner !== coin.program || info?.mint !== coin.mint || typeof amount !== "string" || !/^\d+$/.test(amount) || !Number.isInteger(decimals)) {
+      const programOk = coin.program === null ? TOKEN_PROGRAMS.has(acc?.owner) : acc?.owner === coin.program;
+      if (!acc || !programOk || info?.mint !== coin.mint || typeof amount !== "string" || !/^\d+$/.test(amount) || !Number.isInteger(decimals)) {
         throw new Error(`vault ${chunk[j]} does not read as a ${coin.symbol} account`);
       }
       out.set(chunk[j], Number(amount) / 10 ** decimals);
@@ -325,6 +351,9 @@ async function readVaults(wanted, fetchImpl) {
  * A pool priced in a delisted coin (a row's `delisted`, as quotes.ts has it: the pool is
  * withdraw-only, a swap in it is refused) still counts toward the total, the money is still in
  * it, but names no coin for `poolCoins`. `coins` is the pairing coins in rank order (tests only).
+ *
+ * A pool holding none of them is an outside pair (THE OUTSIDE PAIRS above): each side at its
+ * coin's market price when it clears the depth bar, each coin at most its market's depth.
  */
 export async function readSolana({ fetchImpl, priceOf, marketPrices, coins = QUOTE_COINS }) {
   const coinByMint = new Map(coins.map((c, rank) => [c.mint, { ...c, rank }]));
@@ -334,12 +363,16 @@ export async function readSolana({ fetchImpl, priceOf, marketPrices, coins = QUO
   // What each pool counts: the cp-swap pool its top coin, doubled; a range pool every coin.
   const counted = [];
   const wanted = new Map();
+  const outside = []; // each outside pair's two sides, valued once their coins' prices are read
   const baylaSol = []; // the BAYLA vault of each BAYLA/SOL pool, on either program: the liberation bar's side
   programs.forEach((pools, p) => {
     const { doubled } = SOLANA_PROGRAMS[p];
     for (const pool of pools) {
       const coinSides = pool.sides.filter((s) => coinByMint.has(s.mint));
-      if (!coinSides.length) continue;
+      if (!coinSides.length) {
+        if (pool.sides[0].mint !== pool.sides[1].mint) outside.push(pool.sides);
+        continue;
+      }
       const baylaSide = pool.sides.find((s) => s.mint === BAYLA_MINT);
       if (baylaSide && pool.sides.some((s) => s.mint === sol.mint)) baylaSol.push(baylaSide.vault);
       // The coin the pool is priced in: the highest-ranked one it holds (pool-index.js's rule).
@@ -358,21 +391,32 @@ export async function readSolana({ fetchImpl, priceOf, marketPrices, coins = QUO
   // Each BAYLA/SOL vault is read above: both are pairing coins, so both sides of the pool are counted.
   const bayla = baylaSol.reduce((sum, vault) => sum + held.get(vault), 0);
 
-  if (!counted.length) return { usd: 0, pools: 0, unvalued: 0, poolCoins: [], bayla };
-  const usd = { [sol.mint]: await priceOf("SOL"), [usdc.mint]: 1 };
-  // The island coins at their market price, asked only when a pool is valued in one.
+  if (!counted.length && !outside.length) return { usd: 0, pools: 0, unvalued: 0, poolCoins: [], bayla };
+  const usd = { [usdc.mint]: 1 };
+  if (counted.length) usd[sol.mint] = await priceOf("SOL");
+  // The outside coins priced this read: those in the most outside pairs first (THE OUTSIDE PAIRS above).
+  const outsideAsked = outsideCoinsToPrice(outside);
+  const depth = new Map(); // an outside coin -> the liquidity Jupiter reports for it
+  // The island coins at their market price, asked only when a pool is valued in one, and
+  // the outside coins in the same read. Jupiter failing nulls `poolCoins` only when an island
+  // coin was asked, as before: a failure that cost only the outside pairs is theirs alone.
+  const needIsland = counted.some((c) => c.sides.some((s) => !(s.mint in usd)));
+  const priceIds = [...(needIsland ? islandMints : []), ...outsideAsked];
   let islandUnread = false;
-  if (counted.some((c) => c.sides.some((s) => !(s.mint in usd)))) {
+  let outsideUnread = false;
+  if (priceIds.length) {
     let market = new Map();
     try {
-      market = await marketPrices("solana", islandMints);
+      market = await marketPrices("solana", priceIds);
     } catch (err) {
-      islandUnread = true;
+      islandUnread = needIsland;
+      outsideUnread = true;
       console.error("[venue-tvl] island coin prices not read:", logSafe(err));
     }
-    for (const mint of islandMints) {
+    for (const mint of priceIds) {
       const m = market.get(mint);
       usd[mint] = m && m.liquidity >= MARKET_DEPTH_USD ? m.usd : null;
+      if (m && m.liquidity >= MARKET_DEPTH_USD) depth.set(mint, m.liquidity);
     }
   }
 
@@ -393,7 +437,55 @@ export async function readSolana({ fetchImpl, priceOf, marketPrices, coins = QUO
     .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
     .slice(0, MAX_POOL_COINS)
     .map(([mint, worth]) => ({ mint, usd: Math.round(worth * 100) / 100 }));
-  return { usd: total, pools: counted.length - unvalued, unvalued, poolCoins: islandUnread ? null : poolCoins, bayla };
+  const out = await valueOutside(outside, outsideAsked, usd, depth, outsideUnread, fetchImpl);
+  return { usd: total + out.usd, pools: counted.length - unvalued + out.pools, unvalued: unvalued + out.unvalued, poolCoins: islandUnread ? null : poolCoins, bayla };
+}
+
+/**
+ * The outside coins to price, at most MAX_OUTSIDE_COINS: those in the most outside pairs
+ * first, then by mint. Anyone can open pools of new tokens, so the order only decides which
+ * coin a flood leaves unpriced, and an unpriced coin adds nothing: the cut can only lower the
+ * total, never raise it.
+ */
+function outsideCoinsToPrice(outside) {
+  const pools = new Map();
+  for (const sides of outside) for (const s of sides) pools.set(s.mint, (pools.get(s.mint) ?? 0) + 1);
+  return [...pools]
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+    .slice(0, MAX_OUTSIDE_COINS)
+    .map(([mint]) => mint);
+}
+
+/**
+ * The outside pairs, valued (THE OUTSIDE PAIRS above): `{ usd, pools, unvalued }`. A side
+ * counts at its coin's market price when it has one (`usd`, already held to the depth bar),
+ * never doubled; a side without one counts nothing. Each coin's dollars, all its pools
+ * together, are at most its market's depth. Only priced sides' vaults are read. While Jupiter
+ * could not be read (`unread`), every outside pair with a coin that was asked about is left
+ * out and counted in `unvalued`. `pools` counts those with a priced side.
+ */
+async function valueOutside(outside, asked, usd, depth, unread, fetchImpl) {
+  const askedSet = new Set(asked);
+  const wanted = new Map();
+  let pools = 0;
+  let unvalued = 0;
+  for (const sides of outside) {
+    if (unread) {
+      if (sides.some((s) => askedSet.has(s.mint))) unvalued++;
+      continue;
+    }
+    const priced = sides.filter((s) => usd[s.mint] > 0);
+    if (!priced.length) continue;
+    pools++;
+    for (const s of priced) wanted.set(s.vault, { symbol: s.mint, mint: s.mint, program: null });
+  }
+  if (!wanted.size) return { usd: 0, pools, unvalued };
+  const held = await readVaults(wanted, fetchImpl);
+  const byCoin = new Map();
+  for (const [vault, coin] of wanted) byCoin.set(coin.mint, (byCoin.get(coin.mint) ?? 0) + held.get(vault) * usd[coin.mint]);
+  let total = 0;
+  for (const [mint, worth] of byCoin) total += Math.min(worth, depth.get(mint));
+  return { usd: total, pools, unvalued };
 }
 
 /** The BAYLA in her pump.fun pool, in whole coins. Throws unless the vault is the pool's own BAYLA account. */

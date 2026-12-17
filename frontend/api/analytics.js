@@ -46,6 +46,7 @@ import { createClient } from "@supabase/supabase-js";
 import { checkRateLimit } from "./_lib/ratelimit.js";
 import { logSafe } from "./_lib/logSafe.js";
 import { purgeExpiredAnalyticsEvents } from "./_lib/errorPurge.js";
+import { containsAddress } from "./_lib/addressShape.js";
 
 // The client batches up to 200 events; each is small. 64 KB is generous for a
 // full batch and still bounds a hostile caller.
@@ -91,35 +92,11 @@ function setCors(req, res) {
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
 }
 
-const EVM_ADDRESS = /0x[a-fA-F0-9]{40}/;
-// Whole-value base58 test. Anchored, so a long ordinary string containing a
-// 32-char alphanumeric run does NOT trip it — that substring behaviour is
-// exactly why this check lives here and not in a database CHECK constraint.
-const SOLANA_PUBKEY = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-
-/**
- * True if any string anywhere in `value` looks like a wallet address.
- * Walks nested objects/arrays because `properties` is caller-shaped.
- * Exported for tests — the privacy promise is the thing most worth pinning.
- */
-export function containsAddress(value, depth = 0) {
-  if (depth > 6) return false; // bounded: a hostile payload can nest arbitrarily
-  if (typeof value === "string") {
-    return EVM_ADDRESS.test(value) || SOLANA_PUBKEY.test(value.trim());
-  }
-  if (Array.isArray(value)) return value.some((v) => containsAddress(v, depth + 1));
-  if (value && typeof value === "object") {
-    // AUDIT FIX TF-034: scan KEYS as well as values. `properties` is
-    // caller-shaped, so an address can just as easily be a key
-    // (`{"0xabc…": 1}`) as a value — and a key-only address used to sail
-    // straight through this gate into the analytics table.
-    return (
-      Object.keys(value).some((k) => containsAddress(k, depth + 1)) ||
-      Object.values(value).some((v) => containsAddress(v, depth + 1))
-    );
-  }
-  return false;
-}
+// The rule lives in _lib/addressShape.js, shared with the browser's track(), which
+// drops such an event before it is sent. Keys are scanned too (TF-034). The base58
+// test is whole-value, which is why it lives here and not in a database CHECK.
+// Re-exported for the tests here: the privacy promise is the thing most worth pinning.
+export { containsAddress };
 
 const MAX_EVENTS_PER_BATCH = 200;
 

@@ -109,7 +109,7 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/dashboard');
   state.limit = [];
   state.dca = [];
-  state.hold = { held: true, shown: [note], look: null, noun: 'swap', nounNow: () => 'swap', holdsNow: () => true, notSent: () => '', tellOnce: () => false, sender: () => () => {}, answered: () => {}, release: () => {} };
+  state.hold = { held: true, waiting: true, shown: [note], asked: [], look: null, noun: 'swap', nounNow: () => 'swap', holdsNow: () => true, notSent: () => '', tellOnce: () => false, sender: () => () => {}, answered: () => {}, release: () => {} };
 });
 afterEach(() => {
   window.localStorage.removeItem(BUNGALOW_STORAGE_KEY);

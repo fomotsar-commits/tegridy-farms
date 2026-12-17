@@ -6,7 +6,7 @@ import { LITTLE_MONEY_TEXT, byWorth, marketGap, offersRestart, pairSwapLink, poo
 import { PRICE_TOLERANCE, poolPricePerToken } from '../../../lib/solana/lp/poolHealth';
 import { quoteText, tokenText, turnedDiff, usdText } from '../../../lib/solana/lp/format';
 import { pairLabel, siteNamed, tokenTicker } from '../../../lib/solana/lp/identity';
-import { QUOTE_COINS_IN_TURN, QUOTE_COINS_OR, searchedCoinsOr, type QuoteCoin } from '../../../lib/solana/lp/quotes';
+import { QUOTE_COINS_IN_TURN, searchedCoinsOr, type QuoteCoin } from '../../../lib/solana/lp/quotes';
 import { everyPoolSearch, pricedInPools } from '../../../lib/solana/lp/pricedIn';
 import { feeSplitText } from '../../../lib/solana/cpswap/venue';
 import { publishFieldPools, setFieldHot, setFieldView, useFieldHot } from '../../../lib/solana/lp/fieldStore';
@@ -15,6 +15,7 @@ import { waterLevel } from '../../dwg/tankFarm';
 import { Card, Notice } from '../curve/ui';
 import { CardArt } from '../../ui/CardArt';
 import { CoinName } from '../../ui/CoinName';
+import { Tell } from '../../ui/Tell';
 import { FinePrint } from '../../ui/FinePrint';
 import type { LpReaders } from './readers';
 import { useLivePoolList } from './usePoolList';
@@ -92,7 +93,9 @@ export function VenuePoolList({
             <p className="text-white/70 text-[13px]">Reading the pools from the chain…</p>
           ) : read.kind === 'unread' ? (
             <>
-              <Notice tone="warn">Not read just now. That does not mean there are none: search a token above.</Notice>
+              <Notice tone="warn" short="Pools not read: search a token">
+                Not read just now. That does not mean there are none: search a token above.
+              </Notice>
               <FinePrint summary="Why">
                 <p>{read.detail}</p>
               </FinePrint>
@@ -119,13 +122,13 @@ export function VenuePoolList({
             ) : (
               <>
                 <p>
-                  Our pool index names every pool paired with {QUOTE_COINS_OR}, and each one is then read and checked on chain. Past what the
+                  Our pool index names every pool on this venue, and each one is then read and checked on chain. Past what the
                   list can hold it shows the deepest, and a search finds the rest. The dollars beside a pair are what the pool holds at
                   Jupiter’s listed prices, the read the Arbitrage card below is stamped with; a coin Jupiter does not price gets none.
                 </p>
                 <p>
-                  The pools with the most money in come first. A pool priced over {PRICE_TOLERANCE * 100}% below Jupiter is ranked by its{' '}
-                  {QUOTE_COINS_OR} side, since anyone can print more of their own coin, and a coin Jupiter does not price is counted at the
+                  The pools with the most money in come first. A pool priced over {PRICE_TOLERANCE * 100}% below Jupiter is ranked by the coin it is
+                  priced in, since anyone can print more of their own coin, and a coin Jupiter does not price is counted at the
                   pool’s own price. Until Jupiter’s prices are read, {QUOTE_COINS_IN_TURN}, the deepest of each first.
                 </p>
               </>
@@ -270,19 +273,19 @@ function PoolRows({
       )}
       {/* No price tag on any row would otherwise read as every price agreeing. */}
       {pools.length > 0 && prices?.kind === 'unread' && (
-        <p data-testid="lp-all-pools-prices-unread" className="text-amber-300/90 text-[12.5px]">
+        <Tell testId="lp-all-pools-prices-unread" tone="warn" short="Jupiter prices not read: no gaps marked">
           Jupiter’s prices could not be read just now, so no row is marked for a price gap.
-        </p>
+        </Tell>
       )}
       {unread > 0 && <Notice tone="warn">{unread === 1 ? 'One more pool' : `${unread} more pools`} could not be read just now.</Notice>}
       {/* The index flags only that SOME coin had more pools than it holds, not which (pool-index.js `answerAll`): a coin's
           own flag is phase-2 work, so the "Priced in" list says one MAY be missing, never that there are more of its coin's. */}
       {truncated && (
-        <p data-testid="lp-all-pools-truncated" className="text-amber-300/90 text-[12.5px]">
+        <Tell testId="lp-all-pools-truncated" tone="warn" short={pricedIn ? `A ${pricedIn.symbol} pool may be missing` : 'More pools than this list holds'}>
           {pricedIn
             ? `The pool index could not hold every pool, so one priced in ${pricedIn.symbol} may be missing. Search its token above.`
             : 'There are more pools than this list holds. Search a token above to find the rest.'}
-        </p>
+        </Tell>
       )}
     </div>
   );
@@ -311,7 +314,7 @@ function PoolRow({
   const tokenDecimals = tokenDecimalsOf(view);
   // Our coins and the pairing coins by the site's own name; any other coin by its own ticker (identity.ts).
   const symbol = tokenTicker(view.tokenMint, safety);
-  const price = poolPricePerToken(view.snapshot, view.tokenMint, tokenDecimals);
+  const price = poolPricePerToken(view.snapshot, view.tokenMint, tokenDecimals, view.quote);
   const label = pairLabel(view, safety);
   // The gap is said the way round the row's price is (PriceFlip), as the pool's card says it.
   const gap = usd ? marketGap(view, usd) : null;
@@ -334,8 +337,8 @@ function PoolRow({
       className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg px-3 py-2.5"
       style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.12)' }}
     >
-      {/* On a phone the text takes the whole width and the buttons wrap below it; beside them it was squeezed to half. */}
-      <div className="min-w-0 grow basis-full space-y-0.5 sm:basis-0">
+      {/* Where the buttons do not fit beside 280px of text, they wrap below it: by the card's width, as the home's column is narrow on a desktop too. */}
+      <div className="min-w-0 grow basis-[280px] space-y-0.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
           <p className="text-white font-semibold text-[14px]">{label}</p>
           {worth !== null && (

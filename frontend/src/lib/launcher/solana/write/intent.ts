@@ -321,14 +321,18 @@ function ata(ix: TransactionInstruction, ctx: IntentContext): IntentStep {
 }
 
 /**
- * The pool's pairing coin, looked up AGAIN in the site's own list (quotes.ts) by the
- * mint the pins name, and checked against the pins: it must be the row itself, and it
- * must sit on the side the pins say, under the program the pins say. So a pin can never
- * name a coin of its own, and nothing below trusts `pins.quote` for a program or a flag.
+ * The pool's pairing coin, checked against the pins. A LISTED coin is looked up AGAIN in
+ * the site's own list (quotes.ts) by the mint the pins name: it must be the row itself. An
+ * OUTSIDE coin (owner 2026-12-15) has no row: the builder read it from its own mint at
+ * Review (outsideCoin.ts), and here it must still be no listed coin, not native, never
+ * delisted, under one of the two token programs, and the side of this pair the site reads
+ * as its pairing coin (`outsideSideOf`, with both programs as pinned). Either way it must
+ * sit on the side the pins say, under the program the pins say, so nothing below trusts
+ * `pins.quote` for a program or a flag the pool itself does not carry.
  */
 function pinnedQuote(ctx: { pins: Pick<PoolPins, 'quote' | 'quoteIsToken0' | 'token0Mint' | 'token1Mint' | 'token0Program' | 'token1Program' | 'tokenMint' | 'tokenProgram'> }): QuoteCoin {
   const p = ctx.pins;
-  const q = quoteCoin(p.quote.mint);
+  const q = p.quote.outside === true ? outsidePinned(p) : quoteCoin(p.quote.mint);
   if (!q || q.program !== p.quote.program || q.native !== p.quote.native || q.decimals !== p.quote.decimals) {
     return refuse('the pool is paired with a coin this site does not build for');
   }
@@ -337,6 +341,14 @@ function pinnedQuote(ctx: { pins: Pick<PoolPins, 'quote' | 'quoteIsToken0' | 'to
   const [otherMint, otherProgram] = p.quoteIsToken0 ? [p.token1Mint, p.token1Program] : [p.token0Mint, p.token0Program];
   if (!otherMint.equals(p.tokenMint) || !otherProgram.equals(p.tokenProgram)) refuse('the pool’s token is not where the review says it is');
   return q;
+}
+
+/** An outside pairing coin as pinned, or null when it could not be one (`pinnedQuote`). */
+function outsidePinned(p: Pick<PoolPins, 'quote' | 'tokenMint' | 'tokenProgram'>): QuoteCoin | null {
+  const q = p.quote;
+  if (quoteCoin(q.mint) !== null || q.native || q.delisted) return null;
+  if (q.program !== TOKEN_PROGRAM_ID.toBase58() && q.program !== TOKEN_2022_PROGRAM_ID.toBase58()) return null;
+  return canPair(p.tokenMint.toBase58(), q, p.tokenProgram.toBase58()) ? q : null;
 }
 
 /**
@@ -798,7 +810,7 @@ function poolInitialize(ix: TransactionInstruction, ctx: PoolIntent): IntentStep
   // Only a pair this site reads that way round (BAYLA/SOL is BAYLA priced in SOL).
   const quote = pinnedQuote(ctx);
   const quoteMint = new PublicKey(quote.mint);
-  if (!canPair(p.tokenMint.toBase58(), quote)) refuse('the opening pairs this token with a coin this site does not pair it with');
+  if (!canPair(p.tokenMint.toBase58(), quote, p.tokenProgram.toBase58())) refuse('the opening pairs this token with a coin this site does not pair it with');
   const { token0: t0, token1: t1 } = sortMints(quoteMint, p.tokenMint);
   const prog = (m: PublicKey) => (m.equals(quoteMint) ? new PublicKey(quote.program) : p.tokenProgram);
 

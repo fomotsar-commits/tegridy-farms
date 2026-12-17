@@ -5,22 +5,26 @@ import { isCreatedPool, type FeeTierRead, type PoolSearchRead, type PoolView } f
 import type { OutsidePrice } from '../../../lib/solana/lp/outsidePrice';
 import { MIN_HISTORY_TEXT } from '../../../lib/solana/lp/ownPrice';
 import type { TokenSafety } from '../../../lib/solana/lp/tokenSafety';
+import type { PairChoice } from '../../../lib/solana/lp/outsideCoin';
 import { tradeCostText } from '../../../lib/solana/lp/format';
-import { CREATOR_FEE_SWITCH } from '../../../lib/solana/cpswap/venue';
-import { QUOTE_COINS_OR, orList, quoteCoin, searchedCoinsOr, type QuoteCoin } from '../../../lib/solana/lp/quotes';
+import { CREATOR_FEE_SWITCH, feeSplit } from '../../../lib/solana/cpswap/venue';
+import { shortCheckLine, shortTokenWarning } from '../../../lib/solana/lp/shortWords';
+import { orList, quoteCoin, searchedCoinsOr, type QuoteCoin } from '../../../lib/solana/lp/quotes';
 import { Notice } from '../curve/ui';
 import { CARD, CARD_STYLE, SHADOW } from '../curve/uiFormat';
 import { CardArt } from '../../ui/CardArt';
 import { FinePrint } from '../../ui/FinePrint';
+import { Stat, StatGrid, Tell } from '../../ui/Tell';
 import type { CreateFacts, TierState } from '../curve/ports';
 import { CreatePoolPanel } from './CreatePoolPanel';
 import { MONEY_NOTE } from './LpDisclosures';
 import { createOffer, depositOffer, depositWarned, lpHeld, openingCautions, pairFacts, poolListCut, type CreateOffer, type PairFacts } from './offers';
-import { coinAbout, solAbout } from './panelKit';
+import { PairBoard } from './PairBoard';
+import { coinAbout, solAbout, solAboutUp } from './panelKit';
 import { useLpWrites, type LpWrites } from './useLpWrites';
 import { bringIntoView } from '../../../lib/bringIntoView';
 
-const NATIVE_2022_LINE = `This is SOL under the newer token program. Pools here pair a token with ${QUOTE_COINS_OR}.`;
+const NATIVE_2022_LINE = 'This is SOL under the newer token program. To pair a coin with SOL, look up that coin and pick SOL.';
 
 const solFee = (lamports: bigint) => formatSol(lamports, 9);
 
@@ -96,6 +100,10 @@ export function CreatePoolCard(p: {
   openNow?: number;
   /** Told when this card acts on a wish, so the finder spends it. */
   onActed?: (n: number) => void;
+  /** The coin the address asks to pair with (`?pair=`), as read, and where its pool opens (outsideCoin.ts `choosePair`). */
+  pairChoice?: { mint: string; choice: PairChoice } | null;
+  /** The form's Another coin: the coin to pair with, written to the address and read with the next lookup. */
+  onPair?: (m: string | null) => void;
 }) {
   const writes = useLpWrites();
   if (!writes) return null;
@@ -116,6 +124,8 @@ function CreateCard({
   refreshing = false,
   openNow = 0,
   onActed,
+  pairChoice = null,
+  onPair,
   writes,
 }: Parameters<typeof CreatePoolCard>[0] & { writes: LpWrites }) {
   const headingId = useId();
@@ -152,12 +162,18 @@ function CreateCard({
   // One answer per coin the token can be paired with. A pool to add to is said beside an
   // offer only: a stopped card has its own line, and names no pool to add to.
   // Worked out on every render, not kept: what this tab opened can change between two reads.
-  const pairs = pairFacts({ tokenMint: mint, gate: writes.gate, search, healths, openedHere: isCreatedPool, advise: offer === 'offer' });
+  const extra = pairChoice?.choice.kind === 'here' && pairChoice.choice.coin.outside ? pairChoice.choice.coin : null;
+  const pairs = pairFacts({ tokenMint: mint, gate: writes.gate, search, healths, openedHere: isCreatedPool, advise: offer === 'offer', extra });
   // The pools the card points to, one per coin at most, SOL's first.
   const pointers = pairs.flatMap((x) => (x.advice.kind === 'none' ? [] : [{ coin: x.coin, kind: x.advice.kind, pool: x.advice.pool }]));
   const answer = answerKey(offer, pairs, facts, outside, search, healths);
   // What the opener is warned about before any button. Only beside an offer: a stopped card has no button.
   const cautions = offer === 'offer' ? openingCautions(safety, outside) : [];
+  // The token's own warnings are the checker's whole sentences: their few words go by their codes.
+  const cautionShort = (text: string) => {
+    const code = safety.kind === 'read' ? safety.warnings.find((w) => w.text === text)?.code : undefined;
+    return (code ? shortTokenWarning(code) : null) ?? shortCheckLine(text) ?? undefined;
+  };
   // A pressed Refresh: what the card said before, until the new answer is in.
   const [asked, setAsked] = useState<string | null>(null);
   const [said, setSaid] = useState<'same' | 'changed' | null>(null);
@@ -173,6 +189,8 @@ function CreateCard({
   };
   const key = `create:${mint}`;
   const open = writes.active?.key === key;
+  // The pair pressed on the board: the form opens on it. The card's own button lets the form pick.
+  const [startWith, setStartWith] = useState<string | null>(null);
   // Each wish acts once, and only on a settled answer: never on "checking", never on a re-read.
   const sectionRef = useRef<HTMLElement | null>(null);
   const openButton = useRef<HTMLButtonElement | null>(null);
@@ -191,7 +209,7 @@ function CreateCard({
     // form either: the card comes onto the screen with both choices (add to that pool, or
     // open another), so the pool it points to is seen before a second one is opened.
     if (offer !== 'offer' || pointsTo || open || busy) bringIntoView(sectionRef.current?.querySelector('h4') ?? sectionRef.current, { block: 'start' });
-    else openPanel('create', key, openButton.current, headingRef.current);
+    else if (openPanel('create', key, openButton.current, headingRef.current)) setStartWith(null);
     onActed?.(openNow);
   }, [openNow, settled, offer, pointsTo, open, busy, openPanel, key, onActed]);
   // A pool the card points to (createAdvice) gets a button, not only words: asked to
@@ -212,6 +230,7 @@ function CreateCard({
     const health = healths.get(pool.address);
     return !!health && adviceCaveat(health, pool.quote)?.add !== false && gate?.kind === 'open' && depositOffer({ mode, gate, health, held: lpHeld(notes, pool.address, 'add') }) === 'offer';
   });
+  const goes = new Set(addInstead.map((x) => x.pool.address));
   if (offer === 'off') return null;
 
   // Another panel's flow is running: this one cannot open over it.
@@ -220,6 +239,13 @@ function CreateCard({
   // Every coin the token pairs with already has its pool on the public tier (offers.ts
   // `pairTaken`): there is nothing left to open, so no Open a pool button.
   const everyPairTaken = pairs.length > 0 && pairs.every((x) => x.taken !== null);
+
+  // The deposits and the name record together, as the page read them; null while either is not read.
+  const openingDeposits = feeTiers?.kind === 'ok' ? feeTiers.openingDeposits : null;
+  const setupCost = openingDeposits !== null && typeof nameRecord === 'bigint' ? openingDeposits + nameRecord : null;
+  const openForm = (pick: string | null, from: HTMLButtonElement) => {
+    if (writes.open('create', key, from, headingRef.current)) setStartWith(pick);
+  };
 
   return (
     <section
@@ -237,79 +263,81 @@ function CreateCard({
       <h3 id={headingId} ref={headingRef} tabIndex={-1} className="text-white font-semibold text-[13px] mb-2 outline-none" style={SHADOW}>
         Open a pool
       </h3>
-      <div className="text-white/70 text-[12px] leading-relaxed space-y-2">
-        {/* A changed answer is read out as it lands. */}
-        <div aria-live="polite" className="space-y-2">
-          <OfferLines
-            offer={offer}
-            pairs={pairs}
-            facts={facts}
-            safety={safety}
-            outside={outside}
-            search={search}
-            healths={healths}
-            busy={reading}
-            onReread={readAgain(onReread)}
-            onRereadFacts={readAgain(writes.refreshCreateFacts)}
-          />
-          {/* Warnings, never a stop: the buttons below stay. The same lead-in as the forms and the review. */}
-          {cautions.length > 0 && (
-            <div className="space-y-1" data-testid="lp-create-cautions">
-              <Notice tone="warn">Read these about this token first:</Notice>
-              <ul className="list-disc pl-4 text-amber-300/90 space-y-0.5 [overflow-wrap:anywhere]">
+      <div className="text-white/70 text-[12px] leading-relaxed space-y-3">
+        {/* Put away while the form is open: the form says the same of its own pair. It stays in the page, so focus comes back to the press that opened the form. */}
+        <div className="space-y-3" hidden={open && offer === 'offer'}>
+          {offer === 'offer' && (
+            <PairBoard
+              pairs={pairs}
+              healths={healths}
+              goes={goes}
+              cut={poolListCut(search)}
+              busy={writes.busy}
+              onGo={(pool, from) => writes.open('add', `add:${pool.address}`, from)}
+              onOpen={(coinMint, from) => openForm(coinMint, from)}
+              onAnother={onPair ? (from) => openForm('another', from) : undefined}
+            />
+          )}
+          {/* What an opener pays, what LPs earn and what the venue keeps: in view, right above the press. */}
+          {offer === 'offer' && !everyPairTaken && tier?.kind === 'ready' && (
+            <StatGrid>
+              <Stat label="To open" testId="lp-create-cost" value={setupCost === null ? `${solFee(tier.config.createPoolFee)}+` : `~${solAboutUp(tier.config.createPoolFee + setupCost).replace(/ SOL$/, '')}`} unit="SOL">
+                <p>{costLine(tier.config.createPoolFee, feeTiers, nameRecord)}</p>
+              </Stat>
+              <Stat label="LPs earn" value={`${Number(feeSplit(tier.config).lpKeepsPct.toFixed(3))}%`} unit="of a trade">
+                <p>{MONEY_NOTE}</p>
+              </Stat>
+              <Stat label="Venue keeps" value={`${Number(feeSplit(tier.config).venueTakesPct.toFixed(3))}%`} unit="of a trade">
+                <p>Public fee tier: {tradeCostText(tier.config, CREATOR_FEE_SWITCH.publicOpen)}. The venue&apos;s part goes to the team&apos;s vault.</p>
+              </Stat>
+            </StatGrid>
+          )}
+          {/* A changed answer is read out as it lands. */}
+          <div aria-live="polite" className="space-y-2">
+            <OfferLines
+              offer={offer}
+              pairs={pairs}
+              facts={facts}
+              safety={safety}
+              outside={outside}
+              search={search}
+              healths={healths}
+              busy={reading}
+              onReread={readAgain(onReread)}
+              onRereadFacts={readAgain(writes.refreshCreateFacts)}
+            />
+            {/* Warnings, never a stop: the buttons below stay. */}
+            {cautions.length > 0 && (
+              <div className="space-y-1" data-testid="lp-create-cautions">
                 {cautions.map((c) => (
-                  <li key={c}>{c}</li>
+                  <Notice key={c} tone="warn" short={cautionShort(c)}>
+                    {c}
+                  </Notice>
                 ))}
-              </ul>
-            </div>
+              </div>
+            )}
+          </div>
+          {/* What the last Refresh found, so the same answer is not silence. */}
+          <p role="status" className="text-white/55 text-[11px] empty:hidden" data-testid="lp-create-reread">
+            {asked !== null ? 'Refreshing…' : said === 'same' ? 'Refreshed just now: the same answer.' : said === 'changed' ? 'Refreshed just now: the answer above is new.' : ''}
+          </p>
+          {offer === 'offer' && !everyPairTaken && (
+            <>
+              {/* Stays mounted while its panel is open, so focus can come back to it on Close. */}
+              <button
+                ref={openButton}
+                type="button"
+                className="btn-primary w-full min-h-[48px] px-4 text-[14px] font-bold disabled:opacity-60"
+                disabled={blockedByOther}
+                aria-expanded={open}
+                onClick={(e) => openForm(null, e.currentTarget)}
+              >
+                Open a pool
+              </button>
+              {blockedByOther && <Notice>Finish or close the open liquidity panel first.</Notice>}
+            </>
           )}
         </div>
-        {/* What the last Refresh found, so the same answer is not silence. */}
-        <p role="status" className="text-white/55 text-[11px]" data-testid="lp-create-reread">
-          {asked !== null ? 'Refreshing…' : said === 'same' ? 'Refreshed just now: the same answer.' : said === 'changed' ? 'Refreshed just now: the answer above is new.' : ''}
-        </p>
-        {addInstead.length > 0 && (
-          <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
-            {addInstead.map(({ coin, pool }) => (
-              <button
-                key={pool.address}
-                type="button"
-                className="btn-primary w-full sm:w-auto min-h-[44px] px-4 text-[13px] disabled:opacity-60"
-                disabled={writes.busy}
-                data-coin={coin.symbol}
-                onClick={(e) => writes.open('add', `add:${pool.address}`, e.currentTarget)}
-              >
-                {pointers.length > 1 ? `Go to the ${coin.symbol} pool` : 'Go to that pool'}
-              </button>
-            ))}
-          </div>
-        )}
-        {offer === 'offer' && !everyPairTaken && (
-          <>
-            {/* The whole cost, on the screen, right above the press that pays it. */}
-            {tier?.kind === 'ready' && (
-              <p className="text-white/85" data-testid="lp-create-cost">
-                {costLine(tier.config.createPoolFee, feeTiers, nameRecord)}
-              </p>
-            )}
-            {/* Stays mounted while its panel is open, so focus can come back to it on Close. */}
-            <button
-              ref={openButton}
-              type="button"
-              // Beside "Go to that pool" this is the second choice, and looks it.
-              className={`${addInstead.length > 0 ? 'btn-secondary' : 'btn-primary'} w-full sm:w-auto min-h-[44px] px-4 text-[13px] disabled:opacity-60`}
-              disabled={blockedByOther}
-              aria-expanded={open}
-              onClick={(e) => writes.open('create', key, e.currentTarget, headingRef.current)}
-            >
-              Open a pool
-            </button>
-            {blockedByOther && <Notice>Finish or close the open liquidity panel first.</Notice>}
-            <FinePrint summary="How a pool earns">
-              <p>{MONEY_NOTE}</p>
-            </FinePrint>
-          </>
-        )}
         {/* An open panel stays mounted whatever the card says while its flow runs: its own
             sent opening holds every opening, and the outcome on screen must not vanish. */}
         {open && (
@@ -326,6 +354,12 @@ function CreateCard({
             reading={reading}
             onClose={writes.close}
             onReread={onReread}
+            pairChoice={pairChoice}
+            onPair={onPair}
+            startWith={startWith}
+            goes={goes}
+            offMarket={(pool) => offMarketLine(healths.get(pool))}
+            setupCost={setupCost}
           />
         )}
       </div>
@@ -477,15 +511,13 @@ function OfferLines({
         // Its pool with a lower coin is another token's pool, and was not looked for here.
         const aPool = quoteCoin(safety.mint) ? `${searchedCoinsOr(safety.mint)} pool` : 'pool';
         return (
-          <>
+          <Tell tone="good" short={`No ${aPool} yet: yours is the first`}>
             <p>
               No {aPool} for this token yet. You can open the first one on the public fee tier (read just now): {terms}.
             </p>
             {/* With no pool anywhere there is nothing to press "Add liquidity" on: say that this is the way in. */}
-            <FinePrint summary="Details">
-              <p>There is no {aPool} to add liquidity to yet. Opening one is how the first liquidity goes in.</p>
-            </FinePrint>
-          </>
+            <p>There is no {aPool} to add liquidity to yet. Opening one is how the first liquidity goes in.</p>
+          </Tell>
         );
       }
       const tier1 = tier.address.toBase58();
@@ -499,13 +531,11 @@ function OfferLines({
       const cleanTiers = tiersOf(elsewhere.filter((v) => !depositWarned(healths.get(v.address))));
       const warnedTiers = otherTiers.filter((t) => !cleanTiers.includes(t));
       const cutLine = cut && (
-        <FinePrint summary="Pools not listed">
           <p>
             {pairs.length > 1
               ? 'This token has more pools than our pool index lists. For each coin a pool can be paired with, the index lists the ones holding the most of that coin, so the ones left out hold no more of it than those. They were not read or checked here.'
               : 'This token has more pools than our pool index lists. The index lists the ones holding the most SOL, so the ones left out hold no more SOL than those. They were not read or checked here.'}
           </p>
-        </FinePrint>
       );
       const onPublicTier = otherTiers.length > 0 ? ' on the public fee tier' : '';
       const otherTierLine = otherTiers.length > 0 && (
@@ -537,7 +567,7 @@ function OfferLines({
       const noneYetLine = empty.length > 0 && <p data-testid="lp-create-none-yet">This token has no {orList(empty)} pool yet. Open a pool lets you choose what to pair it with.</p>;
       if (pointers.length === 0) {
         return (
-          <>
+          <Tell tone="warn" short={cut ? 'No pool found passes the checks' : 'No open pool passes the checks'}>
             <p>
               {cut ? 'None of the pools read for this token' : "None of this token's pools"}
               {onPublicTier} passes the checks above.{' '}
@@ -546,7 +576,7 @@ function OfferLines({
             {noneYetLine}
             {otherTierLine}
             {cutLine}
-          </>
+          </Tell>
         );
       }
       // A pool to add to first, for each coin that has one. What it holds is said in its own
@@ -555,7 +585,7 @@ function OfferLines({
       // opener may still open another: it is their choice.
       const allMine = pointers.every((x) => x.kind === 'opened-here');
       return (
-        <>
+        <FinePrint summary="One pool per pair: why">
           {pointers.map(({ coin, kind, pool, warned }) => {
             const aPool = several || !coin.native ? `a ${coin.symbol} pool` : 'a pool';
             return kind === 'opened-here' ? (
@@ -591,26 +621,26 @@ function OfferLines({
           </p>
           {!allMine && otherTierLine}
           {cutLine}
-        </>
+        </FinePrint>
       );
     }
     case 'pools-unread':
       return (
         <>
-          <p>
+          <Tell tone="warn" short="Not every pool was read: opening is off"><p>
             We could not read every pool for this token ({poolsUnreadDetail(search, healths)}), so we cannot tell whether one you could add to
             already exists. Opening a pool is off until we can.
-          </p>
+          </p></Tell>
           <ReadAgain onClick={onReread} busy={busy} />
         </>
       );
     case 'price-unread':
       return (
         <>
-          <p>
+          <Tell tone="warn" short="Market price not read: opening is off"><p>
             We could not get this token&apos;s market price from Jupiter just now ({outside?.kind === 'unread' ? outside.detail : 'not read'}), so we
             cannot check an opening price. Opening a pool is off until we can.
-          </p>
+          </p></Tell>
           <ReadAgain onClick={onReread} busy={busy} />
         </>
       );
@@ -620,12 +650,16 @@ function OfferLines({
       // exist. Each is a whole sentence. The one refusal with neither is SOL under the
       // newer token program.
       const reasons = safety.kind === 'read' ? safety.blocks.map((b) => b.text) : tokenReasons(safety, 'pools').refused;
-      return <p>This site does not open pools for this token: {reasons.length > 0 ? reasons.join(' ') : NATIVE_2022_LINE}</p>;
+      return (
+        <Tell tone="bad" short={(reasons[0] !== undefined ? shortCheckLine(reasons[0]) : null) ?? 'No pool can be opened for this token'}>
+          <p>This site does not open pools for this token: {reasons.length > 0 ? reasons.join(' ') : NATIVE_2022_LINE}</p>
+        </Tell>
+      );
     }
     case 'token-unread':
       return (
         <>
-          <p>We could not read this token just now, so opening a pool is off until we can.</p>
+          <Tell tone="warn" short="Token not read: opening is off"><p>We could not read this token just now, so opening a pool is off until we can.</p></Tell>
           <ReadAgain onClick={onReread} busy={busy} />
         </>
       );
@@ -633,46 +667,46 @@ function OfferLines({
       const fa = facts?.feeAccount;
       const detail = fa?.kind === 'not-wsol' ? fa.detail : 'there is no account at its address';
       return (
-        <p>
+        <Tell tone="warn" short="Fee account not set up: opening is off"><p>
           The account that receives the fee to open a pool is not set up ({detail}), so opening a pool would fail. Nothing can be opened until the
           team&apos;s vault sets it up.
-        </p>
+        </p></Tell>
       );
     }
     case 'fee-account-unread':
       return (
         <>
-          <p>
+          <Tell tone="warn" short="Fee account not read: opening is off"><p>
             We could not read the account that receives the fee to open a pool ({facts?.feeAccount.kind === 'unread' ? facts.feeAccount.detail : 'not read'}),
             so opening a pool is off until we can.
-          </p>
+          </p></Tell>
           <ReadAgain onClick={onRereadFacts} busy={busy} />
         </>
       );
     case 'tier-fee-too-high':
       return tier?.kind === 'fee-too-high' ? (
-        <p>
+        <Tell tone="warn" short="Fee to open is above our limit"><p>
           The fee to open a pool on the public fee tier is set to {solFee(tier.config.createPoolFee)} SOL, above this site&apos;s limit of{' '}
           {solFee(tier.limit)} SOL, so this site will not open one.
-        </p>
+        </p></Tell>
       ) : null;
     case 'tier-off':
-      return <p>Opening new pools on the public fee tier is switched off right now by the pool program&apos;s admin (the team&apos;s vault).</p>;
+      return <Tell tone="warn" short="Opening is switched off by the team's vault"><p>Opening new pools on the public fee tier is switched off right now by the pool program&apos;s admin (the team&apos;s vault).</p></Tell>;
     case 'tier-bad':
       return (
-        <p>The public fee tier&apos;s account is not what this site expects ({tier?.kind === 'not-a-tier' ? tier.detail : 'not a fee tier'}), so opening a pool is off.</p>
+        <Tell tone="warn" short="Fee tier not recognised: opening is off"><p>The public fee tier&apos;s account is not what this site expects ({tier?.kind === 'not-a-tier' ? tier.detail : 'not a fee tier'}), so opening a pool is off.</p></Tell>
       );
     case 'tier-not-open':
       return (
-        <p>
+        <Tell tone="warn" short="The public fee tier is not live yet"><p>
           New pools from this site go on the public fee tier (tier 1), and that tier has not been created on the network yet. When the team&apos;s
           vault creates it, the Open a pool button appears here.
-        </p>
+        </p></Tell>
       );
     case 'tier-unread':
       return (
         <>
-          <p>We could not read the public fee tier just now ({tier?.kind === 'unread' ? tier.detail : 'not read'}), so opening a pool is off until we can.</p>
+          <Tell tone="warn" short="Fee tier not read: opening is off"><p>We could not read the public fee tier just now ({tier?.kind === 'unread' ? tier.detail : 'not read'}), so opening a pool is off until we can.</p></Tell>
           <ReadAgain onClick={onRereadFacts} busy={busy} />
         </>
       );
@@ -680,15 +714,15 @@ function OfferLines({
       return <p>Checking whether new pools can be opened…</p>;
     case 'held':
       return (
-        <p>
+        <Tell tone="warn" short="Your last pool is still landing"><p>
           A pool you opened is not confirmed yet (see the top of this section). Opening another now could open two pools and pay the fee twice.
-        </p>
+        </p></Tell>
       );
     case 'paused-here':
-      return <p>Opening pools and adding liquidity from this site are paused right now. Removing liquidity still works.</p>;
+      return <Tell tone="warn" short="Opening is paused. Removing still works"><p>Opening pools and adding liquidity from this site are paused right now. Removing liquidity still works.</p></Tell>;
     case 'gate':
       return (
-        <p>Opening a pool needs this page to reach the pool program, and it cannot right now (see the note at the top of this section).</p>
+        <Tell tone="warn" short="Pool program out of reach"><p>Opening a pool needs this page to reach the pool program, and it cannot right now (see the note at the top of this section).</p></Tell>
       );
     case 'off':
       return null;

@@ -103,7 +103,7 @@ describe('/solana opens SOL to $BAYLA', () => {
     open('/solana');
     await waitFor(() => expect(buying()).toBe('BAYLA'));
     expect(tickBox(), 'the venue’s own coins ask for no tick').toBeNull();
-    expect(document.body.textContent).not.toContain('an unverified token');
+    expect(document.body.textContent).not.toContain('Risky pair');
     expect(h.resolveMint).not.toHaveBeenCalled();
   });
 
@@ -138,7 +138,7 @@ describe('/solana in a room', () => {
     open('/solana', 'bobo');
     await waitFor(() => expect(buying()).toBe('BOBO'));
     expect(tickBox(), 'no risk tick box on the form').toBeNull();
-    expect(document.body.textContent).not.toContain('an unverified token');
+    expect(document.body.textContent).not.toContain('Risky pair');
   });
 
   it('keeps the tick box, unticked, for a coin that copies a room’s ticker at another mint', async () => {
@@ -148,7 +148,7 @@ describe('/solana in a room', () => {
     await waitFor(() => expect(h.resolveMint).toHaveBeenCalled());
     await waitFor(() => expect(tickBox(), 'the risk tick box is on the form').not.toBeNull());
     expect(tickBox()!.checked).toBe(false);
-    expect(tickBox()!.closest('label')?.textContent).toContain('an unverified token');
+    expect(tickBox()!.closest('label')?.textContent).toContain('Risky pair (unverified, or flagged by Jupiter Shield above)');
   });
 
   it('stays on $BAYLA when the room’s coin could not be looked up', async () => {

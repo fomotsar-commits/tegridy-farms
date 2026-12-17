@@ -48,6 +48,12 @@
  *                           file's folder)
  *   KEEPER_STOP_FILE        while this file (or the same name with .txt) exists, nothing is
  *                           sent, checked at every send (default <KEEPER_LOG_DIR>/price-keeper-STOP)
+ *   KEEPER_HEARTBEAT_URL    `run --live` only: where a signed heartbeat goes once a minute, so the
+ *                           scheduled monitor can tell the owner on Telegram when the robot stops,
+ *                           runs low or leaves a pool off the market (keeper/heartbeat.ts). Off
+ *                           until set, with KEEPER_HEARTBEAT_SECRET: a random secret made for this
+ *                           alone (openssl rand -hex 32), never a wallet key; the site holds the same
+ *   KEEPER_HEARTBEAT_SEC    seconds between heartbeats (default 60)
  *   KEEPER_PRIORITY_MICROLAMPORTS  priority fee per compute unit (default 10000)
  *   KEEPER_ALLOW_RAYDIUM    yes = Jupiter's leg may go through Raydium (default no; the owner
  *                           allowed it for the keeper 2026-10-31, for coins only Raydium trades)
@@ -136,6 +142,7 @@ const { Connection, Keypair, PublicKey, SystemProgram, TransactionMessage, Versi
 const spl = await import('@solana/spl-token');
 const { runCycle, poolCoverage, fingerprint, sellDust, DEFAULT_SETTINGS } = await lib('solana/keeper/cycle.ts');
 const { foldGaps, gapLine, gapReport, GAP_HEADER } = await lib('solana/keeper/gaps.ts');
+const { heartbeatFromEnv } = await lib('solana/keeper/heartbeat.ts');
 const { readActivity, results, byDay, madeSol, expectedHoldings } = await lib('solana/keeper/history.ts');
 const { REGISTERED_PROGRAM_ID } = await lib('solana/cpswap/program.ts');
 const { QUOTE_COINS } = await lib('solana/lp/quotes.ts');
@@ -857,6 +864,19 @@ async function main() {
     const live = flag('--live');
     const key = live ? loadKey() : null;
     const owner = keeperAddress(key);
+    // The heartbeat (keeper/heartbeat.ts): a live robot only, off until its two settings are set.
+    // It never stops or slows a trip; it checks its secret is not the wallet key before it starts.
+    const heartbeat = live
+      ? heartbeatFromEnv(env, {
+          wallet: owner.toBase58(),
+          walletSecretKey: key.secretKey,
+          balance: async () => {
+            const h = await holdings(owner);
+            return { sol: Number(h.sol) / 1e9, wsol: Number(h.wsol) / 1e9 };
+          },
+          log,
+        }).sender
+      : null;
     const settings = {
       ...DEFAULT_LIMITS,
       ...DEFAULT_SETTINGS,
@@ -911,6 +931,7 @@ async function main() {
     };
     const record = (r) => {
       spentToday();
+      heartbeat?.trip(r.outcome);
       spent.sol += r.lamportsSpent === null ? 0 : Number(r.lamportsSpent) / 1e9;
       try {
         writeTrip(r);
@@ -1014,6 +1035,7 @@ async function main() {
     let passSeen = null;
     const beat = () => {
       if (!live) return;
+      heartbeat?.beat({ held, pass: passSeen, spentTodaySol: spentToday(), maxDailySol, openGaps, lastRows: screen.passes[0]?.rows });
       try {
         fs.writeFileSync(STATUS, JSON.stringify({ at: new Date().toISOString(), pid: process.pid, hold: held, pass: passSeen, spentTodaySol: spentToday(), maxDailySol, checkSec: checkMs / 1000, intervalSec: intervalMs / 1000 }));
       } catch {

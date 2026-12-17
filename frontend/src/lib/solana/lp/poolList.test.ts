@@ -33,7 +33,7 @@ import { poolFeesOf } from './liquidityMath';
 import type { TransferFee } from './transferFee';
 import { quoteOwnPool } from '../cpswap/read';
 import { readPoolIndex } from './poolIndex';
-import { CLOCK, LAUNCH, PROGRAM, buildPool, clockAccount, fakeRpc, key, observationBytes, viewOf, type FakeAccount } from './testkit.fixture';
+import { CLOCK, LAUNCH, PROGRAM, buildPool, clockAccount, fakeRpc, key, keyStartingWith, mintBytes, observationBytes, viewOf, type FakeAccount } from './testkit.fixture';
 import { BAYLA_QUOTE, SOL_QUOTE, USDC_QUOTE, type QuoteCoin } from './quotes';
 import { whileDelisted } from './delisted.fixture';
 import { PRICE_TOLERANCE } from './poolHealth';
@@ -73,6 +73,26 @@ describe('listPools', () => {
     // An address with no account is the index being wrong, not a pool that failed to read.
     expect(r.list.unread).toBe(0);
     expect(r.list.truncated).toBe(true);
+  });
+
+  it('lists pools priced in coins off the list after every listed coin, each coin’s pools together', async () => {
+    // Two coins off the list that each sort below any random token, so each prices its pool.
+    const offList = (n: number): QuoteCoin => ({ mint: keyStartingWith(n).toBase58(), symbol: 'X', decimals: 6, native: false, program: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', risk: null, outside: true });
+    const [a, b] = [offList(1), offList(2)];
+    const big = (q: QuoteCoin, reserve: bigint) => buildPool({ mint: keyStartingWith(200 + Number(reserve % 50n)), quote: q, address: at(), quoteReserve: reserve, tokenReserve: 10n ** 9n });
+    // Far more units than the SOL pool: an off-list coin is still never ranked above a listed one.
+    const a1 = big(a, 10n ** 15n);
+    const b1 = big(b, 10n ** 16n);
+    const a2 = big(a, 10n ** 14n);
+    const sol = buildPool({ mint: key(), address: at(), quoteReserve: 10n ** 9n, tokenReserve: 10n ** 9n });
+    const coinMints = Object.fromEntries([a, b].map((q) => [q.mint, { owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', data: mintBytes(null, 6) }]));
+    const accounts: Record<string, FakeAccount> = { ...a1.accounts, ...b1.accounts, ...a2.accounts, ...sol.accounts, ...coinMints, [CLOCK]: clockAccount(7n) };
+    const names = [a2, b1, sol, a1].map((p) => p.address.toBase58());
+    const r = await listPools(fakeRpc(accounts), opts(allIndex(names)));
+    expect(r.kind).toBe('ok');
+    if (r.kind !== 'ok') return;
+    const order = [sol, ...(a.mint < b.mint ? [a1, a2, b1] : [b1, a1, a2])];
+    expect(r.list.pools.map((v) => v.address)).toEqual(order.map((p) => p.address.toBase58()));
   });
 
   it('counts a pool it could not read, and never lists it as a pool', async () => {

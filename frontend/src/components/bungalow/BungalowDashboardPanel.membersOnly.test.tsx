@@ -446,7 +446,7 @@ describe('your positions: what the locks and pool shares hold, in USD', () => {
     const outage = await screen.findByText(/Some of your BAYLA locks or pool shares could not be read/);
     expect(outage.textContent).toMatch(/outage, not an empty result/);
     fixtures.ladder = { status: 'ok', rows: [row({ key: 'l1' })] };
-    fireEvent.click(within(outage).getByRole('button', { name: 'Try again' }));
+    fireEvent.click(within(outage.closest('[role="status"]') as HTMLElement).getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByText(/locks or pool shares could not be read/)).toBeNull());
     expect(card()?.textContent).toContain('≈ $68.13');
   });

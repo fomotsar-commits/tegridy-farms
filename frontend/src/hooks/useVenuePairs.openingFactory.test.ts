@@ -3,7 +3,9 @@
  * 0.006 ETH to open a pool (owner ruling 2026-10-25). The list may say "no pools" only when
  * every factory answered 0, and says "unread" when any did not answer: a list that quietly
  * drops a factory would read as complete. A pool whose kLast() reads 0 (the venue's cut off) is
- * left out and counted; one whose kLast() did not answer stays, unread (leak audit EVM-3).
+ * listed with that 0 since 2026-12-15 (owner: "other chains … their lps dont even show"; it was
+ * left out from 2026-11), and one whose kLast() did not answer is listed as null: the list draws
+ * the two apart (components/pools/EvmPools.test.tsx) and offers no Add on either.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
@@ -66,7 +68,6 @@ describe('useVenuePairs: both factories', () => {
     expect(read.status).toBe('listed');
     if (read.status !== 'listed') return;
     expect(read.total).toBe(2);
-    expect(read.hidden).toBe(0);
     expect(read.pairs.map((p) => [p.index, p.factory, p.address])).toEqual([
       [0, TEGRIDY_FACTORY_ADDRESS, OLD_PAIR],
       [1, OPENING_FACTORY, NEW_PAIR],
@@ -101,24 +102,22 @@ describe('useVenuePairs: both factories', () => {
     if (read.status === 'listed') expect(read.pairs.map((p) => p.address)).toEqual([OLD_PAIR]);
   });
 
-  it('leaves out a pool whose venue cut reads off (kLast 0), counts it, and keeps the rest numbered as read', () => {
+  it('lists a pool whose venue cut reads off (kLast 0) with the rest, with the 0 it read', () => {
     factoryWith(TEGRIDY_FACTORY_ADDRESS, [OLD_PAIR], 0n);
     factoryWith(OPENING_FACTORY, [NEW_PAIR]);
     const read = renderHook(() => useVenuePairs(CHAIN_ID)).result.current;
     expect(read.status).toBe('listed');
     if (read.status !== 'listed') return;
     expect(read.total).toBe(2);
-    expect(read.hidden).toBe(1);
-    expect(read.pairs.map((p) => [p.index, p.address, p.kLast])).toEqual([[1, NEW_PAIR, 7n]]);
+    expect(read.pairs.map((p) => [p.index, p.address, p.kLast])).toEqual([[0, OLD_PAIR, 0n], [1, NEW_PAIR, 7n]]);
   });
 
-  it('keeps a pool whose kLast did not answer, as unread: never dropped as if it read 0', () => {
+  it('a pool whose kLast did not answer is null, never the 0 that says its cut is off', () => {
     opening.on = false;
     factoryWith(TEGRIDY_FACTORY_ADDRESS, [OLD_PAIR], 'unread');
     const read = renderHook(() => useVenuePairs(CHAIN_ID)).result.current;
     expect(read.status).toBe('listed');
     if (read.status !== 'listed') return;
-    expect(read.hidden).toBe(0);
     expect(read.pairs.map((p) => [p.address, p.kLast])).toEqual([[OLD_PAIR, null]]);
   });
 });

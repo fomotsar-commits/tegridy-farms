@@ -28,6 +28,8 @@ import {
   hyperEvmCounted,
   isPoolAccount,
   jupiterSwap,
+  keptMarks,
+  MARKS_PER_RUN,
   poolSwap,
   readEvmChain,
   readJupiter,
@@ -35,7 +37,8 @@ import {
   base58,
   unbase58,
 } from "./lib/venue-volume-chain.mjs";
-import { DB_TIMEOUT_MS, READERS, RUN_BUDGET_MS, addUp, islandPrices, legUsd, main, readOrderBookFills, spotPrice } from "./venue-volume.mjs";
+import { DB_TIMEOUT_MS, READERS, RUN_BUDGET_MS, addUp, islandPrices, legUsd, main, postgrest, readOrderBookFills, spotPrice } from "./venue-volume.mjs";
+import { backfillPool, main as backfillMain } from "./venue-pool-swaps-backfill.mjs";
 import { VOLUME_SOURCES, summarize, volumeSources } from "../api/_lib/venueVolumePolicy.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -423,6 +426,14 @@ function fakeSolana(sigs, txs, others = []) {
   return { call, calls };
 }
 
+// A node that lists `sig` and then does not give it, `times` times, before it does.
+function slipping(call, sig, times) {
+  return async (method, params) => {
+    if (method === "getTransaction" && params[0] === sig && times-- > 0) return null;
+    return call(method, params);
+  };
+}
+
 describe("the Solana cursor: each run reads only what is new", () => {
   const sigs = [
     { signature: "a", err: null },
@@ -447,7 +458,7 @@ describe("the Solana cursor: each run reads only what is new", () => {
     const f = fakeSolana(sigs, txs, [{ pubkey: empty, account: { data: [Buffer.alloc(637).toString("base64"), "base64"] } }]);
     const got = await readSolanaPools(f.call, {});
     expect(got.swaps).toHaveLength(1);
-    expect(got.cursor).toEqual({ [SOL_BAYLA.address]: "c" });
+    expect(got.cursor).toEqual({ [SOL_BAYLA.address]: "c", kept: { [SOL_BAYLA.address]: { from: 0, at: "c" } } });
     expect(f.calls.filter(([m, p]) => m === "getSignaturesForAddress" && p[0] !== SOL_BAYLA.address)).toEqual([]);
   });
 
@@ -467,9 +478,20 @@ describe("the Solana cursor: each run reads only what is new", () => {
     expect(got.cursor[SOL_BAYLA.address]).toBe("c");
   });
 
-  it("throws when a transaction does not come back, so the cursor is not moved past it", async () => {
+  it("throws when a transaction does not come back after three asks, so the cursor is not moved past it", async () => {
     const f = fakeSolana(sigs, { a: FX.poolDeposit });
-    await expect(readSolanaPools(f.call, {})).rejects.toThrow(/did not come back/);
+    const waits = [];
+    await expect(readSolanaPools(f.call, {}, { wait: async (ms) => waits.push(ms) })).rejects.toThrow(/transaction b did not come back, asked 3 times/);
+    expect(f.calls.filter(([m, p]) => m === "getTransaction" && p[0] === "b")).toHaveLength(3);
+    expect(waits).toEqual([2000, 4000]);
+  });
+
+  it("a transaction the node did not give is asked again, and counted when it comes back", async () => {
+    const f = fakeSolana(sigs, { a: FX.poolDeposit, b: FX.poolSolIn });
+    const waits = [];
+    const got = await readSolanaPools(slipping(f.call, "b", 2), {}, { wait: async (ms) => waits.push(ms) });
+    expect(got.swaps).toEqual([expect.objectContaining({ id: "b" })]);
+    expect(waits).toEqual([2000, 4000]);
   });
 });
 
@@ -744,12 +766,24 @@ describe("valuation: once, at the price of the run that first sees the swap", ()
 // A fake PostgREST that keeps rows by source and honours `version=eq.N`.
 // venue_volume's NOT NULL columns (028): Postgres refuses a null in any of them, so the fake does too.
 const NOT_NULL = ["source", "swaps", "usd", "unpriced", "bot_swaps", "bot_usd", "cursor", "version"];
-function fakeDb(initial = [], { orders = [] } = {}) {
+function fakeDb(initial = [], { orders = [], swapsTable = true, keepStatus = 201 } = {}) {
   const rows = new Map(initial.map((r) => [r.source, { ...r }]));
   const writes = [];
+  // venue_pool_swaps (034): absent before it is applied; its key keeps each pool and signature once.
+  const kept = new Map();
   const fetchImpl = vi.fn(async (url, init = {}) => {
     const u = new URL(url);
     const method = init.method ?? "GET";
+    if (u.pathname.endsWith("/venue_pool_swaps")) {
+      if (!swapsTable) return new Response(JSON.stringify({ code: "PGRST205" }), { status: 404 });
+      if (method === "GET") return new Response("[]", { status: 200 });
+      writes.push({ method, url: u.pathname + u.search, body: JSON.parse(init.body), prefer: init.headers?.Prefer });
+      if (keepStatus !== 201) return new Response("{}", { status: keepStatus });
+      // Its three columns are NOT NULL, block_time > 0.
+      if (JSON.parse(init.body).some((r) => !r.pool || !r.signature || !(r.block_time > 0))) return new Response(JSON.stringify({ code: "23502" }), { status: 400 });
+      for (const r of JSON.parse(init.body)) if (!kept.has(`${r.pool}:${r.signature}`)) kept.set(`${r.pool}:${r.signature}`, r);
+      return new Response("", { status: 201 });
+    }
     if (method === "GET" && u.pathname.endsWith("/native_orders")) return new Response(JSON.stringify(orders), { status: 200 });
     if (method === "GET") return new Response(JSON.stringify([...rows.values()]), { status: 200 });
     const body = JSON.parse(init.body);
@@ -768,7 +802,7 @@ function fakeDb(initial = [], { orders = [] } = {}) {
     Object.assign(row, body);
     return new Response(JSON.stringify([row]), { status: 200 });
   });
-  return { rows, writes, fetchImpl };
+  return { rows, writes, kept, fetchImpl };
 }
 const env = { SUPABASE_URL: "https://db.test", SUPABASE_SERVICE_KEY: "service" };
 const quiet = { log: () => {}, error: () => {} };
@@ -1276,5 +1310,270 @@ describe("swaps counted with no dollars are priced once when their pair's WETH s
     expect(written).toMatchObject({ swaps: 3, unpriced: 0, version: 8 });
     expect(written.usd).toBeGreaterThan(0);
     expect(written.cursor.pairs[0]).toMatchObject({ address: RH_PAIR, wethSide: 0, tokens: [WETH, DODO] });
+  });
+});
+
+// Island answer forty-two: the brick's count of trades since a wallet's shares went in reads a
+// row for each swap in our pools (venue_pool_swaps, migration 034), kept by this counter.
+describe("the brick's count: each swap in our pools kept, with its pool and time, before the cursor moves", () => {
+  const P = SOL_BAYLA.address;
+  const T_DEPOSIT = FX.poolDeposit.blockTime;
+  const T_SWAP = FX.poolSolIn.blockTime;
+  const sigs = [
+    { signature: "a", err: null, blockTime: T_DEPOSIT },
+    { signature: "b", err: null, blockTime: T_SWAP },
+    { signature: "c", err: { InstructionError: [0, "x"] }, blockTime: T_SWAP + 5 },
+  ];
+  const txs = { a: FX.poolDeposit, b: FX.poolSolIn };
+  const lookups = (f, sig) => f.calls.filter(([m, p]) => m === "getTransaction" && p[0] === sig);
+
+  it("each swap carries its pool and the chain's time of it", async () => {
+    const got = await readSolanaPools(fakeSolana(sigs, txs).call, {});
+    expect(got.swaps).toEqual([expect.objectContaining({ id: "b", pool: P, at: T_SWAP })]);
+  });
+
+  it("a pool read from its first transaction is marked from 0, through its entry", async () => {
+    const got = await readSolanaPools(fakeSolana(sigs, txs).call, {});
+    expect(got.cursor.kept).toEqual({ [P]: { from: 0, at: "c" } });
+  });
+
+  it("a later run keeps the mark's start and moves it to the new entry, with no extra read", async () => {
+    const f = fakeSolana([...sigs, { signature: "d", err: null, blockTime: T_SWAP + 9 }], { ...txs, d: FX.poolSolIn });
+    const got = await readSolanaPools(f.call, { [P]: "c", kept: { [P]: { from: 0, at: "c" } } });
+    expect(got.cursor.kept).toEqual({ [P]: { from: 0, at: "d" } });
+    expect(lookups(f, "c")).toEqual([]);
+  });
+
+  it("an entry that moved on without its mark (a counter before 034) is marked again from its entry's own time", async () => {
+    for (const cursor of [{ [P]: "a" }, { [P]: "a", kept: { [P]: { from: 0, at: "x" } } }]) {
+      const f = fakeSolana(sigs, txs);
+      const got = await readSolanaPools(f.call, cursor);
+      expect(got.cursor.kept).toEqual({ [P]: { from: T_DEPOSIT, at: "c" } });
+      expect(lookups(f, "a")).toHaveLength(1);
+    }
+  });
+
+  it("an entry's transaction the node did not give at once is asked again for its time", async () => {
+    const f = fakeSolana(sigs, txs);
+    const got = await readSolanaPools(slipping(f.call, "a", 2), { [P]: "a" }, { wait: async () => {} });
+    expect(got.cursor.kept).toEqual({ [P]: { from: T_DEPOSIT, at: "c" } });
+    expect(lookups(f, "a")).toHaveLength(1);
+  });
+
+  it(`marks at most ${MARKS_PER_RUN} pools again a run: the rest wait, unmarked, for the next`, async () => {
+    for (const cursor of [{ [P]: "a" }, { [P]: "a", kept: { [P]: { from: 0, at: "x" } } }]) {
+      const f = fakeSolana(sigs, txs);
+      const got = await readSolanaPools(f.call, cursor, { marksPerRun: 0 });
+      expect(got.swaps).toHaveLength(1);
+      expect(got.cursor.kept).toEqual({});
+      expect(lookups(f, "a")).toEqual([]);
+    }
+  });
+
+  it("a swap with no time is not kept, and its pool is not marked this run", async () => {
+    const timeless = sigs.map((s) => (s.signature === "b" ? { ...s, blockTime: null } : s));
+    const got = await readSolanaPools(fakeSolana(timeless, { ...txs, b: { ...FX.poolSolIn, blockTime: null } }).call, {});
+    expect(got.swaps).toEqual([expect.objectContaining({ id: "b", at: null })]);
+    expect(got.cursor.kept).toEqual({});
+  });
+
+  it("a mark of any other shape is not trusted", () => {
+    const kept = { A: { from: -1, at: "s" }, B: { from: 1.5, at: "s" }, C: { from: 0, at: "" }, D: { from: "0", at: "s" }, E: { from: 3, at: "s" }, F: null };
+    expect(keptMarks({ kept })).toEqual({ E: { from: 3, at: "s" } });
+    expect(keptMarks({ kept: [] })).toEqual({});
+    expect(keptMarks({})).toEqual({});
+  });
+
+  // The counter's whole run, through its own reader, with SOL at $100.
+  const priced = (db) =>
+    vi.fn(async (url, init) => {
+      const host = new URL(String(url)).host;
+      if (host === "api.coinbase.com") return new Response(JSON.stringify({ data: { amount: "100" } }));
+      if (host === "api.coingecko.com") return new Response(JSON.stringify({ solana: { usd: 100 } }));
+      return db.fetchImpl(url, init);
+    });
+  const run = (db, extra = {}) => main({ env, fetchImpl: priced(db), deps: { solana: fakeSolana(sigs, txs).call }, sources: ["solana-pools"], ...quiet, ...extra });
+  const counted = (cursor, version = 3) => ({ source: "solana-pools", swaps: 0, usd: 0, unpriced: 0, bot_swaps: 0, bot_usd: 0, cursor, version });
+
+  it("keeps a row for the swap before the volume row is written, and that row carries the pool's mark", async () => {
+    const db = fakeDb();
+    expect(await run(db)).toBe(0);
+    expect([...db.kept.values()]).toEqual([{ pool: P, signature: "b", block_time: T_SWAP }]);
+    expect(db.writes.map((w) => w.url.split("?")[0])).toEqual(["/rest/v1/venue_pool_swaps", "/rest/v1/venue_volume"]);
+    expect(db.rows.get("solana-pools")).toMatchObject({ swaps: 1, usd: 1, cursor: { [P]: "c", kept: { [P]: { from: 0, at: "c" } } } });
+  });
+
+  it("asks the database to keep each pool and signature once, however many runs read it", async () => {
+    const db = fakeDb();
+    await run(db);
+    const keep = db.writes.find((w) => w.url.startsWith("/rest/v1/venue_pool_swaps"));
+    expect(keep.url).toContain("on_conflict=pool,signature");
+    expect(keep.prefer).toBe("resolution=ignore-duplicates,return=minimal");
+  });
+
+  it("a swap that cannot be kept stops the source: its cursor does not move past it", async () => {
+    const db = fakeDb([counted({ [P]: "a", kept: { [P]: { from: T_DEPOSIT, at: "a" } } })], { keepStatus: 500 });
+    expect(await run(db)).toBe(1);
+    expect(db.rows.get("solana-pools")).toMatchObject({ swaps: 0, version: 3, cursor: { [P]: "a" } });
+    expect(db.rows.get("solana-pools").last_error).toMatch(/could not be kept/);
+  });
+
+  it("a swap with no time is counted in the volume but not kept, and does not stop the count", async () => {
+    const timeless = sigs.map((s) => (s.signature === "b" ? { ...s, blockTime: null } : s));
+    const db = fakeDb();
+    const solana = fakeSolana(timeless, { ...txs, b: { ...FX.poolSolIn, blockTime: null } }).call;
+    expect(await main({ env, fetchImpl: priced(db), deps: { solana }, sources: ["solana-pools"], ...quiet })).toBe(0);
+    expect(db.rows.get("solana-pools")).toMatchObject({ swaps: 1, cursor: { [P]: "c", kept: {} } });
+    expect(db.kept.size).toBe(0);
+  });
+
+  it("before migration 034 the volume counts as always, and the cursor it writes carries no marks", async () => {
+    const db = fakeDb([counted({ [P]: "a", kept: { [P]: { from: 0, at: "a" } } })], { swapsTable: false });
+    const logs = [];
+    expect(await run(db, { log: (m) => logs.push(m) })).toBe(0);
+    expect(db.rows.get("solana-pools")).toMatchObject({ swaps: 1, version: 4, cursor: { [P]: "c", kept: {} } });
+    expect(logs.join(" ")).toMatch(/migration 034/);
+  });
+
+  it("with no swap to keep, the table is still asked for, so a mark never outlives it", async () => {
+    const quietPool = { [P]: "c", kept: { [P]: { from: 0, at: "c" } } };
+    const gone = fakeDb([counted(quietPool)], { swapsTable: false });
+    expect(await run(gone)).toBe(0);
+    expect(gone.rows.get("solana-pools").cursor.kept).toEqual({});
+    const there = fakeDb([counted(quietPool)]);
+    expect(await run(there)).toBe(0);
+    expect(there.rows.get("solana-pools").cursor.kept).toEqual({ [P]: { from: 0, at: "c" } });
+  });
+
+  it("the dry run keeps nothing", async () => {
+    const db = fakeDb();
+    expect(await main({ dryRun: true, fetchImpl: priced(db), deps: { solana: fakeSolana(sigs, txs).call }, sources: ["solana-pools"], ...quiet })).toBe(0);
+    expect(db.fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("the backfill: every swap of a pool's life kept, then its mark moved to 0", () => {
+  const P = SOL_BAYLA.address;
+  const T_SWAP = FX.poolSolIn.blockTime;
+  const sigs = [
+    { signature: "a", err: null, blockTime: FX.poolDeposit.blockTime },
+    { signature: "b", err: null, blockTime: T_SWAP },
+    { signature: "c", err: { InstructionError: [0, "x"] }, blockTime: T_SWAP + 5 },
+  ];
+  const txs = { a: FX.poolDeposit, b: FX.poolSolIn };
+  const OTHER = base58(Buffer.alloc(32, 7));
+  const row = (cursor, version = 7, swaps = 40) => ({ source: "solana-pools", swaps, usd: 123.45, unpriced: 2, bot_swaps: 3, bot_usd: 9, cursor, version, counted_to: "2026-12-09T00:00:00.000Z" });
+  const fill = (db, call = fakeSolana(sigs, txs).call, fetchImpl = db.fetchImpl) => backfillPool({ call, db: postgrest(env, fetchImpl), pool: SOL_BAYLA, log: () => {} });
+
+  it("keeps the pool's swaps, then moves only its mark, at the version it read", async () => {
+    const db = fakeDb([row({ [P]: "c", [OTHER]: "z", kept: { [P]: { from: T_SWAP, at: "c" }, [OTHER]: { from: 5, at: "z" } } })]);
+    expect(await fill(db)).toBe("whole");
+    expect([...db.kept.values()]).toEqual([{ pool: P, signature: "b", block_time: T_SWAP }]);
+    expect(db.rows.get("solana-pools")).toEqual(row({ [P]: "c", [OTHER]: "z", kept: { [P]: { from: 0, at: "c" }, [OTHER]: { from: 5, at: "z" } } }, 8));
+  });
+
+  it("a pool the counter has not marked, or whose entry moved without its mark, is left for later, and nothing is written", async () => {
+    for (const cursor of [{ [P]: "c" }, { [P]: "c", kept: { [P]: { from: 0, at: "b" } } }]) {
+      const db = fakeDb([row(cursor)]);
+      expect(await fill(db)).toBe("later");
+      expect(db.writes).toEqual([]);
+    }
+  });
+
+  it("a pool with no transaction since the counter marked it is whole: the history holds the counter's entry", async () => {
+    const db = fakeDb([row({ [P]: "c", kept: { [P]: { from: T_SWAP + 5, at: "c" } } })]);
+    expect(await fill(db)).toBe("whole");
+    expect([...db.kept.values()]).toEqual([{ pool: P, signature: "b", block_time: T_SWAP }]);
+    expect(db.rows.get("solana-pools")).toEqual(row({ [P]: "c", kept: { [P]: { from: 0, at: "c" } } }, 8));
+  });
+
+  it("a history that holds neither the counter's entry nor a second past its mark keeps its rows and leaves the mark", async () => {
+    // The counter read "d" in the same second as "c", and this node does not list it yet.
+    const cursor = { [P]: "d", kept: { [P]: { from: T_SWAP + 5, at: "d" } } };
+    const db = fakeDb([row(cursor)]);
+    const logs = [];
+    const got = await backfillPool({ call: fakeSolana(sigs, txs).call, db: postgrest(env, db.fetchImpl), pool: SOL_BAYLA, log: (m) => logs.push(m) });
+    expect(got).toBe("later");
+    expect(logs).toEqual([`${P}: 1 swaps kept; the history read does not reach the counter's mark yet`]);
+    expect(db.kept.size).toBe(1);
+    expect(db.rows.get("solana-pools")).toEqual(row(cursor));
+  });
+
+  it("a history a second past the mark's time is enough, though this node does not list the counter's entry yet", async () => {
+    const db = fakeDb([row({ [P]: "d", kept: { [P]: { from: T_SWAP, at: "d" } } })]);
+    expect(await fill(db)).toBe("whole");
+    expect(db.rows.get("solana-pools")).toEqual(row({ [P]: "d", kept: { [P]: { from: 0, at: "d" } } }, 8));
+  });
+
+  it("an entry the counter moved past this read, in the mark's own second, is left as the counter wrote it", async () => {
+    const db = fakeDb([row({ [P]: "c", kept: { [P]: { from: T_SWAP + 5, at: "c" } } })]);
+    const f = fakeSolana(sigs, txs);
+    const moved = { [P]: "d", kept: { [P]: { from: T_SWAP + 5, at: "d" } } };
+    const call = async (m, p) => {
+      if (m === "getTransaction" && p[0] === "b") db.rows.get("solana-pools").cursor = moved;
+      return f.call(m, p);
+    };
+    expect(await fill(db, call)).toBe("later");
+    expect(db.rows.get("solana-pools").cursor).toEqual(moved);
+    expect(db.kept.size).toBe(1);
+  });
+
+  it("a transaction the node did not give is asked again, for longer than a count waits, and the pool's read goes on", async () => {
+    const db = fakeDb([row({ [P]: "c", kept: { [P]: { from: T_SWAP, at: "c" } } })]);
+    const waits = [];
+    const call = slipping(fakeSolana(sigs, txs).call, "b", 4);
+    const got = await backfillPool({ call, db: postgrest(env, db.fetchImpl), pool: SOL_BAYLA, log: () => {}, wait: async (ms) => waits.push(ms) });
+    expect(got).toBe("whole");
+    expect(waits).toEqual([5000, 10000, 15000, 20000]);
+    expect(db.kept.size).toBe(1);
+  });
+
+  it("a transaction still not given after five asks stops that pool's read, and nothing is written", async () => {
+    const db = fakeDb([row({ [P]: "c", kept: { [P]: { from: T_SWAP, at: "c" } } })]);
+    const call = slipping(fakeSolana(sigs, txs).call, "b", 5);
+    const got = backfillPool({ call, db: postgrest(env, db.fetchImpl), pool: SOL_BAYLA, log: () => {}, wait: async () => {} });
+    await expect(got).rejects.toThrow(/transaction b did not come back, asked 5 times/);
+    expect(db.writes).toEqual([]);
+  });
+
+  it("a mark that moved while the history was read is left as the counter wrote it", async () => {
+    const db = fakeDb([row({ [P]: "c", kept: { [P]: { from: T_SWAP, at: "c" } } })]);
+    const f = fakeSolana(sigs, txs);
+    const moved = { [P]: "d", kept: { [P]: { from: T_SWAP + 2, at: "d" } } };
+    const call = async (m, p) => {
+      if (m === "getTransaction" && p[0] === "b") db.rows.get("solana-pools").cursor = moved;
+      return f.call(m, p);
+    };
+    expect(await fill(db, call)).toBe("later");
+    expect(db.rows.get("solana-pools").cursor).toEqual(moved);
+    expect(db.kept.size).toBe(1);
+  });
+
+  it("a count that writes first: the row is read again and the mark written at its new version, its count kept", async () => {
+    const db = fakeDb([row({ [P]: "c", kept: { [P]: { from: T_SWAP, at: "c" } } })]);
+    let raced = false;
+    const fetchImpl = vi.fn(async (url, init = {}) => {
+      if (!raced && init.method === "PATCH") {
+        raced = true;
+        Object.assign(db.rows.get("solana-pools"), { version: 8, swaps: 41 });
+      }
+      return db.fetchImpl(url, init);
+    });
+    expect(await fill(db, undefined, fetchImpl)).toBe("whole");
+    expect(db.rows.get("solana-pools")).toMatchObject({ swaps: 41, version: 9, cursor: { kept: { [P]: { from: 0, at: "c" } } } });
+  });
+
+  it("the dry run reads every swap and writes nothing; a real run is red while any pool is not whole", async () => {
+    const db = fakeDb([row({ [P]: "c" })]);
+    const logs = [];
+    const call = fakeSolana(sigs, txs).call;
+    expect(await backfillMain({ env: {}, fetchImpl: db.fetchImpl, call, argv: ["--dry-run"], log: (m) => logs.push(m), error: () => {} })).toBe(0);
+    expect(logs).toEqual([`${P}: 1 swaps`]);
+    expect(db.fetchImpl).not.toHaveBeenCalled();
+    expect(await backfillMain({ env: {}, fetchImpl: db.fetchImpl, call, argv: [], ...quiet })).toBe(1);
+    expect(await backfillMain({ env, fetchImpl: db.fetchImpl, call, argv: [], ...quiet })).toBe(1);
+    db.rows.get("solana-pools").cursor = { [P]: "c", kept: { [P]: { from: T_SWAP, at: "c" } } };
+    expect(await backfillMain({ env, fetchImpl: db.fetchImpl, call, argv: ["--pool", P], ...quiet })).toBe(0);
+    expect(await backfillMain({ env, fetchImpl: db.fetchImpl, call, argv: ["--pool", OTHER], ...quiet })).toBe(1);
   });
 });

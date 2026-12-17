@@ -1,4 +1,5 @@
 import { displaySafe } from '../../../lib/launchMetadata/validate';
+import { shortTokenWarning } from '../../../lib/solana/lp/shortWords';
 import type { TokenSafety } from '../../../lib/solana/lp/tokenSafety';
 import { CopyButton } from '../../ui/CopyButton';
 import { Card, Notice, Row } from '../curve/ui';
@@ -28,12 +29,16 @@ export function TokenSafetyCard({ mint, safety }: { mint: string; safety: TokenS
           <CopyButton text={mint} display="Copy the mint address" className="min-h-[44px] underline text-white/70 text-[12px]" />
         </div>
         {safety.kind === 'unread' && (
-          <Notice tone="warn">
+          <Notice tone="warn" short="Token not read: nothing checked">
             We could not read this token ({safety.detail}). That is a problem on our side, not a finding about the token.
             Nothing on this page counts as checked until it is read.
           </Notice>
         )}
-        {safety.kind === 'absent' && <Notice tone="bad">There is no account at this address on Solana. It is not a token.</Notice>}
+        {safety.kind === 'absent' && (
+          <Notice tone="bad" short="Not a token: no account here">
+            There is no account at this address on Solana. It is not a token.
+          </Notice>
+        )}
         {safety.kind === 'read' && (
           <>
             {safety.name !== null || safety.symbol !== null ? (
@@ -54,10 +59,14 @@ export function TokenSafetyCard({ mint, safety }: { mint: string; safety: TokenS
               {VERDICT_TITLE[safety.verdict]}
             </p>
             {safety.blocks.map((b) => (
-              <Notice key={b.code + b.text} tone="bad">{b.text}</Notice>
+              <Notice key={b.code + b.text} tone="bad" short={shortTokenWarning(b.code) ?? undefined}>
+                {b.text}
+              </Notice>
             ))}
             {safety.warnings.map((w) => (
-              <Notice key={w.code + w.text} tone="warn">{w.text}</Notice>
+              <Notice key={w.code + w.text} tone="warn" short={shortTokenWarning(w.code) ?? undefined}>
+                {w.text}
+              </Notice>
             ))}
           </>
         )}

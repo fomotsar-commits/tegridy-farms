@@ -3,6 +3,7 @@ import { fetchHeat, isSupportedHeatAddress } from '../../lib/heat/heatClient';
 import { printedTier, type HeatReading } from '../../lib/heat/heatOracle';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import { HEAT_WORDS } from '../../lib/arrival';
 
 /**
@@ -76,7 +77,7 @@ export function HeatCard({ defaultAddress }: { defaultAddress?: string }) {
         <p className="text-white/50 text-[11px] mt-2">Enter a full Solana address or a 0x… Ethereum/Base address.</p>
       )}
       {error && (
-        <p className="text-[12px] mt-3" style={{ color: '#f0b26b' }}>{error}</p>
+        <Tell tone="warn" className="mt-3" short="Island not read: an outage, not a zero">{error}</Tell>
       )}
       <FinePrint className="mt-1">
         <p>Time held is what counts. Give the Island an address and it answers with what you held.</p>

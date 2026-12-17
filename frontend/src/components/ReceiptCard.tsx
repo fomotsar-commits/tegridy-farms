@@ -125,6 +125,8 @@ function OpenReceipt({ receipt }: { receipt: Receipt }) {
   const clip = momentClip(receipt);
   // An add's GIF says what went in, once its transaction is read (the owner's word, 11-28): no wallet, the two figures.
   const amounts: MomentAmounts = clip?.kind !== 'flash' ? null : receipt.fee.kind === 'reading' ? 'reading' : amountsLine(receipt);
+  // An add's Share hands the flash, always (the owner's word, 12-09; the island's answer forty-four). The add's own
+  // picture (lib/momentShare.ts addClip) is not asked for here and never takes the flash's place.
   const moment = useMomentShare(clip, amounts);
 
   return createPortal(

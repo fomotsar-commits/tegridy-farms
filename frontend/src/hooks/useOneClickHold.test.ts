@@ -8,7 +8,7 @@ const WALLET = '0x1111111111111111111111111111111111111111' as const;
 const OTHER = `0x${'ee'.repeat(32)}`;
 const NOTES = `tegridy:swap-pending:v1:1:${WALLET}`;
 const earlier = () => JSON.stringify([{ hash: OTHER, nonce: 4, what: '1000 TOWELI for ETH', sentAt: Date.now() }]);
-const notes = () => JSON.parse(localStorage.getItem(NOTES) ?? '[]') as { hash: string; what: string; other?: boolean; batch?: boolean }[];
+const notes = () => [...readPendingSwaps(NOTES)];
 
 const state = vi.hoisted(() => ({
   request: null as null | ((args: { method: string; params?: unknown[] }) => Promise<unknown>),
@@ -27,6 +27,7 @@ vi.mock('../lib/launcher/launchBuy', () => ({ buildLaunchBuyCalls: () => [{ to: 
 import { useOneClickStake } from './useOneClickStake';
 import { useOneClickLaunchBuy } from './useOneClickLaunchBuy';
 import { HoldRefusal } from './useSwapHold';
+import { readPendingSwaps } from '../lib/evm/pendingSwap';
 
 const buyParams = { paymentToken: `0x${'0'.repeat(40)}`, router: `0x${'6'.repeat(40)}`, amountInWei: 10n ** 18n, deadline: 1n, swapCall: {} } as never;
 

@@ -16,7 +16,8 @@ import { buyWithEth, sellForEth, permit2Domain, PERMIT2, PERMIT2_ALLOWANCE_ABI, 
 import { useReplacedTxNotice } from './useReceiptOutcome';
 import { useSwapQuote, QUOTE_MAX_AGE_MS as _QUOTE_MAX_AGE_MS } from './useSwapQuote';
 import { useSwapAllowance } from './useSwapAllowance';
-import { useSwapHold } from './useSwapHold';
+import { useSwapHold, type SwapSend } from './useSwapHold';
+import { nothingWasSent } from '../lib/evm/nothingSent';
 
 // re-export so external consumers can read the constant.
 export const QUOTE_MAX_AGE_MS = _QUOTE_MAX_AGE_MS;
@@ -252,17 +253,27 @@ export function useSwap(opts?: { chainId?: number }) {
   const execVenue = quote.ownPools === 'opening' ? (openingSwapVenue(venue) ?? venue) : venue;
 
   // ---- Transaction writing ----
-  /** Set at a swap's press (useSwapHold's `sender`): notes the hash that press produces. */
-  const noteSentRef = useRef<((sent: `0x${string}`) => void) | null>(null);
+  /** Set at a swap's press (useSwapHold's `sender`): marks the ask, then notes the hash it produces. */
+  const noteSentRef = useRef<SwapSend | null>(null);
   /** A swap went out for the press that set the latch below. */
   const sentSwapRef = useRef(false);
   const { writeContract, data: hash, isPending, reset, error: writeError, variables: lastWrite } = useWriteContract({
     mutation: {
-      // The options' callback runs even when the page was left while the wallet was asking.
+      // The options' callbacks run even when the page was left while the wallet was asking.
+      // onMutate is awaited before the wallet is asked: the mark is in storage by then.
+      onMutate: (vars) => {
+        if (vars.functionName !== 'approve') noteSentRef.current?.asking();
+      },
       onSuccess: (sent, vars) => {
         if (vars.functionName === 'approve') return;
         sentSwapRef.current = true;
         noteSentRef.current?.(sent);
+      },
+      onError: (e, vars) => {
+        if (vars.functionName === 'approve') return;
+        // A wallet can still send after an error that does not say it will not.
+        if (nothingWasSent(e)) noteSentRef.current?.refused();
+        else noteSentRef.current?.unclear();
       },
     },
   });
@@ -333,6 +344,9 @@ export function useSwap(opts?: { chainId?: number }) {
   useReplacedTxNotice(outcome, hash, chainId);
   /** Not a confirmed success: it reverted, we never found out, or it was replaced. */
   const isTxError = isReceiptUnreadable || isReverted || isReplaced;
+  // `isSuccess` is any confirmed send, an approval too, and the hash stays on the approval until
+  // the next send. `lastWrite` is what that send was: the swap's own line reads this instead.
+  const isSwapConfirmed = isSuccess && !!hash && !!lastWrite && lastWrite.functionName !== 'approve';
 
   // A swap sent and not answered holds Swap: here, after leaving and coming back, and in
   // other tabs. This page's own wait answers for its hash until it ends without one.
@@ -534,6 +548,15 @@ export function useSwap(opts?: { chainId?: number }) {
       toast.info('Looks like a fee-on-transfer token', {
         description: 'Enabled FoT mode — tap Swap again to retry with the matching router path.',
         duration: 7000,
+      });
+      return;
+    }
+    // viem's own words can say "reverted" here, which nobody knows.
+    if (lastActionRef.current === 'swap' && !nothingWasSent(writeError)) {
+      toast.error('Your wallet did not give a clear answer', {
+        id: 'swap-unclear',
+        description: 'That swap may still go through. Check your wallet before you swap again.',
+        duration: 10_000,
       });
       return;
     }
@@ -853,6 +876,7 @@ export function useSwap(opts?: { chainId?: number }) {
     isPending,
     isConfirming,
     isSuccess,
+    isSwapConfirmed,
     isTxError,
     writeError,
     reset,

@@ -34,7 +34,7 @@ const TOWELI = { symbol: 'TOWELI', name: 'Towelie', address: '0x420698CFdEDdEa6b
 function swapWith(minimumReceivedRaw: bigint) {
   return {
     addCustomToken: vi.fn(), allAggQuotes: [], approve: vi.fn(), bestAggregatorName: null, customTokens: [],
-    pendingSwap: { held: false, shown: [] },
+    pendingSwap: { held: false, waiting: false, shown: [], asked: [] },
     executeSwap: vi.fn(), flipDirection: vi.fn(), fromBalance: '2', fromToken: ETH, hasTegridyPair: false, impactBlocked: false,
     inputAmount: '1', insufficientBalance: false, isConfirming: false, isFromTokenCustom: false, isPending: false,
     isQuoteLoading: false, isSuccess: false, isToTokenCustom: false,
@@ -67,7 +67,7 @@ describe('EvmSwapPanel: held by a transaction that is not a swap', () => {
   it('says transaction on the button', () => {
     h.swap = {
       ...swapWith(10n ** 18n),
-      pendingSwap: { held: true, noun: 'transaction', look: null, release: vi.fn(), holdsNow: () => true, shown: [{ hash: `0x${'f'.repeat(64)}`, nonce: 1, what: 'Zap: Stake', sentAt: Date.now(), other: true }] },
+      pendingSwap: { held: true, waiting: true, asked: [], noun: 'transaction', look: null, release: vi.fn(), holdsNow: () => true, shown: [{ hash: `0x${'f'.repeat(64)}`, nonce: 1, what: 'Zap: Stake', sentAt: Date.now(), other: true }] },
     } as never;
     // Connected, or the form shows Connect where its Swap button goes.
     h.connected = true;

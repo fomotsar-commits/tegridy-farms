@@ -10,7 +10,7 @@ const wagmiState = vi.hoisted(() => {
   return {
     chainId: 1,
     account: { address: undefined as `0x${string}` | undefined, isConnected: false },
-    writeStatus: { isPending: false, isConfirming: false, isSuccess: false, isTxError: false, hash: undefined as `0x${string}` | undefined },
+    writeStatus: { isPending: false, isConfirming: false, isSuccess: false, isTxError: false, hash: undefined as `0x${string}` | undefined, variables: undefined as { functionName: string } | undefined },
     writeContractMock: null as unknown as ReturnType<typeof import('vitest').vi.fn>,
     ethBalance: undefined as { value: bigint; decimals: number } | undefined,
     tokenBalance: 0n as bigint,
@@ -51,6 +51,8 @@ vi.mock('wagmi', async () => {
     useWriteContract: () => ({
       writeContract: wagmiState.writeContractMock,
       data: wagmiState.writeStatus.hash,
+      // What the last send was: wagmi keeps it beside `data`, the hash that send produced.
+      variables: wagmiState.writeStatus.variables,
       isPending: wagmiState.writeStatus.isPending,
       error: wagmiState.writeStatus.isTxError ? new Error('write failed') : undefined,
       reset: vitest.fn(),
@@ -205,7 +207,7 @@ const USDC = DEFAULT_TOKENS.find((t) => t.symbol === 'USDC')!;
 function resetWagmi() {
   wagmiState.chainId = CHAIN_ID;
   wagmiState.account = { address: USER, isConnected: true };
-  wagmiState.writeStatus = { isPending: false, isConfirming: false, isSuccess: false, isTxError: false, hash: undefined };
+  wagmiState.writeStatus = { isPending: false, isConfirming: false, isSuccess: false, isTxError: false, hash: undefined, variables: undefined };
   wagmiState.ethBalance = { value: parseEther('5'), decimals: 18 };
   wagmiState.tokenBalance = parseUnits('1000000', 18); // plenty
   wagmiState.erc20Shape = { symbol: 'FOO', decimals: 18 };
@@ -542,6 +544,43 @@ describe('useSwap', () => {
     const { result } = renderHook(() => useSwap());
     expect(result.current.isPending).toBe(true);
     expect(result.current.isConfirming).toBe(false);
+  });
+
+  // `isSuccess` is any confirmed send; the swap's own line reads `isSwapConfirmed`.
+  describe('isSwapConfirmed: a confirmed swap, never an approval', () => {
+    const HASH = `0x${'cd'.repeat(32)}` as `0x${string}`;
+    const confirmed = (functionName: string) => {
+      wagmiState.writeStatus = { ...wagmiState.writeStatus, isSuccess: true, hash: HASH, variables: { functionName } };
+    };
+
+    it('is false when the confirmed send was an approval, though isSuccess is true', () => {
+      confirmed('approve');
+      const { result } = renderHook(() => useSwap());
+      expect(result.current.isSuccess).toBe(true);
+      expect(result.current.txHash).toBe(HASH);
+      expect(result.current.isSwapConfirmed).toBe(false);
+    });
+
+    it('is true when the confirmed send was a swap', () => {
+      confirmed('swapExactETHForTokens');
+      const { result } = renderHook(() => useSwap());
+      expect(result.current.isSwapConfirmed).toBe(true);
+    });
+
+    it('is false before any send, and while a send is still confirming', () => {
+      const idle = renderHook(() => useSwap());
+      expect(idle.result.current.isSwapConfirmed).toBe(false);
+      idle.unmount();
+      wagmiState.writeStatus = { ...wagmiState.writeStatus, isConfirming: true, hash: HASH, variables: { functionName: 'swapExactETHForTokens' } };
+      const waiting = renderHook(() => useSwap());
+      expect(waiting.result.current.isSwapConfirmed).toBe(false);
+    });
+
+    it('is false for a receipt it cannot tie to a send of its own', () => {
+      wagmiState.writeStatus = { ...wagmiState.writeStatus, isSuccess: true, hash: HASH, variables: undefined };
+      const { result } = renderHook(() => useSwap());
+      expect(result.current.isSwapConfirmed).toBe(false);
+    });
   });
 });
 

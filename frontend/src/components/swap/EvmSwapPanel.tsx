@@ -23,7 +23,9 @@ import { universalRouterOn } from '../../lib/evm/universalRouter';
 import { ArtImg } from '../ArtImg';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import { useTowelie } from '../../hooks/useTowelie';
+import { heldLabel } from '../../hooks/useSwapHold';
 
 /**
  * Truncate to 6dp, never round up. The 50%/MAX quick-fills previously used
@@ -458,6 +460,7 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                     slippage={swap.slippage}
                     onChainOutputFormatted={swap.outputFormatted}
                     held={swap.pendingSwap.held}
+                    heldLabel={heldLabel(swap.pendingSwap)}
                     holdsNow={swap.pendingSwap.holdsNow}
                     heldNoun={swap.pendingSwap.noun}
                   />
@@ -610,7 +613,7 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                     className="w-full btn-primary min-h-[56px] text-[16px] font-extrabold rounded-2xl disabled:opacity-40"
                     style={{ boxShadow: '0 8px 24px rgba(76,175,80,0.28)' }}
                   >
-                    {swap.isPending ? 'Confirm in wallet...' : swap.isConfirming ? 'Confirming...' : swap.pendingSwap.shown.length > 0 ? `Waiting for your earlier ${swap.pendingSwap.noun}` : swap.insufficientBalance ? 'Insufficient balance' : swap.impactBlocked ? 'Price impact too high' : 'Swap'}
+                    {swap.isPending ? 'Confirm in wallet...' : swap.isConfirming ? 'Confirming...' : swap.pendingSwap.waiting ? heldLabel(swap.pendingSwap) : swap.insufficientBalance ? 'Insufficient balance' : swap.impactBlocked ? 'Price impact too high' : 'Swap'}
                   </button>
                 )}
 
@@ -619,7 +622,7 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                     itself after four seconds, and the island ruled no timer. */}
                 <ClockLine />
 
-                {swap.isSuccess && swap.txHash && (
+                {swap.isSwapConfirmed && swap.txHash && (
                   <div className="mt-3 text-center text-emerald-400 text-[12px]">
                     Swap confirmed! <a href={getTxUrl(swap.swapChainId, swap.txHash)} target="_blank" rel="noopener noreferrer" className="underline">View on Explorer</a>
                   </div>
@@ -680,10 +683,12 @@ export function SwapFeeLine({ name, islandV3, referral }: { name: string; island
   return (
     <div className="relative isolate glass-card rounded-2xl p-4 mt-4" style={{ border: '1px solid var(--color-purple-12)' }}>
       <CardArt pageId="trade" idx={6} />
-      <p className="text-[13px] text-text-secondary leading-relaxed" data-testid="swap-fee-line">
-        <span className="text-text-primary font-medium">Where the fee goes on {name}.</span>{' '}
-        A swap through our pools{islandV3 ? <>, or through an island coin&apos;s own Uniswap V3 pool,</> : null} pays the venue its fee (the quote shows it before you sign){referral ? <>. After a referral share, it goes</> : <>, which goes</>} to the venue&apos;s treasury on {name}. A swap routed to Uniswap{islandV3 ? ' V2' : ''} pays the venue nothing.
-      </p>
+      <div className="text-[13px] text-text-secondary leading-relaxed" data-testid="swap-fee-line">
+        <Tell short={`Our pools${islandV3 ? ' and island V3 pools' : ''} pay the venue its fee; Uniswap${islandV3 ? ' V2' : ''} pays none`}>
+          <span className="text-text-primary font-medium">Where the fee goes on {name}.</span>{' '}
+          A swap through our pools{islandV3 ? <>, or through an island coin&apos;s own Uniswap V3 pool,</> : null} pays the venue its fee (the quote shows it before you sign){referral ? <>. After a referral share, it goes</> : <>, which goes</>} to the venue&apos;s treasury on {name}. A swap routed to Uniswap{islandV3 ? ' V2' : ''} pays the venue nothing.
+        </Tell>
+      </div>
     </div>
   );
 }

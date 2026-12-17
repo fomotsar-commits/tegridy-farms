@@ -128,7 +128,7 @@ pub fn swap_base_input(ctx: Context<Swap>, amount_in: u64, minimum_amount_out: u
             pool_state.adjust_creator_fee_rate(ctx.accounts.amm_config.creator_fee_rate),
             is_creator_fee_on_input,
         );
-    let result = CurveCalculator::swap_base_input(
+    let mut result = CurveCalculator::swap_base_input(
         u128::from(actual_amount_in),
         u128::from(total_input_token_amount),
         u128::from(total_output_token_amount),
@@ -139,6 +139,22 @@ pub fn swap_base_input(ctx: Context<Swap>, amount_in: u64, minimum_amount_out: u
         creator_fee_taken_on_input,
     )
     .ok_or(ErrorCode::ZeroTradingTokens)?;
+
+    // memetics.finance, 2026-12-16: the fair price rule (states/fair_price.rs). Where it
+    // applies, the swap pays out no more than the reference pool's price allows (the rest stays
+    // in the reserves) and counts toward the pool's limit for these few slots. Where it does
+    // not (the tier's rule off, no reference named, or the tier's free keeper), nothing changes.
+    if let Some(rule) =
+        fair_price_for(&ctx.accounts.amm_config, pool_state, ctx.accounts.payer.key)
+    {
+        rule.apply_to_base_input(
+            pool_id,
+            pool_state,
+            ctx.remaining_accounts,
+            trade_direction,
+            &mut result,
+        )?;
+    }
 
     let constant_after = u128::from(result.new_input_vault_amount)
         .checked_mul(u128::from(result.new_output_vault_amount))

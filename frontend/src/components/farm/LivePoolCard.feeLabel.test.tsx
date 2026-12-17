@@ -11,7 +11,7 @@ import type { usePoolTVL } from '../../hooks/usePoolTVL';
  * TVL. It is not an LP's income — the LP's income is the pair's own 0.3%,
  * 5/6 accruing into the reserves and 1/6 to `feeTo` (TegridyPair.sol:16-17).
  * /liquidity already refused to print it under an APR head (see the block
- * comment at the top of VenuePoolTable.tsx); this suite is what keeps /farm
+ * comment at the top of VenuePoolTable.tsx, deleted 2026-12-15); this suite is what keeps /farm
  * from drifting back.
  *
  * WHAT IS PINNED, AND WHAT IS NOT. These tests do not assert a wording. They

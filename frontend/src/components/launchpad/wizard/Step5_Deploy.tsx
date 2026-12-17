@@ -10,6 +10,10 @@ import { arweaveUri } from '../../../lib/irysClient';
 import type { WizardState, WizardAction } from './wizardReducer';
 import { BTN_EMERALD, LABEL } from '../launchpadConstants';
 import { ArtCard } from '../../ui/ArtCard';
+import { Tell } from '../../ui/Tell';
+
+const DEPLOY_REVERTED =
+  'Deploy transaction reverted on-chain — no collection was created (the gas was spent, nothing else changed). Check the transaction on Etherscan, then try again.';
 
 export function Step5_Deploy({
   state,
@@ -153,9 +157,7 @@ export function Step5_Deploy({
   // isSuccess is false here, so the Deploy button re-arms for a retry.
   useEffect(() => {
     if (isReverted) {
-      setLocalErr(
-        'Deploy transaction reverted on-chain — no collection was created (the gas was spent, nothing else changed). Check the transaction on Etherscan, then try again.'
-      );
+      setLocalErr(DEPLOY_REVERTED);
     }
   }, [isReverted]);
 
@@ -197,6 +199,7 @@ export function Step5_Deploy({
 
       {isReceiptUnreadable && txHash && (
         <div className="rounded-lg p-3 bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[12px]" role="status">
+          <Tell tone="warn" short="Deploy sent, result not read: do not deploy again yet">
           The deploy was sent, but its result could not be read, so we can&apos;t tell whether the collection
           was created.{' '}
           <a href={getTxUrl(CHAIN_ID, txHash)} target="_blank" rel="noopener noreferrer" className="underline">
@@ -204,11 +207,22 @@ export function Step5_Deploy({
           </a>{' '}
           before you deploy again: if it landed, a second deploy creates a second collection.{' '}
           {STILL_PENDING_ADVICE}
+          </Tell>
         </div>
       )}
 
       {isReplaced && replacement && (
         <div className="rounded-lg p-3 bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[12px]" role="status">
+          <Tell
+            tone="warn"
+            short={
+              replacement.reason === 'cancelled'
+                ? 'Deploy cancelled in your wallet. Check before deploying again'
+                : replacement.reason === 'replaced'
+                  ? 'Deploy replaced in your wallet. Check before deploying again'
+                  : 'Another transaction confirmed instead. Check before deploying again'
+            }
+          >
           {replacement.reason === 'cancelled'
             ? 'The deploy was cancelled in your wallet: an empty transaction confirmed in its place, so no collection was created.'
             : replacement.reason === 'replaced'
@@ -218,12 +232,13 @@ export function Step5_Deploy({
             Check what confirmed on Etherscan
           </a>{' '}
           before you deploy again: a second deploy creates a second collection.
+          </Tell>
         </div>
       )}
 
       {localErr && (
         <div className="rounded-lg p-3 bg-red-500/10 border border-red-500/30 text-red-300 text-[12px]">
-          {localErr}
+          {isReverted && localErr === DEPLOY_REVERTED ? <Tell tone="bad" short="Deploy reverted: no collection, gas spent">{localErr}</Tell> : localErr}
         </div>
       )}
 

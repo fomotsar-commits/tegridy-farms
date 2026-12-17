@@ -213,8 +213,12 @@ describe('a sent swap holds Swap', () => {
 
   const dropElsewhere = (wallet: string) => {
     const key = `tegridy:swap-pending:v1:1:${wallet.toLowerCase()}`;
-    localStorage.removeItem(key);
-    act(() => { window.dispatchEvent(new StorageEvent('storage', { key })); });
+    const entries = Object.keys(localStorage).filter((k) => k.startsWith(key));
+    expect(entries, 'control: there was no note for the other tab to drop').not.toHaveLength(0);
+    for (const k of entries) {
+      localStorage.removeItem(k);
+      act(() => { window.dispatchEvent(new StorageEvent('storage', { key: k })); });
+    }
   };
 
   it('and is not left dead when the pair was turned round and another tab settles it', async () => {
@@ -332,8 +336,8 @@ describe('storage', () => {
 
   it('a note another tab wrote holds this form at once', async () => {
     const r = await comeBack();
-    localStorage.setItem(key(), JSON.stringify([note]));
-    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: key() })); });
+    localStorage.setItem(`${key()}:${note.hash}`, JSON.stringify(note));
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: `${key()}:${note.hash}` })); });
     expect(r.result.current.pendingSwap.held).toBe(true);
     press(r);
     expect(w.sent).toHaveLength(0);

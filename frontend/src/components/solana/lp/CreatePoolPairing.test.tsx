@@ -11,6 +11,8 @@
 // has its own standard address), and the pool to add to first (advice, never a block).
 // The write layer is a fake; nothing touches a chain.
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, cleanup, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -26,6 +28,8 @@ import type { WalletFacts } from '../../../lib/solana/lp/walletFacts';
 import { buildPool, key } from '../../../lib/solana/lp/testkit.fixture';
 import type { LpWriteApi, Prepared } from '../curve/ports';
 import { TIER1_ADDRESS, fakeLpApi, LP_PROGRAM, readyFacts, unusedGateRpc } from './fakeLpWriteApi.fixture';
+import { expectTold, figure } from '../../../test/tell';
+import { expectTaken } from '../../../test/takenPair';
 
 // web3's address derivation cannot run under jsdom: the public tier's address is the fixture's fixed key.
 vi.mock('../../../lib/solana/cpswap/program', async (orig) => {
@@ -102,20 +106,20 @@ function view(o: { mint?: PublicKey; quote?: QuoteCoin; reserve?: bigint; tokens
 }
 
 /** Each pair's own standard tier-1 address: one per coin, as the finder works them out. */
-const STANDARD = Object.fromEntries(QUOTE_COINS.map((q) => [q.symbol, key().toBase58()])) as Record<QuoteSymbol, string>;
-function search(views: PoolView[], o: { mint?: string; taken?: QuoteSymbol[]; truncated?: boolean } = {}): PoolSearchRead {
+const STANDARD = Object.fromEntries(QUOTE_COINS.map((q) => [q.symbol, key().toBase58()])) as Record<string, string>;
+function search(views: PoolView[], o: { mint?: string; taken?: string[]; truncated?: boolean } = {}): PoolSearchRead {
   const mint = o.mint ?? M;
   const coins = quotesFor(mint);
   return {
     kind: 'ok',
     search: {
       mint,
-      known: { launchPool: key().toBase58(), standard: coins.map((q) => ({ index: 1, config: TIER1_ADDRESS.toBase58(), address: STANDARD[q.symbol], quote: q.mint })) },
+      known: { launchPool: key().toBase58(), standard: coins.map((q) => ({ index: 1, config: TIER1_ADDRESS.toBase58(), address: STANDARD[q.symbol as QuoteSymbol], quote: q.mint })) },
       index: { kind: 'ok', pools: views.map((v) => v.address), truncated: o.truncated === true },
       pools: views.map((v) => ({ kind: 'pool' as const, view: v })),
       otherPairs: 0,
       launchTierPools: [],
-      knownState: Object.fromEntries(coins.map((q) => [STANDARD[q.symbol], o.taken?.includes(q.symbol) ? ('pool' as const) : ('absent' as const)])),
+      knownState: Object.fromEntries(coins.map((q) => [STANDARD[q.symbol as QuoteSymbol], o.taken?.includes(q.symbol as QuoteSymbol) ? ('pool' as const) : ('absent' as const)])),
       chainNow: 1_000n,
     },
   };
@@ -185,14 +189,21 @@ async function pair(panel: HTMLElement, symbol: QuoteSymbol) {
   await within(panel).findByRole('button', { name: `Max ${symbol}` });
 }
 
+/** Choose a coin whose pool is already there: that form has no box, so there is no Max to wait for. */
+const choose = (panel: HTMLElement, symbol: QuoteSymbol) => fireEvent.click(within(panel).getByRole('radio', { name: symbol }));
+
 const coinBox = (p: HTMLElement, symbol: QuoteSymbol) => within(p).getByLabelText(`${symbol} to put in`);
-const tokens = (p: HTMLElement) => within(p).getByLabelText('Tokens to put in');
+/** The token's own box, by its own ticker. */
+const tokens = (p: HTMLElement, symbol = 'CORN') => within(p).getByLabelText(`${symbol} to put in`);
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
 const reviewButton = (p: HTMLElement) => within(p).getByRole('button', { name: 'Review: open the pool' });
 const matchButton = (p: HTMLElement) => within(p).getByTestId('lp-create-match');
 const market = (p: HTMLElement) => within(p).getByTestId('lp-create-market');
 const price = (p: HTMLElement) => within(p).getByTestId('lp-create-price');
 const row = (p: HTMLElement, label: string) => within(p).getByText(label, { exact: true }).nextElementSibling;
+/** The card's tile for a coin, and its press to that coin's pool ("Add to the SOL pool"). */
+const tile = (c: HTMLElement, symbol: string) => within(c).getByTestId('lp-create-board').querySelector<HTMLElement>(`.pair-tile[data-coin="${symbol}"]`)!;
+const goesTo = (c: HTMLElement, symbol: string) => within(within(c).getByTestId('lp-create-board')).findByRole('button', { name: new RegExp(`Add ?to the ${symbol} pool$`) });
 const TERMS = { createPoolFee: 150_000_000n, tradeFeeRate: 10_000n, protocolFeeRate: 160_000n, fundFeeRate: 0n, creatorFeeRate: 0n };
 
 /** What the builder was handed on its last call. */
@@ -210,15 +221,17 @@ describe('Pair with: the coins a token can be paired with', () => {
     const { panel } = await openPanel();
     const group = within(panel).getByRole('radiogroup', { name: 'Pair with' });
     const options = within(group).getAllByRole('radio') as HTMLInputElement[];
-    expect(options.map((o) => o.value)).toEqual(['SOL', 'USDC', 'BAYLA', 'BOBO', 'SOY', 'BRAINLET', 'RIZZ']);
+    // Then Another coin (owner, 2026-12-15: any token with any token).
+    expect(options.map((o) => o.value)).toEqual(['SOL', 'USDC', 'BAYLA', 'BOBO', 'SOY', 'BRAINLET', 'RIZZ', 'Another coin']);
     expect(options.map((o) => o.checked)).toEqual(options.map((_, i) => i === 0));
     // Keyboard: native radio buttons under one name are one Tab stop, and the arrow keys move the choice.
+    expect(readFileSync(join(process.cwd(), 'src/styles/play.css'), 'utf8')).toMatch(/\.coin-chip \{[^}]*min-height: 44px;/);
     for (const o of options) {
       expect(o.tagName).toBe('INPUT');
       expect(o.type).toBe('radio');
       expect(o).toBeEnabled();
       // The whole label is the target, and it carries the option's name.
-      expect(o.closest('label')?.className).toMatch(/\bmin-h-\[44px\]/);
+      expect(o.closest('label')).toHaveClass('coin-chip');
       expect(o.closest('label')).toHaveTextContent(o.value);
     }
     expect(new Set(options.map((o) => o.name)).size).toBe(1);
@@ -231,29 +244,25 @@ describe('Pair with: the coins a token can be paired with', () => {
   it('BAYLA itself: SOL or USDC, never BAYLA with BAYLA, and never a coin ranked below it', async () => {
     mount(readers(), { mint: BAYLA });
     const { panel } = await openPanel();
-    expect((within(panel).getAllByRole('radio') as HTMLInputElement[]).map((o) => o.value)).toEqual(['SOL', 'USDC']);
+    expect((within(panel).getAllByRole('radio') as HTMLInputElement[]).map((o) => o.value)).toEqual(['SOL', 'USDC', 'Another coin']);
   });
 
   it('an island coin itself: only the coins that outrank it. BOBO: SOL, USDC or BAYLA; RIZZ: every coin but itself', async () => {
     mount(readers(), { mint: BOBO_QUOTE.mint });
     const bobo = await openPanel();
-    expect((within(bobo.panel).getAllByRole('radio') as HTMLInputElement[]).map((o) => o.value)).toEqual(['SOL', 'USDC', 'BAYLA']);
+    expect((within(bobo.panel).getAllByRole('radio') as HTMLInputElement[]).map((o) => o.value)).toEqual(['SOL', 'USDC', 'BAYLA', 'Another coin']);
     cleanup();
     mount(readers(), { mint: RIZZ_QUOTE.mint });
     const rizz = await openPanel();
-    expect((within(rizz.panel).getAllByRole('radio') as HTMLInputElement[]).map((o) => o.value)).toEqual(['SOL', 'USDC', 'BAYLA', 'BOBO', 'SOY', 'BRAINLET']);
+    expect((within(rizz.panel).getAllByRole('radio') as HTMLInputElement[]).map((o) => o.value)).toEqual(['SOL', 'USDC', 'BAYLA', 'BOBO', 'SOY', 'BRAINLET', 'Another coin']);
   });
 
-  it('USDC itself: SOL only, so there is nothing to choose; the coin is said and no group is drawn', async () => {
+  it('USDC itself: SOL, or another coin; it starts on SOL', async () => {
     mount(readers(), { mint: USDC });
     const { panel } = await openPanel();
-    expect(within(panel).queryByRole('radiogroup')).toBeNull();
-    expect(within(panel).queryByRole('radio')).toBeNull();
-    expect(row(panel, 'Paired with')).toHaveTextContent('SOL: this site pairs this token with SOL only');
-    // Not a dead end: a USDC and BAYLA pool is the same pool read from BAYLA's side (and so for each island coin), and the row says so.
-    expect(row(panel, 'Paired with')).toHaveTextContent(
-      'SOL: this site pairs this token with SOL only. To find or open a pool of USDC with BAYLA, BOBO, SOY, BRAINLET or RIZZ, look up that coin and pair it with USDC.',
-    );
+    // Not a dead end: a USDC and BAYLA pool is BAYLA's pool, and Another coin sends there (outsideCoin.ts `choosePair`).
+    expect((within(panel).getAllByRole('radio') as HTMLInputElement[]).map((o) => [o.value, o.checked])).toEqual([['SOL', true], ['Another coin', false]]);
+    expect(within(panel).queryByText('Paired with')).toBeNull();
     expect(coinBox(panel, 'SOL')).toBeInTheDocument();
   });
 });
@@ -265,7 +274,7 @@ describe('Pair with: the coins a token can be paired with', () => {
 // is BAYLA's pool, listed under BAYLA). The page names the coins that WERE searched, and
 // says where the other pool is before the form is opened.
 describe('a pairing coin looked up as the token: the page names the coins that were searched', () => {
-  const OTHER_SIDE = 'To find or open a pool of USDC with BAYLA, BOBO, SOY, BRAINLET or RIZZ, look up that coin and pair it with USDC.';
+  const OTHER_SIDE = 'To find or open a pool of USDC with BAYLA, BOBO, SOY, BRAINLET, RIZZ or any other coin, look up that coin and pair it with USDC.';
   const said = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
   const status = () => said(screen.getByTestId('lp-status'));
 
@@ -274,7 +283,7 @@ describe('a pairing coin looked up as the token: the page names the coins that w
     const card = await offered();
     expect(said(screen.getByTestId('lp-no-pools'))).toBe(`No pools pairing this token with SOL found. ${OTHER_SIDE}`);
     expect(status()).toBe(`No pools pairing this token with SOL found. ${OTHER_SIDE}`);
-    expect(card).toHaveTextContent('There is no SOL pool to add liquidity to yet. Opening one is how the first liquidity goes in.');
+    expectTold(card, 'No SOL pool yet: yours is the first', 'There is no SOL pool to add liquidity to yet. Opening one is how the first liquidity goes in.');
     expect(card).toHaveTextContent('No SOL pool for this token yet. You can open the first one on the public fee tier (read just now): 1% a trade.');
     // Said once on screen, by the list: the Open a pool card below it does not say it again.
     expect(within(card).queryByTestId('lp-create-other-side')).toBeNull();
@@ -303,7 +312,7 @@ describe('a pairing coin looked up as the token: the page names the coins that w
     mount(readers({ findPools: vi.fn(async () => search([pool], { mint: USDC })) }), { mint: USDC });
     const card = await offered();
     expect(screen.queryByTestId('lp-no-pools')).toBeNull();
-    expect(said(screen.getByTestId('lp-other-side'))).toBe(OTHER_SIDE);
+    expectTold(screen.getByTestId('lp-other-side'), 'Other pairs open from the other coin', OTHER_SIDE);
     // At the cards' size: a Notice sets none, and the list's wrapper none, so it was drawn at the body's 16px.
     expect(screen.getByTestId('lp-other-side')).toHaveClass('text-[12px]');
     expect(status()).toBe(`One pool found for this token. ${OTHER_SIDE}`);
@@ -313,24 +322,25 @@ describe('a pairing coin looked up as the token: the page names the coins that w
   });
 
   it('BAYLA: SOL or USDC were searched, and the four coins ranked below it are pointed to from the other side', async () => {
-    const BAYLA_OTHER_SIDE = 'To find or open a pool of BAYLA with BOBO, SOY, BRAINLET or RIZZ, look up that coin and pair it with BAYLA.';
+    const BAYLA_OTHER_SIDE = 'To find or open a pool of BAYLA with BOBO, SOY, BRAINLET, RIZZ or any other coin, look up that coin and pair it with BAYLA.';
     mount(readers(), { mint: BAYLA });
     const card = await offered();
     expect(said(screen.getByTestId('lp-no-pools'))).toBe(`No pools pairing this token with SOL or USDC found. ${BAYLA_OTHER_SIDE}`);
     expect(status()).toBe(`No pools pairing this token with SOL or USDC found. ${BAYLA_OTHER_SIDE}`);
-    expect(card).toHaveTextContent('There is no SOL or USDC pool to add liquidity to yet. Opening one is how the first liquidity goes in.');
+    expectTold(card, 'No SOL or USDC pool yet: yours is the first', 'There is no SOL or USDC pool to add liquidity to yet. Opening one is how the first liquidity goes in.');
     expect(card).toHaveTextContent('No SOL or USDC pool for this token yet. You can open the first one on the public fee tier (read just now):');
     expect(card).not.toHaveTextContent(BAYLA_OTHER_SIDE);
   });
 
-  it('RIZZ: every coin but itself was searched. No coin ranks below RIZZ, so no other side is named', async () => {
+  it('RIZZ: every coin but itself was searched. No listed coin ranks below RIZZ, so the other side names only any other coin', async () => {
+    const RIZZ_OTHER_SIDE = 'To find or open a pool of RIZZ with any other coin, look up that coin and pair it with RIZZ.';
     mount(readers(), { mint: RIZZ_QUOTE.mint });
     const card = await offered();
-    expect(said(screen.getByTestId('lp-no-pools'))).toBe('No pools pairing this token with SOL, USDC, BAYLA, BOBO, SOY or BRAINLET found.');
-    expect(status()).toBe('No pools pairing this token with SOL, USDC, BAYLA, BOBO, SOY or BRAINLET found.');
+    expect(said(screen.getByTestId('lp-no-pools'))).toBe(`No pools pairing this token with SOL, USDC, BAYLA, BOBO, SOY or BRAINLET found. ${RIZZ_OTHER_SIDE}`);
+    expect(status()).toBe(`No pools pairing this token with SOL, USDC, BAYLA, BOBO, SOY or BRAINLET found. ${RIZZ_OTHER_SIDE}`);
     expect(card).toHaveTextContent('There is no SOL, USDC, BAYLA, BOBO, SOY or BRAINLET pool to add liquidity to yet. Opening one is how the first liquidity goes in.');
     expect(card).toHaveTextContent('No SOL, USDC, BAYLA, BOBO, SOY or BRAINLET pool for this token yet. You can open the first one on the public fee tier (read just now):');
-    expect(document.body).not.toHaveTextContent('To find or open a pool of');
+    expect(card).not.toHaveTextContent(RIZZ_OTHER_SIDE);
   });
 
   it('any other token: all seven coins were searched, and every sentence is word for word what it was', async () => {
@@ -355,14 +365,17 @@ describe('an amount typed for a coin is that coin’s, to the base unit', () => 
     expect(within(panel).queryByLabelText('SOL to put in')).toBeNull();
     type(coinBox(panel, 'USDC'), '50');
     type(tokens(panel), '25');
-    expect(row(panel, 'You put in')).toHaveTextContent('50 USDC and 25 tokens, exactly');
+    // In view: the price in USDC, the fee to open in SOL.
+    expect(within(price(panel)).getByText('1 CORN = 2 USDC')).toBeVisible();
+    expect(figure(panel, 'To open')).toBe('~0.2058 SOL');
+    expect(row(panel, 'You put in')).toHaveTextContent('50 USDC and 25 tokens');
     // The locked part's worth is in USDC's own 6 decimals: 100 shares of isqrt(50,000,000 × 25,000,000) = 35,355,339
     // leave 142 units of USDC and 71 of the token behind (rounded up: what can never come back is not
     // understated). Printed with SOL's 9 it would read 0.000000142.
     expect(row(panel, 'Locked in the pool forever')).toHaveTextContent('0.0000001 pool shares (100 of the smallest unit), worth about 0.000142 USDC and 0.000071 tokens');
     // Two coins leave the wallet, and they are never added into one number. The SOL is
     // 0.19203928, said rounded UP: what the wallet must pay never reads as less than it is.
-    expect(row(panel, 'In all, from your wallet')).toHaveTextContent('50 USDC and 25 tokens, and about 0.2058 SOL for the fee to open, the account deposits and the name record, plus the network fee');
+    expect(row(panel, 'In all, from your wallet')).toHaveTextContent('50 USDC and 25 tokens, and about 0.2058 SOL plus the network fee');
     expect(reviewButton(panel)).toBeEnabled();
     await act(async () => {
       fireEvent.click(reviewButton(panel));
@@ -385,7 +398,7 @@ describe('an amount typed for a coin is that coin’s, to the base unit', () => 
     await pair(panel, 'BAYLA');
     type(coinBox(panel, 'BAYLA'), '1000');
     type(tokens(panel), '10');
-    expect(row(panel, 'You put in')).toHaveTextContent('1,000 BAYLA and 10 tokens, exactly');
+    expect(row(panel, 'You put in')).toHaveTextContent('1,000 BAYLA and 10 tokens');
     await act(async () => {
       fireEvent.click(reviewButton(panel));
     });
@@ -411,22 +424,22 @@ describe('an amount typed for a coin is that coin’s, to the base unit', () => 
     mount(readers());
     const { panel } = await openPanel();
     type(coinBox(panel, 'SOL'), '0.0000001');
-    expect(panel).not.toHaveTextContent('That is not a SOL amount');
+    expect(panel).not.toHaveTextContent('Not a SOL amount');
     await pair(panel, 'USDC');
     type(coinBox(panel, 'USDC'), '0.0000001');
     type(tokens(panel), '25');
-    expect(panel).toHaveTextContent('That is not a USDC amount (at most 6 decimals).');
+    expect(within(panel).getByText('Not a USDC amount (at most 6 decimals)')).toBeVisible();
     expect(reviewButton(panel)).toBeDisabled();
     // The smallest USDC there is.
     type(coinBox(panel, 'USDC'), '0.000001');
-    expect(panel).not.toHaveTextContent('That is not a USDC amount');
+    expect(panel).not.toHaveTextContent('Not a USDC amount');
   });
 
   it('Max USDC is the wallet’s USDC, to the unit, and the hint says it in USDC', async () => {
     mount(readers());
     const { panel } = await openPanel();
     await pair(panel, 'USDC');
-    expect(panel).toHaveTextContent('You have 250 USDC.');
+    expect(within(panel).getByText('You have 250 USDC')).toBeVisible();
     fireEvent.click(within(panel).getByRole('button', { name: 'Max USDC' }));
     expect(coinBox(panel, 'USDC')).toHaveValue('250');
   });
@@ -437,7 +450,7 @@ describe('an amount typed for a coin is that coin’s, to the base unit', () => 
     await pair(panel, 'USDC');
     type(coinBox(panel, 'USDC'), '300');
     type(tokens(panel), '150');
-    await waitFor(() => expect(within(panel).getByRole('alert')).toHaveTextContent('You have 250 USDC; this needs 300 USDC.'));
+    await waitFor(() => expectTold(within(panel).getByRole('alert'), 'The most you can put in is 250 USDC', 'You have 250 USDC; this needs 300 USDC.'));
     expect(reviewButton(panel)).toBeDisabled();
     fireEvent.click(within(panel).getByRole('button', { name: 'Use 250 USDC' }));
     expect(coinBox(panel, 'USDC')).toHaveValue('250');
@@ -460,7 +473,8 @@ describe('changing the coin', () => {
     // SOL is asked for exactly as it always was.
     expect(walletRead).toHaveBeenLastCalledWith(OWNER, M, TOKEN_PROGRAM, null, { opening: true });
     await act(async () => asks[0]!.answer(walletFor(undefined)));
-    expect(panel).toHaveTextContent('You have 5 SOL.');
+    // SOL's hint is what can go in, after the costs that are paid in it.
+    expect(within(panel).getByText('Up to 4.7911 SOL')).toBeVisible();
     type(coinBox(panel, 'SOL'), '1');
     type(tokens(panel), '100');
     expect(reviewButton(panel)).toBeEnabled();
@@ -472,7 +486,7 @@ describe('changing the coin', () => {
     expect(tokens(panel)).toHaveValue('100');
     expect(within(panel).queryByLabelText('SOL to put in')).toBeNull();
     expect(within(panel).getAllByText('Reading your wallet…')).toHaveLength(2);
-    expect(panel).not.toHaveTextContent('You have 5 SOL');
+    expect(panel).not.toHaveTextContent(/Up to [\d.]+ SOL|You have 5 SOL/);
     expect(within(panel).queryByRole('button', { name: /^Max / })).toBeNull();
     expect(market(panel)).not.toHaveTextContent('0.01');
     expect(reviewButton(panel)).toBeDisabled();
@@ -481,7 +495,7 @@ describe('changing the coin', () => {
     expect(asks[1]!.quote).toBe(USDC_QUOTE);
     expect(walletRead).toHaveBeenLastCalledWith(OWNER, M, TOKEN_PROGRAM, null, { opening: true, quote: USDC_QUOTE });
     await act(async () => asks[1]!.answer(walletFor(USDC_QUOTE)));
-    expect(panel).toHaveTextContent('You have 250 USDC.');
+    expect(within(panel).getByText('You have 250 USDC')).toBeVisible();
 
     type(coinBox(panel, 'USDC'), '50');
     type(tokens(panel), '25');
@@ -493,7 +507,7 @@ describe('changing the coin', () => {
     await waitFor(() => expect(asks).toHaveLength(3));
     expect(asks[2]!.quote).toBe(BAYLA_QUOTE);
     await act(async () => asks[2]!.answer(walletFor(BAYLA_QUOTE)));
-    expect(panel).toHaveTextContent('You have 7,000 BAYLA.');
+    expect(within(panel).getByText('You have 7,000 BAYLA')).toBeVisible();
 
     // And back: SOL's own read, never BAYLA's number under SOL's name.
     type(coinBox(panel, 'BAYLA'), '7000');
@@ -513,7 +527,7 @@ describe('changing the coin', () => {
     await waitFor(() => expect(asks).toHaveLength(2));
     // SOL's answer arrives after the change: it is not USDC's, and is not shown.
     await act(async () => asks[0]!.answer(walletFor(undefined)));
-    expect(panel).not.toHaveTextContent('You have 5 SOL');
+    expect(panel).not.toHaveTextContent(/Up to [\d.]+ SOL|You have 5 SOL/);
     expect(within(panel).getAllByText('Reading your wallet…')).toHaveLength(2);
   });
 
@@ -528,16 +542,16 @@ describe('changing the coin', () => {
     type(coinBox(panel, 'SOL'), '4.9');
     type(tokens(panel), '490');
     const alert = within(panel).getByRole('alert');
-    await waitFor(() => expect(alert).toHaveTextContent(/The most you can put in from this wallet is 4\.79117764 SOL\./));
+    await waitFor(() => expectTold(alert, 'The most you can put in is 4.79117764 SOL', /The most you can put in from this wallet is 4\.79117764 SOL\./));
     fireEvent.click(within(panel).getByRole('radio', { name: 'USDC' }));
-    expect(alert).toHaveTextContent('');
+    expect(alert).toBeEmptyDOMElement();
     // Typed at once: 20 units of USDC and 10 of the token, at the market and too small
     // for any pool, so a new problem exists straight away.
     type(coinBox(panel, 'USDC'), '0.00002');
     type(tokens(panel), '0.00001');
+    expect(alert).toBeEmptyDOMElement();
+    await waitFor(() => expectTold(alert, 'Too small to open', /^Too small: the pool program keeps/));
     expect(alert).not.toHaveTextContent('SOL');
-    expect(alert).toHaveTextContent('');
-    await waitFor(() => expect(alert).toHaveTextContent(/^Too small: the pool program keeps/));
   });
 
   it('a wallet answer with no coin in it is unread for that coin, never 0 and never the wallet’s SOL', async () => {
@@ -545,10 +559,9 @@ describe('changing the coin', () => {
     mount(readers({ wallet: vi.fn<WalletFn>(async () => walletFor(undefined)) }));
     const { panel } = await openPanel();
     fireEvent.click(within(panel).getByRole('radio', { name: 'USDC' }));
-    await waitFor(() => expect(panel).toHaveTextContent('You have: could not read (this wallet’s USDC was not read)'));
+    await waitFor(() => expect(within(panel).getByText('Balance not read')).toBeVisible());
     expect(within(panel).queryByRole('button', { name: 'Max USDC' })).toBeNull();
-    expect(panel).not.toHaveTextContent('You have 0 USDC');
-    expect(panel).not.toHaveTextContent('You have 5 SOL.');
+    expect(panel).not.toHaveTextContent(/You have [\d,.]+ (USDC|SOL)|Up to [\d.]+/);
     expect(within(panel).queryByTestId('lp-create-cannot')).toBeNull();
   });
 
@@ -629,7 +642,7 @@ describe('the market price in the coin', () => {
     expect(within(panel).queryByTestId('lp-create-warnings')).toBeNull();
     expect(matchButton(panel)).toBeDisabled();
     expect(reviewButton(panel)).toBeDisabled();
-    expect(within(panel).getByTestId('lp-create-coin-price')).toHaveTextContent('Review is off while the price of USDC is read: your opening price is checked in USDC.');
+    expectTold(within(panel).getByTestId('lp-create-coin-price'), 'Reading the price of USDC…', 'Review is off while the price of USDC is read: your opening price is checked in USDC.');
     await act(async () => release(priceOf(USDC)));
     expect(price(panel)).toHaveAttribute('data-price', 'agrees');
     expect(within(panel).queryByTestId('lp-create-coin-price')).toBeNull();
@@ -656,7 +669,9 @@ describe('the market price in the coin', () => {
     expect(price(panel)).toHaveAttribute('data-price', 'unread');
     expect(within(panel).queryByTestId('lp-create-warnings')).toBeNull();
     expect(reviewButton(panel)).toBeDisabled();
-    expect(within(panel).getByTestId('lp-create-coin-price')).toHaveTextContent(
+    expectTold(
+      within(panel).getByTestId('lp-create-coin-price'),
+      'The price of USDC was not read: Review is off',
       'Review is off: the price of USDC could not be read, so your opening price cannot be checked in USDC. Press Read the market price again.',
     );
     // Never a price of 0, and never the token's SOL price standing in.
@@ -710,7 +725,7 @@ describe('the market price in the coin', () => {
 });
 
 describe('the opening price is checked in the coin', () => {
-  it('at the market in USDC it passes; Match and the most-both button work in USDC', async () => {
+  it('at the market in USDC it passes; Match, a tank poured to the top and the most both balances allow work in USDC', async () => {
     mount(readers());
     const { panel } = await openPanel();
     await pair(panel, 'USDC');
@@ -727,7 +742,14 @@ describe('the opening price is checked in the coin', () => {
     type(tokens(panel), '10');
     fireEvent.click(matchButton(panel));
     expect(coinBox(panel, 'USDC')).toHaveValue('20');
-    // All 250 USDC takes 125 of the wallet's 500 tokens.
+    // The tank, poured to the top: all 250 USDC takes 125 of the wallet's 500 tokens.
+    fireEvent.change(within(within(panel).getByTestId('lp-create-pour-grip-a')).getByRole('slider', { name: 'USDC level' }), { target: { value: '100' } });
+    expect(coinBox(panel, 'USDC')).toHaveValue('250');
+    expect(tokens(panel)).toHaveValue('125');
+    expect(price(panel)).toHaveAttribute('data-price', 'agrees');
+    // Too many tokens typed: the way back to the same two amounts is one press, beside the problem.
+    type(tokens(panel), '600');
+    await waitFor(() => expectTold(within(panel).getByRole('alert'), 'You have 500 tokens', /^You have 500 tokens; this needs 600 tokens\.$/));
     fireEvent.click(within(panel).getByRole('button', { name: 'Use the most both balances allow' }));
     expect(coinBox(panel, 'USDC')).toHaveValue('250');
     expect(tokens(panel)).toHaveValue('125');
@@ -754,20 +776,20 @@ describe('the opening price is checked in the coin', () => {
     expect(price(panel)).toHaveTextContent('Your opening price: 1 token = 2.062 USDC. Market: 2 USDC. Yours is 3.1% above the market.');
     expect(price(panel)).not.toHaveTextContent('Close enough');
     const warnings = within(panel).getByTestId('lp-create-warnings');
-    expect(warnings).toHaveTextContent('Your opening price is 3.1% above the market price (Jupiter). The first trades would move it to the market price, at your cost.');
+    expectTold(warnings, 'Opening 3.1% above market', 'Your opening price is 3.1% above the market price (Jupiter). The first trades would move it to the market price, at your cost.');
     // (√51.55 − √(25 × 2))² USDC = 0.011829… USDC: 11,830 of USDC's smallest unit, rounded up.
     // Worked out or printed with SOL's 9 decimals it would not read 0.01183 USDC.
-    expect(warnings).toHaveTextContent('At these amounts, a move back to the market price would take up to about 0.01183 USDC of what you put in. That is an estimate.');
+    expectTold(warnings, /^That could cost you up to about 0\.0119 USDC$/, 'At these amounts, a move back to the market price would take up to about 0.01183 USDC of what you put in. That is an estimate.');
     expect(warnings).not.toHaveTextContent('SOL');
     expect(panel).not.toHaveTextContent(/must start within|within 3%/);
-    expect(within(panel).getByRole('alert')).toHaveTextContent('');
+    expect(within(panel).getByRole('alert')).toBeEmptyDOMElement();
     expect(reviewButton(panel)).toBeEnabled();
     // What a screen reader hears once typing settles is in USDC too.
     await waitFor(() =>
       expect(panel.querySelector('p.sr-only[role="status"]')).toHaveTextContent(/^You would open the pool at 1 token = 2\.062 USDC and get [\d.]+ pool shares\. That price is 3\.1% above the market price:/),
     );
-    // The warning's own Match keeps the USDC (typed last) and moves the tokens.
-    fireEvent.click(within(warnings).getByRole('button', { name: 'Match the market price' }));
+    // Match, beside the price, keeps the USDC (typed last) and moves the tokens.
+    fireEvent.click(within(panel).getByRole('button', { name: 'Match the market price' }));
     expect(coinBox(panel, 'USDC')).toHaveValue('51.55');
     expect(tokens(panel)).toHaveValue('25.775');
     expect(within(panel).queryByTestId('lp-create-warnings')).toBeNull();
@@ -792,9 +814,9 @@ describe('the opening price is checked in the coin', () => {
     expect(price(panel)).toHaveTextContent('Your opening price: 1 token = 0.01 USDC. Market: 2 USDC. Yours is 99.5% below the market.');
     expect(price(panel)).not.toHaveTextContent('Close enough');
     const warnings = within(panel).getByTestId('lp-create-warnings');
-    expect(warnings).toHaveTextContent('Your opening price is 99.5% below the market price (Jupiter).');
+    expectTold(warnings, 'Opening 99.5% below market', 'Your opening price is 99.5% below the market price (Jupiter).');
     // (√0.25 − √50)² USDC: nearly all of the 50 USDC the tokens are worth.
-    expect(warnings).toHaveTextContent('would take up to about 43.178933 USDC of what you put in');
+    expectTold(warnings, /^That could cost you up to about 43\.\d+ USDC$/, 'would take up to about 43.178933 USDC of what you put in');
     // The opener's choice now: Review is on.
     expect(reviewButton(panel)).toBeEnabled();
     // The same amounts on SOL are at SOL's market: the check is each coin's own.
@@ -853,6 +875,7 @@ describe('the pool to add to first is the chosen coin’s (advice, never a block
     });
     mount(r, { api: { prepareLpCreate }, mint: BAYLA });
     const { card, panel } = await openPanel();
+    const tokens = (p: HTMLElement) => within(p).getByLabelText('BAYLA to put in');
 
     // The card: the SOL pool, in the words it has always had, and which coin has no pool yet.
     expect(card).toHaveAttribute('data-advice', 'exists');
@@ -863,28 +886,28 @@ describe('the pool to add to first is the chosen coin’s (advice, never a block
     );
     // The card names the way to it before the form is open: the owner could not see how to open a BAYLA/USDC pool.
     expect(within(card).getByTestId('lp-create-none-yet')).toHaveTextContent('This token has no USDC pool yet. Open a pool lets you choose what to pair it with.');
-    expect(within(card).getByRole('button', { name: 'Go to that pool' })).toBeEnabled();
-    expect(within(card).getByRole('button', { name: 'Open a pool' })).toBeEnabled();
+    expect(tile(card, 'SOL')).toHaveTextContent('10 SOL');
+    expect(tile(card, 'SOL').tagName).toBe('BUTTON');
+    expect(tile(card, 'USDC')).toHaveTextContent('Free');
     expect(within(card).getByTestId('lp-create-still')).toHaveTextContent(
       'One pool per pair and fee tier: a second SOL pool is not opened here, so add to that one instead. You can still open one paired with USDC on the public fee tier, at 1% a trade.',
     );
 
     // The form starts on USDC, the first coin still free. On SOL the pair is taken (owner
-    // ruling 2026-11-01): the pool is named and Review is off.
+    // ruling 2026-11-01): the pool is named, and there is nothing to open.
     expect(within(panel).getByTestId('lp-create-pair')).toHaveAttribute('data-coin', 'USDC');
-    await pair(panel, 'SOL');
-    expect(within(panel).getByTestId('lp-create-taken')).toHaveTextContent(
-      `This token already has a SOL pool on the public fee tier that passes the checks: ${solPool.address}. One pool per pair and fee tier, so a second is not opened here: add to that pool instead, from its card above. You can still open one paired with USDC.`,
-    );
-    expect(within(panel).queryByTestId('lp-create-advice')).toBeNull();
-    expect(within(panel).queryByTestId('lp-create-first')).toBeNull();
+    choose(panel, 'SOL');
+    expectTaken(panel, {
+      symbol: 'SOL',
+      says: `This token already has a SOL pool on the public fee tier that passes the checks: ${solPool.address}. One pool per pair and fee tier, so a second is not opened here: add to that pool instead. You can still open one paired with USDC.`,
+    });
 
     // On USDC: no pool exists for it, and nothing says one does.
     await pair(panel, 'USDC');
     expect(within(panel).queryByTestId('lp-create-taken')).toBeNull();
     expect(within(panel).queryByTestId('lp-create-advice')).toBeNull();
     expect(panel).not.toHaveTextContent(/already has|You opened/);
-    expect(within(panel).getByTestId('lp-create-first')).toHaveTextContent('No pool pairs this token with USDC yet. Yours would be the first.');
+    expectTold(within(panel).getByTestId('lp-create-first'), 'First USDC pool for this token', 'No pool pairs this token with USDC yet. Yours would be the first.');
     // 50 USDC and 2,500 BAYLA: 0.02 USDC a BAYLA, the market.
     type(coinBox(panel, 'USDC'), '50');
     type(tokens(panel), '2500');
@@ -905,7 +928,7 @@ describe('the pool to add to first is the chosen coin’s (advice, never a block
     });
   }, LONG);
 
-  it('a SOL pool and a USDC pool: each has its own line in its own coin and its own Add button, both pairs are taken, and the form starts on BAYLA', async () => {
+  it('a SOL pool and a USDC pool: each has its own line in its own coin and its own tile, both pairs are taken, and the form starts on BAYLA', async () => {
     const solPool = view();
     const usdcPool = view({ quote: USDC_QUOTE });
     mount(readers({ findPools: vi.fn(async () => search([solPool, usdcPool])) }));
@@ -918,12 +941,14 @@ describe('the pool to add to first is the chosen coin’s (advice, never a block
     expect(within(card).getByTestId('lp-create-still')).toHaveTextContent(
       'One pool per pair and fee tier: a second SOL or USDC pool is not opened here, so add to one of these instead. You can still open one paired with BAYLA, BOBO, SOY, BRAINLET or RIZZ on the public fee tier, at 1% a trade.',
     );
-    // With more than one, each button says its coin: "that pool" would be a guess.
-    expect(within(card).queryByRole('button', { name: 'Go to that pool' })).toBeNull();
-    expect(within(card).getByRole('button', { name: 'Go to the SOL pool' })).toBeEnabled();
+    // Each tile says its coin and what its pool holds: "that pool" would be a guess.
+    expect(await goesTo(card, 'SOL')).toBe(tile(card, 'SOL'));
+    expect(tile(card, 'SOL')).toHaveTextContent('10 SOL');
+    expect(tile(card, 'USDC')).toHaveTextContent('2,000 USDC');
+    expect(tile(card, 'BAYLA')).toHaveTextContent('Free');
     expect(within(card).getByRole('button', { name: 'Open a pool' })).toBeEnabled();
-    // The USDC button opens the USDC pool's own Add form, in that pool's card.
-    fireEvent.click(within(card).getByRole('button', { name: 'Go to the USDC pool' }));
+    // The USDC tile opens the USDC pool's own Add form, in that pool's card.
+    fireEvent.click(await goesTo(card, 'USDC'));
     const add = await screen.findByTestId('lp-add-panel');
     const usdcCard = screen.getAllByTestId('lp-pool').find((c) => c.getAttribute('data-pool') === usdcPool.address)!;
     expect(usdcCard).toContainElement(add);
@@ -933,13 +958,14 @@ describe('the pool to add to first is the chosen coin’s (advice, never a block
     expect(within(panel).getByTestId('lp-create-pair')).toHaveAttribute('data-coin', 'BAYLA');
     expect(within(panel).queryByTestId('lp-create-taken')).toBeNull();
     expect(within(panel).getByTestId('lp-create-first')).toHaveTextContent('No pool pairs this token with BAYLA yet. Yours would be the first.');
-    await pair(panel, 'SOL');
-    expect(within(panel).getByTestId('lp-create-taken')).toHaveTextContent(`This token already has a SOL pool on the public fee tier that passes the checks: ${solPool.address}.`);
-    await pair(panel, 'USDC');
-    expect(within(panel).getByTestId('lp-create-taken')).toHaveTextContent(`This token already has a USDC pool on the public fee tier that passes the checks: ${usdcPool.address}.`);
+    choose(panel, 'SOL');
+    expectTaken(panel, { symbol: 'SOL', says: `This token already has a SOL pool on the public fee tier that passes the checks: ${solPool.address}.` });
+    choose(panel, 'USDC');
+    const go = expectTaken(panel, { symbol: 'USDC', says: `This token already has a USDC pool on the public fee tier that passes the checks: ${usdcPool.address}.` });
     expect(within(panel).getByTestId('lp-create-taken')).toHaveTextContent('You can still open one paired with BAYLA, BOBO, SOY, BRAINLET or RIZZ.');
-    expect(within(panel).queryByTestId('lp-create-advice')).toBeNull();
-    expect(within(panel).queryByTestId('lp-create-first')).toBeNull();
+    // The press goes to the USDC pool's own Add form, never the SOL pool's.
+    fireEvent.click(go!);
+    expect(usdcCard).toContainElement(await screen.findByTestId('lp-add-panel'));
   }, LONG);
 
   it('a pool on every coin the token pairs with: every pair is taken, so no Open a pool button', async () => {
@@ -953,32 +979,37 @@ describe('the pool to add to first is the chosen coin’s (advice, never a block
     expect(card).not.toHaveTextContent('You can still open');
     expect(within(card).queryByRole('button', { name: 'Open a pool' })).toBeNull();
     expect(within(card).queryByTestId('lp-create-cost')).toBeNull();
-    expect(within(card).getByRole('button', { name: 'Go to the BAYLA pool' })).toBeEnabled();
+    expect(await goesTo(card, 'BAYLA')).toBeEnabled();
+    // No tile opens a pool either, but Any coin: each pair is taken.
+    for (const t of within(card).getByTestId('lp-create-board').querySelectorAll('.pair-tile')) expect(t.hasAttribute('data-taken')).toBe(t.getAttribute('data-coin') !== 'Any coin');
   }, LONG);
 
   it('only a USDC pool: the card names it in USDC and says SOL and BAYLA have none; the SOL form is free, the USDC form is taken', async () => {
     const usdcPool = view({ quote: USDC_QUOTE });
     mount(readers({ findPools: vi.fn(async () => search([usdcPool])) }));
-    const { card, panel } = await openPanel();
+    const card = await offered();
+    // Before the form is open: the USDC tile goes to its pool, and the SOL one is free.
+    expect(await goesTo(card, 'USDC')).toHaveTextContent('2,000 USDC');
+    expect(tile(card, 'SOL')).toHaveTextContent('Free');
+    const { panel } = await openPanel();
     expect(card).toHaveAttribute('data-advice', 'exists');
     const refer = within(card).getByTestId('lp-create-refer');
     expect(refer).toHaveAttribute('data-coin', 'USDC');
     expect(refer).toHaveTextContent(`This token already has a USDC pool on the public fee tier that passes the checks (above). The biggest is ${usdcPool.address}, holding 2,000 USDC.`);
     expect(within(card).getByTestId('lp-create-none-yet')).toHaveTextContent('This token has no SOL, BAYLA, BOBO, SOY, BRAINLET or RIZZ pool yet.');
-    expect(within(card).getByRole('button', { name: 'Go to that pool' })).toBeEnabled();
     // On SOL (where the form starts) no pool exists, and the SOL form adds no line of its own.
     expect(within(panel).queryByTestId('lp-create-advice')).toBeNull();
     expect(within(panel).queryByTestId('lp-create-first')).toBeNull();
-    await pair(panel, 'USDC');
-    expect(within(panel).getByTestId('lp-create-taken')).toHaveTextContent(
-      `This token already has a USDC pool on the public fee tier that passes the checks: ${usdcPool.address}. One pool per pair and fee tier, so a second is not opened here: add to that pool instead, from its card above. You can still open one paired with SOL, BAYLA, BOBO, SOY, BRAINLET or RIZZ.`,
-    );
-    // A stop, not advice (owner ruling 2026-11-01): amounts typed never switch Review on,
-    // and no "type both amounts" line says they would.
-    type(coinBox(panel, 'USDC'), '50');
-    type(tokens(panel), '25');
-    expect(reviewButton(panel)).toBeDisabled();
-    expect(within(panel).queryByTestId('lp-review-why')).toBeNull();
+    // Amounts typed on a free pair do not carry a second pool onto the taken one.
+    type(coinBox(panel, 'SOL'), '1');
+    type(tokens(panel), '100');
+    expect(reviewButton(panel)).toBeEnabled();
+    choose(panel, 'USDC');
+    // A stop, not advice (owner ruling 2026-11-01).
+    expectTaken(panel, {
+      symbol: 'USDC',
+      says: `This token already has a USDC pool on the public fee tier that passes the checks: ${usdcPool.address}. One pool per pair and fee tier, so a second is not opened here: add to that pool instead. You can still open one paired with SOL, BAYLA, BOBO, SOY, BRAINLET or RIZZ.`,
+    });
     // Back on SOL, a free pair: nothing says it is taken.
     await pair(panel, 'SOL');
     expect(within(panel).queryByTestId('lp-create-taken')).toBeNull();
@@ -1001,7 +1032,8 @@ describe('the pool to add to first is the chosen coin’s (advice, never a block
       `This token already has a USDC pool on the public fee tier that takes deposits, with a warning (above). The biggest is ${usdcPool.address}, holding 2,000 USDC. Jupiter has no price for USDC right now, so that pool’s price in USDC was not checked against anything. Adding to it keeps liquidity in one place; a pool of your own starts at the price you set.`,
     );
     expect(card).not.toHaveTextContent(/no market price for this token|passes the checks|We suggest adding to it/);
-    expect(within(card).getByRole('button', { name: 'Go to that pool' })).toBeEnabled();
+    // In view, on its tile: what its price was not checked against, by the coin's name.
+    expect(await goesTo(card, 'USDC')).toHaveTextContent('No USDC price to check against');
     expect(within(card).getByRole('button', { name: 'Open a pool' })).toBeEnabled();
   });
 
@@ -1030,7 +1062,7 @@ describe('the pool to add to first is the chosen coin’s (advice, never a block
     fireEvent.click(within(screen.getByTestId('lp-tasks')).getByRole('button', { name: 'Open a pool' }));
     await act(async () => {});
     expect(card).toHaveAttribute('data-advice', 'exists');
-    expect(within(card).getByRole('button', { name: 'Go to that pool' })).toBeEnabled();
+    expect(await goesTo(card, 'USDC')).toBeEnabled();
     expect(screen.queryByTestId('lp-create-panel')).toBeNull();
   });
 
@@ -1063,7 +1095,9 @@ describe('the pool to add to first is the chosen coin’s (advice, never a block
     );
     expect(within(panel).queryByTestId('lp-create-advice')).toBeNull();
     await pair(panel, 'USDC');
-    expect(within(panel).getByTestId('lp-create-advice')).toHaveTextContent(
+    expectTold(
+      within(panel).getByTestId('lp-create-advice'),
+      'You just opened a USDC pool for this token',
       'You opened a USDC pool for this token just now. Opening again makes a second, separate pool and pays the fee to open again.',
     );
   });
@@ -1075,7 +1109,7 @@ describe('the pool to add to first is the chosen coin’s (advice, never a block
     expect(within(card).queryByTestId('lp-create-none-yet')).toBeNull();
     await pair(panel, 'USDC');
     const line = within(panel).getByTestId('lp-create-first');
-    expect(line).toHaveTextContent('None of the pools read for this token is paired with USDC. This token has more pools than our pool index lists, so one that was not read may be.');
+    expectTold(line, 'No USDC pool found', 'None of the pools read for this token is paired with USDC. This token has more pools than our pool index lists, so one that was not read may be.');
     expect(line).not.toHaveTextContent(/first/i);
   });
 });
@@ -1092,7 +1126,11 @@ describe('what the wallet can put in, for a coin that is not SOL', () => {
     const { panel } = await openPanel();
     await pair(panel, 'USDC');
     const cannot = within(panel).getByTestId('lp-create-cannot');
-    expect(cannot).toHaveTextContent(
+    // In view: short of SOL, and by how much.
+    expect(figure(panel, 'To open')).toBe('~0.2058 SOL · you have 0.2076');
+    expectTold(
+      cannot,
+      'Not enough SOL for fees',
       'This wallet cannot open a pool yet. That needs about 0.2077 SOL for the fee to open, the account deposits, the name record and network fees, and this wallet has 0.207673959 SOL. No SOL goes into the pool, but those costs are paid in SOL.',
     );
     expect(cannot).toHaveTextContent('Send SOL to this wallet, then come back to this tab.');
@@ -1100,7 +1138,7 @@ describe('what the wallet can put in, for a coin that is not SOL', () => {
     // UP. Cut down it read "needs about 0.1939 SOL ... and has 0.193940159 SOL", which
     // looks like enough and is one lamport short (whole-change review, 2026-10-04).
     const paid = within(panel).getByTestId('lp-create-paid-in-sol');
-    expect(paid).toHaveTextContent('This wallet needs about 0.2077 SOL for them and has 0.207673959 SOL.');
+    expect(paid).toHaveTextContent('You need about 0.2077 SOL and have 0.2076 SOL.');
     expect(paid).not.toHaveTextContent('0.1939 SOL');
     // It holds the USDC and the tokens: nothing else is said to be missing.
     expect(cannot).not.toHaveTextContent(/holds no|none of this token/);
@@ -1108,9 +1146,9 @@ describe('what the wallet can put in, for a coin that is not SOL', () => {
     type(coinBox(panel, 'USDC'), '50');
     type(tokens(panel), '25');
     expect(price(panel)).toHaveAttribute('data-price', 'agrees');
-    expect(within(panel).getByRole('alert')).toHaveTextContent('');
+    expect(within(panel).getByRole('alert')).toBeEmptyDOMElement();
     expect(reviewButton(panel)).toBeDisabled();
-    expect(within(panel).getByTestId('lp-review-why')).toHaveTextContent('Review is off for this wallet: the top of this form says what it is short of.');
+    expect(within(panel).getByTestId('lp-review-why')).toHaveTextContent('This wallet is short: see above.');
   });
 
   it('exactly the SOL it needs: nothing is said, and Review is on', async () => {
@@ -1128,9 +1166,9 @@ describe('what the wallet can put in, for a coin that is not SOL', () => {
     mount(readers({ wallet: vi.fn<WalletFn>(async (_o, _m, _p, _l, opts) => none(opts?.quote)) }));
     const { panel } = await openPanel();
     await pair(panel, 'USDC');
-    expect(panel).toHaveTextContent('You have 0 USDC.');
+    expect(within(panel).getByText('You have 0 USDC')).toBeVisible();
     const cannot = within(panel).getByTestId('lp-create-cannot');
-    expect(cannot).toHaveTextContent('This wallet holds no USDC, so it cannot open a pool yet. A pool needs both USDC and the token.');
+    expectTold(cannot, 'Holds no USDC', 'This wallet holds no USDC, so it cannot open a pool yet. A pool needs both USDC and the token.');
     expect(within(cannot).getByRole('link', { name: 'this site’s Solana swap' })).toHaveAttribute('href', `/solana?out=${USDC}`);
     type(coinBox(panel, 'USDC'), '50');
     type(tokens(panel), '25');
@@ -1143,17 +1181,16 @@ describe('what the wallet can put in, for a coin that is not SOL', () => {
     await within(panel).findByRole('button', { name: 'Max SOL' });
     expect(within(panel).queryByTestId('lp-create-paid-in-sol')).toBeNull();
     expect(within(panel).getByTestId('lp-before-you-open')).not.toHaveTextContent(/(Both are|All of it is) paid in SOL/);
-    expect(panel).toHaveTextContent('Your SOL is wrapped into a token account for the opening, and that account is closed in the same transaction.');
+    expect(panel).not.toHaveTextContent(/Paid in SOL, whatever the pair|wrapped/);
     await pair(panel, 'USDC');
     expect(within(panel).getByTestId('lp-create-paid-in-sol')).toHaveTextContent(
-      // 0.19394016 SOL, rounded up: a need is never said as less than it is.
-      'The fee to open (0.15 SOL), the account deposits, the name record and the network fee are paid in SOL, whatever the pool is paired with. This wallet needs about 0.2077 SOL for them and has 5 SOL. Only your USDC and your tokens go into the pool.',
+      // 0.20767396 SOL, rounded up: a need is never said as less than it is.
+      'Paid in SOL, whatever the pair. You need about 0.2077 SOL and have 5 SOL.',
     );
     expect(within(panel).getByTestId('lp-before-you-open')).toHaveTextContent(
       "Opening costs 0.15 SOL, paid to the team's vault, and about 0.04 SOL in account deposits that never come back, plus 0.0137338 SOL for the pool share's name record (Metaplex's fee and the record's deposit). All of it is paid in SOL, whatever the pool is paired with: none of it comes out of your USDC. 0.0000001 pool shares",
     );
-    expect(panel).toHaveTextContent('Your USDC is spent straight from your own USDC account. Nothing is wrapped.');
-    expect(panel).not.toHaveTextContent('Your SOL is wrapped');
+    expect(panel).not.toHaveTextContent('wrapped');
   });
 });
 
@@ -1167,7 +1204,7 @@ describe('what the coin adds to the risks', () => {
     await pair(panel, 'USDC');
     const risk = within(panel).getByTestId('lp-coin-risk');
     expect(USDC_QUOTE.risk).toMatch(/Circle\) can freeze any USDC account/);
-    expect(risk).toHaveTextContent(USDC_QUOTE.risk!);
+    expectTold(risk, 'Circle can freeze a pool’s USDC', USDC_QUOTE.risk!);
     expect(risk.compareDocumentPosition(reviewButton(panel)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await pair(panel, 'BAYLA');
     expect(BAYLA_QUOTE.risk).toBeNull();
@@ -1191,14 +1228,14 @@ describe('what the coin adds to the risks', () => {
     await waitFor(() => expect(price(panel)).toHaveAttribute('data-price', 'agrees'));
     expect(within(panel).queryByTestId('lp-create-warnings')).toBeNull();
     expect(reviewButton(panel)).toBeEnabled();
-    expect(reviewButton(panel)).toHaveAccessibleDescription(USDC_QUOTE.risk!);
+    expect(reviewButton(panel)).toHaveAccessibleDescription(`Circle can freeze a pool’s USDC ${USDC_QUOTE.risk}`);
     // Off the market: the price warning and what it may cost, then the coin's risk.
     type(tokens(panel), '50');
     await waitFor(() => expect(price(panel)).toHaveAttribute('data-price', 'disagrees'));
     const description = reviewButton(panel).getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent ?? '');
     expect(description).toHaveLength(2);
     expect(description[0]).toContain('Your opening price is 50.0% below the market price');
-    expect(description[1]).toBe(USDC_QUOTE.risk);
+    expect(description[1]).toBe(`Circle can freeze a pool’s USDC${USDC_QUOTE.risk}`);
     // BAYLA adds none: at the market, Review is described by nothing again.
     await pair(panel, 'BAYLA');
     type(coinBox(panel, 'BAYLA'), '5000');
@@ -1213,7 +1250,7 @@ describe('what the coin adds to the risks', () => {
     const warned: TokenSafety = { ...tokenFor(M), verdict: 'warn', warnings: [{ code: 'mint-authority', text: 'Someone can still make more of this token.' }] } as TokenSafety;
     mount(readers({ safety: vi.fn(async () => new Map([[M, warned]])) }));
     const { panel } = await openPanel();
-    expect(panel).toHaveTextContent('Whoever holds that mint authority can make new tokens at any time and sell them into your pool for its SOL.');
+    expectTold(panel, 'Creator can mint more', 'Whoever holds that mint authority can make new tokens at any time and sell them into your pool for its SOL.');
     await pair(panel, 'USDC');
     expect(panel).toHaveTextContent('Whoever holds that mint authority can make new tokens at any time and sell them into your pool for its USDC.');
     expect(panel).not.toHaveTextContent('for its SOL');
@@ -1252,7 +1289,7 @@ describe('a coin’s price is only ever the answer to the read that is out now',
     expect(price(panel)).toHaveAttribute('data-price', 'unread');
     expect(matchButton(panel)).toBeDisabled();
     expect(reviewButton(panel)).toBeDisabled();
-    expect(within(panel).getByTestId('lp-create-coin-price')).toHaveTextContent('Review is off while the price of USDC is read: your opening price is checked in USDC.');
+    expectTold(within(panel).getByTestId('lp-create-coin-price'), 'Reading the price of USDC…', 'Review is off while the price of USDC is read: your opening price is checked in USDC.');
     // USDC moved while the form was on SOL: the new answer is the one that is checked.
     await act(async () => held[0]!(ok(0.004)));
     expect(market(panel)).toHaveTextContent('1 token = 2.5 USDC.');
@@ -1342,10 +1379,9 @@ describe('a coin’s price is only ever the answer to the read that is out now',
     expect(coinBox(panel, 'USDC')).toHaveValue('60');
   }, LONG);
 
-  // The same rule on SOL, where there is one price: while it is read again Match is off.
-  // An opening price off the market has a second Match button, under its warning, and
-  // that one must do nothing either.
-  it('on SOL too: while the market price is read again Match is off, and the Match under the price warning does nothing', async () => {
+  // The same rule on SOL, where there is one price: while it is read again Match is off, and
+  // no other press on the form can move the amounts to the old price: there is one Match.
+  it('on SOL too: while the market price is read again Match is off, and nothing else offers the old price', async () => {
     let release!: (p: OutsidePrice) => void;
     let held = false;
     const token = vi.fn(() => (held ? new Promise<OutsidePrice>((res) => (release = res)) : Promise.resolve(ok(TOKEN_SOL))));
@@ -1356,16 +1392,15 @@ describe('a coin’s price is only ever the answer to the read that is out now',
     type(coinBox(panel, 'SOL'), '2');
     type(tokens(panel), '100');
     expect(price(panel)).toHaveAttribute('data-price', 'disagrees');
-    const underWarning = () => within(within(panel).getByTestId('lp-create-warnings')).getByRole('button', { name: 'Match the market price' });
     expect(matchButton(panel)).toBeEnabled();
     held = true;
     fireEvent.click(within(within(panel).getByTestId('lp-create-market-again')).getByRole('button', { name: 'Read the market price again' }));
     await waitFor(() => expect(token).toHaveBeenCalledTimes(2));
     expect(screen.getByText('Reading the token and its pools again…')).toBeInTheDocument();
     expect(matchButton(panel)).toBeDisabled();
+    expect(within(panel).getAllByRole('button', { name: 'Match the market price' })).toEqual([matchButton(panel)]);
     fireEvent.click(matchButton(panel));
-    fireEvent.click(underWarning());
-    // At the old price either press would have made it 1 SOL for 100 tokens.
+    // At the old price the press would have made it 1 SOL for 100 tokens.
     expect(coinBox(panel, 'SOL')).toHaveValue('2');
     expect(tokens(panel)).toHaveValue('100');
     // The token doubled: 2 SOL for 100 tokens is the market price now, and Match uses it.
@@ -1423,7 +1458,9 @@ describe('a coin’s price is only ever the answer to the read that is out now',
     expect(price(panel)).toHaveTextContent(`Your opening price: 1 token = ${perToken} ${symbol}. There is no market price in ${symbol} to compare it with.`);
     // The check's own sentence, above Review. USDC's own risk line is a separate notice.
     const warnings = within(panel).getByTestId('lp-create-warnings');
-    expect(Array.from(warnings.querySelectorAll('p')).map((p) => p.textContent)).toEqual([
+    expect(within(warnings).getByText(`No ${symbol} price to check against`)).toBeVisible();
+    expect(within(price(panel)).getByText(`No market price in ${symbol}: you set the first price`)).toBeVisible();
+    expect(Array.from(warnings.querySelectorAll('.tell-full')).map((p) => p.textContent)).toEqual([
       `Jupiter has no price for ${symbol} right now, so there is nothing to compare your opening price in ${symbol} with. You are setting the price yourself: if it is off, the first trades take the difference out of what you put in.`,
     ]);
     expect(warnings.compareDocumentPosition(reviewButton(panel)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -1534,6 +1571,9 @@ describe('changing the coin is never silent', () => {
     const { panel } = await openPanel();
     await within(panel).findByRole('button', { name: 'Max SOL' });
     type(tokens(panel), '100');
+    // The SOL box followed at the market price. Emptied, it holds no amount to ask for again.
+    expect(coinBox(panel, 'SOL')).toHaveValue('1');
+    type(coinBox(panel, 'SOL'), '');
     await pair(panel, 'BAYLA');
     expect(tokens(panel)).toHaveValue('100');
     expect(status(panel)).toHaveTextContent(/^Now pairing with BAYLA\.$/);
@@ -1590,12 +1630,12 @@ describe('the card, per coin (round 3)', () => {
   // F1: the card's Add button is a second, recommended way into the Add form. That form
   // once typed SOL for every pool: a typed 1 was handed over as 1,000 USDC. This pins the
   // whole way from the card to the builder, so no merge order can bring that back.
-  it('"Go to that pool" on a USDC pool opens a form that types USDC: a typed 1 is 1,000,000 of its smallest unit', async () => {
+  it('the USDC pool’s tile opens a form that types USDC: a typed 1 is 1,000,000 of its smallest unit', async () => {
     const usdcPool = view({ quote: USDC_QUOTE });
     const prepareLpDeposit = notBuilt();
     mount(readers({ findPools: vi.fn(async () => search([usdcPool])) }), { api: { prepareLpDeposit } });
     const card = await offered();
-    fireEvent.click(await within(card).findByRole('button', { name: 'Go to that pool' }));
+    fireEvent.click(await goesTo(card, 'USDC'));
     const add = await screen.findByTestId('lp-add-panel');
     await within(add).findByRole('button', { name: 'Max USDC' });
     expect(within(add).queryByLabelText('SOL to add')).toBeNull();
@@ -1659,13 +1699,13 @@ describe('an opening whose own share could never be taken out', () => {
     type(coinBox(panel, symbol), amount);
     type(tokens(panel), '1');
     const alert = within(panel).getByRole('alert');
-    await waitFor(() => expect(alert).toHaveTextContent(cannotLeave('the token')));
+    await waitFor(() => expectTold(alert, 'Too small: your share could never be taken out', cannotLeave('the token')));
     expect(reviewButton(panel)).toBeDisabled();
     // Not sent to the wrong fix: nothing here says the locked part is too large.
     expect(alert).not.toHaveTextContent('0.1%');
     // Two tokens: the opener's share pays one of them back, so it can leave.
     type(tokens(panel), '2');
-    await waitFor(() => expect(alert).toHaveTextContent(''));
+    await waitFor(() => expect(alert).toBeEmptyDOMElement());
     expect(reviewButton(panel)).toBeEnabled();
   }, LONG);
 
@@ -1677,8 +1717,131 @@ describe('an opening whose own share could never be taken out', () => {
     type(coinBox(panel, symbol), symbol === 'SOL' ? '0.000000001' : '0.000001');
     type(tokens(panel), '10000000000');
     const alert = within(panel).getByRole('alert');
-    await waitFor(() => expect(alert).toHaveTextContent(cannotLeave(symbol)));
+    await waitFor(() => expectTold(alert, 'Too small: your share could never be taken out', cannotLeave(symbol)));
     expect(alert).not.toHaveTextContent('the token');
     expect(reviewButton(panel)).toBeDisabled();
+  }, LONG);
+});
+
+// Owner, 2026-12-15: "pair any token with any token". The form's last choice, Another coin,
+// takes any coin's address. A coin that prices the pool here is chosen under Another coin,
+// never as a chip of its own (owner, 2026-12-15: the chips are this site's own coins), named by
+// its own ticker with its whole address beside it; a pool that is the other coin's opens from
+// that coin's page; anything else is refused in words. Nothing is built for a coin the page
+// did not read (write/createPool.ts `shownCoin`).
+describe('Another coin: pair the token with any coin', () => {
+  // LOW sorts below any random key and HIGH above it: with both under the classic program, the lower prices the pool.
+  const LOW = new PublicKey(Uint8Array.from({ length: 32 }, (_, i) => (i === 31 ? 7 : 0))).toBase58();
+  const HIGH = new PublicKey(new Uint8Array(32).fill(255)).toBase58();
+  const named = (mint: string, symbol: string): TokenSafety => ({ ...tokenFor(mint), name: symbol, symbol }) as TokenSafety;
+  const anyPair = (more: Record<string, TokenSafety>) =>
+    readers({
+      safety: vi.fn(async (mints: string[]) => new Map(mints.map((m) => [m, more[m] ?? tokenFor(m)]))),
+      findPools: vi.fn(async (mint: PublicKey) => search([], { mint: mint.toBase58() })),
+    });
+  const ask = async (panel: HTMLElement, address: string) => {
+    fireEvent.click(within(panel).getByRole('radio', { name: 'Another coin' }));
+    type(within(panel).getByLabelText('The other coin’s address'), address);
+    fireEvent.click(within(panel).getByRole('button', { name: 'Use it' }));
+  };
+
+  /** The one chip a coin chosen by its address is drawn as: a press brings the list back. */
+  const change = (panel: HTMLElement, symbol: string) => within(panel).getByRole('button', { name: `Paired with ${symbol}. Change the coin` });
+
+  it('a coin that prices the pool here is chosen under Another coin, with its whole address, and Review builds with the coin as read', async () => {
+    const r = anyPair({ [LOW]: named(LOW, 'WIF') });
+    const prepareLpCreate = notBuilt();
+    mount(r, { api: { prepareLpCreate } });
+    const { panel } = await openPanel();
+    await ask(panel, LOW);
+    expect(await within(panel).findByText('WIF address', {}, { timeout: LONG })).toBeInTheDocument();
+    // Chosen, it is one chip by its name, and its whole address stays on the form.
+    expect(within(panel).queryAllByRole('radio')).toEqual([]);
+    expect(within(panel).queryByLabelText('The other coin’s address')).toBeNull();
+    expect(change(panel, 'WIF')).toBeVisible();
+    // Pressed, the list is back: the chips stay this site's own coins; Another coin stays chosen, its box keeping the address.
+    fireEvent.click(change(panel, 'WIF'));
+    expect((within(panel).getAllByRole('radio') as HTMLInputElement[]).map((o) => [o.value, o.checked])).toEqual([
+      ['SOL', false], ['USDC', false], ['BAYLA', false], ['BOBO', false], ['SOY', false], ['BRAINLET', false], ['RIZZ', false], ['Another coin', true],
+    ]);
+    expect(within(panel).getByLabelText('The other coin’s address')).toHaveValue(LOW);
+    // The pair's own pool address was searched with the token (poolFinder.ts `knownPoolAddresses`).
+    expect(r.findPools).toHaveBeenCalledWith(MINT, undefined, [LOW]);
+    expect(row(panel, 'WIF address')).toHaveTextContent(LOW);
+    await within(panel).findByRole('button', { name: 'Max WIF' });
+    type(coinBox(panel, 'WIF' as QuoteSymbol), '50');
+    type(tokens(panel), '50');
+    await waitFor(() => expect(reviewButton(panel)).toBeEnabled());
+    await act(async () => {
+      fireEvent.click(reviewButton(panel));
+    });
+    expect(handed(prepareLpCreate)).toMatchObject({
+      quoteMint: new PublicKey(LOW),
+      quote: 50_000_000n,
+      token: 50_000_000n,
+      shownCoin: { mint: LOW, symbol: 'WIF', decimals: 6, native: false, program: TOKEN_PROGRAM, risk: null, outside: true },
+    });
+  }, LONG);
+
+  it('a chip takes the form back to that coin and closes the box; Another coin and Use it bring the coin back', async () => {
+    mount(anyPair({ [LOW]: named(LOW, 'WIF') }));
+    const { panel } = await openPanel();
+    await ask(panel, LOW);
+    expect(await within(panel).findByText('WIF address', {}, { timeout: LONG })).toBeInTheDocument();
+    fireEvent.click(change(panel, 'WIF'));
+    fireEvent.click(within(panel).getByRole('radio', { name: 'SOL' }));
+    expect(within(panel).queryByTestId('lp-create-another')).toBeNull();
+    expect(within(panel).queryByText('WIF address')).toBeNull();
+    expect(coinBox(panel, 'SOL')).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('radio', { name: 'Another coin' }));
+    // The box opens on the coin it last used, and the form waits for a press.
+    expect(within(panel).getByLabelText('The other coin’s address')).toHaveValue(LOW);
+    expect(within(panel).queryByLabelText('SOL to put in')).toBeNull();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Use it' }));
+    expect(await within(panel).findByText('WIF address')).toBeInTheDocument();
+    expect(change(panel, 'WIF')).toBeVisible();
+  }, LONG);
+
+  it('a pool that would be priced in this token opens from the other coin’s page, with this token as its coin', async () => {
+    mount(anyPair({ [HIGH]: named(HIGH, 'HIGHC') }));
+    const { panel } = await openPanel();
+    await ask(panel, HIGH);
+    const there = await within(panel).findByTestId('lp-create-there', {}, { timeout: LONG });
+    expect(there).toHaveTextContent(`A pool of these two coins is priced in this token, so it opens from HIGHC’s page (${HIGH}), with this token as the coin it is paired with.`);
+    expect(within(there).getByRole('link', { name: 'Open it from HIGHC’s page' })).toHaveAttribute('href', `/pools?mint=${HIGH}&pair=${M}&task=create`);
+    // Nothing to build here: no amount boxes, no Review.
+    expect(within(panel).queryByRole('button', { name: 'Review: open the pool' })).toBeNull();
+  }, LONG);
+
+  it('that page opens the form by itself, on this token as the coin, under Another coin', async () => {
+    const r = anyPair({ [HIGH]: named(HIGH, 'HIGHC'), [M]: named(M, 'CORN') });
+    render(
+      <MemoryRouter initialEntries={[`/pools?mint=${HIGH}&pair=${M}&task=create`]}>
+        <LpInner readers={r} writes={{ mode: 'on', load: vi.fn(async () => fakeLpApi({ readCreateFacts: vi.fn(async () => readyFacts()) })), gateRpc: unusedGateRpc }} />
+      </MemoryRouter>,
+    );
+    const panel = await screen.findByTestId('lp-create-panel', {}, { timeout: LONG });
+    expect(await within(panel).findByText('CORN address', {}, { timeout: LONG })).toBeInTheDocument();
+    expect(row(panel, 'CORN address')).toHaveTextContent(M);
+    fireEvent.click(change(panel, 'CORN'));
+    expect(within(panel).queryByRole('radio', { name: 'CORN' })).toBeNull();
+    expect((within(panel).getByRole('radio', { name: 'Another coin' }) as HTMLInputElement).checked).toBe(true);
+    expect(within(panel).getByLabelText('The other coin’s address')).toHaveValue(M);
+    // Its amount box is the coin's.
+    expect(coinBox(panel, 'CORN' as QuoteSymbol)).toBeInTheDocument();
+  }, LONG);
+
+  it('a coin already on the chips is that chip; the token itself and a coin not there are refused in words', async () => {
+    const absent = key().toBase58();
+    const r = anyPair({ [absent]: { kind: 'absent', mint: absent } });
+    mount(r);
+    const { panel } = await openPanel();
+    await ask(panel, USDC);
+    await waitFor(() => expect((within(panel).getByRole('radio', { name: 'USDC' }) as HTMLInputElement).checked).toBe(true));
+    expect(r.findPools).not.toHaveBeenCalledWith(MINT, undefined, [USDC]);
+    await ask(panel, M);
+    expect(within(panel).getByTestId('lp-create-another')).toHaveTextContent('That is this token itself. Paste the other coin.');
+    await ask(panel, absent);
+    await waitFor(() => expect(within(panel).getByTestId('lp-create-another')).toHaveTextContent('There is no token at that address.'), { timeout: LONG });
   }, LONG);
 });

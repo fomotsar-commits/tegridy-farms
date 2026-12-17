@@ -40,11 +40,12 @@ vi.mock('wagmi', () => ({
 }));
 
 import { useLimitOrders } from './useLimitOrders';
+import { readPendingSwaps } from '../lib/evm/pendingSwap';
 
 const STORAGE_KEY = `tegridy_limit_v1_1_${ADDRESS.toLowerCase()}`;
 const POLL_MS = 15_000;
 const earlier = (hash = OTHER) => JSON.stringify([{ hash, nonce: 4, what: '1000 TOWELI for ETH', sentAt: Date.now() }]);
-const notes = () => JSON.parse(localStorage.getItem(NOTES) ?? '[]') as { hash: string; what: string; other?: boolean }[];
+const notes = () => [...readPendingSwaps(NOTES)];
 
 function seedTriggeredOrder() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({

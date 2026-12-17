@@ -27,6 +27,7 @@ import type { PriceCheck } from '../../../solana/lp/poolHealth';
 import type { QuoteCoin } from '../../../solana/lp/quotes';
 import type { SafetyReason } from '../../../solana/lp/tokenSafety';
 import type { RangePriceCheck } from '../../../solana/clmm/priceCheck';
+import type { SwapCountHint } from '../../../solana/landedCounts';
 
 export type SolanaCluster = 'mainnet' | 'devnet' | 'localnet';
 
@@ -1149,4 +1150,6 @@ export interface SubmitDeps {
   timeoutMs?: number;
   /** How often to re-send and re-check. */
   intervalMs?: number;
+  /** A swap's route kind and the tickers its screen showed, for the count once it lands (lib/solana/landedCounts.ts). */
+  count?: SwapCountHint;
 }

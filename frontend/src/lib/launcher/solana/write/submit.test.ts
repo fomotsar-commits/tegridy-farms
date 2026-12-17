@@ -23,6 +23,10 @@ import { DECLINED_IN_WALLET } from '../../../solana/swap/walletCopy';
 import { prepareCurveBuy } from './trade';
 import { CPSWAP, FakeChain, LAUNCH, VAULT, addPlantAccounts, cfgLocal, freshCurve, globalValue, plantMoved, rent } from './testkit.fixture';
 import type { OpenGate, PreparedTx, TxOutcome, TxSigner, WriteRpc } from './types';
+import { track } from '../../../analytics';
+
+// The count of a landed swap (lib/solana/landedCounts.ts) is read here at track(); its words are pinned there.
+vi.mock('../../../analytics', async (orig) => ({ ...(await orig<typeof import('../../../analytics')>()), track: vi.fn() }));
 
 /** The fake answers every call the write path makes; Connection’s overloads are not worth re-typing. */
 const W = (c: FakeChain) => c as unknown as WriteRpc;
@@ -922,5 +926,34 @@ describe('version 1 (SIMD-0385)', () => {
       expect(sig).not.toBeNull();
       expect(ed25519.verify(sig as Uint8Array, new Uint8Array(tx.messageBytes), base58.decode(who))).toBe(true);
     }
+  });
+});
+
+// Every swap the write layer sends (our pools, a split, a range pool, a launch's pool) is
+// counted here once it lands, whichever screen sent it: a new one cannot forget it.
+describe('a swap that lands is counted once, and nothing else is', () => {
+  const tracked = vi.mocked(track);
+  const asPoolBuy = (p: PreparedTx): PreparedTx => ({
+    ...p,
+    summary: { kind: 'pool-buy', mint: MINT, pool: CREATOR, amountIn: 2_000_000_000n, minimumAmountOut: 1n, quote: { outAmount: 5n } as never, unwrapsWsol: false },
+  });
+
+  it('confirmed: one count, with the route its screen named', async () => {
+    const { chain, p } = await preparedBuy();
+    expect(await submitPrepared(W(chain), walletSigner(), asPoolBuy(p), { ...deps, count: { route: 'island-basket' } })).toMatchObject({ status: 'confirmed' });
+    expect(tracked.mock.calls).toEqual([['solana_swap', { pay: 'SOL', buy: 'unnamed', route: 'island-basket', size: 'sol:1-10' }]]);
+  });
+
+  it('a transaction that is not a swap (a curve buy) counts nothing', async () => {
+    const { chain, p } = await preparedBuy();
+    expect(await submitPrepared(W(chain), walletSigner(), p, deps)).toMatchObject({ status: 'confirmed' });
+    expect(tracked).not.toHaveBeenCalled();
+  });
+
+  it('a swap refused on chain counts nothing', async () => {
+    const { chain, p } = await preparedBuy();
+    chain.getSignatureStatuses = async () => ({ value: [{ err: { InstructionError: [3, { Custom: 6007 }] }, confirmationStatus: 'confirmed', slot: 3 }] });
+    expect((await submitPrepared(W(chain), walletSigner(), asPoolBuy(p), deps)).status).toBe('reverted');
+    expect(tracked).not.toHaveBeenCalled();
   });
 });

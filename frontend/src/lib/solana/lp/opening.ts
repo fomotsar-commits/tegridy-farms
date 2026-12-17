@@ -1,6 +1,7 @@
 import { comparePrice, tokenReasons, type PriceCheck } from './poolHealth';
 import { priceInQuote, type OutsidePrice } from './outsidePrice';
-import { QUOTE_COINS_OR, SOL_QUOTE, canPair, type QuoteCoin } from './quotes';
+import { SOL_QUOTE, canPair, type QuoteCoin } from './quotes';
+import { tokenProgramOf } from './outsideCoin';
 import { TOKEN_2022_NATIVE_MINT, type TokenSafety } from './tokenSafety';
 import { afterFee, preFeeAmountOf, type TransferFee } from './transferFee';
 
@@ -72,8 +73,8 @@ export function assessOpening(a: {
   const refused = [...t.refused];
   const unchecked = [...t.unchecked];
   const warnings = [...t.warned];
-  if (a.tokenMint === TOKEN_2022_NATIVE_MINT) refused.push(`This is SOL under the newer token program. Pools here pair a token with ${QUOTE_COINS_OR}.`);
-  else if (!canPair(a.tokenMint, a.quote)) refused.push(`This site does not open a pool that prices this token in ${a.quote.symbol}.`);
+  if (a.tokenMint === TOKEN_2022_NATIVE_MINT) refused.push('This is SOL under the newer token program. To pair a coin with SOL, pick SOL itself.');
+  else if (!canPair(a.tokenMint, a.quote, tokenProgramOf(a.safety))) refused.push(`This site does not open a pool that prices this token in ${a.quote.symbol}.`);
   // The token's market price in the pool's own coin; null when Jupiter was not asked.
   const market = a.outside ? priceInQuote(a.outside, a.quote, a.coinOutside ?? null) : null;
 

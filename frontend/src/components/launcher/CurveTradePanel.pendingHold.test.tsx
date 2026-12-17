@@ -67,6 +67,7 @@ vi.mock('framer-motion', () => {
 });
 
 import { CurveTradePanel } from './CurveTradePanel';
+import { readPendingSwaps } from '../../lib/evm/pendingSwap';
 
 const LAUNCH = {
   creator: USER,
@@ -84,7 +85,7 @@ const LAUNCH = {
 };
 
 const panel = () => render(<MemoryRouter><CurveTradePanel launcher={LAUNCHER} token={TOKEN} chainId={1} tokenSymbol="TWL" /></MemoryRouter>);
-const notes = () => JSON.parse(localStorage.getItem(KEY) ?? '[]') as { hash: string; what: string; other?: boolean }[];
+const notes = () => [...readPendingSwaps(KEY)];
 const buy = (amount = '0.1') => {
   fireEvent.change(screen.getByLabelText(/amount to spend/i), { target: { value: amount } });
   fireEvent.click(screen.getByRole('button', { name: /^buy twl$/i }));

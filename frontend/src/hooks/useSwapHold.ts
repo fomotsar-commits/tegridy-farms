@@ -19,6 +19,7 @@ import {
   type PendingSwap,
   type SwapLook,
 } from '../lib/evm/pendingSwap';
+import { NO_ASKS, askingKey, clearAsking, markAsking, markUnclear, newAskId, readAsks, subscribeAsks, type WalletAsk } from '../lib/evm/walletAsking';
 
 /** An unanswered swap is looked up again this often while it holds Swap. */
 export const PENDING_SWAP_RECHECK_MS = 8_000;
@@ -27,11 +28,23 @@ const HANDOVER_MS = 3_000;
 /** Thrown by a send that asked the hold and was refused: nothing was sent, and the wallet is not at fault. */
 export class HoldRefusal extends Error {}
 
+/** A held button's words: a sent swap is waited on and ends by itself; a mark does not, so it sends the person to the wallet. */
+export const heldLabel = (hold: Pick<SwapHold, 'shown' | 'asked' | 'noun'>) =>
+  hold.shown.length === 0 && hold.asked.length > 0 ? 'Check your wallet first' : `Waiting for your earlier ${hold.noun}`;
+
+/** Called with the hash. `asking`: just before the wallet is asked. After an error, `refused` when
+ * nothing can have been sent (lib/evm/nothingSent.ts), `unclear` when it still can. */
+export type SwapSend = ((hash: string) => void) & { asking(): void; refused(): void; unclear(): void };
+
 export interface SwapHold {
   /** A swap this wallet sent on this chain is unanswered: no new one is offered. */
   held: boolean;
   /** The unanswered swaps this surface is not itself waiting on: shown, with the release. */
   shown: readonly PendingSwap[];
+  /** Swaps the wallet was asked about with no answer that settles them: shown, with the release. */
+  asked: readonly WalletAsk[];
+  /** Something is shown above the button: a note or an ask. */
+  waiting: boolean;
   /** What the last look found for them; null before one. */
   look: Extract<SwapLook, 'pending' | 'mined' | 'unread'> | null;
   /** Read again now. A note another tab wrote counts before its event arrives. */
@@ -41,7 +54,7 @@ export interface SwapHold {
    * `other`: not a swap (the page says "transaction"). `batch`: what it is given is a wallet's
    * batch id, not a hash. `queue`: from a contract wallet, whose hash may be on no chain.
    */
-  sender(what: string, how?: { other?: boolean; batch?: boolean; queue?: boolean }): (hash: string) => void;
+  sender(what: string, how?: { other?: boolean; batch?: boolean; queue?: boolean }): SwapSend;
   /** True the first time it is asked about a hold: for a poller that would else say it every tick. */
   tellOnce(): boolean;
   /** "swap" while every unanswered note is a swap, else "transaction". */
@@ -96,6 +109,11 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
   const client = usePublicClient({ chainId });
   const key = wallet ? pendingSwapKey(chainId, wallet) : null;
   const notes = useSyncExternalStore(subscribePendingSwaps, () => (key ? readPendingSwaps(key) : NO_SWAPS), () => NO_SWAPS);
+
+  const akey = wallet ? askingKey(chainId, wallet) : null;
+  const asks = useSyncExternalStore(subscribeAsks, () => (akey ? readAsks(akey) : NO_ASKS), () => NO_ASKS);
+  /** The asks whose prompt this surface is itself waiting on: it draws no notice of those. */
+  const [asking, setAsking] = useState<readonly string[]>([]);
 
   const clientRef = useRef(client);
   const clearedRef = useRef(onCleared);
@@ -166,20 +184,32 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
   }, [key, wallet, holding, canRead, chainId]);
 
   const shown = notes.filter((n) => n.hash !== waitingOn && !handing.includes(n.hash));
+  const asked = asks.filter((a) => !asking.includes(a.id));
 
-  // Told here whoever dropped it: this look or button, another surface on this page, or
-  // another tab. Only one of them wrote; each of them had read balances while it was pending.
-  const showed = useRef<{ key: string | null; hashes: readonly string[] }>({ key: null, hashes: [] });
+  // Told here whoever dropped a note or a mark: this look or button, another surface on this page,
+  // or another tab. Only one of them wrote; each had read balances while it was pending, and a
+  // spent approval still reads as Swap until the form reads again.
+  const showed = useRef<{ key: string | null; hashes: readonly string[]; ids: readonly string[] }>({ key: null, hashes: [], ids: [] });
   useEffect(() => {
     const before = showed.current;
-    showed.current = { key, hashes: shown.map((n) => n.hash) };
-    if (before.key === key && before.hashes.some((h) => !notes.some((n) => n.hash === h))) clearedRef.current?.();
+    showed.current = { key, hashes: shown.map((n) => n.hash), ids: asked.map((a) => a.id) };
+    const gone = before.hashes.some((h) => !notes.some((n) => n.hash === h)) || before.ids.some((id) => !asks.some((a) => a.id === id));
+    if (before.key === key && gone) clearedRef.current?.();
   });
 
   const sender = useCallback<SwapHold['sender']>(
     (what, how) => {
       const reader = clientRef.current ?? client;
-      return (hash) => {
+      const ownKey = wallet ? askingKey(chainId, wallet) : null;
+      let askId: string | null = null;
+      const endAsk = () => {
+        if (!askId || !ownKey) return;
+        const id = askId;
+        askId = null;
+        clearAsking(ownKey, id);
+        if (mounted.current) setAsking((a) => a.filter((x) => x !== id));
+      };
+      const send = ((hash) => {
         if (!wallet) return;
         if (mounted.current) {
           const stop = waitOnSwap(hash);
@@ -194,24 +224,46 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
           setHanding((h) => [...h, hash]);
         }
         recordPendingSwap(reader, chainId, wallet, hash, what, how);
+        endAsk();
+      }) as SwapSend;
+      send.asking = () => {
+        if (!ownKey || askId) return;
+        const id = newAskId();
+        askId = id;
+        // This surface's own state first: the store's change redraws at once, and must not flash a notice.
+        if (mounted.current) setAsking((a) => [...a, id]);
+        markAsking(ownKey, id, what);
       };
+      send.refused = endAsk;
+      send.unclear = () => {
+        if (!askId || !ownKey) return;
+        const id = askId;
+        askId = null;
+        markUnclear(ownKey, id, what);
+        // No longer a prompt this surface is waiting on: it draws the notice itself.
+        if (mounted.current) setAsking((a) => a.filter((x) => x !== id));
+      };
+      return send;
     },
     [client, wallet, chainId],
   );
 
-  const holdsNow = useCallback(() => !!key && readPendingSwaps(key).length > 0, [key]);
+  const holdsNow = useCallback(() => (!!key && readPendingSwaps(key).length > 0) || (!!akey && readAsks(akey).length > 0), [key, akey]);
   const told = useRef(new Set<string>());
   const tellOnce = useCallback(() => {
-    const fresh = (key ? readPendingSwaps(key) : NO_SWAPS).filter((n) => !told.current.has(n.hash));
-    for (const n of fresh) told.current.add(n.hash);
+    const ids = [...(key ? readPendingSwaps(key) : NO_SWAPS).map((n) => n.hash), ...(akey ? readAsks(akey) : NO_ASKS).map((a) => a.id)];
+    const fresh = ids.filter((id) => !told.current.has(id));
+    for (const id of fresh) told.current.add(id);
     return fresh.length > 0;
-  }, [key]);
+  }, [key, akey]);
   const nounNow = useCallback(() => nounOf(key ? readPendingSwaps(key) : NO_SWAPS), [key]);
   const notSent = useCallback(() => `Your earlier ${nounNow()} is not confirmed yet, so this one was not sent.`, [nounNow]);
 
   return {
-    held: holding,
+    held: holding || asks.length > 0,
     shown,
+    asked,
+    waiting: shown.length > 0 || asked.length > 0,
     look: seen && seen.key === key ? seen.look : null,
     holdsNow,
     noun: nounOf(notes),
@@ -221,8 +273,8 @@ export function useSwapHold({ chainId, wallet, waitingOn = null, onCleared }: {
     tellOnce,
     answered: settlePendingSwap,
     release: () => {
-      if (!key) return;
-      for (const n of shown) dropPendingSwap(key, n.hash);
+      if (key) for (const n of shown) dropPendingSwap(key, n.hash);
+      if (akey) for (const a of asked) clearAsking(akey, a.id);
     },
   };
 }

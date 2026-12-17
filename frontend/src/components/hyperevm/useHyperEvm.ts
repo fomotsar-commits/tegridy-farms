@@ -5,6 +5,7 @@ import { HYPEREVM_CHAIN_ID, type HyperEvmToken, type HyperEvmVenue } from '../..
 import { readPools, type HyperEvmReader, type V3Pool } from '../../lib/hyperevm/pools';
 import { withDeadline } from '../../lib/hyperevm/format';
 import { isUserRejection, extractErrorMessage, STILL_PENDING_ADVICE, waitForReceiptOutcome } from '../../lib/txErrors';
+import { nothingWasSent } from '../../lib/evm/nothingSent';
 
 /** The chain-999 client the HyperEVM screens read through (null only while HyperEVM is hidden). */
 export function useHyperEvmClient() {
@@ -66,11 +67,17 @@ export type SendState =
   | { kind: 'wallet'; step: string }
   | { kind: 'mining'; step: string; hash: `0x${string}` }
   | { kind: 'done'; hash: `0x${string}` }
-  | { kind: 'failed'; message: string; hash?: `0x${string}` };
+  /** `unsure`: it may have been sent, or may still land. Sending the same again could do it twice. */
+  | { kind: 'failed'; message: string; hash?: `0x${string}`; unsure?: true };
 
 export interface SendStep {
   label: string;
   tx: () => Promise<{ to: `0x${string}`; data: `0x${string}`; value: bigint } | null>;
+  /** The hold marks the question: `asking` before the wallet, then `refused` when nothing can
+   * have been sent, or `unclear` when the wallet may still send it. */
+  asking?: () => void;
+  refused?: () => void;
+  unclear?: () => void;
   /** The wallet sent it. */
   sent?: (hash: `0x${string}`) => void;
   /** Its receipt wait read an answer: confirmed, refused or replaced. */
@@ -110,7 +117,19 @@ export function useHyperEvmSend() {
           setState({ kind: 'wallet', step: step.label });
           const tx = await step.tx();
           if (!tx) continue;
-          const hash = await sendTransactionAsync({ chainId: HYPEREVM_CHAIN_ID, to: tx.to, data: tx.data, value: tx.value });
+          step.asking?.();
+          let hash: `0x${string}`;
+          try {
+            hash = await sendTransactionAsync({ chainId: HYPEREVM_CHAIN_ID, to: tx.to, data: tx.data, value: tx.value });
+          } catch (e) {
+            if (!nothingWasSent(e)) {
+              step.unclear?.();
+              setState({ kind: 'failed', message: 'Your wallet did not give a clear answer. Check your wallet before you send it again.', unsure: true });
+              return false;
+            }
+            step.refused?.();
+            throw e;
+          }
           last = hash;
           step.sent?.(hash);
           setState({ kind: 'mining', step: step.label, hash });
@@ -121,7 +140,7 @@ export function useHyperEvmSend() {
               outcome.kind === 'reverted' ? 'was refused on chain. Nothing after it was sent.'
               : outcome.kind === 'replaced' ? 'was replaced in your wallet. Nothing after it was sent.'
               : `could not be confirmed, and nothing after it was sent. Check it on HyperEVMScan before you send it again. ${STILL_PENDING_ADVICE}`;
-            setState({ kind: 'failed', message: `${step.label} ${why}`, hash });
+            setState({ kind: 'failed', message: `${step.label} ${why}`, hash, ...(outcome.kind === 'unreadable' ? { unsure: true as const } : {}) });
             return false;
           }
         }

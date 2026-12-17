@@ -48,6 +48,8 @@ describe('useHyperEvmSend: a step it could not confirm', () => {
     expect(state).toEqual({
       kind: 'failed',
       hash: HASH,
+      // What holds the next send (HyperEvmPoolsSection).
+      unsure: true,
       message:
         "Approve could not be confirmed, and nothing after it was sent. Check it on HyperEVMScan before you send it again. If your wallet or the explorer still shows it pending, don't send it again: speed it up or cancel it in your wallet.",
     });
@@ -57,6 +59,6 @@ describe('useHyperEvmSend: a step it could not confirm', () => {
   it('a step the chain refused is not pending, and is not told it might be', async () => {
     h.wait = () => Promise.resolve({ status: 'reverted', transactionHash: HASH });
     const state = await runTwoSteps();
-    expect(state).toMatchObject({ kind: 'failed', message: 'Approve was refused on chain. Nothing after it was sent.' });
+    expect(state).toEqual({ kind: 'failed', hash: HASH, message: 'Approve was refused on chain. Nothing after it was sent.' });
   });
 });

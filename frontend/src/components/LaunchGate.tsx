@@ -15,6 +15,8 @@ import { HeatCard } from './HeatCard';
 import { GateAuditPanel } from './heat/GateAuditPanel';
 import { DoorCountdown } from './heat/Countdown';
 import { CardArt } from './ui/CardArt';
+import { Tell } from './ui/Tell';
+import { FinePrint } from './ui/FinePrint';
 import { shortenAddress } from '../lib/formatting';
 
 /**
@@ -188,19 +190,24 @@ function Door({ rail, address, signProof, onOpen, connect, below, launchingOff, 
         {counts && last && <DoorCountdown reading={last} />}
         <Frame>
           <Title>Who may plant</Title>
-          <p className="text-[13px] text-white/60 leading-relaxed">
-            The lane reads your <strong className="text-white/85">held time</strong> live from Jungle Bay
-            Island.{' '}
-            {rail === 'solana' ? (
-              <>
-                {launchingOff ? 'Connect a Solana wallet to see its reading' : 'Connect the Solana wallet that will sign the launch'},
-                or read any address below. One person, every wallet. Link Ethereum and Base, link Solana, and the
-                island reads you whole.
-              </>
-            ) : (
-              'Connect the Ethereum wallet that carries it, or read any address below.'
+          <div className="text-[13px] text-white/60 leading-relaxed">
+            <p className="m-0">
+              The lane reads your <strong className="text-white/85">held time</strong>, live.{' '}
+              {rail === 'solana'
+                ? launchingOff
+                  ? 'Connect a Solana wallet, or read any address.'
+                  : 'Connect the Solana wallet that will sign, or read any address.'
+                : 'Connect the Ethereum wallet that carries it, or read any address.'}
+            </p>
+            {rail === 'solana' && (
+              <FinePrint summary="One person, every wallet">
+                <p className="m-0">
+                  One person, every wallet. Link Ethereum and Base, link Solana, and the
+                  island reads you whole.
+                </p>
+              </FinePrint>
             )}
-          </p>
+          </div>
           {connect && <div className="mt-3">{connect}</div>}
 
           {/* The card reads a pasted address, as VenueHero mounts it. It reads; it does not
@@ -216,13 +223,17 @@ function Door({ rail, address, signProof, onOpen, connect, below, launchingOff, 
               initialDraft={rail === 'solana' ? '' : null}
               fillFrom={rail}
             />
-            <p className="text-[12px] text-white/45 mt-3">
-              {launchingOff
-                ? `A reading is not a key. ${launchingOff}`
-                : rail === 'solana'
-                  ? 'A reading is not a key. The lane opens for the connected wallet, and the launch reads it again before anything is signed.'
+            {!launchingOff && rail === 'solana' ? (
+              <Tell className="mt-3" short="A reading is not a key.">
+                A reading is not a key. The lane opens for the connected wallet, and the launch reads it again before anything is signed.
+              </Tell>
+            ) : (
+              <p className="text-[12px] text-white/45 mt-3">
+                {launchingOff
+                  ? `A reading is not a key. ${launchingOff}`
                   : 'A reading is not a key. The lane opens for a wallet that signs.'}
-            </p>
+              </p>
+            )}
           </div>
         </Frame>
         {below}
@@ -275,7 +286,7 @@ function Door({ rail, address, signProof, onOpen, connect, below, launchingOff, 
                   {proving ? 'Waiting for your wallet…' : 'Prove this wallet is yours'}
                 </button>
                 <p className="text-[11px] text-white/40 mt-2 leading-relaxed">
-                  A signature, not a transaction. It moves no funds, approves no tokens, and costs no gas.
+                  A signature, not a transaction: moves nothing, costs nothing.
                 </p>
                 {proveError && <p className="text-[11.5px] mt-2" style={{ color: '#fca5a5' }}>{proveError}</p>}
               </>
@@ -298,11 +309,11 @@ function Door({ rail, address, signProof, onOpen, connect, below, launchingOff, 
             </div>
             {/* What size does to a day is the island's to say (How heat is earned); the door
                 says the countdown's line above, "Nobody can buy last year." */}
-            <p className="text-[11.5px] text-white/45 leading-relaxed mt-3">
+            <Tell className="mt-3" short="Only time held counts. Nobody decides by hand.">
               Warmth is held time. It accrues by holding tokens the island measures and holding them
               across time. Nobody approves this by hand and there is nobody to ask: the door reads the
               instrument, and so can you.
-            </p>
+            </Tell>
             {/* The denied wallet is standing HERE, so the record of what it was denied on
                 lives here too — collapsed, because the reading above is the answer and
                 the ledger is the working. */}
@@ -317,10 +328,10 @@ function Door({ rail, address, signProof, onOpen, connect, below, launchingOff, 
             <button onClick={() => void read()} className="btn-secondary px-4 py-1.5 text-[12.5px]">
               Read again
             </button>
-            <p className="text-[11.5px] text-white/45 leading-relaxed mt-2">
+            <Tell className="mt-2" short="Nothing to judge on. No verdict recorded against you.">
               The door is shut because it has nothing it is allowed to judge on, not because of
               anything about this wallet. No verdict has been recorded against you.
-            </p>
+            </Tell>
             {/* No `onReRead` here: "Read again" is already the primary control above, and a
                 second button doing the identical thing invites the reader to think one of
                 them does something else. */}
@@ -335,10 +346,10 @@ function Door({ rail, address, signProof, onOpen, connect, below, launchingOff, 
         <p className="text-[13px] text-white/75 leading-relaxed mt-3">{launchingOff}</p>
       ) : (
         !isHeatGateEnabled() && (
-          <p className="text-[11px] text-white/40 mt-3">
+          <Tell className="mt-3" short="Denial is off: the lane stays open">
             Denial is currently dialled off, so the reading above is shown for information and the lane
             stays open either way.
-          </p>
+          </Tell>
         )
       )}
     </Frame>

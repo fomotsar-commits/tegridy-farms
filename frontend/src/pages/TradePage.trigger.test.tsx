@@ -75,7 +75,7 @@ vi.mock('../hooks/useTowelie', () => ({ useTowelie: () => ({ say: vi.fn() }) }))
 // while `?tab=trigger` is active — but the page body reads these fields on every render.
 vi.mock('../hooks/useSwap', () => ({
   useSwap: () => ({
-    pendingSwap: { held: false, shown: [] },
+    pendingSwap: { held: false, waiting: false, shown: [], asked: [] },
     fromToken: null,
     toToken: null,
     setFromToken: vi.fn(),

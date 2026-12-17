@@ -7,7 +7,7 @@ import { lpWithdrawValue } from '../cpswap/read';
 import { getMultipleAccounts, getTokenAccountsByOwner, type RawAccount } from './accounts';
 import { readPoolIndex } from './poolIndex';
 import { readPools, type PoolEntry, type ReadPoolsOptions } from './poolFinder';
-import { QUOTE_COINS } from './quotes';
+import { QUOTE_COINS, quoteRank } from './quotes';
 import { TOKEN_PROGRAM, decodeMintAccount } from './tokenSafety';
 
 /**
@@ -123,12 +123,17 @@ export function positionQuoteValue(p: Position): bigint {
   return p.pool.view.quoteIsToken0 ? p.value.token0 : p.value.token1;
 }
 
-/** A position's pairing coin's rank (SOL 0, USDC 1, BAYLA 2); past them all when it has no value read. */
+/**
+ * A position's pairing coin's rank (SOL 0, USDC 1, BAYLA 2), a coin off the list after them
+ * (quotes.ts `quoteRank`), and past them all when it has no value read.
+ */
 function positionCoinRank(p: Position): number {
-  if (!p.value || p.pool?.kind !== 'pool') return QUOTE_COINS.length;
-  const mint = p.pool.view.quote.mint;
-  return QUOTE_COINS.findIndex((q) => q.mint === mint);
+  if (!p.value || p.pool?.kind !== 'pool') return QUOTE_COINS.length + 1;
+  return quoteRank(p.pool.view.quote.mint);
 }
+
+/** The coin a position's value is in, to keep two coins off the list apart; '' with no value. */
+const positionCoin = (p: Position): string => (p.value && p.pool?.kind === 'pool' ? p.pool.view.quote.mint : '');
 
 export async function readPositions(
   rpc: SolanaRpc,
@@ -235,6 +240,9 @@ export async function readPositions(
     const ra = positionCoinRank(a);
     const rb = positionCoinRank(b);
     if (ra !== rb) return ra - rb;
+    const ca = positionCoin(a);
+    const cb = positionCoin(b);
+    if (ca !== cb) return ca < cb ? -1 : 1;
     const va = positionQuoteValue(a);
     const vb = positionQuoteValue(b);
     if (va !== vb) return va > vb ? -1 : 1;

@@ -54,6 +54,8 @@ export interface GapSeen {
   remembered?: boolean;
   /** The token was priced from its outside pool on the chain (keeper/outside.ts), not at Jupiter's listed price alone. */
   byChain?: boolean;
+  /** How far the pool's price was from the market's: pool over Jupiter less one (`arbitrage`'s gap), for the heartbeat. */
+  gap?: number;
 }
 
 /** One gap, from the first pass that saw it to the latest. */

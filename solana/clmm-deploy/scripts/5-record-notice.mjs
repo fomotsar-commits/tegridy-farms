@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CFG, PACK, args, connect, cluster, rpcFor, clock, Report, main, Unread } from './lib/pack.mjs';
-import { noticeEnds } from './lib/tiers.mjs';
+import { noticeEnds, noticeStart } from './lib/tiers.mjs';
 import { allowedUrl } from './lib/hosts.mjs';
 
 async function get(url, json) {
@@ -23,7 +23,9 @@ async function get(url, json) {
 }
 
 /** The line on mvp-launch's merge line (first parents) since staging: { live, continuousSince, ... }. */
-export async function readNotice(n = CFG.notice, since = CFG.stagedAt) {
+// A pool-fee folder pins the time from which its line counts (cfg.notice.since): its notice merged
+// before the folder was staged.
+export async function readNotice(n = CFG.notice, since = CFG.notice?.since ?? CFG.stagedAt) {
   const { api, raw, branch } = n.repo;
   const head = (await get(`${api}/commits/${branch}`, true)).sha;
   const known = new Map();
@@ -90,7 +92,9 @@ if (process.argv[1]?.endsWith('5-record-notice.mjs')) await main(async () => {
     R.refuse(`the line is NOT in ${CFG.notice.files.join(' or ')} at ${CFG.notice.repo.branch}'s newest commit. The notice is that line, merged to ${CFG.notice.repo.branch}; ${seenAt ? 'it was there before: stop and ask' : 'wait until it is, then run this again'}`);
     return R.end('', 'The notice is not public.');
   }
-  const start = new Date(Math.max(Date.parse(seenAt), Date.parse(f.continuousSince))).toISOString();
+  const from = noticeStart(CFG, { seenAt, continuousSince: f.continuousSince });
+  if (from === null) { R.refuse(`the notice's start does not read (seen ${seenAt}, merged ${f.continuousSince}, pinned since ${CFG.notice.since ?? 'none'}): stop and ask`); return R.end('', 'Nothing about the notice is settled.'); }
+  const start = new Date(from * 1000).toISOString();
   const end = noticeEnds(CFG, { start: Date.parse(start) / 1000 });
   if (!end.ok) { R.refuse(end.why); return R.end('', 'The date the notice names does not read.'); }
   const opens = new Date(end.at * 1000).toISOString();

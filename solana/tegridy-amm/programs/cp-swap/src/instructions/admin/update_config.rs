@@ -43,6 +43,17 @@ pub fn update_amm_config(ctx: Context<UpdateAmmConfig>, param: u8, value: u64) -
             let keeper = ctx.remaining_accounts.iter().next().ok_or(ErrorCode::InvalidInput)?;
             set_keeper(amm_config, *keeper.key)?;
         }
+        // memetics.finance, 2026-12-16: the tier's fair price rule (states/fair_price.rs):
+        // 10 = off (0), on for all but the keeper (1), on for all (2); 11 = the band, 12 = the
+        // limit's factor (both millionths), 13 = the window in slots (a multiple of 4).
+        Some(param @ 10..=13) => {
+            set_fair_price_setting(amm_config, param, value)?;
+            emit!(FairPriceSettingChanged {
+                amm_config: amm_config.key(),
+                param,
+                value,
+            });
+        }
         _ => return err!(ErrorCode::InvalidInput),
     }
 

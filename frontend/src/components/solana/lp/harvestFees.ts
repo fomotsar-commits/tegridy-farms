@@ -130,6 +130,7 @@ export async function sendFeeClaim(a: {
       pool: new PublicKey(view.address),
       tokenMint: new PublicKey(view.tokenMint),
       quoteMint: new PublicKey(view.quote.mint),
+      ...(view.quote.outside ? { shownCoin: view.quote } : {}),
       lpAccount: new PublicKey(lpAccount),
       slippageBps: DEFAULT_SLIPPAGE_BPS,
       claim: basis,

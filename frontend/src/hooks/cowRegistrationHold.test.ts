@@ -25,7 +25,7 @@ const SELL = `0x${'3'.repeat(40)}` as const;
 const BUY = `0x${'4'.repeat(40)}` as const;
 const NOTES = `tegridy:swap-pending:v1:1:${SAFE}`;
 const earlier = () => JSON.stringify([{ hash: OTHER, nonce: 4, what: '1000 TOWELI for ETH', sentAt: Date.now() }]);
-const notes = () => JSON.parse(localStorage.getItem(NOTES) ?? '[]') as { hash: string; what: string; other?: boolean }[];
+const notes = () => [...readPendingSwaps(NOTES)];
 
 vi.mock('sonner', () => ({ toast }));
 vi.mock('wagmi', () => ({
@@ -53,6 +53,7 @@ vi.mock('../lib/triggers/stopLossHandler', () => ({
 import { useCowTwap } from './useCowTwap';
 import { useTriggerOrders } from './useTriggerOrders';
 import type { TriggerPlan } from '../lib/triggers/triggerPlan';
+import { readPendingSwaps } from '../lib/evm/pendingSwap';
 
 const twapData = {
   sellToken: SELL, buyToken: BUY, receiver: SAFE,
