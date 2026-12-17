@@ -9,6 +9,7 @@
 import { JUPITER_TOKENS_BASE } from './solana';
 import { liveIpfsUrl } from './ipfsGateways';
 import { claimedTicker } from './solana/lp/identity';
+import { coinArt } from './coinArt';
 import { BUNGALOWS } from './bungalows';
 import { poolCoinMints, poolCoinUsd } from './solana/poolCoins';
 
@@ -83,8 +84,8 @@ export const BAYLA: SolToken = {
   symbol: 'BAYLA',
   name: 'Jungle Bay Island',
   decimals: 6,
-  // The picture in the token's own on-chain record. iconSrc() moves it to a live gateway.
-  logoURI: 'https://ipfs.io/ipfs/bafkreiav3na7d325rg5ia4vbq5gs2wxbpvmgyzctwuvq2354yb73iv72uq',
+  // The picture in the token's own on-chain record, served from here: its address there is a gateway that has shut.
+  logoURI: '/tokens/coins/bayla.webp',
 };
 
 // Featured shortlist for the PAY side (picker empty state). Users can still
@@ -122,7 +123,7 @@ export function isVenueCoin(mint: string): boolean {
  */
 export const ISLAND_TOKENS: readonly SolToken[] = BUNGALOWS.filter(
   (b) => b.live && b.chain === 'solana' && Boolean(b.address) && typeof b.decimals === 'number',
-).map((b) => (b.address === BAYLA.mint ? BAYLA : { mint: b.address!, symbol: b.symbol, name: b.name, decimals: b.decimals!, ...(b.thumb ? { logoURI: b.thumb } : {}) }));
+).map((b) => (b.address === BAYLA.mint ? BAYLA : { mint: b.address!, symbol: b.symbol, name: b.name, decimals: b.decimals!, logoURI: coinArt('solana', b.address) ?? b.thumb }));
 const ISLAND_MINTS: ReadonlySet<string> = new Set(ISLAND_TOKENS.map((t) => t.mint));
 
 /** Is this an island room's coin? By mint only. */

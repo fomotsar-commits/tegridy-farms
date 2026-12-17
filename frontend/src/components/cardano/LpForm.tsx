@@ -16,6 +16,7 @@ import { adaForCoin, adaKeptBack, boxText, depositPour, openPour, type WalletTot
 import { pourHues, pourLevels, type PourSide } from '../../lib/pour/pourMath';
 import { bringIntoView } from '../../lib/bringIntoView';
 import { CTA } from '../hyperevm/styles';
+import { ADA_ART, coinArt } from '../../lib/coinArt';
 import { CoinDisc } from '../pour/CoinDisc';
 import { Pour } from '../pour/Pour';
 import { PriceNeedle } from '../pour/PriceNeedle';
@@ -330,7 +331,7 @@ export function LpForm({ task, csl, cslError, dep, wallet, coinInput, onCoinInpu
             return (
               <label key={p.lp.assetName} className="coin-chip" style={{ '--hue': pourHues(name ?? 'Coin', name ?? 'Coin').a } as CSSProperties}>
                 <input type="radio" name={`${group}-pool`} checked={same(p.assetB)} disabled={locked} onChange={() => pickCoin(p.assetB)} />
-                <CoinDisc symbol={name ?? 'Coin'} />
+                <CoinDisc symbol={name ?? 'Coin'} logo={coinArt('cardano', p.assetB.policyId + p.assetB.assetName)} />
                 <span>ADA/{name ?? 'Coin'}</span>
                 {twin && <span className="opacity-70">{p.assetB.policyId.slice(0, 6)}…</span>}
               </label>
@@ -355,8 +356,8 @@ export function LpForm({ task, csl, cslError, dep, wallet, coinInput, onCoinInpu
         <Pour
           tall
           state={pour}
-          a={{ symbol: 'ADA', amount: adaText === '' ? 'No ADA' : `${adaText} ADA` }}
-          b={{ symbol: ticker, amount: tokenText === '' ? `No ${ticker}` : `${tokenText} ${ticker}` }}
+          a={{ symbol: 'ADA', logo: ADA_ART, amount: adaText === '' ? 'No ADA' : `${adaText} ADA` }}
+          b={{ symbol: ticker, logo: coinArt('cardano', coin.key), amount: tokenText === '' ? `No ${ticker}` : `${tokenText} ${ticker}` }}
           gate={gate}
           kept={locked || reviewing || sent ? pourLevels(pour) : null}
           onAmounts={onPour}

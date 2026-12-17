@@ -10,6 +10,7 @@ import { useSwap } from '../../hooks/useSwap';
 import { CHAIN_ID } from '../../lib/constants';
 import { getChainConfig } from '../../lib/chains/registry';
 import { swapTokensFor, tokenArt } from '../../lib/tokenList';
+import { CoinFace } from '../pour/CoinFace';
 import { useTOWELIPriceOptional } from '../../contexts/PriceContext';
 import { formatTokenAmountGrouped, formatBalance } from '../../lib/formatting';
 import { computeRouteSavings, aggOutUnits } from '../../lib/routeSavings';
@@ -49,13 +50,11 @@ const CHIP_STYLE = { background: 'rgba(8,13,28,0.80)', border: '1px solid rgba(2
 const PANEL = 'px-3.5 rounded-2xl';
 const PANEL_STYLE = { background: 'rgba(8,13,28,0.80)', border: '1px solid rgba(255,255,255,0.12)' } as const;
 
-/** A coin's picture, or its first letter on a disc when it has none (a pasted token, USDG). */
-function CoinDisc({ token }: { token: { address: string; symbol: string; logoURI?: string } | null | undefined }) {
-  const art = tokenArt(token);
-  if (art) return <img src={art} alt="" className="w-7 h-7 rounded-full object-cover shrink-0" />;
+/** A coin's picture, or its first letter on a disc when it has none. */
+function CoinDisc({ token, chainId }: { token: { address: string; symbol: string; logoURI?: string } | null | undefined; chainId: number }) {
   return (
-    <span aria-hidden="true" className="w-7 h-7 rounded-full shrink-0 flex items-center justify-center text-[12px] font-bold text-white" style={{ background: 'var(--color-purple-75)' }}>
-      {token?.symbol?.charAt(0) ?? '?'}
+    <span aria-hidden="true" className="w-7 h-7 rounded-full overflow-hidden shrink-0 flex items-center justify-center text-[12px] font-bold text-white [&>img]:w-full [&>img]:h-full [&>img]:object-cover" style={{ background: 'var(--color-purple-75)' }}>
+      {token ? <CoinFace symbol={token.symbol} logo={tokenArt(token, chainId) || null} /> : '?'}
     </span>
   );
 }
@@ -230,7 +229,7 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                       className={PILL}
                       style={PILL_STYLE}
                     >
-                      <CoinDisc token={swap.fromToken} />
+                      <CoinDisc token={swap.fromToken} chainId={swapChainId} />
                       <span>{swap.fromToken?.symbol ?? 'Select'}</span>
                       <span className="text-white/70" aria-hidden="true">▾</span>
                     </button>
@@ -304,7 +303,7 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                       className={PILL}
                       style={PILL_STYLE}
                     >
-                      <CoinDisc token={swap.toToken} />
+                      <CoinDisc token={swap.toToken} chainId={swapChainId} />
                       <span>{swap.toToken?.symbol ?? 'Select'}</span>
                       <span className="text-white/70" aria-hidden="true">▾</span>
                     </button>

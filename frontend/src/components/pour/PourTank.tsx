@@ -3,6 +3,7 @@ import { HOLD_ASSIST_GAP_MS, HOLD_DRAIN_PER_S, HOLD_MS } from '../../lib/hold';
 import { pourHues, pourSpeed, type PourSide } from '../../lib/pour/pourMath';
 import { createPourScene, tankBox, type PourTargets } from '../../lib/pour/pourScene';
 import { tick, tickPattern } from '../../lib/tick';
+import { CoinFace } from './CoinFace';
 
 export interface PourCoin {
   symbol: string;
@@ -301,7 +302,7 @@ export function PourTank({
         >
           <span className="pour-ring" aria-hidden="true" />
           <span className="pour-face" aria-hidden="true">
-            {coin.logo ? <img src={coin.logo} alt="" draggable={false} /> : coin.symbol.replace(/^\$/, '').charAt(0).toUpperCase()}
+            <CoinFace symbol={coin.symbol} logo={coin.logo} />
           </span>
         </button>
         {coin.canPour && (

@@ -16,7 +16,7 @@ import { TOKEN_PROGRAM, type TokenSafety } from '../../../lib/solana/lp/tokenSaf
 import { FinePrint } from '../../ui/FinePrint';
 import { Stat, StatGrid, Tell } from '../../ui/Tell';
 import { DrainTank } from '../../pour/DrainTank';
-import { coinPicture } from './coinPicture';
+import { coinArt } from '../../../lib/coinArt';
 import { Notice, Row, SlippagePicker } from '../curve/ui';
 import { DEFAULT_SLIPPAGE_BPS, sharePercent } from '../curve/uiFormat';
 import { TxFlowView } from '../curve/TxFlowView';
@@ -358,7 +358,7 @@ function RemoveInner({
         {callsItself && <Row label="Calls itself" value={callsItself} mono={false} />}
         <Row label="Pool shares you hold" value={shares(held)} mono={false} />
       </Tell>
-      {!claim && <DrainTank a={{ symbol: coin.symbol, logo: coinPicture(coin.mint) }} b={{ symbol: tokenName ?? '?' }} out={typeof pct === 'bigint' ? Number(pct) / 10_000 : 0} testId="lp-remove-tank" />}
+      {!claim && <DrainTank a={{ symbol: coin.symbol, logo: coinArt('solana', coin.mint) }} b={{ symbol: tokenName ?? '?', logo: tokenName === null ? null : coinArt('solana', view.tokenMint) }} out={typeof pct === 'bigint' ? Number(pct) / 10_000 : 0} testId="lp-remove-tank" />}
       {flow.state.step !== 'idle' ? (
         <TxFlowView
           flow={flow}
