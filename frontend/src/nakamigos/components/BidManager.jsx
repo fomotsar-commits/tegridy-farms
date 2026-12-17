@@ -438,7 +438,9 @@ export default function BidManager({ wallet, onConnect, addToast, onPick, tokens
     const result = await cancelOrder(bid);
 
     if (result.success) {
-      addToast?.("Bid cancelled successfully!", "success");
+      // A free (gasless) cancel's answer carries OpenSea's 5-minute caveat in
+      // `message`; an on-chain cancel has none, so the plain line stands in.
+      addToast?.(result.message || "Bid cancelled successfully!", "success");
       setMyBids((prev) => prev.filter((b) => b.orderHash !== bid.orderHash));
     } else if (result.error === "rejected") {
       addToast?.("Bid cancellation was declined in your wallet.", "info");
