@@ -688,8 +688,8 @@ function TransactionReceiptOverlay({
                 </p>
                 <p id="pending-share-desc" className="text-[12px] text-white/75 mb-4">
                   {status === 'unconfirmed'
-                    ? "We couldn't read its result, so we can't tell whether it went through. Check the explorer before sharing."
-                    : 'This went through a moment ago. Wait a few seconds before you share it: a transaction this new can still be undone.'}
+                    ? "We can't tell whether it went through. Check the explorer before sharing."
+                    : 'It just went through. Wait a few seconds: a transaction this new can still be undone.'}
                 </p>
                 <div className="flex gap-2">
                   <button

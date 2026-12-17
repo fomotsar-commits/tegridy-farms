@@ -18,7 +18,7 @@ import { readGif } from '../src/lib/gifBand';
 import { fundedKeypair, sol } from './fixtures/chain';
 import { createSolPool, createToken2022MetadataOnly, transferTokens, type CreatedPool } from './fixtures/lp';
 import { actor, addAndReview, connect, openPools, press, type Actor } from './fixtures/lpPage';
-import { ui, clickReal } from './fixtures/ui';
+import { ui, holdToSign } from './fixtures/ui';
 // @ts-expect-error: the server's plain JS, read here against the same validator.
 import { readFloor } from '../api/_lib/brick.js';
 
@@ -85,7 +85,7 @@ async function addToCard(a: Actor): Promise<void> {
   const { panel } = await addAndReview(a, pool.address, '0.2');
   await press(ui.lp.reviewAdd(panel), 'Review: add liquidity');
   await expect(ui.review(p)).toBeVisible({ timeout: 60_000 });
-  await clickReal(ui.signButton(p), 'Sign in wallet');
+  await holdToSign(p);
   await expect.poll(() => a.wallet.signed().length, { timeout: 90_000 }).toBe(1);
   await expect(card(p)).toBeVisible({ timeout: 90_000 });
   // What went in is read from the add's own transaction: the band waits for it.

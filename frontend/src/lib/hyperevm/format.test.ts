@@ -13,7 +13,8 @@ describe('HyperEVM amounts', () => {
 
   it('parse a typed amount exactly, and refuse what is not one', () => {
     expect(parseAmount('1.5', 6)).toBe(1_500_000n);
-    expect(parseAmount('1,5', 6)).toBe(1_500_000n);
+    // A comma is the box's to turn into a point; one that is left is never guessed at: "1,000" was read as 1.
+    for (const comma of ['1,5', '1,000', '1,393591', '1.000,5']) expect(parseAmount(comma, 6), comma).toBeNull();
     expect(parseAmount('.25', 18)).toBe(25n * 10n ** 16n);
     expect(parseAmount('0', 6)).toBeNull();
     expect(parseAmount('1.0000001', 6)).toBeNull();

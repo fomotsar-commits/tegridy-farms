@@ -1,17 +1,17 @@
 /**
  * THE CARD'S "Confirmed!" LINE BELONGS TO THE LIQUIDITY ACTION, NEVER TO ITS APPROVAL.
  *
- * LiquidityTab renders `Confirmed! View on Explorer` under the form. It used to render
- * for ANY confirmed write from useAddLiquidity — so after "Approve TOWELI" or "Approve
+ * LiquidityTab renders `Confirmed! View on Explorer` in place of the last button. It used to
+ * render for ANY confirmed write from useAddLiquidity — so after "Approve TOWELI" or "Approve
  * LP" the card said "Confirmed!" under a form whose real action had not been sent. The
  * hook's toast already told the two apart (2026-07-26, "Token approved — one more
  * step"), and FarmPage ruled the same way for staking: an approval is a prerequisite,
  * not a completion, so it gets no receipt.
  *
  * Driven through the real component and the real hook; only wagmi is stubbed. Every
- * case CLICKS the CTA and lands a receipt addressed to whatever that click actually
- * sent, so "an approval receipt" here is what an approval really produces — not an
- * address this file picked.
+ * case PRESSES the last button (a tap for an approval, one held second for the add and the
+ * remove) and lands a receipt addressed to whatever that press actually sent, so "an approval
+ * receipt" here is what an approval really produces — not an address this file picked.
  *
  * The link is found with e2e/fixtures/wallet.ts's own selector (`a[href*="/tx/0x"]`).
  * The add and remove legs of e2e/liquidity.spec.ts wait for exactly that element, and an
@@ -43,6 +43,7 @@ vi.mock('wagmi', async () => {
       case 'totalSupply': return 10n ** 21n;
       case 'balanceOf': return onPair ? w.lpBalance : 10n ** 24n;
       case 'allowance': return w.allowance;
+      case 'kLast': return 1n;
       default: throw new Error(`unstubbed read: ${c.functionName}`);
     }
   };
@@ -68,6 +69,7 @@ vi.mock('./TokenSelectModal', () => ({ TokenSelectModal: () => null }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
 
 import { LiquidityTab } from './LiquidityTab';
+import { holdPress } from '../../test/holdPress';
 import { toast } from 'sonner';
 import { liquidityVenueOn } from '../../lib/chains/liquidityVenue';
 import { getTxUrl } from '../../lib/explorer';
@@ -77,25 +79,29 @@ const HASH = `0x${'ab'.repeat(32)}` as `0x${string}`;
 const ROUTER = liquidityVenueOn(CHAIN_ID)!.router;
 const receiptLink = () => document.querySelector('a[href*="/tx/0x"]');
 
+const box = (coin: string) => screen.getByRole('textbox', { name: `${coin} to put in` });
+
 function openAdd() {
   const view = render(<LiquidityTab />);
-  // Token B is auto-paired from the reserves inside A's onChange.
-  fireEvent.change(screen.getAllByPlaceholderText('0.0')[0], { target: { value: '0.001' } });
+  // The second box is filled from the reserves inside the first one's onChange.
+  fireEvent.change(box('ETH'), { target: { value: '0.001' } });
+  expect(box('TOWELI')).toHaveValue('0.001');
   return view;
 }
 
 function openRemove() {
   const view = render(<LiquidityTab />);
-  fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-  fireEvent.click(screen.getByRole('button', { name: '100%' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Remove liquidity' }));
+  fireEvent.click(screen.getByRole('button', { name: 'All' }));
   return view;
 }
 
-/** Click the card's one CTA, then land a successful receipt for exactly what that click sent. */
-function sendAndConfirm(rerender: ReturnType<typeof render>['rerender']): Sent {
+/** Press the card's one last button as it asks, then land a successful receipt for exactly what that press sent. */
+async function sendAndConfirm(press: 'tap' | 'hold', rerender: ReturnType<typeof render>['rerender']): Promise<Sent> {
   const cta = screen.getByTestId('liquidity-submit');
   expect(cta).toBeEnabled();
-  fireEvent.click(cta);
+  if (press === 'tap') fireEvent.click(cta);
+  else await holdPress(cta);
   expect(w.writeContract).toHaveBeenCalledTimes(1);
   const sent = w.writeContract.mock.calls[0][0];
   w.hash = HASH;
@@ -116,11 +122,11 @@ describe('LiquidityTab: an approval is not a confirmation', () => {
     vi.mocked(toast.success).mockClear();
   });
 
-  it('Approve TOWELI confirms with NO "Confirmed!" line and no receipt link', () => {
+  it('Approve TOWELI confirms with NO "Confirmed!" line and no receipt link', async () => {
     const { rerender } = openAdd();
     expect(screen.getByTestId('liquidity-submit')).toHaveTextContent('Approve TOWELI');
 
-    const sent = sendAndConfirm(rerender);
+    const sent = await sendAndConfirm('tap', rerender);
     expect(sent.functionName).toBe('approve');
     // The receipt WAS processed as a success (the hook toasted it), so the absence
     // below is the gate at work, not a receipt that never landed.
@@ -129,39 +135,39 @@ describe('LiquidityTab: an approval is not a confirmation', () => {
     expect(receiptLink()).toBeNull();
   });
 
-  it('Approve LP confirms with NO "Confirmed!" line and no receipt link', () => {
+  it('approving the pool shares confirms with NO "Confirmed!" line and no receipt link', async () => {
     w.lpBalance = 10n ** 18n;
     const { rerender } = openRemove();
-    expect(screen.getByTestId('liquidity-submit')).toHaveTextContent('Approve LP');
+    expect(screen.getByTestId('liquidity-submit')).toHaveTextContent('Approve pool shares');
 
-    const sent = sendAndConfirm(rerender);
+    const sent = await sendAndConfirm('tap', rerender);
     expect(sent.functionName).toBe('approve');
     expect(toast.success).toHaveBeenCalled();
     expect(screen.queryByText(/Confirmed!/)).toBeNull();
     expect(receiptLink()).toBeNull();
   });
 
-  it('the add, sent to the router, renders "Confirmed!" linking its own transaction', () => {
+  it('the add, sent to the router, renders "Confirmed!" linking its own transaction', async () => {
     // Precondition: the lowercase receipt `to` really differs in case from the router.
     expect(ROUTER).not.toBe(ROUTER.toLowerCase());
     w.allowance = 2n ** 256n - 1n;
     const { rerender } = openAdd();
-    expect(screen.getByTestId('liquidity-submit')).toHaveTextContent('Add liquidity');
+    expect(screen.getByTestId('liquidity-submit')).toHaveTextContent('Hold to add liquidity');
 
-    const sent = sendAndConfirm(rerender);
+    const sent = await sendAndConfirm('hold', rerender);
     expect(sent.address).toBe(ROUTER);
     expect(screen.getByText(/Confirmed!/)).toBeInTheDocument();
     expect(receiptLink()?.getAttribute('href')).toBe(getTxUrl(CHAIN_ID, HASH));
   });
 
-  it('the remove, sent to the router, renders "Confirmed!" linking its own transaction', () => {
+  it('the remove, sent to the router, renders "Confirmed!" linking its own transaction', async () => {
     expect(ROUTER).not.toBe(ROUTER.toLowerCase());
     w.allowance = 2n ** 256n - 1n;
     w.lpBalance = 10n ** 18n;
     const { rerender } = openRemove();
-    expect(screen.getByTestId('liquidity-submit')).toHaveTextContent('Remove liquidity');
+    expect(screen.getByTestId('liquidity-submit')).toHaveTextContent('Hold to take it out');
 
-    const sent = sendAndConfirm(rerender);
+    const sent = await sendAndConfirm('hold', rerender);
     expect(sent.address).toBe(ROUTER);
     expect(screen.getByText(/Confirmed!/)).toBeInTheDocument();
     expect(receiptLink()?.getAttribute('href')).toBe(getTxUrl(CHAIN_ID, HASH));

@@ -122,8 +122,7 @@ export function QuickBuyPanel({ token, safety, network, pool }: QuickBuyPanelPro
     return (
       <Shell>
         <p className="mt-2 text-xs text-white/80">
-          This row&rsquo;s token address could not be read as an address on {network ?? 'this chain'},
-          so no link and no buy is offered for it.
+          Token address not readable on {network ?? 'this chain'}: no link, no buy.
         </p>
       </Shell>
     );
@@ -142,7 +141,7 @@ export function QuickBuyPanel({ token, safety, network, pool }: QuickBuyPanelPro
       <Shell>
         {header}
         <p className="mt-3 text-xs leading-relaxed text-white/80">
-          Quick buy is Ethereum mainnet only, so nothing is bought from this page.
+          Nothing is bought from this page: quick buy is Ethereum only.
         </p>
         <p className="mt-3">
           <Link to={`/solana?out=${encodeURIComponent(address)}`} className={`text-xs ${LINK}`}>
@@ -175,7 +174,7 @@ export function QuickBuyPanel({ token, safety, network, pool }: QuickBuyPanelPro
       <Shell>
         {header}
         <p className="mt-3 text-xs leading-relaxed text-white/80">
-          This pool is on Base. Quick buy is Ethereum mainnet only, so there is no buy on this page.
+          This pool is on Base, so there is no buy on this page: quick buy is Ethereum only.
         </p>
         <ul className="mt-3 space-y-2 text-xs">
           <li>

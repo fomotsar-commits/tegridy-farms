@@ -180,7 +180,7 @@ export function rangeTicks(pool: V3Pool, range: RangePreset | { lower: string; u
 
 /** A typed price (how much token1 one whole token0 is worth) as Uniswap's Price, or null. */
 function typedPrice(base: Token, quote: Token, text: string): Price<Token, Token> | null {
-  const m = /^\s*(\d+)(?:\.(\d+))?\s*$/.exec(text.replace(',', '.'));
+  const m = /^\s*(\d+)(?:\.(\d+))?\s*$/.exec(text);
   if (!m) return null;
   const digits = `${m[1]}${m[2] ?? ''}`.replace(/^0+(?=\d)/, '');
   const scale = (m[2] ?? '').length;
@@ -238,7 +238,7 @@ export interface PositionTx {
 }
 
 const percent = (bps: number) => new Percent(bps, 10_000);
-const isWhype = (t: HyperEvmToken) => t.address.toLowerCase() === WHYPE.toLowerCase();
+export const isWhype = (t: HyperEvmToken) => t.address.toLowerCase() === WHYPE.toLowerCase();
 
 /**
  * Add to a range: a new position (mint) or more in one the wallet holds (increase). With

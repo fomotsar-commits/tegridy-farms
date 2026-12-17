@@ -26,6 +26,7 @@ import {
 import { TOWELI_ADDRESS, TOWELI_DECIMALS } from '../../lib/constants';
 import { formatWei, shortenAddress } from '../../lib/formatting';
 import { CardArt } from '../ui/CardArt';
+import { Tell } from '../ui/Tell';
 
 const NATIVE = '0x0000000000000000000000000000000000000000';
 
@@ -198,19 +199,22 @@ export function GraduationVenuePanel() {
         a precise-looking number for a pool whose fee nobody has set yet.
       */}
       {plan.pool.feeHundredthsBips === null ? (
-        <p className="text-xs text-white/60 mt-2 leading-relaxed">
+        <Tell short={`Protocol: ${(plan.protocolShareBps / 100).toFixed(2)}% of a pool fee not yet set`} className="mt-2">
           Shares are of the graduated pool&rsquo;s trade fee, not of volume. That fee is{' '}
           <strong>not yet determined</strong>: it lives on an AMM config that has not been created,
           so the protocol&rsquo;s {(plan.protocolShareBps / 100).toFixed(2)}% of it cannot be expressed as a
           share of traded value yet.
-        </p>
+        </Tell>
       ) : (
-        <p className="text-xs text-white/60 mt-2 leading-relaxed">
+        <Tell
+          short={`Protocol: ${(plan.protocolShareBps / 100).toFixed(2)}% of the ${feePercent(plan.pool.feeHundredthsBips)}% pool fee, ${((plan.protocolShareBps / 10_000) * (plan.pool.feeHundredthsBips / 10_000)).toFixed(4)}% of volume`}
+          className="mt-2"
+        >
           Shares are of the graduated pool&rsquo;s {feePercent(plan.pool.feeHundredthsBips)}% trade fee, not of
           volume. The protocol&rsquo;s {(plan.protocolShareBps / 100).toFixed(2)}% of that fee works out to{' '}
           {((plan.protocolShareBps / 10_000) * (plan.pool.feeHundredthsBips / 10_000)).toFixed(4)}% of traded
           value{venueOwned ? '.' : ', and it is a share of an external venue’s pool fee, not the pool fee itself.'}
-        </p>
+        </Tell>
       )}
 
       <h3 className="text-[13px] uppercase tracking-wide text-white/50 mt-6 mb-2">
@@ -248,16 +252,16 @@ export function GraduationVenuePanel() {
           <p className="text-xs text-white/70 mt-2 leading-relaxed">{feeLineStatement(feeLine.read)}</p>
 
           {feeLine.read.pointsAtOurLocker === false && (
-            <p className="text-xs text-red-300 mt-2">
+            <Tell tone="bad" short="Locker mismatch: this fee line is never credited" className="mt-2">
               The sink&rsquo;s locker does not match the locker our launches graduate into, so this fee
               line would never be credited.
-            </p>
+            </Tell>
           )}
           {feeLine.assetsUnavailable && (
-            <p className="text-xs text-amber-300/80 mt-2">
+            <Tell tone="warn" short="Only base pairs checked: some credits may be missing" className="mt-2">
               Launch-asset discovery was unavailable: only base pairs were checked, so
               asset-denominated credits may be missing.
-            </p>
+            </Tell>
           )}
           <p className="text-xs text-white/50 mt-2 leading-relaxed">{claimAuthorityStatement()}</p>
         </>
@@ -274,10 +278,10 @@ export function GraduationVenuePanel() {
           </h3>
           {/* Explicitly a target, not a roadmap promise: the address below is unset and the
               list is the operator's, in order. */}
-          <p className="text-xs text-white/60 mb-2">
+          <Tell short="Migrator unset: the external path above runs" className="mb-2">
             Target venue: <VenueText text={planned.venue} />. Migrator address is currently unset
             ({shortenAddress(planned.address)}), which is why the external path above is what runs.
-          </p>
+          </Tell>
           <ol className="list-decimal ml-5 space-y-1 text-xs text-white/65">
             {plan.preconditions.map((p) => (
               <li key={p}>{p}</li>

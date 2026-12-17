@@ -53,7 +53,7 @@ const ownQuote = (out: bigint) => ({
 });
 const ownCandidate = (out: bigint) => ({
   venue: 'own-pool', outAmount: out, label: 'venue pool', poolAddress: POOL, priceImpact: 0.004,
-  view: { address: POOL, config: TIER1_CONFIG, snapshot: { pool: { enableCreatorFee: false } } }, quote: ownQuote(out),
+  view: { address: POOL, config: TIER1_CONFIG, snapshot: { pool: { enableCreatorFee: false } }, quote: SOL_QUOTE }, quote: ownQuote(out),
 });
 
 const RANGE_TIER = { address: TIER1, index: 0, tradeFeeRate: 10_000, protocolFeeRate: 160_000, fundFeeRate: 0, tickSpacing: 120 };

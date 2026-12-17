@@ -71,6 +71,7 @@ import { baseFeeOf, checkEffect, readPreState, serializeBody, simulateOnOneBlock
 import { LAMPORTS_PER_SIGNATURE, priorityLamports } from './budget';
 import type { NotSent, PreState, PreToken, PreparedCheck, PreparedTx, SolanaChain, SolanaCluster, SubmitDeps, TxConfig, TxKind, TxOutcome, TxSigner, TxVersion, WriteRpc } from './types';
 import { decodeV1, signV1WithKeypairs, verifyV1Signatures, type V1Wire } from './v1';
+import { countLandedPrepared } from '../../../solana/landedCounts';
 
 const notSent = (stage: NotSent['stage'], message: string, logs?: string[]): NotSent => ({
   status: 'not-sent',
@@ -438,13 +439,25 @@ async function signV1(rpc: WriteRpc, signer: TxSigner, p: PreparedTx, ours: { by
 
 /**
  * Sign with the wallet, add the extra signers, check, broadcast, and watch.
- * Never throws.
+ * Never throws. A swap that lands is counted here (lib/solana/landedCounts.ts), so
+ * every screen that sends one through this is counted; `deps.count` names its route.
  */
 export async function submitPrepared(
   rpc: WriteRpc,
   signer: TxSigner,
   p: PreparedTx,
   deps: SubmitDeps = {},
+): Promise<TxOutcome> {
+  const outcome = await signSendWatch(rpc, signer, p, deps);
+  if (outcome.status === 'confirmed') countLandedPrepared(p, deps.count);
+  return outcome;
+}
+
+async function signSendWatch(
+  rpc: WriteRpc,
+  signer: TxSigner,
+  p: PreparedTx,
+  deps: SubmitDeps,
 ): Promise<TxOutcome> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const now = deps.now ?? (() => Date.now());

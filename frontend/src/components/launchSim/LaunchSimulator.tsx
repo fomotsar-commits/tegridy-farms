@@ -324,7 +324,7 @@ export function LaunchSimulator() {
           <CardArt pageId="launch-simulator" idx={2} />
           <h2 className="text-white font-semibold text-sm mb-2">Structural configuration</h2>
           <p className="text-white/45 text-xs mb-3 leading-relaxed">
-            These drive both the distribution gate and the projected Fact Sheet from one place.
+            These drive both the gate and the projected Fact Sheet.
           </p>
 
           <Toggle
@@ -399,7 +399,7 @@ export function LaunchSimulator() {
             checked={bundlesModeled}
             onChange={setBundlesModeled}
             label="Model launch bundles"
-            hint="Adds a per-row 'bundled' flag. Off = bundle supply is an un-measured gap (lowers confidence), never a false 0%."
+            hint="Adds a per-row 'bundled' flag. Off: an unmeasured gap that lowers confidence, never a false 0%."
           />
           <Toggle
             checked={snipersModeled}
@@ -417,7 +417,7 @@ export function LaunchSimulator() {
             <CardArt pageId="launch-simulator" idx={3} />
             <div className="text-white/70 text-sm font-semibold">Nothing to measure yet</div>
             <p className="text-white/45 text-xs mt-2 max-w-sm mx-auto leading-relaxed">
-              Add an allocation with a non-zero amount, or load an example. No numbers until there is real input.
+              Add a non-zero allocation, or load an example.
             </p>
           </div>
         ) : (

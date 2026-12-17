@@ -23,6 +23,7 @@ import { SHIELD_COPY } from '../../lib/shield/automation';
 import type { ShieldPosition } from '../../lib/shield/positions';
 import { readAgain, useRereadOnReturn, useUnreadStep, useWaitEnded, type useStepSenders } from '../../hooks/useReceiptOutcome';
 import { CardArt } from '../ui/CardArt';
+import { Tell } from '../ui/Tell';
 
 // One position, its health, and the transaction that fixes it.
 //
@@ -48,6 +49,13 @@ const STEP_CONFIRMED: Record<RepayStep, string> = {
   wrap: 'Wrapped. Your wallet now holds the WETH; the next step is the approval.',
   approve: 'Approved. The last step is the repayment itself.',
   repay: 'Repayment confirmed on-chain. The collateral returns to this wallet in the same transaction.',
+};
+
+/** What signing each step does, in a few words; the action's own disclosure is one press away. */
+const STEP_SHORT: Record<RepayStep, string> = {
+  wrap: 'Turns the ETH you are short into WETH. Nothing repaid yet',
+  approve: 'Lets the loan contract take the WETH. Nothing repaid yet',
+  repay: 'Repays the loan and returns your NFT',
 };
 
 /** What sending each step a second time does, for the unread-receipt line. */
@@ -224,13 +232,17 @@ export function ShieldPositionCard({
       <li data-dwg="ticket" data-kind="position" className="relative isolate list-none rounded-xl p-4" style={{ background: 'rgba(0,0,0,0.6)', border: `1px solid ${color}` }}>
         <CardArt pageId="shield" idx={0} />
         <p className="text-white text-[13px] font-semibold">Loan #{position.loanId}</p>
-        <p className="mt-1 text-white/80 text-[12px] leading-snug" role="status">
-          {!sentFrom || !sentKind
-            ? 'Not a loan of this wallet.'
-            : isPending
-              ? `Wallet ${sentFrom} has not confirmed the ${STEP_WORD[sentKind]} yet. This card stays until it is answered.`
-              : `The ${STEP_WORD[sentKind]} from wallet ${sentFrom} is still on its way. This card stays until it is answered.`}
-        </p>
+        <div className="mt-1 text-white/80 text-[12px] leading-snug" role="status">
+          {!sentFrom || !sentKind ? (
+            'Not a loan of this wallet.'
+          ) : (
+            <Tell short={isPending ? `Other wallet has not confirmed the ${STEP_WORD[sentKind]}` : `The ${STEP_WORD[sentKind]} is still on its way`}>
+              {isPending
+                ? `Wallet ${sentFrom} has not confirmed the ${STEP_WORD[sentKind]} yet. This card stays until it is answered.`
+                : `The ${STEP_WORD[sentKind]} from wallet ${sentFrom} is still on its way. This card stays until it is answered.`}
+            </Tell>
+          )}
+        </div>
       </li>
     );
   }
@@ -255,8 +267,16 @@ export function ShieldPositionCard({
       </div>
 
       <p className="mt-1 text-white text-[12px]">{health.headline}</p>
-      <p className="mt-1 text-white/70 text-[12px] leading-snug">{health.consequence}</p>
-      <p className="mt-1 text-white/45 text-[11px] leading-snug">{health.healthFactorDetail}</p>
+      {/* The loss itself stays in view; how the deadline works is one press away. */}
+      <div className="mt-1 text-white/70 text-[12px] leading-snug">
+        <Tell
+          tone={health.band === 'safe' ? 'info' : health.band === 'watch' ? 'warn' : 'bad'}
+          short={health.band === 'defaulted' ? 'Too late to repay: the lender can take the NFT' : 'Miss the deadline and you lose the whole NFT'}
+        >
+          <p>{health.consequence}</p>
+          <p className="mt-1">{health.healthFactorDetail}</p>
+        </Tell>
+      </div>
 
       <p className="mt-2 text-white/60 text-[11px]">
         Borrowed {formatEther(position.principal)} WETH · owed now {formatEther(position.owedNowWei)} WETH
@@ -283,7 +303,9 @@ export function ShieldPositionCard({
               <dd className="text-white text-right font-semibold">{formatEther(prepared.action.value)} ETH</dd>
             </div>
           </dl>
-          <p className="mt-2 text-white/55 text-[11px] leading-snug">{prepared.action.disclosure}</p>
+          <div className="mt-2 text-white/55 text-[11px] leading-snug">
+            <Tell short={STEP_SHORT[prepared.action.kind]}>{prepared.action.disclosure}</Tell>
+          </div>
           {!repaid && (
           <button
             data-dwg="act"

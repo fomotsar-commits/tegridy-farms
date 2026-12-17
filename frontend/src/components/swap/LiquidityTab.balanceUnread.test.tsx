@@ -6,8 +6,8 @@
  * `useBalance` and collapsed a missing answer to 0 the same way. On this tab a 0
  * is a CLAIM, twice over:
  *
- *   - "Balance: 0.0000" beside the input, and
- *   - "Not enough TOWELI" on the CTA the moment an amount is typed,
+ *   - "You have 0" under the box (it was "Balance: 0.0000" beside the input), and
+ *   - "Not enough TOWELI" on the last button the moment an amount is typed,
  *
  * both about a wallet nobody read. (`lpUnread` had already fixed the same claim
  * for the LP balance — "You don't hold any LP" — in this very file.) The CTA was
@@ -20,6 +20,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { parseEther } from 'viem';
 import { TOWELI_ADDRESS } from '../../lib/constants';
 
@@ -36,8 +37,11 @@ vi.mock('wagmi', () => ({
   useWalletClient: () => ({ data: undefined }),
   useBalance: (opts: { query?: { enabled?: boolean } }) =>
     opts?.query?.enabled ? { data: h.native.data, isError: h.native.isError } : { data: undefined, isError: false },
-  // getPair: unstubbed → no pair → an empty pool, so the two amounts are independent.
-  useReadContract: () => ({ data: undefined, refetch: vi.fn() }),
+  // getPair answers "no pair", at no opening fee: an empty pool, so the two amounts are independent.
+  useReadContract: ({ functionName }: { functionName: string }) => ({
+    data: functionName === 'getPair' ? '0x0000000000000000000000000000000000000000' : functionName === 'POOL_OPENING_FEE' ? 0n : undefined,
+    refetch: vi.fn(),
+  }),
   useReadContracts: ({ contracts }: { contracts: Array<{ functionName: string; address: string }> }) => ({
     data: contracts.map(
       (c) => h.reads.get(`${c.functionName}:${c.address.toLowerCase()}`)
@@ -55,6 +59,7 @@ vi.mock('../ArtImg', () => ({ ArtImg: () => null }));
 vi.mock('./TokenSelectModal', () => ({ TokenSelectModal: () => null }));
 
 import { LiquidityTab } from './LiquidityTab';
+import { expectTold } from '../../test/tell';
 
 const TOWELI = TOWELI_ADDRESS.toLowerCase();
 
@@ -76,14 +81,15 @@ function nativeEth(state: bigint | 'failed' | 'pending') {
 }
 
 function renderAndType(amountEth: string, amountToweli: string) {
-  render(<LiquidityTab />);
-  const [a, b] = screen.getAllByRole('spinbutton');
-  fireEvent.change(a!, { target: { value: amountEth } });
-  fireEvent.change(b!, { target: { value: amountToweli } });
+  // A read 0 puts a "Get TOWELI" link under its box: it needs the router.
+  render(<MemoryRouter><LiquidityTab /></MemoryRouter>);
+  fireEvent.change(box('ETH'), { target: { value: amountEth } });
+  fireEvent.change(box('TOWELI'), { target: { value: amountToweli } });
 }
+const box = (coin: string) => screen.getByRole('textbox', { name: `${coin} to put in` });
 const cta = () => screen.getByTestId('liquidity-submit');
-/** "Balance: …" beside the named input. */
-const balanceOf = (side: 'Token A' | 'Token B') => screen.getByText(side).nextElementSibling?.textContent ?? '';
+/** "You have …" under the named box: what it is described by, as a screen reader hears it. */
+const balanceOf = (coin: string) => document.getElementById(box(coin).getAttribute('aria-describedby')!)!.textContent;
 const notice = () => screen.queryByTestId('liquidity-balance-unread');
 
 beforeEach(() => {
@@ -93,19 +99,19 @@ beforeEach(() => {
 
 describe('LiquidityTab — balance UNREAD', () => {
   it('does not say "Not enough TOWELI" about a TOWELI balance it could not read', () => {
-    // OLD: balanceOf(TOWELI) collapsed to 0n → "Balance: 0.0000" and a CTA
+    // OLD: balanceOf(TOWELI) collapsed to 0n → a balance of 0 and a CTA
     // reading "Not enough TOWELI" on a wallet that may hold millions.
     stubToweli('failed');
     renderAndType('0.1', '100');
 
     expect(cta()).not.toHaveTextContent(/not enough/i);
-    expect(cta()).toHaveTextContent(/TOWELI balance unavailable/i);
+    expect(cta()).toHaveTextContent('TOWELI balance not read: reload');
     expect(cta()).toBeDisabled();
-    expect(balanceOf('Token B')).toBe('Balance: –');
-    expect(notice()).toHaveTextContent(/your TOWELI balance could not be read/i);
-    expect(notice()).toHaveTextContent(/not a statement that you hold none/i);
-    // Token A was read, and still says so.
-    expect(balanceOf('Token A')).toBe('Balance: 1.0000');
+    expect(balanceOf('TOWELI')).toBe('You have –');
+    expect(screen.queryByRole('link', { name: 'Get TOWELI' })).toBeNull();
+    expectTold(notice()!.parentElement!, 'TOWELI balance not read', 'This does not mean you hold none.');
+    // ETH was read, and still says so.
+    expect(balanceOf('ETH')).toBe('You have 1');
   });
 
   it('does not say "Not enough ETH" about a native balance it could not read', () => {
@@ -115,10 +121,10 @@ describe('LiquidityTab — balance UNREAD', () => {
     renderAndType('0.1', '100');
 
     expect(cta()).not.toHaveTextContent(/not enough/i);
-    expect(cta()).toHaveTextContent(/ETH balance unavailable/i);
+    expect(cta()).toHaveTextContent('ETH balance not read: reload');
     expect(cta()).toBeDisabled();
-    expect(balanceOf('Token A')).toBe('Balance: –');
-    expect(notice()).toHaveTextContent(/your ETH balance could not be read/i);
+    expect(balanceOf('ETH')).toBe('You have –');
+    expectTold(notice()!.parentElement!, 'ETH balance not read', 'This does not mean you hold none.');
   });
 
   it('calls a balance still in flight "Reading…", not empty — and raises no outage', () => {
@@ -142,7 +148,9 @@ describe('LiquidityTab — balance GENUINE', () => {
 
     expect(cta()).toHaveTextContent('Not enough TOWELI');
     expect(cta()).toBeDisabled();
-    expect(balanceOf('Token B')).toBe('Balance: 0.0000');
+    expect(balanceOf('TOWELI')).toBe('You have 0');
+    // ...and only then is it offered where to get some.
+    expect(screen.getByRole('link', { name: 'Get TOWELI' })).toHaveAttribute('href', `/swap?c=1&buy=${TOWELI_ADDRESS}`);
     expect(notice()).toBeNull();
   });
 
@@ -150,7 +158,8 @@ describe('LiquidityTab — balance GENUINE', () => {
     stubToweli(parseEther('1000'));
     renderAndType('0.1', '100');
 
-    expect(cta()).toHaveTextContent('Add liquidity');
+    // The factory answered "no pair" (the mock above), so this add opens the pool.
+    expect(cta()).toHaveTextContent('Hold to open the pool');
     expect(cta()).toBeEnabled();
   });
 });

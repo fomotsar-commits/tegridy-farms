@@ -35,7 +35,7 @@ import {
   signedTok, solExact, tok, units, waitPoolOpenByWallClock, withdrawPlan, type Actor, type Prices,
 } from './fixtures/lpPage';
 import { gapCostOf, lossAtMarketUp, marketIn, matchAtMarket, priceOf } from './fixtures/market';
-import { ui, expectPressableAtSizes, openShare, tokensToInput } from './fixtures/ui';
+import { ui, expectHeldSign, expectPressableAtSizes, expectTold, expectWarningsInView, openShare, tokensToInput } from './fixtures/ui';
 import { USDC_MINT, giveUsdc, usdc, usdcAccount, usdcAmount } from './fixtures/usdc';
 import { parseDecimalToBaseUnits } from '../src/lib/launcher/solana/curve/format';
 import { formatSolPrice } from '../src/lib/solana/lp/format';
@@ -51,13 +51,12 @@ const FEE_TO_OPEN = 150_000_000n;
 const FEE_ACCOUNT = '2sa31zceMSTAAbSu5wfSnNA6sBYzS7r97nvZYaQouEXa';
 /** The pool shares the pool program keeps in every new pool forever. */
 const LOCKED = 100n;
-const LOCKED_SHARES = '0.0000001 pool shares (100 of the smallest unit)';
+const LOCKED_SHARES = '0.0000001 pool shares';
 
 // ── what the page says, written out ────────────────────────────────────────────
 
 const USDC_RISK =
   'USDC’s issuer (Circle) can freeze any USDC account, including a pool’s own. While a pool’s USDC account is frozen, nobody can take liquidity out of that pool, you included.';
-const REVIEW_WARNINGS_LEAD = 'Read these warnings first. Nothing here stops you signing, and each one is a risk to what you put in:';
 /** The token's own warning, as its card and the Open-a-pool card say it. */
 const freezeOnToken = (authority: PublicKey) =>
   `Its creator can freeze any account that holds it (freeze authority ${authority.toBase58()}), a pool’s own and yours included. While a pool’s account for it is frozen, nobody can take liquidity out of that pool.`;
@@ -168,25 +167,27 @@ async function checkOpeningRows(rows: Record<string, string>, o: Opening & { mar
   expect(rows['Token (mint)']).toBe(token.mint.toBase58());
   expect(rows['Paired with']).toBe(coin.symbol);
   expect(rows['Fee tier']).toMatch(/^Tier 1: traders pay /);
-  expect(rows['You put in']).toBe(`${coinExact(o.coinIn, coin)} and ${units(o.tokenIn, d)} tokens, exactly`);
-  const price = `1 token = ${formatSolPrice(priceOf(o.coinIn, o.tokenIn, d, coin))} ${coin.symbol}. Market (Jupiter, read just now): ${formatSolPrice(o.market)} ${coin.symbol}, `;
+  expect(rows['You put in']).toBe(`${coinExact(o.coinIn, coin)} and ${units(o.tokenIn, d)} tokens`);
+  const price = `1 token = ${formatSolPrice(priceOf(o.coinIn, o.tokenIn, d, coin))} ${coin.symbol}, `;
+  expect(rows['Market price']).toBe(`${formatSolPrice(o.market)} ${coin.symbol} (Jupiter, read just now)`);
   if (o.gap) {
-    expect(rows['Opening price']).toBe(`${price}${o.gap}. That is off by more than 3%.`);
+    expect(rows['Opening price']).toBe(`${price}${o.gap} the market. That is off by more than 3%.`);
     const loss = lossAtMarketUp({ coinAmount: o.coinIn, tokenAmount: o.tokenIn, tokenDecimals: d, marketPricePerToken: o.market, coin });
     expect(rows['Estimated cost of that gap']).toBe(`up to about ${coinExact(loss, coin)} of what you put in`);
   } else {
-    expect(rows['Opening price']).toMatch(new RegExp(`^${esc(price)}\\d+\\.\\d% (above|below)$`));
+    expect(rows['Opening price']).toMatch(new RegExp(`^${esc(price)}\\d+\\.\\d% (above|below) the market$`));
     expect(rows['Estimated cost of that gap'], 'no estimated loss on an opening at the market').toBeUndefined();
   }
   expect(rows['Opens for trading']).toBe('At once (one second after it lands)');
   // The fee and the deposits are SOL, whatever the pool is paired with.
-  expect(rows['Fee to open the pool']).toBe(`${solExact(FEE_TO_OPEN)}, paid to the team's vault (into ${FEE_ACCOUNT}, the account the pool program fixes); not refundable`);
-  expect(rows['Account deposits that never come back']).toBe(`${solExact(rents.poolAccounts)} (the pool, its price record, its share token and the two accounts that hold its coins; none can be closed)`);
+  expect(rows['Fee to open the pool']).toBe(`${solExact(FEE_TO_OPEN)}, to the team's vault, not refundable`);
+  expect(rows["Fee account of the team's vault"]).toBe(FEE_ACCOUNT);
+  expect(rows['Account deposits that never come back']).toBe(solExact(rents.poolAccounts));
   expect(rows['Name record of the pool share']).toBe(
-    `${solExact(rents.nameRecord)}: ${solExact(METAPLEX_CREATE_FEE)} is Metaplex's fee for making it, ${solExact(rents.nameRecord - METAPLEX_CREATE_FEE)} stays in the record for good. It gives the share its name and picture in wallets; the team gets none of it`,
+    `${solExact(rents.nameRecord)}, never returned (${solExact(METAPLEX_CREATE_FEE)} is Metaplex's fee)`,
   );
-  expect(rows['Your pool-share account']).toBe(`${solExact(rents.r165)} (it comes back if you close that account later)`);
-  expect(rows['You get']).toBe(`${units(supply - LOCKED, 9)} pool shares, exactly`);
+  expect(rows['Your pool-share account']).toBe(`${solExact(rents.r165)}, back if you close it later`);
+  expect(rows['You get']).toBe(`${units(supply - LOCKED, 9)} pool shares`);
   // What stays behind on each side, by hand: what went in, less what the opener's own
   // shares (the supply less the locked 100) pay out, rounded down the pool program's way.
   // So it rounds UP and is never 0 (it was floor(100 x put / supply), which said "0 tokens"
@@ -194,10 +195,10 @@ async function checkOpeningRows(rows: Record<string, string>, o: Opening & { mar
   const stays = (put: bigint) => put - ((supply - LOCKED) * put) / supply;
   expect(stays(o.coinIn) >= 1n && stays(o.tokenIn) >= 1n, 'something stays behind on each side').toBe(true);
   expect(rows['Locked in the pool forever']).toBe(
-    `${LOCKED_SHARES}, worth about ${coinAbout(stays(o.coinIn), coin)} and ${tok(stays(o.tokenIn), d)} tokens at these amounts`,
+    `${LOCKED_SHARES}, worth about ${coinAbout(stays(o.coinIn), coin)} and ${tok(stays(o.tokenIn), d)} tokens`,
   );
   // The test run, in each thing's own units.
-  expect(rows["Test run: the team's vault account gains, in SOL (the fee, plus any SOL that account was already holding)"]).toBe(`+${tok(FEE_TO_OPEN, 9)}`);
+  expect(rows["Test run: the team's vault gains, in SOL (the fee, plus any already there)"]).toBe(`+${tok(FEE_TO_OPEN, 9)}`);
   expect(rows['Test run: your pool shares change by']).toBe(signedTok(supply - LOCKED, 9));
   expect(rows['Test run: your tokens change by']).toBe(signedTok(-o.tokenIn, d));
   if (coin.native) {
@@ -318,25 +319,24 @@ test.describe('a BAYLA/USDC pool (chromium only)', () => {
     await expect(ui.lp.create.card(p)).toContainText('No SOL or USDC pool for this token yet. You can open the first one on the public fee tier (read just now):');
     // Its pools with the island coins ranked below it are found from their side, and the
     // sentence says so.
-    await expect(ui.lp.noPools(p)).toHaveText('No pools pairing this token with SOL or USDC found. To find or open a pool of BAYLA with BOBO, SOY, BRAINLET or RIZZ, look up that coin and pair it with BAYLA.');
+    await expect(ui.lp.noPools(p)).toHaveText('No pools pairing this token with SOL or USDC found. To find or open a pool of BAYLA with BOBO, SOY, BRAINLET, RIZZ or any other coin, look up that coin and pair it with BAYLA.');
 
     const panel = await openCreateForm(p, USDC_COIN);
-    // BAYLA is priced in the coins that outrank it: SOL and USDC, never itself.
-    await expect(ui.lp.create.pair(p).getByRole('radio')).toHaveCount(2);
+    // BAYLA is priced in the coins that outrank it: SOL and USDC, never itself. Then Another coin.
+    await expect(ui.lp.create.pair(p).getByRole('radio')).toHaveCount(3);
     await expect(ui.lp.create.pairWith(p, 'BAYLA')).toHaveCount(0);
     await expect(panel.getByTestId('lp-coin-risk')).toContainText(USDC_RISK);
-    await expect(panel.getByTestId('lp-create-first')).toHaveText('No pool pairs this token with USDC yet. Yours would be the first.');
+    await expectTold(panel.getByTestId('lp-create-first'), 'First USDC pool for this token', 'No pool pairs this token with USDC yet. Yours would be the first.');
     await expect(ui.lp.create.market(p)).toContainText(`1 token = ${formatSolPrice(S.market)} USDC.`, { timeout: 60_000 });
     const paidInSol = panel.getByTestId('lp-create-paid-in-sol');
-    await expect(paidInSol).toContainText('The fee to open (0.15 SOL), the account deposits, the name record and the network fee are paid in SOL, whatever the pool is paired with.');
-    await expect(paidInSol).toContainText('Only your USDC and your tokens go into the pool.');
-    await expect(panel).toContainText(`You have ${coinExact(usdc(1_000), USDC_COIN)}.`, { timeout: 30_000 });
+    await expect(paidInSol).toContainText('Paid in SOL, whatever the pair.');
+    await expect(panel).toContainText("0.15 SOL, to the team's vault (not refundable)");
+    await expect(panel.getByText(`You have ${coinExact(usdc(1_000), USDC_COIN)}`, { exact: true })).toBeVisible({ timeout: 30_000 });
 
     const { coinIn, tokenIn } = await typeCoinThenMatch(p, USDC_COIN, '100');
     expect(coinIn).toBe(usdc(100));
     expect(tokenIn, 'the token box is the USDC typed, at the market price in USDC').toBe(matchAtMarket({ keep: 'coin', amount: coinIn, pricePerToken: S.market, tokenDecimals: DEC, coin: USDC_COIN }));
-    await expect(panel.getByTestId('lp-create-preview')).toContainText(`${coinExact(coinIn, USDC_COIN)} and ${units(tokenIn, DEC)} tokens, exactly`);
-    await expect(panel).toContainText(spentFrom(USDC_COIN));
+    await expect(panel.getByTestId('lp-create-preview')).toContainText(`${coinExact(coinIn, USDC_COIN)} and ${units(tokenIn, DEC)} tokens`);
     await expectPressableAtSizes(p, 'C1 form', [
       [ui.lp.create.pairWith(p, 'SOL'), 'Pair with SOL'],
       [ui.lp.create.pairWith(p, 'USDC'), 'Pair with USDC'],
@@ -349,13 +349,15 @@ test.describe('a BAYLA/USDC pool (chromium only)', () => {
     await press(ui.lp.create.review(p), 'Review: open the pool');
     const rows = await reviewRows(p);
     const o: Opening = { coin: USDC_COIN, token: BAYLA_TOKEN, coinIn, tokenIn };
+    await expectHeldSign(p);
     const { pool, rents, supply } = await checkOpeningRows(rows, { ...o, market: S.market });
-    await expect(ui.review(p)).toContainText(`${spentFrom(USDC_COIN)} The fee to open, the account deposits and the name record are paid in SOL.`);
+    await expect(ui.review(p)).toContainText('The fee to open, the account deposits and the name record are paid in SOL.');
     // At the market, and BAYLA cannot be frozen and copies no name: the token and the
     // price give nothing to warn of. What USDC itself adds to the risks is the one warning,
-    // first on the review with the others' lead-in, and said once: no row below repeats it.
-    await expect(ui.reviewWarnings(p)).toContainText(REVIEW_WARNINGS_LEAD);
-    await expect(ui.reviewWarnings(p).getByRole('listitem')).toHaveText([USDC_RISK]);
+    // first on the review, and said once: no row below repeats it.
+    await expectWarningsInView(ui.reviewWarnings(p));
+    await expectTold(ui.reviewWarnings(p), 'Circle can freeze a pool’s USDC', USDC_RISK);
+    await expect(ui.reviewWarnings(p).locator('.tell')).toHaveCount(1);
     await expect(ui.review(p).getByText(USDC_RISK, { exact: true })).toHaveCount(1);
     const reviewSolLine = rows['Test run: your SOL changes by']!;
     const before = await beforeOpening(S.opener.publicKey, o);
@@ -428,7 +430,8 @@ test.describe('a BAYLA/USDC pool (chromium only)', () => {
     expect(rows['Test run: your wrapped SOL changes by']).toBeUndefined();
     await expect(ui.review(p)).toContainText(`${spentFrom(USDC_COIN).replace(/\.$/, '')}, and what the pool does not use never leaves that account.`);
     // The pool is at the market: the one warning on the review is USDC's own, said once.
-    await expect(ui.reviewWarnings(p).getByRole('listitem')).toHaveText([USDC_RISK]);
+    await expectTold(ui.reviewWarnings(p), 'Circle can freeze a pool’s USDC', USDC_RISK);
+    await expect(ui.reviewWarnings(p).locator('.tell')).toHaveCount(1);
     await expect(ui.review(p).getByText(USDC_RISK, { exact: true })).toHaveCount(1);
     const reviewSolLine = rows['Test run: your SOL changes by']!;
     const before = await held(owner, S.pool);
@@ -664,12 +667,12 @@ test.describe('one opening each (chromium only)', () => {
     await openPools(p, T.t5);
     await connect(p);
     const panel = await openCreateForm(p, BAYLA_COIN);
-    // An ordinary token can be paired with all seven.
-    await expect(ui.lp.create.pair(p).getByRole('radio')).toHaveCount(7);
+    // An ordinary token can be paired with all seven, then Another coin.
+    await expect(ui.lp.create.pair(p).getByRole('radio')).toHaveCount(8);
     const market = marketIn(BAYLA_COIN, { solPerToken: FAIR, decimals: DEC }, COIN_SOL_PRICE.BAYLA);
     await expect(ui.lp.create.market(p)).toContainText(`1 token = ${formatSolPrice(market)} BAYLA.`, { timeout: 60_000 });
-    await expect(panel.getByTestId('lp-create-first')).toHaveText('No pool pairs this token with BAYLA yet. Yours would be the first.');
-    await expect(panel).toContainText(`You have ${coinExact(bayla(100_000), BAYLA_COIN)}.`, { timeout: 30_000 });
+    await expectTold(panel.getByTestId('lp-create-first'), 'First BAYLA pool for this token', 'No pool pairs this token with BAYLA yet. Yours would be the first.');
+    await expect(panel.getByText(`You have ${coinExact(bayla(100_000), BAYLA_COIN)}`, { exact: true })).toBeVisible({ timeout: 30_000 });
 
     const { coinIn, tokenIn } = await typeCoinThenMatch(p, BAYLA_COIN, '1000');
     expect(coinIn).toBe(bayla(1_000));
@@ -678,8 +681,9 @@ test.describe('one opening each (chromium only)', () => {
     await press(ui.lp.create.review(p), 'Review: open the pool');
     const rows = await reviewRows(p);
     const o: Opening = { coin: BAYLA_COIN, token: classic(T.t5), coinIn, tokenIn };
+    await expectHeldSign(p);
     const { pool, rents, supply } = await checkOpeningRows(rows, { ...o, market });
-    await expect(ui.review(p)).toContainText(`${spentFrom(BAYLA_COIN)} The fee to open, the account deposits and the name record are paid in SOL.`);
+    await expect(ui.review(p)).toContainText('The fee to open, the account deposits and the name record are paid in SOL.');
     // The freeze warning is USDC's own: BAYLA has no issuer who can freeze a pool's account.
     await expect(ui.review(p)).not.toContainText('Circle');
     const reviewSolLine = rows['Test run: your SOL changes by']!;
@@ -713,7 +717,7 @@ test.describe('one opening each (chromium only)', () => {
     await connect(p);
     // 1. On the card, before its button.
     await expect(ui.lp.create.card(p)).toHaveAttribute('data-create', 'offer', { timeout: 60_000 });
-    await expect(ui.lp.create.cautions(p)).toContainText('Read these about this token first:');
+    await expectWarningsInView(ui.lp.create.cautions(p));
     await expect(ui.lp.create.cautions(p)).toContainText(freezeOnToken(owner));
     // 2. In the form, above Review, which stays on.
     const panel = await openCreateForm(p, SOL_COIN);
@@ -726,8 +730,9 @@ test.describe('one opening each (chromium only)', () => {
     await press(ui.lp.create.review(p), 'Review: open the pool');
     const rows = await reviewRows(p);
     const o: Opening = { coin: SOL_COIN, token: classic(T.t6), coinIn, tokenIn };
+    await expectHeldSign(p);
     const { pool, rents, supply } = await checkOpeningRows(rows, { ...o, market });
-    await expect(ui.reviewWarnings(p)).toContainText(REVIEW_WARNINGS_LEAD);
+    await expectWarningsInView(ui.reviewWarnings(p));
     await expect(ui.reviewWarnings(p)).toContainText(FREEZE_ON_OPENING);
     await expect(ui.review(p)).toContainText(freezeOnToken(owner));
     const reviewSolLine = rows['Test run: your SOL changes by']!;
@@ -775,13 +780,20 @@ test.describe('one opening each (chromium only)', () => {
 
     // In the form: the price line says how far off, and the warnings say what it may cost.
     await expect(ui.lp.create.price(p)).toHaveAttribute('data-price', 'disagrees');
-    await expect(ui.lp.create.price(p)).toHaveText(
+    // In view: the needle past its band, the price being set, and the market's. The whole sentence is one press away.
+    await expect(ui.lp.create.price(p)).toHaveAttribute('data-off', '');
+    await expect(ui.lp.create.price(p).locator('.needle-price')).toContainText(`= ${formatSolPrice(priceOf(coinIn, tokenIn, DEC, SOL_COIN))} SOL`);
+    await expect(ui.lp.create.price(p).locator('.tell-short')).toHaveText(`Market: ${formatSolPrice(market)} SOL`);
+    await expect(ui.lp.create.price(p)).toContainText(
       `Your opening price: 1 token = ${formatSolPrice(priceOf(coinIn, tokenIn, DEC, SOL_COIN))} SOL. Market: ${formatSolPrice(market)} SOL. Yours is ${gap} the market.`,
     );
     const warnings = ui.lp.create.warnings(p);
     await expect(warnings).toContainText(offMarketLine(gap));
     await expect(warnings).toContainText(lossLine(coinExact(loss, SOL_COIN)));
-    await expect(warnings).toContainText('Match the market price to avoid that, or go on at your own price.');
+    // What it could cost is in view as a number, and so is the way back to the market.
+    await expectWarningsInView(warnings);
+    await expect(warnings.locator('.tell-short', { hasText: 'That could cost you up to about' })).toHaveText(/up to about 0\.00\d+ SOL$/);
+    await expect(ui.lp.create.match(p)).toBeEnabled();
     // A warning, not a stop.
     await expect(ui.lp.create.review(p)).toBeEnabled({ timeout: 30_000 });
     await expectPressableAtSizes(p, 'C7 form', [[ui.lp.create.review(p), 'Review: open the pool']]);
@@ -790,8 +802,9 @@ test.describe('one opening each (chromium only)', () => {
     await press(ui.lp.create.review(p), 'Review: open the pool');
     const rows = await reviewRows(p);
     const o: Opening = { coin: SOL_COIN, token: classic(T.t7), coinIn, tokenIn };
+    await expectHeldSign(p);
     const { pool, rents, supply } = await checkOpeningRows(rows, { ...o, market, gap });
-    await expect(ui.reviewWarnings(p)).toContainText(REVIEW_WARNINGS_LEAD);
+    await expectWarningsInView(ui.reviewWarnings(p));
     await expect(ui.reviewWarnings(p)).toContainText(offMarketLine(gap));
     await expect(ui.reviewWarnings(p)).toContainText(lossLine(coinExact(loss, SOL_COIN)));
     const reviewSolLine = rows['Test run: your SOL changes by']!;

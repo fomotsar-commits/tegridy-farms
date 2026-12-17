@@ -67,7 +67,8 @@ export type SendState =
   | { kind: 'wallet'; step: string }
   | { kind: 'mining'; step: string; hash: `0x${string}` }
   | { kind: 'done'; hash: `0x${string}` }
-  | { kind: 'failed'; message: string; hash?: `0x${string}` };
+  /** `unsure`: it may have been sent, or may still land. Sending the same again could do it twice. */
+  | { kind: 'failed'; message: string; hash?: `0x${string}`; unsure?: true };
 
 export interface SendStep {
   label: string;
@@ -121,12 +122,12 @@ export function useHyperEvmSend() {
           try {
             hash = await sendTransactionAsync({ chainId: HYPEREVM_CHAIN_ID, to: tx.to, data: tx.data, value: tx.value });
           } catch (e) {
-            if (nothingWasSent(e)) step.refused?.();
-            else if (step.unclear) {
-              step.unclear();
-              setState({ kind: 'failed', message: 'Your wallet did not give a clear answer. Check your wallet before you send it again.' });
+            if (!nothingWasSent(e)) {
+              step.unclear?.();
+              setState({ kind: 'failed', message: 'Your wallet did not give a clear answer. Check your wallet before you send it again.', unsure: true });
               return false;
             }
+            step.refused?.();
             throw e;
           }
           last = hash;
@@ -139,7 +140,7 @@ export function useHyperEvmSend() {
               outcome.kind === 'reverted' ? 'was refused on chain. Nothing after it was sent.'
               : outcome.kind === 'replaced' ? 'was replaced in your wallet. Nothing after it was sent.'
               : `could not be confirmed, and nothing after it was sent. Check it on HyperEVMScan before you send it again. ${STILL_PENDING_ADVICE}`;
-            setState({ kind: 'failed', message: `${step.label} ${why}`, hash });
+            setState({ kind: 'failed', message: `${step.label} ${why}`, hash, ...(outcome.kind === 'unreadable' ? { unsure: true as const } : {}) });
             return false;
           }
         }

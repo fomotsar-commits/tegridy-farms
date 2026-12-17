@@ -1,8 +1,9 @@
 import { Outlet, useLocation } from 'react-router-dom';
 import { ToweliRoomStrip } from './ToweliRoomStrip';
 import { isToweliRoomPage } from '../../lib/routeVoice';
-import { useAccount, useSwitchChain } from 'wagmi';
-import { trackWalletConnect } from '../../lib/analytics';
+import { useAccount, useConnectionEffect, useSwitchChain } from 'wagmi';
+import { evmWalletConnected } from '../../lib/walletConnectCount';
+import { usePageViews } from '../../hooks/usePageViews';
 import { mainnet } from 'wagmi/chains';
 import { TopNav } from './TopNav';
 import { BottomNav } from './BottomNav';
@@ -62,6 +63,8 @@ export function AppLayout() {
   // (2026-10-14), so a short link or a `/swap?ref=` link was credited only to a
   // visitor who later opened that page.
   useReferralAttribution();
+  // Every page view is sent from here, the home page and the island rooms included.
+  usePageViews();
 
   // True when the current path IS a settled (not-live) resident's door — the
   // landing page speaks for that token, so every other voice stays outside.
@@ -104,9 +107,8 @@ export function AppLayout() {
     };
   }, [wrongNetwork]);
 
-  useEffect(() => {
-    if (isConnected && connector?.name) trackWalletConnect(connector.name);
-  }, [isConnected, connector?.name]);
+  // A wallet the visitor connected, not one this page load restored (lib/walletConnectCount.ts).
+  useConnectionEffect({ onConnect: evmWalletConnected });
 
   // ANSWER TEN, RULING 1: THE VENUE OPENS STRAIGHT TO THE PAGE. The layout used to
   // wrap everything in the arrival curtain, and three things rode on it: a

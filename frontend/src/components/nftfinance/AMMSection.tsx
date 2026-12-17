@@ -34,6 +34,7 @@ import { useReceiptOutcome } from '../../hooks/useReceiptOutcome';
 import { artImgProps } from '../../lib/artSrcSet';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import { noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../../lib/txErrors';
 
 // ─── Constants ────────────────────────────────────────────────────
@@ -1329,10 +1330,10 @@ export function PoolAdminPanel({
           )}
         </div>
         {pendingSpotAfter === null ? (
-          <p data-testid="spot-schedule-unread" className="text-[11.5px] text-amber-300">
+          <Tell tone="warn" testId="spot-schedule-unread" short="Queued price change not read: controls off. Reload">
             Unknown — whether a spot-price change is queued could not be read. Propose,
             Execute and Cancel stay disabled until it is; reload.
-          </p>
+          </Tell>
         ) : spotPending ? (
           <div className="flex gap-2">
             {/* Execute needs the queued VALUE as well: never sign a change you cannot see. */}
@@ -1373,10 +1374,10 @@ export function PoolAdminPanel({
           )}
         </div>
         {pendingDeltaAfter === null ? (
-          <p data-testid="delta-schedule-unread" className="text-[11.5px] text-amber-300">
+          <Tell tone="warn" testId="delta-schedule-unread" short="Queued delta change not read: controls off. Reload">
             Unknown — whether a delta change is queued could not be read. Propose, Execute
             and Cancel stay disabled until it is; reload.
-          </p>
+          </Tell>
         ) : deltaPending ? (
           <div className="flex gap-2">
             {/* Execute needs the queued VALUE as well: never sign a change you cannot see. */}

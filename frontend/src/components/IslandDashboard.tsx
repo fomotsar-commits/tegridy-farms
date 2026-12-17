@@ -527,7 +527,7 @@ function LegBlock<T extends { key: string }>({ n, title, legs, empty, render, no
         // The reader's own reason, on hover: the line itself stays one sentence.
         <p key={l.key} title={l.leg.status === 'unread' ? l.leg.detail : undefined}
           className="py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] border-b border-white/[0.10]" style={{ color: '#f0b26b' }}>
-          <span>Couldn&rsquo;t read {l.what} just now, so nothing is shown for them. Reading again on its own.</span>
+          <span>Couldn&rsquo;t read {l.what} just now: none shown. Reading again on its own.</span>
           <button type="button" onClick={l.retry} className="underline underline-offset-4" style={{ color: EDITORIAL_INK }}>Try again</button>
         </p>
       ))}
@@ -868,7 +868,7 @@ export function IslandDashboard({ headingLevel = 2 }: { headingLevel?: 1 | 2 }) 
             </span>
           </Heading>
           <p className="mt-3 text-[14px] md:text-[15px] leading-snug text-[#f5e4b8]/80">
-            {connected ? 'What your wallet holds, and your positions here, read from the chain.' : 'Connect a wallet to see what it holds and your positions here.'}
+            {connected ? 'Your coins and positions, read from the chain.' : 'Connect a wallet to see its coins and positions.'}
           </p>
           {connected && (
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 font-mono text-[11px] tracking-[0.08em] text-[#f5e4b8]/70">

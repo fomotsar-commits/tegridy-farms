@@ -92,7 +92,7 @@ describe('Solana rows are a hand-off, and say so', () => {
 
   it('refuses a mint that is not valid base58 rather than linking to it', () => {
     renderPanel({ token: '0xnot-a-mint', network: 'solana' });
-    expect(within(panel()).getByText(/could not be read as an address/i)).toBeTruthy();
+    expect(within(panel()).getByText(/token address not readable on solana/i)).toBeTruthy();
     expect(within(panel()).queryByRole('link')).toBeNull();
   });
 });

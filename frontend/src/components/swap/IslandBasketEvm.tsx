@@ -61,7 +61,7 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
   const [quoting, setQuoting] = useState(false);
   const [running, setRunning] = useState(false);
   const [statuses, setStatuses] = useState<Record<number, LegStatus>>({});
-  const [notice, setNotice] = useState<{ tone: RowTone; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ tone: RowTone; text: string; short?: string } | null>(null);
   const [tick, setTick] = useState(0);
   // The split a press bought with: it stands until the amount changes, so a new ETH price
   // never re-sizes, or wipes, the order on screen.
@@ -165,7 +165,7 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
       if (freshRoutes.some((r, i) => moved(routes[i], r, slippageBps))) {
         if (orderKey) setQuotes({ key: orderKey, legs: fresh, at: Date.now() });
         setStatuses({});
-        setNotice({ tone: 'warn', text: freshRoutes.some((r) => r.via === 'none')
+        setNotice({ tone: 'warn', short: freshRoutes.some((r) => r.via === 'none') ? 'Price not read: nothing sent' : 'Prices moved: nothing sent', text: freshRoutes.some((r) => r.via === 'none')
           ? 'A price could not be read just now, so nothing was sent. Press again.'
           : 'Prices moved since they were shown, so nothing was sent. Check the new figures and press again.' });
         return;
@@ -185,7 +185,7 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
           gas += await publicClient.estimateGas({ account: address, to: tx.to, data: tx.data, value: tx.value });
         } catch (e) {
           setStatuses({});
-          setNotice({ tone: 'err', text: `The order failed its test run, so nothing was sent (${extractErrorMessage(e, 'no reason given').slice(0, 140)}).` });
+          setNotice({ tone: 'err', short: 'Failed its test run: nothing sent', text: `The order failed its test run, so nothing was sent (${extractErrorMessage(e, 'no reason given').slice(0, 140)}).` });
           return;
         }
       }
@@ -281,6 +281,11 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
   const viaV2 = routes?.flatMap((r, k) => (r.via === 'v2-router' ? [coins[active[k]!]!.symbol] : [])) ?? [];
   // Base: Uniswap's Universal Router pays the venue on every V3 coin, as the swap does.
   const routerFee = shown?.find((q) => q.venueFee)?.venueFee?.bps;
+  const feeShort = universalRouterOn(chainId)
+    ? `${routerFee !== undefined ? `Site fee ${pct(routerFee)}` : 'Site fee'} to the venue, in ETH${viaV2.length ? `; ${viaV2.join(', ')} pays none` : ''}`
+    : ours.length && oursFee !== undefined
+      ? `Our pool: ${pct(oursFee)} to the venue; Uniswap coins pay none`
+      : 'No site fee: the venue earns nothing here';
   const feeLine = universalRouterOn(chainId)
     ? `Site fee: ${routerFee !== undefined ? `${pct(routerFee)} of each coin bought through Uniswap V3 or our own pool goes to the venue` : 'each coin bought through Uniswap V3 or our own pool pays the venue its fee'}, in ETH.${viaV2.length ? ` ${viaV2.join(', ')} through Uniswap V2: no site fee, the venue earns nothing on ${viaV2.length === 1 ? 'it' : 'them'}.` : ''} Uniswap’s pool fee is inside each quote.`
     : ours.length && oursFee !== undefined
@@ -305,8 +310,8 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
   else if (unread) [label, disabled] = ['A price could not be read', true];
 
   const shownNotice = notice
-    ?? (ethUsd <= 0 && dollars > 0 && !tooSmall ? { tone: 'warn' as const, text: 'The ETH price could not be read, so the order cannot be sized right now.' } : null)
-    ?? (unread && !quoting ? { tone: 'warn' as const, text: 'A price could not be read. It is asked again in a moment.', action: { label: 'Try again', onClick: () => setTick((x) => x + 1) } } : null);
+    ?? (ethUsd <= 0 && dollars > 0 && !tooSmall ? { tone: 'warn' as const, short: 'ETH price not read', text: 'The ETH price could not be read, so the order cannot be sized right now.' } : null)
+    ?? (unread && !quoting ? { tone: 'warn' as const, short: 'A price not read', text: 'A price could not be read. It is asked again in a moment.', action: { label: 'Try again', onClick: () => setTick((x) => x + 1) } } : null);
   const v2Leg = routes?.some((r) => r.via === 'v2-router') ?? false;
   const oursLeg = ours.length > 0;
   const txCount = (routes?.some((r) => r.via === 'batch') ? 1 : 0) + (routes?.filter((r) => r.via !== 'batch' && r.via !== 'none').length ?? 0);
@@ -325,6 +330,7 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
         summary={summary}
         rows={rows}
         feeLine={feeLine}
+        feeShort={feeShort}
         notice={shownNotice}
         split={{ pcts: split ?? coins.map(() => 100 / all), dollars: dollarsEach(dollars, all, split), even: !split, onPct: basketSplit.setPct, onEven: basketSplit.reset }}
         cta={<><PendingSwapNotice hold={hold} chainId={chainId} act="buy" className="mb-2" /><BasketCta label={label} disabled={disabled} onClick={() => void buy()} /></>}

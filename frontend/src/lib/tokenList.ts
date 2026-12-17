@@ -167,8 +167,24 @@ const BASE_SWAP_TOKENS: readonly TokenInfo[] = Object.freeze([
   ...SWAP_TOKENS_BY_CHAIN[8453]!,
   ...EVM_BASKET.base.map((c) => ({ address: c.token, symbol: c.symbol, name: c.symbol, decimals: c.decimals, logoURI: roomArt(c.token) })),
 ]);
+
+/**
+ * Ethereum's Swap list: DEFAULT_TOKENS, plus coins that trade in the venue's own pools there.
+ * APEMAN (owner 2026-12-16: "add APEMAN"), read on chain that day: name "Ape Man", 9 decimals
+ * (not 18), 420.69B supply, owner() renounced to 0x0; its pool APEMAN/WETH
+ * 0xD45dB7ec5DC812AAADdf1a4fA41b3Ea9c28B24Af on the factory that charges 0.006 ETH to open
+ * (0xf73C993A1303Fe3612c5F878783CEf63D080834E). A simulated buy, wallet-to-wallet move and
+ * sell each moved the exact amount: no transfer tax. Only the swap, as on Base: checkout,
+ * subscriptions and the pool forms keep DEFAULT_TOKENS. The pool's row offers Swap only once
+ * its venue cut is on (components/pools/EvmPools.tsx).
+ */
+const ETHEREUM_SWAP_TOKENS: readonly TokenInfo[] = Object.freeze([
+  ...DEFAULT_TOKENS,
+  { address: '0xabAb3B0DB38f2303ACbCAB672905E41A18e396d8', symbol: 'APEMAN', name: 'Ape Man', decimals: 9, logoURI: '' },
+]);
 export function swapTokensFor(chainId: number): readonly TokenInfo[] {
-  return chainId === 8453 ? BASE_SWAP_TOKENS : defaultTokensFor(chainId);
+  if (chainId === 8453) return BASE_SWAP_TOKENS;
+  return chainId === CHAIN_ID ? ETHEREUM_SWAP_TOKENS : defaultTokensFor(chainId);
 }
 
 /** The swap's default tokens on `chainId`: Ethereum's list on Ethereum, none on a chain with no list. */

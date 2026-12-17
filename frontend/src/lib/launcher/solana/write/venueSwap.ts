@@ -21,7 +21,7 @@ import { OWN_ROUTE_COPY } from '../../../solana/swap/ownPoolRoute';
 import type { RawAccount } from '../../../solana/lp/accounts';
 import { LAUNCH_TIER_POOL } from '../../../solana/lp/poolFinder';
 import { poolFeesOf } from '../../../solana/lp/liquidityMath';
-import { QUOTE_COINS_OR, isWithdrawOnly, readPair, withdrawOnlyRefusal } from '../../../solana/lp/quotes';
+import { isWithdrawOnly, readPair, withdrawOnlyRefusal, type QuoteCoin } from '../../../solana/lp/quotes';
 import { BUILDABLE_EXTENSIONS, EXACT_EXTENSIONS, decodeMintAccount, extensionPlain } from '../../../solana/lp/tokenSafety';
 import { MAX_OWN_PRIORITY_LAMPORTS } from './budget';
 import { LP_COPY, POOL_READ_FAILED, accountCheck, coinAccount, feeLine, poolPins, readPoolForWrite, tokenFeeAt, type AccountWant } from './liquidity';
@@ -34,7 +34,7 @@ import { closeWsolIxs, openWsolIx, syncCredit, wrapIxs, wsolPlanFrom, type WsolP
 import { SPLIT_ROUTE_COPY } from '../../../solana/swap/splitCopy';
 
 export const VENUE_SWAP_COPY = {
-  notOurPair: `This site swaps in pools that pair a token with ${QUOTE_COINS_OR} only.`,
+  notOurPair: 'This page read no pool of ours for these two coins, so nothing was built.',
   poolUnread: 'We could not read the pool just now, so nothing was built. Try again in a moment.',
   launchTier: `${LAUNCH_TIER_POOL} Nothing was built.`,
   notAToken: (why: string) => `This token cannot be swapped here: ${why}.`,
@@ -75,6 +75,12 @@ export interface VenueSwapArgs {
   outputMint: PublicKey;
   amountIn: bigint;
   slippageBps: bigint;
+  /**
+   * The pool's OUTSIDE pairing coin as the page read it (outsideCoin.ts), for a pool of two
+   * coins off the list: one of the two mints. Read again with the pool and refused unless
+   * identical. Ignored when either mint is listed.
+   */
+  shownCoin?: QuoteCoin;
   /**
    * What the aggregator was seen to pay for the same trade, just before this call. When
    * it quoted, the pool must pay at least that. It is carried to the review as it is.
@@ -145,7 +151,7 @@ export function swapStepsProblem(
 /** Steps 1 to 4 of either builder: the inputs, one fresh read of the pool and its token, and its quote at any amount. */
 interface OwnPoolRead {
   cfg: SwapOpenGate['cfg'];
-  coin: NonNullable<ReturnType<typeof readPair>>['quote'];
+  coin: QuoteCoin;
   tokenMint: PublicKey;
   paysCoin: boolean;
   snap: Exclude<Awaited<ReturnType<typeof readPoolForWrite>>, string | typeof POOL_READ_FAILED>;
@@ -157,14 +163,28 @@ interface OwnPoolRead {
   quote: (amountIn: bigint) => ReturnType<typeof quoteOwnPool>;
 }
 
-type OwnSwapArgs = Pick<VenueSwapArgs, 'owner' | 'pool' | 'inputMint' | 'outputMint' | 'amountIn' | 'slippageBps'>;
+type OwnSwapArgs = Pick<VenueSwapArgs, 'owner' | 'pool' | 'inputMint' | 'outputMint' | 'amountIn' | 'slippageBps' | 'shownCoin'>;
+
+/**
+ * How the swap reads its pair: as quotes.ts reads it when either coin is listed; else
+ * priced in the page's outside coin, when that is one of the two (the pool read then
+ * decides whether it really is that pool's pairing coin, `readPoolForWrite`).
+ */
+function swapPair(input: string, output: string, shown: QuoteCoin | undefined): { quote: QuoteCoin; tokenMint: string } | null {
+  const listed = readPair(input, output);
+  if (listed) return listed;
+  if (!shown?.outside || input === output) return null;
+  if (shown.mint === input) return { quote: shown, tokenMint: output };
+  if (shown.mint === output) return { quote: shown, tokenMint: input };
+  return null;
+}
 
 async function readOwnPool(rpc: WriteRpc, gate: SwapOpenGate, a: OwnSwapArgs): Promise<OwnPoolRead | NotBuilt> {
   // 1. Inputs.
   const bad = slippageProblem(a.slippageBps);
   if (bad) return notSent('build', bad);
   if (a.amountIn <= 0n) return notSent('build', 'Enter an amount above zero.');
-  const pair = readPair(a.inputMint.toBase58(), a.outputMint.toBase58());
+  const pair = swapPair(a.inputMint.toBase58(), a.outputMint.toBase58(), a.shownCoin);
   if (!pair) return notSent('build', VENUE_SWAP_COPY.notOurPair);
   // No swap in our pool when it is priced in a delisted coin: withdraw-only (quotes.ts).
   if (isWithdrawOnly(pair.quote)) return notSent('build', withdrawOnlyRefusal(pair.quote));

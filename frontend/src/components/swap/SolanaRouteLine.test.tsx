@@ -202,6 +202,8 @@ describe('when the venue AMM is live', () => {
   describe('the page found the transaction for Jupiter’s quote refused by its test run', () => {
     // Jupiter quoted 1,000,000 and our pool 990,000: 1.01% more, as a share of what our pool pays.
     const REFUSED = 'Jupiter quoted 1.01% more, but its transaction for this trade failed its test run';
+    // In view with the drop-down closed: who quoted how much more, that it failed, and where the trade goes.
+    const SHORT = 'Jupiter quoted 1.01% more but failed its test run: our pool fills it';
     const line = () => screen.getByTestId('solana-route-line').textContent;
     /** The line's box is the green one (RouteShell `tone="good"`). */
     const isGreen = () => /34,\s*197,\s*94/.test(screen.getByTestId('solana-route-line').style.background);
@@ -209,7 +211,9 @@ describe('when the venue AMM is live', () => {
     it('that quote takes no trade from a pool that quotes, and the line says why and by how much, never "Only our pool quoted"', async () => {
       quoteVenuePools.mockReturnValue(quoted(ours(990_000n)));
       await mount({ aggregatorQuote: { outAmount: '1000000' }, aggregatorRefused: true });
-      await waitFor(() => expect(line()).toBe(`Route${REFUSED}, so the trade goes to our pool.`));
+      await waitFor(() => expect(line()).toBe(`Route${SHORT}${REFUSED}, so the trade goes to our pool.`));
+      expect(screen.getByText(SHORT)).toBeVisible();
+      expect(screen.getByText(`${REFUSED}, so the trade goes to our pool.`)).not.toBeVisible();
       // Not drawn in the green of a route that pays at least as much: this one pays less than a quote.
       expect(isGreen()).toBe(false);
     });
@@ -217,7 +221,7 @@ describe('when the venue AMM is live', () => {
     it('the gap is measured against the best of our pools, and a small one is never printed as 0%', async () => {
       quoteVenuePools.mockReturnValue(quoted(ours(500_000n, 'PooLB'), ours(999_999n, 'PooLA')));
       await mount({ aggregatorQuote: { outAmount: '1000000' }, aggregatorRefused: true });
-      await waitFor(() => expect(line()).toBe('RouteJupiter quoted under 0.001% more, but its transaction for this trade failed its test run, so the trade goes to our pool.'));
+      await waitFor(() => expect(line()).toBe('RouteJupiter quoted under 0.001% more but failed its test run: our pool fills itJupiter quoted under 0.001% more, but its transaction for this trade failed its test run, so the trade goes to our pool.'));
     });
 
     it('with no pool of ours quoting, Jupiter is still the route the line names', async () => {
@@ -237,7 +241,7 @@ describe('when the venue AMM is live', () => {
       const WHY = "The test run paid less than your 0.5% slippage allows. A wider slippage may let Jupiter's transaction run";
       quoteVenuePools.mockReturnValue(quoted(ours(990_000n)));
       const { update } = await mount({ aggregatorQuote: { outAmount: '1000000' }, aggregatorRefused: true, refusedWhy: WHY });
-      await waitFor(() => expect(line()).toBe(`Route${REFUSED}, so the trade goes to our pool. ${WHY}.`));
+      await waitFor(() => expect(line()).toBe(`Route${SHORT}${REFUSED}, so the trade goes to our pool. ${WHY}.`));
       update({ aggregatorQuote: { outAmount: '1000000' }, aggregatorRefused: true, refusedWhy: WHY, ownUnavailable: 'the swap code did not load' });
       await waitFor(() => expect(line()).toMatch(/so the next press tests Jupiter's transaction again\. The test run paid less than your 0\.5% slippage allows\./));
       // The refusal is over (the plain comparison is back): its cause goes with it.
@@ -249,7 +253,7 @@ describe('when the venue AMM is live', () => {
       quoteVenuePools.mockReturnValue(quoted(ours(990_000n)));
       await mount({ aggregatorQuote: { outAmount: '1000000' }, aggregatorRefused: true, ownUnavailable: 'the swap code did not load' });
       await waitFor(() =>
-        expect(line()).toBe(`Route${REFUSED}, and a swap in our pool cannot be prepared here right now (the swap code did not load), so the next press tests Jupiter's transaction again.`),
+        expect(line()).toBe(`RouteJupiter quoted 1.01% more but failed its test run; our pool not ready${REFUSED}, and a swap in our pool cannot be prepared here right now (the swap code did not load), so the next press tests Jupiter's transaction again.`),
       );
     });
   });
@@ -335,7 +339,7 @@ describe('when the venue AMM is live', () => {
   it('says a pair with no pairing coin was not looked for, never that it has no pool', async () => {
     quoteVenuePools.mockReturnValue({ state: 'not-searched', candidates: [] });
     await mount({ aggregatorQuote: { outAmount: '1000000' } });
-    await waitFor(() => expect(screen.getByText(/Our pools pair a token with SOL, USDC, BAYLA, BOBO, SOY, BRAINLET or RIZZ, so there is none for this pair\./)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Neither of these coins can price a pool of ours, so there is none for this pair\./)).toBeInTheDocument());
     expect(screen.queryByText(/no pool for this pair/i)).not.toBeInTheDocument();
   });
 

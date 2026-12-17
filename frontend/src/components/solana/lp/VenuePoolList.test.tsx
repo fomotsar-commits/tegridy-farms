@@ -739,7 +739,8 @@ describe('Arbitrage: only round trips that pay at Jupiter’s live quote are lis
     expect(screen.queryByTestId('lp-arb-checking')).toBeNull();
     const unchecked = screen.getByTestId('lp-arb-unchecked');
     expect(unchecked).toHaveTextContent('2 pools were not checked against Jupiter’s live quote, so they are not listed.');
-    expect(unchecked).toHaveClass('text-amber-300/90');
+    expect(unchecked).toHaveAttribute('data-tone', 'warn');
+    expect(unchecked).toHaveTextContent('2 pools not checked: not listed');
     expect(screen.queryByTestId('lp-arb-none')).toBeNull();
     expect(screen.getByTestId('lp-arb')).toHaveTextContent('the top 5 gaps each ask Jupiter for a live quote of the other half of the round trip');
   });

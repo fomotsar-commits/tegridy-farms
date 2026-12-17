@@ -103,7 +103,7 @@ export function LaunchRadar() {
           <CardArt pageId="launch" idx={62} />
           <p className="text-white/70 text-sm font-medium">Radar unavailable right now</p>
           <p className="text-white/40 text-xs mt-1">
-            The new-pool feed didn&apos;t respond. Not a signal about any token. You can still scan any address in the{' '}
+            The new-pool feed didn&apos;t respond. Not a signal about any token. Try the{' '}
             <Link to="/scan" className="text-emerald-400/80 hover:text-emerald-300 underline transition-colors">
               Token Scanner
             </Link>

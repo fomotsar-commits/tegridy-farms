@@ -144,13 +144,15 @@ describe('the notice after a wallet answered without saying whether it sent', ()
 
   it('says an answer came, and that it was not a clear one', () => {
     render(<PendingSwapNotice hold={hold({ shown: [], asked: [answered(2)] })} chainId={1} />);
-    expect(text()).toContain(`${sentence} Swapping now could trade twice. Swap stays off until you have checked your wallet.`);
+    expect(text()).toContain(sentence);
+    expect(text()).toContain('Swapping now could trade twice. Swap stays off until you have checked your wallet.');
     expect(text()).not.toContain('have not seen the answer');
   });
 
   it('on a buying surface, speaks of buying', () => {
     render(<PendingSwapNotice hold={hold({ shown: [], asked: [answered(2)] })} chainId={1} act="buy" />);
-    expect(text()).toContain(`${sentence} Buying now could trade twice. Buying stays off until you have checked your wallet.`);
+    expect(text()).toContain(sentence);
+    expect(text()).toContain('Buying now could trade twice. Buying stays off until you have checked your wallet.');
   });
 
   it('beside one still unanswered, it claims no answer for both', () => {

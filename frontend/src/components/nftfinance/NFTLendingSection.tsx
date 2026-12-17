@@ -1262,7 +1262,7 @@ function OfferCard({ row, status, isExpanded, onToggle }: { row: BookOffer; stat
           </div>
         </div>
         {status === 'checking' && <p className="text-white/70 text-[11px]">Checking this offer on chain...</p>}
-        {status === 'unknown' && <p className="text-yellow-300 text-[11px]">Couldn&apos;t check this offer on chain right now. Try again in a moment.</p>}
+        {status === 'unknown' && <p className="text-yellow-300 text-[11px]">Couldn&apos;t check this offer on chain. Try again shortly.</p>}
       </div>
 
       <AnimatePresence>

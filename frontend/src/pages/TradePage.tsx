@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { m } from 'framer-motion';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { trackPageView } from '../lib/analytics';
 import { useSwapChainId } from '../hooks/useSwapChainId';
 import { CHAIN_ID } from '../lib/constants';
 import { DCATab } from '../components/swap/DCATab';
@@ -101,8 +100,6 @@ export default function TradePage() {
     twap: 'Split a buy into slices over time. Needs a Safe wallet.',
     trigger: 'Build a stop-loss, take-profit, trailing stop or OCO exit.',
   };
-
-  useEffect(() => { trackPageView('trade'); }, []);
 
   // Keep state in sync when the URL changes (Back/Forward, external links).
   // ?tab= is the only knob now that the path synonym is gone.
@@ -212,7 +209,7 @@ export default function TradePage() {
         </div>
 
         {/* Swap Tab */}
-        {tab === 'swap' && <EvmSwapPanel chainId={swapChainId} page />}
+        {tab === 'swap' && <EvmSwapPanel chainId={swapChainId} page buy={searchParams.get('buy') ?? undefined} />}
 
         {/* DCA Tab */}
         {tab === 'dca' && (

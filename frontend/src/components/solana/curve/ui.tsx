@@ -4,6 +4,7 @@
 
 import { useId, useState, type ReactNode, type Ref } from 'react';
 import { decimalCommaToPoint } from '../../../lib/launcher/solana/curve/format';
+import { Tell } from '../../ui/Tell';
 import {
   CARD,
   CARD_STYLE,
@@ -175,7 +176,9 @@ export function ExplorerLink({ href }: { href: string }) {
 
 /** A plain notice line. `tone` picks the colour only; the words carry the meaning. */
 /** `line`: as on `Row`. */
-export function Notice({ tone = 'info', children, line }: { tone?: 'info' | 'warn' | 'bad' | 'good'; children: ReactNode; line?: 'fee' }) {
+/** `short`: the line in a few words, with the whole of it in its drop-down (ui/Tell.tsx). */
+export function Notice({ tone = 'info', children, line, short }: { tone?: 'info' | 'warn' | 'bad' | 'good'; children: ReactNode; line?: 'fee'; short?: ReactNode }) {
+  if (short !== undefined) return <Tell tone={tone} short={short} line={line}>{children}</Tell>;
   const cls =
     tone === 'warn'
       ? 'text-amber-300/90'

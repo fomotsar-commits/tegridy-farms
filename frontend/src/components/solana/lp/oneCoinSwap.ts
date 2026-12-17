@@ -58,6 +58,8 @@ export interface JupiterLegArgs {
   uncheckedBefore: number;
   /** "≈12 BAYLA with 0.1 SOL": completes "whether it sent ___". */
   words: string;
+  /** The tickers the review showed, by mint: the count of a landed swap names the coins by them (lib/solana/landedCounts.ts). */
+  names: Readonly<Record<string, string>>;
   /** Learned on the way: this pair's transaction goes out with no site fee (or with it again). */
   onNoFee?(noFee: boolean): void;
 }
@@ -148,7 +150,18 @@ export async function sendJupiterLeg(d: JupiterLegDeps, a: JupiterLegArgs): Prom
       confirm: d.confirm,
     },
     tx,
-    { words: a.words, slippageBps: a.slippageBps, timeoutMs: SWAP_CONFIRM_TIMEOUT_MS },
+    {
+      words: a.words,
+      slippageBps: a.slippageBps,
+      timeoutMs: SWAP_CONFIRM_TIMEOUT_MS,
+      count: {
+        route: 'one-coin-add',
+        pay: { mint: a.inputMint, symbol: a.names[a.inputMint] },
+        buy: { mint: a.outputMint, symbol: a.names[a.outputMint] },
+        paid: a.amount,
+        got: sent.outAmount,
+      },
+    },
   );
   if (end.kind === 'not-sent') return { kind: 'not-sent', title: 'Not sent', message: end.message };
   if (end.kind === 'lost') return { kind: 'lost', message: end.message };

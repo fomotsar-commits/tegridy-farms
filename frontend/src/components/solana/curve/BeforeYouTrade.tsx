@@ -1,4 +1,5 @@
 import { CardArt } from '../../ui/CardArt';
+import { Tell } from '../../ui/Tell';
 import { Card } from './ui';
 import { bpsPercent } from './uiFormat';
 
@@ -56,22 +57,40 @@ export function BeforeYouTrade({
       : poolCreatorPpm > 0n
         ? `The creator also gets ${ppmPercent(poolCreatorPpm)} of each pool trade, charged on top of the pool fee.`
         : 'The creator gets nothing from pool trades.';
+  // The money in view, in as few words as the facts allow; each whole sentence one press away.
+  const poolRead = poolFeePpm !== null && poolProtocolPpm !== null && poolFundPpm !== null;
+  const creatorShort =
+    poolCreatorPpm === null ? ' Creator share: not read.' : poolCreatorPpm > 0n ? ` Creator +${ppmPercent(poolCreatorPpm)} on top.` : '';
+  const curveShort = shareOk
+    ? `Curve fee ${bpsPercent(curveFeeBps)}: ${bpsPercent(creatorShareBps)} creator, ${bpsPercent(10_000n - creatorShareBps)} platform`
+    : `Curve fee ${bpsPercent(curveFeeBps)}`;
+  const poolShort = poolRead
+    ? `Pool fee ${ppmPercent(poolFeePpm)}: ${ppmPercent(poolProtocolPpm)} of it to the platform${poolFundPpm > 0n ? `, ${ppmPercent(poolFundPpm)} to its fund` : ''}.${creatorShort}`
+    : `Pool fee: not read.${creatorShort}`;
   const list = (
     <ul className="list-disc pl-4 space-y-1.5 text-white/80">
       <li>
-        This token can be traded only on this site: on its bonding curve, then, after it graduates, in its own pool. It
-        is not on Jupiter, Phantom&apos;s swap screen or price sites, so they will not show it or trade it.
+        <Tell short="Trades only on this site">
+          This token can be traded only on this site: on its bonding curve, then, after it graduates, in its own pool. It
+          is not on Jupiter, Phantom&apos;s swap screen or price sites, so they will not show it or trade it.
+        </Tell>
       </li>
       <li>
-        On the curve every trade pays a {bpsPercent(curveFeeBps)} fee
-        {shareOk
-          ? `: ${bpsPercent(creatorShareBps)} of it goes to the creator and ${bpsPercent(10_000n - creatorShareBps)} to the platform.`
-          : '.'}{' '}
-        {poolFeePpm !== null && poolProtocolPpm !== null && poolFundPpm !== null
-          ? `After graduation the pool charges ${ppmPercent(poolFeePpm)} per trade; ${ppmPercent(poolProtocolPpm)} of that goes to the platform${fundPart}${fundPart ? ',' : ''} and the rest stays in the pool. ${creatorPart}`
-          : `After graduation the pool charges its own fee, which could not be read just now. ${creatorPart}`}
+        <Tell short={curveShort}>
+          On the curve every trade pays a {bpsPercent(curveFeeBps)} fee
+          {shareOk
+            ? `: ${bpsPercent(creatorShareBps)} of it goes to the creator and ${bpsPercent(10_000n - creatorShareBps)} to the platform.`
+            : '.'}
+        </Tell>
       </li>
-      <li>At graduation the pool&apos;s LP tokens are burned, so its liquidity can never be pulled.</li>
+      <li>
+        <Tell short={poolShort}>
+          {poolRead
+            ? `After graduation the pool charges ${ppmPercent(poolFeePpm)} per trade; ${ppmPercent(poolProtocolPpm)} of that goes to the platform${fundPart}${fundPart ? ',' : ''} and the rest stays in the pool. ${creatorPart}`
+            : `After graduation the pool charges its own fee, which could not be read just now. ${creatorPart}`}
+        </Tell>
+      </li>
+      <li>At graduation the LP tokens are burned: liquidity can never be pulled.</li>
       {reserve && <li>{reserve}</li>}
       <li>Most launches lose value. You can lose everything you put in.</li>
     </ul>

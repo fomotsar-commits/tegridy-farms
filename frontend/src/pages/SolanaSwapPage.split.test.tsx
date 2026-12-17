@@ -52,7 +52,7 @@ const ownQuote = (out: bigint) => ({
 });
 const ownCandidate = (out: bigint) => ({
   venue: 'own-pool', outAmount: out, label: 'venue pool', poolAddress: POOL, priceImpact: 0.004,
-  view: { address: POOL, config: TIER1_CONFIG, snapshot: { pool: { enableCreatorFee: false } } }, quote: ownQuote(out),
+  view: { address: POOL, config: TIER1_CONFIG, snapshot: { pool: { enableCreatorFee: false } }, quote: SOL_QUOTE }, quote: ownQuote(out),
 });
 
 /** The prepared transaction the (fake) builder hands back: enough for the real review to render every row. */

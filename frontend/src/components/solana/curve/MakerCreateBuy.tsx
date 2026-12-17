@@ -1,6 +1,7 @@
 import type { PublicKey } from '@solana/web3.js';
 import { formatTokenAmount } from '../../../lib/launcher/solana/curve';
 import { Row } from './ui';
+import { Tell } from '../../ui/Tell';
 import { sharePercent } from './uiFormat';
 import type { Fact, MakerBuy, PlantMoved } from './facts';
 
@@ -41,12 +42,12 @@ export function MakerBuyLines({
   if (buy.kind === 'unreadable' || share === null) {
     return (
       <>
-        <p className="text-white/75">
-          Could not read the maker&apos;s create-buy right now. This is our read failing, not a finding about the launch.
-        </p>
-        <p className="text-white/40 text-[10px]">
-          {buy.kind === 'unreadable' ? buy.detail : 'the supply at birth could not be read'}
-        </p>
+        <Tell tone="warn" short="Maker's create-buy: not read">
+          <p>Could not read the maker&apos;s create-buy right now. This is our read failing, not a finding about the launch.</p>
+          <p className="text-white/40 text-[10px]">
+            {buy.kind === 'unreadable' ? buy.detail : 'the supply at birth could not be read'}
+          </p>
+        </Tell>
         {wallet}
       </>
     );
@@ -55,11 +56,13 @@ export function MakerBuyLines({
   const amount = formatTokenAmount(tokens, decimals);
   return (
     <>
-      <p className="text-white/75">
-        {tokens === 0n
-          ? 'The maker bought nothing in the launch transaction.'
-          : `The maker's create-buy: ${share} of the supply (${amount.text} ${amount.isBaseUnits ? 'base units' : 'tokens'}), bought in the launch transaction, before anyone else could buy.`}
-      </p>
+      {tokens === 0n ? (
+        <p className="text-white/75">The maker bought nothing in the launch transaction.</p>
+      ) : (
+        <Tell short={`Maker bought ${share} of supply at launch`}>
+          {`The maker's create-buy: ${share} of the supply (${amount.text} ${amount.isBaseUnits ? 'base units' : 'tokens'}), bought in the launch transaction, before anyone else could buy.`}
+        </Tell>
+      )}
       {wallet}
       {others > 0 && (
         <p className="text-white/75">

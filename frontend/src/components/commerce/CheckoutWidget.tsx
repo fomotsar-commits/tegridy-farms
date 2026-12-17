@@ -36,6 +36,7 @@ import { SettlementDisclosure } from './SettlementDisclosure';
 import { ProofOfPaymentPanel } from './ProofOfPaymentPanel';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 
 // The buyer's side of a payment link.
 //
@@ -381,9 +382,10 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
       <section className={`relative isolate ${AMBER_CARD}`}>
         <CardArt pageId="checkout" idx={2} />
         <h2 className="text-sm font-semibold text-white">The merchant signature could not be checked</h2>
-        <p className="mt-2 text-[13px] leading-relaxed text-white/85">
-          {link.detail}. This is about this browser's connection, not the link. Do not conclude it is fake.
-        </p>
+        <p className="mt-2 text-[13px] leading-relaxed text-white/85">{link.detail}.</p>
+        <div className="mt-1 text-[12px] text-white/70">
+          <Tell short="Our connection, not a fake link">This is about this browser's connection, not the link. Do not conclude it is fake.</Tell>
+        </div>
         <button type="button" onClick={link.retry} className="btn-secondary mt-3 min-h-11 px-4 py-1.5 text-[12px]">
           Try again
         </button>
@@ -415,9 +417,9 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
           </h2>
           <p className="mt-2 text-[13px] leading-relaxed text-white/75">{invoiceState.detail}</p>
           {!missing ? (
-            <p className="mt-2 text-[12px] leading-relaxed text-white/60">
-              This is about this deployment, not your merchant's invoice. Do not conclude the link is fake.
-            </p>
+            <div className="mt-2 text-[12px] leading-relaxed text-white/60">
+              <Tell short="Our side, not a fake link">This is about this deployment, not your merchant's invoice. Do not conclude the link is fake.</Tell>
+            </div>
           ) : null}
           <button
             type="button"
@@ -503,10 +505,12 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
           </select>
         </label>
         {!routesQuotedHere ? (
-          <p className="mt-2 text-[12px] leading-relaxed text-white/60">
-            Routes are quoted on Ethereum only in this build; on chain {invoice.chainId} this checkout accepts
-            the settlement asset directly.
-          </p>
+          <div className="mt-2 text-[12px] leading-relaxed text-white/60">
+            <Tell short="Routes quoted on Ethereum only">
+              Routes are quoted on Ethereum only in this build; on chain {invoice.chainId} this checkout accepts
+              the settlement asset directly.
+            </Tell>
+          </div>
         ) : null}
       </section>
 
@@ -525,10 +529,12 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
         <section className={`relative isolate ${AMBER_CARD}`}>
           <CardArt pageId="checkout" idx={5} />
           <h2 className="text-sm font-semibold text-white">The settlement token could not be read</h2>
-          <p className="mt-2 text-[13px] leading-relaxed text-white/85">
-            Nothing answered on chain {invoice.chainId} for {invoice.settleToken}. This is about this browser's
-            connection, not the invoice.
-          </p>
+          <div className="mt-2 text-[13px] leading-relaxed text-white/85 break-all">
+            <Tell tone="warn" short="Our connection, not the invoice">
+              Nothing answered on chain {invoice.chainId} for {invoice.settleToken}. This is about this browser's
+              connection, not the invoice.
+            </Tell>
+          </div>
           <button
             type="button"
             onClick={tokenCheck.retry}
@@ -543,10 +549,12 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
         <section className={`relative isolate ${ROSE_CARD}`}>
           <CardArt pageId="checkout" idx={5} />
           <h2 className="text-sm font-semibold text-white">There is no contract at that address</h2>
-          <p className="mt-2 break-all text-[13px] leading-relaxed text-white/85">
-            Chain {invoice.chainId} has no code at {invoice.settleToken}, so nothing could be paid to it.
-            Nothing is offered to sign.
-          </p>
+          <div className="mt-2 break-all text-[13px] leading-relaxed text-white/85">
+            <Tell tone="bad" short="No contract there: nothing to sign">
+              Chain {invoice.chainId} has no code at {invoice.settleToken}, so nothing could be paid to it.
+              Nothing is offered to sign.
+            </Tell>
+          </div>
         </section>
       ) : null}
 
@@ -554,11 +562,13 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
         <section className={`relative isolate ${ROSE_CARD}`}>
           <CardArt pageId="checkout" idx={5} />
           <h2 className="text-sm font-semibold text-white">That address is not the token this invoice names</h2>
-          <p className="mt-2 break-all text-[13px] leading-relaxed text-white/85">
-            The contract at {invoice.settleToken} reports a different symbol or a different decimal count than
-            the {invoice.settleSymbol} ({invoice.settleDecimals} decimals) the invoice was signed for. Nothing
-            is offered to sign.
-          </p>
+          <div className="mt-2 break-all text-[13px] leading-relaxed text-white/85">
+            <Tell tone="bad" short={`Not the ${invoice.settleSymbol} signed for: nothing to sign`}>
+              The contract at {invoice.settleToken} reports a different symbol or a different decimal count than
+              the {invoice.settleSymbol} ({invoice.settleDecimals} decimals) the invoice was signed for. Nothing
+              is offered to sign.
+            </Tell>
+          </div>
         </section>
       ) : null}
 
@@ -580,9 +590,11 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
       ) : null}
 
       {proofLink ? (
-        <p className="text-[13px] leading-relaxed text-white/75">
-          This is a proof link, so nothing is offered to pay here. To pay, open the invoice link the merchant sent.
-        </p>
+        <div className="text-[13px] leading-relaxed text-white/75">
+          <Tell short="Proof link: nothing to pay here">
+            This is a proof link, so nothing is offered to pay here. To pay, open the invoice link the merchant sent.
+          </Tell>
+        </div>
       ) : null}
 
       {/* ── Pay, and what became of the payment ────────────────────────── */}
@@ -598,10 +610,12 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
 
           {offerPay && balance.kind === 'unread' ? (
             <>
-              <p className="text-[13px] leading-relaxed text-white/85">
-                Your {invoice.settleSymbol} balance on chain {invoice.chainId} could not be read. That is the
-                RPC, not your wallet.
-              </p>
+              <div className="text-[13px] leading-relaxed text-white/85">
+                <Tell tone="warn" short={`${invoice.settleSymbol} balance not read`}>
+                  Your {invoice.settleSymbol} balance on chain {invoice.chainId} could not be read. That is the
+                  RPC, not your wallet.
+                </Tell>
+              </div>
               <button
                 type="button"
                 onClick={() => void refetchBalance()}
@@ -640,7 +654,7 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
                 <Link to="/swap" className="underline">
                   the trade page
                 </Link>
-                , then come back to sign the exact transfer here.
+                , then sign the exact transfer here.
               </p>
               <FinePrint summary="Why no swap here" className="mt-1">
                 <p>
@@ -656,9 +670,9 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
               <p className="text-[13px] leading-relaxed text-white/85">
                 {shortHash(hash)} was sent from this browser and is not answered yet.
               </p>
-              <p className="mt-2 text-[13px] leading-relaxed text-white/75">
-                Paying again would send {due} a second time. {STILL_PENDING_ADVICE}
-              </p>
+              <div className="mt-2 text-[13px] leading-relaxed text-white/75">
+                <Tell tone="warn" short={`Paying again would send ${due} a second time`}>{STILL_PENDING_ADVICE}</Tell>
+              </div>
               <a
                 href={getTxUrl(invoice.chainId, hash)}
                 target="_blank"
@@ -727,11 +741,13 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
                     Tell the merchant
                   </button>
                 ) : (
-                  <p
+                  <div
                     className={`mt-3 text-[12px] leading-relaxed ${posted.kind === 'sent' ? 'text-white/70' : 'text-amber-200/85'}`}
                   >
-                    {posted.detail}
-                  </p>
+                    <Tell tone={posted.kind === 'sent' ? 'info' : 'warn'} short={posted.kind === 'sent' ? 'The merchant’s store recorded it' : 'Not recorded: your payment is unaffected'}>
+                      {posted.detail}
+                    </Tell>
+                  </div>
                 )
               ) : null}
 
@@ -742,14 +758,18 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
 
           {isReceiptUnreadable && hash ? (
             <div className="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/[0.06] p-3">
-              <p className="text-[13px] leading-relaxed text-white/85">
-                {shortHash(hash)} was sent, but its result could not be read, so we can&apos;t tell whether
-                the merchant was paid.
-              </p>
-              <p className="mt-2 text-[13px] leading-relaxed text-white/75">
-                Check it on the explorer before you pay again: if it landed, paying again sends {due} a
-                second time. {STILL_PENDING_ADVICE}
-              </p>
+              <div className="text-[13px] leading-relaxed text-white/85">
+                <Tell tone="warn" short={`${shortHash(hash)} sent: result not read`}>
+                  {shortHash(hash)} was sent, but its result could not be read, so we can&apos;t tell whether
+                  the merchant was paid.
+                </Tell>
+              </div>
+              <div className="mt-2 text-[13px] leading-relaxed text-white/75">
+                <Tell tone="warn" short={`Paying again may send ${due} twice`}>
+                  Check it on the explorer before you pay again: if it landed, paying again sends {due} a
+                  second time. {STILL_PENDING_ADVICE}
+                </Tell>
+              </div>
               <p className="mt-2 break-all font-mono text-[11px] text-white/60">{hash}</p>
               <a
                 href={getTxUrl(invoice.chainId, hash)}
@@ -765,13 +785,18 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
 
           {isReplaced && replacementHash && hash ? (
             <div className="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/[0.06] p-3">
-              <p className="text-[13px] leading-relaxed text-white/85">
+              <div className="text-[13px] leading-relaxed text-white/85">
+                <Tell
+                  tone="warn"
+                  short={replacementReason === 'cancelled' ? 'Your wallet cancelled it: merchant not paid' : replacementReason === 'replaced' ? 'Your wallet swapped it out: not paid as sent' : 'Another transaction took its place'}
+                >
                 {replacementReason === 'cancelled'
                   ? `${shortHash(hash)} was cancelled in your wallet: an empty transaction confirmed in its place, so this payment did not happen and the merchant was not paid by it.`
                   : replacementReason === 'replaced'
                     ? `Your wallet replaced ${shortHash(hash)} with a different transaction, which confirmed in its place, so this payment did not happen as sent.`
                     : `Another transaction from your wallet confirmed in place of ${shortHash(hash)}. If you sped it up, the merchant may have been paid under the new hash; if you cancelled or changed it, they were not.`}
-              </p>
+                </Tell>
+              </div>
               <p className="mt-2 text-[13px] leading-relaxed text-white/75">
                 Check what confirmed on the explorer before you pay again.
               </p>

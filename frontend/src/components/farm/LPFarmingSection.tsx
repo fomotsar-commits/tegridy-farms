@@ -8,6 +8,7 @@ import type { useLPFarming } from '../../hooks/useLPFarming';
 import { ILCalculator } from './ILCalculator';
 import { ArtImg } from '../ArtImg';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import { Link } from 'react-router-dom';
 import { usePoolTVL } from '../../hooks/usePoolTVL';
 import { useTOWELIPrice } from '../../contexts/PriceContext';
@@ -303,10 +304,10 @@ export function LPFarmingSection({ lpFarm, isConnected }: LPFarmingSectionProps)
                   className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 mb-4 text-[13px] text-amber-100"
                   data-testid="lp-farming-position-unread"
                 >
-                  <p>
+                  <Tell tone="warn" short="Staked LP not read. Your stake is still staked.">
                     Your staked LP could not be read. Anything you staked is still staked.
                     Retry before acting on this panel.
-                  </p>
+                  </Tell>
                   <button
                     type="button"
                     className="btn-secondary mt-2 px-4 py-1.5 text-[12px]"
@@ -419,7 +420,7 @@ export function LPFarmingSection({ lpFarm, isConnected }: LPFarmingSectionProps)
                       of a constant would be the worse trade. */}
                   {lpFarm.minStakeUnread ? (
                     <p className="text-white/50 text-[10px] mt-2">
-                      Minimum stake <span className="font-mono">unread</span>: if this pool has one, a stake below it will revert.
+                      Minimum stake <span className="font-mono">unread</span>: if one exists, a stake below it reverts.
                     </p>
                   ) : lpFarm.minStake > 0n && (
                     <p className="text-white/50 text-[10px] mt-2">
@@ -482,7 +483,7 @@ export function LPFarmingSection({ lpFarm, isConnected }: LPFarmingSectionProps)
               {deposit.open && !lpFarm.positionUnread && lpFarm.stakedBalance === 0n && (
                 <div className="rounded-lg p-3 mt-4 text-[11px]" style={{ background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.15)' }}>
                   <p className="text-amber-400 font-medium mb-1">Impermanent loss risk</p>
-                  <p className="text-white/60">If TOWELI moves against ETH, your LP may be worth less than just holding both.</p>
+                  <p className="text-white/60">Your LP may be worth less than holding both.</p>
                   <FinePrint summary="Details">
                     <p>When TOWELI price changes relative to ETH, your LP position may be worth less than holding the tokens separately. Farm rewards can offset this over time.</p>
                   </FinePrint>

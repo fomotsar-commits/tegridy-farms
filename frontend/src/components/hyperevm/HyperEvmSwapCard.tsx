@@ -3,6 +3,7 @@ import { encodeFunctionData, erc20Abi } from 'viem';
 import { useSignTypedData } from 'wagmi';
 import { HYPEREVM_TOKENS, WHYPE, hyperEvmAddressUrl, hyperEvmVenue, type HyperEvmToken, type HyperEvmVenue } from '../../lib/chains/hyperEvm';
 import { PERMIT2, PERMIT2_ALLOWANCE_ABI, PERMIT_SINGLE_TYPES, permit2Domain, type PermitSingle } from '../../lib/evm/universalRouter';
+import { decimalCommaToPoint } from '../../lib/formatting';
 import { amountText, bpsText, parseAmount, withDeadline } from '../../lib/hyperevm/format';
 import { feeSplitText, feeTierText } from '../../lib/hyperevm/pools';
 import { buildSwapTx, minReceived, priceImpactBps, quoteSwap, type QuoteResult } from '../../lib/hyperevm/swap';
@@ -161,7 +162,7 @@ function SwapForm({ venue, lead, pageHeading }: { venue: HyperEvmVenue; lead?: R
           <Title className="text-white font-semibold text-[15px]">Swap on HyperEVM</Title>
           {lead}
         </div>
-        <p className="text-white/75 text-[12px]">Our own pools. The site keeps {bpsText(venue.siteFeeBps)} of each swap, paid to the venue's treasury in the same transaction.</p>
+        <p className="text-white/75 text-[12px]">Our own pools. Site fee: {bpsText(venue.siteFeeBps)} of each swap, to the venue's treasury.</p>
 
         <div className="rounded-xl bg-black/45 p-3 space-y-2">
           <div className="flex items-center justify-between text-[11px] text-white/70">
@@ -175,7 +176,7 @@ function SwapForm({ venue, lead, pageHeading }: { venue: HyperEvmVenue; lead?: R
           <div className="flex items-center gap-2">
             <input
               inputMode="decimal" autoComplete="off" placeholder="0.0" aria-label={`Amount of ${from.symbol} to pay`}
-              value={text} onChange={(e) => setText(e.target.value)}
+              value={text} onChange={(e) => setText(decimalCommaToPoint(e.target.value, text))}
               className="min-w-0 flex-1 bg-transparent text-white text-[22px] outline-none" data-testid="hyperevm-swap-amount"
             />
             <CoinSelect label="Coin you pay" value={from} onChange={pickFrom} tokens={coins} />

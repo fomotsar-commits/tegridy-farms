@@ -29,6 +29,7 @@ import {
 import { CardArt } from '../ui/CardArt';
 import { LoanTimeline } from './LoanTimeline';
 import { FinePrint } from '../ui/FinePrint';
+import { Tell } from '../ui/Tell';
 import { useCountdown } from '../../hooks/useCountdown';
 import { readAgain, useReceiptOutcome, useRereadOnReturn, useStepSenders } from '../../hooks/useReceiptOutcome';
 import { useClosedLoans } from '../../lib/gondi/leftLoans';
@@ -80,12 +81,12 @@ export function WaitingFor({ step, from }: { step: string; from: string }) {
  * also records the loan to My Loans, which a reload stops: the line says how to add it there.
  */
 export function HeldNote({ loan = false }: { loan?: boolean }) {
-  return (
-    <p className="text-white/70 text-[11px] mt-1">
-      {loan
-        ? 'Taking long? Reloading the page stops the wait and undoes nothing on chain. If that loan goes through later, add it in My Loans under "A loan is missing?".'
-        : 'Taking long? Reloading the page stops the wait and undoes nothing.'}
-    </p>
+  return loan ? (
+    <Tell short="Taking long? A reload undoes nothing on chain" className="mt-1">
+      Taking long? Reloading the page stops the wait and undoes nothing on chain. If that loan goes through later, add it in My Loans under &quot;A loan is missing?&quot;.
+    </Tell>
+  ) : (
+    <p className="text-white/70 text-[11px] mt-1">Taking long? Reloading the page stops the wait and undoes nothing.</p>
   );
 }
 
@@ -489,13 +490,17 @@ function LoanCard({ row, chainHash, chainReadAt, userAddress, carry, senders }: 
       <div className="relative isolate rounded-xl p-3 md:p-5 space-y-3" data-dwg="ticket" data-kind="loan" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}` }}>
         <CardArt pageId="nft-finance" idx={20} />
         <span data-dwg="no" className="text-white/70 text-[11px] font-mono">Loan #{row.loanId}</span>
-        <p className="text-white/80 text-[11px]" role="status">
-          {!sentFrom
-            ? 'Not a loan of this wallet.'
-            : tx.isPending
-              ? `Wallet ${sentFrom} has not confirmed the ${STEP_WORD[sent]} yet. This card stays until it is answered.`
-              : `The ${STEP_WORD[sent]} from wallet ${sentFrom} is still on its way. This card stays until it is answered.`}
-        </p>
+        <div className="text-white/80 text-[11px]" role="status">
+          {!sentFrom ? (
+            'Not a loan of this wallet.'
+          ) : (
+            <Tell short={tx.isPending ? `Other wallet has not confirmed the ${STEP_WORD[sent]}` : `The ${STEP_WORD[sent]} is still on its way`}>
+              {tx.isPending
+                ? `Wallet ${sentFrom} has not confirmed the ${STEP_WORD[sent]} yet. This card stays until it is answered.`
+                : `The ${STEP_WORD[sent]} from wallet ${sentFrom} is still on its way. This card stays until it is answered.`}
+            </Tell>
+          )}
+        </div>
       </div>
     );
   }
@@ -539,17 +544,19 @@ function LoanCard({ row, chainHash, chainReadAt, userAddress, carry, senders }: 
       )}
       {/* A takeover (refinanceFull) or a change of terms gives the loan a new number. */}
       {view === 'moved' && (
-        <p className="text-white/80 text-[11px]" data-testid="loan-moved">
-          Moved to a new loan: another lender took it over, or its terms changed.{' '}
-          {isBorrower
-            ? 'Your NFT stays locked in the new loan, listed here with its own deadline.'
-            : "If you do not lend on the new loan, you were paid your WETH back plus the interest so far, less the venue's share."}
-        </p>
+        <div className="text-white/80 text-[11px]" data-testid="loan-moved">
+          <Tell short={isBorrower ? 'Moved to a new loan: your NFT stays locked' : 'Moved: paid back with interest, unless you lent again'}>
+            Moved to a new loan: another lender took it over, or its terms changed.{' '}
+            {isBorrower
+              ? 'Your NFT stays locked in the new loan, listed here with its own deadline.'
+              : "If you do not lend on the new loan, you were paid your WETH back plus the interest so far, less the venue's share."}
+          </Tell>
+        </div>
       )}
       {view === 'closed' && (
-        <p className="text-white/80 text-[11px]">
+        <Tell short="Closed on chain">
           Closed on chain: repaid, claimed, or moved to a new loan. If it moved, the new loan shows here once found.
-        </p>
+        </Tell>
       )}
 
       {open && (
@@ -600,9 +607,9 @@ function LoanCard({ row, chainHash, chainReadAt, userAddress, carry, senders }: 
       {/* Gondi refuses repayment from the deadline second on (LoanExpiredError in
           MultiSourceLoan._baseLoanChecks), so an overdue loan offers no Repay button. */}
       {isBorrower && view === 'overdue' && (
-        <p className="text-yellow-300 text-[11px]">
+        <Tell tone="warn" short="Past due: repay refused, the lender can claim the NFT">
           The deadline has passed, so the loan contract no longer accepts repayment. The lender can claim the NFT at any moment.
-        </p>
+        </Tell>
       )}
       {isBorrower && view === 'active' && (
         <button
@@ -751,13 +758,17 @@ function MyOfferRow({ row, carry }: { row: BookOffer; carry: (key: string, row: 
         <p className="text-white text-[13px] font-semibold">
           {fmtWethUp(BigInt(o.principalAmount))} WETH · {bpsToPercent(Number(o.aprBps))}% · {formatDuration(Number(o.duration))}
         </p>
-        <p className="text-white/80 text-[11px]" role="status">
-          {!sentFrom
-            ? 'Not an offer of this wallet.'
-            : cancel.isPending
-              ? `Wallet ${sentFrom} has not confirmed the cancel yet. This row stays until it is answered.`
-              : `The cancel from wallet ${sentFrom} is still on its way. This row stays until it is answered.`}
-        </p>
+        <div className="text-white/80 text-[11px]" role="status">
+          {!sentFrom ? (
+            'Not an offer of this wallet.'
+          ) : (
+            <Tell short={cancel.isPending ? 'Other wallet has not confirmed the cancel' : 'The cancel is still on its way'}>
+              {cancel.isPending
+                ? `Wallet ${sentFrom} has not confirmed the cancel yet. This row stays until it is answered.`
+                : `The cancel from wallet ${sentFrom} is still on its way. This row stays until it is answered.`}
+            </Tell>
+          )}
+        </div>
       </div>
     );
   }

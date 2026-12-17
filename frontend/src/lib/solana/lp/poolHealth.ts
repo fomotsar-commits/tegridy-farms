@@ -4,7 +4,7 @@ import { LOCKED_LP, tooFewShares } from './liquidityMath';
 import { priceInQuote, solPriceIn, type OutsidePrice } from './outsidePrice';
 import { ownAveragePrice, TRUSTED_HISTORY_SECS, type OwnPrice } from './ownPrice';
 import { LAUNCH_TIER_POOL, type PoolView } from './poolFinder';
-import { WITHDRAW_ONLY_LINE, isWithdrawOnly, readPair, type QuoteCoin } from './quotes';
+import { WITHDRAW_ONLY_LINE, isWithdrawOnly, readPairWith, type QuoteCoin } from './quotes';
 import { TOKEN_2022_NATIVE_MINT, type SafetyReason, type TokenSafety } from './tokenSafety';
 import { MIN_HISTORY_TEXT, TOO_NEW_WHY } from './ownPrice';
 
@@ -248,9 +248,11 @@ export function withdrawalsState(view: Pick<PoolView, 'vaultsFrozen'> & { snapsh
  * The pool's price: whole pairing coins per whole token, from its tradeable reserves.
  * Null when the pool is empty on a side, or is not `tokenMint` paired with a pairing
  * coin (`readPair`: BAYLA/SOL is BAYLA's pool, so it has no price as "SOL's pool").
+ * `coin` is the pool's own pairing coin as the page read it: needed for a pool of two
+ * outside coins (`readPairWith`), ignored for a listed one.
  */
-export function poolPricePerToken(snapshot: PoolSnapshot, tokenMint: string, tokenDecimals: number): number | null {
-  const pair = readPair(snapshot.pool.token0Mint, snapshot.pool.token1Mint);
+export function poolPricePerToken(snapshot: PoolSnapshot, tokenMint: string, tokenDecimals: number, coin?: QuoteCoin | null): number | null {
+  const pair = readPairWith(snapshot.pool.token0Mint, snapshot.pool.token1Mint, coin);
   if (!pair || pair.tokenMint !== tokenMint) return null;
   const quoteRes = pair.quoteIsToken0 ? snapshot.reserve0 : snapshot.reserve1;
   const tokRes = pair.quoteIsToken0 ? snapshot.reserve1 : snapshot.reserve0;
@@ -455,7 +457,7 @@ export function assessPool(input: {
     unchecked.push('We could not read the network clock, so we cannot tell whether this pool is open.');
   }
 
-  const poolPrice = tokenDecimals === null ? null : poolPricePerToken(snapshot, view.tokenMint, tokenDecimals);
+  const poolPrice = tokenDecimals === null ? null : poolPricePerToken(snapshot, view.tokenMint, tokenDecimals, view.quote);
   let price: PriceCheck;
   // What an unread price could not be compared with, for a pool anyone could open.
   let unreadAgainst = 'an outside price';

@@ -81,7 +81,7 @@ describe('TransactionReceipt status badge', () => {
     const ask = screen.getByRole('alertdialog');
     expect(ask).toHaveAccessibleName('Still confirming');
     expect(ask).toHaveAccessibleDescription(
-      'This went through a moment ago. Wait a few seconds before you share it: a transaction this new can still be undone.',
+      'It just went through. Wait a few seconds: a transaction this new can still be undone.',
     );
     expect(dialog.textContent, 'builder words or an em dash on the card').not.toMatch(/pending|reorg|—/i);
   });

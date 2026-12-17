@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { TEGRIDY_ROUTER_ABI, TEGRIDY_FACTORY_ABI, ERC20_ABI, UNISWAP_V2_PAIR_ABI } from '../lib/contracts';
 import { liquidityVenueOn, openingVenueOn, type LiquidityVenue } from '../lib/chains/liquidityVenue';
 import { type TokenInfo } from '../lib/tokenList';
+import { venueCutOf } from '../lib/evm/venueCut';
 import { getTxUrl } from '../lib/explorer';
 import { surfaceTxError, surfaceUnconfirmedTx, receiptOutcome, noteReplacement, RECEIPT_WAIT_TIMEOUT_MS } from '../lib/txErrors';
 import { useReplacedTxNotice } from './useReceiptOutcome';
@@ -104,7 +105,7 @@ export function useAddLiquidity(tokenA: TokenInfo | null, tokenB: TokenInfo | nu
   // factory nonce 0x1), and addLiquidity is the call that creates the first one.
   const onRightChain = !!baseVenue;
 
-  const { data: basePairAddress, refetch: refetchPair } = useReadContract({
+  const { data: basePairAddress, refetch: refetchPair, isError: basePairFailed } = useReadContract({
     address: baseVenue?.factory ?? ZERO_ADDR,
     abi: TEGRIDY_FACTORY_ABI,
     functionName: 'getPair',
@@ -112,7 +113,7 @@ export function useAddLiquidity(tokenA: TokenInfo | null, tokenB: TokenInfo | nu
     chainId: baseVenue?.chainId ?? 0,
     query: { enabled: onRightChain && tokensSelected },
   });
-  const { data: openingPairAddress, refetch: refetchOpeningPair } = useReadContract({
+  const { data: openingPairAddress, refetch: refetchOpeningPair, isError: openingPairFailed } = useReadContract({
     address: openingVenue?.factory ?? ZERO_ADDR,
     abi: TEGRIDY_FACTORY_ABI,
     functionName: 'getPair',
@@ -144,6 +145,9 @@ export function useAddLiquidity(tokenA: TokenInfo | null, tokenB: TokenInfo | nu
     !!receipt && !!venue && receipt.to?.toLowerCase() === venue.router.toLowerCase();
 
   const pairExists = !!pairAddress && pairAddress !== ZERO_ADDR;
+  // The factory has not answered yet, or could not: neither "no pool" nor "100% of it" may be said, and nothing is sent.
+  const pairPending = onRightChain && tokensSelected && pairAddress === undefined;
+  const pairUnread = pairPending && (onOpeningVenue ? openingPairFailed : basePairFailed);
   /**
    * The ETH this add pays to OPEN the pool, on top of the liquidity: the opening factory's
    * POOL_OPENING_FEE when this add creates the pair there, 0n otherwise (an existing pair, or
@@ -175,19 +179,26 @@ export function useAddLiquidity(tokenA: TokenInfo | null, tokenB: TokenInfo | nu
       // Token B balance + allowance (only for ERC20, not native ETH)
       { address: addrB, abi: ERC20_ABI, functionName: 'balanceOf', args: [userAddr], chainId: venue?.chainId ?? 0 },
       { address: addrB, abi: ERC20_ABI, functionName: 'allowance', args: [userAddr, venue?.router ?? ZERO_ADDR], chainId: venue?.chainId ?? 0 },
+      // Whether the venue's one-sixth cut is on for this pool (lib/evm/venueCut.ts). A figure only: it gates nothing here.
+      { address: pairAddr, abi: UNISWAP_V2_PAIR_ABI, functionName: 'kLast', chainId: venue?.chainId ?? 0 },
     ],
-    query: { enabled: onRightChain && !!address, refetchInterval: 30_000, refetchOnWindowFocus: true },
+    // With no wallet the pool itself is still read, so the form can price an amount before anyone connects. The wallet's
+    // own answers ([3] to [8]) are then for a placeholder address and are never used (`mine`, below).
+    query: { enabled: onRightChain && (!!address || pairExists), refetchInterval: 30_000, refetchOnWindowFocus: true },
   });
 
+  /** A read of the connected wallet's own: absent with no wallet, whatever the placeholder address answered. */
+  const mine = (i: 3 | 4 | 5 | 6 | 7 | 8) => (address && data?.[i]?.status === 'success' ? (data[i].result as bigint) : undefined);
   const reserves = data?.[0]?.status === 'success' ? data[0].result as readonly [bigint, bigint, number] : undefined;
   const token0 = data?.[1]?.status === 'success' ? (data[1].result as string).toLowerCase() : undefined;
   const lpTotalSupply = data?.[2]?.status === 'success' ? data[2].result as bigint : 0n;
-  const lpBalance = data?.[3]?.status === 'success' ? data[3].result as bigint : 0n;
-  const lpAllowance = data?.[4]?.status === 'success' ? data[4].result as bigint : 0n;
-  const tokenABalance = data?.[5]?.status === 'success' ? data[5].result as bigint : 0n;
-  const tokenAAllowance = data?.[6]?.status === 'success' ? data[6].result as bigint : 0n;
-  const tokenBBalance = data?.[7]?.status === 'success' ? data[7].result as bigint : 0n;
-  const tokenBAllowance = data?.[8]?.status === 'success' ? data[8].result as bigint : 0n;
+  const lpBalance = mine(3) ?? 0n;
+  const lpAllowance = mine(4) ?? 0n;
+  const tokenABalance = mine(5) ?? 0n;
+  const tokenAAllowance = mine(6) ?? 0n;
+  const tokenBBalance = mine(7) ?? 0n;
+  const tokenBAllowance = mine(8) ?? 0n;
+  const venueCut = venueCutOf(data?.[9]?.status === 'success' ? data[9].result : undefined);
 
   // The wallet balances [5]/[7] feed CLAIMS in LiquidityTab: "Balance: 0.0000"
   // and, once an amount is typed, "Not enough TOWELI". A failed read collapses to
@@ -195,10 +206,10 @@ export function useAddLiquidity(tokenA: TokenInfo | null, tokenB: TokenInfo | nu
   // POSITIVE read, so a pending one claims nothing either; `…Unread` is the
   // attempted-and-failed half the UI names. For a native side these read WETH
   // and mean nothing - the tab reads native ETH with useBalance instead.
-  const tokenABalanceReadOk = data?.[5]?.status === 'success';
-  const tokenBBalanceReadOk = data?.[7]?.status === 'success';
-  const tokenABalanceUnread = !!data && data[5]?.status !== 'success';
-  const tokenBBalanceUnread = !!data && data[7]?.status !== 'success';
+  const tokenABalanceReadOk = mine(5) !== undefined;
+  const tokenBBalanceReadOk = mine(7) !== undefined;
+  const tokenABalanceUnread = !!address && !!data && data[5]?.status !== 'success';
+  const tokenBBalanceUnread = !!address && !!data && data[7]?.status !== 'success';
   // The allowances [4]/[6]/[8] stay collapsed ON PURPOSE (adjudicated
   // 2026-09-10). An unread allowance reads 0n, "not approved", which can only
   // put an Approve in front of the user: it never skips a needed approval and
@@ -207,7 +218,8 @@ export function useAddLiquidity(tokenA: TokenInfo | null, tokenB: TokenInfo | nu
   // a redundant approval, not a signature on a number nobody read.
 
   // Determine which reserve is tokenA and which is tokenB
-  const isToken0A = token0 === addrA.toLowerCase();
+  // A pair always keeps the lower address as token0, so an unanswered token0() is still known and never flips the price.
+  const isToken0A = token0 === undefined ? addrA.toLowerCase() < addrB.toLowerCase() : token0 === addrA.toLowerCase();
   const reserveA = reserves ? (isToken0A ? reserves[0] : reserves[1]) : 0n;
   const reserveB = reserves ? (isToken0A ? reserves[1] : reserves[0]) : 0n;
 
@@ -225,7 +237,7 @@ export function useAddLiquidity(tokenA: TokenInfo | null, tokenB: TokenInfo | nu
   // UI assert precisely what that panel exists to deny, and disabled the
   // remove controls of someone who does hold LP. Same gating as reserves:
   // with no pair, pairAddr is a placeholder and these fail legitimately.
-  const lpUnread = pairExists && !!data
+  const lpUnread = pairExists && !!address && !!data
     && (data[2]?.status !== 'success' || data[3]?.status !== 'success');
   const isEmptyPool = !pairExists || (!reservesUnread && reserveA === 0n && reserveB === 0n);
   // The same fact, only once it was READ: the factory answered (no pair), or the pair's
@@ -482,6 +494,11 @@ export function useAddLiquidity(tokenA: TokenInfo | null, tokenB: TokenInfo | nu
     const v = _ensureVenue();
     if (!v) return;
     if (!address || !tokenA || !tokenB || !pairExists) return;
+    // The least this take-out may pay is worked out from these reads. Unread, it would be 0 of both coins: no protection.
+    if (reserves === undefined || lpTotalSupply === 0n) {
+      toast.error('This pool was not read. Reload, then try again.');
+      return;
+    }
     lastActionRef.current = 'liquidity';
     try {
       const lpWei = parseUnits(lpAmount, 18);
@@ -537,6 +554,8 @@ export function useAddLiquidity(tokenA: TokenInfo | null, tokenB: TokenInfo | nu
     onRightChain,
     // Pair info
     pairAddress: pairExists ? pairAddress : null,
+    pairPending,
+    pairUnread,
     pairExists,
     // Opening fee (owner ruling 2026-10-25): see openingFeeWei above.
     opensPoolWithFee,
@@ -546,6 +565,8 @@ export function useAddLiquidity(tokenA: TokenInfo | null, tokenB: TokenInfo | nu
     knownNewPool,
     reservesUnread,
     lpUnread,
+    /** The venue's cut on this pool: 'unread' until it answers, and for a pair with no pool. */
+    venueCut,
     involvesETH,
     // Balances
     tokenABalance,

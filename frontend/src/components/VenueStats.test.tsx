@@ -189,7 +189,7 @@ describe('<VenueStats />', () => {
     expect(await screen.findByText(/TVL at least/)).toBeTruthy();
     const text = (container.textContent ?? '').replace(/\s+/g, ' ');
     expect(text).toContain(`twice the island coin it is paired with (${orList(ISLAND_QUOTES.map((q) => q.symbol))}, each at its market price on Jupiter`);
-    expect(screen.getByText('Pools paired with an island coin with no usable market price just now are left out.')).toBeTruthy();
+    expect(screen.getByText('Pools whose coins have no usable market price just now are left out.')).toBeTruthy();
   });
 
   it('says a late volume count is not up to date', async () => {

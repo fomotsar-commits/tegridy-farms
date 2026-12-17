@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { FinePrint } from '../ui/FinePrint';
 import { useChartCandles } from '../../hooks/useChartCandles';
 import { useTerminalFeed } from '../../hooks/useTerminalFeed';
 import { resolvePairTokens, type PairTokenResolution } from '../../lib/chart/pairTokens';
@@ -78,11 +79,14 @@ export function IndexedVenueChart() {
       <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-white/50">
         Venue pairs (indexed)
       </h2>
-      <p className="mb-3 max-w-2xl text-xs leading-relaxed text-white/60">
-        A separate source with a separate coverage line. These candles are built from swaps the
-        indexer recorded one at a time, so they carry trade counts and within-block ordering that
-        the GeckoTerminal buckets above do not. The two are never overlaid on one axis.
-      </p>
+      <p className="max-w-2xl text-xs leading-relaxed text-white/60">Built from swaps our indexer recorded.</p>
+      <FinePrint summary="How it differs" className="mb-3">
+        <p>
+          A separate source with a separate coverage line. These candles are built from swaps the
+          indexer recorded one at a time, so they carry trade counts and within-block ordering that
+          the GeckoTerminal buckets above do not. The two are never overlaid on one axis.
+        </p>
+      </FinePrint>
 
       {feedAnswered && rows.length > 0 ? (
         <div className="mb-3 flex flex-wrap gap-2">

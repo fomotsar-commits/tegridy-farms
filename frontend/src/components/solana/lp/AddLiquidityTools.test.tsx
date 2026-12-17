@@ -14,6 +14,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { PublicKey } from '@solana/web3.js';
 import { LpInner, type LpWritesOverrides } from './SolanaLpSection';
 import type { LpReaders } from './readers';
+import { figure } from '../../../test/tell';
 import { WhatIfPriceMoves } from './WhatIfPriceMoves';
 import type { TokenSafety } from '../../../lib/solana/lp/tokenSafety';
 import { SOL_QUOTE, USDC_QUOTE, type QuoteCoin } from '../../../lib/solana/lp/quotes';
@@ -151,7 +152,7 @@ beforeEach(() => {
 
 describe('Add liquidity: a part of what the wallet can put in', () => {
   it('offers 25%, 50% and 75% under each box, with no All and no typed percent: Max is beside the box', async () => {
-    const { panel, box, parts } = await openAdd(readers(view()), /Up to 4\.9949 SOL can go in/);
+    const { panel, box, parts } = await openAdd(readers(view()), /You can add up to 4\.9949 SOL\./);
     for (const legend of [SOL_PARTS, TOKEN_PARTS]) {
       expect(within(parts(legend)!).getAllByRole('button').map((b) => b.textContent)).toEqual(['25%', '50%', '75%']);
       for (const b of within(parts(legend)!).getAllByRole('button')) expect(b).toHaveAttribute('aria-pressed', 'false');
@@ -162,14 +163,14 @@ describe('Add liquidity: a part of what the wallet can put in', () => {
     expect(within(panel).getByRole('button', { name: 'Max tokens' })).toBeInTheDocument();
     // Each set sits under its own box: the SOL box, its parts, the token box, its parts.
     expect(follows(box('SOL to add'), parts(SOL_PARTS)!)).toBe(true);
-    expect(follows(parts(SOL_PARTS)!, box('Tokens to add'))).toBe(true);
-    expect(follows(box('Tokens to add'), parts(TOKEN_PARTS)!)).toBe(true);
+    expect(follows(parts(SOL_PARTS)!, box('CORN to add'))).toBe(true);
+    expect(follows(box('CORN to add'), parts(TOKEN_PARTS)!)).toBe(true);
     // Nothing is typed by offering them.
     expect(box('SOL to add')).toHaveValue('');
   });
 
   it('for SOL the part is of what can go in after fees and account deposits, never of the balance', async () => {
-    const { panel, api, box, part, pressed } = await openAdd(readers(view()), /Up to 4\.9949 SOL can go in/);
+    const { panel, api, box, part, pressed } = await openAdd(readers(view()), /You can add up to 4\.9949 SOL\./);
     expect(SPENDABLE).toBe(4_994_916_440n);
     fireEvent.click(part(SOL_PARTS, '50%'));
     // Half of 4.99491644 SOL. Half of the 5 SOL balance would be 2.5.
@@ -178,11 +179,11 @@ describe('Add liquidity: a part of what the wallet can put in', () => {
     expect(pressed(SOL_PARTS)).toEqual(['50%']);
     expect(pressed(TOKEN_PARTS)).toEqual([]);
     // The token box follows the pool, exactly as it does for a typed amount.
-    const followed = box('Tokens to add').value;
+    const followed = box('CORN to add').value;
     expect(Number(followed)).toBeGreaterThan(240);
     fireEvent.change(box('SOL to add'), { target: { value: '1' } });
     fireEvent.change(box('SOL to add'), { target: { value: '2.49745822' } });
-    expect(box('Tokens to add')).toHaveValue(followed);
+    expect(box('CORN to add')).toHaveValue(followed);
 
     fireEvent.click(part(SOL_PARTS, '25%'));
     expect(box('SOL to add')).toHaveValue('1.24872911');
@@ -201,10 +202,10 @@ describe('Add liquidity: a part of what the wallet can put in', () => {
   });
 
   it('the token side: a part of the tokens held, and the SOL box follows the pool', async () => {
-    const { box, part, pressed } = await openAdd(readers(view()), /Up to 4\.9949 SOL can go in/);
+    const { box, part, pressed } = await openAdd(readers(view()), /You can add up to 4\.9949 SOL\./);
     fireEvent.click(part(TOKEN_PARTS, '25%'));
-    expect(box('Tokens to add')).toHaveValue('125');
-    expect(box('Tokens to add')).toHaveAttribute('data-driving', 'true');
+    expect(box('CORN to add')).toHaveValue('125');
+    expect(box('CORN to add')).toHaveAttribute('data-driving', 'true');
     expect(pressed(TOKEN_PARTS)).toEqual(['25%']);
     expect(pressed(SOL_PARTS)).toEqual([]);
     // 125 tokens at 0.01 SOL a token, less the 1% tolerance: a little under 1.25 SOL.
@@ -213,14 +214,14 @@ describe('Add liquidity: a part of what the wallet can put in', () => {
   });
 
   it('a part reads as pressed only while the box still holds exactly that amount', async () => {
-    const { box, part, pressed } = await openAdd(readers(view()), /Up to 4\.9949 SOL can go in/);
+    const { box, part, pressed } = await openAdd(readers(view()), /You can add up to 4\.9949 SOL\./);
     fireEvent.click(part(SOL_PARTS, '50%'));
     expect(pressed(SOL_PARTS)).toEqual(['50%']);
     fireEvent.change(box('SOL to add'), { target: { value: '2.4' } });
     expect(pressed(SOL_PARTS)).toEqual([]);
     // Typing in the other box takes the amount over: nothing stays pressed on this side.
     fireEvent.click(part(SOL_PARTS, '50%'));
-    fireEvent.change(box('Tokens to add'), { target: { value: '10' } });
+    fireEvent.change(box('CORN to add'), { target: { value: '10' } });
     expect(pressed(SOL_PARTS)).toEqual([]);
   });
 
@@ -246,15 +247,15 @@ describe('Add liquidity: a part of what the wallet can put in', () => {
     ['no token account at all', null],
     ['three of the token’s smallest unit', { address: key().toBase58(), amount: 3n }],
   ])('a side with nothing to take a part of (%s) is offered none, and the other side still is', async (_name, token) => {
-    const { parts } = await openAdd(readers(view(), walletOf(SOL_QUOTE, { token })), /Up to 4\.9949 SOL can go in/);
+    const { parts } = await openAdd(readers(view(), walletOf(SOL_QUOTE, { token })), /You can add up to 4\.9949 SOL\./);
     expect(parts(TOKEN_PARTS)).toBeNull();
     expect(parts(SOL_PARTS)).not.toBeNull();
   });
 
   it('four of the smallest unit is enough: a quarter of it is one', async () => {
-    const { box, part } = await openAdd(readers(view(), walletOf(SOL_QUOTE, { token: { address: key().toBase58(), amount: 4n } })), /Up to 4\.9949 SOL can go in/);
+    const { box, part } = await openAdd(readers(view(), walletOf(SOL_QUOTE, { token: { address: key().toBase58(), amount: 4n } })), /You can add up to 4\.9949 SOL\./);
     fireEvent.click(part(TOKEN_PARTS, '25%'));
-    expect(box('Tokens to add')).toHaveValue('0.000001');
+    expect(box('CORN to add')).toHaveValue('0.000001');
   });
 });
 
@@ -262,10 +263,13 @@ describe('Add liquidity: what if the price moves', () => {
   const rowsOf = (note: HTMLElement) => Array.from(note.querySelectorAll('tbody tr')).map((tr) => Array.from(tr.children).map((c) => c.textContent));
 
   it('is on the form, with three rows worked out by the function and one closing line', async () => {
-    const { panel } = await openAdd(readers(view()), /Up to 4\.9949 SOL can go in/);
+    const { panel } = await openAdd(readers(view()), /You can add up to 4\.9949 SOL\./);
     const note = within(panel).getByTestId('lp-price-move');
     expect(within(note).getByRole('heading', { name: 'What if the price moves' })).toBeInTheDocument();
     expect(within(note).getByRole('table', { name: 'What if the price moves' })).toBeInTheDocument();
+    // In view: what a doubling does, said by the dial. The table's rows are one press away.
+    expect(within(note).getByTestId('lp-price-dial-headline')).toBeVisible();
+    expect(within(note).getByTestId('lp-price-dial-headline')).toHaveTextContent('About 5.7% less than holding');
     expect(within(note).getAllByRole('columnheader').map((th) => th.textContent)).toEqual([
       'This token’s price in SOL, against when you added',
       'Your position, against just holding both tokens',
@@ -288,15 +292,20 @@ describe('Add liquidity: what if the price moves', () => {
 
   // Measured on a build, 2026-10-10: above Review, even folded to one line, it pushed the
   // button off the first screen at 1280x800. So it is always open, and always under Review.
-  it('sits under Review and above the long notes, open, so it never pushes Review down', async () => {
-    const { panel } = await openAdd(readers(view()), /Up to 4\.9949 SOL can go in/);
+  it('sits under Review and above the long notes, with its loss in view, so it never pushes Review down', async () => {
+    const { panel } = await openAdd(readers(view()), /You can add up to 4\.9949 SOL\./);
     const note = within(panel).getByTestId('lp-price-move');
     expect(follows(within(panel).getByRole('button', { name: 'Review: add liquidity' }), note)).toBe(true);
     expect(follows(note, within(panel).getByTestId('lp-before-you-add'))).toBe(true);
     expect(note.closest('details')).toBeNull();
+    expect(within(note).getByTestId('lp-price-dial-headline')).toBeVisible();
+    const numbers = within(note).getByText('20% less').closest('details')!;
+    expect(numbers).not.toHaveAttribute('open');
+    fireEvent.click(within(numbers).getByText('The numbers'));
     expect(within(note).getByText('20% less')).toBeVisible();
-    // The line above Review still points down to it.
-    expect(panel).toHaveTextContent('Read the notes under this form before you review.');
+    // The other numbers of an add stand above Review, in view.
+    expect(figure(panel, 'Slippage')).toBe('1%');
+    expect(follows(within(panel).getByTestId('lp-add-figures'), within(panel).getByRole('button', { name: 'Review: add liquidity' }))).toBe(true);
   });
 
   it('names the pool’s own coin', async () => {

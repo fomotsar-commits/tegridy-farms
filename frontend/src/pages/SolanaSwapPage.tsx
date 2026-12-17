@@ -10,11 +10,11 @@ import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { momentWanted } from '../hooks/useMomentShare';
 import { askMoment, momentClip } from '../lib/momentShare';
-import { trackPageView } from '../lib/analytics';
 import { ArtImg } from '../components/ArtImg';
 import { PageArtBackdrop } from '../components/PageArtBackdrop';
 import { FeatureNotDeployed } from '../components/ui/FeatureNotDeployed';
 import { FinePrint } from '../components/ui/FinePrint';
+import { Tell } from '../components/ui/Tell';
 import { CoinName } from '../components/ui/CoinName';
 import { tick } from '../lib/tick';
 import { SolanaProviders } from '../components/solana/SolanaProviders';
@@ -904,7 +904,7 @@ function EarnRail({ onPick }: { onPick: (t: SolToken) => void }) {
       </div>
       {/* One line: how the holder earns, and what the venue takes. The rest is small print. */}
       <p className="text-white/55 text-[11px] mt-1.5">
-        Its SOL value is built to rise with staking rewards.{' '}
+        SOL value built to rise with staking rewards.{' '}
         {isSolanaFeeConfigured() ? `Platform fee: ${SOLANA_MAJOR_PAIR_FEE_BPS / 100}% via Jupiter.` : 'No platform fee.'}
       </p>
       <FinePrint summary="Details">
@@ -963,9 +963,11 @@ function ActivityRail() {
               </div>
             ))
           )}
-          <p className="text-white/55 text-[9px] px-1">
-            Stored in this browser only — trades this venue submitted for this wallet, not full on-chain history.
-          </p>
+          <div className="text-white/55 text-[9px] px-1">
+            <Tell short="This browser only">
+              Stored in this browser only: trades this venue submitted for this wallet, not full on-chain history.
+            </Tell>
+          </div>
         </div>
       )}
     </div>
@@ -1184,7 +1186,7 @@ function DcaTab({ payToken, buyToken, payUsd, shieldWarnings, needsAck, ack, set
         <label className="flex items-start gap-2 mb-3 px-3 py-2.5 rounded-lg cursor-pointer" style={{ background: 'rgba(150,40,40,0.20)', border: '1px solid rgba(255,90,90,0.35)' }}>
           <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} className="mt-0.5 flex-shrink-0" />
           <span className="text-[11px] text-red-200">
-            This pair carries a risk warning (an unverified token, or flagged by Jupiter Shield above). I understand and want to DCA into it anyway.
+            Risky pair (unverified, or flagged by Jupiter Shield above). DCA into it anyway.
           </span>
         </label>
       )}
@@ -1198,7 +1200,7 @@ function DcaTab({ payToken, buyToken, payUsd, shieldWarnings, needsAck, ack, set
       )}
 
       <p className="mt-3 text-center text-white/60 text-[10px]">
-        Deposited up front. Cancel anytime; unspent funds come back. Jupiter requires at least ${DCA_MIN_PER_BUY_USD} per buy.
+        Deposited up front · cancel anytime, unspent comes back · Jupiter min ${DCA_MIN_PER_BUY_USD} per buy
       </p>
       <FinePrint summary="How it works">
         <p>
@@ -1420,7 +1422,7 @@ function LimitTab({ payToken, buyToken, shieldWarnings, needsAck, ack, setAck, o
         <label className="flex items-start gap-2 mb-3 px-3 py-2.5 rounded-lg cursor-pointer" style={{ background: 'rgba(150,40,40,0.20)', border: '1px solid rgba(255,90,90,0.35)' }}>
           <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} className="mt-0.5 flex-shrink-0" />
           <span className="text-[11px] text-red-200">
-            This pair carries a risk warning (an unverified token, or flagged by Jupiter Shield above). I understand and want to place this order anyway.
+            Risky pair (unverified, or flagged by Jupiter Shield above). Place this order anyway.
           </span>
         </label>
       )}
@@ -1867,12 +1869,18 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
   // The island order was opened: it buys a coin our pool wins in our pool, so it needs the swap code too.
   const [islandWantsOwn, setIslandWantsOwn] = useState(false);
   const wantOwnForIsland = useCallback(() => setIslandWantsOwn(true), []);
+  // A swap in our pools is counted once it lands (write/submit.ts) by the tickers this form showed.
+  const ownCount = useCallback(() => {
+    const t = ownTrade.current;
+    return t ? { names: { [t.payCoin.mint]: t.payCoin.symbol, [t.buyCoin.mint]: t.buyCoin.symbol } } : undefined;
+  }, []);
   const venueSwap = useVenueSwap({
     wanted: route.own === 'quoted' || islandWantsOwn,
     programId: route.venue?.kind === 'live' ? route.venue.programId : null,
     onSettled: onOwnSettled,
     onSent: onOwnSent,
     onResolved: requote,
+    count: ownCount,
   });
   // A swap this tab sent whose receipt was kept and that this page is not waiting on (sent
   // before a reload, or its own wait ran out) is asked of the chain by its own signature: on
@@ -2205,7 +2213,9 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
         aggregator,
       };
       // A range pool (shown only once the range program is deployed) has its own builder.
-      return route.isRangePool(pool) ? ready.api.prepareRangeSwap(venueSwap.rpc, ready.gate, args) : ready.api.prepareVenueSwap(venueSwap.rpc, ready.gate, args);
+      // Our pool's coin as the page read it: one off the list is built only for the coin shown (write/venueSwap.ts).
+      const shownCoin = built && !isRangeCandidate(built) && built.view.quote.outside ? built.view.quote : undefined;
+      return route.isRangePool(pool) ? ready.api.prepareRangeSwap(venueSwap.rpc, ready.gate, args) : ready.api.prepareVenueSwap(venueSwap.rpc, ready.gate, { ...args, ...(shownCoin ? { shownCoin } : {}) });
     };
     void venueSwap.flow.prepare(
       async () => {
@@ -2664,7 +2674,12 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
           release: (s) => releaseNote(s, noteScope),
         },
         tx,
-        { words: tradeWords, slippageBps, timeoutMs: SWAP_CONFIRM_TIMEOUT_MS },
+        {
+          words: tradeWords,
+          slippageBps,
+          timeoutMs: SWAP_CONFIRM_TIMEOUT_MS,
+          count: { route: 'jupiter', pay: payToken, buy: buyToken, paid: baseAmount, got: sent.outAmount },
+        },
       );
       if (end.kind === 'not-sent') {
         // Nothing reached the network: the form stands, as the person left it.
@@ -2786,8 +2801,10 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
     {sameToken && <p className="text-amber-300">Pick two different tokens.</p>}
     {quoteFail === 'no-route' && !sameToken && ownNone && <p className="text-amber-300">No route for this pair / amount.</p>}
     {quoteFail === 'no-route' && !sameToken && route.own === 'error' && (
-      <p className="text-amber-300">
-        Our pools could not be read just now, so this is not a statement that the pair cannot be traded.
+      <div className="text-amber-300 flex flex-wrap items-start gap-x-1">
+        <Tell tone="warn" short="Our pools not read">
+          Our pools could not be read just now, so this is not a statement that the pair cannot be traded.
+        </Tell>
         <button
           type="button"
           onClick={() => {
@@ -2799,14 +2816,16 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
         >
           Try again
         </button>
-      </p>
+      </div>
     )}
     {quoteFail === 'unavailable' && !sameToken && (
-      <p className="text-amber-300" data-testid="solana-quote-unavailable">
+      <div className="text-amber-300 flex flex-wrap items-start gap-x-1" data-testid="solana-quote-unavailable">
         {/* With our pool quoting, the trade CAN go ahead: what is missing is the comparison. */}
-        {ownBest
-          ? 'Jupiter could not be asked for a quote just now, so our pool was not compared with it.'
-          : 'Could not get a quote just now. This is not a statement that the pair cannot be traded.'}
+        <Tell tone="warn" short={ownBest ? 'Jupiter not asked: not compared' : 'Quote not read'}>
+          {ownBest
+            ? 'Jupiter could not be asked for a quote just now, so our pool was not compared with it.'
+            : 'Could not get a quote just now. This is not a statement that the pair cannot be traded.'}
+        </Tell>
         <button
           type="button"
           onClick={() => setQuoteAttempt((n) => n + 1)}
@@ -2814,14 +2833,16 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
         >
           Try again
         </button>
-      </p>
+      </div>
     )}
     {amount.trim() !== '' && !baseAmount && !sameToken && <p className="text-amber-300">Enter a valid amount.</p>}
     {insufficient && <p className="text-amber-300">Insufficient {payToken.symbol} balance.</p>}
     {publicKey && payBalance.unread && (
-      <p className="text-amber-300" data-testid="solana-balance-unread">
-        Your {payToken.symbol} balance could not be read just now. This is not a statement that you hold none.
-      </p>
+      <div className="text-amber-300" data-testid="solana-balance-unread">
+        <Tell tone="warn" short={`${payToken.symbol} balance not read`}>
+          Your {payToken.symbol} balance could not be read just now. This is not a statement that you hold none.
+        </Tell>
+      </div>
     )}
     {shieldWarnings.map((w, i) => (
       <p key={`sh-${i}`} className={`flex items-start gap-1 ${shieldIsAlarming(w, w.mint) ? 'text-red-300' : 'text-white/50'}`}>
@@ -3183,8 +3204,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
               <label className="flex items-start gap-2 px-3 py-2.5 rounded-lg cursor-pointer" style={{ background: 'rgba(150,40,40,0.20)', border: '1px solid rgba(255,90,90,0.35)' }}>
                 <input type="checkbox" checked={ack} onChange={(e) => onAck(e.target.checked)} className="mt-0.5 flex-shrink-0" />
                 <span className="text-[11px] text-red-200">
-                  This pair carries a risk warning (an unverified token, or flagged by Jupiter Shield above).
-                  It could be a scam or have transfer restrictions. I understand and want to swap anyway.
+                  Risky pair (unverified, or flagged by Jupiter Shield above): may be a scam or block transfers. Swap anyway.
                 </span>
               </label>
             )}
@@ -3293,10 +3313,12 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
               )}
               {/* A coin that neither Jupiter nor the chain could name: the form is on another pair, and says so. */}
               {!home && linkMissed && (
-                <p role="status" data-testid="solana-link-miss" className="text-amber-300/90 text-[11px] [overflow-wrap:anywhere]">
-                  {linkMissed.from === 'link' ? 'The coin in this link' : 'This room’s coin'} ({linkMissed.mint}) could not be looked up on Jupiter or on the chain, so this form
-                  opened on {payToken.symbol} / {buyToken.symbol}.
-                </p>
+                <div role="status" data-testid="solana-link-miss" className="text-amber-300/90 text-[11px] [overflow-wrap:anywhere]">
+                  <Tell tone="warn" short={`Coin not found: showing ${payToken.symbol} / ${buyToken.symbol}`}>
+                    {linkMissed.from === 'link' ? 'The coin in this link' : 'This room’s coin'} ({linkMissed.mint}) could not be looked up on Jupiter or on the chain, so this form
+                    opened on {payToken.symbol} / {buyToken.symbol}.
+                  </Tell>
+                </div>
               )}
             </div>
             {publicKey ? (
@@ -3607,8 +3629,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
             >
               <input type="checkbox" checked={ack} onChange={(e) => onAck(e.target.checked)} className="mt-0.5 flex-shrink-0" />
               <span className="text-[11px] text-red-200">
-                This pair carries a risk warning (an unverified token, or flagged by Jupiter Shield above).
-                It could be a scam or have transfer restrictions. I understand and want to swap anyway.
+                Risky pair (unverified, or flagged by Jupiter Shield above): may be a scam or block transfers. Swap anyway.
               </span>
             </label>
           )}
@@ -3668,7 +3689,7 @@ export function SolanaSwapInner({ home = false, sheet = false }: { home?: boolea
               ? 'No platform fee is charged here today.'
               : feeWaived
                 ? 'No platform fee on this route.'
-                : `A ${SOLANA_PLATFORM_FEE_BPS / 100}% platform fee applies on pairs that include SOL, USDC or USDT, and ${SOLANA_MAJOR_PAIR_FEE_BPS / 100}% between SOL, USDC, USDT and staked SOL.`}
+                : `Platform fee: ${SOLANA_PLATFORM_FEE_BPS / 100}% on pairs with SOL, USDC or USDT; ${SOLANA_MAJOR_PAIR_FEE_BPS / 100}% among those and staked SOL.`}
               </>
             )}
           </p>
@@ -3730,7 +3751,6 @@ const ownSwapOut = (s: TxSummary | undefined): bigint | null => ownSwapView(s)?.
 
 export default function SolanaSwapPage() {
   usePageTitle('Solana Swap', 'Swap Solana tokens on memetics.finance, through our own pools or Jupiter.');
-  useEffect(() => { trackPageView('solana-swap'); }, []);
 
   // The surface is gated on the SWAP being available, not on the venue having
   // somewhere to send a fee — see isSolanaSwapLive(). The branch is kept (rather

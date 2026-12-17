@@ -1,6 +1,7 @@
 import { getTxUrl } from '../../lib/explorer';
 import { formatTimeAgo } from '../../lib/formatting';
 import type { SwapHold } from '../../hooks/useSwapHold';
+import { Tell } from '../ui/Tell';
 
 /** The surface's own words: a swap form swaps, an order or a quick buy buys, a stake form stakes. */
 // One hold serves every surface, so the earlier thing may be another kind: no risk line says "again".
@@ -37,6 +38,7 @@ export function PendingSwapNotice({ hold, chainId, act = 'swap', className = '' 
   const asked = hold.asked.slice(0, ROWS);
   // Every one of them answered, and none of the answers says whether it went.
   const answered = asked.length > 0 && asked.every((a) => a.unclear);
+  const askedShort = answered ? 'Wallet answered unclearly: it may still go through' : 'No answer seen from your wallet';
   const askedWhy = answered
     ? 'Your wallet answered with an error that does not say whether the swap was sent, so it may still go through.'
     : 'We asked your wallet to confirm a swap and have not seen the answer, so we cannot tell whether it was sent.';
@@ -57,9 +59,16 @@ export function PendingSwapNotice({ hold, chainId, act = 'swap', className = '' 
       {rows.length > 0 ? (
         <p className="text-[12px] leading-snug text-white/85">{`${words.risk} ${words.stays} until ${until}.`}</p>
       ) : (
-        <p className="text-[12px] leading-snug text-white/85">{`${askedWhy} ${words.risk} ${words.stays} until you have checked your wallet.`}</p>
+        <>
+          <Tell tone="warn" short={askedShort}>{askedWhy}</Tell>
+          <p className="text-[12px] leading-snug text-white/85">{`${words.risk} ${words.stays} until you have checked your wallet.`}</p>
+        </>
       )}
-      {hold.look === 'mined' && <p className="text-[12px] leading-snug text-white/75">{`It is on chain, but we could not read yet whether it went through. Check it on the explorer before you ${words.verb} again.`}</p>}
+      {hold.look === 'mined' && (
+        <Tell tone="warn" short={`On chain, result not read: check before you ${words.verb} again`}>
+          {`It is on chain, but we could not read yet whether it went through. Check it on the explorer before you ${words.verb} again.`}
+        </Tell>
+      )}
       {hold.look === 'unread' && <p className="text-[12px] leading-snug text-white/75">{unanswered}</p>}
       {rows.length > 0 && (
         <ul>
@@ -96,11 +105,13 @@ export function PendingSwapNotice({ hold, chainId, act = 'swap', className = '' 
       >
         {`I checked my wallet, ${words.release}`}
       </button>
-      <p className="text-[11px] leading-snug text-white/65">
-        {rows.length > 0
-          ? `This button only turns ${words.back} back on. It does not cancel that ${hold.noun}. ${stillThere}`
-          : `This button only turns ${words.back} back on. If your wallet is still asking about that swap, answer it there first. If you confirmed it, wait until your wallet shows it confirmed before you ${words.verb} again.`}
-      </p>
+      <div className="text-[11px] leading-snug text-white/65">
+        <Tell short={rows.length > 0 ? `Only turns ${words.back} back on: it cancels nothing` : `Only turns ${words.back} back on: answer your wallet first`}>
+          {rows.length > 0
+            ? `This button only turns ${words.back} back on. It does not cancel that ${hold.noun}. ${stillThere}`
+            : `This button only turns ${words.back} back on. If your wallet is still asking about that swap, answer it there first. If you confirmed it, wait until your wallet shows it confirmed before you ${words.verb} again.`}
+        </Tell>
+      </div>
     </div>
   );
 }

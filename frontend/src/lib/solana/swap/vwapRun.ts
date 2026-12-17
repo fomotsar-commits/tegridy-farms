@@ -14,7 +14,7 @@
 
 import type { VersionedTransaction } from '@solana/web3.js';
 import { LATE_SIGN_MS, RETRY_MS, advance, nextAction, withSlice, type VwapOrder } from './vwapOrder';
-import { settleSlice, trySlice, type SettleDeps, type SliceDeps } from './vwapSlice';
+import { settleSlice, trySlice, type SettleDeps, type SliceAmounts, type SliceDeps } from './vwapSlice';
 import type { WalletSwapEnd } from './walletSwapSend';
 
 /** The longest the loop sleeps between looks: a Stop or a reopened page is picked up within this. */
@@ -43,7 +43,7 @@ export interface RunEnv {
   signed(tx: VersionedTransaction): { signature: string | null; blockhash: string | null };
   /** Everything a slice reads, and the send: `sign` is the guarded signer, `onSent` runs once a signature exists. */
   slice: Omit<SliceDeps, 'send'> & {
-    send(b64: string, words: string, sign: (tx: VersionedTransaction) => Promise<VersionedTransaction>, onSent: (signature: string) => void): Promise<WalletSwapEnd>;
+    send(b64: string, words: string, sign: (tx: VersionedTransaction) => Promise<VersionedTransaction>, onSent: (signature: string) => void, amounts: SliceAmounts): Promise<WalletSwapEnd>;
   };
   settle: SettleDeps;
   /** What the wallet received in a landed transaction, read from the chain; null when it cannot say. */
@@ -108,7 +108,7 @@ export async function sendSlice(env: RunEnv, o: VwapOrder, k: number, amount: bi
   };
   const release = env.holdReload();
   try {
-    const r = await trySlice({ ...env.slice, send: (b64, words, onSent) => env.slice.send(b64, words, guardedSign, onSent) }, o, amount, (signature, quotedOut) => {
+    const r = await trySlice({ ...env.slice, send: (b64, words, onSent, amounts) => env.slice.send(b64, words, guardedSign, onSent, amounts) }, o, amount, (signature, quotedOut) => {
       // The signature is already kept (guardedSign); its note is written now: the quote's amount joins it.
       update(env, id, (x) => withSlice(x, k, { state: 'unconfirmed', sig: signature, sentAt: x.slices[k]?.sentAt ?? env.now(), got: quotedOut, gotExact: false }));
     });

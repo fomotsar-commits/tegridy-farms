@@ -24,7 +24,6 @@
 export const DEFAULT_LIMITS = Object.freeze({ silentMin: 10, minSol: 0.1, failuresPerHour: 3, bandMin: 30 });
 export const REMIND_MS = 6 * 3600 * 1000;
 export const TELEGRAM_MAX_CHARS = 4000;
-const STATE_RE = /<!-- keeper-alert-state (\{[^\n]*?\}) -->/;
 
 const LIMIT_VARS = [
   ['silentMin', 'KEEPER_ALERT_SILENT_MIN'],
@@ -131,13 +130,16 @@ export function notifyPlan({ problems, previous, now, remindMs = REMIND_MS }) {
   return { send: false, kind: 'none', keys };
 }
 
-/** The alarm's state, as one line kept in the alert issue's body. */
-export function stateMarker(keys, at) {
-  return `<!-- keeper-alert-state ${JSON.stringify({ keys: [...keys].sort(), at })} -->`;
+/**
+ * The alarm's state, as one line kept in the alert issue's body. `label` is the issue's label:
+ * the swap alarm (swapBuild.mjs) keeps its own issue with the same rules.
+ */
+export function stateMarker(keys, at, label = 'keeper-alert') {
+  return `<!-- ${label}-state ${JSON.stringify({ keys: [...keys].sort(), at })} -->`;
 }
 
-export function parseState(body) {
-  const m = typeof body === 'string' ? body.match(STATE_RE) : null;
+export function parseState(body, label = 'keeper-alert') {
+  const m = typeof body === 'string' && /^[a-z-]+$/.test(label) ? body.match(new RegExp(`<!-- ${label}-state (\\{[^\\n]*?\\}) -->`)) : null;
   if (!m) return null;
   try {
     const s = JSON.parse(m[1]);
@@ -168,11 +170,11 @@ const CHAT_RE = /^(-?\d{1,20}|@[A-Za-z0-9_]{5,32})$/;
  * One Telegram message: 'sent', 'refused', 'unsent' or 'not-configured'. The token is in the
  * URL, so nothing it could appear in (the URL, a fetch error's message) is ever printed.
  */
-export async function sendTelegram({ token, chat, text, fetchImpl = fetch, log = console.log }) {
+export async function sendTelegram({ token, chat, text, fetchImpl = fetch, log = console.log, label = 'keeper-alert' }) {
   const t = String(token ?? '').trim();
   const c = String(chat ?? '').trim();
   if (!TOKEN_RE.test(t) || !CHAT_RE.test(c)) {
-    log('::warning title=No Telegram::TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set (or not a bot token and a chat id), so no Telegram was sent: the keeper-alert issue carries the alarm.');
+    log(`::warning title=No Telegram::TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set (or not a bot token and a chat id), so no Telegram was sent: the ${label} issue carries the alarm.`);
     return 'not-configured';
   }
   try {
@@ -189,7 +191,7 @@ export async function sendTelegram({ token, chat, text, fetchImpl = fetch, log =
     }
     return 'sent';
   } catch {
-    log('::warning title=Telegram did not answer::The alert was not delivered to Telegram; the keeper-alert issue carries it.');
+    log(`::warning title=Telegram did not answer::The alert was not delivered to Telegram; the ${label} issue carries it.`);
     return 'unsent';
   }
 }

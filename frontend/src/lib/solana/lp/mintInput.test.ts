@@ -5,17 +5,12 @@
 // so a coin added there is named here too.
 import { describe, it, expect } from 'vitest';
 import { parseMintInput } from './mintInput';
-import { QUOTE_COINS } from './quotes';
 import { WSOL_MINT } from './tokenSafety';
 
 describe('parseMintInput', () => {
-  it('SOL itself: refused, naming every pairing coin', () => {
+  it('SOL itself: refused, pointing to the other token', () => {
     const r = parseMintInput(` ${WSOL_MINT} `);
-    expect(r).toEqual({
-      ok: false,
-      reason: 'That is SOL itself. Pools here pair a token with SOL, USDC, BAYLA, BOBO, SOY, BRAINLET or RIZZ: paste the other token.',
-    });
-    for (const q of QUOTE_COINS) expect(r.ok ? '' : r.reason).toContain(q.symbol);
+    expect(r).toEqual({ ok: false, reason: 'That is SOL itself. Paste the other token, then pair it with SOL.' });
   });
 
   it('a token’s mint passes; an empty box and a non-address are each told why', () => {

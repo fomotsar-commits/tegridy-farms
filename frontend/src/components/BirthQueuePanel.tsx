@@ -9,6 +9,7 @@
 // birth, its attempt count, and the exact error — including the ones that succeeded, so
 // an empty pending list is legible as "all delivered" rather than "nothing ever tried".
 
+import { Tell } from './ui/Tell';
 import { useCallback, useState } from 'react';
 import {
   readBirthQueue,
@@ -18,6 +19,7 @@ import {
   type BirthQueueItem,
 } from '../lib/launcher/birthNotify';
 import { CardArt } from './ui/CardArt';
+import { FinePrint } from './ui/FinePrint';
 
 function ago(ms: number): string {
   const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
@@ -64,11 +66,11 @@ export function BirthQueuePanel() {
         <h2 className="heading-luxury text-lg text-white tracking-tight">Birth notifications</h2>
         <span className="text-[10px] uppercase tracking-[0.16em] text-white/45">Jungle Bay Island · enrollment</span>
       </div>
-      <p className="text-white/55 text-[12px] leading-relaxed mb-4 max-w-2xl">
-        Every token launched here is announced to the island so its Heat is measured from birth rather than
-        after a ninety-day wait. A launch never waits on this: if the island is unreachable the birth stays
-        queued and retries, and the chain plus the token&apos;s JSON record remain the backfill truth.
-      </p>
+      <Tell className="mb-4 max-w-2xl" short="Each launch is announced to the island, so its Heat counts from birth.">
+        Without it a new token&apos;s Heat would start after a ninety-day wait. A launch never waits on this: if the
+        island is unreachable the birth stays queued and retries, and the chain plus the token&apos;s JSON record
+        remain the backfill truth.
+      </Tell>
 
       <div className="flex flex-wrap items-center gap-3 mb-4">
         <Stat label="Pending" value={summary.pending} color={STATUS_COLOR.pending} />
@@ -84,10 +86,15 @@ export function BirthQueuePanel() {
       </div>
 
       {items.length === 0 ? (
-        <p className="text-white/45 text-[12.5px]">
-          No births have been queued in this browser. The queue is per-browser by design — a launch made
-          elsewhere is not missing, it is simply not visible from here.
-        </p>
+        <div className="text-white/45 text-[12.5px]">
+          <p className="m-0">No births queued in this browser.</p>
+          <FinePrint summary="Per browser">
+            <p>
+              No births have been queued in this browser. The queue is per-browser by design — a launch made
+              elsewhere is not missing, it is simply not visible from here.
+            </p>
+          </FinePrint>
+        </div>
       ) : (
         <ul className="space-y-2">
           {items.map((i) => (

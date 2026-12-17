@@ -133,7 +133,7 @@ export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChai
       {/* Self-gated states — honest, never a fake number. */}
       {isNativeSell ? (
         <p className="mt-2 text-[10px] text-amber-300" style={{ textShadow: '0 1px 3px rgba(0,0,0,0.8)' }}>
-          CoW sells ERC-20s. Wrap ETH to WETH (Liquidity tab) to route this trade through CoW.
+          CoW sells WETH, not ETH. Wrap it first (Liquidity tab).
         </p>
       ) : !isConnected ? (
         <p className="mt-2 text-[10px] text-white/60">Connect your wallet to price a CoW swap.</p>

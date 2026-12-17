@@ -14,62 +14,12 @@
 // It holds no heartbeat secret: reading needs none, and it never posts one.
 
 import { pathToFileURL } from 'node:url';
+import { alertIssue } from './lib/alertIssue.mjs';
 import { alertText, judge, limitsFrom, notifyPlan, parseState, sendTelegram, stateMarker } from './lib/keeperHeartbeat.mjs';
 
 const LABEL = 'keeper-alert';
 const TITLE = 'Price robot needs attention';
 const MAX_BODY_BYTES = 256 * 1024;
-
-function github({ env, fetchImpl, log }) {
-  const token = String(env.GH_TOKEN ?? env.GITHUB_TOKEN ?? '').trim();
-  const repo = String(env.GITHUB_REPOSITORY ?? '').trim();
-  if (!token || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return null;
-  const api = String(env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '');
-  const call = async (method, path, body) => {
-    const res = await fetchImpl(`${api}/repos/${repo}${path}`, {
-      method,
-      headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'content-type': 'application/json', 'x-github-api-version': '2022-11-28' },
-      body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(20_000),
-    });
-    const text = await res.text();
-    return { status: res.status, json: text ? JSON.parse(text) : null };
-  };
-  const warn = (what, e) => log(`::warning title=keeper-alert issue::${what} failed (${e instanceof Error ? e.message.slice(0, 120) : String(e)}): the alarm itself is unaffected.`);
-  return {
-    async openAlert() {
-      const r = await call('GET', `/issues?labels=${LABEL}&state=open&per_page=10`);
-      if (r.status !== 200 || !Array.isArray(r.json)) throw new Error(`HTTP ${r.status}`);
-      const it = r.json.find((i) => !i.pull_request);
-      return it ? { number: it.number, body: it.body ?? '' } : null;
-    },
-    async open(body) {
-      try {
-        await call('POST', '/labels', { name: LABEL, color: 'B60205', description: 'The price robot needs attention (keeperWatch.mjs)' });
-        const r = await call('POST', '/issues', { title: TITLE, body, labels: [LABEL] });
-        if (r.status !== 201) throw new Error(`HTTP ${r.status}`);
-      } catch (e) {
-        warn('Opening the issue', e);
-      }
-    },
-    async update(number, body, comment) {
-      try {
-        await call('PATCH', `/issues/${number}`, { body });
-        await call('POST', `/issues/${number}/comments`, { body: comment });
-      } catch (e) {
-        warn('Updating the issue', e);
-      }
-    },
-    async close(number, comment) {
-      try {
-        await call('POST', `/issues/${number}/comments`, { body: comment });
-        await call('PATCH', `/issues/${number}`, { state: 'closed' });
-      } catch (e) {
-        warn('Closing the issue', e);
-      }
-    },
-  };
-}
 
 async function readHeartbeat(site, fetchImpl) {
   let status = null;
@@ -95,7 +45,7 @@ export async function run({ env = process.env, fetchImpl = fetch, now = Date.now
   const { status, body } = await readHeartbeat(site, fetchImpl);
   const { problems, facts } = judge({ status, body, now: t, limits });
 
-  const gh = github({ env, fetchImpl, log });
+  const gh = alertIssue({ env, fetchImpl, log, label: LABEL, title: TITLE, description: 'The price robot needs attention (keeperWatch.mjs)' });
   let open = null;
   let issueRead = !!gh;
   if (gh) {
