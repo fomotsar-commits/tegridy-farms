@@ -756,6 +756,26 @@ describe('a wallet that never answered the page', () => {
       expect((await navigator.locks.query()).held).toHaveLength(0);
     });
 
+    it.each([
+      ['rejects the request', () => Promise.reject(new DOMException('denied', 'SecurityError'))],
+      ['throws on the request', () => { throw new TypeError('not allowed here'); }],
+      [
+        'runs the ask and then rejects',
+        (name: string, _opts: unknown, ask: (lock: { name: string }) => unknown) => {
+          void ask({ name });
+          return Promise.reject(new DOMException('gone', 'AbortError'));
+        },
+      ],
+    ])('asks the wallet once, as before, when the browser %s', async (_, request) => {
+      Object.defineProperty(navigator, 'locks', {
+        value: { request, query: () => Promise.resolve({ held: [], pending: [] }) },
+        configurable: true,
+      });
+      await freshPage();
+      await press();
+      expect(h.send).toHaveBeenCalledTimes(1);
+    });
+
     it('does not take a second press on this very page for another tab, while the browser is slow to grant the lock', async () => {
       const real = navigator.locks;
       const slow = {

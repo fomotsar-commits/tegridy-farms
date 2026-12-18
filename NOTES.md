@@ -26,7 +26,7 @@ designed), press its button while tab 1's request is still open, pay in tab 2, a
 merchant got 2. Storage cannot say the first page is alive; only the browser knows.
 
 **Do:** have the page that asks the wallet hold a Web Lock for that invoice until the wallet answers
-(`holdAskLock` in `lib/commerce/sentPayments.ts`). The browser lets the lock go when the tab closes or
+(`askUnderLock` in `lib/commerce/sentPayments.ts`). The browser lets the lock go when the tab closes or
 reloads, so a held lock means a live page is waiting. The button asks `ifAvailable` and does nothing
 but say so while it is held. Judge the page's own picture too: a release pressed when storage has
 already changed (another tab noted its hash) acts on a state that is gone, so it does nothing. A
@@ -43,6 +43,15 @@ view, and measure "on screen" against the bar's top edge, not the screen's. A pa
 only when told is never told by the browser's page cache: on a press that finds storage ahead of
 the page, read again. In a unit test let the page's opening reads land first, or their redraw hides
 the stale page. WebKit can show a tab the lock gone before that tab's copy of storage has the payment.
+
+**A guard that one button reads is not a guard** (Fable read of #1511, A2 and A3): Pay never looked at
+the lock, so two tabs pressing within a few milliseconds each read storage empty and each asked the
+wallet (5 of 6 trials in Chromium, 6 of 6 in WebKit), and with storage blocked a second tab offered
+Pay for as long as the first asked. Take the lock inside the press that asks (`askUnderLock`,
+`ifAvailable`), ask the wallet only while holding it, and read storage once more once it is held:
+only the holder is between its own check and its own mark. A refused press draws the line the
+release button draws. In a test, hold back one page's storage write (spy on `Storage.prototype.setItem`)
+or two pages of one jsdom see each other at once and the race cannot happen.
 
 ## 2026-12-17: a paid invoice read "not paid", and a lapsed one stayed payable, because two rules judged the same moment from different clocks
 
