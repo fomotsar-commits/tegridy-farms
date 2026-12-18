@@ -86,8 +86,29 @@ export function recordSentPayment(key: string, hash: string): void {
 const lockName = (key: string): string => `${key}:asking`;
 const locks = (): LockManager | undefined => (typeof navigator === 'undefined' ? undefined : navigator.locks);
 
-export function holdAskLock(key: string, answered: Promise<unknown>): void {
-  void locks()?.request(lockName(key), () => answered.then(() => undefined, () => undefined));
+/**
+ * Runs `ask` holding the invoice's lock until it settles, or calls `refused` and runs nothing when a
+ * page already holds it. Storage cannot do this: two tabs pressing together each read it empty.
+ * A browser without Web Locks, or one that refuses them, runs `ask` as before.
+ */
+export function askUnderLock(key: string, ask: () => Promise<unknown>, refused: () => void): void {
+  const manager = locks();
+  const alone = () => void ask();
+  if (!manager) return alone();
+  let begun = false;
+  try {
+    manager
+      .request(lockName(key), { ifAvailable: true }, (lock) => {
+        begun = true;
+        if (lock === null) return refused();
+        return ask().then(() => undefined, () => undefined);
+      })
+      .catch(() => {
+        if (!begun) alone();
+      });
+  } catch {
+    alone();
+  }
 }
 
 /** True while a page of this browser, not closed, is waiting on the wallet's answer for this invoice. */

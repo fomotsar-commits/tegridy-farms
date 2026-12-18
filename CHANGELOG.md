@@ -7,6 +7,10 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-18
+
+- Checkout: two tabs of one payment page can no longer ask your wallet to pay at the same moment. A tab that cannot ask, because another tab is already asking, says so under the Pay button.
+
 ### 2026-12-17
 
 - Checkout: while one tab of the page is still waiting for your wallet to answer, a second tab no longer lets you say you checked your wallet, so the two tabs cannot ask your wallet for the same payment twice.
