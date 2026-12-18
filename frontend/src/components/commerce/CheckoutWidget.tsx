@@ -25,9 +25,9 @@ import { paymentLinkUrl } from '../../lib/commerce/paymentLink';
 import {
   anotherTabIsAsking,
   askLockIsHeld,
+  askUnderLock,
   clearAsk,
   forgetSentPayment,
-  holdAskLock,
   isAsking,
   markAsked,
   markAskUnclear,
@@ -312,36 +312,54 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
   const holdsEnough = invoice !== null && balance.kind === 'read' && balance.value >= invoice.settleAmount;
   const knownShort = invoice !== null && balance.kind === 'read' && balance.value < invoice.settleAmount;
 
-  function payNow() {
+  function payNow(button: HTMLElement) {
     if (!invoice || !address || !sentKey || isAsking(sentKey) || readAsk(sentKey) !== null) return;
     // The plan's clock is from when it was built: a page that slept can be pressed after the invoice lapsed.
     if (invoiceLifecycle(invoice, Math.floor(Date.now() / 1000)) !== 'open') return quote.refresh();
-    // Asked again right here: another tab may have paid since this button was drawn.
-    const out = readSentPayment(sentKey);
-    if (out !== null && !(out === hash && noMoneyMoved)) return;
-    letGo();
-    setPressedKey(sentKey);
-    // Noted from the promise, which still answers when the page has been left.
+    // Whether storage lets this debt be asked for now: another tab may have paid since this button was drawn.
+    const mayAsk = () => {
+      const out = readSentPayment(sentKey);
+      return readAsk(sentKey) === null && (out === null || (out === hash && noMoneyMoved));
+    };
+    if (!mayAsk()) return;
+    // Taken here and now, so a second press on this page never reaches the lock as another tab's.
     setAsking(sentKey, true);
-    const ask = markAsked(sentKey);
-    const answered = writeContractAsync({
-      address: invoice.settleToken,
-      abi: ERC20_ABI,
-      functionName: 'transfer',
-      // The INVOICE amount. Never a balance, never a quote output.
-      args: [invoice.merchant, invoice.settleAmount],
-      chainId: invoice.chainId,
-    })
-      .then(
-        (sentHash) => {
-          recordSentPayment(sentKey, sentHash);
-          clearAsk(sentKey, ask);
-        },
-        (e) => (nothingWasSent(e) ? clearAsk(sentKey, ask) : markAskUnclear(sentKey, ask)),
-      )
-      .finally(() => setAsking(sentKey, false));
-    // Other tabs can tell this one is still waiting for as long as it is open.
-    holdAskLock(sentKey, answered);
+    askUnderLock(
+      sentKey,
+      () => {
+        // Only the page holding the lock is between its check and its mark: look once more.
+        if (!mayAsk()) {
+          setAsking(sentKey, false);
+          return Promise.resolve();
+        }
+        letGo();
+        setPressedKey(sentKey);
+        const ask = markAsked(sentKey);
+        // Noted from the promise, which still answers when the page has been left.
+        return writeContractAsync({
+          address: invoice.settleToken,
+          abi: ERC20_ABI,
+          functionName: 'transfer',
+          // The INVOICE amount. Never a balance, never a quote output.
+          args: [invoice.merchant, invoice.settleAmount],
+          chainId: invoice.chainId,
+        })
+          .then(
+            (sentHash) => {
+              recordSentPayment(sentKey, sentHash);
+              clearAsk(sentKey, ask);
+            },
+            (e) => (nothingWasSent(e) ? clearAsk(sentKey, ask) : markAskUnclear(sentKey, ask)),
+          )
+          .finally(() => setAsking(sentKey, false));
+      },
+      () => {
+        // Another page is asking its wallet for this invoice: this one asks nothing and says so.
+        setAsking(sentKey, false);
+        setRefused({ button });
+        setStillAskingFor(readAsk(sentKey) ?? '');
+      },
+    );
   }
 
   /** Stop judging the payment that was out. */
@@ -523,6 +541,25 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
   const unanswered = askMark !== null && !asked && !spent && !proofLink;
   // The button stays, disabled, while a payment is being answered, and goes once one is out.
   const offerPay = canPay && !unanswered && (waiting || !spent);
+  // Drawn right under the button that was refused, Pay or "I checked my wallet".
+  const stillWaiting = (
+    <div role="status" data-still-waiting className="mt-2">
+      <p className="text-[12px] leading-relaxed text-amber-200/90">
+        The tab where you pressed Pay is still waiting for your wallet. Approve or refuse the request in your wallet and
+        this page updates by itself.
+      </p>
+      <FinePrint
+        summary="My wallet shows no request"
+        onToggle={(e) => {
+          if (e.currentTarget.open) bringIntoView(e.currentTarget, { block: 'nearest' });
+        }}
+      >
+        <p>
+          If your wallet shows no payment either, close the tab where you pressed Pay, then press the button above again.
+        </p>
+      </FinePrint>
+    </div>
+  );
   const release = (label: string) => (
     <>
       <button
@@ -532,25 +569,7 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
       >
         {label}
       </button>
-      {waitsElsewhere ? (
-        <div role="status" data-still-waiting className="mt-2">
-          <p className="text-[12px] leading-relaxed text-amber-200/90">
-            The tab where you pressed Pay is still waiting for your wallet. Approve or refuse the request in your wallet
-            and this page updates by itself.
-          </p>
-          <FinePrint
-            summary="My wallet shows no request"
-            onToggle={(e) => {
-              if (e.currentTarget.open) bringIntoView(e.currentTarget, { block: 'nearest' });
-            }}
-          >
-            <p>
-              If your wallet shows no payment either, close the tab where you pressed Pay, then press the button above
-              again.
-            </p>
-          </FinePrint>
-        </div>
-      ) : null}
+      {waitsElsewhere ? stillWaiting : null}
     </>
   );
 
@@ -735,7 +754,7 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
               </p>
               <button
                 type="button"
-                onClick={payNow}
+                onClick={(e) => payNow(e.currentTarget)}
                 disabled={waiting}
                 className="btn-primary mt-3 min-h-11 px-5 py-2 text-[13px]"
               >
@@ -745,6 +764,7 @@ export function CheckoutWidget({ invoiceId, link, fetchImpl }: CheckoutWidgetPro
                     ? 'Waiting for the chain…'
                     : 'Pay the exact amount'}
               </button>
+              {waitsElsewhere && !spent ? stillWaiting : null}
             </>
           ) : null}
 

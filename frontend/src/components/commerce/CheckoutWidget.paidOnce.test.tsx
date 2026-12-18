@@ -2,7 +2,7 @@
 // payment confirms, after a reload or leaving the page, or beside a tab that already paid it.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import {
   CallExecutionError,
@@ -659,6 +659,121 @@ describe('a wallet that never answered the page', () => {
       await act(() => new Promise((seen) => setTimeout(seen, 2300)));
       expect(screen.getByText(/still waiting for your wallet/i)).toBeInTheDocument();
       expect(payButton()).toBeNull();
+    });
+  });
+
+  describe('Pay beside another tab', () => {
+    let locks: ReturnType<typeof browserLocks>;
+    beforeEach(() => {
+      locks = browserLocks();
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      locks.remove();
+    });
+
+    const waitingElsewhere = (view: { container: HTMLElement }) =>
+      within(view.container).findByText(/the tab where you pressed pay is still waiting for your wallet/i);
+    const payOf = (view: { container: HTMLElement }) =>
+      within(view.container).findByRole('button', { name: /pay the exact amount/i });
+
+    /** Writes another tab has made and this page cannot see yet, until `land`. */
+    function laggingStorage() {
+      const real = Storage.prototype.setItem;
+      const unseen: Array<() => void> = [];
+      const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+        unseen.push(() => real.call(this, k, v));
+      });
+      return {
+        land() {
+          spy.mockRestore();
+          unseen.splice(0).forEach((write) => write());
+        },
+      };
+    }
+
+    it('asks the wallet once when two tabs press Pay before either can see the other', async () => {
+      heldAnswer();
+      const one = await freshPage();
+      const two = await freshPage();
+      const [payOne, payTwo] = [await payOf(one), await payOf(two)];
+      const storage = laggingStorage();
+      await act(async () => {
+        fireEvent.click(payOne);
+        fireEvent.click(payTwo);
+      });
+      expect(h.send).toHaveBeenCalledTimes(1);
+      // The tab that was refused says why, and is not left looking as if its own wallet was asked.
+      expect(await waitingElsewhere(two)).toBeInTheDocument();
+      expect(within(two.container).queryByRole('button', { name: /confirm in your wallet/i })).toBeNull();
+      storage.land();
+      expect(localStorage.length).toBe(1);
+    });
+
+    it('asks once in a browser that keeps no notes, and says why the other tab cannot pay', async () => {
+      heldAnswer();
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('QuotaExceededError');
+      });
+      const one = await freshPage();
+      const two = await freshPage();
+      await act(async () => {
+        fireEvent.click(await payOf(one));
+      });
+      await act(async () => {
+        fireEvent.click(await payOf(two));
+      });
+      expect(h.send).toHaveBeenCalledTimes(1);
+      expect(await waitingElsewhere(two)).toBeInTheDocument();
+      // That tab closes: its lock goes, the line goes with it, and this tab is not stuck.
+      locks.leave();
+      await waitFor(() => expect(within(two.container).queryByText(/still waiting for your wallet/i)).toBeNull(), {
+        timeout: 4000,
+      });
+      expect(await payOf(two)).toBeEnabled();
+    });
+
+    it('sends nothing when another tab marks its ask in the moment before this one holds the lock', async () => {
+      const key = sentPaymentKey(invoice());
+      const view = await freshPage();
+      const pay = await payOf(view);
+      locks.beforeCheck = () => localStorage.setItem(`${key}:asked`, 'another-tab');
+      await act(async () => {
+        fireEvent.click(pay);
+      });
+      expect(h.send).not.toHaveBeenCalled();
+      expect(localStorage.getItem(`${key}:asked`)).toBe('another-tab');
+      expect(await screen.findByText(/have not seen the answer/i)).toBeInTheDocument();
+    });
+
+    it('asks the wallet when no other tab holds the lock, and lets the lock go when the wallet answers', async () => {
+      const answer = heldAnswer();
+      await freshPage();
+      await press();
+      expect(h.send).toHaveBeenCalledTimes(1);
+      expect((await navigator.locks.query()).held).toHaveLength(1);
+      await act(async () => answer.resolve(HASH));
+      expect((await navigator.locks.query()).held).toHaveLength(0);
+    });
+
+    it('does not take a second press on this very page for another tab, while the browser is slow to grant the lock', async () => {
+      const real = navigator.locks;
+      const slow = {
+        query: real.query,
+        request: (name: string, opts: object, cb: (lock: { name: string } | null) => unknown) =>
+          new Promise((resolve) => setTimeout(() => resolve(real.request(name, opts, cb as never)), 30)),
+      };
+      Object.defineProperty(navigator, 'locks', { value: slow, configurable: true });
+      heldAnswer();
+      const view = await freshPage();
+      const pay = await payOf(view);
+      await act(async () => {
+        fireEvent.click(pay);
+        fireEvent.click(pay);
+        await new Promise((granted) => setTimeout(granted, 80));
+      });
+      expect(h.send).toHaveBeenCalledTimes(1);
+      expect(within(view.container).queryByText(/still waiting for your wallet/i)).toBeNull();
     });
   });
 });
