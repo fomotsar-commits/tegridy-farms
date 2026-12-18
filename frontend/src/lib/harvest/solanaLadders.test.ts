@@ -14,7 +14,10 @@ const read = vi.hoisted(() => ({ pools: [] as string[] }));
 
 vi.mock('../bungalows', async (orig) => ({
   ...(await orig<typeof import('../bungalows')>()),
-  ladderRooms: () => ROOMS,
+  // Harvest reads every staking ladder, the venue's own too (Call to Arms): the rooms' list alone
+  // would leave this file's second pool unread, and the test below would see one pool, not two.
+  ladderRooms: () => ROOMS.slice(0, 1),
+  stakingLadders: () => ROOMS,
 }));
 vi.mock('../wallet/walletRows', async (orig) => ({
   ...(await orig<typeof import('../wallet/walletRows')>()),

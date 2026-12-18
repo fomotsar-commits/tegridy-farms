@@ -1,12 +1,13 @@
 import { useId, type CSSProperties } from 'react';
-import type { Bungalow } from '../../lib/bungalows';
+import { venueLadderById, type Bungalow } from '../../lib/bungalows';
 import { doorArt } from '../../lib/doorArt';
 import { EDITORIAL_BG, EDITORIAL_GREEN, EDITORIAL_INK, mixHex } from '../../lib/editorial';
 import { pts, type Pt } from '../../lib/iso';
-import { gableFrame, muralFrame } from '../../lib/isoBungalow';
+import { MURAL_H, gableFrame, muralFrame } from '../../lib/isoBungalow';
 import { muralSrc, pictureFacts, restDim, usePictures } from '../../lib/isoMural';
 import { useLadderPick, type LadderPick } from '../../lib/ladderPick';
 import { BungalowDefs, IsoBungalow } from '../farm/IsoBungalow';
+import { PenBehind, PenFront, PenGround } from './IsoPen';
 import { DIM_OFF, METER, PLINTH_V, TAG_ROOM, heldMark, ladderScene } from './ladderScene';
 
 /** The sheet's brass (styles/dwg.css, --dwg-spot under data-sheet S). */
@@ -22,6 +23,10 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
  * as `pick` by the ladder card or read from the store in the hero. Before a staircase publishes,
  * only the two rungs the contract fixes. Decoration to a reader: aria-hidden, no <text>, every
  * word drawn from data-t.
+ *
+ * A pool of the venue (VENUE_LADDERS: Call to Arms) is no island bungalow, so it gets no house:
+ * its ladder leans on a chicken pen's roost, its picture lies on the pen's grass and its meter
+ * stands on a post (IsoPen.tsx; owner, 2026-12-17).
  */
 export function LadderHouse({ room, place, pick: own }: {
   room: Bungalow;
@@ -50,11 +55,13 @@ export function LadderHouse({ room, place, pick: own }: {
   const at = ([x, y]: Pt) => ({ left: `${r2(((x - box.x) / box.w) * 100)}%`, top: `${r2(((y - box.y) / box.h) * 100)}%` });
   const chain = room.chain === 'solana' ? 'Solana' : room.chain === 'base' ? 'Base' : 'Ethereum';
   const mid = METER.u + METER.w / 2;
+  const pen = venueLadderById(room.id) !== undefined;
+  const dim = restDim(facts?.luma);
 
   return (
     <div className="s01-house" data-place={place} aria-hidden="true" style={{ '--s01-ratio': r2(box.w / box.h) } as CSSProperties}>
       <div className="s01-figbox" style={{ aspectRatio: `${box.w} / ${box.h}` }}>
-        <svg className="dwg-fig s01-fig" viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} focusable="false" data-lit={lit ? '1' : '0'}>
+        <svg className="dwg-fig s01-fig" viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} focusable="false" data-lit={lit ? '1' : '0'} data-figure={pen ? 'pen' : 'house'}>
           <defs>
             <radialGradient id={`${id}-fade`} cx="50%" cy="56%" r="56%">
               <stop offset="52%" stopColor="#fff" stopOpacity="1" />
@@ -73,26 +80,34 @@ export function LadderHouse({ room, place, pick: own }: {
               ))}
             </g>
             <polygon points={pts(scene.plot)} fill={mixHex(EDITORIAL_BG, EDITORIAL_INK, 0.05)} fillOpacity="0.9" stroke={EDITORIAL_INK} strokeOpacity="0.3" strokeWidth="1" />
-            <polygon points={pts(scene.path)} fill={mixHex(EDITORIAL_BG, EDITORIAL_INK, 0.1)} stroke={EDITORIAL_INK} strokeOpacity="0.22" strokeWidth="1" />
+            {pen ? (
+              <PenGround id={id} art={facts ? src : undefined} dim={dim} lit={lit} />
+            ) : (
+              <polygon points={pts(scene.path)} fill={mixHex(EDITORIAL_BG, EDITORIAL_INK, 0.1)} stroke={EDITORIAL_INK} strokeOpacity="0.22" strokeWidth="1" />
+            )}
           </g>
 
-          <IsoBungalow
+          {pen ? <PenBehind lit={lit} /> : <IsoBungalow
             defs={id}
             x={0}
             y={0}
             art={facts ? src : undefined}
             frames={facts ? { front: muralFrame(facts, door?.objectPosition), gable: gableFrame(facts, door?.objectPosition) } : null}
-            dim={restDim(facts?.luma)}
+            dim={dim}
             accent={accent}
             lit={lit}
             lifted={false}
             ladder={false}
             symbol={room.symbol}
-          />
+          />}
 
           {/* The meter on the gable wall, in that wall's plane: its needle turns only while the wallet's meter runs. */}
           <g className="s01-meterbox" data-meter={meter} transform={scene.meter.matrix}>
-            <line x1={mid} y1={METER.v + METER.h} x2={mid} y2={PLINTH_V} stroke={EDITORIAL_INK} strokeOpacity="0.7" strokeWidth="1" />
+            {pen ? (
+              <rect x={mid - 1.2} y={METER.v + METER.h} width="2.4" height={MURAL_H - METER.v - METER.h} fill="#b08a5a" data-meter-post="" />
+            ) : (
+              <line x1={mid} y1={METER.v + METER.h} x2={mid} y2={PLINTH_V} stroke={EDITORIAL_INK} strokeOpacity="0.7" strokeWidth="1" />
+            )}
             <rect x={METER.u} y={METER.v} width={METER.w} height={METER.h} fill={EDITORIAL_BG} stroke={EDITORIAL_INK} strokeOpacity="0.9" strokeWidth="1" />
             <circle cx={mid} cy={METER.v + 4.4} r="2.5" fill="none" stroke={EDITORIAL_INK} strokeOpacity="0.9" strokeWidth="1" />
             <line className="s01-needle" x1={mid} y1={METER.v + 4.4} x2={mid} y2={METER.v + 2.3} stroke={meter === 'live' ? EDITORIAL_GREEN : EDITORIAL_INK} strokeWidth="1.2" />
@@ -129,6 +144,8 @@ export function LadderHouse({ room, place, pick: own }: {
               <rect className="s01-pick-mark" x="-1.6" y="-1.6" width="3.2" height="3.2" fill={SPOT} stroke="none" />
             </g>
           )}
+
+          {pen && <PenFront />}
 
           <g className="s01-leaders" stroke={EDITORIAL_INK} strokeOpacity="0.6" fill="none">
             {scene.leaders.map(([a, b], k) => (

@@ -8,7 +8,7 @@ import type { SignerWalletAdapter } from '@solana/wallet-adapter-base';
 import { PublicKey } from '@solana/web3.js';
 import { SolanaProviders } from '../solana/SolanaProviders';
 import { useSolanaConnect } from '../solana/useSolanaConnect';
-import { LADDER_FUNDING_LINES, type Bungalow } from '../../lib/bungalows';
+import { LADDER_FUNDING_LINES, venueLadderById, type Bungalow } from '../../lib/bungalows';
 import {
   isLadderConfigured, ladderProgramId,
   boostBpsForLock, weightForStake, quoteExit, quoteExtend, checkDeposit, earnedNow, rewardRunwaySecs,
@@ -799,7 +799,8 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
                   </m.div>
                 )}
               </div>
-              <HeldTimeLine chain={bungalow.chain} pool={bungalow.ladderPool} className="mt-3" />
+              {/* Held time is the island's count: a venue pool's coin (Call to Arms) is no resident's. */}
+              {!venueLadderById(bungalow.id) && <HeldTimeLine chain={bungalow.chain} pool={bungalow.ladderPool} className="mt-3" />}
             </section>
             )}
 

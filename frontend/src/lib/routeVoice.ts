@@ -1,4 +1,4 @@
-import { BUNGALOWS, CARDS_ROOM_ID, type Bungalow } from './bungalows';
+import { BUNGALOWS, CARDS_ROOM_ID, venueLadderById, type Bungalow } from './bungalows';
 // Plain text only: whether the Cardano swap and pools are shown (lib/cardano/flags.ts).
 import { cardanoOwnPoolsVisible, cardanoSwapVisible } from './cardano/flags';
 
@@ -162,8 +162,10 @@ export function isSolanaPage(pathname: string, room: Pick<Bungalow, 'chain'> | n
   if (mint !== undefined) return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint);
   if (path.toLowerCase() === '/dashboard') return room?.chain === 'solana';
   const id = /^\/earn\/([^/]+)$/i.exec(path)?.[1];
+  // A venue pool (Call to Arms, VENUE_LADDERS) is a Solana ladder too, with no room behind it.
   return (
     id !== undefined &&
-    BUNGALOWS.some((b) => b.id === id && b.live && b.chain === 'solana' && Boolean(b.stakePool || b.ladderPool))
+    (BUNGALOWS.some((b) => b.id === id && b.live && b.chain === 'solana' && Boolean(b.stakePool || b.ladderPool))
+      || venueLadderById(id) !== undefined)
   );
 }

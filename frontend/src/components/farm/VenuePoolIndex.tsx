@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { BUNGALOWS } from '../../lib/bungalows';
+import { BUNGALOWS, venueLadderById } from '../../lib/bungalows';
 import { doorArt } from '../../lib/doorArt';
 import { artSrcSet } from '../../lib/artSrcSet';
 import { EDITORIAL_BG, EDITORIAL_GRAIN, EDITORIAL_GREEN, EDITORIAL_INK, HEADING_FONT, pad2 } from '../../lib/editorial';
@@ -74,7 +74,8 @@ const ROW_GRID =
 const CAPTION = 'font-mono text-[10px] uppercase tracking-[0.16em] text-[#f5e4b8]/65';
 
 function Row({ n, row, current, onActive }: { n: number; row: VenuePoolRow; current: boolean; onActive?: (id: string | null) => void }) {
-  const room = BUNGALOWS.find((b) => b.id === row.id);
+  // A venue pool (VENUE_LADDERS) has no door on the island: its record's picture is its coin's own.
+  const room = BUNGALOWS.find((b) => b.id === row.id) ?? venueLadderById(row.id);
   const door = room ? doorArt(room) : null;
   const thumbSet = door ? artSrcSet(door.src) : undefined;
   return (

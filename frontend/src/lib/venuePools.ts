@@ -3,7 +3,7 @@
 // pools exist or what their terms are.
 //
 // It reads no chain, on purpose: see VenuePoolIndex.tsx for why a rate is never shown here.
-import { BUNGALOWS, DEFAULT_BUNGALOW_ID } from './bungalows';
+import { BUNGALOWS, DEFAULT_BUNGALOW_ID, VENUE_LADDERS } from './bungalows';
 import { TEGRIDY_STAKING_ADDRESS, isDeployed } from './constants';
 import { poolShape } from './poolShape';
 
@@ -66,6 +66,12 @@ export function venuePoolRows(): VenuePoolRow[] {
       // Staking v1 takes no new stakes (stakingBetaOver.ts): the row offers the claim, not a lock.
       terms: 'Closing: claim only',
     });
+  }
+
+  // The venue's own pools (owner, 2026-12-17: Call to Arms), after every resident's: a row each,
+  // in the coin's ticker, never in the island's canon.
+  for (const v of VENUE_LADDERS) {
+    rows.push({ id: v.id, symbol: v.symbol, name: v.title, chain: v.chain, accent: v.accent, terms: poolShape(v) });
   }
   return rows;
 }

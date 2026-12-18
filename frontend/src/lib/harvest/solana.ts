@@ -32,7 +32,7 @@ import { DECLINED_IN_WALLET } from '../solana/swap/walletCopy';
 import { WALLET_GUARD_ROOM_BYTES, WRITE_COPY, sendOneWrite } from '../solana/walletWrite';
 import { v1SignerOf } from '../solana/v1Signer';
 import { MAX_LOADED_ACCOUNTS_DATA_SIZE, V1_TX_SIZE_LIMIT, assembleV1 } from '../launcher/solana/write/v1';
-import { ladderRooms, type Bungalow } from '../bungalows';
+import { stakingLadders, type Bungalow } from '../bungalows';
 import { clipReason, fmtAmount, solanaStakePools, type StakeTarget } from '../wallet/walletRows';
 import type { SendTogether } from './run';
 import type { ClaimResult, HarvestClaim, HarvestEarning, HarvestPlan, HarvestUnread } from './types';
@@ -392,7 +392,7 @@ async function readLadderHarvest(owner: string, room: Bungalow & { ladderPool: s
 export async function readSolanaHarvest(owner: string, nowSecs = Math.floor(Date.now() / 1000)): Promise<Plan> {
   const ladders = (async () => {
     const plans: Plan[] = [];
-    for (const room of ladderRooms()) plans.push(await readLadderHarvest(owner, room, nowSecs));
+    for (const room of stakingLadders()) plans.push(await readLadderHarvest(owner, room, nowSecs));
     return plans;
   })();
   const stakes: Plan[] = [];

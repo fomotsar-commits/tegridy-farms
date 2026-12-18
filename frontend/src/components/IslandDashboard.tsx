@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type R
 import { Link, useLocation } from 'react-router-dom';
 import { AnimatePresence, m } from 'framer-motion';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
-import { BUNGALOWS } from '../lib/bungalows';
+import { BUNGALOWS, venueLadderById } from '../lib/bungalows';
 import { doorArt, type DoorArt } from '../lib/doorArt';
 import { artSrcSet } from '../lib/artSrcSet';
 import { MIN_BOOST_BPS, MAX_BOOST_BPS } from '../lib/constants';
@@ -70,7 +70,8 @@ function prefersReducedMotion(): boolean {
 }
 
 function doorOf(id: string) {
-  const b = BUNGALOWS.find((x) => x.id === id);
+  // A venue pool (Call to Arms) is no room, so its record's picture is its coin's own.
+  const b = BUNGALOWS.find((x) => x.id === id) ?? venueLadderById(id);
   return b ? doorArt(b) : null;
 }
 

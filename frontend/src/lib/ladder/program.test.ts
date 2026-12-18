@@ -34,7 +34,7 @@ import {
   REWARDS_DURATION_SECS, perDayAtTodaysRate, aprLabel,
   MAINNET_LADDER_PROGRAM_ID, resolveLadderProgramId,
 } from './program';
-import { BUNGALOWS, LADDER_MAINNET_PROGRAM, ROOM_LADDER_POOLS } from '../bungalows';
+import { BUNGALOWS, LADDER_MAINNET_PROGRAM, ROOM_LADDER_POOLS, VENUE_LADDER_POOLS } from '../bungalows';
 
 const MATH_RS = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -125,6 +125,23 @@ describe('PDAs — checked against the addresses the live pool actually has', ()
       expect(stakeVaultPda(mainnet, new PublicKey(pool)).toBase58(), `${id} stake vault`).toBe(at(`ladder-stake-vault-${id}`));
       expect(rewardVaultPda(mainnet, new PublicKey(pool)).toBase58(), `${id} reward vault`).toBe(at(`ladder-reward-vault-${id}`));
     }
+  });
+
+  // Owner, 2026-12-17: btrumpet stakes "same like bayla", on a venue pool (Call to Arms), not a room.
+  it("the venue's own pool is btrumpet's nonce-0 pool on the same program, and no island room", () => {
+    const registry = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../scripts/addresses.json'), 'utf-8')) as {
+      solana: { id: string; address: string }[];
+    };
+    const at = (id: string) => registry.solana.find((e) => e.id === id)!.address;
+    const mainnet = new PublicKey(LADDER_MAINNET_PROGRAM);
+    const BTRUMPET = '5EXxJQ7cM7UmHiLbHWicT66RTtfM8AMqq4J3ibuhpump';
+    expect(Object.keys(VENUE_LADDER_POOLS)).toEqual(['call-to-arms']);
+    const pool = VENUE_LADDER_POOLS['call-to-arms'];
+    expect(pool).toBe(poolPda(mainnet, new PublicKey(BTRUMPET), 0).toBase58());
+    expect(pool, 'in the registry').toBe(at('ladder-pool-btrumpet'));
+    expect(stakeVaultPda(mainnet, new PublicKey(pool)).toBase58(), 'stake vault').toBe(at('ladder-stake-vault-btrumpet'));
+    expect(rewardVaultPda(mainnet, new PublicKey(pool)).toBase58(), 'reward vault').toBe(at('ladder-reward-vault-btrumpet'));
+    expect(BUNGALOWS.some((b) => b.id === 'call-to-arms' || b.address === BTRUMPET), 'not an island room').toBe(false);
   });
 });
 

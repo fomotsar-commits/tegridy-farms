@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { BUNGALOWS, DEFAULT_BUNGALOW_ID } from './bungalows';
 import { EARN_PATH, earnPoolPath, isEarnPoolId, legacyFarmTarget, TOWELI_EARN_PATH } from './earnRoutes';
 import { BAR_NAV, EARN_SECTION } from './navConfig';
@@ -20,6 +20,24 @@ describe("Earn's addresses", () => {
     expect(earnPoolPath('bayla')).toBe('/earn/bayla');
     expect(TOWELI_EARN_PATH).toBe(`/earn/${DEFAULT_BUNGALOW_ID}`);
   });
+
+  // Owner, 2026-12-17: Call to Arms, btrumpet's lock ladder, a pool of the venue with no room.
+  it.each([
+    ['the mainnet program', 'EJLP5GEJXEyPTdoKbGtp2xJiREJpE4DkHSWbVEs9FfUQ', true],
+    ['no program', '', false],
+  ])("opens the venue pool's page (Call to Arms) with %s: %s", async (_label, program, opens) => {
+    vi.resetModules();
+    vi.stubEnv('VITE_BAYLA_LADDER_PROGRAM', program);
+    try {
+      const m = await import('./earnRoutes');
+      expect(m.isEarnPoolId('call-to-arms')).toBe(opens);
+      expect(m.isVenuePoolId('call-to-arms')).toBe(opens);
+      expect(m.isVenuePoolId('bayla'), "a resident's pool is never the venue's").toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  }, 30_000);
 
   it('opens a pool page only for a live resident', () => {
     expect(isEarnPoolId(live.id)).toBe(true);

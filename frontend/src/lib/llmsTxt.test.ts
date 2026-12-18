@@ -343,8 +343,9 @@ describe('every generated number equals its source', () => {
     vi.stubEnv('VITE_BAYLA_LADDER_POOL', 'Bq6jovnQhayMjr5RqsezGMxgmF5851mqFAhX6LrsXTXV');
     const mod = await import('./llmsTxt');
     const f = mod.collectFacts(ledger);
-    expect(f.solanaLadderRooms).toEqual(['BAYLA', 'BOBO', 'SOY', 'BRAINLET', 'RIZZ']);
-    expect(mod.renderLlmsTxt(f, { date: '2026-10-31' })).toContain('- Lock ladder on Solana (BAYLA, BOBO, SOY, BRAINLET, RIZZ): locks from ');
+    // The rooms', then the venue's own (Call to Arms, owner 2026-12-17).
+    expect(f.solanaLadderRooms).toEqual(['BAYLA', 'BOBO', 'SOY', 'BRAINLET', 'RIZZ', 'btrumpet']);
+    expect(mod.renderLlmsTxt(f, { date: '2026-10-31' })).toContain('- Lock ladder on Solana (BAYLA, BOBO, SOY, BRAINLET, RIZZ, btrumpet): locks from ');
   }, 30_000);
 });
 

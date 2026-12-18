@@ -34,7 +34,15 @@ export function useRewardLevel(roomId: string): RewardLevel | null {
   return useSyncExternalStore(subscribe, () => levels.get(roomId) ?? null, () => null);
 }
 
-const day = (secs: number) => new Date(secs * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+/**
+ * The window's end, as a day. With its year whenever that is not this year: a 4-year window read on
+ * 17 Dec 2026 ends "16 Dec 2030", and "until 16 Dec" would read as yesterday.
+ */
+const day = (secs: number, nowSecs: number): string => {
+  const end = new Date(secs * 1000);
+  const other = end.getFullYear() !== new Date(nowSecs * 1000).getFullYear();
+  return end.toLocaleDateString(undefined, other ? { year: 'numeric', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric' });
+};
 /** "8%": whole percents, and never "0%" while some is left. */
 export const shareText = (left: number): string => (left > 0 && left < 0.01 ? 'Under 1%' : `${Math.round(left * 100)}%`);
 
@@ -55,7 +63,7 @@ export function ladderRewardLevel(
   const all = Number(p.rewardsEmitted) + Number(p.rewardRate) * Math.max(0, end - Number(p.lastUpdateTime));
   if (!(all > 0)) return null;
   const share = step(Math.min(1, left / all));
-  return share > 0 ? { left: share, text: `${shareText(share)} of its rewards are left, until ${day(end)}.` } : { left: 0, text: 'Its rewards have all been paid out.' };
+  return share > 0 ? { left: share, text: `${shareText(share)} of its rewards are left, until ${day(end, nowSecs)}.` } : { left: 0, text: 'Its rewards have all been paid out.' };
 }
 
 /** An EVM pool's: how much of the window its last funding opened is still ahead. */
@@ -64,5 +72,5 @@ export function windowRewardLevel(p: { rateRaw: bigint | null; finishSecs: bigin
   if (p.rateRaw <= 0n || p.finishSecs <= 0n || p.durationSecs <= 0n) return null;
   const end = Number(p.finishSecs);
   const share = step(Math.max(0, Math.min(1, (end - nowSecs) / Number(p.durationSecs))));
-  return share > 0 ? { left: share, text: `${shareText(share)} of this round's rewards are left, until ${day(end)}.` } : { left: 0, text: 'This round of rewards has ended.' };
+  return share > 0 ? { left: share, text: `${shareText(share)} of this round's rewards are left, until ${day(end, nowSecs)}.` } : { left: 0, text: 'This round of rewards has ended.' };
 }

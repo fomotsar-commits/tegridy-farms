@@ -155,6 +155,59 @@ function roomLadder(id: keyof typeof ROOM_LADDER_POOLS): { ladderPool?: string; 
   return LADDER_PROGRAM_IS_MAINNET ? { ladderPool: ROOM_LADDER_POOLS[id], depositsClosed: true } : {};
 }
 
+/** A ladder pool for a coin that is not an island resident: a pool of the venue's own, with its own page
+ *  on Earn. Shaped as a room so the ladder card, the wallet board and Harvest read it as they read a
+ *  room's, but it is never in BUNGALOWS. */
+export interface VenueLadder extends Bungalow {
+  chain: 'solana';
+  address: string;
+  decimals: number;
+  ladderPool: string;
+  /** The page's name, which is not the coin's. */
+  title: string;
+}
+
+/** Owner, 2026-12-17: btrumpet stakes "same like bayla", on its own Earn page called Call to Arms.
+ *  Its pool is PDA ['pool', btrumpet's mint, nonce 0] off LADDER_MAINNET_PROGRAM
+ *  (lib/ladder/program.test.ts derives it), created by the deployer with the rooms' terms and accepted
+ *  by the Squads vault. */
+export const VENUE_LADDER_POOLS = {
+  'call-to-arms': '9jFFoisaLGVFyHMCeM4F2sUoia9xuS5RjwJ5bjDd5uF4',
+} as const;
+
+/**
+ * The venue's own staking pools, for coins that are not island residents. Not in BUNGALOWS, so the
+ * island's map, lobby, doors, count, held-time list and canon never name them; every staking surface
+ * (Earn's list, the pool's page, the wallet board, Harvest) reads them through `stakingLadders()`.
+ * Only on the mainnet program, as the rooms' pools.
+ */
+export const VENUE_LADDERS: readonly VenueLadder[] = LADDER_PROGRAM_IS_MAINNET
+  ? [
+      {
+        id: 'call-to-arms',
+        title: 'Call to Arms',
+        // The coin's own name and ticker, as its mint's metadata gives them (read 2026-12-17).
+        name: 'Butt Trumpet',
+        symbol: 'btrumpet',
+        chain: 'solana',
+        address: '5EXxJQ7cM7UmHiLbHWicT66RTtfM8AMqq4J3ibuhpump',
+        decimals: 6,
+        status: 'Venue pool',
+        tagline: 'A pool of the venue, not an island bungalow.',
+        accent: '#e0a83a',
+        thumb: '/tokens/coins/btrumpet.webp',
+        thumbPosition: '50% 50%',
+        ladderPool: VENUE_LADDER_POOLS['call-to-arms'],
+        live: true,
+      },
+    ]
+  : [];
+
+/** The venue pool with this id, or undefined (an island room's id is never one). */
+export function venueLadderById(id: string): VenueLadder | undefined {
+  return VENUE_LADDERS.find((v) => v.id === id);
+}
+
 /**
  * The island's read list: staking pools whose locked bags the island counts as held.
  * The staking cards' held-time line reads it through poolReadByIsland, never a flag
@@ -548,4 +601,10 @@ export function stakePoolMembersOnly<T extends { chain: string; stakePool?: stri
  *  BAYLA's was the only one until 2026-10-31, and a `find` read just the first. */
 export function ladderRooms(): (Bungalow & { ladderPool: string })[] {
   return BUNGALOWS.filter((b): b is Bungalow & { ladderPool: string } => b.live && b.chain === 'solana' && Boolean(b.ladderPool));
+}
+
+/** Every ladder pool a wallet can hold a lock in: the rooms' (ladderRooms) and then the venue's own
+ *  (VENUE_LADDERS). The wallet board, Harvest and llms.txt read this; island surfaces read ladderRooms. */
+export function stakingLadders(): (Bungalow & { ladderPool: string })[] {
+  return [...ladderRooms(), ...VENUE_LADDERS];
 }

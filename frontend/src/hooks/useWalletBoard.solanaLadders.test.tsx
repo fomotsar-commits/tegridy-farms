@@ -12,7 +12,10 @@ const ROOMS = vi.hoisted(() => [
 
 vi.mock('../lib/bungalows', async (orig) => ({
   ...(await orig<typeof import('../lib/bungalows')>()),
-  ladderRooms: () => ROOMS,
+  // The board reads every staking ladder, the venue's own too (Call to Arms): the rooms' list alone
+  // would leave this file's second pool without a leg.
+  ladderRooms: () => ROOMS.slice(0, 1),
+  stakingLadders: () => ROOMS,
 }));
 
 import { solanaJobs } from './useWalletBoard';

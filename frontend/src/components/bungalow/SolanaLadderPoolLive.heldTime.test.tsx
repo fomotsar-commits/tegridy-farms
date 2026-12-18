@@ -61,6 +61,13 @@ vi.mock('../../lib/ladder/write', () => ({
   ladderStake: vi.fn(), ladderClaim: vi.fn(), ladderExit: vi.fn(), ladderHatch: vi.fn(), ladderClaimCarried: vi.fn(),
 }));
 
+// A venue pool (VENUE_LADDERS, Call to Arms): the real registry lists it only on the mainnet program,
+// so this file names one id as the venue's, which is all the card asks of the registry.
+vi.mock('../../lib/bungalows', async (orig) => {
+  const actual = await orig<typeof import('../../lib/bungalows')>();
+  return { ...actual, venueLadderById: (id: string) => (id === 'call-to-arms' ? ({ id } as never) : undefined) };
+});
+
 const { SolanaLadderPoolLive } = await import('./SolanaLadderPoolLive');
 
 const poolView = (address: string) => ({
@@ -149,6 +156,18 @@ describe('the held-time line on the lock ladder card', () => {
     expect(screen.queryByText(READ)).toBeNull();
     expect(earnings().lastElementChild).toBe(line.closest('[data-held-time]'));
     expect(line.compareDocumentPosition(staircase()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  // Owner, 2026-12-17: btrumpet's pool is the venue's, not an island resident's. Held time is the
+  // island's count, so its card says nothing about it, read or unread.
+  it("shows no line on a venue pool (Call to Arms): held time is the island's count", async () => {
+    seed(UNREAD_POOL);
+    const venuePool = { ...UNREAD_ROOM, id: 'call-to-arms', symbol: 'btrumpet' } as Bungalow & { ladderPool: string };
+    render(<SolanaLadderPoolLive bungalow={venuePool} />);
+    await screen.findByText(/Open positions/);
+    expect(document.querySelector('[data-held-time]')).toBeNull();
+    expect(screen.queryByText(READ)).toBeNull();
+    expect(screen.queryByText(UNREAD)).toBeNull();
   });
 
   it('shows the line with no wallet connected, under the meter prompt', async () => {

@@ -614,6 +614,36 @@
       }
     },
     {
+      "id": "ladder-pool-btrumpet",
+      "address": "9jFFoisaLGVFyHMCeM4F2sUoia9xuS5RjwJ5bjDd5uF4",
+      "role": "The btrumpet ladder pool, shown on the site as Call to Arms (owner, 2026-12-17: btrumpet stakes \"same like bayla\", on its own Earn page, not an island bungalow) — PDA seeds ['pool', btrumpet mint 5EXxJQ7cM7UmHiLbHWicT66RTtfM8AMqq4J3ibuhpump, nonce 0] off bayla-ladder-program, the same program as bayla-ladder-pool. Token-2022 token (like BAYLA), 6 decimals, mint and freeze authority none, extensions metadataPointer + tokenMetadata only (read 2026-12-17). Created 2026-12-17 with the rooms' terms: min stake 100, deposit cap = the whole supply floored, 10,000,000 per wallet.",
+      "custody": "program-derived, no key. Its `authority` FIELD is the deployer Fu7mNAv67sRbKynEp7gpPLaaEGHcE2R5Sq89AMTEtTb6 (bayla-ladder-deployer) and `pendingAuthority` is squads-vault GRMtSxgseKdesExU1BQ22abEspTXV55UPcLaHCd18osd: the two-step handover is STARTED, not finished. Read at finalized slot 482,656,408 (2026-12-17). The deployer created it and proposed the vault in one transaction, 2FuhB8FCtJMYomVsy3XfdAWgDgz2SwMJvZmBBS132TJjT3CRwVypWbzvaUd3ZrERQc7nXSFbRYtbebcEp9iXQ5T2 (slot 482,655,570, 2026-12-17T15:27:12Z: initialize_pool, then propose_authority). The vault accepts it in proposal #43 (one instruction: accept_authority of bayla-ladder-program, vault + this pool), approved 2 of 2 at 2026-12-17T15:28:36Z, executable from 2026-12-19T15:28:36Z. Until it executes, solanaFields lists this row under notAsserted (only the vault may be named as a holder); then it moves back to solanaFields.accounts with authority = squads-vault and pendingAuthority unset.",
+      "status": "LIVE since 2026-12-17T15:27:12Z (slot 482,655,570): 508 bytes, owner bayla-ladder-program, 1,637,700 lamports of rent; min stake 100, cap 942,663,464 btrumpet, 10,000,000 per wallet, 0 staked (read at finalized slot 482,656,408). FUNDED 2026-12-17T16:14:52Z by transaction 33pSspHqeUiR4CucP7iYDJh3pw6ecd6wQS9MEmVkSqoJt31dCYAajPi1YYtgct4zf6CPp3LS6kzRzaB6BFZ39dPT, signed by the deployer Fu7mNAv67sRbKynEp7gpPLaaEGHcE2R5Sq89AMTEtTb6 as the pool's authority: notify_reward of 10,000,000 btrumpet from the deployer's own account: reward rate 79,274 raw a second (6,849.27 btrumpet a day), window to 2030-12-16T16:14:52Z (4 years), still 0 staked (read at finalized slot 482,676,421). While nothing is staked the window's share is not paid to anyone and stays in the reward vault, where only the authority can schedule it again (notify_reward from_budget). The vault takes it over with proposal #43, from 2026-12-19T15:28:36Z.",
+      "expect": {
+        "type": "program-owned"
+      }
+    },
+    {
+      "id": "ladder-stake-vault-btrumpet",
+      "address": "9pEpHZ2DYnH7eACJbZWZW6NYirAGJutzQcAVbFE3CVxi",
+      "role": "Stake vault for ladder-pool-btrumpet — PDA seeds ['svault', pool]. Token-2022 token account holding every btrumpet staker's PRINCIPAL. Its token-account `owner` field is the pool PDA, so only the program can move it.",
+      "custody": "program-derived, authority is the pool PDA — no key exists. No instruction lets the pool authority withdraw principal.",
+      "status": "LIVE since 2026-12-17T15:27:12Z, created with the pool (transaction 2FuhB8FCtJMYomVsy3XfdAWgDgz2SwMJvZmBBS132TJjT3CRwVypWbzvaUd3ZrERQc7nXSFbRYtbebcEp9iXQ5T2): a Token-2022 account of 165 bytes, mint btrumpet 5EXxJQ7cM7UmHiLbHWicT66RTtfM8AMqq4J3ibuhpump, token owner the pool 9jFFoisaLGVFyHMCeM4F2sUoia9xuS5RjwJ5bjDd5uF4, 754,475 lamports of rent, 0 btrumpet (read at finalized slot 482,656,408).",
+      "expect": {
+        "type": "token-account"
+      }
+    },
+    {
+      "id": "ladder-reward-vault-btrumpet",
+      "address": "3NwzLmaYyMTmu5grQyBWGienyB5tBzi4QMKGiTe9kGCJ",
+      "role": "Reward vault for ladder-pool-btrumpet — PDA seeds ['rvault', pool]. Token-2022 token account holding the btrumpet emission budget. REWARDS ARE ONE-WAY: no instruction returns btrumpet from here to the authority, so anything funded in is spent.",
+      "custody": "program-derived, authority is the pool PDA — no key exists, and no recovery path exists either.",
+      "status": "LIVE since 2026-12-17T15:27:12Z, created with the pool (transaction 2FuhB8FCtJMYomVsy3XfdAWgDgz2SwMJvZmBBS132TJjT3CRwVypWbzvaUd3ZrERQc7nXSFbRYtbebcEp9iXQ5T2): a Token-2022 account of 165 bytes, mint btrumpet 5EXxJQ7cM7UmHiLbHWicT66RTtfM8AMqq4J3ibuhpump, token owner the pool 9jFFoisaLGVFyHMCeM4F2sUoia9xuS5RjwJ5bjDd5uF4, 754,475 lamports of rent, 0 btrumpet at creation (read at finalized slot 482,656,408). FUNDED 2026-12-17T16:14:52Z by transaction 33pSspHqeUiR4CucP7iYDJh3pw6ecd6wQS9MEmVkSqoJt31dCYAajPi1YYtgct4zf6CPp3LS6kzRzaB6BFZ39dPT, signed by the deployer Fu7mNAv67sRbKynEp7gpPLaaEGHcE2R5Sq89AMTEtTb6 as the pool's authority: notify_reward of 10,000,000 btrumpet from the deployer's own account, so it holds 10,000,000 btrumpet (read at finalized slot 482,676,068), paid out at 6,849.27 a day to 2030-12-16T16:14:52Z. A balance here is a SPEND, not a deposit.",
+      "expect": {
+        "type": "token-account"
+      }
+    },
+    {
       "id": "bayla-ladder-deployer",
       "address": "Fu7mNAv67sRbKynEp7gpPLaaEGHcE2R5Sq89AMTEtTb6",
       "role": "Deployer of bayla-ladder. It holds NEITHER of the ladder's authorities now. From the deploy on 2026-09-20 until 2026-09-30 it held both: the ProgramData upgrade authority AND the pool's `authority` field (set_deposit_cap, notify_reward, set_degraded, the authority handover itself); both are squads-vault today, and so is the IDL authority. WHAT IT STILL HOLDS, read at finalized slot 455,316,026 (2026-10-10): the `authority` field of the five Streamflow stake pools registered here (lighthouse-bobo, lighthouse-soy, lighthouse-brainlet, lighthouse-rizz, lighthouse-bayla), which it took over from GCCSLE7dBPMijj5F4pDxe592mcGAK83N84R2w5HPauV9 on 2026-09-21T09:21:46Z (slot 449,013,404). Compiled into the build as the only key that could call initialize_pool. Rotated 2026-09-20 away from GCCSLE7dBPMijj5F4pDxe592mcGAK83N84R2w5HPauV9, which was also a devnet faucet hot key in a cloud-synced folder.",
@@ -3160,7 +3190,8 @@
       }
     },
     "notAsserted": {
-      "tegridy-launch-global": "The closed 2026-08 tegridy-launch's global account. Its program's data account is gone (tegridy-launch-programdata is expected absent), so no code can act on it and no field of it can move money."
+      "tegridy-launch-global": "The closed 2026-08 tegridy-launch's global account. Its program's data account is gone (tegridy-launch-programdata is expected absent), so no code can act on it and no field of it can move money.",
+      "ladder-pool-btrumpet": "For the 48 hours of the vault's lock only (owner, 2026-12-17: the page goes live once the pool exists): the deployer bayla-ladder-deployer created the pool on 2026-12-17 and holds it, with squads-vault named as pending authority, until the vault's take-over, proposal #43 (pack ladder-btrumpet-2026-12), executes: from 2026-12-19T15:28:36Z. Only the vault may be named as a holder here, so the row is not asserted in that window. The pool's authority cannot move staked or reward tokens. Once #T executes, move this row back to accounts with authority squads-vault and pendingAuthority system-program."
     }
   },
   "cardano": [
