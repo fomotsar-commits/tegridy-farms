@@ -14,7 +14,7 @@
 // How money moves: nothing here moves money. It only reads.
 import { useQuery } from '@tanstack/react-query';
 import { openseaGet } from '../../nakamigos/lib/proxy';
-import { buysAnyTokenOrder } from '../../nakamigos/lib/offerScope.js';
+import { buysAnyTokenOrder, criteriaBuysAnyToken } from '../../nakamigos/lib/offerScope.js';
 import { normalizeCollectionOffer } from '../../nakamigos/lib/offerNormalize.js';
 
 export { buysAnyTokenOrder };
@@ -83,14 +83,10 @@ export interface BidBook {
 export const NEAR_FLOOR = 0.9;
 
 // A defaulted lender holds the borrower's cheapest NFT, so only a bid that buys ANY token of
-// the collection is a way out. Trait and token-list bids buy some tokens only.
+// the collection is a way out. Trait and token-list bids buy some tokens only. The rule is the
+// marketplace's (nakamigos/lib/offerScope.js), so both read OpenSea's criteria the same way.
 function buysAnyToken(c: CollectionBidLike['criteria']): boolean {
-  if (!c) return true;
-  if (c.trait != null) return false;
-  if (Array.isArray(c.traits) && c.traits.length > 0) return false;
-  if (Array.isArray(c.numericTraits) && c.numericTraits.length > 0) return false;
-  if (typeof c.encoded_token_ids === 'string' && c.encoded_token_ids !== '' && c.encoded_token_ids !== '*') return false;
-  return true;
+  return criteriaBuysAnyToken(c);
 }
 
 export function bidBook(bids: readonly CollectionBidLike[], floor: number | null): BidBook {
