@@ -254,6 +254,46 @@
       }
     },
     {
+      "id": "squads-vault-stakers-fund",
+      "address": "DJzJnSdybNQEBmrKJC17zJ4RJ7rHbXoznyrxwrhwDHqk",
+      "role": "The public staker reward fund (owner decision 2026-12-09): Squads vault PDA index 1 of squads-multisig EVGSnRZFWqjCaWR7z2xKbSXnuddY8upevEQK5HFmj6NK, seeds [\"multisig\", multisig, \"vault\", 1] under SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf, derived and matched. Anyone may send it any coin; each month frontend/scripts/reward-funds-build.mjs turns what it holds into claim lists for stakers (a coin with its own staking pool goes to that pool's stakers, every other coin to BAYLA stakers; BAYLA itself goes into the BAYLA staking pool's rewards). Shown on the site's /rewards page. Pinned against the code by src/lib/rewardFunds/registry.test.ts.",
+      "custody": "PDA of the Squads multisig, vault index 1: no private key exists. Same two signers and 48 h time lock as squads-vault (index 0); a vault transaction signs only for its own index.",
+      "status": "live from the owner's first deposit. Read 2026-12-09: the account does not exist yet (it has never held SOL), so the daily chain read is red on this row until the owner sends it a little SOL (docs/TODO_OPERATOR.md, \"Reward funds\", step 1). That is the point: it must exist, and keep 890,880 lamports, before a payout can move SOL out of it.",
+      "expect": {
+        "type": "wallet"
+      }
+    },
+    {
+      "id": "squads-vault-lps-fund",
+      "address": "9bxWHLtNnfXDU6c6yeGfrgrBwh2jWxFe8tpLpVUqBsMk",
+      "role": "The public LP reward fund (owner decision 2026-12-09): Squads vault PDA index 2 of squads-multisig, seeds [\"multisig\", multisig, \"vault\", 2], derived and matched. Anyone may send it any coin; each month frontend/scripts/reward-funds-build.mjs turns what it holds into claim lists for LPs of our standard and range pools (a coin goes to our pools that trade it, split by the LP fees each earned; a coin no pool trades goes to every pool the same way; inside a pool, pool share x hours). Shown on the site's /rewards page. Pinned against the code by src/lib/rewardFunds/registry.test.ts.",
+      "custody": "PDA of the Squads multisig, vault index 2: no private key exists. Same two signers and 48 h time lock as squads-vault (index 0).",
+      "status": "live from the owner's first deposit. Read 2026-12-09: the account does not exist yet, so the daily chain read is red on this row until the owner sends it a little SOL (docs/TODO_OPERATOR.md, \"Reward funds\", step 1).",
+      "expect": {
+        "type": "wallet"
+      }
+    },
+    {
+      "id": "squads-vault-bayla-ata",
+      "address": "4HUXwHSie4q52eZiazheRqTHCABQZXJ4Yx3GkdBAwavy",
+      "role": "squads-vault's BAYLA associated token account: ATA(BAYLA 7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump, squads-vault) under Token-2022, derived and matched. The funder account of the BAYLA staking pool's notify_reward (its authority is squads-vault): BAYLA given to the staker fund passes through here into the pool's rewards (frontend/scripts/reward-funds-payout.mjs propose). A token account, NOT a wallet.",
+      "custody": "owned by the Squads vault",
+      "status": "live. Read 2026-12-09: owner TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb, 1,513,840 lamports, mint BAYLA, owner field squads-vault. Registered 2026-12-09.",
+      "expect": {
+        "type": "token-account"
+      }
+    },
+    {
+      "id": "jito-merkle-distributor-program",
+      "address": "mERKcfxMC5SqJn4Ld4BUris3WKZZ1ojjWJ3A3J5CKxv",
+      "role": "Jito's merkle distributor (jito-foundation/distributor), the program that paid the JTO airdrop. NOT ours: the reward funds' monthly claim lists are created on it (frontend/src/lib/rewardFunds/jito.js). Chosen because it can never change: read 2026-12-09, its upgrade authority is none (last deployed slot 234,207,504). Audited by Neodyme and OtterSec. Classic SPL coins only.",
+      "custody": "third party, frozen: no upgrade authority, so nobody can change it",
+      "status": "live. Read 2026-12-09: executable, owner BPFLoaderUpgradeab1e11111111111111111111111, its program data has no upgrade authority.",
+      "expect": {
+        "type": "executable"
+      }
+    },
+    {
       "id": "system-program",
       "address": "11111111111111111111111111111111",
       "role": "The System Program. Registered because it WAS tegridy-launch's FAIL-CLOSED deployer::ID sentinel on the non-devnet arm until 2026-09-26 (now tegridy-launch-deployer) — a binary still carrying it can never be initialized, because nobody can sign for this address. Also pins the base58 decoder: 32 leading zero bytes is the one input that used to decode to 33 bytes and be rejected as a fabrication.",

@@ -699,7 +699,7 @@ describe("the menu's index", () => {
     ]);
   });
 
-  it('lists Staking and NFT Loans under Earn, never Yield Routing, Copy Trading or Checkout', () => {
+  it('lists Staking, NFT Loans and Rewards under Earn, never Yield Routing, Copy Trading or Checkout', () => {
     const earnPages = group('Earn').items.map((i) => i.to);
     for (const p of ['/yield', '/copy-trading', '/checkout']) expect(earnPages, p).not.toContain(p);
     expect(earnPages[0]).toBe('/earn');
@@ -709,13 +709,25 @@ describe("the menu's index", () => {
   // the section, so Earn lights on its page and its own tab shows there (RouteTabs.tsx), and routed.
   it("takes Yield Routing, Copy Trading and Checkout off Earn's strip, still Earn's and still routed", () => {
     const routed = new Set(ROUTES.map((r) => r.path));
-    expect(EARN_SECTION.items.filter((i) => !i.unlisted).map((i) => i.to)).toEqual(['/earn', '/nft-finance']);
+    // Owner, 2026-12-09: the reward funds join the strip ("Yes, list it").
+    expect(EARN_SECTION.items.filter((i) => !i.unlisted).map((i) => i.to)).toEqual(['/earn', '/nft-finance', '/rewards']);
     for (const p of ['/yield', '/copy-trading', '/checkout']) {
       expect(EARN_SECTION.items.find((i) => i.to === p)?.unlisted, p).toBe(true);
       expect(litWord(p)?.label, p).toBe('Earn');
       expect(routed, `${p} is off the strip but no route draws it`).toContain(p);
     }
     expect(ALL_NAV.filter((n) => n.unlisted).map((n) => n.to), 'only Earn has unlisted tabs').toEqual(['/yield', '/copy-trading', '/checkout']);
+  });
+
+  it("lists the reward funds on Earn's strip and in the menu, lit as Earn on their own page", () => {
+    const routed = new Set(ROUTES.map((r) => r.path));
+    const rewards = EARN_SECTION.items.find((i) => i.to === '/rewards');
+    expect(rewards?.unlisted).toBeUndefined();
+    expect(rewards?.soon).toBeUndefined();
+    expect(rewards?.tabLabel).toBe('Rewards');
+    expect(INDEX_PAGES.map((i) => i.to)).toContain('/rewards');
+    expect(litWord('/rewards')?.label).toBe('Earn');
+    expect(routed).toContain('/rewards');
   });
 
   it('keeps every parked page routed, so it still opens by its address', () => {

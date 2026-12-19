@@ -44,6 +44,7 @@ import { DUR, EASE_OUT, pressTap, staggerContainer, staggerItem } from '../../li
 
 import { PositionMark, positionHost } from '../ui/PositionMark';
 import { RoomTorches } from '../RoomTorches';
+import { RewardsLink, StakerFundBox } from '../rewardFunds/StakerFundBox';
 /**
  * A `bayla-ladder` pool, LIVE.
  *
@@ -553,6 +554,21 @@ export function SolanaLadderPoolCard({ bungalow, compact = false, harvest }: {
             </FinePrint>
           )}
         </header>
+
+        {/* The public staker fund, near the top of every Solana staking card (owner, 2026-12-17):
+            the place to send rewards. Never this pool's own reward or stake account. The home's
+            compact card carries one line to /rewards instead (it was "too long", 2026-10-16). */}
+        {compact ? (
+          <RewardsLink className="text-[12px] underline underline-offset-2 text-white/80 hover:text-white w-max" data-staker-fund-link="">
+            Send rewards to {sym} stakers →
+          </RewardsLink>
+        ) : (
+          // A div, not the box's own <section>: the staking sheet lays a card's direct <section>
+          // children edge to edge with no side padding, and stands a <div> in the content column.
+          <div data-staker-fund-slot="">
+            <StakerFundBox mint={bungalow.address ?? ''} />
+          </div>
+        )}
 
         {!config.ok && (
           <div role="alert">

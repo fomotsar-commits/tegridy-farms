@@ -765,6 +765,18 @@ export const ROUTES: readonly RouteSpec[] = [
   },
   { path: '/admin', voice: 'venue', owner: 'pages/AdminPage.tsx', gate: null, knownViolations: [] },
   {
+    path: '/rewards',
+    voice: 'venue',
+    owner: 'pages/RewardFundsPage.tsx',
+    tabOf: 'EarnPage · rewards',
+    gate: null,
+    why:
+      'The two public reward funds (2026-12-09). Audited with no wallet: both addresses, their rules and ' +
+      'their balances as read from the chain, or the sentence saying they could not be read. The claim ' +
+      'panel asks for a wallet and draws nothing else until one connects.',
+    knownViolations: [],
+  },
+  {
     path: '/nft-finance',
     voice: 'venue',
     owner: 'pages/LendingPage.tsx',

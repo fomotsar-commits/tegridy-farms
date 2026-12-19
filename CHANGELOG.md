@@ -7,6 +7,11 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-19
+
+- Reward funds: two public addresses anyone can send any Solana coin to, one for stakers and one for LPs, on a new Rewards tab under Earn. A staking pool's own coin given to the staker fund goes into that pool's rewards and is paid out by the second. Any other coin is paid out each month in the coin that was given, by a claim list: BAYLA stakers by boosted stake × hours staked, LPs by pool share × hours, split between pools by the fees each earned. The page shows what each fund holds, read from the chain, and your own claims. The venue takes no cut.
+- Every Solana staking pool's card (BAYLA, BOBO, SOY, BRAINLET, RIZZ, and Call to Arms' btrumpet and BIG BRAIN) now shows "Send rewards to" its own coin's stakers near its top: the staker fund's whole address, a copy button and a QR code, and the coin's own whole address, so a copy of the coin is told apart. That coin sent there is added to that pool's rewards; most other coins go to BAYLA stakers. A pool's own reward account is no longer offered as a place to send.
+
 ### 2026-12-18
 
 - Call to Arms: BIG BRAIN gets a lock ladder too, on its own page (/earn/big-brain), with BAYLA's terms: lock 7 days to 4 years, a longer lock takes a bigger share of the rewards (0.40× to 4.00×), from 100 up to 10,000,000 a wallet. On Home and Earn the Call to Arms block lists both coins, btrumpet and BIG BRAIN, each opening its own page.

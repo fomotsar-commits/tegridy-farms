@@ -30,8 +30,10 @@ const config = JSON.parse(readFileSync(join(FRONTEND, 'vercel.json'), 'utf8')) a
  * Directories under public/ that must NOT be cached, each with its reason.
  * `.well-known` serves verification documents that are rotated deliberately and
  * read once; caching one for a week is how a rotation fails to take effect.
+ * `reward-funds` holds the monthly claim lists: its index gains a month and a manifest gains its
+ * list's on-chain address after it is created, so a cached copy hides a month's claims.
  */
-const MUST_REVALIDATE = new Set(['.well-known']);
+const MUST_REVALIDATE = new Set(['.well-known', 'reward-funds']);
 
 function publicDirs(): string[] {
   const root = join(FRONTEND, 'public');

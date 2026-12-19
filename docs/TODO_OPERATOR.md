@@ -76,6 +76,88 @@ GROYPER's fee authority `5KXDF6QnqhBj72hDtJNkkpFaQVUfbFXNybMsp3DiK6tD`, which ca
 **Later, not now:** phase 2 adds up to three outside coins as pairing coins, each only with its own
 ruling from you.
 
+## 🔴 2026-12-09: the public reward funds (four steps once, then one sitting a month; nothing sent)
+
+On 2026-12-09 you asked for the reward pool's address to be public so anyone can fund it with any
+coin, for a second public address for LP rewards, and for both to actually reach stakers and LPs.
+Your rulings that day are in `REWARD-FUNDS-2026-12-09.md` (OneDrive checkout, not in git).
+
+**What it is.** Two vaults of the team multisig `EVGSnRZFWqjCaWR7z2xKbSXnuddY8upevEQK5HFmj6NK`,
+the same two signers and 48-hour lock as the treasury (vault 0):
+
+- Staker fund, vault 1: `DJzJnSdybNQEBmrKJC17zJ4RJ7rHbXoznyrxwrhwDHqk`
+- LP fund, vault 2: `9bxWHLtNnfXDU6c6yeGfrgrBwh2jWxFe8tpLpVUqBsMk`
+
+The site's Rewards tab under Earn (/rewards) shows both. Every Solana staking card (BAYLA, BOBO, SOY,
+BRAINLET, RIZZ, and Call to Arms' btrumpet and BIG BRAIN) shows the staker fund near its top, as
+"Send rewards to BOBO stakers" (each card its own coin, named with its whole address): the fund's
+whole address, a copy button and a QR code (your word, 2026-12-17). The old closed staking cards
+(BAYLA's lighthouse pool, the rooms' first pools) show no box. Every hour a GitHub job records who
+holds what in every pool (table `reward_fund_snapshots`).
+
+Where a gift goes (your word, 2026-12-18): a staking pool's own coin goes into that pool's rewards,
+by two vault proposals, and the pool pays it out by the second like any reload. Every other coin is
+paid to BAYLA stakers by a monthly claim list through Jito's claim program, which nobody can change.
+Agents never send any of it.
+
+**Once, before the pull request merges:**
+
+1. From Phantom, send 0.01 SOL to each fund address above. Paste each one from this page and
+   compare every character. Until then neither address holds SOL (read 2026-12-17: 0 SOL in both),
+   the registry's daily chain read is red on both, and the funds cannot pay SOL out (each must keep
+   0.00089 SOL). The staker fund already holds 1,523,376.32 BAYLA, sent by three wallets on
+   2026-12-12 and 13; it goes to BAYLA stakers through the first month's payout.
+2. In the Supabase SQL editor, run `frontend/supabase/migrations/035_reward_fund_snapshots.sql`. It
+   is safe to run twice.
+3. Tell the island. Merging puts the page on Earn's tab strip (your word, 2026-12-09), so BAYLA
+   stakers will see the staker fund from that moment.
+4. Merge. Then Actions > "Reward Funds Record" > Run workflow, once: it must go green and say
+   "recorded". It runs by itself every hour from then on.
+
+**Each month, from the 1st (about 30 minutes, plus the 48-hour lock):**
+
+1. `node frontend/scripts/reward-funds-build.mjs --period YYYY-MM` (last month). It sends nothing:
+   it writes the lists under `frontend/public/reward-funds/` and prints every coin, what it pays and
+   to how many wallets, or why it waits.
+2. `node frontend/scripts/reward-funds-payout.mjs create --period YYYY-MM --keypair <wallet file>`.
+   It only tests. Add `--broadcast` to create the lists. The wallet pays about 0.005 SOL a list, kept
+   in the list's own accounts, and hands each list to its fund in the same transaction. The first
+   time a staking pool's own coin is paid it also makes the treasury's account for that coin (about
+   0.002 SOL each; nothing moves). On 2026-12-19 only the treasury's BAYLA account existed.
+3. Commit the month's files and merge them, so the site shows the claims.
+4. `... propose --period YYYY-MM --keypair <member's wallet file>`, then with `--broadcast`. It
+   prints each proposal's number and what it does. In the Squads app, read back "proposal #N" before
+   every press; both members approve; each can run after 48 hours. Each staking pool's own coin
+   (BAYLA, BOBO, SOY, BRAINLET, RIZZ, btrumpet, BIG BRAIN) goes in two proposals into its pool's
+   rewards: step 1 moves it from the staker fund to the treasury, step 2 adds it to the pool.
+   Approve both together; once the 48 hours are over, run step 1 before step 2. If it says one is
+   NOT proposed, it stays in the fund for next month, and the line says why: the amount is too
+   small for the pool's rules that day (inside a reward window, an addition must be at least what
+   the pool has paid since its last one), nobody is staked in it, it would pay a 4.00x lock more
+   than 28% a year at that day's stake (the 2026-09-17 line; `--allow-high-rate` proposes it
+   anyway, your call each time), or the vault does not hold that pool yet (btrumpet until
+   proposal #43 runs, BIG BRAIN until its take-over). It prints each proposed pool's 4.00x yearly
+   rate. It never proposes the same pool twice for a month.
+   **BAYLA: never propose the fund's BAYLA before the 90-day round's reload has run.** Until that
+   reload sets the pool's length to 90 days, the pool reads four years, so the tool would size
+   the fund's BAYLA over four years; executed first, it starts a four-year window, and the
+   round's reload is then refused (RewardPeriodNotComplete) until that window ends. Never have a
+   fund payout and a reload of the same pool waiting in the vault at once either: each checks
+   the 28% line against the pool as it is, not against the other proposal. During the round
+   (to 2027-03-23) the 1,523,376.32 BAYLA in the fund would lift a 4.00x lock to about 42% a
+   year, so the tool holds it back; on its own after the round it is about 20%.
+5. `... status --period YYYY-MM` shows each list funded. Then `... confirm --period YYYY-MM`, with
+   one `--ladder-signature <step 2's transaction>` for each pool that was proposed,
+   and commit the ledger it writes. A signature counts only for its own pool and this month's exact
+   amount. The next month cannot be built until this is done.
+
+A list unclaimed after 182 days can be sent back to its fund by anyone:
+`... clawback --period YYYY-MM --keypair <any wallet file>`.
+
+**Still open.** `propose` needs a member's wallet as a key file. If both members sign only in
+Phantom or a Ledger, a session can turn the proposals into a pack the way earlier vault batches were
+made.
+
 ## 🔴 2026-11-28: our two Solana programs' names on Solscan (one sitting, about 10 minutes; the pack is ready, nothing sent)
 
 On 2026-11-27 you asked for our pool swaps to stop showing up with no name on Solscan. On

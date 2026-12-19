@@ -21,6 +21,8 @@ const CheckoutPage = lazy(() => import('./CheckoutPage'));
 const FarmPage = pageFrom(farmPageCode);
 // Borrowing against an NFT, and the NFT AMM.
 const LendingPage = lazy(() => import('./LendingPage'));
+// The two public reward funds anyone can add to, and the wallet's monthly claims (lib/rewardFunds).
+const RewardFundsPage = lazy(() => import('./RewardFundsPage'));
 
 /**
  * The Lock section as one page with tabs (the bar's word is Lock; the page is Earn). Each tab
@@ -38,6 +40,7 @@ export default function EarnPage() {
       panels={{
         '/earn': FarmPage,
         '/nft-finance': LendingPage,
+        '/rewards': RewardFundsPage,
         '/yield': YieldPage,
         '/copy-trading': CopyTradingPage,
         '/checkout': CheckoutPage,

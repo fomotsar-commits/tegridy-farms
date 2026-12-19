@@ -1366,7 +1366,7 @@ function Inner({ bungalow, harvest }: { bungalow: Bungalow & { stakePool: string
               <p className="m-0">
                 A Streamflow staking pool: audited program, non-custodial, verifiable on-chain.
                 {primaryRp && (primaryRp.permissionless
-                  ? ' Reward vault funding is permissionless: anyone can top it up, and the balance above is the proof.'
+                  ? ' Reward vault funding is permissionless in the program, and the balance above is the proof. Never send coins to the vault from a wallet: it is a token account, and they can be lost for good.'
                   : ' Only the pool authority can fund the reward vault.')}
               </p>
             </FinePrint>
