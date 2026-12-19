@@ -8,6 +8,7 @@ import { getFriendlyError } from "../../lib/errorMessages";
 import { isTxNotice } from "../../lib/txOutcome";
 import { exactEth, shownEth } from "../../lib/formatPrice";
 import { askWalletToSwitch } from "../../lib/walletSwitch";
+import { houseLabel } from "../../../lib/house/houseRegistry.js";
 import { capBidPriceText } from "../../lib/seaportOffer";
 
 const PRICE_RE = /^\d{1,6}(\.\d{1,18})?$/;
@@ -160,7 +161,7 @@ export default function TradeHereBase({ collection, item, wallet, onConnect, add
         {best && (
           <>
             <strong className="ext-trade-price">{best.price} {best.currency || "WETH"}</strong>
-            <span className="ext-panel-note">from {short(best.maker)}</span>
+            <span className="ext-panel-note">from {houseLabel(best.maker) ?? short(best.maker)}</span>
             {wallet && (
               <button type="button" className="btn-secondary ext-trade-btn" disabled={busy === "accept"} onClick={accept}>
                 {busy === "accept" ? "Confirming..." : "Accept (owner)"}
