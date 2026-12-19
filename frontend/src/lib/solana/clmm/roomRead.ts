@@ -7,7 +7,8 @@ import type { SolanaRpc } from '../../launcher/solana/curve/rpc';
 import { clipDetail } from '../../launcher/solana/curve/read';
 import { getMultipleAccounts } from '../lp/accounts';
 import { optionalReadAllowed } from '../lp/rpcBudget';
-import { depthProfile, type DepthProfile } from './depthProfile';
+import { initializedTickArrayStarts } from './bitmap';
+import { depthProfile, wholeSides, type DepthProfile } from './depthProfile';
 import { decodePoolState, type PoolStateView } from './program';
 import type { Pair } from './rangeMath';
 import { readBandsNear, readExtension, type Read } from './read';
@@ -19,7 +20,7 @@ export type RoomRead<T> = Read<T> | { kind: 'paused' };
 export interface RoomReaders {
   /** The pool's account again, for its price now. */
   poolNow(address: string): Promise<RoomRead<PoolStateView>>;
-  /** The depth across the bands nearest the pool's price; null when no band holds a position. */
+  /** The depth across the bands nearest the pool's price, to the end of the price range on a side with no band past them. */
   depth(pool: PoolStateView): Promise<Read<DepthProfile | null>>;
   /** The swaps in the pool's newest page of transactions. */
   swaps(pool: PoolStateView, pair: Pick<Pair, 'tokenIsToken0'>): Promise<RoomSwapsRead>;
@@ -41,8 +42,10 @@ export function browserRoomReaders(rpc: SolanaRpc, programId: PublicKey): RoomRe
     },
     depth: async (pool) => {
       try {
-        const bands = await readBandsNear(rpc, programId, pool, await readExtension(rpc, programId, pool));
-        return { kind: 'ok', value: depthProfile(pool, bands) };
+        const ext = await readExtension(rpc, programId, pool);
+        const bands = await readBandsNear(rpc, programId, pool, ext);
+        // The same map the bands were picked from says whether any used band lies past them.
+        return { kind: 'ok', value: depthProfile(pool, bands, wholeSides(initializedTickArrayStarts(pool, ext), [...bands.keys()])) };
       } catch (e) {
         return { kind: 'unread', detail: clipDetail(e) };
       }

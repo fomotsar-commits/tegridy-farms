@@ -9,8 +9,13 @@
 // stops, and nothing is claimed past them. The bands read are neighbours in the pool's own
 // map, so no used price can sit in a gap between two of them.
 //
+// One exception, and it is a fact rather than a guess: when the pool's map marks NO used band
+// beyond the last one read on a side (`whole`), there is no used price further out, so the
+// liquidity at the edge holds all the way to the end of the price range on that side.
+//
 // Resting limit orders (a tick's `ordersAmount`) are not liquidity in use and are not counted.
 import { tickCount } from './bitmap';
+import { MAX_TICK, MIN_TICK } from './math';
 import type { PoolStateView, TickArrayView } from './program';
 
 /** One stretch of prices with the same liquidity in use: ticks `from` (included) to `to` (not). */
@@ -28,19 +33,35 @@ export interface DepthProfile {
   steps: DepthStep[];
 }
 
+/** The sides on which the pool's map marks no used band past the ones read. */
+export interface WholeSides {
+  below?: boolean;
+  above?: boolean;
+}
+
 /**
- * The depth across `bands`, or null when no band was read (a pool nobody has a position in).
- * Throws when the bands and the pool disagree (liquidity would fall below zero): the caller
- * shows that as unread, never as a shape.
+ * Which sides are whole: `marked` is every band the pool's map marks as used, `read` the ones
+ * that were read. A side is whole when its outermost marked band was read (or none is marked).
  */
-export function depthProfile(pool: Pick<PoolStateView, 'liquidity' | 'tickCurrent' | 'tickSpacing'>, bands: Map<number, TickArrayView>): DepthProfile | null {
-  if (bands.size === 0) return null;
+export function wholeSides(marked: number[], read: number[]): WholeSides {
+  if (marked.length === 0) return { below: true, above: true };
+  if (read.length === 0) return {};
+  return { below: Math.min(...read) <= Math.min(...marked), above: Math.max(...read) >= Math.max(...marked) };
+}
+
+/**
+ * The depth across `bands`. Null when no band was read and the map was not shown to be empty
+ * (`whole` on both sides): nothing is known. Throws when the bands and the pool disagree
+ * (liquidity would fall below zero): the caller shows that as unread, never as a shape.
+ */
+export function depthProfile(pool: Pick<PoolStateView, 'liquidity' | 'tickCurrent' | 'tickSpacing'>, bands: Map<number, TickArrayView>, whole: WholeSides = {}): DepthProfile | null {
+  if (bands.size === 0 && !(whole.below && whole.above)) return null;
   const starts = [...bands.keys()];
   const span = tickCount(pool.tickSpacing);
   const here = pool.tickCurrent;
   // The pool's own price is always inside the reading: the liquidity there is the pool's figure.
-  const from = Math.min(here, ...starts);
-  const to = Math.max(here + 1, ...starts.map((s) => s + span));
+  const from = whole.below ? MIN_TICK : Math.min(here, ...starts);
+  const to = whole.above ? MAX_TICK + 1 : Math.max(here + 1, ...starts.map((s) => s + span));
 
   const used = [...bands.values()]
     .flatMap((b) => b.ticks)
