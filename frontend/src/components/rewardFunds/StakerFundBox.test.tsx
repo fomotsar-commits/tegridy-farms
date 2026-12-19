@@ -1,7 +1,8 @@
-// "Send rewards to stakers" (owner, 2026-12-17): the public staker fund on every Solana staking
+// "Send rewards to BOBO stakers" (owner, 2026-12-17): the public staker fund on every Solana ladder
 // card. Its address is the fund's, whole, in the copy button and in the QR (read back by a QR
-// reader, not by trusting the component); a pool's own accounts never stand in for it; and only
-// Solana cards carry it.
+// reader, not by trusting the component); the card's own coin is named by ticker and whole address
+// and goes into that pool's rewards (2026-12-18); a pool's own accounts never stand in for the fund;
+// and only Solana ladder cards carry it.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -51,11 +52,37 @@ describe('the box', () => {
     expect(FUNDS.stakers.address).toBe(FUND);
   });
 
-  it("says where the page's own coin goes, where the rest go, and that the venue takes no cut", () => {
-    expect(stakerFundLine(bySymbol('BAYLA').mint)).toBe('BAYLA sent here goes to BAYLA stakers, and so do most other coins. The venue takes no cut.');
-    expect(stakerFundLine(bySymbol('BOBO').mint)).toBe('BOBO sent here goes to BOBO stakers; most other coins go to BAYLA stakers. The venue takes no cut.');
-    expect(stakerFundLine(bySymbol('btrumpet').mint)).toBe('btrumpet sent here goes to btrumpet stakers; most other coins go to BAYLA stakers. The venue takes no cut.');
+  it("says the page's own coin goes into this pool's rewards, where the rest go, and that the venue takes no cut", () => {
+    expect(stakerFundLine(bySymbol('BAYLA').mint)).toBe('BAYLA sent here is added to this pool’s rewards, and most other coins go to BAYLA stakers too. The venue takes no cut.');
+    for (const s of ['BOBO', 'SOY', 'BRAINLET', 'RIZZ', 'btrumpet', 'BIG BRAIN']) {
+      expect(stakerFundLine(bySymbol(s).mint)).toBe(`${s} sent here is added to this pool’s rewards. Most other coins go to BAYLA stakers. The venue takes no cut.`);
+    }
     expect(stakerFundLine('')).toBe('Coins sent here go to stakers, most to BAYLA stakers. The venue takes no cut.');
+  });
+
+  it('names its own coin in the heading, and by its whole address in view', () => {
+    for (const l of LADDER_POOLS) {
+      const { unmount } = render(
+        <MemoryRouter>
+          <StakerFundBox mint={l.mint} />
+        </MemoryRouter>,
+      );
+      const box = screen.getByRole('region', { name: `Send rewards to ${l.symbol} stakers` });
+      const coin = within(box).getByTestId('staker-fund-coin');
+      expect(coin.textContent).toBe(`${l.symbol} is ${l.mint}. Any other coin called ${l.symbol} is a copy and pays no one.`);
+      expect(coin.closest('details')).toBeNull();
+      unmount();
+    }
+  });
+
+  it('with no coin of its own, it names none', () => {
+    render(
+      <MemoryRouter>
+        <StakerFundBox mint="" />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('region', { name: 'Send rewards to stakers' })).toBeTruthy();
+    expect(screen.queryByTestId('staker-fund-coin')).toBeNull();
   });
 
   it('shows the whole address, copies exactly it, links to /rewards, and its QR reads back as it', async () => {
@@ -66,8 +93,8 @@ describe('the box', () => {
         <StakerFundBox mint={bySymbol('SOY').mint} />
       </MemoryRouter>,
     );
-    const box = screen.getByRole('region', { name: 'Send rewards to stakers' });
-    expect(within(box).getByRole('heading', { level: 3 }).textContent).toBe('Send rewards to stakers');
+    const box = screen.getByRole('region', { name: 'Send rewards to SOY stakers' });
+    expect(within(box).getByRole('heading', { level: 3 }).textContent).toBe('Send rewards to SOY stakers');
     expect(within(box).getByTestId('staker-fund-address').textContent).toBe(FUND);
     fireEvent.click(within(box).getByRole('button', { name: "Copy the staker fund's address" }));
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(FUND));
@@ -87,10 +114,8 @@ describe('the box', () => {
     const text = container.textContent ?? '';
     for (const l of LADDER_POOLS) {
       expect(text).not.toContain(l.pool);
-      if (l.notify) {
-        expect(text).not.toContain(l.notify.rewardVault);
-        expect(text).not.toContain(l.notify.treasuryAccount);
-      }
+      expect(text).not.toContain(l.notify.rewardVault);
+      expect(text).not.toContain(l.notify.treasuryAccount);
     }
     expect(text).not.toContain('9pEpHZ2DYnH7eACJbZWZW6NYirAGJutzQcAVbFE3CVxi'); // btrumpet's stake vault
     expect([...container.querySelectorAll('[data-fund-qr]')].map((e) => e.getAttribute('data-fund-qr'))).toEqual([FUND]);
@@ -110,8 +135,9 @@ describe('only Solana staking cards carry it', () => {
       .map((p) => relative(SRC, p).replace(/\\/g, '/'))
       .sort();
 
-  it('the box: the ladder card (every Solana room and Call to Arms) and the Streamflow card, nothing on EVM', () => {
-    expect(importers('StakerFundBox')).toEqual(['components/bungalow/LighthousePoolLive.tsx', 'components/bungalow/SolanaLadderPoolLive.tsx']);
+  // Not the Streamflow card (2026-12-18): an old pool closed to new stakes, which a gift to the fund never reaches.
+  it('the box: the ladder card only (every Solana room and Call to Arms), nothing on EVM', () => {
+    expect(importers('StakerFundBox')).toEqual(['components/bungalow/SolanaLadderPoolLive.tsx']);
   });
 
   it('the QR: the box and the /rewards page', () => {

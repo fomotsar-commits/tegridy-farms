@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { PublicKey } from '@solana/web3.js';
 import { describe, expect, it } from 'vitest';
-import { BAYLA_MINT, LADDER_MAINNET_PROGRAM, ROOM_LADDER_POOLS } from '../bungalows';
+import { BAYLA_MINT, LADDER_MAINNET_PROGRAM, ROOM_LADDER_POOLS, VENUE_LADDER_POOLS } from '../bungalows';
 import {
   ATA_PROGRAM,
   BAYLA_REWARD_VAULT,
@@ -14,7 +14,6 @@ import {
   JITO_DISTRIBUTOR,
   LADDER_POOLS,
   LADDER_PROGRAM,
-  NOTIFY_POOLS,
   RANGE_PROGRAM,
   SQUADS_PROGRAM,
   TEAM_MULTISIG,
@@ -59,7 +58,7 @@ describe('the reward funds\' addresses', () => {
     expect(ata.toBase58()).toBe(TREASURY_BAYLA_ACCOUNT);
   });
 
-  it('the staking pools are the site\'s own: BAYLA\'s, the four rooms\', then btrumpet\'s', () => {
+  it('the staking pools are the site\'s own: BAYLA\'s, the four rooms\', then Call to Arms\' two', () => {
     expect(LADDER_PROGRAM).toBe(LADDER_MAINNET_PROGRAM);
     const [bayla, ...rest] = LADDER_POOLS;
     const rooms = rest.slice(0, 4);
@@ -67,18 +66,21 @@ describe('the reward funds\' addresses', () => {
     expect(bayla.pool).toBe(DEFAULT_LADDER_POOL);
     expect(Object.fromEntries(rooms.map((l) => [l.symbol.toLowerCase(), l.pool]))).toEqual(ROOM_LADDER_POOLS);
     for (const l of rooms) expect(row(`ladder-pool-${l.symbol.toLowerCase()}`)).toBe(l.pool);
-    expect(rest.slice(4).map((l) => l.symbol)).toEqual(['btrumpet']);
+    const venue = rest.slice(4);
+    expect(venue.map((l) => l.symbol)).toEqual(['btrumpet', 'BIG BRAIN']);
+    expect(venue.map((l) => l.pool)).toEqual([VENUE_LADDER_POOLS['call-to-arms'], VENUE_LADDER_POOLS['big-brain']]);
+    for (const [l, id] of [[venue[0]!, 'btrumpet'], [venue[1]!, 'bigbrain']] as const) expect(row(`ladder-pool-${id}`)).toBe(l.pool);
   });
 
-  it('every pool is the program\'s own pool for its coin, and each pool-paid coin\'s accounts are that pool\'s and the treasury\'s', () => {
+  it('every pool is the program\'s own pool for its coin, and its coin\'s accounts are that pool\'s and the treasury\'s', () => {
     const program = new PublicKey(LADDER_PROGRAM);
     const pda = (seeds: Buffer[]) => PublicKey.findProgramAddressSync(seeds, program)[0].toBase58();
-    for (const l of LADDER_POOLS) expect(pda([Buffer.from('pool'), new PublicKey(l.mint).toBuffer(), Buffer.from([0])])).toBe(l.pool);
-    expect(NOTIFY_POOLS.map((l) => l.symbol)).toEqual(['BAYLA', 'btrumpet']);
-    for (const l of NOTIFY_POOLS) {
+    for (const l of LADDER_POOLS) {
+      expect(pda([Buffer.from('pool'), new PublicKey(l.mint).toBuffer(), Buffer.from([0])])).toBe(l.pool);
       expect(pda([Buffer.from('rvault'), new PublicKey(l.pool).toBuffer()])).toBe(l.notify.rewardVault);
+      // The treasury's associated account under the coin's own token program.
       const ata = PublicKey.findProgramAddressSync(
-        [new PublicKey(TREASURY_VAULT).toBuffer(), new PublicKey(TOKEN_2022_PROGRAM).toBuffer(), new PublicKey(l.mint).toBuffer()],
+        [new PublicKey(TREASURY_VAULT).toBuffer(), new PublicKey(l.tokenProgram).toBuffer(), new PublicKey(l.mint).toBuffer()],
         new PublicKey(ATA_PROGRAM),
       )[0];
       expect(ata.toBase58()).toBe(l.notify.treasuryAccount);

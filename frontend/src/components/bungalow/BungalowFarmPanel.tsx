@@ -243,11 +243,12 @@ export function BungalowFarmPanel({ bungalow }: { bungalow: Bungalow }) {
                   <strong>Venue swap fees</strong>: {swapFeeLine}
                 </li>
                 {/* Names the mechanism, never another resident. On Solana, the public staker fund on
-                    the pool card, never the pool's own reward account (owner, 2026-12-17). */}
+                    the pool card, never the pool's own reward account (owner, 2026-12-17); the room's
+                    own coin given to it goes into its staking pool's rewards (2026-12-18). */}
                 <li>
                   <strong>Community top-ups</strong>:{' '}
                   {bungalow.chain === 'solana'
-                    ? 'any Solana coin sent to the staker fund on the pool card above, paid out to stakers each month.'
+                    ? `${bungalow.symbol} sent to the staker fund on the pool card above is added to its staking rewards; other coins go to BAYLA stakers.`
                     : 'visible transfers into the reward pool, as every pool here is seeded.'}
                 </li>
               </ul>

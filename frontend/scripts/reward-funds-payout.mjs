@@ -9,10 +9,10 @@
 //                                            hands the list to the fund's vault in the same
 //                                            transaction, so it keeps no power over it. It also
 //                                            makes the treasury's account for a coin paid through
-//                                            its own staking pool (BAYLA, btrumpet), if missing.
+//                                            its own staking pool, if missing.
 //   propose  --period P --keypair MEMBER     the multisig proposals that move each coin into its
-//                                            list (and BAYLA and btrumpet into their own staking
-//                                            pools' rewards). Both members then approve in the
+//                                            list (and each staking pool's own coin into that
+//                                            pool's rewards). Both members then approve in the
 //                                            Squads app; each can run once the 48 h lock is over.
 //   confirm  --period P [--ladder-signature S]...  marks the month paid once every list holds its
 //                                            coins and each staking-pool reward that was proposed
@@ -33,12 +33,11 @@ import { Connection, Keypair, PublicKey, SystemProgram, Transaction, Transaction
 import {
   ATA_PROGRAM,
   FUNDS,
+  LADDER_POOLS,
   LADDER_PROGRAM,
   NATIVE_MINT,
-  NOTIFY_POOLS,
   RULES,
   TEAM_MULTISIG,
-  TOKEN_2022_PROGRAM,
   TOKEN_PROGRAM,
   TREASURY_VAULT,
 } from "../src/lib/rewardFunds/constants.js";
@@ -108,12 +107,15 @@ export function notifyRewardIx({ authority, pool, mint, funderAta, rewardVault, 
 }
 
 // ── The staking pool's rate rules (bayla-ladder math.rs), for the pools' own-reward route ──
+/** The default window, four years; a pool may hold 90 days instead (`rewardsDuration`). */
 export const REWARDS_DURATION_SECS = 4n * 365n * 86_400n;
 export const PRECISION = 1_000_000_000_000n;
 /**
- * Pool (Borsh, bayla-ladder state.rs): mint @10 | authority @75 | reward_vault @171 |
- * total_weighted u128 @251 | reward_rate u128 @267 | period_finish i64 @283 |
- * last_update_time i64 @291 | rewards_emitted u128 @315 | rewards_paid u128 @331.
+ * Pool (Borsh, bayla-ladder state.rs): mint @10 | token_program @42 | authority @75 |
+ * reward_vault @171 | total_weighted u128 @251 | reward_rate u128 @267 | period_finish i64 @283 |
+ * last_update_time i64 @291 | rewards_emitted u128 @315 | rewards_paid u128 @331 |
+ * rewards_duration i64 @428, from the round-length build (dec0f6e1): 0 means four years, and
+ * the build before it keeps those bytes zero, so the same read serves both.
  */
 export function decodeLadderPool(d) {
   const b = Buffer.from(d);
@@ -122,6 +124,7 @@ export function decodeLadderPool(d) {
   const u128 = (o) => b.readBigUInt64LE(o) + (b.readBigUInt64LE(o + 8) << 64n);
   return {
     mint: key(10),
+    tokenProgram: key(42),
     authority: key(75),
     rewardVault: key(171),
     totalWeighted: u128(251),
@@ -130,29 +133,35 @@ export function decodeLadderPool(d) {
     lastUpdate: b.readBigInt64LE(291),
     emitted: u128(315),
     paid: u128(331),
+    rewardsDuration: b.length >= 436 ? b.readBigInt64LE(428) : 0n,
   };
 }
 /**
  * Whether notify_reward(amount, 0) would pass at time `at` (seconds), given the reward vault's
  * balance now: the rate the program would set, and the smallest amount its rate guard takes
- * then. The same four checks as the program, in its order: what is emitted and unpaid stays
- * covered (RewardTooHigh), the rate is above zero, it can pay someone (M-2), and mid-window it
- * may not go down (the rate guard). Emission up to `at` is estimated at today's rate.
+ * then. The program's checks, in its order: a live window's tail fits the pool's length
+ * (RewardPeriodNotComplete, round-length build), what is emitted and unpaid stays covered
+ * (RewardTooHigh), the rate is above zero, it can pay someone (M-2), and mid-window it may not
+ * go down (the rate guard). One of ours on top: nobody staked means nobody is paid, so the coin
+ * waits in the fund as a claim list's would. Emission up to `at` is estimated at today's rate.
  */
 export function ladderReload(pool, amount, at, rewardVault) {
   const a = BigInt(amount);
   const t = BigInt(at);
+  const windowSecs = pool.rewardsDuration > 0n ? pool.rewardsDuration : REWARDS_DURATION_SECS;
   const live = t < pool.periodFinish;
   const leftover = live ? (pool.periodFinish - t) * pool.rewardRate : 0n;
-  const rate = (a + leftover) / REWARDS_DURATION_SECS;
-  const minimum = live ? pool.rewardRate * (REWARDS_DURATION_SECS - (pool.periodFinish - t)) : REWARDS_DURATION_SECS;
+  const rate = (a + leftover) / windowSecs;
+  const minimum = live ? pool.rewardRate * (windowSecs - (pool.periodFinish - t)) : windowSecs;
   const problems = [];
+  if (live && pool.periodFinish - t > windowSecs) problems.push("its live reward window is longer than the pool's length (RewardPeriodNotComplete)");
+  if (pool.totalWeighted === 0n) problems.push("nobody is staked in it");
   const until = t < pool.periodFinish ? t : pool.periodFinish;
   const emittedThen = pool.emitted + (until > pool.lastUpdate ? (until - pool.lastUpdate) * pool.rewardRate : 0n);
   const owed = emittedThen > pool.paid ? emittedThen - pool.paid : 0n;
   const vaultThen = BigInt(rewardVault) + a;
   const fundable = vaultThen > owed ? vaultThen - owed : 0n;
-  if (rate > fundable / REWARDS_DURATION_SECS) problems.push("the reward vault cannot cover the new rate (RewardTooHigh)");
+  if (rate > fundable / windowSecs) problems.push("the reward vault cannot cover the new rate (RewardTooHigh)");
   if (rate === 0n) problems.push("the rate would round to zero");
   if (live && rate < pool.rewardRate) problems.push(`the rate would go down: it needs at least ${minimum} raw by then`);
   if (pool.totalWeighted > 0n && rate * PRECISION < pool.totalWeighted) problems.push("the rate is too small to pay anyone (M-2)");
@@ -178,12 +187,12 @@ function loadManifest(out, period) {
 const saveJson = (path, v) => writeFileSync(path, JSON.stringify(v, null, 1) + "\n");
 const claimCoins = (m) =>
   ["stakers", "lps"].flatMap((fund) => m.funds[fund].coins.filter((c) => c.route === "claim").map((c) => ({ fund, coin: c })));
-/** The staker fund's coins paid through their own staking pool, each with its pool (LADDER_POOLS `notify`). */
+/** The staker fund's coins paid through their own staking pool, each with its pool (LADDER_POOLS). */
 function ladderCoins(m) {
   return m.funds.stakers.coins
     .filter((c) => c.route === "ladder")
     .map((coin) => {
-      const ref = NOTIFY_POOLS.find((l) => l.mint === coin.mint);
+      const ref = LADDER_POOLS.find((l) => l.mint === coin.mint);
       if (!ref) throw new Error(`${coin.symbol ?? coin.mint}: built to go into a staking pool's rewards, but no pool takes it that way: stop`);
       return { coin, ref };
     });
@@ -280,9 +289,9 @@ export async function create({ conn, m, out, period, payer, broadcast, log }) {
   // reads from it, so it must exist before `propose`. Anyone may make it; nothing moves.
   for (const { coin, ref } of ladderCoins(m)) {
     if (coin.ladderPaid) continue;
-    if (ata(TREASURY_VAULT, coin.mint, TOKEN_2022_PROGRAM).toBase58() !== ref.notify.treasuryAccount) throw new Error(`the treasury's ${ref.symbol} account is not as recorded: stop`);
+    if (ata(TREASURY_VAULT, coin.mint, ref.tokenProgram).toBase58() !== ref.notify.treasuryAccount) throw new Error(`the treasury's ${ref.symbol} account is not as recorded: stop`);
     if (await conn.getAccountInfo(pk(ref.notify.treasuryAccount), "confirmed")) continue;
-    await run(conn, `treasury's ${ref.symbol} account ${ref.notify.treasuryAccount}`, [createAtaIdempotentIx({ payer: payer.publicKey, owner: TREASURY_VAULT, mint: coin.mint, tokenProgram: TOKEN_2022_PROGRAM })], [payer], broadcast, log);
+    await run(conn, `treasury's ${ref.symbol} account ${ref.notify.treasuryAccount}`, [createAtaIdempotentIx({ payer: payer.publicKey, owner: TREASURY_VAULT, mint: coin.mint, tokenProgram: ref.tokenProgram })], [payer], broadcast, log);
   }
   const todo = claimCoins(m).filter(({ coin }) => !coin.distributor);
   if (!todo.length) {
@@ -362,6 +371,27 @@ async function fundingIxs(conn, { fund, coin }) {
   return { ixs, note: `${amount} raw into list ${coin.distributor}` };
 }
 
+/**
+ * A staking pool's own coin, in two vault transactions: vault 1 sends it from its account for
+ * the coin to the treasury's, then the treasury, the pool's authority, adds it to the pool's
+ * rewards. Both on the coin's own token program (classic SPL or Token-2022, as the pool records).
+ */
+export function ladderSteps(ref, c, rate) {
+  const source = ata(FUNDS.stakers.address, c.mint, ref.tokenProgram);
+  return [
+    {
+      vaultIndex: FUNDS.stakers.vaultIndex,
+      ixs: [transferCheckedIx({ source, mint: c.mint, destination: ref.notify.treasuryAccount, owner: FUNDS.stakers.address, amount: c.amount, decimals: c.decimals, tokenProgram: ref.tokenProgram })],
+      what: `stakers fund → treasury ${ref.symbol} account: ${c.amount} raw ${ref.symbol} (step 1 of 2)`,
+    },
+    {
+      vaultIndex: 0,
+      ixs: [notifyRewardIx({ authority: TREASURY_VAULT, pool: ref.pool, mint: c.mint, funderAta: ref.notify.treasuryAccount, rewardVault: ref.notify.rewardVault, tokenProgram: ref.tokenProgram, amount: c.amount })],
+      what: `treasury → ${ref.symbol} staking rewards: ${c.amount} raw (step 2 of 2: execute only after step 1). New rate ${rate} raw/s`,
+    },
+  ];
+}
+
 export async function propose({ conn, m, out, period, member, broadcast, log, now = () => Math.floor(Date.now() / 1000) }) {
   const ms = pk(TEAM_MULTISIG);
   const msAcct = await conn.getAccountInfo(ms, "confirmed");
@@ -383,10 +413,9 @@ export async function propose({ conn, m, out, period, member, broadcast, log, no
       plans.push({ vaultIndex: FUNDS[fund].vaultIndex, ixs: chunk.flatMap((p) => p.ixs), what: `${fund} fund → claim lists: ${chunk.map((p) => p.what).join("; ")}` });
     }
   }
-  // A coin paid through its own staking pool (BAYLA, btrumpet): vault 1 sends it to the
-  // treasury's account for the coin, then the treasury (the pool's authority) adds it to the
-  // pool's rewards. Execute in order. A pool the vault does not hold yet takes nothing: the
-  // coin stays in the fund for a later month.
+  // A staking pool's own coin: vault 1 sends it to the treasury's account for the coin, then
+  // the treasury (the pool's authority) adds it to the pool's rewards. Execute in order. A pool
+  // the vault does not hold yet takes nothing: the coin stays in the fund for a later month.
   for (const { coin: c, ref } of ladderCoins(m)) {
     if (c.ladderPaid) continue;
     if (c.proposed) {
@@ -397,7 +426,7 @@ export async function propose({ conn, m, out, period, member, broadcast, log, no
     const poolAcct = await conn.getAccountInfo(pk(ref.pool), "confirmed");
     if (!poolAcct || poolAcct.owner.toBase58() !== LADDER_PROGRAM) throw new Error(`the ${ref.symbol} staking pool could not be read: stop`);
     const pool = decodeLadderPool(poolAcct.data);
-    if (pool.rewardVault !== ref.notify.rewardVault || pool.mint !== c.mint) throw new Error(`the ${ref.symbol} staking pool is not as recorded: stop`);
+    if (pool.rewardVault !== ref.notify.rewardVault || pool.mint !== c.mint || pool.tokenProgram !== ref.tokenProgram) throw new Error(`the ${ref.symbol} staking pool is not as recorded: stop`);
     if (pool.authority !== TREASURY_VAULT) {
       log(`  stakers ${ref.symbol}: NOT proposed, the treasury vault does not hold its staking pool yet (its authority is ${pool.authority}). It stays in the fund for next month.`);
       continue;
@@ -405,7 +434,7 @@ export async function propose({ conn, m, out, period, member, broadcast, log, no
     const funder = await conn.getParsedAccountInfo(pk(ref.notify.treasuryAccount), "confirmed");
     if (!funder.value) throw new Error(`the treasury's ${ref.symbol} account ${ref.notify.treasuryAccount} is not on chain: run create first`);
     const info = funder.value.data?.parsed?.info;
-    if (!info || info.owner !== TREASURY_VAULT || info.mint !== c.mint || funder.value.owner.toBase58() !== TOKEN_2022_PROGRAM) throw new Error(`the treasury's ${ref.symbol} account is not as recorded: stop`);
+    if (!info || info.owner !== TREASURY_VAULT || info.mint !== c.mint || funder.value.owner.toBase58() !== ref.tokenProgram) throw new Error(`the treasury's ${ref.symbol} account is not as recorded: stop`);
     // Judged three days out: the 48 h lock, and a day to execute both.
     const at = now() + 3 * 86_400;
     const vaultNow = await tokenBalance(conn, ref.notify.rewardVault);
@@ -415,20 +444,7 @@ export async function propose({ conn, m, out, period, member, broadcast, log, no
       log(`  stakers ${ref.symbol}: NOT proposed, ${check.problems.join("; ")}. It stays in the fund for next month.`);
       continue;
     }
-    const source = ata(FUNDS.stakers.address, c.mint, TOKEN_2022_PROGRAM);
-    const steps = [
-      {
-        vaultIndex: FUNDS.stakers.vaultIndex,
-        ixs: [transferCheckedIx({ source, mint: c.mint, destination: ref.notify.treasuryAccount, owner: FUNDS.stakers.address, amount: c.amount, decimals: c.decimals, tokenProgram: TOKEN_2022_PROGRAM })],
-        what: `stakers fund → treasury ${ref.symbol} account: ${c.amount} raw ${ref.symbol} (step 1 of 2)`,
-      },
-      {
-        vaultIndex: 0,
-        ixs: [notifyRewardIx({ authority: TREASURY_VAULT, pool: ref.pool, mint: c.mint, funderAta: ref.notify.treasuryAccount, rewardVault: ref.notify.rewardVault, tokenProgram: TOKEN_2022_PROGRAM, amount: c.amount })],
-        what: `treasury → ${ref.symbol} staking rewards: ${c.amount} raw (step 2 of 2: execute only after step 1). New rate ${check.rate} raw/s`,
-      },
-    ];
-    plans.push(...steps.map((x) => ({ ...x, coin: c })));
+    plans.push(...ladderSteps(ref, c, check.rate).map((x) => ({ ...x, coin: c })));
   }
   if (!plans.length) {
     log("nothing to propose");

@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
-import { FUNDS, LADDER_POOLS, NOTIFY_POOLS } from '../../lib/rewardFunds/constants.js';
+import { FUNDS, LADDER_POOLS } from '../../lib/rewardFunds/constants.js';
 import { CopyButton } from '../ui/CopyButton';
 import { FinePrint } from '../ui/FinePrint';
 import { FundQr } from './FundQr';
@@ -15,32 +15,33 @@ export function RewardsLink({ className, children, ...rest }: { className?: stri
   return routed ? <Link to="/rewards" className={className} {...rest}>{children}</Link> : <a href="/rewards" className={className} {...rest}>{children}</a>;
 }
 
-/** "BAYLA and btrumpet": the coins paid into their own pool's rewards rather than a claim list. */
-const poolPaid = NOTIFY_POOLS.map((l) => l.symbol).join(' and ');
-
 /**
- * The box's one line for a pool of `mint`: where that coin goes, where the rest go, and that the
- * venue takes nothing (lib/rewardFunds/allocate.js, rule 5). "Most" because a coin none of our
- * pools trade, or a Token-2022 coin no pool takes, waits in the fund (Details says so).
+ * The box's one line for a pool of `mint`: that coin goes into this pool's rewards, where the
+ * rest go, and that the venue takes nothing (lib/rewardFunds/allocate.js; owner, 2026-12-18:
+ * "send the respective coins to the respective reward pools"). "Most" because a coin none of our
+ * pools trade, or a Token-2022 coin with no pool of its own, waits in the fund (Details says so).
  */
 export function stakerFundLine(mint: string): string {
   const own = LADDER_POOLS.find((l) => l.mint === mint);
   const bayla = LADDER_POOLS[0]!;
-  if (own === bayla) return `${bayla.symbol} sent here goes to ${bayla.symbol} stakers, and so do most other coins. The venue takes no cut.`;
-  if (own) return `${own.symbol} sent here goes to ${own.symbol} stakers; most other coins go to ${bayla.symbol} stakers. The venue takes no cut.`;
+  if (own === bayla) return `${bayla.symbol} sent here is added to this pool’s rewards, and most other coins go to ${bayla.symbol} stakers too. The venue takes no cut.`;
+  if (own) return `${own.symbol} sent here is added to this pool’s rewards. Most other coins go to ${bayla.symbol} stakers. The venue takes no cut.`;
   return `Coins sent here go to stakers, most to ${bayla.symbol} stakers. The venue takes no cut.`;
 }
 
 /**
- * "Send rewards to stakers" (owner, 2026-12-17: the reward pool visible on every staking module,
- * so people can send to it and it gets attention). The public staker fund's WHOLE address, a copy
- * button and a QR code, near the top of every Solana staking card. Never a pool's own reward or
- * stake account: those are token accounts, a wallet sending to one parks the coin where nobody
- * can ever move it, and a wrong coin is lost for good. Solana only: an EVM pool never shows it.
+ * "Send rewards to BOBO stakers" (owner, 2026-12-17: the reward pool visible on every staking
+ * module, so people can send to it and it gets attention; 2026-12-18: each pool's own coin goes
+ * into that pool). The public staker fund's WHOLE address, a copy button and a QR code, near the
+ * top of every Solana ladder card, with the card's own coin by ticker and whole mint address, so
+ * a copy of the coin is told apart. Never a pool's own reward or stake account: those are token
+ * accounts, a wallet sending to one parks the coin where nobody can ever move it, and a wrong
+ * coin is lost for good. Solana only: an EVM pool never shows it.
  */
 export function StakerFundBox({ mint, headingLevel = 3 }: { mint: string; headingLevel?: 2 | 3 }) {
   const id = useId();
   const H = headingLevel === 2 ? 'h2' : 'h3';
+  const own = LADDER_POOLS.find((l) => l.mint === mint);
   return (
     <section
       aria-labelledby={`${id}-h`}
@@ -51,9 +52,16 @@ export function StakerFundBox({ mint, headingLevel = 3 }: { mint: string; headin
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
         <div className="min-w-0 flex-1">
           <H id={`${id}-h`} className="heading-luxury text-lg text-white m-0 mb-1">
-            Send rewards to stakers
+            {own ? `Send rewards to ${own.symbol} stakers` : 'Send rewards to stakers'}
           </H>
           <p className="text-white/85 text-[13px] leading-relaxed m-0 mb-3">{stakerFundLine(mint)}</p>
+          {own && (
+            // The coin by its whole address: a coin of the same name at any other address is a copy.
+            <p className="text-white/75 text-[12px] leading-relaxed m-0 mb-3" data-testid="staker-fund-coin">
+              {own.symbol} is <span className="font-mono text-white break-all select-all">{own.mint}</span>. Any other coin
+              called {own.symbol} is a copy and pays no one.
+            </p>
+          )}
           <p className="text-[10px] uppercase tracking-wider m-0 mb-1" style={{ color: 'var(--color-kyle)' }}>
             Staker fund · any Solana coin
           </p>
@@ -79,11 +87,13 @@ export function StakerFundBox({ mint, headingLevel = 3 }: { mint: string; headin
           </p>
           <FinePrint summary="Details" className="mt-2">
             <p className="m-0">
-              Paid once a month, in the coin that was sent: each staker&rsquo;s share is their boosted stake &times; the
-              hours it was staked. {poolPaid} go into their own pool&rsquo;s rewards instead, paid out over its reward window.
+              A pool&rsquo;s own coin is added to that pool&rsquo;s rewards by hand, then paid out by the second, split by
+              boosted stake. A small amount waits until there is enough: inside a reward window, each addition must be at
+              least what the pool has paid since the last one.
             </p>
             <p className="m-0">
-              Paid out: SOL, USDC, USDT and coins our pools stake or trade. Any other coin, and any other coin of the
+              SOL, USDC, USDT and coins our pools trade go to {LADDER_POOLS[0]!.symbol} stakers once a month, in the coin that
+              was sent: each share is boosted stake &times; the hours it was staked. Any other coin, and any other coin of the
               newer Token-2022 standard, waits in the fund.
             </p>
             <p className="m-0">

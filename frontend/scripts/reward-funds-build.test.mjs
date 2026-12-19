@@ -27,7 +27,7 @@ const funds = () => ({
   stakers: [
     { mint: USDC_MINT, raw: 100_000_000n, decimals: 6, tokenProgram: TOKEN_PROGRAM }, // $100
     { mint: BAYLA.mint, raw: 500_000_000n, decimals: 6, tokenProgram: TOKEN_2022_PROGRAM },
-    { mint: BOBO.mint, raw: 7n, decimals: 6, tokenProgram: TOKEN_PROGRAM }, // nobody staked BOBO
+    { mint: BOBO.mint, raw: 7n, decimals: 6, tokenProgram: TOKEN_PROGRAM }, // BOBO's own coin, a classic one
   ],
   lps: [{ mint: NATIVE_MINT, raw: 2_000_000_000n, decimals: 9, tokenProgram: TOKEN_PROGRAM }], // 2 SOL
 });
@@ -51,7 +51,9 @@ describe("one month", () => {
     expect(files["ledger.json"].carry.stakers[USDC_MINT]).toEqual({ [W(9)]: "249376" });
 
     expect(coin("stakers", BAYLA.mint)).toMatchObject({ route: "ladder", amount: "500000000" });
-    expect(coin("stakers", BOBO.mint).route).toBe("wait");
+    // Into BOBO's own pool, not a list (2026-12-18). The payout tool's rate check, not the
+    // builder, holds back an amount this small (it would round the pool's rate to zero).
+    expect(coin("stakers", BOBO.mint)).toMatchObject({ route: "ladder", amount: "7", toPools: { [BOBO.pool]: "7" } });
 
     const sol = coin("lps", NATIVE_MINT);
     expect(sol).toMatchObject({ route: "claim", wallets: 1, amount: "2000000000" });

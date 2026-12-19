@@ -106,7 +106,7 @@ const add = (holders, owner, v) => {
 };
 const b64 = (a) => Buffer.from(a.account.data[0], "base64");
 
-/** Every staking position, as { pool → { owner → weight } }, for the five known pools only. */
+/** Every staking position, as { pool → { owner → weight } }, for the known pools only (LADDER_POOLS). */
 export async function readLadder(call) {
   const accounts = await call("getProgramAccounts", [
     LADDER_PROGRAM,

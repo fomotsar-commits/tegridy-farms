@@ -17,7 +17,7 @@ import { FinePrint } from '../components/ui/FinePrint';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { solanaRpcEndpoint } from '../lib/solana';
 import { sendOneWrite } from '../lib/solana/walletWrite';
-import { FUNDS, LADDER_POOLS, NATIVE_MINT, NOTIFY_POOLS, RULES, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, USDT_MINT } from '../lib/rewardFunds/constants.js';
+import { FUNDS, LADDER_POOLS, NATIVE_MINT, RULES, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, USDC_MINT, USDT_MINT } from '../lib/rewardFunds/constants.js';
 import { classicAta } from '../lib/rewardFunds/jito.js';
 import {
   claimIxs,
@@ -47,7 +47,7 @@ const FUND_WORDS: Record<FundId, { title: string; who: string; rule: string }> =
   stakers: {
     title: 'Staker fund',
     who: 'Paid to people who stake in our staking pools.',
-    rule: 'A coin with its own staking pool goes to that pool’s stakers; any other coin goes to BAYLA stakers. Your share is your boosted stake × the hours it was staked.',
+    rule: 'A coin with its own staking pool goes into that pool’s rewards, paid by the second. Any other coin goes to BAYLA stakers each month: your share is your boosted stake × the hours it was staked.',
   },
   lps: {
     title: 'LP fund',
@@ -302,8 +302,8 @@ function Inner() {
         <p>Who holds what is recorded every hour, so a deposit made just before the month ends earns only those hours. Anyone can read the records and redo the split.</p>
         <p>Claims are paid by Jito’s merkle distributor, the program that paid the JTO airdrop. It can no longer be changed by anyone.</p>
         <p>
-          {NOTIFY_POOLS.map((l) => l.symbol).join(' and ')} given to the staker fund go into their own staking pool’s rewards instead of a list. Any other coin of the newer token
-          standard (Token-2022) waits in its fund for now: the claim program pays out only coins of the older standard.
+          {LADDER_POOLS.map((l) => l.symbol).join(', ')} given to the staker fund go into their own staking pool’s rewards instead of a list; a small amount waits until
+          there is enough to add. Any other coin of the newer token standard (Token-2022) waits in its fund for now: the claim program pays out only coins of the older standard.
         </p>
         <p>A share worth under ${RULES.minPayoutUsd} waits for the next month and is added to it. A coin worth under ${RULES.minListUsd} in all, or with no market price, waits too.</p>
         <p>Claiming costs about 0.0014 SOL for the claim record, plus about 0.002 SOL the first time your wallet holds that coin. Anything left unclaimed for six months goes back to its fund for a later month.</p>

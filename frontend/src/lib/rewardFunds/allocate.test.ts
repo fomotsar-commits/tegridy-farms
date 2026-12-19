@@ -79,10 +79,19 @@ describe('the staker fund', () => {
   ]);
   const run = (mint: string, tokenProgram = TOKEN_PROGRAM, raw = 1_000n) => allocateFund({ fund: 'stakers', coins: [{ mint, raw, tokenProgram }], pools })[0];
 
-  it('a coin with its own staking pool goes to that pool', () => {
+  // Owner, 2026-12-18: "send the respective coins to the respective reward pools".
+  it("a coin with its own staking pool goes into that pool's rewards, a classic coin too: no claim list", () => {
     const l = run(BOBO.mint);
-    expect(l.route).toBe('claim');
-    expect([...l.toWallets]).toEqual([['c', 1_000n]]);
+    expect(l.route).toBe('ladder');
+    expect([...l.toPools]).toEqual([[BOBO.pool, 1_000n]]);
+    expect(l.toWallets.size).toBe(0);
+  });
+  it("every pool's own coin takes that route, whichever token standard it is", () => {
+    for (const p of LADDER_POOLS) {
+      const l = run(p.mint, p.tokenProgram);
+      expect([p.symbol, l.route, [...l.toPools]]).toEqual([p.symbol, 'ladder', [[p.pool, 1_000n]]]);
+    }
+    expect(LADDER_POOLS.map((p) => p.symbol)).toEqual(['BAYLA', 'BOBO', 'SOY', 'BRAINLET', 'RIZZ', 'btrumpet', 'BIG BRAIN']);
   });
   it('every other coin goes to BAYLA stakers by weight', () => {
     const l = run(USDC_MINT);
@@ -105,16 +114,11 @@ describe('the staker fund', () => {
     expect([...l.toPools]).toEqual([[BTRUMPET.pool, 1_000n]]);
     expect(l.toWallets.size).toBe(0);
   });
-  it("a Token-2022 coin whose own pool takes no rewards that way waits: only BAYLA's and btrumpet's pools do", () => {
-    const l = run(BOBO.mint, TOKEN_2022_PROGRAM);
-    expect(l.route).toBe('wait');
-    expect(l.toPools.size).toBe(0);
-  });
   it('a coin none of our pools stake or trade waits', () => {
     expect(run('DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263').route).toBe('wait');
   });
-  it('a pool nobody staked in this month keeps its coin in the fund', () => {
-    const l = allocateFund({ fund: 'stakers', coins: [{ mint: BOBO.mint, raw: 5n, tokenProgram: TOKEN_PROGRAM }], pools: shareHours([ladderRow(BOBO.pool, BOBO.mint, 0, {})]) })[0];
+  it('BAYLA stakers nobody staked with this month keep a claim coin in the fund', () => {
+    const l = allocateFund({ fund: 'stakers', coins: [{ mint: USDC_MINT, raw: 5n, tokenProgram: TOKEN_PROGRAM }], pools: shareHours([ladderRow(BAYLA.pool, BAYLA.mint, 0, {})]) })[0];
     expect(l.route).toBe('wait');
   });
 });

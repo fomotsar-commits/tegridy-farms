@@ -37,40 +37,35 @@ export const USDT_MINT = 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB';
  * The staking program (the ladder) and its pools, each staking and paying its own coin: BAYLA,
  * the four rooms', and btrumpet's (Call to Arms, a pool of the venue's own, created 2026-12-17).
  *
- * `notify`: a Token-2022 coin, which Jito's program cannot pay. That coin sent to the staker
- * fund is paid through its own pool's rewards instead: vault 1 sends it to the treasury's
- * account for the coin, then the treasury vault (the pool's authority) calls notify_reward
- * from that account into the pool's reward vault. Read on chain 2026-12-17: BAYLA and
- * btrumpet are Token-2022, the rooms' four coins classic SPL.
+ * A pool's own coin sent to the staker fund goes into that pool's rewards, whichever token
+ * standard it is (owner, 2026-12-18: "send the respective coins to the respective reward
+ * pools"): vault 1 sends it to the treasury's account for the coin (`notify.treasuryAccount`),
+ * then the treasury vault, the pool's authority, calls notify_reward from that account into the
+ * pool's reward vault (`notify.rewardVault`), the one way the program takes rewards in. Every
+ * other coin is paid to BAYLA stakers by a claim list.
+ *
+ * Read on chain 2026-12-19 (each pool's own token_program field, and its mint's owner): BAYLA
+ * and btrumpet are Token-2022; BOBO, SOY, BRAINLET, RIZZ and BIG BRAIN classic SPL. A pool the
+ * treasury vault does not hold yet (btrumpet until proposal #43 runs, BIG BRAIN until its
+ * take-over) takes nothing through here: `propose` reads its authority and leaves the coin in
+ * the fund. The treasury's account for a coin is made by `reward-funds-payout.mjs create` the
+ * first time it is needed (only BAYLA's was on chain on 2026-12-19).
  */
 export const LADDER_PROGRAM = 'EJLP5GEJXEyPTdoKbGtp2xJiREJpE4DkHSWbVEs9FfUQ';
+const ladderPool = (symbol, pool, mint, tokenProgram, rewardVault, treasuryAccount) =>
+  Object.freeze({ symbol, pool, mint, decimals: 6, tokenProgram, notify: Object.freeze({ rewardVault, treasuryAccount }) });
 export const LADDER_POOLS = Object.freeze([
-  Object.freeze({
-    symbol: 'BAYLA',
-    pool: 'Bq6jovnQhayMjr5RqsezGMxgmF5851mqFAhX6LrsXTXV',
-    mint: '7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump',
-    decimals: 6,
-    notify: Object.freeze({ rewardVault: '3yFvfhdRS9WNJEwVec7fgB3KRcKAi7Lo4jUyzzDMPAK1', treasuryAccount: '4HUXwHSie4q52eZiazheRqTHCABQZXJ4Yx3GkdBAwavy' }),
-  }),
-  Object.freeze({ symbol: 'BOBO', pool: 'CX24Ti8vamGXAVF2T9bgJj3EfX627Na4tcXbfkaDz1pT', mint: '4nV5gNwwP68zUDat26ySChREqVaQaLudfJBkSgEzpump', decimals: 6 }),
-  Object.freeze({ symbol: 'SOY', pool: '3woT5BZgznYQGvemUQmaKesbUmXJRWxaGUxAYkudSYBn', mint: '8zsZESzrGoYVi1dVH4QNWXJ2EfW4v287aEGNiDvQpump', decimals: 6 }),
-  Object.freeze({ symbol: 'BRAINLET', pool: '9LunTnw1r4Xtjb86Cf9UeMTQMREmx3yc61CqzVLyBdGG', mint: '4XKGjKaKowFvL5sYwh2AKx72vj9iwC8MNvpL44E9pump', decimals: 6 }),
-  Object.freeze({ symbol: 'RIZZ', pool: 'AenisnJhCvL7cPz49T7UHhePvBi1bjhJAfY4bV2t1Hgw', mint: '5ad4puH6yDBoeCcrQfwV5s9bxvPnAeWDoYDj3uLyBS8k', decimals: 6 }),
-  Object.freeze({
-    symbol: 'btrumpet',
-    pool: '9jFFoisaLGVFyHMCeM4F2sUoia9xuS5RjwJ5bjDd5uF4',
-    mint: '5EXxJQ7cM7UmHiLbHWicT66RTtfM8AMqq4J3ibuhpump',
-    decimals: 6,
-    // The treasury's btrumpet account is not on chain yet (2026-12-17): `reward-funds-payout.mjs
-    // create` makes it. The pool pays nothing through here until the vault holds it (proposal #43):
-    // `propose` reads the pool's authority and leaves btrumpet in the fund until then.
-    notify: Object.freeze({ rewardVault: '3NwzLmaYyMTmu5grQyBWGienyB5tBzi4QMKGiTe9kGCJ', treasuryAccount: 'H7bpoBaABvPyDZpQJat6VovDEpfWxeEHQzE7skAJZgBu' }),
-  }),
+  ladderPool('BAYLA', 'Bq6jovnQhayMjr5RqsezGMxgmF5851mqFAhX6LrsXTXV', '7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump', TOKEN_2022_PROGRAM, '3yFvfhdRS9WNJEwVec7fgB3KRcKAi7Lo4jUyzzDMPAK1', '4HUXwHSie4q52eZiazheRqTHCABQZXJ4Yx3GkdBAwavy'),
+  ladderPool('BOBO', 'CX24Ti8vamGXAVF2T9bgJj3EfX627Na4tcXbfkaDz1pT', '4nV5gNwwP68zUDat26ySChREqVaQaLudfJBkSgEzpump', TOKEN_PROGRAM, '9v2LmXDVxiYV4YeEaUdHg1gVZHpZ1v7KoCF2CCnUMUMM', '5yW5muxiSPncCy8LGfyADCBAPKj9rdSD9FYyrttMbFky'),
+  ladderPool('SOY', '3woT5BZgznYQGvemUQmaKesbUmXJRWxaGUxAYkudSYBn', '8zsZESzrGoYVi1dVH4QNWXJ2EfW4v287aEGNiDvQpump', TOKEN_PROGRAM, 'Hi6cYu7LmJKiyh4Z5agx8tGVtHoyCkHdbLZrLamhTbs7', 'F7kyUaVqzddzaR9AjwqBdRFUdjjsXq253iqB5WLehJ2G'),
+  ladderPool('BRAINLET', '9LunTnw1r4Xtjb86Cf9UeMTQMREmx3yc61CqzVLyBdGG', '4XKGjKaKowFvL5sYwh2AKx72vj9iwC8MNvpL44E9pump', TOKEN_PROGRAM, 'GZgCXvMXTcMWPXExYhLp9nj1SYcbSvo2MF91ZZuhFMue', '9uaicy1z4t2NUw8LhSHqUyrEKwcU5Tk8GzvLjok1QJRB'),
+  ladderPool('RIZZ', 'AenisnJhCvL7cPz49T7UHhePvBi1bjhJAfY4bV2t1Hgw', '5ad4puH6yDBoeCcrQfwV5s9bxvPnAeWDoYDj3uLyBS8k', TOKEN_PROGRAM, 'Ebfm8jM6LGaxxUUPKXwN8m5YxGxkUmbC9Yn2b3Wab4eo', '8cncatSCtNWmFrhhrCUp4etpcYZBkkaG7sj6GmzFQAKn'),
+  // Call to Arms, the venue's own pools (lib/bungalows.ts VENUE_LADDERS).
+  ladderPool('btrumpet', '9jFFoisaLGVFyHMCeM4F2sUoia9xuS5RjwJ5bjDd5uF4', '5EXxJQ7cM7UmHiLbHWicT66RTtfM8AMqq4J3ibuhpump', TOKEN_2022_PROGRAM, '3NwzLmaYyMTmu5grQyBWGienyB5tBzi4QMKGiTe9kGCJ', 'H7bpoBaABvPyDZpQJat6VovDEpfWxeEHQzE7skAJZgBu'),
+  ladderPool('BIG BRAIN', 'Dkd19vJ3cgta3TrkghwNpskFBGHLQK54snr6uWGVqB5Z', 'J9zjM2nn4DBYpFy3qrReaUzY66g4EFMwLa61YSGCpump', TOKEN_PROGRAM, 'CQ34rm4HwZuHiR63jHGqyrAR5UhED3qtWKAR8nA4Pztz', '6We6jNGDH17qA5fmYGsvb4QWnMURPzWuXm6z7r6qgdJZ'),
 ]);
 /** Where every coin with no staking pool of its own goes (rule 5): BAYLA stakers. */
 export const DEFAULT_LADDER_POOL = LADDER_POOLS[0].pool;
-/** The pools whose own coin is paid through the pool's rewards (`notify`), in LADDER_POOLS order. */
-export const NOTIFY_POOLS = Object.freeze(LADDER_POOLS.filter((l) => l.notify));
 /** BAYLA's two accounts of that route, by name (the address registry has a row for each). */
 export const BAYLA_REWARD_VAULT = LADDER_POOLS[0].notify.rewardVault;
 export const TREASURY_BAYLA_ACCOUNT = LADDER_POOLS[0].notify.treasuryAccount;

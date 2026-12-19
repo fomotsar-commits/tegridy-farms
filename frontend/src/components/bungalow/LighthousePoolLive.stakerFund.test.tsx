@@ -1,8 +1,9 @@
-// The Streamflow card (a Solana room's pool with no ladder) carries the public staker fund as the
-// ladder card does (owner, 2026-12-17), and no longer tells a visitor that anyone can top up the
-// pool's own reward vault: that vault is a token account, and only the staker fund is a place to send.
+// The Streamflow card: on the site, an old pool closed to new stakes, shown only to its members.
+// It carries no "Send rewards" box (2026-12-18): a coin given to the staker fund goes into the
+// ladder pool's rewards, not this pool's, so the box would mislead the people reading this card.
+// And it never tells a visitor that anyone can top up its reward vault: that is a token account.
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import type { Bungalow } from '../../lib/bungalows';
 
 const DAY = 86_400;
@@ -56,14 +57,12 @@ const ROOM = {
 } as unknown as Bungalow & { stakePool: string };
 
 describe('the Streamflow card', () => {
-  it('leads with the staker fund, whole, above the pool figures', async () => {
-    render(<LighthousePoolLive bungalow={ROOM} />);
-    const figures = await screen.findByRole('region', { name: 'The lighthouse pool figures' });
-    const box = screen.getByRole('region', { name: 'Send rewards to stakers' });
-    expect(within(box).getByRole('heading', { level: 2 })).toBeTruthy();
-    expect(within(box).getByTestId('staker-fund-address').textContent).toBe(FUND);
-    expect(within(box).getByText(/BOBO sent here goes to BOBO stakers/)).toBeTruthy();
-    expect(box.compareDocumentPosition(figures) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  it('carries no staker fund box and never names the fund', async () => {
+    const { container } = render(<LighthousePoolLive bungalow={ROOM} />);
+    await screen.findByRole('region', { name: 'The lighthouse pool figures' });
+    expect(container.querySelector('[data-staker-fund]')).toBeNull();
+    expect(container.textContent).not.toContain(FUND);
+    expect(container.textContent).not.toMatch(/staker fund/i);
   });
 
   it("never offers the pool's own reward vault as a place to send", async () => {
@@ -73,6 +72,6 @@ describe('the Streamflow card', () => {
     // The vault is shown only as a link to read it on Solscan, shortened, never whole.
     expect(text).not.toContain(REWARD_VAULT);
     expect(text).not.toMatch(/anyone can top it up/i);
-    expect(text).toMatch(/send to the staker fund above, never to this vault/);
+    expect(text).toMatch(/Never send coins to the vault from a wallet/);
   });
 });

@@ -23,12 +23,13 @@ export interface LadderPoolRef {
   readonly pool: string;
   readonly mint: string;
   readonly decimals: number;
-  /** A Token-2022 coin paid through its own pool's rewards: the pool's reward vault and the treasury's account for the coin. */
-  readonly notify?: { readonly rewardVault: string; readonly treasuryAccount: string };
+  /** The coin's token program, as the pool records it (classic SPL or Token-2022). */
+  readonly tokenProgram: string;
+  /** Where the coin goes into the pool's rewards: the pool's reward vault and the treasury's account for the coin. */
+  readonly notify: { readonly rewardVault: string; readonly treasuryAccount: string };
 }
 export declare const LADDER_POOLS: readonly LadderPoolRef[];
 export declare const DEFAULT_LADDER_POOL: string;
-export declare const NOTIFY_POOLS: readonly (LadderPoolRef & { readonly notify: NonNullable<LadderPoolRef['notify']> })[];
 export declare const BAYLA_REWARD_VAULT: string;
 export declare const TREASURY_BAYLA_ACCOUNT: string;
 export declare const CP_SWAP_PROGRAM: string;

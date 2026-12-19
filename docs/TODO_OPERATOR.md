@@ -89,11 +89,16 @@ the same two signers and 48-hour lock as the treasury (vault 0):
 - LP fund, vault 2: `9bxWHLtNnfXDU6c6yeGfrgrBwh2jWxFe8tpLpVUqBsMk`
 
 The site's Rewards tab under Earn (/rewards) shows both. Every Solana staking card (BAYLA, BOBO, SOY,
-BRAINLET, RIZZ, and btrumpet's Call to Arms) shows the staker fund near its top, as "Send rewards to
-stakers": the whole address, a copy button and a QR code (your word, 2026-12-17). Every hour a GitHub job records who holds what in every pool
-(table `reward_fund_snapshots`). Each month you build that month's claim lists from the records and
-what the funds hold, and pay them through Jito's claim program, which nobody can change. Agents
-never send any of it.
+BRAINLET, RIZZ, and Call to Arms' btrumpet and BIG BRAIN) shows the staker fund near its top, as
+"Send rewards to BOBO stakers" (each card its own coin, named with its whole address): the fund's
+whole address, a copy button and a QR code (your word, 2026-12-17). The old closed staking cards
+(BAYLA's lighthouse pool, the rooms' first pools) show no box. Every hour a GitHub job records who
+holds what in every pool (table `reward_fund_snapshots`).
+
+Where a gift goes (your word, 2026-12-18): a staking pool's own coin goes into that pool's rewards,
+by two vault proposals, and the pool pays it out by the second like any reload. Every other coin is
+paid to BAYLA stakers by a monthly claim list through Jito's claim program, which nobody can change.
+Agents never send any of it.
 
 **Once, before the pull request merges:**
 
@@ -117,17 +122,22 @@ never send any of it.
 2. `node frontend/scripts/reward-funds-payout.mjs create --period YYYY-MM --keypair <wallet file>`.
    It only tests. Add `--broadcast` to create the lists. The wallet pays about 0.005 SOL a list, kept
    in the list's own accounts, and hands each list to its fund in the same transaction. The first
-   time btrumpet is paid it also makes the treasury's btrumpet account (about 0.002 SOL; nothing moves).
+   time a staking pool's own coin is paid it also makes the treasury's account for that coin (about
+   0.002 SOL each; nothing moves). On 2026-12-19 only the treasury's BAYLA account existed.
 3. Commit the month's files and merge them, so the site shows the claims.
 4. `... propose --period YYYY-MM --keypair <member's wallet file>`, then with `--broadcast`. It
    prints each proposal's number and what it does. In the Squads app, read back "proposal #N" before
-   every press; both members approve; each can run after 48 hours. BAYLA and btrumpet each go in
-   two proposals into their own staking pool's rewards: run step 1 before step 2. If it says one is
-   NOT proposed, it stays in the fund for next month: either the staking pool's rules would refuse
-   it that day, or (btrumpet, until proposal #43 runs) the vault does not hold that pool yet.
-   It never proposes the same pool twice for a month.
+   every press; both members approve; each can run after 48 hours. Each staking pool's own coin
+   (BAYLA, BOBO, SOY, BRAINLET, RIZZ, btrumpet, BIG BRAIN) goes in two proposals into its pool's
+   rewards: step 1 moves it from the staker fund to the treasury, step 2 adds it to the pool.
+   Approve both together; once the 48 hours are over, run step 1 before step 2. If it says one is
+   NOT proposed, it stays in the fund for next month, and the line says why: the amount is too
+   small for the pool's rules that day (inside a reward window, an addition must be at least what
+   the pool has paid since its last one), nobody is staked in it, or the vault does not hold that
+   pool yet (btrumpet until proposal #43 runs, BIG BRAIN until its take-over). It never proposes
+   the same pool twice for a month.
 5. `... status --period YYYY-MM` shows each list funded. Then `... confirm --period YYYY-MM`, with
-   one `--ladder-signature <step 2's transaction>` for each pool that was proposed (BAYLA, btrumpet),
+   one `--ladder-signature <step 2's transaction>` for each pool that was proposed,
    and commit the ledger it writes. A signature counts only for its own pool and this month's exact
    amount. The next month cannot be built until this is done.
 

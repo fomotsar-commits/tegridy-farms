@@ -46,7 +46,8 @@ describe("a room's farm offers no creator-fee route", () => {
 });
 
 // Owner, 2026-12-17: a community top-up on Solana goes to the public staker fund, shown on the
-// pool card, never "into the reward pool" (a token account a wallet must not send to). EVM rooms
+// pool card, never "into the reward pool" (a token account a wallet must not send to); the room's
+// own coin given to it is added to its staking rewards (2026-12-18). EVM rooms
 // keep their line and never name the fund: it is a Solana address.
 describe('community top-ups', () => {
   for (const b of ROOMS) {
@@ -59,7 +60,7 @@ describe('community top-ups', () => {
       const card = screen.getByRole('heading', { name: 'How the pool gets funded' }).parentElement!;
       const topUps = within(card).getAllByRole('listitem', { hidden: true })[1]!.textContent ?? '';
       if (b.chain === 'solana') {
-        expect(topUps).toMatch(/sent to the staker fund on the pool card above/);
+        expect(topUps).toContain(`${b.symbol} sent to the staker fund on the pool card above is added to its staking rewards`);
         expect(topUps).not.toMatch(/into the reward pool/);
       } else {
         expect(topUps).toMatch(/visible transfers into the reward pool/);
