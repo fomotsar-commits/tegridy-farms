@@ -47,12 +47,12 @@ const FUND_WORDS: Record<FundId, { title: string; who: string; rule: string }> =
   stakers: {
     title: 'Staker fund',
     who: 'Paid to people who stake in our staking pools.',
-    rule: 'A coin with its own staking pool goes into that pool’s rewards, paid by the second. Any other coin goes to BAYLA stakers each month: your share is your boosted stake × the hours it was staked.',
+    rule: 'A coin with its own staking pool is added to that pool’s rewards each month, then paid by the second. SOL, USDC, USDT and other coins our pools trade go to BAYLA stakers each month: your share is your boosted stake × the hours it was staked.',
   },
   lps: {
     title: 'LP fund',
     who: 'Paid to people who add liquidity to our pools.',
-    rule: 'A coin goes to our pools that trade it, split by the LP fees each pool earned that month; a coin no pool trades goes to every pool the same way. Your share is your pool share × the hours you held it.',
+    rule: 'A coin goes to our pools that trade it, split by the LP fees each pool earned that month; SOL, USDC, USDT or a staking pool’s coin that no pool trades goes to every pool the same way. Your share is your pool share × the hours you held it.',
   },
 };
 
@@ -298,14 +298,14 @@ function Inner() {
       </div>
       <ClaimPanel conn={conn} lists={lists} />
       <FinePrint summary="How payouts work" className="mt-4" testId="reward-funds-fine-print">
-        <p>Both funds are vaults of the team’s Squads multisig: two signers, and every payout waits 48 hours before it can run. Nobody holds a key to either address.</p>
+        <p>Both funds are vaults of the team’s Squads multisig: two signers must approve every payout, and it waits 48 hours before it can run. No single person can move either fund.</p>
         <p>Who holds what is recorded every hour, so a deposit made just before the month ends earns only those hours. Anyone can read the records and redo the split.</p>
         <p>Claims are paid by Jito’s merkle distributor, the program that paid the JTO airdrop. It can no longer be changed by anyone.</p>
         <p>
           {LADDER_POOLS.map((l) => l.symbol).join(', ')} given to the staker fund go into their own staking pool’s rewards instead of a list; a small amount waits until
-          there is enough to add. Any other coin of the newer token standard (Token-2022) waits in its fund for now: the claim program pays out only coins of the older standard.
+          there is enough to add, and so does an amount that would pay a 4.00× lock more than 28% a year. Any other coin of the newer token standard (Token-2022) waits in its fund for now: the claim program pays out only coins of the older standard.
         </p>
-        <p>A share worth under ${RULES.minPayoutUsd} waits for the next month and is added to it. A coin worth under ${RULES.minListUsd} in all, or with no market price, waits too.</p>
+        <p>A share worth under ${RULES.minPayoutUsd} waits for the next month and is added to it. A coin worth under ${RULES.minListUsd} in all, with no market price, or that none of our pools trade (SOL, USDC and USDT aside), waits too.</p>
         <p>Claiming costs about 0.0014 SOL for the claim record, plus about 0.002 SOL the first time your wallet holds that coin. Anything left unclaimed for six months goes back to its fund for a later month.</p>
       </FinePrint>
     </div>

@@ -14,6 +14,8 @@
 //                                            list (and each staking pool's own coin into that
 //                                            pool's rewards). Both members then approve in the
 //                                            Squads app; each can run once the 48 h lock is over.
+//            [--allow-high-rate]             also a pool coin that would pay a 4.00x lock over the
+//                                            28% line (otherwise it waits in the fund)
 //   confirm  --period P [--ladder-signature S]...  marks the month paid once every list holds its
 //                                            coins and each staking-pool reward that was proposed
 //                                            went in (one --ladder-signature per pool: its step 2)
@@ -111,6 +113,21 @@ export function notifyRewardIx({ authority, pool, mint, funderAta, rewardVault, 
 export const REWARDS_DURATION_SECS = 4n * 365n * 86_400n;
 export const PRECISION = 1_000_000_000_000n;
 /**
+ * The 2026-09-17 operator rule, as the ladder's own reload tool keeps it (bayla-ladder-ops.mjs):
+ * in basis points a year for a TOP-RUNG (4.00x) lock at the pool's weight when it is read. Above
+ * about 28%, "lock four years, collect, leave early" beats an honest shorter lock. Not a program
+ * check (the weight moves in the 48 h before the proposal executes); `propose` holds a coin back
+ * above it unless --allow-high-rate is given.
+ */
+export const TOP_RUNG_YEARLY_LINE_BPS = 2_800n;
+const MAX_BOOST_BPS = 40_000n;
+const YEAR_SECS = 365n * 86_400n;
+export function topRungYearlyBps(rate, totalWeighted) {
+  if (totalWeighted === 0n) return null;
+  return (rate * YEAR_SECS * MAX_BOOST_BPS) / totalWeighted;
+}
+const fmtBps = (bps) => `${(Number(bps) / 100).toFixed(2)}%`;
+/**
  * Pool (Borsh, bayla-ladder state.rs): mint @10 | token_program @42 | authority @75 |
  * reward_vault @171 | total_weighted u128 @251 | reward_rate u128 @267 | period_finish i64 @283 |
  * last_update_time i64 @291 | rewards_emitted u128 @315 | rewards_paid u128 @331 |
@@ -142,10 +159,11 @@ export function decodeLadderPool(d) {
  * then. The program's checks, in its order: a live window's tail fits the pool's length
  * (RewardPeriodNotComplete, round-length build), what is emitted and unpaid stays covered
  * (RewardTooHigh), the rate is above zero, it can pay someone (M-2), and mid-window it may not
- * go down (the rate guard). One of ours on top: nobody staked means nobody is paid, so the coin
- * waits in the fund as a claim list's would. Emission up to `at` is estimated at today's rate.
+ * go down (the rate guard). Two of ours on top: nobody staked means nobody is paid, so the coin
+ * waits in the fund as a claim list's would; and a rate above the 28% line waits too, unless
+ * `allowHighRate`. Emission up to `at` is estimated at today's rate.
  */
-export function ladderReload(pool, amount, at, rewardVault) {
+export function ladderReload(pool, amount, at, rewardVault, { allowHighRate = false } = {}) {
   const a = BigInt(amount);
   const t = BigInt(at);
   const windowSecs = pool.rewardsDuration > 0n ? pool.rewardsDuration : REWARDS_DURATION_SECS;
@@ -165,7 +183,14 @@ export function ladderReload(pool, amount, at, rewardVault) {
   if (rate === 0n) problems.push("the rate would round to zero");
   if (live && rate < pool.rewardRate) problems.push(`the rate would go down: it needs at least ${minimum} raw by then`);
   if (pool.totalWeighted > 0n && rate * PRECISION < pool.totalWeighted) problems.push("the rate is too small to pay anyone (M-2)");
-  return { rate, minimum, ok: problems.length === 0, problems };
+  const topRungBps = topRungYearlyBps(rate, pool.totalWeighted);
+  if (topRungBps !== null && topRungBps > TOP_RUNG_YEARLY_LINE_BPS && !allowHighRate) {
+    problems.push(
+      `a 4.00x lock would earn ${fmtBps(topRungBps)} a year at today's weight, above the ${fmtBps(TOP_RUNG_YEARLY_LINE_BPS)} line (2026-09-17) ` +
+        "where locking four years and leaving early beats an honest lock; --allow-high-rate proposes it anyway",
+    );
+  }
+  return { rate, minimum, topRungBps, ok: problems.length === 0, problems };
 }
 
 // ── Plumbing ──────────────────────────────────────────────────────────────────────────────
@@ -392,7 +417,7 @@ export function ladderSteps(ref, c, rate) {
   ];
 }
 
-export async function propose({ conn, m, out, period, member, broadcast, log, now = () => Math.floor(Date.now() / 1000) }) {
+export async function propose({ conn, m, out, period, member, broadcast, log, allowHighRate = false, now = () => Math.floor(Date.now() / 1000) }) {
   const ms = pk(TEAM_MULTISIG);
   const msAcct = await conn.getAccountInfo(ms, "confirmed");
   const multisig = decodeMultisig(msAcct.data);
@@ -439,11 +464,12 @@ export async function propose({ conn, m, out, period, member, broadcast, log, no
     const at = now() + 3 * 86_400;
     const vaultNow = await tokenBalance(conn, ref.notify.rewardVault);
     if (vaultNow === null) throw new Error(`the ${ref.symbol} staking pool's reward vault could not be read: stop`);
-    const check = ladderReload(pool, c.amount, at, vaultNow);
+    const check = ladderReload(pool, c.amount, at, vaultNow, { allowHighRate });
     if (!check.ok) {
       log(`  stakers ${ref.symbol}: NOT proposed, ${check.problems.join("; ")}. It stays in the fund for next month.`);
       continue;
     }
+    log(`  stakers ${ref.symbol}: a 4.00x lock would then earn ${fmtBps(check.topRungBps)} a year at today's weight${check.topRungBps > TOP_RUNG_YEARLY_LINE_BPS ? ` (ABOVE the ${fmtBps(TOP_RUNG_YEARLY_LINE_BPS)} line: --allow-high-rate)` : ""}`);
     plans.push(...ladderSteps(ref, c, check.rate).map((x) => ({ ...x, coin: c })));
   }
   if (!plans.length) {
@@ -535,7 +561,7 @@ export async function main({ argv = process.argv.slice(2), log = console.log, er
     };
     if (command === "status") return await status({ conn, m, log });
     if (command === "create") return await create({ conn, m, out, period, payer: key(), broadcast, log });
-    if (command === "propose") return await propose({ conn, m, out, period, member: key(), broadcast, log });
+    if (command === "propose") return await propose({ conn, m, out, period, member: key(), broadcast, log, allowHighRate: argv.includes("--allow-high-rate") });
     if (command === "confirm") return await confirm({ conn, m, out, period, ladderSignatures: args("--ladder-signature", argv), log });
     if (command === "clawback") return await clawback({ conn, m, signer: key(), broadcast, log });
     throw new Error("command is one of: status, create, propose, confirm, clawback");

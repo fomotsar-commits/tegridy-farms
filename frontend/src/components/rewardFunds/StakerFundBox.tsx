@@ -24,8 +24,8 @@ export function RewardsLink({ className, children, ...rest }: { className?: stri
 export function stakerFundLine(mint: string): string {
   const own = LADDER_POOLS.find((l) => l.mint === mint);
   const bayla = LADDER_POOLS[0]!;
-  if (own === bayla) return `${bayla.symbol} sent here is added to this pool’s rewards, and most other coins go to ${bayla.symbol} stakers too. The venue takes no cut.`;
-  if (own) return `${own.symbol} sent here is added to this pool’s rewards. Most other coins go to ${bayla.symbol} stakers. The venue takes no cut.`;
+  if (own === bayla) return `${bayla.symbol} sent here is added to this pool’s rewards each month, and most other coins go to ${bayla.symbol} stakers too. The venue takes no cut.`;
+  if (own) return `${own.symbol} sent here is added to this pool’s rewards each month. Most other coins go to ${bayla.symbol} stakers. The venue takes no cut.`;
   return `Coins sent here go to stakers, most to ${bayla.symbol} stakers. The venue takes no cut.`;
 }
 
@@ -87,18 +87,19 @@ export function StakerFundBox({ mint, headingLevel = 3 }: { mint: string; headin
           </p>
           <FinePrint summary="Details" className="mt-2">
             <p className="m-0">
-              A pool&rsquo;s own coin is added to that pool&rsquo;s rewards by hand, then paid out by the second, split by
+              A pool&rsquo;s own coin is added to that pool&rsquo;s rewards once a month, then paid out by the second, split by
               boosted stake. A small amount waits until there is enough: inside a reward window, each addition must be at
-              least what the pool has paid since the last one.
+              least what the pool has paid since the last one. So does an amount that would pay a 4.00&times; lock more
+              than 28% a year: it waits until more is staked.
             </p>
             <p className="m-0">
               SOL, USDC, USDT and coins our pools trade go to {LADDER_POOLS[0]!.symbol} stakers once a month, in the coin that
-              was sent: each share is boosted stake &times; the hours it was staked. Any other coin, and any other coin of the
-              newer Token-2022 standard, waits in the fund.
+              was sent: each share is boosted stake &times; the hours it was staked. Any other coin waits in the fund, and so
+              does a coin of the newer Token-2022 standard with no pool of its own.
             </p>
             <p className="m-0">
-              The fund is a vault of the team&rsquo;s Squads multisig: two signers, and every payout waits 48 hours.
-              Nobody holds a key to it.
+              The fund is a vault of the team&rsquo;s Squads multisig: two signers must approve every payout, and it
+              waits 48 hours. No single person can move it.
             </p>
             <p className="m-0">Send only to this address. A coin sent to a pool&rsquo;s own accounts can be lost for good.</p>
           </FinePrint>

@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { describe, expect, it } from "vitest";
-import { REWARDS_DURATION_SECS as D, ata, confirm, create, decodeLadderPool, isNotifyInto, ladderReload, ladderSteps, propose } from "./reward-funds-payout.mjs";
+import { REWARDS_DURATION_SECS as D, TOP_RUNG_YEARLY_LINE_BPS, ata, confirm, create, decodeLadderPool, isNotifyInto, ladderReload, ladderSteps, propose, topRungYearlyBps } from "./reward-funds-payout.mjs";
 import { FUNDS, LADDER_POOLS, LADDER_PROGRAM, SQUADS_PROGRAM, TEAM_MULTISIG, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, TREASURY_VAULT } from "../src/lib/rewardFunds/constants.js";
 
 const bySymbol = (s) => LADDER_POOLS.find((l) => l.symbol === s);
@@ -23,7 +23,7 @@ const DEPLOYER = "Fu7mNAv67sRbKynEp7gpPLaaEGHcE2R5Sq89AMTEtTb6";
 const member = Keypair.generate();
 
 /** A staking pool account as bayla-ladder lays it out: the fields decodeLadderPool reads. */
-function poolData({ mint, tokenProgram, authority, rewardVault, totalWeighted = 1n, rate = 0n, finish = 0n, duration = 0n }) {
+function poolData({ mint, tokenProgram, authority, rewardVault, totalWeighted = 10n ** 12n, rate = 0n, finish = 0n, duration = 0n }) {
   const b = Buffer.alloc(508);
   Buffer.from("f19a6d0411b16dbc", "hex").copy(b, 0);
   new PublicKey(mint).toBuffer().copy(b, 10);
@@ -34,7 +34,7 @@ function poolData({ mint, tokenProgram, authority, rewardVault, totalWeighted = 
   b.writeBigUInt64LE(rate, 267);
   b.writeBigInt64LE(finish, 283);
   b.writeBigInt64LE(duration, 428);
-  return b; // by default rate 0, window over, one weight staked: any amount of at least D raw passes.
+  return b; // by default rate 0, window over, a million coins' weight staked: 1 to 2,219 raw a second passes.
 }
 /** The team multisig as decodeMultisig reads it: threshold 2, last index 43, one member (ours). */
 function multisigData() {
@@ -261,5 +261,38 @@ describe("the pool's own window", () => {
   it("refuses a live tail longer than the pool's length, as the program does (RewardPeriodNotComplete)", () => {
     const pool = decodeLadderPool(poolData({ ...base, duration: NINETY, rate: 10n, finish: at + NINETY + 1n }));
     expect(ladderReload(pool, 10n ** 9n, at, 10n ** 12n).problems).toContain("its live reward window is longer than the pool's length (RewardPeriodNotComplete)");
+  });
+});
+
+describe("the 28% line (2026-09-17)", () => {
+  const at = 1_000_000n;
+  const base = { mint: BOBO.mint, tokenProgram: BOBO.tokenProgram, authority: TREASURY_VAULT, rewardVault: BOBO.notify.rewardVault };
+
+  it("reckons a 4.00x lock's yearly rate as the ladder's own reload tool does", () => {
+    // The ladder tool's own case: 2M BAYLA over 90 days at the pool's 2026-12-17 weight.
+    expect(topRungYearlyBps(257_201n, 127_030_090_361_077n)).toBe(2_554n);
+    expect(topRungYearlyBps(1n, 0n)).toBeNull();
+    expect(TOP_RUNG_YEARLY_LINE_BPS).toBe(2_800n);
+  });
+
+  it("holds back an amount that would pay a 4.00x lock over 28% a year, unless told to allow it", () => {
+    // A million coins' weight over four years: 2,219 raw a second is 27.99%, 2,300 is 29.01%.
+    const pool = decodeLadderPool(poolData(base));
+    expect(ladderReload(pool, 2_219n * D, at, 0n)).toMatchObject({ ok: true, topRungBps: 2_799n });
+    const high = ladderReload(pool, 2_300n * D, at, 0n);
+    expect(high.ok).toBe(false);
+    expect(high.problems).toEqual([expect.stringMatching(/^a 4\.00x lock would earn 29\.01% a year at today's weight, above the 28\.00% line/)]);
+    expect(ladderReload(pool, 2_300n * D, at, 0n, { allowHighRate: true }).ok).toBe(true);
+  });
+
+  it("propose leaves such a coin in the fund and says why, and proposes it when allowed", async () => {
+    const big = (ref) => ({ ...coin(ref), amount: (2_300n * D).toString() });
+    const monthOf = (coins) => ({ ...month([]), funds: { stakers: { coins }, lps: { coins: [] } } });
+    const held = await run(propose, { conn: fakeConn(), m: monthOf([big(BOBO)]) });
+    expect(held.text).toMatch(/BOBO: NOT proposed, a 4\.00x lock would earn 29\.01% a year .*above the 28\.00% line/);
+    expect(proposals(held.lines)).toEqual([]);
+    const allowed = await run(propose, { conn: fakeConn(), m: monthOf([big(BOBO)]), allowHighRate: true });
+    expect(allowed.text).toMatch(/BOBO: a 4\.00x lock would then earn 29\.01% a year at today's weight \(ABOVE the 28\.00% line/);
+    expect(proposals(allowed.lines)).toHaveLength(2);
   });
 });

@@ -53,9 +53,9 @@ describe('the box', () => {
   });
 
   it("says the page's own coin goes into this pool's rewards, where the rest go, and that the venue takes no cut", () => {
-    expect(stakerFundLine(bySymbol('BAYLA').mint)).toBe('BAYLA sent here is added to this pool’s rewards, and most other coins go to BAYLA stakers too. The venue takes no cut.');
+    expect(stakerFundLine(bySymbol('BAYLA').mint)).toBe('BAYLA sent here is added to this pool’s rewards each month, and most other coins go to BAYLA stakers too. The venue takes no cut.');
     for (const s of ['BOBO', 'SOY', 'BRAINLET', 'RIZZ', 'btrumpet', 'BIG BRAIN']) {
-      expect(stakerFundLine(bySymbol(s).mint)).toBe(`${s} sent here is added to this pool’s rewards. Most other coins go to BAYLA stakers. The venue takes no cut.`);
+      expect(stakerFundLine(bySymbol(s).mint)).toBe(`${s} sent here is added to this pool’s rewards each month. Most other coins go to BAYLA stakers. The venue takes no cut.`);
     }
     expect(stakerFundLine('')).toBe('Coins sent here go to stakers, most to BAYLA stakers. The venue takes no cut.');
   });
@@ -101,6 +101,8 @@ describe('the box', () => {
     expect(within(box).getByRole('link', { name: /How it.s paid out/ }).getAttribute('href')).toBe('/rewards');
     const qr = within(box).getByRole('img', { name: "QR code of the staker fund's address" }) as unknown as SVGSVGElement;
     expect(readQr(qr)).toBe(FUND);
+    // Why a pool's own coin can wait, in the fine print: too small, or over the 28% line.
+    expect(within(box).getByText(/more than 28% a year: it waits until more is staked/).closest('details')).not.toBeNull();
     // The risk line where money goes in stays in view, outside Details.
     expect(within(box).getByText(/check every character before you send/).closest('details')).toBeNull();
   });

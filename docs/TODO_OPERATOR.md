@@ -133,9 +133,11 @@ Agents never send any of it.
    Approve both together; once the 48 hours are over, run step 1 before step 2. If it says one is
    NOT proposed, it stays in the fund for next month, and the line says why: the amount is too
    small for the pool's rules that day (inside a reward window, an addition must be at least what
-   the pool has paid since its last one), nobody is staked in it, or the vault does not hold that
-   pool yet (btrumpet until proposal #43 runs, BIG BRAIN until its take-over). It never proposes
-   the same pool twice for a month.
+   the pool has paid since its last one), nobody is staked in it, it would pay a 4.00x lock more
+   than 28% a year at that day's stake (the 2026-09-17 line; `--allow-high-rate` proposes it
+   anyway, your call each time), or the vault does not hold that pool yet (btrumpet until
+   proposal #43 runs, BIG BRAIN until its take-over). It prints each proposed pool's 4.00x yearly
+   rate. It never proposes the same pool twice for a month.
 5. `... status --period YYYY-MM` shows each list funded. Then `... confirm --period YYYY-MM`, with
    one `--ladder-signature <step 2's transaction>` for each pool that was proposed,
    and commit the ledger it writes. A signature counts only for its own pool and this month's exact
