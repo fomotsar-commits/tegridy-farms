@@ -30,7 +30,9 @@ import { applySlippage } from '../curve/math';
 import { clipDetail } from '../curve/read';
 import { deriveObservation, deriveVault } from '../../../solana/cpswap/program';
 import { swapBaseInputIx } from '../../../solana/cpswap/ix';
-import { quoteOwnPool } from '../../../solana/cpswap/read';
+import { quoteOwnPoolOrWhy } from '../../../solana/cpswap/read';
+import { FAIR_PRICE_COPY, fairPriceAccounts, fairPriceLimitText } from '../../../solana/cpswap/fairPrice';
+import { formatTokenAmount } from '../curve/format';
 import { refreshLaunchPool, type LaunchPool } from '../discover/pool';
 import { MAX_OWN_PRIORITY_LAMPORTS } from './budget';
 import { bodySteps, buildAndSimulate, notSent } from './prepare';
@@ -78,8 +80,19 @@ export async function preparePoolSwap(
   if (nowSecs === undefined && pool.snapshot.pool.openTime > 0n) {
     return notSent('build', 'Could not read the network clock to check the pool is open.');
   }
-  const quote = quoteOwnPool(pool.snapshot, pool.ammConfig, inputMint.toBase58(), a.amountIn, nowSecs ?? 0);
-  if (!quote) return notSent('build', 'This pool gives no price for this trade right now.');
+  const answer = quoteOwnPoolOrWhy(pool.snapshot, pool.ammConfig, inputMint.toBase58(), a.amountIn, nowSecs ?? 0);
+  if (answer.kind === 'fair-price-limit') {
+    // The limit counts token 1's flow: SOL's or the token's, whichever sorts second.
+    const solIs1 = pool.snapshot.pool.token1Mint === WSOL_MINT.toBase58();
+    const decimals = solIs1 ? 9 : pool.snapshot.pool.mint1Decimals;
+    return notSent('build', fairPriceLimitText(answer.room, `${formatTokenAmount(answer.room, decimals, decimals).text} ${solIs1 ? 'SOL' : 'tokens'}`));
+  }
+  if (answer.kind === 'fair-price-unread') return notSent('build', FAIR_PRICE_COPY.unread);
+  if (answer.kind === 'fair-price-unreadable') return notSent('build', FAIR_PRICE_COPY.unreadable);
+  if (answer.kind !== 'quote') return notSent('build', 'This pool gives no price for this trade right now.');
+  const quote = answer.quote;
+  // The rule's three accounts, read only, when the pool's tier has it on and the pool names a reference.
+  const fairPriceReference = fairPriceAccounts(pool.ammConfig.fairPrice, pool.snapshot.pool);
   const minimumAmountOut = applySlippage(quote.outAmount, a.slippageBps);
   if (minimumAmountOut === null || minimumAmountOut <= 0n) {
     return notSent('build', 'That amount is too small to protect with a price limit.');
@@ -115,6 +128,7 @@ export async function preparePoolSwap(
     observationState: deriveObservation(cp, poolKey),
     amountIn: a.amountIn,
     minimumAmountOut,
+    fairPriceReference,
   });
 
   const createWsol = openWsolIx(a.owner);
@@ -145,6 +159,7 @@ export async function preparePoolSwap(
       ammConfig: pool.ammConfigAddress,
       mint: a.mint,
       maxPriorityLamports: MAX_OWN_PRIORITY_LAMPORTS,
+      ...(fairPriceReference ? { fairPriceReference } : {}),
     },
     watch: {
       signer: a.owner,

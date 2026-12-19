@@ -45,7 +45,10 @@ export function SolanaRouteLine({ route, ownUnavailable = null, aggregatorFail =
       if (own === 'absent' && venue.kind !== 'live') {
         return <RouteShell><span className="text-white/80">Our own pools are <Link to="/pools" className={LINK}>not deployed yet</Link>, and {agg}.</span></RouteShell>;
       }
+      // The fair price rule's limit is said in the program's own words, after the line.
+      const note = own === 'unquotable' && route.ownNote ? ` ${route.ownNote}` : '';
       const ours = own === 'error' ? 'Our pool could not be quoted this time'
+        : note ? 'Our pool for this pair cannot take this trade now'
         : own === 'unquotable' ? 'Our pool for this pair cannot be traded right now'
         : own === 'not-searched' ? 'Neither of these coins can price a pool of ours, so there is none for this pair'
         : 'We have no pool for this pair';
@@ -53,7 +56,7 @@ export function SolanaRouteLine({ route, ownUnavailable = null, aggregatorFail =
         const aggShort = aggregatorFail === 'no-route' ? `${aggregatorLabel} has no route` : `${aggregatorLabel} not answering`;
         return <RouteShell><Tell short={`No pool of ours for this pair, and ${aggShort}`}>{ours}, and {agg}.</Tell></RouteShell>;
       }
-      return <RouteShell><span className="text-white/80">{ours}, and {agg}.</span></RouteShell>;
+      return <RouteShell><span className="text-white/80">{ours}, and {agg}.{note}</span></RouteShell>;
     }
     if (venue.kind === 'live') return null;
     return (
@@ -123,7 +126,7 @@ export function SolanaRouteLine({ route, ownUnavailable = null, aggregatorFail =
     const to = `${decision.chosen.label}.`;
     if (own === 'pending') reason = `${to} Checking our pools…`;
     else if (own === 'error') reason = `${to} Our pool could not be quoted this time.`;
-    else if (own === 'unquotable') reason = `${to} Our pool for this pair cannot be traded right now.`;
+    else if (own === 'unquotable') reason = route.ownNote ? `${to} Our pool for this pair cannot take this trade now. ${route.ownNote}` : `${to} Our pool for this pair cannot be traded right now.`;
     else if (own === 'not-searched') {
       reason = `${to} Neither of these coins can price a pool of ours, so there is none for this pair.`;
       short = `${to} No pool of ours for this pair.`;

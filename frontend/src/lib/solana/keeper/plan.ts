@@ -330,8 +330,11 @@ export interface OwnPairPlan {
  * the floor. On two x·y = k pools the profit of a trip of size x rises, peaks and falls, so the
  * peak is found by narrowing the range (a ternary search on whole base units), never larger
  * than the shared rule's cap (keeper/rule.ts) or than `holds`, what the keeper has of the coin.
+ * `payer`, the keeper's wallet (base58): each leg is quoted as the pool program treats that
+ * signer (cpswap/read.ts quoteOwnPool: free of the fair price rule in mode 1 where the tier
+ * names it keeper). Left out, as anyone but the keeper.
  */
-export function ownPairPlan(a: PoolView, b: PoolView, nowSecs: number, usd: ReadonlyMap<string, number>, limits: RuleSettings, holds: bigint): OwnPairPlan | null {
+export function ownPairPlan(a: PoolView, b: PoolView, nowSecs: number, usd: ReadonlyMap<string, number>, limits: RuleSettings, holds: bigint, payer?: string): OwnPairPlan | null {
   if (a.tokenMint !== b.tokenMint || a.quote.mint !== b.quote.mint || a.address === b.address) return null;
   if (!a.config || !b.config) return null;
   const bounds = coinBounds(a.quote, usd.get(a.quote.mint), usd.get(SOL_QUOTE.mint), limits);
@@ -341,9 +344,9 @@ export function ownPairPlan(a: PoolView, b: PoolView, nowSecs: number, usd: Read
   let best: OwnPairPlan | null = null;
   for (const [cheap, dear] of [[a, b], [b, a]] as const) {
     const trip = (x: bigint) => {
-      const first = quoteOwnPool(cheap.snapshot, cheap.config!, cheap.quote.mint, x, nowSecs);
+      const first = quoteOwnPool(cheap.snapshot, cheap.config!, cheap.quote.mint, x, nowSecs, undefined, payer);
       if (!first || first.outAmount <= 0n) return null;
-      const second = quoteOwnPool(dear.snapshot, dear.config!, dear.tokenMint, first.outAmount, nowSecs);
+      const second = quoteOwnPool(dear.snapshot, dear.config!, dear.tokenMint, first.outAmount, nowSecs, undefined, payer);
       if (!second) return null;
       return { tokens: first.outAmount, coinOut: second.outAmount, profit: second.outAmount - x };
     };
@@ -430,9 +433,9 @@ export interface OwnLoopPlan {
  * The best size for one loop (`ownLoops`), or null when none clears the floor. Each leg is
  * x·y = k after its fee, so what comes back rises ever more slowly with what goes in: the
  * profit rises, peaks and falls, and the peak is found the way `ownPairPlan` finds it, never
- * larger than the shared rule's cap or than `holds`.
+ * larger than the shared rule's cap or than `holds`. `payer` as `ownPairPlan`'s.
  */
-export function ownLoopPlan(legs: LoopLeg[], nowSecs: number, usd: ReadonlyMap<string, number>, limits: RuleSettings, holds: bigint): OwnLoopPlan | null {
+export function ownLoopPlan(legs: LoopLeg[], nowSecs: number, usd: ReadonlyMap<string, number>, limits: RuleSettings, holds: bigint, payer?: string): OwnLoopPlan | null {
   if (legs.length < 2 || legs.some((l) => !l.view.config)) return null;
   const coin = KEEPER_COINS.find((c) => c.mint === sideMint(legs[0]!.view, legs[0]!.input));
   const last = legs[legs.length - 1]!;
@@ -445,7 +448,7 @@ export function ownLoopPlan(legs: LoopLeg[], nowSecs: number, usd: ReadonlyMap<s
     const outs: bigint[] = [];
     let amount = x;
     for (const l of legs) {
-      const q = quoteOwnPool(l.view.snapshot, l.view.config!, sideMint(l.view, l.input), amount, nowSecs);
+      const q = quoteOwnPool(l.view.snapshot, l.view.config!, sideMint(l.view, l.input), amount, nowSecs, undefined, payer);
       if (!q || q.outAmount <= 0n) return null;
       amount = q.outAmount;
       outs.push(amount);

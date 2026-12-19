@@ -960,6 +960,8 @@ export interface CurveIntent {
   mint: PublicKey;
   /** The most priority fee this transaction may carry, in lamports. */
   maxPriorityLamports: bigint;
+  /** A launch pool's swap only: its fair price accounts when the rule applies (`PoolPins.fairPriceReference`). */
+  fairPriceReference?: FairPriceReferenceKeys;
 }
 
 /**
@@ -993,6 +995,19 @@ export interface PoolPins {
   quoteIsToken0: boolean;
   /** Deposit: ATA(lpMint, signer, Tokenkeg). Withdraw: the pool-share account verified at prepare. */
   lpAccount: PublicKey;
+  /**
+   * A swap's three fair price accounts (cpswap/fairPrice.ts `fairPriceAccounts`), when the
+   * pool's tier has the rule on and the pool names a reference: the swap must name exactly
+   * these after its own 13. Absent: it names the 13 alone.
+   */
+  fairPriceReference?: FairPriceReferenceKeys;
+}
+
+/** The fair price reference's pool and its vaults of the pool's token 0 and token 1. */
+export interface FairPriceReferenceKeys {
+  pool: PublicKey;
+  vault0: PublicKey;
+  vault1: PublicKey;
 }
 
 /** Adding or removing liquidity: every account the pool instruction names is pinned by `pins`. */

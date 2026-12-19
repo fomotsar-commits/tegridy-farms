@@ -28,6 +28,16 @@ import {
   type SwapResult,
 } from './math';
 import { poolFee, type TransferFee } from '../lp/transferFee';
+import {
+  applyExactIn,
+  clockSlotOf,
+  referenceReadOf,
+  roomAt,
+  ruleApplies,
+  signerOf,
+  type FairPrice,
+  type ReferenceRead,
+} from './fairPrice';
 
 /**
  * Reads for the venue's own AMM, and the quote built on top of them.
@@ -189,6 +199,29 @@ export interface PoolSnapshot {
    */
   reserve0: bigint;
   reserve1: bigint;
+  /**
+   * The fair price reference's reserves, read with the pool (fairPrice.ts). Present only when
+   * the pool names a reference and the reader read it; absent there, a tier with the rule on
+   * gets no quote.
+   */
+  reference?: ReferenceRead;
+}
+
+const CLOCK_SYSVAR = new PublicKey('SysvarC1ock11111111111111111111111111111111');
+
+/** The pool's reference (its pool and two vaults) and the clock's slot, read together. */
+async function readReference(rpc: AccountRpc, pool: PoolStateView): Promise<ReferenceRead | undefined> {
+  const named = pool.fairPrice;
+  if (!named) return undefined;
+  const r = named.reference;
+  const [p, v0, v1, clock] = await Promise.all(
+    [r.pool, r.vault0, r.vault1, CLOCK_SYSVAR.toBase58()].map((k) => fetchOwned(rpc, new PublicKey(k))),
+  );
+  const reads = [p!, v0!, v1!, clock!];
+  const failed = reads.find((x) => x.kind === 'unreadable');
+  if (failed && failed.kind === 'unreadable') return { kind: 'unread', detail: failed.detail };
+  const account = (x: (typeof reads)[number]) => (x.kind === 'ok' ? { owner: x.value.owner.toBase58(), data: x.value.data } : null);
+  return referenceReadOf(pool, r, { pool: account(p!), vault0: account(v0!), vault1: account(v1!) }, clockSlotOf(account(clock!)));
 }
 
 /**
@@ -258,7 +291,9 @@ export async function readPoolAt(
     return { kind: 'unreadable', detail: 'the fees the pool owes are more than it holds of a coin' };
   }
 
-  return { kind: 'ok', value: { pool, vault0Amount, vault1Amount, reserve0, reserve1 } };
+  // A pool naming a fair price reference: its three accounts and the clock, read only then.
+  const reference = await readReference(rpc, pool);
+  return { kind: 'ok', value: { pool, vault0Amount, vault1Amount, reserve0, reserve1, ...(reference ? { reference } : {}) } };
 }
 
 /** Derive the vault addresses for a pool without reading it (create-pool preflight). */
@@ -292,37 +327,84 @@ export interface OwnPoolQuote {
   priceImpact: number;
   /** Where `result.creatorFee` is taken: from the input (on top of it) or off the output. */
   creatorFeeOnInput: boolean;
+  /**
+   * Present only when the fair price rule applied (fairPrice.ts): what it kept in the pool of
+   * the curve's payout (`result` is already net of it), and the token-1 flow the pool's
+   * window can still take after this swap.
+   */
+  fairPrice?: { kept: bigint; roomAfter: bigint };
 }
+
+/**
+ * A quote, or why there is none. `none`: the program refuses for a reason callers already
+ * word (swaps off, not open, the sum). The other three are the fair price rule's: the
+ * window has no room for this swap (6023; `room` is the token-1 flow it can still take),
+ * the reference went unread by the network, or it reads as no pool of its venue (6022).
+ */
+export type OwnPoolAnswer =
+  | { kind: 'quote'; quote: OwnPoolQuote }
+  | { kind: 'none' }
+  | { kind: 'fair-price-limit'; room: bigint }
+  | { kind: 'fair-price-unread' }
+  | { kind: 'fair-price-unreadable' };
+
+const NONE: OwnPoolAnswer = { kind: 'none' };
 
 /**
  * Quote a swap against one of our pools, using the program's own maths.
  *
  * Returns null — never a fabricated number — when the program would refuse:
  * a swap-disabled pool, a pool not yet open, an unpriceable creator-fee mode,
- * or arithmetic the program aborts on.
+ * arithmetic the program aborts on, or the fair price rule (`quoteOwnPoolOrWhy` says which).
  *
  * `fees` is each side's transfer fee, token0 first (lp/transferFee.ts). swap_base_input.rs
  * prices only what REACHES the input vault (the amount less its fee, which must be above
  * 0), and holds the minimum to what reaches the trader (the payout less its fee, which
  * must be above 0). Leaving it out quotes a pool with no fee on either side.
+ *
+ * `payer` is the swap's signer (base58), for a caller that may be the tier's keeper (the price
+ * robot): the fair price rule's mode 1 leaves that keeper's swap to the curve alone, mode 2 does
+ * not (fairPrice.ts `signerOf`). Left out, the signer is anyone but the keeper, as the site's
+ * user always is.
  */
 export function quoteOwnPool(
   snapshot: PoolSnapshot,
-  config: Pick<AmmConfigView, 'tradeFeeRate' | 'protocolFeeRate' | 'fundFeeRate' | 'creatorFeeRate'>,
+  config: Pick<AmmConfigView, 'tradeFeeRate' | 'protocolFeeRate' | 'fundFeeRate' | 'creatorFeeRate' | 'fairPrice' | 'keeper'>,
   inputMint: string,
   amountIn: bigint,
   nowSecs: number = Math.floor(Date.now() / 1000),
   fees: readonly [TransferFee | null, TransferFee | null] = [null, null],
+  payer?: string,
 ): OwnPoolQuote | null {
+  const answer = quoteOwnPoolOrWhy(snapshot, config, inputMint, amountIn, nowSecs, fees, payer);
+  return answer.kind === 'quote' ? answer.quote : null;
+}
+
+/**
+ * `quoteOwnPool`, saying why when there is no quote. With the tier's fair price rule on and
+ * a reference named, for this signer (fairPrice.ts `ruleApplies`: in mode 1 not the tier's
+ * keeper, which `payer` may be; the site's user never is), the payout is capped at the
+ * reference's price and the swap's token-1 flow must fit the pool's window at the slot the
+ * reference was read at; otherwise it is the curve's alone.
+ */
+export function quoteOwnPoolOrWhy(
+  snapshot: PoolSnapshot,
+  config: Pick<AmmConfigView, 'tradeFeeRate' | 'protocolFeeRate' | 'fundFeeRate' | 'creatorFeeRate' | 'fairPrice' | 'keeper'>,
+  inputMint: string,
+  amountIn: bigint,
+  nowSecs: number = Math.floor(Date.now() / 1000),
+  fees: readonly [TransferFee | null, TransferFee | null] = [null, null],
+  payer?: string,
+): OwnPoolAnswer {
   const { pool } = snapshot;
-  if (!swapEnabled(pool)) return null;
-  if (BigInt(nowSecs) < pool.openTime) return null;
+  if (!swapEnabled(pool)) return NONE;
+  if (BigInt(nowSecs) < pool.openTime) return NONE;
 
   const inputIsToken0 = inputMint === pool.token0Mint;
-  if (!inputIsToken0 && inputMint !== pool.token1Mint) return null;
+  if (!inputIsToken0 && inputMint !== pool.token1Mint) return NONE;
 
   const feeOnInput = isCreatorFeeOnInput(pool.creatorFeeOn, inputIsToken0);
-  if (feeOnInput === null) return null;
+  if (feeOnInput === null) return NONE;
 
   const reserveIn = inputIsToken0 ? snapshot.reserve0 : snapshot.reserve1;
   const reserveOut = inputIsToken0 ? snapshot.reserve1 : snapshot.reserve0;
@@ -347,27 +429,59 @@ export function quoteOwnPool(
     fundFeeRate: config.fundFeeRate,
     isCreatorFeeOnInput: feeOnInput,
   });
-  if (!result) return null;
+  if (!result) return NONE;
+
+  // The fair price rule (swap_base_input.rs runs it on the curve's result, before the output
+  // coin's transfer fee): what it would pay over the reference's price stays in the pool.
+  let paid = result;
+  let fairPrice: OwnPoolQuote['fairPrice'];
+  if (ruleApplies(config.fairPrice, pool, signerOf(config, payer)) && config.fairPrice && pool.fairPrice) {
+    const read = snapshot.reference;
+    if (!read || read.kind === 'unread') return { kind: 'fair-price-unread' };
+    if (read.kind === 'unreadable') return { kind: 'fair-price-unreadable' };
+    const rule: FairPrice = {
+      tier: config.fairPrice,
+      reference: pool.fairPrice.reference,
+      windowStart: pool.fairPrice.windowStart,
+      windowFlow: pool.fairPrice.windowFlow,
+      reserve0: read.reserve0,
+      reserve1: read.reserve1,
+    };
+    // An unread clock: the counted window is taken as still running, which only shows less room.
+    const slot = read.slot ?? rule.windowStart;
+    const applied = applyExactIn(rule, inputIsToken0, actualIn, result.outputAmount, slot);
+    if (applied.kind === 'limit') return { kind: 'fair-price-limit', room: roomAt(rule, slot) };
+    const kept = result.outputAmount - applied.out;
+    if (kept > 0n) paid = { ...result, outputAmount: applied.out, newOutputVaultAmount: result.newOutputVaultAmount + kept };
+    const flow = inputIsToken0 ? applied.out : actualIn;
+    const room = roomAt(rule, slot);
+    fairPrice = { kept, roomAfter: room > flow ? room - flow : 0n };
+  }
+
   // What reaches the trader (`amount_received`).
-  const outputFee = poolFee(feeOut, result.outputAmount);
-  const received = result.outputAmount - outputFee;
+  const outputFee = poolFee(feeOut, paid.outputAmount);
+  const received = paid.outputAmount - outputFee;
 
   // Impact against the mid price the pool was at BEFORE the trade, on what the pool
   // itself takes in and pays out (a transfer fee is no part of the pool's price). Computed
   // in floating point deliberately — it is a display number, and every number that
   // rides the transaction stayed BigInt above.
   const spotOut = Number(reserveOut) / Number(reserveIn) * Number(actualIn);
-  const priceImpact = spotOut > 0 ? Math.max(0, (spotOut - Number(result.outputAmount)) / spotOut) : 0;
+  const priceImpact = spotOut > 0 ? Math.max(0, (spotOut - Number(paid.outputAmount)) / spotOut) : 0;
 
   return {
-    poolAddress: pool.address,
-    outAmount: received,
-    transferFees: { input: inputFee, output: outputFee },
-    result,
-    reserveIn,
-    reserveOut,
-    priceImpact,
-    creatorFeeOnInput: feeOnInput,
+    kind: 'quote',
+    quote: {
+      poolAddress: pool.address,
+      outAmount: received,
+      transferFees: { input: inputFee, output: outputFee },
+      result: paid,
+      reserveIn,
+      reserveOut,
+      priceImpact,
+      creatorFeeOnInput: feeOnInput,
+      ...(fairPrice ? { fairPrice } : {}),
+    },
   };
 }
 

@@ -9,6 +9,7 @@ import {
 import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from '@solana/spl-token';
 import type { SolanaRpc } from '../../launcher/solana/curve/rpc';
 import { PROGRAM_ID as LAUNCH_PROGRAM_ID } from '../../launcher/solana/curve/program';
+import { fairPriceAccounts, signerOf } from '../cpswap/fairPrice';
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, swapBaseInputIx } from '../cpswap/ix';
 import { REGISTERED_PROGRAM_ID } from '../cpswap/program';
 import { quoteOwnPool } from '../cpswap/read';
@@ -328,7 +329,9 @@ export async function runCycle(io: KeeperIo, s: KeeperSettings): Promise<CycleRe
     const at = Date.now();
     const name = nameOf(view, safety);
     const fee = feeOf(view);
-    const arb = arbitrage(view, prices.usd, chainNow, fee);
+    // Quoted as the pool program treats the keeper's wallet: free of the fair price rule in its
+    // mode 1 where the tier names this wallet its keeper (cpswap/fairPrice.ts signerOf).
+    const arb = arbitrage(view, prices.usd, chainNow, fee, io.owner.toBase58());
     if (!arb) continue;
     gaps++;
     // A gap under the floor even at the listed price is no gap to the gap log.
@@ -550,10 +553,16 @@ export function feesOf(view: PoolView, tokenFee: TransferFee | null): readonly [
   return view.quoteIsToken0 ? [null, tokenFee] : [tokenFee, null];
 }
 
-/** A swap in one of our pools, from the keeper's account of one side to its account of the other. */
+/**
+ * A swap in one of our pools, from the keeper's account of one side to its account of the other.
+ * Where the pool's fair price rule applies to `owner` (its tier's mode 2, or mode 1 and `owner`
+ * not the tier's keeper), it hands the reference's three accounts after its own 13, as the
+ * program asks (6021 without them); anywhere else, the 13 alone, as ever.
+ */
 export function ownSwap(owner: PublicKey, view: PoolView, input: 'coin' | 'token', amountIn: bigint, minimumAmountOut: bigint): TransactionInstruction {
   const { pool } = view.snapshot;
   const a = accountsFor(owner, view);
+  const fairPriceReference = view.config ? fairPriceAccounts(view.config.fairPrice, pool, signerOf(view.config, owner.toBase58())) : undefined;
   const coinVault = new PublicKey(view.quoteIsToken0 ? pool.token0Vault : pool.token1Vault);
   const tokenVault = new PublicKey(view.quoteIsToken0 ? pool.token1Vault : pool.token0Vault);
   const coinIn = input === 'coin';
@@ -573,6 +582,7 @@ export function ownSwap(owner: PublicKey, view: PoolView, input: 'coin' | 'token
     observationState: new PublicKey(pool.observationKey),
     amountIn,
     minimumAmountOut,
+    ...(fairPriceReference ? { fairPriceReference } : {}),
   });
 }
 
@@ -592,10 +602,10 @@ function rentToEarn(s: KeeperSettings, tokenExists: boolean, coin: QuoteCoin, us
 const ANY_HOLDING = 2n ** 64n - 1n;
 
 async function ownPairTrip(io: KeeperIo, s: KeeperSettings, a: PoolView, b: PoolView, chainNow: bigint, usd: ReadonlyMap<string, number>, name: string): Promise<Outcome> {
-  if (!ownPairPlan(a, b, Number(chainNow), usd, s, ANY_HOLDING)) return 'none';
+  if (!ownPairPlan(a, b, Number(chainNow), usd, s, ANY_HOLDING, io.owner.toBase58())) return 'none';
   const acc = accountsFor(io.owner, a);
   const before = await balances(io.rpc, [acc.coinAta, acc.tokenAta, acc.otherAta, io.owner]);
-  const plan = ownPairPlan(a, b, Number(chainNow), usd, s, before.coin);
+  const plan = ownPairPlan(a, b, Number(chainNow), usd, s, before.coin, io.owner.toBase58());
   if (!plan) return 'none';
   const amt = amountText(a.quote);
   const rent = rentToEarn(s, before.tokenExists, a.quote, usd);
@@ -637,7 +647,7 @@ async function ownLoopTrip(io: KeeperIo, s: KeeperSettings, loop: LoopLeg[], cha
   const start = loop[0]!;
   const startMint = start.input === 'coin' ? start.view.quote.mint : start.view.tokenMint;
   const coin = KEEPER_COINS.find((c) => c.mint === startMint);
-  if (!coin || !ownLoopPlan(loop, Number(chainNow), usd, s, ANY_HOLDING)) return 'none';
+  if (!coin || !ownLoopPlan(loop, Number(chainNow), usd, s, ANY_HOLDING, owner.toBase58())) return 'none';
   // Each coin's account, by the program its pool names for it.
   const programOf = (v: PoolView, mint: string) => new PublicKey(v.snapshot.pool.token0Mint === mint ? v.snapshot.pool.token0Program : v.snapshot.pool.token1Program);
   const outMint = (l: LoopLeg) => (l.input === 'coin' ? l.view.tokenMint : l.view.quote.mint);
@@ -650,7 +660,7 @@ async function ownLoopTrip(io: KeeperIo, s: KeeperSettings, loop: LoopLeg[], cha
   const tokenAta = ata(m1, p1);
   const otherAta = ata(m2, p2);
   const before = await balances(io.rpc, [coinAta, tokenAta, otherAta, owner]);
-  const plan = ownLoopPlan(loop, Number(chainNow), usd, s, before.coin);
+  const plan = ownLoopPlan(loop, Number(chainNow), usd, s, before.coin, owner.toBase58());
   if (!plan) return 'none';
   const amt = amountText(coin);
   // Rent for each middle account the loop opens. Two new ones cost more SOL than a trip may spend.
@@ -737,7 +747,8 @@ async function jupiterTrip(
   // The floor at a size: the plan's, any new account's rent, and the fee of the loan that size takes.
   const floorAt = (x: bigint) => plan.minProfit + rent + flashFee(loanAt(x));
   const needAt = (x: bigint) => x + floorAt(x);
-  const ownOut = (inputMint: string, amountIn: bigint) => quoteOwnPool(view.snapshot, config, inputMint, amountIn, now, fees)?.outAmount ?? 0n;
+  const payer = owner.toBase58();
+  const ownOut = (inputMint: string, amountIn: bigint) => quoteOwnPool(view.snapshot, config, inputMint, amountIn, now, fees, payer)?.outAmount ?? 0n;
   const ask = (p: { inputMint: string; outputMint: string; amount: bigint }) => quoteWithRoom(io, s, { ...p, slippageBps: s.slippageBps, excludeDexes: refused.names });
   // A trip at one size, from one Jupiter quote and our pool's own maths: nothing built yet.
   const probe = async (coinIn: bigint): Promise<Probe> => {
@@ -896,7 +907,7 @@ async function viaTrip(
   const q1 = await quoteDirectFirst(io, s, { inputMint: SOL_QUOTE.mint, outputMint: a, amount: coinIn, slippageBps: s.slippageBps, excludeDexes: refused.names });
   // Our pool spends exactly the least the first leg must pay.
   const aIn = jupiterFloor(BigInt(q1.outAmount), q1.slippageBps);
-  const own = quoteOwnPool(view.snapshot, view.config, a, aIn, Number(chainNow), feesOf(view, tokenFee));
+  const own = quoteOwnPool(view.snapshot, view.config, a, aIn, Number(chainNow), feesOf(view, tokenFee), owner.toBase58());
   if (!own || own.outAmount <= 0n) throw new Error('our pool would not quote the middle swap');
   const q3 = await quoteDirectFirst(io, s, { inputMint: b, outputMint: SOL_QUOTE.mint, amount: own.outAmount, slippageBps: s.slippageBps, excludeDexes: refused.names });
   const bps = lastJupiterSlippage(BigInt(q3.outAmount), need, s.slippageBps);

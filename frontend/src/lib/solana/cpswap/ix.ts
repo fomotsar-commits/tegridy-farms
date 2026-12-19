@@ -58,6 +58,14 @@ export const SWAP_ACCOUNTS: AccountSpec[] = [
   A('observation_state', false, true),
 ];
 
+/**
+ * The fair price rule's accounts (states/fair_price.rs `read_reference_reserves`): the swap's
+ * first remaining accounts when the rule applies, read only. Not in the `Swap` struct.
+ */
+export const FAIR_PRICE_REFERENCE_ACCOUNTS: AccountSpec[] = [
+  A('reference_pool'), A('reference_vault_0'), A('reference_vault_1'),
+];
+
 /** `Deposit` — deposit.rs. */
 export const DEPOSIT_ACCOUNTS: AccountSpec[] = [
   A('owner', true), A('authority'), A('pool_state', false, true),
@@ -155,17 +163,26 @@ export interface SwapBaseInputArgs {
    * trade to fill at any price.
    */
   minimumAmountOut: bigint;
+  /**
+   * The pool's fair price reference (fairPrice.ts `fairPriceAccounts`), only when the rule
+   * applies to this swap: appended after the 13, read only. Absent: the 13 alone, as ever.
+   */
+  fairPriceReference?: { pool: PublicKey; vault0: PublicKey; vault1: PublicKey };
 }
 
 export function swapBaseInputIx(a: SwapBaseInputArgs): TransactionInstruction {
+  const r = a.fairPriceReference;
   return new TransactionInstruction({
     programId: a.programId,
-    keys: keys(SWAP_ACCOUNTS, [
-      a.payer, deriveAuthority(a.programId), a.ammConfig, a.poolState,
-      a.inputTokenAccount, a.outputTokenAccount, a.inputVault, a.outputVault,
-      a.inputTokenProgram, a.outputTokenProgram, a.inputTokenMint, a.outputTokenMint,
-      a.observationState,
-    ]),
+    keys: [
+      ...keys(SWAP_ACCOUNTS, [
+        a.payer, deriveAuthority(a.programId), a.ammConfig, a.poolState,
+        a.inputTokenAccount, a.outputTokenAccount, a.inputVault, a.outputVault,
+        a.inputTokenProgram, a.outputTokenProgram, a.inputTokenMint, a.outputTokenMint,
+        a.observationState,
+      ]),
+      ...(r ? keys(FAIR_PRICE_REFERENCE_ACCOUNTS, [r.pool, r.vault0, r.vault1]) : []),
+    ],
     data: encode(IX_SWAP_BASE_INPUT, [a.amountIn, a.minimumAmountOut]),
   });
 }

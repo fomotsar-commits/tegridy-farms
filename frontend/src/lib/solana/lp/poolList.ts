@@ -353,7 +353,12 @@ export function rowTokenFee(view: PoolView, safety: TokenSafety | null): Transfe
   return feeNow(safety.facts.transferFee, null);
 }
 
-export function arbitrage(view: PoolView, usd: ReadonlyMap<string, number>, chainNow: bigint | null, tokenFee: TransferFee | null = null): Arbitrage | null {
+/**
+ * A row's arbitrage, as `Arbitrage` says it. `payer`: the trader's key (base58), for the price robot, which may
+ * be the tier's keeper and is then quoted as the fair price rule treats that keeper
+ * (cpswap/read.ts quoteOwnPool). The board leaves it out: anyone but the keeper.
+ */
+export function arbitrage(view: PoolView, usd: ReadonlyMap<string, number>, chainNow: bigint | null, tokenFee: TransferFee | null = null, payer?: string): Arbitrage | null {
   const coinUsd = usd.get(view.quote.mint);
   const tokenUsd = usd.get(view.tokenMint);
   if (!view.config || chainNow === null || coinUsd === undefined || tokenUsd === undefined) return null;
@@ -383,7 +388,7 @@ export function arbitrage(view: PoolView, usd: ReadonlyMap<string, number>, chai
   const amountIn = side === 'sell' && tokenFee ? preFeeAmountOf(tokenFee, intoPool) : intoPool;
   if (amountIn === null || amountIn <= 0n) return null;
   const [inputMint, outputMint] = side === 'buy' ? [view.quote.mint, view.tokenMint] : [view.tokenMint, view.quote.mint];
-  const q = quoteOwnPool(view.snapshot, view.config, inputMint, amountIn, Number(chainNow), poolFeesOf(view.quoteIsToken0, tokenFee));
+  const q = quoteOwnPool(view.snapshot, view.config, inputMint, amountIn, Number(chainNow), poolFeesOf(view.quoteIsToken0, tokenFee), payer);
   if (!q) return null;
   const inUnit = side === 'buy' ? coinUnit : tokenUnit;
   const outUnit = side === 'buy' ? tokenUnit : coinUnit;

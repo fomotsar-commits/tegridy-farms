@@ -8,7 +8,8 @@ import {
   formatTokenAmount,
   parseDecimalToBaseUnits,
 } from '../../../lib/launcher/solana/curve';
-import { quoteOwnPool } from '../../../lib/solana/cpswap/read';
+import { quoteOwnPoolOrWhy } from '../../../lib/solana/cpswap/read';
+import { FAIR_PRICE_COPY, fairPriceLimitText } from '../../../lib/solana/cpswap/fairPrice';
 import { CardArt } from '../../ui/CardArt';
 import { Card, Field, ImpactRows, Notice, Row, SlippagePicker } from './ui';
 import { DEFAULT_SLIPPAGE_BPS, TOGGLE_CLS, fractionToBps, inputCls, inputStyle } from './uiFormat';
@@ -89,14 +90,15 @@ export function PoolSwapPanel({
   const p = pool?.kind === 'ok' ? pool.value : null;
 
   const raw = side === 'buy' ? parseDecimalToBaseUnits(amount, 9) : parseDecimalToBaseUnits(amount, decimals ?? 0);
-  const quote = useMemo(() => {
+  const answer = useMemo(() => {
     if (!p || raw === null || raw === 0n) return null;
     // The pool opens by the CHAIN's clock, which readLaunchPool read with the pool
     // (and already checked the pool is open by). Never the viewer's clock, which can
     // be behind the chain right after graduation.
     const nowSecs = p.chainTime != null ? Number(p.chainTime) : Number(p.snapshot.pool.openTime);
-    return quoteOwnPool(p.snapshot, p.ammConfig, (side === 'buy' ? WSOL_MINT : mint).toBase58(), raw, nowSecs);
+    return quoteOwnPoolOrWhy(p.snapshot, p.ammConfig, (side === 'buy' ? WSOL_MINT : mint).toBase58(), raw, nowSecs);
   }, [p, raw, side, mint]);
+  const quote = answer?.kind === 'quote' ? answer.quote : null;
 
   const tok = (v: bigint, up = false) => {
     const f = formatTokenAmount(v, decimals, 4, { up });
@@ -185,7 +187,13 @@ export function PoolSwapPanel({
           <SlippagePicker valueBps={slippageBps} onChange={setSlippageBps} disabled={off} />
           {raw !== null && raw > 0n && !quote && (
             <Notice tone="warn" short="The pool would refuse this swap now">
-              The pool would refuse this swap right now (closed to swaps, not open yet, or too large).
+              {answer?.kind === 'fair-price-limit'
+                ? fairPriceLimitText(answer.room, p.snapshot.pool.token1Mint === WSOL_MINT.toBase58() ? `${formatSol(answer.room)} SOL` : tok(answer.room))
+                : answer?.kind === 'fair-price-unread'
+                  ? FAIR_PRICE_COPY.unread
+                  : answer?.kind === 'fair-price-unreadable'
+                    ? FAIR_PRICE_COPY.unreadable
+                    : 'The pool would refuse this swap right now (closed to swaps, not open yet, or too large).'}
             </Notice>
           )}
           {quote && (
