@@ -2,6 +2,8 @@ import { CardArt } from '../../ui/CardArt';
 import { Tell } from '../../ui/Tell';
 import { Card } from './ui';
 import { bpsPercent } from './uiFormat';
+import { feePercent } from './OpeningFee';
+import { OPENING_FEE_START_BPS, OPENING_FEE_WINDOW_SECS } from '../../../lib/launcher/solana/curve';
 
 /** cp-swap rates are parts per million. 2500 → "0.25%", 120000 → "12.00%". */
 const ppmPercent = (ppm: bigint) => `${(Number(ppm) / 10_000).toFixed(2)}%`;
@@ -62,8 +64,10 @@ export function BeforeYouTrade({
   const creatorShort =
     poolCreatorPpm === null ? ' Creator share: not read.' : poolCreatorPpm > 0n ? ` Creator +${ppmPercent(poolCreatorPpm)} on top.` : '';
   const curveShort = shareOk
-    ? `Curve fee ${bpsPercent(curveFeeBps)}: ${bpsPercent(creatorShareBps)} creator, ${bpsPercent(10_000n - creatorShareBps)} platform`
-    : `Curve fee ${bpsPercent(curveFeeBps)}`;
+    ? `Curve fee ${bpsPercent(curveFeeBps)}, more on a buy in the first minute: ${bpsPercent(creatorShareBps)} creator, ${bpsPercent(10_000n - creatorShareBps)} platform`
+    : `Curve fee ${bpsPercent(curveFeeBps)}, more on a buy in the first minute`;
+  // The program's buy fee in a coin's first minute (curve/math.ts `openingFeeBps`): it replaces the trade fee.
+  const openingFee = ` A buy in the coin's first minute pays the opening fee instead: ${feePercent(OPENING_FEE_START_BPS)} of the buy at the first second, falling every second to ${bpsPercent(curveFeeBps)} at ${OPENING_FEE_WINDOW_SECS.toString()} seconds, split the same way.`;
   const poolShort = poolRead
     ? `Pool fee ${ppmPercent(poolFeePpm)}: ${ppmPercent(poolProtocolPpm)} of it to the platform${poolFundPpm > 0n ? `, ${ppmPercent(poolFundPpm)} to its fund` : ''}.${creatorShort}`
     : `Pool fee: not read.${creatorShort}`;
@@ -81,6 +85,7 @@ export function BeforeYouTrade({
           {shareOk
             ? `: ${bpsPercent(creatorShareBps)} of it goes to the creator and ${bpsPercent(10_000n - creatorShareBps)} to the platform.`
             : '.'}
+          {openingFee}
         </Tell>
       </li>
       <li>

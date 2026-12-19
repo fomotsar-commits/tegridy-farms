@@ -26,6 +26,7 @@ import {
   supplySentence,
 } from './uiFormat';
 import { TxFlowView } from './TxFlowView';
+import { OpeningFeeTerms, creatorGetsBack } from './OpeningFee';
 import { BeforeYouTrade } from './BeforeYouTrade';
 import { WalletNeeded } from './WalletNeeded';
 import { clearPendingLaunch, readPendingLaunches, savePendingLaunch, type PendingLaunch } from './pendingLaunch';
@@ -48,6 +49,7 @@ import type {
 } from './ports';
 import type { CurveSignerState } from './useCurveSigner';
 import { txVersionOf } from '../../../lib/launcher/solana/write/txVersion';
+import { feeSplit as curveFeeSplit } from '../../../lib/launcher/solana/write/trade';
 
 /** Exact types, so iOS converts a HEIC photo to one of these when it is picked. */
 const IMAGE_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
@@ -847,12 +849,12 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
             You buy first, in the same transaction, at the starting price. Everyone can see the creator bought: it is
             shown on your launch page.
           </p>
-          <p>The trade fee comes out of this amount. No price tolerance applies: nothing can trade before it.</p>
+          <p>The opening fee comes out of this amount. No price tolerance applies: nothing can trade before it.</p>
         </FinePrint>
         {buyOn && (
           <Field
             label="Opening buy (SOL)"
-            hint="The trade fee comes out of this amount."
+            hint={`The opening fee comes out of this amount. ${creatorGetsBack(g.creatorFeeShareBps)}`}
             error={buyAmountBad ? 'Enter an amount of SOL, like 0.5.' : null}
           >
             {(a11y) => (
@@ -878,7 +880,11 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
                 buyShareBps !== null ? ` (${sharePercent(buyQuote.value.tokensOut, g.tokenTotalSupply)} of supply)` : ''
               }`}
             />
-            <Row label="You pay" value={`${formatSol(buyQuote.value.lamportsIn, 4, { up: true })} SOL (fee ${formatSol(buyQuote.value.feeLamports, 4, { up: true })} SOL)`} />
+            <Row label="You pay" value={`${formatSol(buyQuote.value.lamportsIn, 4, { up: true })} SOL (opening fee ${formatSol(buyQuote.value.feeLamports, 4, { up: true })} SOL)`} />
+            {g.creatorFeeShareBps > 0n && (
+              // The creator's share of this fee is paid to the creator's own wallet: the program's split, rounded down.
+              <Row label="Opening fee back to you" value={`${formatSol(curveFeeSplit(buyQuote.value.feeLamports, g.creatorFeeShareBps).creator)} SOL`} />
+            )}
             {buyShareBps !== null && buyShareBps > LARGE_OPENING_BUY_BPS && (
               <Notice tone="warn" short="Over 5% of supply: buyers will see it">
                 That is more than 5% of the supply. Buyers will see it, and a large creator stake makes people trust a
@@ -893,6 +899,7 @@ export function LaunchCreateForm({ api, rpc, gate, actions, signerState }: Launc
         <p className="text-white/50 pt-2">Every launch gets the same terms, read from the program just now:</p>
         <Row label="Trade fee" value={bpsPercent(g.tradeFeeBps)} />
         <Row label="Fee split" value={feeSplitLabel(g.creatorFeeShareBps) ?? 'could not read'} mono={false} />
+        <OpeningFeeTerms tradeFeeBps={g.tradeFeeBps} creatorFeeShareBps={g.creatorFeeShareBps} />
         <Row label="Graduates at" value={`${formatSol(g.graduationTargetLamports + g.migrationReserveLamports)} SOL raised`} />
         <Row
           label="…of which migration reserve"

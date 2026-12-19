@@ -104,6 +104,7 @@ describe('account sizes are 8 + InitSpace, summed from the field widths', () => 
   const U64 = 8;
   const BOOL = 1;
   const U8 = 1;
+  const I64 = 8;
   const DISC = 8;
 
   it('GlobalConfig = 202: the post-removal 194, plus platform_reserve_bps', () => {
@@ -117,11 +118,11 @@ describe('account sizes are 8 + InitSpace, summed from the field widths', () => 
     expect(723 - 194).toBe(16 + 1 + 16 * 32);
   });
 
-  it('BondingCurve = 179: the post-removal 170, plus the two platform-reserve fields', () => {
+  it('BondingCurve = 187: the post-removal 170, the two platform-reserve fields, created_at', () => {
     // mint, creator | 8 × u64 | complete | pool | bump | platform_reserve_tokens,
-    // platform_reserve_released
-    expect(DISC + 2 * PUBKEY + 8 * U64 + BOOL + PUBKEY + U8 + U64 + BOOL).toBe(BONDING_CURVE_SIZE);
-    expect(BONDING_CURVE_SIZE).toBe(179);
+    // platform_reserve_released | created_at (the opening fee's start)
+    expect(DISC + 2 * PUBKEY + 8 * U64 + BOOL + PUBKEY + U8 + U64 + BOOL + I64).toBe(BONDING_CURVE_SIZE);
+    expect(BONDING_CURVE_SIZE).toBe(187);
     // mode (1) + sqrt_price_x64 (16) + sqrt_price_start_x64 (16) + segment_count (1)
     // + [Segment; 16] (512).
     expect(716 - 170).toBe(1 + 16 + 16 + 1 + 16 * 32);
@@ -177,6 +178,7 @@ describe('account sizes are 8 + InitSpace, summed from the field widths', () => 
         ['bump', BONDING_CURVE_LAYOUT.bump, U8],
         ['platformReserveTokens', BONDING_CURVE_LAYOUT.platformReserveTokens, U64],
         ['platformReserveReleased', BONDING_CURVE_LAYOUT.platformReserveReleased, BOOL],
+        ['createdAt', BONDING_CURVE_LAYOUT.createdAt, I64],
       ],
       BONDING_CURVE_LAYOUT.size,
     );
@@ -202,7 +204,8 @@ describe('account sizes are 8 + InitSpace, summed from the field widths', () => 
       bump: 169,
       platformReserveTokens: 170,
       platformReserveReleased: 178,
-      size: 179,
+      createdAt: 179,
+      size: 187,
     });
   });
 
@@ -409,6 +412,11 @@ const u64le = (v: bigint): Uint8Array => {
   new DataView(b.buffer).setBigUint64(0, v, true);
   return b;
 };
+const i64le = (v: bigint): Uint8Array => {
+  const b = new Uint8Array(8);
+  new DataView(b.buffer).setBigInt64(0, v, true);
+  return b;
+};
 const key = (k: PublicKey): Uint8Array => k.toBytes();
 const byte = (n: number): Uint8Array => Uint8Array.from([n]);
 
@@ -455,9 +463,9 @@ function encodeGlobal(
 }
 
 /**
- * `BondingCurve` as the POST-REMOVAL program writes it — 170 bytes. `complete`
- * follows `migration_reserve_lamports` directly; the 546-byte mode snapshot that
- * used to sit between them is gone.
+ * `BondingCurve` as the program writes it: 187 bytes. `complete` follows
+ * `migration_reserve_lamports` directly (the 546-byte mode snapshot is gone), and
+ * the platform reserve and `created_at` are appended after `bump`.
  *
  * No captured account anchors this one — none has ever been created — so the size
  * assertion above sums the Rust field widths instead.
@@ -469,6 +477,7 @@ function encodeCurve(
     creatorFeeShareBps: bigint;
     platformReserveTokens: bigint;
     released: number;
+    createdAt: bigint;
   }> = {},
 ) {
   return cat(
@@ -488,6 +497,7 @@ function encodeCurve(
     byte(253),
     u64le(over.platformReserveTokens ?? 36_900_000_000_000n),
     byte(over.released ?? 0),
+    i64le(over.createdAt ?? 1_765_000_000n),
   );
 }
 
@@ -681,6 +691,22 @@ describe('decodeBondingCurve', () => {
     expect(d.value.bump).toBe(253);
     expect(d.value.platformReserveTokens).toBe(36_900_000_000_000n);
     expect(d.value.platformReserveReleased).toBe(false);
+    expect(d.value.createdAt).toBe(1_765_000_000n);
+  });
+
+  // The opening fee's clock. Signed, as the program's Clock is: a value with the top
+  // bit set is a time before 1970, never a huge positive one.
+  it('reads created_at from 179 as a signed i64', () => {
+    const bytes = encodeCurve({ createdAt: 1_765_000_123n });
+    expect(new DataView(bytes.buffer).getBigInt64(179, true)).toBe(1_765_000_123n);
+    const d = decodeBondingCurve(bytes);
+    expect(d.ok && d.value.createdAt).toBe(1_765_000_123n);
+    const neg = decodeBondingCurve(encodeCurve({ createdAt: -1n }));
+    expect(neg.ok && neg.value.createdAt).toBe(-1n);
+  });
+
+  it('rejects a 179-byte curve written before created_at existed', () => {
+    expect(decodeBondingCurve(encodeCurve().subarray(0, 179))).toEqual({ ok: false, reason: 'bad-length' });
   });
 
   it('reads the platform reserve from 170 and its released flag from 178', () => {

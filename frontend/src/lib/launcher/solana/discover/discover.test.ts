@@ -329,7 +329,7 @@ class FakeJsonRpc {
     for (const e of entries) this.txs.set(e.sig, e.tx);
   }
   curve(mint: PublicKey, creator: PublicKey, owner: PublicKey = LAUNCH) {
-    this.accounts.set(curvePda(mint, LAUNCH).toBase58(), { data: encodeCurve(freshCurve(mint, creator)), owner, lamports: rent(179) });
+    this.accounts.set(curvePda(mint, LAUNCH).toBase58(), { data: encodeCurve(freshCurve(mint, creator)), owner, lamports: rent(187) });
   }
 }
 

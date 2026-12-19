@@ -510,6 +510,12 @@ export interface CurveTerms {
   tradeFeeBps: bigint;
   graduationTargetLamports: bigint;
   migrationReserveLamports: bigint;
+  /**
+   * The chain clock's unix time when the coin was created (`BondingCurve::created_at`):
+   * a buy's opening fee runs from it. `null` for terms with no opening fee to model,
+   * and then a buy pays `tradeFeeBps`.
+   */
+  createdAt: bigint | null;
 }
 
 /** Effective (virtual + real) reserves — what the pricing function sees. state.rs:168-183. */
@@ -543,7 +549,26 @@ export type LaunchQuoteErrorCode =
   | 'AlreadyComplete'
   | 'AwaitingMigration'
   | 'SlippageExceeded'
-  | 'InsufficientRentExemptBalance';
+  | 'InsufficientRentExemptBalance'
+  /**
+   * The one name the program never returns: a buy on a coin with a creation time,
+   * quoted without the chain's clock. Its fee is unknown, so there is no quote.
+   */
+  | 'ClockUnknown';
+
+/**
+ * The fee rate a buy pays on these terms at chain time `now`: the opening fee when
+ * the terms carry a creation time, the trade fee when they do not. What `buy`
+ * computes before anything else it prices.
+ */
+export function buyFeeBps(
+  c: CurveTerms,
+  now: bigint | null,
+): { ok: true; value: bigint } | { ok: false; error: LaunchQuoteErrorCode } {
+  if (c.createdAt === null) return ok(c.tradeFeeBps);
+  if (now === null) return { ok: false, error: 'ClockUnknown' };
+  return openingFeeBps(c.tradeFeeBps, c.createdAt, now);
+}
 
 /** A buy quote as the PROGRAM will execute it, cap included. */
 export interface CurveBuyQuote extends BuyQuote {
@@ -559,6 +584,8 @@ export interface CurveBuyQuote extends BuyQuote {
   lamportsIn: bigint;
   /** True when the cap bit, i.e. `lamportsIn < maxLamportsIn`. Worth saying out loud. */
   capped: boolean;
+  /** The fee rate this buy was priced at: the opening fee in a coin's first minute. */
+  feeBps: bigint;
 }
 
 /**
@@ -569,24 +596,34 @@ export interface CurveBuyQuote extends BuyQuote {
  * math; see `phase.ts`. Everything else is: the graduation cap, the zero check,
  * the curve math, the slippage floor, and the real-reserve check.
  *
- * @param minTokensOut the slippage floor sent as the instruction's second arg.
+ * @param at.now the chain clock's unix time (the Clock sysvar), read with the curve.
+ *   The fee only falls with time, so a buy landing after the read pays at most what
+ *   this quotes. `null` when it could not be read: a coin with a creation time then
+ *   has no quote (`ClockUnknown`).
+ * @param at.minTokensOut the slippage floor sent as the instruction's second arg.
  *   Defaults to 0 so a display-only quote needs no tolerance — but a user surface
  *   must pass a real one (lib.rs:491).
  */
 export function quoteBuyOnCurve(
   c: CurveTerms,
   maxLamportsIn: bigint,
-  minTokensOut = 0n,
+  at: { now: bigint | null; minTokensOut?: bigint },
 ): { ok: true; value: CurveBuyQuote } | { ok: false; error: LaunchQuoteErrorCode } {
+  const minTokensOut = at.minTokensOut ?? 0n;
   // `max_lamports_in` is a u64 arg. A value outside that range is not a small
   // trade, it is an unsendable one — classify it as Overflow rather than letting
   // `min()` pick it and report ZeroAmount.
   if (!isU64(maxLamportsIn) || !isU64(minTokensOut)) return { ok: false, error: 'Overflow' };
 
+  // The opening fee comes first in `buy`, before the cap it sizes.
+  const fee = buyFeeBps(c, at.now);
+  if (!fee.ok) return fee;
+  const feeBps = fee.value;
+
   const ceiling = raiseCeiling(c);
   if (!ceiling.ok) return ceiling;
 
-  const limit = lamportsUntilTarget(c.realSolReserves, ceiling.value, c.tradeFeeBps);
+  const limit = lamportsUntilTarget(c.realSolReserves, ceiling.value, feeBps);
   if (!limit.ok) return limit;
   // `None` — fully funded and waiting on migration. NOT graduated (lib.rs:476-479).
   if (limit.value === null) return { ok: false, error: 'AwaitingMigration' };
@@ -597,7 +634,7 @@ export function quoteBuyOnCurve(
   const eff = effectiveReserves(c);
   if (!eff.ok) return eff;
 
-  const q = quoteBuy(eff.value.sol, eff.value.tokens, lamportsIn, c.tradeFeeBps);
+  const q = quoteBuy(eff.value.sol, eff.value.tokens, lamportsIn, feeBps);
   if (!q.ok) return q;
 
   if (q.value.tokensOut < minTokensOut) return { ok: false, error: 'SlippageExceeded' };
@@ -607,7 +644,7 @@ export function quoteBuyOnCurve(
     return { ok: false, error: 'InsufficientLiquidity' };
   }
 
-  return { ok: true, value: { ...q.value, lamportsIn, capped: lamportsIn < maxLamportsIn } };
+  return { ok: true, value: { ...q.value, lamportsIn, capped: lamportsIn < maxLamportsIn, feeBps } };
 }
 
 /**

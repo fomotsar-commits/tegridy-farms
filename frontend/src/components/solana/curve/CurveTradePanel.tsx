@@ -4,11 +4,13 @@ import {
   LAUNCH_ERROR_COPY,
   applySlippage,
   buyBlockedReason,
+  buyFeeBps,
   decimalCommaToPoint,
   formatSol,
   formatTokenAmount,
   parseDecimalToBaseUnits,
   quoteBuyOnCurve,
+  quoteErrorCopy,
   quoteSellOnCurve,
   sellBlockedReason,
   type CurveAccount,
@@ -19,6 +21,7 @@ import { FinePrint } from '../../ui/FinePrint';
 import { Card, Field, ImpactRows, Notice, Row, SlippagePicker } from './ui';
 import { DEFAULT_SLIPPAGE_BPS, TOGGLE_CLS, feeSplitLabel, inputCls, inputStyle } from './uiFormat';
 import { TxFlowView } from './TxFlowView';
+import { OpeningFeeNow, feePercent } from './OpeningFee';
 import { YourHolding } from './YourHolding';
 import type { Fact } from './facts';
 import { WalletNeeded } from './WalletNeeded';
@@ -100,7 +103,7 @@ export function CurveTradePanel({
   const quote = useMemo(() => {
     if (reasonCopy || raw === null || raw === 0n) return null;
     if (side === 'buy') {
-      const q = quoteBuyOnCurve(c, raw);
+      const q = quoteBuyOnCurve(c, raw, { now: curve.chainNow });
       return q.ok ? ({ side: 'buy', ...q.value } as const) : ({ side: 'error', code: q.error } as const);
     }
     const q = quoteSellOnCurve(
@@ -110,7 +113,9 @@ export function CurveTradePanel({
       rentFloor === null ? undefined : { curveAccountLamports: curve.lamports, rentExemptLamports: rentFloor },
     );
     return q.ok ? ({ side: 'sell', ...q.value } as const) : ({ side: 'error', code: q.error } as const);
-  }, [reasonCopy, raw, side, c, rentFloor, curve.lamports]);
+  }, [reasonCopy, raw, side, c, rentFloor, curve.lamports, curve.chainNow]);
+  // What a buy pays at the last chain read: the opening fee in the coin's first minute.
+  const buyFee = buyFeeBps(c, curve.chainNow);
 
   const tok = (v: bigint) => {
     const f = formatTokenAmount(v, decimals);
@@ -174,12 +179,15 @@ export function CurveTradePanel({
               {reasonCopy}
             </Notice>
           )}
+          {side === 'buy' && !reasonCopy && buyFee.ok && (
+            <OpeningFeeNow nowBps={buyFee.value} tradeFeeBps={c.tradeFeeBps} creatorFeeShareBps={c.creatorFeeShareBps} />
+          )}
 
           <Field
             label={side === 'buy' ? 'Spend at most (SOL)' : decimals === null ? 'Sell (token base units)' : 'Sell (tokens)'}
             hint={
               side === 'buy'
-                ? 'The trade fee comes out of this amount.'
+                ? 'The fee comes out of this amount.'
                 : decimals === null
                   ? 'Decimals not read: raw base units.'
                   : undefined
@@ -207,7 +215,7 @@ export function CurveTradePanel({
 
           <SlippagePicker valueBps={slippageBps} onChange={setSlippageBps} disabled={!!reasonCopy} />
 
-          {quote?.side === 'error' && <Notice tone="warn">{LAUNCH_ERROR_COPY[quote.code]}</Notice>}
+          {quote?.side === 'error' && <Notice tone="warn">{quoteErrorCopy(quote.code)}</Notice>}
           {quote?.side === 'buy' && (
             <div className="space-y-1.5 pt-1">
               {quote.capped && raw !== null && (
@@ -217,7 +225,14 @@ export function CurveTradePanel({
                 </Notice>
               )}
               <Row label="You pay (at most)" value={`${formatSol(quote.lamportsIn, 4, { up: true })} SOL`} />
-              <Row label="Trade fee (inside that amount)" value={`${formatSol(quote.feeLamports, 4, { up: true })} SOL`} />
+              <Row
+                label={
+                  quote.feeBps > c.tradeFeeBps
+                    ? `Opening fee, ${feePercent(quote.feeBps)} (inside that amount)`
+                    : 'Trade fee (inside that amount)'
+                }
+                value={`${formatSol(quote.feeLamports, 4, { up: true })} SOL`}
+              />
               {split && <Row label="Fee goes to" value={split} mono={false} />}
               <Row label="You receive (quoted)" value={tok(quote.tokensOut)} />
               <Row

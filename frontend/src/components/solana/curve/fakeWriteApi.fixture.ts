@@ -71,14 +71,21 @@ export function bondingCurve(over: Partial<BondingCurve> = {}): BondingCurve {
     platformReserveTokens: 36_900_000_000_000n,
     // The program pays the reserve inside create_launch and sets this there.
     platformReserveReleased: true,
+    createdAt: 1_765_000_000n,
     ...over,
   };
 }
 
-export const curveAccount = (c: BondingCurve = bondingCurve(), lamports = 2_000_000n + c.realSolReserves): CurveAccount => ({
+/** Read an hour after the curve's creation unless `chainNow` says otherwise: the plain trade fee. */
+export const curveAccount = (
+  c: BondingCurve = bondingCurve(),
+  lamports = 2_000_000n + c.realSolReserves,
+  chainNow: bigint | null = c.createdAt + 3_600n,
+): CurveAccount => ({
   address: KEY(9),
   curve: c,
   lamports,
+  chainNow,
 });
 
 export function launchState(c: BondingCurve | null = bondingCurve(), g: GlobalConfig = globalCfg()): LaunchState {
@@ -151,6 +158,7 @@ export function buySummary(): TxSummary {
       lamportsToCurve: SOL / 10n - SOL / 1000n,
       tokensOut: 3_500_000_000n,
       capped: false,
+      feeBps: 100n,
     },
     fillsCurve: false,
     priceImpactBps: 33n,
@@ -166,7 +174,7 @@ export function fakeApi(over: Partial<WriteApi> = {}): WriteApi {
     explorerTxUrl: vi.fn((sig: string) => `https://explorer.test/tx/${sig}`),
     quoteOpeningBuy: vi.fn(() => ({
       ok: true as const,
-      value: { lamportsIn: SOL / 10n, feeLamports: SOL / 1000n, lamportsToCurve: 0n, tokensOut: 3_500_000_000_000n, capped: false },
+      value: { lamportsIn: SOL / 10n, feeLamports: SOL / 20n, lamportsToCurve: SOL / 20n, tokensOut: 3_500_000_000_000n, capped: false, feeBps: 5_000n },
     })),
     priceImpactBps: vi.fn(() => 25n),
     prepareCreateLaunch: vi.fn(),

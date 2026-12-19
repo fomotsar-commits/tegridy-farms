@@ -77,6 +77,7 @@ function curve(over: Partial<BondingCurve> = {}): BondingCurve {
     // every curve it creates reads true.
     platformReserveTokens: 36_900_000_000_000n,
     platformReserveReleased: true,
+    createdAt: 1_765_000_000n,
     ...over,
   };
 }
@@ -108,6 +109,7 @@ const curveAccount = (c: BondingCurve, lamports = 0n): CurveAccount => ({
   address: KEY(9),
   curve: c,
   lamports,
+  chainNow: c.createdAt + 3_600n,
 });
 
 /**
@@ -387,6 +389,21 @@ describe('trade quote', () => {
     expect(screen.getByText('Minimum received')).toBeInTheDocument();
   });
 
+  // The opening fee: second 0 of a coin's first minute pays 50%, split as the coin's
+  // creator share says, and the page says so before anything is signed.
+  it("quotes a buy in the coin's first second at the opening fee, and says who gets it", () => {
+    const c = curve();
+    renderView({
+      probe: DEPLOYED,
+      snapshot: snapshot({ kind: 'ok', value: globalCfg() }, { kind: 'ok', value: { ...curveAccount(c), chainNow: c.createdAt } }),
+      mint: mintFacts(),
+    });
+    expect(screen.getByText('Opening fee: 50% right now')).toBeInTheDocument();
+    expect(screen.getByTestId('opening-fee-now')).toHaveTextContent("48% of it goes to the coin's creator, 52% to the venue.");
+    fireEvent.change(screen.getByLabelText('Spend (SOL)'), { target: { value: '1' } });
+    expect(screen.getByText('0.5 SOL')).toBeInTheDocument();
+  });
+
   it('shows the CAPPED debit on the last buy, not the amount entered', () => {
     // `max_lamports_in` is a ceiling, not a spend — a UI that echoes it back is
     // wrong on the last buy of every launch.
@@ -508,6 +525,7 @@ describe('create checklist', () => {
     const card = screen.getByText('Open a launch').closest('section') as HTMLElement;
     expect(within(card).getByText('not configured yet')).toBeInTheDocument();
     expect(within(card).getByText('85 SOL')).toBeInTheDocument();
+    expect(within(card).getByText('Opening fee: 50%, falling to 1% in a minute')).toBeInTheDocument();
   });
 
   it('states the terms are unknown rather than showing zeros when global is unreadable', () => {

@@ -11,6 +11,7 @@
 
 import { launchErrorName, type LaunchErrorName } from '../curve/program';
 import type { LaunchQuoteErrorCode } from '../curve/math';
+import { CLOCK_UNKNOWN_COPY } from '../curve/format';
 import { CP_SWAP_ERROR_COPY, cpSwapErrorName } from '../../../solana/cpswap/errors';
 import { ASSOCIATED_TOKEN_PROGRAM_ID, SYSTEM_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from '../curve/program';
 import { isLpKind } from './lpKinds';
@@ -242,6 +243,8 @@ export function describeQuoteError(e: LaunchQuoteErrorCode | 'ReserveTooHigh'): 
       return LAUNCH_FAILURE_COPY.SlippageExceeded;
     case 'InsufficientRentExemptBalance':
       return LAUNCH_FAILURE_COPY.InsufficientRentExemptBalance;
+    case 'ClockUnknown':
+      return CLOCK_UNKNOWN_COPY;
     case 'Overflow':
     case 'FeeTooHigh':
     case 'ReserveTooHigh':

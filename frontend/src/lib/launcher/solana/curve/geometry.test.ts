@@ -42,6 +42,7 @@ const K0 = V_SOL * (V_TOK + SUPPLY);
 function curveAtRaised(raised: bigint, overrides: Partial<CurveSnapshot> = {}): CurveSnapshot {
   const effectiveTokens = K0 / (V_SOL + raised);
   return {
+    createdAt: null,
     virtualSolReserves: V_SOL,
     virtualTokenReserves: V_TOK,
     realSolReserves: raised,

@@ -120,7 +120,7 @@ export async function prepareCurveBuy(
   if (typeof curve === 'string') return notSent('build', curve);
   if (curve.curve.complete) return notSent('build', 'This launch has graduated. Trade it in its pool instead.');
 
-  const q = quoteBuyOnCurve(curve.curve, a.lamportsIn);
+  const q = quoteBuyOnCurve(curve.curve, a.lamportsIn, { now: curve.chainNow });
   if (!q.ok) return notSent('build', describeQuoteError(q.error));
   const minTokensOut = applySlippage(q.value.tokensOut, a.slippageBps);
   if (minTokensOut === null || minTokensOut <= 0n) return notSent('build', 'That amount is too small to protect with a price limit.');

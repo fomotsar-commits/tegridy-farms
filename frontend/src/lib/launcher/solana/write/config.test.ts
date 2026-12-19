@@ -268,7 +268,7 @@ describe('writeActions', () => {
   const launch = (kind: LaunchPhase['kind']): LaunchState => {
     const curve = { ...freshCurve(MINT, MINT), complete: kind === 'graduated' };
     const phase = (kind === 'graduated' ? { kind, pool: poolStatePda(MINT, LAUNCH) } : { kind }) as LaunchPhase;
-    return { phase, paused: false, ammConfigured: true, global: globalValue(), curve: { address: MINT, curve, lamports: 0n } };
+    return { phase, paused: false, ammConfigured: true, global: globalValue(), curve: { address: MINT, curve, lamports: 0n, chainNow: curve.createdAt + 3_600n } };
   };
 
   it('nothing at all unless the gate is open', () => {

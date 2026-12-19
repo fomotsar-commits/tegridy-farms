@@ -39,7 +39,7 @@ async function setup() {
     ...(config?.accounts
       ? {
           accounts: chain.post(config.accounts.addresses, {
-            [ME.toBase58()]: { lamportsDelta: -(rent(82) + rent(179) + 2 * rent(165) + rent(607)) },
+            [ME.toBase58()]: { lamportsDelta: -(rent(82) + rent(187) + 2 * rent(165) + rent(607)) },
             [associatedTokenAddress(mint.publicKey, VAULT).toBase58()]: {
               tokenAmount: (g.tokenTotalSupply * g.platformReserveBps) / 10_000n,
               mint: mint.publicKey,

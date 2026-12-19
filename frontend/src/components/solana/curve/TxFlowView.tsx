@@ -10,6 +10,7 @@ import { edgePercent } from '../../../lib/solana/route';
 import { perMillionPercent } from '../../../lib/solana/clmm/feeText';
 import type { FeeSplitView, NotSent, PreparedTx, SolanaCluster, TokenRole, TxKind, TxOutcome, TxSigner, TxSummary, TxViewApi } from './ports';
 import { reviewLines } from './reviewLines';
+import { feePercent } from './OpeningFee';
 import { RangeCreateRows, RangeRows } from './RangeRows';
 import { rewardCoin, siteCoin } from '../range/rangeText';
 import { tokenTicker } from '../../../lib/solana/lp/identity';
@@ -157,7 +158,10 @@ export function SummaryRows({
           {summary.openingBuy ? (
             <>
               <Row label="Your opening buy: you pay" value={`${formatSol(summary.openingBuy.quote.lamportsIn, 4, { up: true })} SOL`} />
-              <Row label="…of which trade fee" value={`${formatSol(summary.openingBuy.quote.feeLamports, 4, { up: true })} SOL`} />
+              <Row
+                label={`…of which opening fee (${feePercent(summary.openingBuy.quote.feeBps)})`}
+                value={`${formatSol(summary.openingBuy.quote.feeLamports, 4, { up: true })} SOL`}
+              />
               <Row label="You receive exactly" value={tok(summary.openingBuy.minTokensOut, 6)} />
             </>
           ) : (
@@ -178,7 +182,7 @@ export function SummaryRows({
             </Notice>
           )}
           <Row label="You pay (at most)" value={`${formatSol(summary.maxLamportsIn, 4, { up: true })} SOL`} />
-          <Row label="…of which trade fee" value={`${formatSol(summary.quote.feeLamports, 4, { up: true })} SOL`} />
+          <Row label={`…of which fee (${feePercent(summary.quote.feeBps)})`} value={`${formatSol(summary.quote.feeLamports, 4, { up: true })} SOL`} />
           <FeeSplitRows split={summary.feeSplit} />
           <Row label="You receive (quoted)" value={tok(summary.quote.tokensOut)} />
           <Row label="You receive at least" value={tok(summary.minTokensOut)} />
