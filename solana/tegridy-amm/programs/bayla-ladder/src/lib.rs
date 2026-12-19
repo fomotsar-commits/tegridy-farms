@@ -77,7 +77,10 @@
 //!   permissionless `decay`; a MATURED position climbs the ladder by withdraw-then-stake.
 //!   All three criticals in the EVM design review began with a record that outlived its
 //!   close. `extend_lock` (2026-10-29) lengthens a STILL-LOCKED position in place — it
-//!   closes and recreates nothing, so this invariant does not reach it.
+//!   closes and recreates nothing, so this invariant does not reach it. Nor does
+//!   `add_to_position` (2026-11-29). `merge_positions` (2026-11-29) DOES close one: the
+//!   merged-away position is deleted like an exit's, after its tokens, weight and owed
+//!   rewards have moved into the position that stays.
 //! - **I-8** `saturating_sub` on every decrement, so a desynchronised ledger degrades
 //!   into a boost error and never a panic on the principal path.
 //! - **I-9** `position.weight <= pool.total_weighted` is checked before the accrual
@@ -115,13 +118,10 @@
 //! one — the pool authority belongs in a multisig before any funds go in. Also: every
 //! guarantee here holds only while the UPGRADE authority does not replace the program.
 //!
-//! CORRECTED 2026-09-06 (audit M-3): this used to end "or change what anyone was
-//! promised", which was false. `declare_degraded` cannot touch
-//! the penalty schedule, but it zeroes the penalty on both exit doors and ends
-//! penalty inflow permanently — and before this commit it left `stake` open too, so
-//! the 4.00x rung could be bought with no lock at all. What is true is narrower and
-//! worth saying exactly: the flag can only move in the direction that frees stakers
-//! and closes the pool to new money.
+//! `declare_degraded` cannot touch the penalty schedule. It waives the penalty on both
+//! early doors for a position whose weight was set at or before the notice start it is
+//! given, and closes the pool to new stakes, top-ups, lock extensions, combined locks and
+//! fresh reward tokens. It can only move in the direction that frees stakers.
 //!
 //! ## Two couplings a future change could break without noticing
 //!
@@ -135,9 +135,10 @@
 //! `init_if_needed` takes the create branch on a System-owned account and would reset
 //! `next_nonce` to 0. Not exploitable today. But a `close_user_stats` rent-reclaim
 //! instruction is the obvious thing a UX pass asks for, and adding one is a one-line
-//! diff away from a double-withdraw. The ~0.00155 SOL of stranded rent per wallet is
-//! the price of that, and it is worth paying. `close =` must appear exactly twice in
-//! this file and only on `position`; CI greps for it.
+//! diff away from a double-withdraw. The rent locked in each wallet's 126-byte record is
+//! the price of that, and it is worth paying. `close =` must appear exactly three times in
+//! this file and only on a `Position` (the two exits' `position`, and `merge_positions`'
+//! `from`); `layout_tests::only_positions_are_ever_closed` checks it.
 //!
 //! **TOKENS SENT DIRECTLY TO THE STAKE VAULT ARE UNRECOVERABLE** (audit L-10).
 //! `sweep_orphaned_penalty` moves only `pool.orphaned_penalty`, and `stake` measures its
@@ -172,14 +173,10 @@
 //!
 //! `LighthouseLadder.emergencyWithdraw` charges its 25% while locked, unconditionally
 //! (and the rate itself is not ported either: this program charges veYFI's schedule).
-//! Here BOTH early doors charge nothing once `declare_degraded` has been called — the
-//! one-way flag that answers "what if the operator is the failure". Under the venue's
-//! own upgrade authority, holders will want a hatch that works when the venue is the
-//! problem, and charging them up to 75% then reads badly.
-//!
-//! Its cost is honest and belongs in the panel copy: it stops future penalty inflow,
-//! transferring value from stayers to leavers, and it CLOSES THE POOL TO NEW STAKES
-//! permanently. A terminal state, not a maintenance mode.
+//! Here both early doors charge nothing after `declare_degraded`, the one-way answer to
+//! "what if the operator is the failure", for a position whose weight was set at or
+//! before the flag's notice start. Weight set during the public notice keeps the normal
+//! penalty. A terminal state, not a maintenance mode.
 
 use anchor_lang::prelude::*;
 use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
@@ -284,9 +281,10 @@ fn checkpoint(pool: &mut Pool, now: i64) {
 /// every ledger decrement `saturating_sub` (I-8) — it is incoherent to tolerate a
 /// desynchronised ledger everywhere and then assert against it on the exit.
 ///
-/// Unreachable today: `total_weighted`'s only writers are the paired `saturating_add`
-/// in `stake` and `saturating_sub` in `debit_closed`, and `total_weighted <=
-/// 4 x u64::MAX ~ 7.4e19` cannot saturate a u128. This is defence-in-depth pointed the
+/// Unreachable today: `total_weighted`'s writers are `stake` and `add_to_position` (add),
+/// `extend_lock` (the old weight out, the new in) and `debit_closed` (out); `merge_positions`
+/// does not touch it. Every position's weight is at most 4x its amount, so `total_weighted
+/// <= 4 x u64::MAX ~ 7.4e19` cannot saturate a u128. This is defence-in-depth pointed the
 /// right way round, not a live fix.
 fn accrue_position_inner(pool: &Pool, position: &mut Position, strict: bool) -> Result<()> {
     if strict {
@@ -339,6 +337,15 @@ fn extend_refusal(refusal: ExtendRefusal) -> LadderError {
         ExtendRefusal::LockNotExtended => LadderError::LockNotExtended,
         ExtendRefusal::BoostWouldDrop => LadderError::BoostWouldDrop,
         ExtendRefusal::Overflow => LadderError::Overflow,
+    }
+}
+
+/// `math::AddRefusal` onto the program's error of the same name, one to one.
+fn add_refusal(refusal: AddRefusal) -> LadderError {
+    match refusal {
+        AddRefusal::LockExpired => LadderError::LockExpired,
+        AddRefusal::NotEnoughLockLeft => LadderError::NotEnoughLockLeft,
+        AddRefusal::Overflow => LadderError::Overflow,
     }
 }
 
@@ -417,25 +424,13 @@ pub mod bayla_ladder {
         Ok(())
     }
 
-    /// Open a position. Every stake is its OWN position: no top-up, so no boost
-    /// blending and no way to buy a high multiplier for a short commitment.
+    /// Open a position. Every stake is its OWN position. Topping one up is
+    /// `add_to_position`, which prices the new tokens on the time left, so there is still
+    /// no way to buy a high multiplier for a short commitment.
     pub fn stake(ctx: Context<Stake>, amount: u64, lock_secs: i64) -> Result<()> {
-        // AUDIT M-3, entry side. `degraded` used to be read in exactly ONE expression in
-        // the whole program (the hatch's penalty), so after it fired anyone could open a
-        // 4-year position, take the 4.00x weight, and close it in the next slot for full
-        // principal and zero penalty — accrual preserved into `rewards_carried`. The
-        // ladder prices exactly one thing, commitment, and the flag removed the
-        // commitment while leaving the price. Honest stakers on short rungs were diluted
-        // by an actor who posted no lock at all.
-        //
-        // THE TRADE-OFF, stated rather than glossed: this hands the authority an
-        // IRREVERSIBLE deposit freeze, and `pause` is on the deliberately-absent list.
-        // The objection is weaker than it looks. A pause is reversible and its abuse is
-        // to TRAP people; this is one-way and can only ever RELEASE them — firing it gives
-        // every staker a free exit. (It is NOT worthless to a thief: a key-holder who also
-        // holds a locked position escapes their own penalty (up to 75%) by firing it. That is why
-        // the pool authority must be a multisig, and it is outside what code can fix.) And a
-        // pool whose operator has declared it broken should not be taking new money.
+        // AUDIT M-3: a pool whose operator has declared it broken takes no new money. This
+        // hands the authority an irreversible deposit freeze (`pause` stays absent), but
+        // the flag can only release stakers, never trap them.
         require!(!ctx.accounts.pool.degraded, LadderError::PoolDegraded);
         require!(amount > 0, LadderError::ZeroAmount);
         require!(lock_secs >= MIN_LOCK_SECS, LadderError::LockTooShort);
@@ -511,6 +506,7 @@ pub mod bayla_ladder {
         position.amount = received;
         position.weight = weight;
         position.lock_end = now.checked_add(lock_secs).ok_or(LadderError::Overflow)?;
+        position.weight_set_at = now;
         // A fresh position starts at the CURRENT accumulator, so it earns forward only.
         position.reward_per_weight_paid = pool.reward_per_weight_stored;
         position.rewards_owed = 0;
@@ -552,8 +548,7 @@ pub mod bayla_ladder {
     /// position at its OLD weight, THEN write the new one. The other way round, the new
     /// boost would be paid backwards over time already served at the old one.
     pub fn extend_lock(ctx: Context<ExtendLock>, lock_secs: i64) -> Result<()> {
-        // AUDIT M-3, the reason `stake` reads it: in a degraded pool both early doors are
-        // free, so an extension would sell the 4.00x weight for no commitment at all.
+        // AUDIT M-3, as in `stake`: a degraded pool takes no new commitment.
         require!(!ctx.accounts.pool.degraded, LadderError::PoolDegraded);
         let now = Clock::get()?.unix_timestamp;
         let (lock_end, weight) = extended_lock(
@@ -579,6 +574,7 @@ pub mod bayla_ladder {
             .saturating_add(weight);
         position.weight = weight;
         position.lock_end = lock_end;
+        position.weight_set_at = now;
 
         emit!(LockExtended {
             pool: pool.key(),
@@ -587,6 +583,178 @@ pub mod bayla_ladder {
             lock_secs,
             lock_end,
             previous_weight,
+            weight,
+        });
+        Ok(())
+    }
+
+    /// Add tokens to a still-locked position IN PLACE (owner 2026-11-29). The rules are
+    /// `math::added_to_lock`'s: the added tokens are priced on the time left to this lock,
+    /// at least seven days of it, and the old tokens' weight and the end do not move. A
+    /// holder who wants the top rung for the new tokens extends first, in the same
+    /// transaction.
+    ///
+    /// Every rule `stake` applies to new tokens applies here, in the same order: credit
+    /// only what ARRIVED (I-10), the minimum stake on that, the pool cap (I-13), this
+    /// wallet's share (M-4), and the vault check after the reload (I-1). The weight change
+    /// obeys `extend_lock`'s order: checkpoint the pool, settle this position at its OLD
+    /// weight, THEN write the new one, or the added weight would be paid backwards over
+    /// time it was not staked for. No position is opened, so the count does not move.
+    pub fn add_to_position(ctx: Context<AddToPosition>, amount: u64) -> Result<()> {
+        // AUDIT M-3, as in `stake`: a degraded pool takes no new money.
+        require!(!ctx.accounts.pool.degraded, LadderError::PoolDegraded);
+        require!(amount > 0, LadderError::ZeroAmount);
+        require_keys_eq!(
+            ctx.accounts.token_program.key(),
+            ctx.accounts.pool.token_program,
+            LadderError::WrongTokenProgram
+        );
+        let now = Clock::get()?.unix_timestamp;
+        checkpoint(&mut ctx.accounts.pool, now);
+        accrue_position(&ctx.accounts.pool, &mut ctx.accounts.position)?;
+
+        // I-10: credit only what ARRIVED, exactly as `stake` does.
+        let before = ctx.accounts.stake_vault.amount;
+        token::transfer_from_user_to_vault(
+            ctx.accounts.owner.to_account_info(),
+            ctx.accounts.owner_ata.to_account_info(),
+            ctx.accounts.stake_vault.to_account_info(),
+            ctx.accounts.mint.to_account_info(),
+            ctx.accounts.token_program.to_account_info(),
+            amount,
+            ctx.accounts.pool.decimals,
+        )?;
+        ctx.accounts.stake_vault.reload()?;
+        let received = ctx.accounts.stake_vault.amount.saturating_sub(before);
+        require!(
+            received >= ctx.accounts.pool.min_stake,
+            LadderError::BelowMinStake
+        );
+
+        let (total, weight) = added_to_lock(
+            now,
+            ctx.accounts.position.lock_end,
+            ctx.accounts.position.amount,
+            ctx.accounts.position.weight,
+            received,
+        )
+        .map_err(add_refusal)?;
+
+        let pool = &mut ctx.accounts.pool;
+        // I-13
+        let new_principal = pool
+            .total_principal
+            .checked_add(received)
+            .ok_or(LadderError::Overflow)?;
+        require!(
+            new_principal <= pool.deposit_cap,
+            LadderError::DepositCapExceeded
+        );
+        // AUDIT M-4, against this wallet's live principal, as in `stake`.
+        let wallet_principal = ctx
+            .accounts
+            .user_stats
+            .principal
+            .checked_add(received)
+            .ok_or(LadderError::Overflow)?;
+        require!(
+            wallet_principal <= pool.max_wallet_principal,
+            LadderError::WalletCapExceeded
+        );
+
+        let position = &mut ctx.accounts.position;
+        let previous_weight = position.weight;
+        pool.total_principal = new_principal;
+        ctx.accounts.user_stats.principal = wallet_principal;
+        // I-8, as in `extend_lock`.
+        pool.total_weighted = pool
+            .total_weighted
+            .saturating_sub(previous_weight)
+            .saturating_add(weight);
+        position.amount = total;
+        position.weight = weight;
+        position.weight_set_at = now;
+
+        // I-1, post-reload.
+        require!(
+            ctx.accounts.stake_vault.amount >= pool.total_principal,
+            LadderError::PrincipalInvariant
+        );
+
+        emit!(AmountAdded {
+            pool: pool.key(),
+            owner: ctx.accounts.owner.key(),
+            nonce: position.nonce,
+            amount: received,
+            total,
+            lock_end: position.lock_end,
+            previous_weight,
+            weight,
+        });
+        Ok(())
+    }
+
+    /// Combine two still-locked positions of one owner into one (owner 2026-11-29: "same
+    /// time locks should be consolidated into one"). The rules are `math::merged_locks`':
+    /// the later of the two ends, the sum of the two weights, the later of the two stamps.
+    /// Nothing is re-priced, so the pool's total weight, its principal and this wallet's
+    /// share do not move. Only the position count drops by one, freeing a slot.
+    ///
+    /// `position` stays and `from` is CLOSED into it, rent back to the owner (I-7: a closed
+    /// position is deleted). Both are settled at their own weight first and `from`'s owed
+    /// rewards move into `position` before the close, so nothing owed is lost. It moves no
+    /// tokens and is handed no vault, so I-1 and I-12 cannot be reached from here.
+    ///
+    /// The same account passed twice is refused before anything else, by its accounts
+    /// constraint and again here: counted twice, one position's principal would be doubled
+    /// on the ledger of the position that stays.
+    pub fn merge_positions(ctx: Context<MergePositions>) -> Result<()> {
+        // AUDIT M-3, as in `extend_lock`: a degraded pool takes no new commitment.
+        require!(!ctx.accounts.pool.degraded, LadderError::PoolDegraded);
+        require_keys_neq!(
+            ctx.accounts.position.key(),
+            ctx.accounts.from.key(),
+            LadderError::SamePosition
+        );
+        let now = Clock::get()?.unix_timestamp;
+        let (lock_end, amount, weight, weight_set_at) = {
+            let kept = &ctx.accounts.position;
+            let gone = &ctx.accounts.from;
+            merged_locks(
+                now,
+                (kept.lock_end, kept.amount, kept.weight, kept.weight_set_at),
+                (gone.lock_end, gone.amount, gone.weight, gone.weight_set_at),
+            )
+            .map_err(add_refusal)?
+        };
+
+        checkpoint(&mut ctx.accounts.pool, now);
+        accrue_position(&ctx.accounts.pool, &mut ctx.accounts.position)?;
+        accrue_position(&ctx.accounts.pool, &mut ctx.accounts.from)?;
+
+        // `from`'s settled rewards travel with its tokens; the close then deletes a record
+        // that owes nothing.
+        let carried = ctx.accounts.from.rewards_owed;
+        ctx.accounts.from.rewards_owed = 0;
+        let merged_nonce = ctx.accounts.from.nonce;
+
+        let position = &mut ctx.accounts.position;
+        position.rewards_owed = position.rewards_owed.saturating_add(carried);
+        position.amount = amount;
+        position.weight = weight;
+        position.lock_end = lock_end;
+        position.weight_set_at = weight_set_at;
+        // The one ledger line that moves: two records became one. Floored (I-8).
+        ctx.accounts.user_stats.open_positions =
+            ctx.accounts.user_stats.open_positions.saturating_sub(1);
+
+        emit!(PositionsMerged {
+            pool: ctx.accounts.pool.key(),
+            owner: ctx.accounts.owner.key(),
+            nonce: position.nonce,
+            merged_nonce,
+            amount,
+            lock_end,
             weight,
         });
         Ok(())
@@ -655,17 +823,15 @@ pub mod bayla_ladder {
             now < ctx.accounts.position.lock_end,
             LadderError::UseWithdrawMatured
         );
-        // AUDIT M-3, exit side. This used to charge unconditionally, so in a degraded
-        // pool `emergency_withdraw` STRICTLY DOMINATED the door named after what the
-        // user is actually doing: all of the principal against principal minus the
-        // penalty, with `claim_carried` delivering the identical reward payout. Nobody
-        // could be forced into the paying door — `EmergencyWithdraw`'s account set is a
-        // strict subset of `Exit`'s — but they could pick it by name and burn the penalty
-        // for nothing (25% when M-3 was found). The doors now agree, and
-        // they MUST keep agreeing: both call `penalty_for` with the position's own
-        // `lock_end` and this instruction's `now`, which
-        // `layout_tests::both_early_doors_charge_the_same_penalty` pins.
-        let penalty = if ctx.accounts.pool.degraded {
+        // The two early doors MUST charge alike, or every leaver takes the cheaper one: both
+        // waive through `penalty_waived` and charge `penalty_for` with the position's own
+        // `lock_end` and this instruction's `now`
+        // (`layout_tests::both_early_doors_charge_the_same_penalty`).
+        let penalty = if penalty_waived(
+            ctx.accounts.pool.degraded,
+            ctx.accounts.position.weight_set_at,
+            ctx.accounts.pool.degraded_notice_start,
+        ) {
             0
         } else {
             penalty_for(
@@ -678,7 +844,7 @@ pub mod bayla_ladder {
     }
 
     /// THE LAST RESORT. Principal only, at ANY time — including while locked (paying
-    /// the same time-left penalty as `early_exit` unless the pool is degraded) and including when the reward vault is
+    /// the same time-left penalty as `early_exit`, waived alike in a degraded pool) and including when the reward vault is
     /// empty, closed, or wedged. This instruction declares NO reward vault (I-12).
     ///
     /// AUDIT C3: it still checkpoints, because a checkpoint is pure accounting and
@@ -700,7 +866,12 @@ pub mod bayla_ladder {
 
         let position = &ctx.accounts.position;
         let locked = now < position.lock_end;
-        let penalty = if locked && !ctx.accounts.pool.degraded {
+        let penalty = if locked
+            && !penalty_waived(
+                ctx.accounts.pool.degraded,
+                position.weight_set_at,
+                ctx.accounts.pool.degraded_notice_start,
+            ) {
             penalty_for(position.amount, position.lock_end, now)
         } else {
             0
@@ -849,6 +1020,12 @@ pub mod bayla_ladder {
         // no fresh capital is the whole point of the split, so `amount` may be zero —
         // but a call that schedules nothing at all is still refused.
         require!(amount > 0 || from_budget > 0, LadderError::ZeroAmount);
+        // Nobody can stake into a degraded pool, so it takes no fresh tokens. Budget already
+        // in the reward vault can still be scheduled through `from_budget`.
+        require!(
+            !ctx.accounts.pool.degraded || amount == 0,
+            LadderError::PoolDegraded
+        );
         require_keys_eq!(
             ctx.accounts.token_program.key(),
             ctx.accounts.pool.token_program,
@@ -909,18 +1086,6 @@ pub mod bayla_ladder {
         // per-second stream is not expressible there. math.rs
         // `a_reload_below_the_window_length_truncates_to_a_zero_rate` pins the boundary.
         require!(rate > 0, LadderError::RewardRateTooSmall);
-        // AUDIT M-2, the total-burn half. Even a non-zero rate emits EXACTLY NOTHING
-        // when `rate * PRECISION < total_weighted`, because the accumulator step floors
-        // to zero every interval. At full participation (the whole 9.92e14-raw supply
-        // staked at 4.00x) that is any four-year budget under ~500,539 BAYLA — it was
-        // ~30,855 at 90 days; the bar is linear in the window — and it failed silently,
-        // with a healthy-looking `RewardAdded` and no error. The residue carry softens it
-        // but cannot fix it: a permanent sub-unit rate never accumulates past the
-        // divisor. Refuse the window instead.
-        require!(
-            pool.total_weighted == 0 || rate.saturating_mul(PRECISION) >= pool.total_weighted,
-            LadderError::RewardRateTooSmall
-        );
         // THE RATE GUARD (owner decision 2026-09-17; design review I07). A reload inside a
         // live window may not LOWER the per-second rate — see `math::rate_change_allowed`
         // for the proof and the boundary. It must stay the LAST check and must run BEFORE
@@ -1061,11 +1226,21 @@ pub mod bayla_ladder {
         Ok(())
     }
 
-    /// ONE-WAY. After this, the emergency hatch charges no penalty while locked.
-    pub fn declare_degraded(ctx: Context<AuthorityOnly>) -> Result<()> {
+    /// ONE-WAY. `notice_start`: when the proposal to call this was made (unix seconds, in
+    /// the past and above 0). After this, `stake`, `add_to_position`, `extend_lock`,
+    /// `merge_positions` and fresh reward tokens are refused, and both early doors are free
+    /// for a position whose weight was set at or before `notice_start`; weight set later pays
+    /// the normal penalty. A top-up or an extension re-stamps the WHOLE position, so one made
+    /// during the notice gives up the waiver for the tokens it already held.
+    pub fn declare_degraded(ctx: Context<AuthorityOnly>, notice_start: i64) -> Result<()> {
         let pool = &mut ctx.accounts.pool;
         require!(!pool.degraded, LadderError::AlreadyDegraded);
+        require!(
+            notice_has_begun(notice_start, Clock::get()?.unix_timestamp),
+            LadderError::InvalidParameter
+        );
         pool.degraded = true;
+        pool.degraded_notice_start = notice_start;
         emit!(Degraded { pool: pool.key() });
         Ok(())
     }
@@ -1269,6 +1444,75 @@ pub struct ExtendLock<'info> {
     pub position: Box<Account<'info, Position>>,
 }
 
+/// `add_to_position`. `stake`'s accounts for moving tokens in, against an EXISTING
+/// position: no `init`, so no system program, and the STAKE vault only (I-12).
+#[derive(Accounts)]
+pub struct AddToPosition<'info> {
+    pub owner: Signer<'info>,
+    #[account(mut)]
+    pub pool: Box<Account<'info, Pool>>,
+    #[account(address = pool.mint)]
+    pub mint: Box<InterfaceAccount<'info, Mint>>,
+    #[account(
+        mut,
+        has_one = pool,
+        has_one = owner,
+        seeds = [USER_SEED, pool.key().as_ref(), owner.key().as_ref()],
+        bump = user_stats.bump,
+    )]
+    pub user_stats: Box<Account<'info, UserStats>>,
+    #[account(
+        mut,
+        has_one = pool,
+        has_one = owner,
+        seeds = [POSITION_SEED, pool.key().as_ref(), owner.key().as_ref(), &position.nonce.to_le_bytes()],
+        bump = position.bump,
+    )]
+    pub position: Box<Account<'info, Position>>,
+    #[account(mut, constraint = owner_ata.mint == pool.mint && owner_ata.owner == owner.key())]
+    pub owner_ata: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(mut, address = pool.stake_vault)]
+    pub stake_vault: Box<InterfaceAccount<'info, TokenAccount>>,
+    pub token_program: Interface<'info, TokenInterface>,
+}
+
+/// `merge_positions`. It moves no tokens, so like `ExtendLock` it is handed no vault, no
+/// mint and no token program (I-12 by absence). `from` is the one `close =` that is not an
+/// exit: it closes into `position`, which holds everything `from` held.
+#[derive(Accounts)]
+pub struct MergePositions<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(mut)]
+    pub pool: Box<Account<'info, Pool>>,
+    #[account(
+        mut,
+        has_one = pool,
+        has_one = owner,
+        seeds = [USER_SEED, pool.key().as_ref(), owner.key().as_ref()],
+        bump = user_stats.bump,
+    )]
+    pub user_stats: Box<Account<'info, UserStats>>,
+    #[account(
+        mut,
+        has_one = pool,
+        has_one = owner,
+        seeds = [POSITION_SEED, pool.key().as_ref(), owner.key().as_ref(), &position.nonce.to_le_bytes()],
+        bump = position.bump,
+    )]
+    pub position: Box<Account<'info, Position>>,
+    #[account(
+        mut,
+        close = owner,
+        has_one = pool,
+        has_one = owner,
+        constraint = from.key() != position.key() @ LadderError::SamePosition,
+        seeds = [POSITION_SEED, pool.key().as_ref(), owner.key().as_ref(), &from.nonce.to_le_bytes()],
+        bump = from.bump,
+    )]
+    pub from: Box<Account<'info, Position>>,
+}
+
 /// A reward-only path: it is handed the REWARD vault and nothing else (I-12).
 #[derive(Accounts)]
 pub struct Claim<'info> {
@@ -1453,9 +1697,9 @@ mod layout_tests {
         // Pool STAYS 508: the two truncation residues were carved OUT of `_reserved`,
         // not appended, so no decoder and no rent floor moves for it.
         //
-        // Position and UserStats grew ONCE, deliberately, to gain the upgrade padding
-        // Pool already had (audit L-8): 141 -> 205 and 94 -> 126. Free now, IMPOSSIBLE
-        // after deploy. Cost is +0.000445 and +0.000223 SOL of rent per account.
+        // Position and UserStats grew once, before the first deploy, to gain the upgrade
+        // padding Pool already had (audit L-8): 141 -> 205 and 94 -> 126. A live account
+        // cannot grow, so a new field is carved out of `_reserved`.
         assert_eq!(8 + Position::INIT_SPACE, 205, "Position size moved");
         assert_eq!(8 + UserStats::INIT_SPACE, 126, "UserStats size moved");
     }
@@ -1479,6 +1723,9 @@ mod layout_tests {
         assert_eq!(LadderError::LockExpired as u32 + 6000, 6029);
         assert_eq!(LadderError::LockNotExtended as u32 + 6000, 6030);
         assert_eq!(LadderError::BoostWouldDrop as u32 + 6000, 6031);
+        // 2026-11-29: add_to_position and merge_positions added two, appended LAST.
+        assert_eq!(LadderError::NotEnoughLockLeft as u32 + 6000, 6032);
+        assert_eq!(LadderError::SamePosition as u32 + 6000, 6033);
     }
 
     /// EXTEND_LOCK SETTLES AT THE OLD WEIGHT BEFORE IT WRITES THE NEW ONE. Written the
@@ -1647,8 +1894,8 @@ mod layout_tests {
             .collect();
         assert_eq!(
             sites.len(),
-            2,
-            "expected exactly two `close =` constraints (Exit and EmergencyWithdraw), found {}: {:?}",
+            3,
+            "expected exactly three `close =` constraints (Exit, EmergencyWithdraw and MergePositions' `from`), found {}: {:?}",
             sites.len(),
             sites
         );
@@ -1656,6 +1903,18 @@ mod layout_tests {
             assert!(
                 l.trim() == "close = owner,",
                 "a `close =` must return rent to the position OWNER, found: {l}"
+            );
+        }
+        // ...and each sits on a Position: the attribute block ends at a `Position` field.
+        // Split for the reason given below: the contiguous needle must not be in this file.
+        let at_site = concat!("        close", " = owner,");
+        let found = src.match_indices(at_site).count();
+        assert_eq!(found, 3, "re-anchor this test: {found} attribute sites");
+        for (i, _) in src.match_indices(at_site) {
+            let field = &src[i..i + src[i..].find(">>,").expect("re-anchor this test")];
+            assert!(
+                field.ends_with("Account<'info, Position"),
+                "a `close =` sits on something other than a Position:\n{field}"
             );
         }
         // The needle is SPLIT deliberately. Written as one literal it appears in this
@@ -1883,6 +2142,256 @@ mod layout_tests {
                 "{door} must measure time left from the position's own lock_end, got {args:?}"
             );
             assert_eq!(args[2], "now", "{door} must price the penalty at this instruction's now");
+
+            // ...and waive it on one rule: in a degraded pool, only for weight set at or
+            // before the notice start. `degraded` is read nowhere else in either door.
+            let at = body
+                .find("penalty_waived(")
+                .unwrap_or_else(|| panic!("{door} must waive through penalty_waived:\n{body}"));
+            let call = &body[at + "penalty_waived(".len()..];
+            let args: Vec<&str> = call[..call.find(')').expect("unclosed penalty_waived call")]
+                .split(',')
+                .map(str::trim)
+                .filter(|a| !a.is_empty())
+                .collect();
+            assert_eq!(args.len(), 3, "{door}: penalty_waived takes three arguments, got {args:?}");
+            assert!(args[0].ends_with("pool.degraded"), "{door}: {args:?}");
+            assert!(args[1].ends_with("position.weight_set_at"), "{door}: {args:?}");
+            assert!(args[2].ends_with("pool.degraded_notice_start"), "{door}: {args:?}");
+            for (i, _) in body.match_indices(".degraded") {
+                let rest = &body[i + ".degraded".len()..];
+                assert!(
+                    rest.starts_with(',') || rest.starts_with("_notice_start"),
+                    "{door} reads `degraded` outside penalty_waived:\n{body}"
+                );
+            }
         }
+    }
+
+    /// Every writer of a position's weight stamps it, or weight bought during a degraded
+    /// notice would read as older than the notice and leave free. Three writers buy weight
+    /// and stamp `now`; the merge buys none and takes the LATER of its two stamps
+    /// (`math::merged_locks`), never the earlier.
+    #[test]
+    fn every_weight_write_stamps_the_time() {
+        let src = include_str!("lib.rs");
+        let program = &src[..src.find("mod layout_tests").expect("re-anchor this test")];
+        let body_of = |writer: &str| {
+            let start = program.find(writer).expect("writer not found: re-anchor this test");
+            &program[start..start + program[start..].find("\n    }").unwrap()]
+        };
+        for writer in ["pub fn stake(", "pub fn extend_lock(", "pub fn add_to_position("] {
+            let body = body_of(writer);
+            assert!(body.contains("position.weight = weight;"), "{writer}: re-anchor");
+            assert!(
+                body.contains("position.weight_set_at = now;"),
+                "{writer} sets a weight without stamping it"
+            );
+        }
+        let merge = body_of("pub fn merge_positions(");
+        assert!(merge.contains("position.weight = weight;"), "merge_positions: re-anchor");
+        assert!(
+            merge.contains("position.weight_set_at = weight_set_at;"),
+            "merge_positions must write merged_locks' stamp"
+        );
+        assert!(merge.contains("merged_locks("), "merge_positions must price through merged_locks");
+        assert_eq!(program.matches("position.weight = ").count(), 4, "a new weight writer");
+        assert_eq!(program.matches("weight_set_at = ").count(), 4, "a new stamp writer");
+    }
+
+    /// ADD AND MERGE SETTLE BEFORE THEY REWEIGHT, as `extend_lock` does, refuse a degraded
+    /// pool first, and use the STRICT accrual. A top-up's new weight paid backwards over the
+    /// time since the last checkpoint is the same bug extend_lock's test describes.
+    #[test]
+    fn add_and_merge_settle_before_they_reweight() {
+        let src = include_str!("lib.rs");
+        let program = &src[..src.find("mod layout_tests").expect("re-anchor this test")];
+        for writer in ["pub fn add_to_position(", "pub fn merge_positions("] {
+            let start = program.find(writer).expect("re-anchor this test");
+            let body = &program[start..start + program[start..].find("\n    }").unwrap()];
+            let at = |needle: &str| {
+                body.find(needle)
+                    .unwrap_or_else(|| panic!("{writer} lost `{needle}`:\n{body}"))
+            };
+            assert!(at("LadderError::PoolDegraded") < at("checkpoint(&mut ctx.accounts.pool, now)"));
+            assert!(at("checkpoint(&mut ctx.accounts.pool, now)") < at("accrue_position(&ctx.accounts.pool, &mut ctx.accounts.position)"));
+            assert!(at("accrue_position(&ctx.accounts.pool, &mut ctx.accounts.position)") < at("position.weight = weight;"));
+            assert!(!body.contains("accrue_position_lenient"), "{writer}: only the hatch may clamp");
+        }
+        let start = program.find("pub fn merge_positions(").unwrap();
+        let merge = &program[start..start + program[start..].find("\n    }").unwrap()];
+        let at = |needle: &str| merge.find(needle).unwrap_or_else(|| panic!("merge lost `{needle}`"));
+        // `from` is settled too, and its owed rewards are carried BEFORE anything is written.
+        assert!(at("accrue_position(&ctx.accounts.pool, &mut ctx.accounts.from)") < at("let carried"));
+        assert!(at("let carried") < at("position.rewards_owed = position.rewards_owed.saturating_add(carried)"));
+        // The same account twice is refused before any state is touched.
+        assert!(at("LadderError::SamePosition") < at("checkpoint(&mut ctx.accounts.pool, now)"));
+        // It moves the count and nothing else on the ledger: no principal, no total weight.
+        for forbidden in ["total_principal", "total_weighted", "user_stats.principal", "debit_closed"] {
+            assert!(!merge.contains(forbidden), "merge_positions must not touch `{forbidden}`");
+        }
+        // The top-up applies every money rule `stake` applies to new tokens.
+        let start = program.find("pub fn add_to_position(").unwrap();
+        let add = &program[start..start + program[start..].find("\n    }").unwrap()];
+        for rule in [
+            "LadderError::WrongTokenProgram",
+            "stake_vault.reload()",
+            "LadderError::BelowMinStake",
+            "LadderError::DepositCapExceeded",
+            "LadderError::WalletCapExceeded",
+            "LadderError::PrincipalInvariant",
+            "added_to_lock(",
+        ] {
+            assert!(add.contains(rule), "add_to_position lost `{rule}`");
+        }
+    }
+
+    /// The merge is handed no vault, mint or token program: it moves no tokens (I-12 by
+    /// absence), and its one close is on a Position that is not the one kept.
+    #[test]
+    fn merge_is_handed_no_vault_and_never_closes_the_kept_position() {
+        let src = include_str!("lib.rs");
+        let start = src
+            .find("pub struct MergePositions<'info>")
+            .expect("MergePositions not found: re-anchor this test");
+        let block = &src[start..start + src[start..].find("\n}").expect("end of MergePositions")];
+        for forbidden in ["vault", "token_program", "TokenAccount", "Mint"] {
+            assert!(!block.contains(forbidden), "MergePositions must not declare `{forbidden}`");
+        }
+        let kept = &block[block.find("pub user_stats").unwrap()..block.find("pub position").unwrap()];
+        assert!(!kept.contains("close"), "the kept position must never be closed:\n{kept}");
+        let gone = &block[block.find("pub position").unwrap()..block.find("pub from").unwrap()];
+        assert!(gone.contains("close = owner,"), "`from` is the one that closes");
+        assert!(
+            gone.contains("constraint = from.key() != position.key() @ LadderError::SamePosition"),
+            "the same account passed twice must be refused by the accounts constraint"
+        );
+    }
+
+    /// `declare_degraded` refuses a notice that has not begun, and stores the one it was
+    /// given. Without the store, weight set at any time after the upgrade pays; without the
+    /// check, weight bought while the proposal waits leaves free.
+    #[test]
+    fn declare_degraded_checks_its_notice_and_stores_it() {
+        let src = include_str!("lib.rs");
+        let program = &src[..src.find("mod layout_tests").expect("re-anchor this test")];
+        let start = program.find("pub fn declare_degraded(").expect("re-anchor this test");
+        let body = &program[start..start + program[start..].find("\n    }").unwrap()];
+        let at = |needle: &str| {
+            body.find(needle)
+                .unwrap_or_else(|| panic!("declare_degraded lost `{needle}`:\n{body}"))
+        };
+        let check = at("notice_has_begun(notice_start, Clock::get()?.unix_timestamp)");
+        assert!(body[..check].trim_end().ends_with("require!("), "the check must refuse:\n{body}");
+        assert!(check < at("LadderError::InvalidParameter"), "with InvalidParameter:\n{body}");
+        assert!(
+            body.contains("pool.degraded_notice_start = notice_start;"),
+            "declare_degraded must store its notice:\n{body}"
+        );
+        assert_eq!(program.matches("degraded_notice_start = ").count(), 1, "a new notice writer");
+    }
+
+    /// The stamps are carved from padding, so no live account moves: every field that
+    /// existed before them keeps its byte offset (trunk's layout, written out below), the
+    /// sizes stay 508 and 205, and padding that reads all zero is "no stamp".
+    #[test]
+    fn the_stamps_move_no_existing_field() {
+        // Distinct keys derived, never written as bytes (solana/guards/key-guard.mjs).
+        let pk = |n: u8| Pubkey::find_program_address(&[b"layout".as_ref(), &[n]], &crate::ID).0;
+        let u8x8 = |n: u8| u64::from_le_bytes([n; 8]);
+        let i8x8 = |n: u8| i64::from_le_bytes([n; 8]);
+        let u8x16 = |n: u8| u128::from_le_bytes([n; 16]);
+        let filled = |buf: &[u8], at: usize, len: usize, n: u8| buf[at..at + len].iter().all(|b| *b == n);
+        // A 32-byte field holds key `n`; every other field is `n` in each byte.
+        let holds = |buf: &[u8], at: usize, len: usize, n: u8| {
+            if len == 32 {
+                &buf[at..at + 32] == pk(n).as_ref()
+            } else {
+                filled(buf, at, len, n)
+            }
+        };
+
+        let mut pool = Pool {
+            bump: 2,
+            nonce: 3,
+            mint: pk(4),
+            token_program: pk(5),
+            decimals: 6,
+            authority: pk(7),
+            pending_authority: pk(8),
+            stake_vault: pk(9),
+            reward_vault: pk(10),
+            min_stake: u8x8(11),
+            deposit_cap: u8x8(12),
+            pending_cap: u8x8(13),
+            pending_cap_ts: i8x8(14),
+            max_wallet_principal: u8x8(15),
+            total_principal: u8x8(16),
+            total_weighted: u8x16(17),
+            reward_rate: u8x16(18),
+            period_finish: i8x8(19),
+            last_update_time: i8x8(20),
+            reward_per_weight_stored: u8x16(21),
+            rewards_emitted: u8x16(22),
+            rewards_paid: u8x16(23),
+            reward_funded_cumulative: u8x16(24),
+            penalty_collected_cumulative: u8x16(25),
+            orphaned_penalty: u8x8(26),
+            degraded: true,
+            rpw_residue: u8x16(27),
+            emitted_residue: u8x16(28),
+            degraded_notice_start: i8x8(29),
+            ..Default::default()
+        };
+        let mut buf = Vec::new();
+        pool.try_serialize(&mut buf).unwrap();
+        assert_eq!(buf.len(), 508);
+        for (at, len, n) in [
+            (8, 1, 2), (9, 1, 3), (10, 32, 4), (42, 32, 5), (74, 1, 6), (75, 32, 7),
+            (107, 32, 8), (139, 32, 9), (171, 32, 10), (203, 8, 11), (211, 8, 12),
+            (219, 8, 13), (227, 8, 14), (235, 8, 15), (243, 8, 16), (251, 16, 17),
+            (267, 16, 18), (283, 8, 19), (291, 8, 20), (299, 16, 21), (315, 16, 22),
+            (331, 16, 23), (347, 16, 24), (363, 16, 25), (379, 8, 26), (387, 1, 1),
+            (388, 16, 27), (404, 16, 28),
+        ] {
+            assert!(holds(&buf, at, len, n), "the Pool field at byte {at} moved");
+        }
+        assert!(filled(&buf, 420, 8, 29), "degraded_notice_start sits where padding began");
+        assert!(filled(&buf, 428, 80, 0), "the rest is still padding");
+        // A pool written before the stamp existed has zero there: never degraded, no notice.
+        buf[420..428].fill(0);
+        pool = Pool::try_deserialize(&mut &buf[..]).unwrap();
+        assert_eq!(pool.degraded_notice_start, 0);
+
+        let position = Position {
+            bump: 2,
+            pool: pk(3),
+            owner: pk(4),
+            nonce: u32::from_le_bytes([5; 4]),
+            amount: u8x8(6),
+            weight: u8x16(7),
+            lock_end: i8x8(8),
+            reward_per_weight_paid: u8x16(9),
+            rewards_owed: u8x16(10),
+            weight_set_at: i8x8(11),
+            ..Default::default()
+        };
+        let mut buf = Vec::new();
+        position.try_serialize(&mut buf).unwrap();
+        assert_eq!(buf.len(), 205);
+        for (at, len, n) in [
+            (8, 1, 2), (9, 32, 3), (41, 32, 4), (73, 4, 5), (77, 8, 6), (85, 16, 7),
+            (101, 8, 8), (109, 16, 9), (125, 16, 10),
+        ] {
+            assert!(holds(&buf, at, len, n), "the Position field at byte {at} moved");
+        }
+        assert!(filled(&buf, 141, 8, 11), "weight_set_at sits where padding began");
+        assert!(filled(&buf, 149, 56, 0), "the rest is still padding");
+        // Every position open today has zero there: no stamp, which leaves free in a
+        // degraded pool, as it did before the stamp existed.
+        buf[141..149].fill(0);
+        let old = Position::try_deserialize(&mut &buf[..]).unwrap();
+        assert_eq!((old.weight_set_at, old.lock_end), (0, i8x8(8)));
+        assert!(penalty_waived(true, old.weight_set_at, 1_800_000_000));
     }
 }

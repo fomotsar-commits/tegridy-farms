@@ -148,6 +148,58 @@ export function extendLockIx(
 }
 
 /**
+ * Add tokens to a still-locked position. `stake`'s account list without the system
+ * program (no record is created): the new tokens go to the STAKE vault and are priced on
+ * the time left to the lock. Check it with `quoteAdd()` first.
+ */
+export function addToPositionIx(
+  args: Common & { positionNonce: number; amountRaw: bigint },
+): TransactionInstruction {
+  const k = keysOf(args.poolAccounts);
+  return new TransactionInstruction({
+    programId: args.programId,
+    keys: [
+      meta(args.owner, true, false),          // signs, but is NOT writable here
+      meta(args.pool, false, true),
+      meta(k.mint, false, false),
+      meta(userStatsPda(args.programId, args.pool, args.owner), false, true),
+      meta(positionPda(args.programId, args.pool, args.owner, args.positionNonce), false, true),
+      meta(associatedTokenAddress(k.mint, args.owner, k.tokenProgram), false, true),
+      meta(k.stakeVault, false, true),
+      meta(k.tokenProgram, false, false),
+    ],
+    data: Buffer.concat([
+      Buffer.from(IX_DISCRIMINATOR.addToPosition),
+      u64le(args.amountRaw),
+    ]),
+  });
+}
+
+/**
+ * Combine `fromNonce` into `keepNonce`: the later end, the summed weight, and `fromNonce`'s
+ * record closed with its rent back to the owner (hence the owner is WRITABLE here). Moves
+ * no tokens, so it names no mint, vault or token program. Check it with `quoteMerge()`.
+ */
+export function mergePositionsIx(
+  args: Omit<Common, 'poolAccounts'> & { keepNonce: number; fromNonce: number },
+): TransactionInstruction {
+  if (args.keepNonce === args.fromNonce) {
+    throw new Error('a lock cannot be combined with itself');
+  }
+  return new TransactionInstruction({
+    programId: args.programId,
+    keys: [
+      meta(args.owner, true, true),           // receives the closed record's rent
+      meta(args.pool, false, true),
+      meta(userStatsPda(args.programId, args.pool, args.owner), false, true),
+      meta(positionPda(args.programId, args.pool, args.owner, args.keepNonce), false, true),
+      meta(positionPda(args.programId, args.pool, args.owner, args.fromNonce), false, true),
+    ],
+    data: Buffer.from(IX_DISCRIMINATOR.mergePositions),
+  });
+}
+
+/**
  * Close a position through one of the two normal doors.
  *
  * They share an account list and differ ONLY in the discriminator. They also

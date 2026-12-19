@@ -11,13 +11,18 @@
 //
 // So every case below asserts the sequence of NAMED accounts, not just their shape.
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PublicKey } from '@solana/web3.js';
 import {
   IX_DISCRIMINATOR, SYSTEM_PROGRAM_ID,
   associatedTokenAddress, poolPda, positionPda, userStatsPda,
   stakeVaultPda, rewardVaultPda, MIN_LOCK_SECS,
 } from './program';
-import { stakeIx, claimIx, exitIx, emergencyWithdrawIx, claimCarriedIx, extendLockIx } from './ix';
+import {
+  stakeIx, claimIx, exitIx, emergencyWithdrawIx, claimCarriedIx, extendLockIx, addToPositionIx, mergePositionsIx,
+} from './ix';
 
 const PROGRAM = new PublicKey('HzxzfSQzJ9WQKe6xBoP5AgHFP8a84CgLB8dovdtDrtMK');
 const MINT = new PublicKey('8opsYTPSp2AckjmAc2vx49kohs8CFtNcyR2sNURfrfoL');
@@ -107,6 +112,68 @@ describe('extend lock', () => {
   it('addresses the position the NONCE names, not always #0', () => {
     const other = extendLockIx({ programId: PROGRAM, owner: OWNER, pool: POOL, positionNonce: 2, lockSecs: MIN_LOCK_SECS });
     expect(other.keys[2]!.pubkey.toBase58()).toBe(positionPda(PROGRAM, POOL, OWNER, 2).toBase58());
+  });
+});
+
+// Added 2026-11-29. Both are checked against the COMMITTED IDL's own account list too, not
+// only against a literal written here: a literal agrees with whoever wrote it.
+const IDL = JSON.parse(readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), '../../../../solana/tegridy-amm/idl/bayla_ladder.json'), 'utf8',
+)) as { instructions: { name: string; discriminator: number[]; accounts: { name: string; writable?: boolean; signer?: boolean }[] }[] };
+const idlIx = (name: string) => {
+  const ix = IDL.instructions.find((i) => i.name === name);
+  if (!ix) throw new Error(`the committed IDL has no ${name}`);
+  return ix;
+};
+const idlShape = (name: string) => idlIx(name).accounts.map((a) => `${a.signer ? 'S' : ''}${a.writable ? 'W' : ''}`);
+const camel = (s: string) => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+
+describe('add to position', () => {
+  const ix = addToPositionIx({ ...common, positionNonce: 0, amountRaw: 250_000_000n });
+  it("names stake's accounts in the IDL order, without the system program", () => {
+    expect(order(ix)).toEqual([
+      'owner', 'pool', 'mint', 'userStats', 'position0', 'ownerAta', 'stakeVault', 'tokenProgram',
+    ]);
+    expect(idlIx('add_to_position').accounts.map((a) => camel(a.name)))
+      .toEqual(['owner', 'pool', 'mint', 'userStats', 'position', 'ownerAta', 'stakeVault', 'tokenProgram']);
+  });
+  it('carries the IDL flags: the owner signs but is not writable, no reward vault', () => {
+    expect(shape(ix)).toEqual(['S', 'W', '', 'W', 'W', 'W', 'W', '']);
+    expect(shape(ix)).toEqual(idlShape('add_to_position'));
+    expect(order(ix)).not.toContain('rewardVault');
+  });
+  it('encodes the amount as u64 LE after the IDL discriminator', () => {
+    expect(b(ix.data.subarray(0, 8))).toEqual(b(IX_DISCRIMINATOR.addToPosition));
+    expect(b(IX_DISCRIMINATOR.addToPosition)).toEqual(idlIx('add_to_position').discriminator);
+    expect(ix.data.length).toBe(8 + 8);
+    expect(ix.data.readBigUInt64LE(8)).toBe(250_000_000n);
+  });
+  it('addresses the position the NONCE names, not always #0', () => {
+    const other = addToPositionIx({ ...common, positionNonce: 4, amountRaw: 1n });
+    expect(other.keys[4]!.pubkey.toBase58()).toBe(positionPda(PROGRAM, POOL, OWNER, 4).toBase58());
+  });
+});
+
+describe('merge positions', () => {
+  const ix = mergePositionsIx({ programId: PROGRAM, owner: OWNER, pool: POOL, keepNonce: 0, fromNonce: 3 });
+  it('names the owner, pool, user stats, the KEPT position, then the one that closes', () => {
+    expect(order(ix).slice(0, 4)).toEqual(['owner', 'pool', 'userStats', 'position0']);
+    expect(ix.keys[4]!.pubkey.toBase58()).toBe(positionPda(PROGRAM, POOL, OWNER, 3).toBase58());
+    expect(idlIx('merge_positions').accounts.map((a) => a.name))
+      .toEqual(['owner', 'pool', 'user_stats', 'position', 'from']);
+  });
+  it('the owner is WRITABLE (it receives the closed record’s rent); no vault, mint or token program', () => {
+    expect(shape(ix)).toEqual(['SW', 'W', 'W', 'W', 'W']);
+    expect(shape(ix)).toEqual(idlShape('merge_positions'));
+    for (const n of ['mint', 'stakeVault', 'rewardVault', 'tokenProgram']) expect(order(ix)).not.toContain(n);
+  });
+  it('takes no args', () => {
+    expect(b(ix.data)).toEqual(b(IX_DISCRIMINATOR.mergePositions));
+    expect(b(IX_DISCRIMINATOR.mergePositions)).toEqual(idlIx('merge_positions').discriminator);
+  });
+  it('refuses to name one lock twice, before anything is signed', () => {
+    expect(() => mergePositionsIx({ programId: PROGRAM, owner: OWNER, pool: POOL, keepNonce: 2, fromNonce: 2 }))
+      .toThrow(/itself/);
   });
 });
 
