@@ -207,7 +207,7 @@ export function IslandBasketEvm({ chainId, slippagePct }: { chainId: number; sli
         // Asked before every prompt: a swap sent elsewhere since the press holds what is left.
         if (hold.holdsNow()) {
           mark(order.slice(k).flatMap((t) => t.legs), { tone: 'muted', text: 'Not sent' });
-          setNotice({ tone: 'warn', text: `Your earlier swap is not confirmed yet, so ${k === 0 ? 'this order' : 'the rest of this order'} was not sent.` });
+          setNotice({ tone: 'warn', text: `Your earlier ${hold.nounNow()} is not confirmed yet, so ${k === 0 ? 'this order' : 'the rest of this order'} was not sent.` });
           return;
         }
         mark(tx.legs, { tone: 'busy', text: 'At your wallet…' });

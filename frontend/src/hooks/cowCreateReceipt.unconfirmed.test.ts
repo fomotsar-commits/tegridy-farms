@@ -68,6 +68,8 @@ const plan = { valid: true, error: null, kind: 'stop-loss', legs: [{}] } as unkn
 const ctx = { sellToken: SELL, buyToken: BUY, receiver: SAFE };
 
 beforeEach(() => {
+  // A registration whose receipt was not read leaves a note that holds the next one.
+  localStorage.clear();
   Object.values(toast).forEach((fn) => fn.mockReset());
   writeContractAsync.mockReset().mockResolvedValue(HASH);
   client.getCode.mockReset().mockResolvedValue('0x6080');

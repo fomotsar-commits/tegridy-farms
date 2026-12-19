@@ -115,8 +115,8 @@ async function fetchCowQuote(
   }
 }
 
-/** Said when a swap this wallet sent turns up unanswered between the press and the order. */
-export const COW_HELD_MESSAGE = 'Your earlier swap is not confirmed yet, so nothing was sent to CoW';
+/** Said when a trade this wallet sent turns up unanswered between the press and the order. */
+export const cowHeldMessage = (noun: 'swap' | 'transaction') => `Your earlier ${noun} is not confirmed yet, so nothing was sent to CoW`;
 
 export function useCowSwap() {
   const { address } = useAccount();
@@ -158,6 +158,7 @@ export function useCowSwap() {
       slippagePct: number;
       /** True once a swap this wallet sent is unanswered: nothing is then signed or submitted. */
       held?: () => boolean;
+      heldNoun?: 'swap' | 'transaction';
     }): Promise<string | null> => {
       if (!address) {
         toast.error('Connect your wallet');
@@ -184,7 +185,7 @@ export function useCowSwap() {
       const buyToken = params.buyToken.address as Address;
       const stoppedByHold = () => {
         if (!params.held?.()) return false;
-        toast.error(COW_HELD_MESSAGE);
+        toast.error(cowHeldMessage(params.heldNoun ?? 'swap'));
         return true;
       };
       setIsPlacing(true);

@@ -9,6 +9,8 @@ import { readRouteCut } from '../lib/evm/venueCut';
 import { isValidAddress as isValidTokenAddress } from '../lib/tokenList';
 import { resolveLimitFill } from '../lib/limitOrderMath';
 import { readReceiptOutcome, surfaceReceiptNotice, waitForReceiptOutcome, type DirectReceiptOutcome } from '../lib/txErrors';
+import { settlePendingSwap, waitOnSwap } from '../lib/evm/pendingSwap';
+import { useSwapHold, type SwapHold } from './useSwapHold';
 
 export interface LimitOrder {
   id: string;
@@ -142,6 +144,12 @@ function loadOrders(address: string): LimitOrder[] {
 }
 
 /** What to say about sending an order's swap again, if the one we could not read landed. */
+/** One line, however many polls find it held. */
+const HELD_OPTIONS = { id: 'limit-order-held', description: 'It sends once that one is confirmed or failed.' } as const;
+/** Once per hold, not on every poll, in the same word the notice uses. */
+function sayHeld(hold: SwapHold): void {
+  if (hold.tellOnce()) toast.info(`A limit order is waiting for your earlier ${hold.nounNow()}`, HELD_OPTIONS);
+}
 const REPEAT_COST = 'placing the order again swaps a second time. This order waits until it can read the result.';
 
 /** False when the write did not land (storage full or blocked). */
@@ -198,7 +206,24 @@ export function useLimitOrders() {
   // The list then lives in this tab only, and keeps working there, so an order
   // missing from storage says nothing about another tab.
   const storageHoldsListRef = useRef(true);
-  const { writeContract } = useWriteContract();
+  // A swap this wallet sent that is not answered holds every trade it could send next, orders
+  // included: a poller must not send a second one beside it, and the one it sends holds the rest.
+  /** The swap this hook's own wait is on: not shown as an earlier one meanwhile. */
+  const [waitingOn, setWaitingOn] = useState<string | null>(null);
+  const hold = useSwapHold({ chainId: CHAIN_ID, wallet: address, waitingOn });
+  const holdRef = useRef(hold);
+  useEffect(() => { holdRef.current = hold; });
+  /** Set right before a swap goes to the wallet (useSwapHold's `sender`): notes the hash it returns. */
+  const noteSentRef = useRef<((sent: string) => void) | null>(null);
+  // At hook level, so the hash is noted even when the page was left while the wallet was asking.
+  const { writeContract } = useWriteContract({ mutation: { onSuccess: (sent) => noteSentRef.current?.(sent) } });
+  /** The hashes this hook's own receipt waits are on: the hold does not look those up meanwhile. */
+  const waitsRef = useRef<Map<string, () => void>>(new Map());
+  const endWait = useCallback((hash: string) => {
+    waitsRef.current.get(hash)?.();
+    waitsRef.current.delete(hash);
+    setWaitingOn((on) => (on === hash ? null : on));
+  }, []);
 
   /** Returns true if a non-stale execution record exists for this orderId. */
   const isExecuting = useCallback((orderId: string): boolean => {
@@ -302,6 +327,8 @@ export function useLimitOrders() {
     outcome: Exclude<DirectReceiptOutcome<unknown>, { kind: 'unreadable' }>,
   ) => {
     executingRef.current.delete(id); // terminal — drop tracking
+    settlePendingSwap(hash);
+    endWait(hash);
     // While this tab's writes are not landing, its orders are not in storage.
     const held = storageHoldsListRef.current && address ? loadOrders(address) : ordersRef.current;
     const current = held.find(o => o.id === id);
@@ -315,7 +342,7 @@ export function useLimitOrders() {
       else surfaceReceiptNotice(toast, outcome, { hash, chainId: CHAIN_ID, repeatCost: REPEAT_COST });
     }
     releaseTabLock(id);
-  }, [address, patchOrder]);
+  }, [address, patchOrder, endWait]);
 
   const revertOrderStatus = useCallback((orderId: string) => {
     executingRef.current.delete(orderId);
@@ -334,12 +361,13 @@ export function useLimitOrders() {
       // next poll swapped a second time.
       executingRef.current.delete(orderId);
       releaseTabLock(orderId);
+      endWait(hash); // the hold keeps looking for it
       surfaceReceiptNotice(toast, outcome, { hash, chainId: CHAIN_ID, repeatCost: REPEAT_COST });
       if (import.meta.env.DEV) console.error('Limit order receipt wait error:', outcome.error);
       return;
     }
     settleOrder(orderId, hash, outcome);
-  }, [publicClient, settleOrder]);
+  }, [publicClient, settleOrder, endWait]);
 
   /** Re-read the receipt of an order sent earlier. Still unreadable: keep waiting. */
   const recheckSent = useCallback((id: string, hash: `0x${string}`) => {
@@ -354,6 +382,8 @@ export function useLimitOrders() {
     if (!address || !writeContract || !publicClient) return;
     if (chainId !== CHAIN_ID) { toast.error('Please switch to Ethereum Mainnet'); return; }
     if (isExecuting(order.id)) return;
+    // Another trade this wallet sent is not answered: the order stays active and goes on a later poll.
+    if (holdRef.current.holdsNow()) { sayHeld(holdRef.current); return; }
     // This tab's copy can be stale: another tab may have sent, filled or
     // cancelled the order since, and the lock only covers the moment of sending
     // (it is released on every outcome, and goes stale after 60s in a wallet
@@ -478,7 +508,18 @@ export function useLimitOrders() {
       }
     }
 
+    // The price reads and the wallet prompt take their time: asked again right before it.
+    if (holdRef.current.holdsNow()) {
+      revertOrderStatus(order.id);
+      sayHeld(holdRef.current);
+      return;
+    }
+    noteSentRef.current = holdRef.current.sender(`Limit order: ${order.amount} ${order.fromToken.symbol} for ${order.toToken.symbol}`, { other: true });
+
     const onTxSubmitted = (hash: `0x${string}`) => {
+      endWait(hash);
+      waitsRef.current.set(hash, waitOnSwap(hash));
+      setWaitingOn(hash);
       // R042 HIGH-5: back-fill the txHash on the execution record.
       const rec = executingRef.current.get(order.id);
       if (rec) rec.txHash = hash;
@@ -533,7 +574,7 @@ export function useLimitOrders() {
     } catch {
       revertOrderStatus(order.id);
     }
-  }, [address, chainId, writeContract, publicClient, patchOrder, revertOrderStatus, waitForReceipt, isExecuting]);
+  }, [address, chainId, writeContract, publicClient, patchOrder, revertOrderStatus, waitForReceipt, isExecuting, endWait]);
 
   // Price polling: check active orders against on-chain price
   useEffect(() => {
@@ -620,5 +661,5 @@ export function useLimitOrders() {
   const activeOrders = orders.filter(o => o.status === 'active' || o.status === 'executing');
   const pastOrders = orders.filter(o => o.status === 'expired' || o.status === 'filled');
 
-  return { orders, activeOrders, pastOrders, createOrder, cancelOrder };
+  return { orders, activeOrders, pastOrders, createOrder, cancelOrder, hold };
 }

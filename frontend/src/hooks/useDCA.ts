@@ -9,6 +9,8 @@ import { readRouteCut } from '../lib/evm/venueCut';
 import { selectOnChainVenue } from '../lib/venueSelect';
 import { isValidAddress as isValidTokenAddress } from '../lib/tokenList';
 import { readReceiptOutcome, surfaceReceiptNotice, waitForReceiptOutcome, type DirectReceiptOutcome } from '../lib/txErrors';
+import { settlePendingSwap, waitOnSwap } from '../lib/evm/pendingSwap';
+import { useSwapHold, type SwapHold } from './useSwapHold';
 
 const DCA_CHANNEL = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('tegridy_dca_sync') : null;
 
@@ -218,6 +220,12 @@ function saveSchedules(address: string, schedules: DCASchedule[]): boolean {
 }
 
 /** What to say about sending a schedule's swap again, if the one we could not read landed. */
+/** One line, however many polls find it held. */
+const HELD_OPTIONS = { id: 'dca-held', description: 'It sends once that one is confirmed or failed.' } as const;
+/** Once per hold, not on every poll, in the same word the notice uses. */
+function sayHeld(hold: SwapHold): void {
+  if (hold.tellOnce()) toast.info(`A DCA swap is waiting for your earlier ${hold.nounNow()}`, HELD_OPTIONS);
+}
 const REPEAT_COST = 'swapping again buys a second time for this interval. This schedule waits until it can read the result.';
 
 function buildPath(fromToken: DCASchedule['fromToken'], toToken: DCASchedule['toToken']): `0x${string}`[] {
@@ -256,7 +264,24 @@ export function useDCA() {
   // swap is settled from this tab's own list, and another tab's write is not taken
   // over it (#629's rule for limit orders).
   const storageHoldsListRef = useRef(true);
-  const { writeContract } = useWriteContract();
+  // A swap this wallet sent that is not answered holds every trade it could send next, DCA slices
+  // included: a poller must not send a second one beside it, and the one it sends holds the rest.
+  /** The swap this hook's own wait is on: not shown as an earlier one meanwhile. */
+  const [waitingOn, setWaitingOn] = useState<string | null>(null);
+  const hold = useSwapHold({ chainId: CHAIN_ID, wallet: address, waitingOn });
+  const holdRef = useRef(hold);
+  useEffect(() => { holdRef.current = hold; });
+  /** Set right before a swap goes to the wallet (useSwapHold's `sender`): notes the hash it returns. */
+  const noteSentRef = useRef<((sent: string) => void) | null>(null);
+  // At hook level, so the hash is noted even when the page was left while the wallet was asking.
+  const { writeContract } = useWriteContract({ mutation: { onSuccess: (sent) => noteSentRef.current?.(sent) } });
+  /** The hashes this hook's own receipt waits are on: the hold does not look those up meanwhile. */
+  const waitsRef = useRef<Map<string, () => void>>(new Map());
+  const endWait = useCallback((hash: string) => {
+    waitsRef.current.get(hash)?.();
+    waitsRef.current.delete(hash);
+    setWaitingOn((on) => (on === hash ? null : on));
+  }, []);
 
   useEffect(() => {
     if (!address) { setSchedules([]); schedulesRef.current = []; return; }
@@ -429,6 +454,8 @@ export function useDCA() {
     outcome: Exclude<DirectReceiptOutcome<unknown>, { kind: 'unreadable' }>,
   ) => {
     executingRef.current.delete(id);
+    settlePendingSwap(hash);
+    endWait(hash);
     // While this tab's writes are not landing, its schedules are not in storage.
     const held = storageHoldsListRef.current && address ? loadSchedules(address) : schedulesRef.current;
     if (held.find(s => s.id === id)?.pendingTx === hash) {
@@ -448,7 +475,7 @@ export function useDCA() {
       else surfaceReceiptNotice(toast, outcome, { hash, chainId: CHAIN_ID, repeatCost: REPEAT_COST });
     }
     releaseWithBroadcast(id);
-  }, [address, patchSchedule, releaseWithBroadcast]);
+  }, [address, patchSchedule, releaseWithBroadcast, endWait]);
 
   const waitForReceipt = useCallback(async (hash: `0x${string}`, scheduleId: string) => {
     if (!publicClient) return;
@@ -460,12 +487,13 @@ export function useDCA() {
       // it. "Failed" here used to release it, and the next poll swapped a second
       // time.
       executingRef.current.delete(scheduleId); releaseWithBroadcast(scheduleId);
+      endWait(hash); // the hold keeps looking for it
       surfaceReceiptNotice(toast, outcome, { hash, chainId: CHAIN_ID, repeatCost: REPEAT_COST });
       if (import.meta.env.DEV) console.error('DCA receipt wait error:', outcome.error);
       return;
     }
     settleSwap(scheduleId, hash, outcome);
-  }, [publicClient, settleSwap, releaseWithBroadcast]);
+  }, [publicClient, settleSwap, releaseWithBroadcast, endWait]);
 
   /** Re-read the receipt of a swap sent earlier. Still unreadable: keep waiting. */
   const recheckPending = useCallback((id: string, hash: `0x${string}`) => {
@@ -480,6 +508,8 @@ export function useDCA() {
     if (!address || !writeContract || !publicClient) return;
     if (chainId !== CHAIN_ID) { toast.error('Please switch to Ethereum Mainnet'); return; }
     if (executingRef.current.has(schedule.id)) return;
+    // Another trade this wallet sent is not answered: the schedule stays due and goes on a later poll.
+    if (holdRef.current.holdsNow()) { sayHeld(holdRef.current); return; }
     // Multi-tab mutex: skip if a peer broadcast OR localStorage lock claims it.
     if (!claimWithBroadcast(schedule.id)) return;
     executingRef.current.add(schedule.id);
@@ -604,7 +634,18 @@ export function useDCA() {
     // allowance read and the wallet popup the user may take a moment.
     refreshTabLock(schedule.id);
 
+    // The quotes and the allowance read take their time: asked again right before the wallet.
+    if (holdRef.current.holdsNow()) {
+      executingRef.current.delete(schedule.id); releaseWithBroadcast(schedule.id);
+      sayHeld(holdRef.current);
+      return;
+    }
+    noteSentRef.current = holdRef.current.sender(`DCA: ${schedule.amountPerSwap} ${schedule.fromToken.symbol} for ${schedule.toToken.symbol}`, { other: true });
+
     const onTxSubmitted = (hash: `0x${string}`) => {
+      endWait(hash);
+      waitsRef.current.set(hash, waitOnSwap(hash));
+      setWaitingOn(hash);
       // Recorded before anything waits on it, so no later path (an unread
       // receipt, a reload, leaving the page) can find this schedule due again
       // while its swap is out.
@@ -672,7 +713,7 @@ export function useDCA() {
     } catch {
       executingRef.current.delete(schedule.id); releaseWithBroadcast(schedule.id);
     }
-  }, [address, chainId, writeContract, publicClient, patchSchedule, waitForReceipt, claimWithBroadcast, releaseWithBroadcast]);
+  }, [address, chainId, writeContract, publicClient, patchSchedule, waitForReceipt, claimWithBroadcast, releaseWithBroadcast, endWait]);
 
   // Polling: check for due schedules and auto-execute
   useEffect(() => {
@@ -727,5 +768,6 @@ export function useDCA() {
     cancelSchedule,
     pauseSchedule,
     resumeSchedule,
+    hold,
   };
 }

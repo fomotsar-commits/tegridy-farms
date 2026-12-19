@@ -16,6 +16,8 @@ import { ERC20_ABI } from '../lib/contracts';
 import { CHAIN_ID } from '../lib/constants';
 import { surfaceReceiptNotice, waitForReceiptOutcome } from '../lib/txErrors';
 import { COW_APPROVE_REPEAT_COST, COW_VAULT_RELAYER_ADDRESS } from '../lib/cowProtocol';
+import { settlePendingSwap, waitOnSwap } from '../lib/evm/pendingSwap';
+import { useSwapHold } from './useSwapHold';
 import { COMPOSABLE_COW_ADDRESS, COMPOSABLE_COW_CREATE_ABI, randomSalt } from '../lib/composableCow';
 import {
   buildCreateStopLossCalldata,
@@ -56,6 +58,12 @@ export function useTriggerOrders({ kind, sellToken, buyToken }: UseTriggerOrders
   const [walletKind, setWalletKind] = useState<TriggerWalletKind>('unknown');
   const [isChecking, setIsChecking] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // A registration sent and not answered holds every trade this wallet could send next, and a
+  // trade it sent holds this one: a second stop-loss is a second order on the same tokens.
+  /** The registration this page's own wait is on: not shown as an earlier one meanwhile. */
+  const [waitingOn, setWaitingOn] = useState<string | null>(null);
+  const hold = useSwapHold({ chainId: CHAIN_ID, wallet: address, waitingOn });
+  const { holdsNow, notSent, sender } = hold;
 
   // Classify the connected account: contract (Safe / smart wallet) vs EOA. An RPC
   // failure leaves this 'unknown', which blocks — a wallet we could not classify is
@@ -156,6 +164,10 @@ export function useTriggerOrders({ kind, sellToken, buyToken }: UseTriggerOrders
         toast.error('Price feeds for this pair are not configured.');
         return null;
       }
+      if (holdsNow()) {
+        toast.error(notSent());
+        return null;
+      }
 
       setIsSubmitting(true);
       try {
@@ -190,8 +202,14 @@ export function useTriggerOrders({ kind, sellToken, buyToken }: UseTriggerOrders
           }
         }
 
+        // The approval takes its time: asked again right before the registration goes to the wallet.
+        if (holdsNow()) {
+          toast.error(notSent());
+          return null;
+        }
         const salt = randomSalt();
         const staticInput = encodeStopLossStaticInput(data);
+        const noteSent = sender(`${plan.kind === 'take-profit' ? 'Take-profit' : 'Stop-loss'} registration`, { other: true, queue: true });
         const txHash = await writeContractAsync({
           chainId: CHAIN_ID,
           address: COMPOSABLE_COW_ADDRESS,
@@ -199,10 +217,22 @@ export function useTriggerOrders({ kind, sellToken, buyToken }: UseTriggerOrders
           functionName: 'create',
           args: [{ handler: live.handler, salt, staticInput }, true],
         });
+        // Noted at once, so a reload, a second tab or "Start over" finds it. This wait answers for
+        // it when it reads a receipt; an unread one is left to the hold, which keeps looking.
+        noteSent(txHash);
+        const stopWaiting = waitOnSwap(txHash);
+        setWaitingOn(txHash);
         // The file header names this as the one bug this surface cannot ship:
         // telling a user their stop-loss is live when it is not. A reverted
         // create still mines a receipt, so the status check IS that guarantee.
-        const created = await waitForReceiptOutcome(publicClient, txHash);
+        let created;
+        try {
+          created = await waitForReceiptOutcome(publicClient, txHash);
+        } finally {
+          stopWaiting();
+          setWaitingOn(null);
+        }
+        if (created.kind !== 'unreadable') settlePendingSwap(txHash);
         if (created.kind === 'reverted') {
           throw new Error('Registration reverted on-chain — your stop-loss is NOT active.');
         }
@@ -236,8 +266,8 @@ export function useTriggerOrders({ kind, sellToken, buyToken }: UseTriggerOrders
         setIsSubmitting(false);
       }
     },
-    [address, armInput, buildLegData, publicClient, writeContractAsync],
+    [address, armInput, buildLegData, publicClient, writeContractAsync, holdsNow, notSent, sender],
   );
 
-  return { walletKind, isChecking, arm, fee, previewCalldata, buildLegData, submit, isSubmitting };
+  return { walletKind, isChecking, arm, fee, previewCalldata, buildLegData, submit, isSubmitting, hold };
 }

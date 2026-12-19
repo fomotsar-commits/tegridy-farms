@@ -5,15 +5,23 @@
 // Storage can be empty, blocked or throw: the chain is the truth.
 
 export interface PendingSwap {
-  hash: `0x${string}`;
+  /** A transaction hash; for a batch (`batch`), the wallet's own id for it. */
+  hash: string;
   /** The transaction's own nonce, once the network has shown it to us. */
   nonce: number | null;
   /** What was sent, in a few plain words. It is drawn on the page. */
   what: string;
   sentAt: number;
+  /** Not a swap: the page says "transaction". Absent means a swap. */
+  other?: true;
+  /** `hash` is a wallet_sendCalls id. The wallet says how it ended; the node has no such hash. */
+  batch?: true;
+  /** From a contract wallet: the hash may be a queue hash no chain has (a Safe's). */
+  queue?: true;
 }
 
 import { readReceiptOutcome } from '../txErrors';
+import { batchEnded } from '../zap/batchStatus';
 
 const PREFIX = 'tegridy:swap-pending:v1:';
 export const pendingSwapKey = (chainId: number, wallet: string): string => `${PREFIX}${chainId}:${wallet.toLowerCase()}`;
@@ -22,17 +30,24 @@ const entryKey = (key: string, hash: string): string => `${key}:${hash}`;
 export const NO_SWAPS: readonly PendingSwap[] = Object.freeze([]);
 const WHAT_MAX = 80;
 const HASH = /^0x[0-9a-fA-F]{64}$/;
+/** A wallet's batch id: visible characters only, up to EIP-5792's 4096 bytes written as hex. */
+const BATCH_ID = /^[!-~]{1,8194}$/;
 /** Control and direction-override characters, which could redraw the line a note is shown on. */
 const UNDRAWABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 
 function parse(x: unknown): PendingSwap | null {
   if (!x || typeof x !== 'object') return null;
   const v = x as Partial<Record<keyof PendingSwap, unknown>>;
-  if (typeof v.hash !== 'string' || !HASH.test(v.hash)) return null;
+  const batch = v.batch === true;
+  if (typeof v.hash !== 'string' || !(batch ? BATCH_ID : HASH).test(v.hash)) return null;
   if (typeof v.what !== 'string' || v.what.length > WHAT_MAX) return null;
   if (typeof v.sentAt !== 'number' || !Number.isFinite(v.sentAt) || v.sentAt <= 0) return null;
-  const nonce = typeof v.nonce === 'number' && Number.isSafeInteger(v.nonce) && v.nonce >= 0 ? v.nonce : null;
-  return { hash: v.hash as `0x${string}`, nonce, what: v.what.replace(UNDRAWABLE, ''), sentAt: v.sentAt };
+  const nonce = !batch && typeof v.nonce === 'number' && Number.isSafeInteger(v.nonce) && v.nonce >= 0 ? v.nonce : null;
+  const note: PendingSwap = { hash: v.hash, nonce, what: v.what.replace(UNDRAWABLE, ''), sentAt: v.sentAt };
+  if (v.other === true) note.other = true;
+  if (batch) note.batch = true;
+  if (v.queue === true) note.queue = true;
+  return note;
 }
 
 /** Entries storage would not take, which this tab holds itself. */
@@ -197,18 +212,31 @@ async function learnNonce(reader: SwapChainReader, key: string, hash: `0x${strin
   }
 }
 
-export function recordPendingSwap(reader: SwapChainReader | undefined, chainId: number, wallet: string, hash: `0x${string}`, what: string): void {
-  if (!HASH.test(hash)) return;
+export function recordPendingSwap(
+  reader: SwapChainReader | undefined,
+  chainId: number,
+  wallet: string,
+  hash: string,
+  what: string,
+  how?: { other?: boolean; batch?: boolean; queue?: boolean },
+): void {
+  const batch = how?.batch === true;
+  if (!(batch ? BATCH_ID : HASH).test(hash)) return;
   const key = pendingSwapKey(chainId, wallet);
   const note: PendingSwap = { hash, nonce: null, what: what.replace(UNDRAWABLE, '').slice(0, WHAT_MAX), sentAt: Date.now() };
+  if (how?.other) note.other = true;
+  if (batch) note.batch = true;
+  if (how?.queue) note.queue = true;
   notedAt.set(hash, key);
   put(key, note);
-  if (reader) void learnNonce(reader, key, hash);
+  if (reader && !batch) void learnNonce(reader, key, hash as `0x${string}`);
 }
 
 export type SwapLook =
   | 'confirmed'
   | 'reverted'
+  /** A batch the wallet says it refused before it ran any of it. */
+  | 'rejected'
   /** The wallet has used the swap's nonce and the network no longer knows its hash: sped up or cancelled. */
   | 'moved'
   | 'pending'
@@ -230,10 +258,11 @@ async function receiptOf(reader: SwapChainReader, hash: `0x${string}`): Promise<
 
 /** Ask the chain about one note, without waiting. A read that fails never ends a hold. */
 export async function lookAtSwap(reader: SwapChainReader, wallet: `0x${string}`, note: PendingSwap): Promise<{ look: SwapLook; nonce: number | null }> {
-  const receipt = await receiptOf(reader, note.hash);
+  const hash = note.hash as `0x${string}`;
+  const receipt = await receiptOf(reader, hash);
   if (receipt === 'confirmed' || receipt === 'reverted') return { look: receipt, nonce: note.nonce };
   try {
-    const tx = await reader.getTransaction({ hash: note.hash });
+    const tx = await reader.getTransaction({ hash });
     return { look: tx.blockNumber != null ? 'mined' : 'pending', nonce: tx.nonce };
   } catch (e) {
     if (!notThere(e) || receipt === 'unread') return { look: 'unread', nonce: note.nonce };
@@ -246,6 +275,19 @@ export async function lookAtSwap(reader: SwapChainReader, wallet: `0x${string}`,
     return { look: 'unread', nonce: note.nonce };
   }
   // A node that was behind a moment ago may have the receipt now: ask once more.
-  const again = await receiptOf(reader, note.hash);
+  const again = await receiptOf(reader, hash);
   return { look: again === 'none' ? 'moved' : again, nonce: note.nonce };
+}
+
+/** What a batch's id is asked of: the connected wallet, which alone knows it. */
+export type BatchRead = (id: string, chainId: number) => Promise<unknown>;
+
+/** Ask the wallet about one batch note, without waiting. A read that fails never ends a hold. */
+export async function lookAtBatch(read: BatchRead | null, chainId: number, note: PendingSwap): Promise<{ look: SwapLook }> {
+  if (!read) return { look: 'unread' };
+  try {
+    return { look: batchEnded(await read(note.hash, chainId)) };
+  } catch {
+    return { look: 'unread' };
+  }
 }

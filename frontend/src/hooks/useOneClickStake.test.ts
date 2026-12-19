@@ -33,6 +33,8 @@ vi.mock('wagmi', () => ({
       : undefined,
   }),
   useChainId: () => state.chainId,
+  // The pending-trade hold reads the chain through it; these tests never send a stake.
+  usePublicClient: () => undefined,
 }));
 
 import { useOneClickStake } from './useOneClickStake';
@@ -122,6 +124,8 @@ describe('useOneClickStake — capability detection', () => {
 
 describe('useOneClickStake — the batch it actually sends', () => {
   beforeEach(() => {
+    // A sent batch is noted as an unanswered trade; the next test starts with none.
+    localStorage.clear();
     state.address = WALLET;
     state.chainId = CHAIN_ID;
     state.request = null;

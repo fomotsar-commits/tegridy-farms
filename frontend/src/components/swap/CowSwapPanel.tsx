@@ -23,6 +23,8 @@ interface Props {
   heldLabel?: string;
   /** The same, read at the moment of signing: another tab can send one after the press. */
   holdsNow?: () => boolean;
+  /** What is unanswered, in the hold's own word. */
+  heldNoun?: 'swap' | 'transaction';
 }
 
 const QUOTE_DEBOUNCE_MS = 700;
@@ -33,7 +35,7 @@ const QUOTE_DEBOUNCE_MS = 700;
  * nothing). Shows a CoW quote only when one comes back, sells ERC-20s only, and sits
  * next to the on-chain quote so the choice is visible.
  */
-export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChainOutputFormatted, held = false, heldLabel = 'Waiting for your earlier swap', holdsNow }: Props) {
+export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChainOutputFormatted, held = false, heldNoun = 'swap', heldLabel = `Waiting for your earlier ${heldNoun}`, holdsNow }: Props) {
   const { isConnected } = useAccount();
   const chainId = useChainId();
   const cow = useCowSwap();
@@ -111,6 +113,7 @@ export function CowSwapPanel({ fromToken, toToken, inputAmount, slippage, onChai
       sellAmount: parsedSellAmount,
       slippagePct: slippage,
       held: holdsNow,
+      heldNoun,
     });
   };
 

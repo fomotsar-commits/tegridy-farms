@@ -9,13 +9,14 @@
 //
 // ERC-20 sell tokens only; native-ETH sells need CoW's EthFlow contract (out of
 // scope — the caller falls back to wrapping or the keeper).
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAccount, useChainId, usePublicClient, useSignTypedData, useWriteContract } from 'wagmi';
 import { maxUint256, type Address } from 'viem';
 import { toast } from 'sonner';
 import { ERC20_ABI } from '../lib/contracts';
 import { CHAIN_ID } from '../lib/constants';
 import { surfaceReceiptNotice, waitForReceiptOutcome } from '../lib/txErrors';
+import { useSwapHold } from './useSwapHold';
 import {
   COW_APPROVE_REPEAT_COST,
   COW_VAULT_RELAYER_ADDRESS,
@@ -86,6 +87,11 @@ export function useCowLimitOrder() {
 
   const [isPlacing, setIsPlacing] = useState(false);
   const [records, setRecords] = useState<CowLimitRecord[]>([]);
+  // The order itself is off chain, so it writes no note: the book's answer is its outcome. But a
+  // trade this wallet sent on chain that is not answered holds it, like every other trade.
+  const hold = useSwapHold({ chainId: CHAIN_ID, wallet: address });
+  const holdRef = useRef(hold);
+  useEffect(() => { holdRef.current = hold; });
 
   // Hydrate from storage on connect / wallet change.
   useEffect(() => {
@@ -121,6 +127,10 @@ export function useCowLimitOrder() {
         return null;
       }
 
+      if (holdRef.current.holdsNow()) {
+        toast.error(holdRef.current.notSent());
+        return null;
+      }
       const sellToken = params.sellToken.address as Address;
       const buyToken = params.buyToken.address as Address;
       setIsPlacing(true);
@@ -189,6 +199,12 @@ export function useCowLimitOrder() {
           primaryType: 'Order',
           message: order,
         });
+
+        // The approval and the signature take their time: asked again before the order is posted.
+        if (holdRef.current.holdsNow()) {
+          toast.error(holdRef.current.notSent());
+          return null;
+        }
 
         // 3. Submit to the orderbook (returns the order UID as a quoted string).
         const submission = toOrderSubmission(order, signature, address);

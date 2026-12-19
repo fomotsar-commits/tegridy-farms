@@ -216,6 +216,22 @@ describe('the pair cannot be turned while an answer is awaited', () => {
   });
 });
 
+describe('the sale that signs first, behind a transaction that is not a swap', () => {
+  it('says transaction when it refuses to send the sale', async () => {
+    const r = renderHook(() => useSwap({ chainId: 8453 }));
+    act(() => r.result.current.flipDirection());
+    act(() => r.result.current.setInputAmount('5'));
+    act(() => r.result.current.executeSwap());
+    await settle();
+    expect(w.sign, 'the signature prompt never opened').not.toBeNull();
+    const key = `tegridy:swap-pending:v1:8453:${w.wallet.toLowerCase()}`;
+    localStorage.setItem(key, JSON.stringify([{ hash: `0x${'c'.repeat(64)}`, nonce: 5, what: 'Zap: Stake', sentAt: Date.now(), other: true }]));
+    await act(async () => { w.sign!.resolve(`0x${'11'.repeat(65)}`); await vi.advanceTimersByTimeAsync(0); });
+    expect(w.sent).toHaveLength(0);
+    expect(vi.mocked(toast.error).mock.calls.map(([t]) => t)).toContain('Your earlier transaction is not confirmed yet, so this one was not sent.');
+  });
+});
+
 // F1 of the read of #1429: a swap is only noted once the wallet hands back its hash, so a page
 // reloaded while the wallet was still asking held nothing, and a second press sent a second
 // trade (both landed on a mainnet fork). The wallet's question is noted before it is asked.

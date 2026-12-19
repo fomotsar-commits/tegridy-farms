@@ -81,6 +81,19 @@ It says "if you confirmed it, wait until your wallet shows it confirmed before y
 be done twice on purpose. An invoice cannot: the same line under Pay tells a buyer who paid to pay again.
 Copy the mechanism from a sibling, then read every sentence against what a second press costs on this button.
 
+## 2026-12-10: a sonner toast with a fixed id is not said once, the next poll draws it again
+
+**Believed:** a fixed `id` on a poller's toast makes it one line, however many polls find the
+same thing. The code comment said so, and the test was green.
+
+**Measured** (the read at 390 of the every-button hold, production build on a local fork): the
+id only merges a toast that is still on screen. Once it times out, the next call draws a new
+one, so a held limit order said it again every 15 s (DCA every 30 s), on the dashboard too.
+The test asked `toHaveBeenCalledWith` of a mocked toast, which a repeat also satisfies.
+
+**Rule:** a poller remembers what it has said (`tellOnce` in `useSwapHold`), and its test counts
+the calls across several polls.
+
 ## 2026-12-10: a step sent from one wallet was judged by whichever wallet was on screen
 
 **Believed:** a form's pending wrap or approval belongs to the form, so after a wallet switch the

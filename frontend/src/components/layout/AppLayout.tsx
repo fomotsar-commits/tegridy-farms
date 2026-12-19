@@ -47,6 +47,7 @@ import { BungalowPicker } from '../BungalowPicker';
 import { BungalowOnboarding } from '../bungalow/BungalowOnboarding';
 import { BUNGALOWS, getBungalowIdentity, OPEN_BUNGALOWS_EVENT, OPEN_BUNGALOW_ABOUT_EVENT } from '../../lib/bungalows';
 import { WalletConnectWatchdog } from '../ui/WalletConnectWatchdog';
+import { useBatchReaderBridge } from '../../lib/evm/batchReader';
 import { isToweliVoice, OPEN_VENUE_WELCOME_EVENT } from '../../lib/arrival';
 import { useActiveBungalowId } from '../../hooks/useActiveBungalowId';
 import { useReferralAttribution } from '../../hooks/useReferralAttribution';
@@ -70,7 +71,9 @@ export function AppLayout() {
   const onSettledDoorstep = BUNGALOWS.some(
     (b) => !b.live && location.pathname === `/${b.id}`,
   );
-  const { chainId: walletChainId, isConnected } = useAccount();
+  const { chainId: walletChainId, isConnected, connector } = useAccount();
+  // A held batch (zap, one-click stake) is asked of this wallet, so it is handed over once, here.
+  useBatchReaderBridge(connector);
   const { switchChain } = useSwitchChain();
   const { isDark } = useTheme();
   // MULTICHAIN (2026-08-20): the GLOBAL banner fires only for chains the venue

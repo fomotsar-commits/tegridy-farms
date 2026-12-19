@@ -461,6 +461,7 @@ export function EvmSwapPanel({ chainId: swapChainId, page = false, buy, lead }: 
                     held={swap.pendingSwap.held}
                     heldLabel={heldLabel(swap.pendingSwap)}
                     holdsNow={swap.pendingSwap.holdsNow}
+                    heldNoun={swap.pendingSwap.noun}
                   />
                 )}
 

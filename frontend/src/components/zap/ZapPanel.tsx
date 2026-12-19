@@ -25,6 +25,7 @@ import { useZapRun } from '../../hooks/useZapRun';
 import { useLpFarmDeposit } from '../../hooks/useLpEmissionsPhase';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
+import { PendingSwapNotice } from '../swap/PendingSwapNotice';
 import { ZapStepList } from './ZapStepList';
 
 const LOCK_CHOICES: { label: string; seconds: bigint }[] = [
@@ -83,6 +84,7 @@ export function ZapPanel() {
     blockedReason,
     orphanedRun,
     isRunning,
+    hold,
     start,
     resumeRun,
     verifyStep,
@@ -91,7 +93,7 @@ export function ZapPanel() {
   } = useZapRun(plan);
 
   const wrongChain = isConnected && chainId !== CHAIN_ID;
-  const canStart = !!plan && !isRunning && !wrongChain && isConnected && !run;
+  const canStart = !!plan && !isRunning && !hold.held && !wrongChain && isConnected && !run;
   const canResume = !!run && resume?.kind === 'resume' && !isRunning;
 
   return (
@@ -311,7 +313,7 @@ export function ZapPanel() {
 
           <div className="flex flex-wrap gap-2">
             {canResume ? (
-              <button type="button" className="btn-primary px-4 py-2 text-[13px]" onClick={() => void resumeRun()}>
+              <button type="button" className="btn-primary px-4 py-2 text-[13px] disabled:opacity-40" disabled={hold.held} onClick={() => void resumeRun()}>
                 Resume from step {(resume as { fromStep: number }).fromStep + 1}
               </button>
             ) : null}
@@ -359,14 +361,18 @@ export function ZapPanel() {
       ) : wrongChain ? (
         <p className="text-[12px] text-amber-200">Switch to Ethereum mainnet — every contract this zap touches is there.</p>
       ) : (
-        <button
-          type="button"
-          className="btn-primary w-full py-3 text-[14px] disabled:opacity-40"
-          disabled={!canStart}
-          onClick={() => void start()}
-        >
-          {isRunning ? 'Zapping…' : run ? 'Zap in progress' : 'Zap'}
-        </button>
+        <>
+          {/* Only with a zap to run: "waiting" over a button that is dead anyway promises nothing. */}
+          {plan && <PendingSwapNotice hold={hold} chainId={CHAIN_ID} act="zap" />}
+          <button
+            type="button"
+            className="btn-primary w-full py-3 text-[14px] disabled:opacity-40"
+            disabled={!canStart}
+            onClick={() => void start()}
+          >
+            {isRunning ? 'Zapping…' : run ? 'Zap in progress' : hold.held && plan ? `Waiting for your earlier ${hold.noun}` : 'Zap'}
+          </button>
+        </>
       )}
       {!address ? null : (
         <FinePrint summary="Contracts">

@@ -15,7 +15,7 @@
 // StakingCard's own rendering is not on trial here.
 
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 const hooks = vi.hoisted(() => ({
@@ -23,6 +23,9 @@ const hooks = vi.hoisted(() => ({
   canBatch: false,
   refreshBoost: vi.fn(),
   stakeOneClick: vi.fn(),
+  /** The pending-trade hold the one-click hook hands the page. */
+  held: false,
+  shown: [] as unknown[],
   approve: vi.fn(),
   stake: vi.fn(),
   allowance: 0n,
@@ -31,6 +34,7 @@ const hooks = vi.hoisted(() => ({
   /** Captured from the last StakingCard render. */
   lastComputed: null as null | { stakeNeedsApproval: boolean },
   lastHandleStake: null as null | (() => void),
+  lastHeldNoun: undefined as string | null | undefined,
 }));
 
 vi.mock('sonner', () => ({
@@ -55,7 +59,11 @@ vi.mock('../hooks/useAutoRefreshBoost', () => ({
 }));
 
 vi.mock('../hooks/useOneClickStake', () => ({
-  useOneClickStake: () => ({ canBatch: hooks.canBatch, stakeOneClick: hooks.stakeOneClick }),
+  useOneClickStake: () => ({
+    canBatch: hooks.canBatch,
+    stakeOneClick: hooks.stakeOneClick,
+    hold: { held: hooks.held, waiting: hooks.held, shown: hooks.shown, asked: [], look: null, noun: 'transaction', holdsNow: () => hooks.held, notSent: () => '', sender: () => () => {}, answered: () => {}, release: () => {} },
+  }),
 }));
 
 vi.mock('../hooks/useLPFarming', () => ({
@@ -121,7 +129,9 @@ vi.mock('../components/farm/StakingCard', () => ({
     computed: { stakeNeedsApproval: boolean };
     handleStake: () => void;
     input: { amount: string; setAmount: (v: string) => void };
+    heldNoun?: string | null;
   }) => {
+    hooks.lastHeldNoun = props.heldNoun;
     hooks.lastComputed = props.computed;
     hooks.lastHandleStake = props.handleStake;
     return (
@@ -140,6 +150,8 @@ vi.mock('../components/farm/StakingCard', () => ({
 }));
 
 import FarmPage from './FarmPage';
+import { toast } from 'sonner';
+import { HoldRefusal } from '../hooks/useSwapHold';
 import { BUNGALOW_STORAGE_KEY } from '../lib/bungalows';
 
 // TOWELI's pool has its own address, /earn/toweli (App.tsx EarnPoolRoute);
@@ -163,6 +175,9 @@ beforeEach(() => {
   hooks.needsRefresh = false;
   hooks.lpPeriodFinish = undefined;
   hooks.canBatch = false;
+  hooks.held = false;
+  hooks.shown = [];
+  hooks.lastHeldNoun = undefined;
   hooks.allowance = 0n;
   hooks.refreshBoost.mockReset();
   hooks.stakeOneClick.mockReset().mockResolvedValue('0xbatch');
@@ -269,6 +284,41 @@ describe('EIP-5792 approve+stake', () => {
     hooks.lastHandleStake?.();
     expect(hooks.stakeOneClick).toHaveBeenCalledTimes(1);
     expect(hooks.approve).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the one-click path when the hold refused: an unanswered trade is not a broken wallet', async () => {
+    hooks.canBatch = true;
+    hooks.stakeOneClick.mockRejectedValue(new HoldRefusal('Your earlier swap is not confirmed yet, so this one was not sent.'));
+    renderFarm();
+    enterAmount();
+
+    hooks.lastHandleStake?.();
+    await waitFor(() => expect(hooks.stakeOneClick).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Your earlier swap is not confirmed yet, so this one was not sent.'));
+    expect(hooks.lastComputed?.stakeNeedsApproval).toBe(false);
+    expect(hooks.approve).not.toHaveBeenCalled();
+  });
+
+  it('hands the card the hold only on the one-click path, so the sequential stake is never held by it', () => {
+    hooks.held = true;
+    hooks.canBatch = false;
+    renderFarm();
+    enterAmount();
+    expect(hooks.lastHeldNoun).toBeNull();
+    cleanup();
+    hooks.canBatch = true;
+    renderFarm();
+    enterAmount();
+    expect(hooks.lastHeldNoun).toBe('transaction');
+  });
+
+  it('draws the held notice across both columns, so the card stays where it was', () => {
+    hooks.canBatch = true;
+    hooks.held = true;
+    hooks.shown = [{ hash: `0x${'ee'.repeat(32)}`, nonce: 4, what: '1000 TOWELI for ETH', sentAt: Date.now() }];
+    renderFarm();
+    enterAmount();
+    expect(screen.getByTestId('swap-pending').className).toContain('lg:col-span-2');
   });
 
   it('keeps the one-click affordance when the user simply declined', async () => {

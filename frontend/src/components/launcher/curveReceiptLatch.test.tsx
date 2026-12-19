@@ -34,6 +34,8 @@ vi.mock('wagmi', async () => {
   const { vi: v } = await import('vitest');
   return {
     useAccount: () => ({ address: USER }),
+    // The pending-trade hold reads the chain through it; these tests never send a buy or a sell.
+    usePublicClient: () => undefined,
     useWriteContract: () => ({
       // The wallet signs at once: onSuccess(hash) is "submitted", not "confirmed".
       writeContract: (_cfg: unknown, opts?: { onSuccess?: (h: string) => void }) => opts?.onSuccess?.(HASH),
