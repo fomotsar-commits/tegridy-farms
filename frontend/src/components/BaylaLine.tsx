@@ -65,6 +65,8 @@ export function BaylaLine() {
   // (e2e/door-lands.spec.ts, the owner's pin): the line stands down there until build 3's sheet
   // carries it inside. The pools page itself keeps the line.
   if (location.pathname === '/pools' && new URLSearchParams(location.search).has('mint')) return null;
+  // A call (island answer forty §2) keeps its hold on the first screen at 390x664 the same way: its card is the screen.
+  if (location.pathname.startsWith('/call/')) return null;
 
   const intel = intelLine(fireWeek);
 

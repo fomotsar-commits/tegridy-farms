@@ -23,8 +23,8 @@ vi.mock('../lib/shoreMoment', () => ({ startShoreMoment: vi.fn(() => () => {}) }
 const SIG = '5Kq3' + 'x'.repeat(80) + '9xWz';
 const WALLET = '8SxYtKrtPZoEwtgpkXmn7TrS7VGa1qSiGPHnYjfFWQuv';
 const BAYLA = '7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump';
-// A buy in a room posts the shore's line and the room with its Buy open (island answer thirty-six).
-const BUY_INTENT = `https://x.com/intent/post?text=${encodeURIComponent("Just bought $BAYLA. I'm on the shore now. Every light here holds it. https://memetics.finance/bayla?sheet=buy")}`;
+// A buy's share is its call (THE CALL, the island's answer forty §2): the page's post and the call's link, the buy's signature.
+const BUY_INTENT = `https://x.com/intent/post?text=${encodeURIComponent(`Calling $BAYLA. If I sell, you’ll see it. https://memetics.finance/call/${SIG}`)}`;
 
 function receipt(over: Partial<Receipt> = {}): Receipt {
   return {
@@ -291,7 +291,7 @@ describe('an add shares on X', () => {
   it('a buy of a coin with no room: Share on X, the post written, its moment asked by its mint', async () => {
     act(() => raiseReceipt(receipt({ action: 'bought', coin: { symbol: 'WIF', mint: WIF }, island: false })));
     const share = screen.getByRole('link', { name: 'Share on X' });
-    expect(posted(share.getAttribute('href'))).toBe(`Just bought $WIF. https://memetics.finance/solana?out=${WIF}`);
+    expect(posted(share.getAttribute('href'))).toBe(`Calling $WIF. If I sell, you’ll see it. https://memetics.finance/call/${SIG}`);
     expect(screen.queryByRole('link', { name: 'Share your card' })).toBeNull();
     await act(async () => { await Promise.resolve(); });
     expect(fetchClip).toHaveBeenCalledWith(`/share/moment/shore-${WIF}.gif`);
@@ -302,7 +302,7 @@ describe('an add shares on X', () => {
 describe('the moment travels', () => {
   const GIF = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]);
   const ADD_POST = "Just added liquidity to $BAYLA. I'm part of the floor now. Every trade in the pool pays me. https://memetics.finance/lp/bayla";
-  const BUY_POST = "Just bought $BAYLA. I'm on the shore now. Every light here holds it. https://memetics.finance/bayla?sheet=buy";
+  const BUY_POST = `Calling $BAYLA. If I sell, you’ll see it. https://memetics.finance/call/${SIG}`;
   const added = () => receipt({ action: 'added', clock: 'double', under: 'to the SOL + BAYLA pool', fee: { kind: 'add', network: '0.000005 SOL' } });
   const gifAnswer = () => new Response(GIF, { status: 200, headers: { 'content-type': 'image/gif' } });
   const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(20); });

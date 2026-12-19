@@ -53,6 +53,17 @@ describe('a tap', () => {
     expect(hint()).toHaveTextContent('Too short. Keep it down until the ring closes, then let go. Nothing was sent.');
   });
 
+  // THE CALL's page (the island's answer forty §2): "A tap does nothing. Hold for one second. Your buy becomes your own call."
+  it('a page may add its own words after the hint, and only after the hint', () => {
+    render(<Sheet onHeld={vi.fn()} hintTail=" Your buy becomes your own call." />);
+    expect(hint()).toHaveTextContent('A tap does nothing. Hold for one second. Your buy becomes your own call.');
+    down();
+    pass(90);
+    up();
+    expect(hint()).toHaveTextContent('Too short. Keep it down until the ring closes, then let go. Nothing was sent.');
+    expect(hint()).not.toHaveTextContent('your own call');
+  });
+
 });
 
 // The owner's word 11-29 (the review of #1398): a screen reader, voice control or a switch sends a click alone, with no

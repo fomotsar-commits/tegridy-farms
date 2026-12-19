@@ -3,8 +3,11 @@ import { PublicKey } from '@solana/web3.js';
 import type { Connection } from '@solana/web3.js';
 import { base64ToBytes } from './lp/accounts';
 import { fundFee, protocolFee } from './cpswap/math';
-import { RECEIPT_WORDS } from '../arrival';
+import { CALL_WORDS, RECEIPT_WORDS } from '../arrival';
 import { settleReceipt, type ReceiptFee } from '../receipt';
+import type { CallCutWhy } from '../call/callMoney';
+
+const SOL_MINT = 'So11111111111111111111111111111111111111112';
 
 /** Wrapped SOL's mint. */
 const WSOL_MINT_ADDRESS = 'So11111111111111111111111111111111111111112';
@@ -155,7 +158,14 @@ type Rpc = ReceiptRpc;
  * the fee payer first. web3.js's answer is one; a version 1 transaction is read into the same shape.
  */
 export type ReceiptTx = {
-  meta: (Meta & { preBalances: readonly (number | bigint)[]; postBalances: readonly (number | bigint)[] }) | null;
+  meta:
+    | (Meta & {
+        preBalances: readonly (number | bigint)[];
+        postBalances: readonly (number | bigint)[];
+        /** The accounts its lookup tables loaded: keys from web3.js, addresses from kit. */
+        loadedAddresses?: { writable: readonly (PublicKey | string)[]; readonly: readonly (PublicKey | string)[] } | null;
+      })
+    | null;
   transaction: { message: { staticAccountKeys: readonly PublicKey[] } };
 };
 
@@ -263,7 +273,17 @@ export function swapFee(meta: Meta, route: FeeRoute, paid: Coin): ReceiptFee {
 export async function settleSwapReceipt(
   rpc: Rpc,
   signature: string,
-  ask: { wallet: string; action: 'bought' | 'sold'; paid: Coin; got: Coin & { native: boolean }; sent: bigint; route: FeeRoute; coin: string },
+  ask: {
+    wallet: string;
+    action: 'bought' | 'sold';
+    paid: Coin;
+    got: Coin & { native: boolean };
+    sent: bigint;
+    route: FeeRoute;
+    coin: string;
+    /** A buy through a call: the caller's cut is read as the caller's lamports gained in this transaction. */
+    call?: { caller: string; who: string; why: CallCutWhy };
+  },
 ): Promise<boolean> {
   const tx = await readTx(rpc, signature);
   const meta = tx?.meta as Meta | null | undefined;
@@ -281,6 +301,20 @@ export async function settleSwapReceipt(
   const otherAmount = bought ? paidAmount : got;
   const coinSide = bought ? ask.got : ask.paid;
   const otherSide = bought ? ask.paid : ask.got;
+  const fee = swapFee(meta, ask.route, ask.paid);
+  if (ask.call && bought && otherAmount !== null && otherAmount > 0n) {
+    const cut = ask.call.why === 'paid' ? lamportsGained(tx, ask.call.caller) : 0n;
+    const venue = ask.route.kind !== 'pool' && ask.route.feeOwner ? (feeReceived(meta, ask.route.feeOwner).find((g) => g.mint === SOL_MINT)?.amount ?? 0n) : 0n;
+    const sol = (n: bigint) => amountText(n, 9, 10n ** 30n);
+    const amount = amountText(otherAmount, otherSide.decimals);
+    settleReceipt(signature, {
+      title: coinAmount !== null && coinAmount > 0n ? RECEIPT_WORDS.bought(amountText(coinAmount, coinSide.decimals), ask.coin) : null,
+      under: cut > 0n ? CALL_WORDS.through(amount, ask.call.who) : CALL_WORDS.onVenue(amount),
+      fee,
+      call: { who: ask.call.who, why: ask.call.why, paid: cut > 0n ? { fee: sol(venue + cut), cut: sol(cut) } : null },
+    });
+    return true;
+  }
   settleReceipt(signature, {
     title:
       coinAmount !== null && coinAmount > 0n
@@ -289,9 +323,20 @@ export async function settleSwapReceipt(
           : RECEIPT_WORDS.sold(amountText(coinAmount, coinSide.decimals), ask.coin)
         : null,
     under: otherAmount !== null && otherAmount > 0n ? RECEIPT_WORDS.boughtFor(amountText(otherAmount, otherSide.decimals), otherSide.symbol) : null,
-    fee: swapFee(meta, ask.route, ask.paid),
+    fee,
   });
   return true;
+}
+
+/** What an account's lamports gained in a transaction (its own keys, then the tables'); 0 when it is not in it. */
+function lamportsGained(tx: ReceiptTx, account: string): bigint {
+  const loaded = tx.meta?.loadedAddresses;
+  const named = (k: PublicKey | string) => (typeof k === 'string' ? k : k.toBase58());
+  const keys = [...tx.transaction.message.staticAccountKeys.map(named), ...(loaded?.writable ?? []).map(named), ...(loaded?.readonly ?? []).map(named)];
+  const i = keys.indexOf(account);
+  const pre = tx.meta?.preBalances[i];
+  const post = tx.meta?.postBalances[i];
+  return i < 0 || pre === undefined || post === undefined ? 0n : BigInt(post) - BigInt(pre);
 }
 
 /**

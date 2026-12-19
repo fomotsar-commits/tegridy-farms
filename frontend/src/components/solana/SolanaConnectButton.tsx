@@ -27,7 +27,11 @@ import { SOLANA_CONNECT_WAIT_NOTICE_MS } from '../../lib/solanaSurface';
  * reading an approval prompt must not have it pulled away
  * (components/ui/WalletConnectWatchdog.tsx is the Ethereum side of this).
  */
-export function SolanaConnectButton() {
+export function SolanaConnectButton({ label = 'Connect Solana Wallet', className = 'btn-primary w-full py-2.5 text-[14px]' }: {
+  /** A page's own words for the press (THE CALL: "Buy with them"); it connects as ever. */
+  label?: string;
+  className?: string;
+} = {}) {
   const { wallet, connecting, connected } = useWallet();
   const { setVisible } = useWalletModal();
   const openConnect = useSolanaConnect();
@@ -63,9 +67,9 @@ export function SolanaConnectButton() {
         type="button"
         onClick={openConnect}
         aria-busy={connecting || undefined}
-        className={`btn-primary w-full py-2.5 text-[14px]${connecting ? ' opacity-60' : ''}`}
+        className={`${className}${connecting ? ' opacity-60' : ''}`}
       >
-        {connecting ? 'Connecting…' : 'Connect Solana Wallet'}
+        {connecting ? 'Connecting…' : label}
       </button>
       {connecting && slow && waitingFor && (
         <p role="status" className="mt-2 text-center text-[11px] text-amber-300">

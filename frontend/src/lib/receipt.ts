@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { RECEIPT_WORDS } from './arrival';
 import { markLanded } from './landed';
 import type { HeatReading } from './heat/heatOracle';
+import type { CallCutWhy } from './call/callMoney';
 
 /**
  * The receipt card (island answer twenty-five, screen 3, build 6): every swap and every add
@@ -26,6 +27,16 @@ export type ReceiptFee =
   | { kind: 'unread' };
 
 export type ClockLine = 'day1' | 'double' | 'kept';
+
+/** A buy through a call (THE CALL, the island's answer forty §2): whose call, and what the caller was paid. */
+export interface ReceiptCall {
+  /** The caller as the card names them: their X handle, else their short address. */
+  who: string;
+  /** Why the cut is what it is: 'paid', or why nobody was (lib/call/callMoney.ts). */
+  why: CallCutWhy;
+  /** Read from the transaction: the fee in all and the caller's part of it, in SOL as the card writes them. Null until read, and when nothing reached the caller. */
+  paid: { fee: string; cut: string } | null;
+}
 
 export interface Receipt {
   signature: string;
@@ -71,6 +82,8 @@ export interface Receipt {
    * Absent until read, and when it could not be read. The add's GIF says it (lib/momentAmounts.ts).
    */
   deposit?: { quote: bigint; quoteDecimals: number; token: bigint; tokenDecimals: number };
+  /** A buy through a call: its card says whose, and the caller's cut (lib/arrival.ts CALL_WORDS). */
+  call?: ReceiptCall;
 }
 
 let current: Receipt | null = null;
@@ -123,7 +136,7 @@ export function endReceiptRead(signature: string): void {
 }
 
 /** What the transaction was read to have done, for the receipt it belongs to (a later receipt is not touched). */
-export function settleReceipt(signature: string, patch: Partial<Pick<Receipt, 'title' | 'under' | 'fee' | 'lps' | 'deposit'>>): void {
+export function settleReceipt(signature: string, patch: Partial<Pick<Receipt, 'title' | 'under' | 'fee' | 'lps' | 'deposit' | 'call'>>): void {
   if (!current || current.signature !== signature) return;
   current = { ...current, ...patch };
   emit();

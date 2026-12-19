@@ -50,6 +50,23 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// THE CALL's card with no wallet (the Fable read at 390, 12-02): its one green button keeps the call's words, and a
+// press is this same connect.
+describe('a page’s own words on the button', () => {
+  it('says the page’s words, and a press connects as ever', () => {
+    render(<SolanaConnectButton label="Buy with them" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Buy with them' }));
+    expect(state.connect).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Connect Solana Wallet' })).toBeNull();
+  });
+
+  it('still says Connecting… while it waits', () => {
+    state.connecting = true;
+    render(<SolanaConnectButton label="Buy with them" />);
+    expect(screen.getByRole('button', { name: 'Connecting…' })).toBeInTheDocument();
+  });
+});
+
 describe('SolanaConnectButton while a wallet is being waited on', () => {
   it('connects a remembered, installed wallet on a press (the control)', () => {
     render(<SolanaConnectButton />);

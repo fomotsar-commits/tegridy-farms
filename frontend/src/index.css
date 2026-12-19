@@ -571,6 +571,8 @@ body {
   border-radius: 19px 19px 0 0;
   background: linear-gradient(#04090c 0, #081612 45%, #0c1f18 53%, #050c0c 56%, #03070a 100%);
 }
+/* THE CALL's card stands in the page under the venue's bars: its shore is the island's page's 146 px. */
+.call-card .receipt-head { height: 146px; }
 .receipt-shore {
   display: block;
   width: 100%;
