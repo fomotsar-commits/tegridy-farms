@@ -740,6 +740,7 @@ someone looks. When you create one with an expiry, add its date here in a PR. Da
 | Credential | Created | Expires | Renew by |
 |---|---|---|---|
 | Deploy key `github-actions-mirror` (if an expiry was set) | | | |
+| Fine-grained token `tegridy-dispatch`, the monitors' outside clock (`docs/OPS_SCHEDULER.md` 1B) | | | |
 | Bitbucket API token (Appendix A, if used) | | | |
 | GitLab service-account or personal tokens (failover only) | | | |
 

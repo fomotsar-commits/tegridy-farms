@@ -15,6 +15,29 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-17: a cron here is a request, and every cron in the repository shares about 20 runs a day
+
+**Believed:** a workflow with `cron: "*/30 * * * *"` runs about every 30 minutes, late now and
+then at the top of the hour, and its heartbeat step makes any shortfall loud.
+
+**Measured** (`gh api "repos/{owner}/{repo}/actions/runs?event=schedule&created=<day>"`, whose
+`total_count` costs one call per day): the whole repository got 63 to 95 scheduled runs a day in
+late August and 9 to 28 a day from 2026-08-27, while its crons asked for about 240. GitHub
+starts them one workflow at a time, in turn (2026-12-16: venue volume, synthetic monitor, arb
+linkage, revenue watch, data retention, and round again; the daily jobs at any hour), so a new
+cron thins every other one. Synthetic Monitor never ran every 30 minutes, not even in July (12
+to 15 a day). The heartbeat that should have said so never ran either: its secret was never
+set, and "No heartbeat" is a warning on a run, not a red one. Started through the dispatch API
+at their cron minutes for 4.5 hours, all 28 runs were created within 13 seconds, but a job can
+still wait for a runner while pull-request CI holds the account's runners: up to 23 minutes
+that afternoon, 45 that morning.
+
+**Do:** a job that must run on time is started from outside GitHub (`workflow_dispatch` through
+the API), and its silence is watched from outside too (`docs/OPS_SCHEDULER.md` 1A to 1C). Before
+trusting a heartbeat, read one run's annotations for "No heartbeat".
+
+---
+
 ## 2026-12-17: a paid invoice read "not paid", and a lapsed one stayed payable, because two rules judged the same moment from different clocks
 
 **Believed:** a payment plan built when the page opened stays right while the page is open, and the

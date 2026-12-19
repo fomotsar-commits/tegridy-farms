@@ -1,20 +1,26 @@
 # Scheduled jobs: where they run, and how you hear about them
 
-Written 2026-09-29. Retargeted 2026-09-30, when GitHub came back as the primary host. The
-owner's steps live in [TODO_OPERATOR.md](TODO_OPERATOR.md).
+Written 2026-09-29. Retargeted 2026-09-30, when GitHub came back as the primary host. Revised
+2026-12-17, when GitHub's schedules were measured. The owner's steps live in
+[TODO_OPERATOR.md](TODO_OPERATOR.md).
 
 ## The short version
 
-- **GitHub Actions runs the scheduled jobs, day to day.** That is twelve scheduled workflows
-  (the monitors, the hourly open-writes watch on the database, the weekly Supabase backup, the hourly 30-day delete of error reports, the
-  hourly volume count, CodeQL,
-  contract coverage, and the daily full copy to the GitLab standby) plus Dependabot. Nothing
-  here replaces them.
+- **GitHub Actions runs the scheduled jobs, but GitHub decides when.** Thirteen workflows have
+  a cron. Since 2026-08-27 GitHub has started about 20 scheduled runs a day for the whole
+  repository, one workflow at a time in turn, whatever the crons ask. So Synthetic Monitor
+  (every 30 minutes) runs 2 to 4 times a day, and each hourly job about as often (section 1A).
+- **The fix is a clock outside GitHub.** A free cron-job.org account asks GitHub's API to run
+  the five 30-minute and hourly jobs on time. A run started that way is created within seconds
+  (sections 1B and 1C). The crons stay in the files as a fallback. Setting it up is yours
+  (TODO_OPERATOR.md, 2026-12-17).
 - **In September 2026 those schedules stopped for more than five days, and nothing told
-  anyone.** Every alarm they had lived on GitHub too. Three additions fix that:
-  1. **A dead-man switch.** Every 30 minutes, the last step of `synthetic-monitor.yml` pings
-     healthchecks.io. If GitHub's schedules stop, the pings stop, and healthchecks.io emails
-     you (section 2).
+  anyone.** Every alarm they had lived on GitHub too. Three additions were made for that:
+  1. **A dead-man switch.** Every run of `synthetic-monitor.yml` pings healthchecks.io as its
+     last step. If the runs stop, the pings stop, and healthchecks.io emails you (section 2).
+     **It has never been armed:** the secret `HC_PING_URL_GITHUB_CRONS` was never set
+     (O-0929-OPS1), so its runs print "No heartbeat" (runs checked from October, November
+     and December) and nothing listens. Armed, it would have gone DOWN most days since August.
   2. **A second home for the backups.** Once a week this PC copies GitHub's newest Supabase
      backups into OneDrive and checks them. It fails loudly if the weekly backup has stopped
      (section 4). Backups never live only on GitHub again.
@@ -25,21 +31,142 @@ owner's steps live in [TODO_OPERATOR.md](TODO_OPERATOR.md).
 
 ## 1. Day to day: what runs where
 
-| Job | Runs on | How often | A problem reaches you through |
+| Job | Runs on, started by | How often | A problem reaches you through |
 |---|---|---|---|
-| `synthetic-monitor.yml` | GitHub | every 30 minutes | a `prod-incident` GitHub issue |
-| its last step, the heartbeat | GitHub | every 30 minutes | the `github-crons` check, when the pings stop |
-| the other scheduled workflows: arb linkage, revenue watch, registry, npm advisories, Supabase backup, error retention, open writes watch, venue volume, CodeQL, contract coverage | GitHub | as each workflow says | GitHub's own notices |
+| `synthetic-monitor.yml` | GitHub, started by the outside clock (section 1B); its cron is the fallback | every 30 minutes, at :00 and :30 | a `prod-incident` issue; the robot and swap alarms keep their own issues |
+| its last step, the heartbeat | the same run | every run | the `github-crons` check, when the pings stop |
+| `open-writes-watch.yml`, `error-retention.yml`, `revenue-watch.yml`, `venue-volume.yml` | GitHub, started by the outside clock; their crons are the fallback | hourly, at :23, :37, :17 and :23 | a red run, which GitHub emails you |
+| the other scheduled workflows: arb linkage (cron every 15 minutes), registry, npm advisories, venue sweep, Supabase backup, CodeQL, contract coverage, e2e-solana | GitHub, started by its cron only | when GitHub gets to it: a daily job about once a day at any hour, a weekly one up to a day late, arb linkage 2 to 4 times a day | GitHub's own notices |
 | `mirror-to-gitlab.yml`, the daily full copy to the standby | GitHub | daily, 06:41 UTC; **paused** since 2026-10-29, runs only by hand (`docs/GIT_HOSTING.md`, top) | the `gitlab-standby` check (`docs/GIT_HOSTING.md` 2E) |
 | `backup-pull` | this PC (Task Scheduler) | weekly, Wednesday 12:53 local | the `backup-pull` check |
 | `git-vault-backup`, the daily git bundles | this PC (Task Scheduler) | daily, 03:30 local | the `git-vault-backup` check (`docs/GIT_HOSTING.md` 2G) |
 
-**What the heartbeat covers, and what it does not.** It shows that GitHub's scheduler is
-running. It does not show that each workflow runs. One workflow can stop alone: GitHub runs
-nothing from a workflow file it cannot parse, and anyone with access can disable a workflow by
-hand. The backup is still watched from outside GitHub, by the pull's STALE check (section 4).
-The other scheduled workflows are not. GitHub's rule that disables schedules after 60 days
-without repo activity stops them all at once, so the heartbeat catches that.
+Until the outside clock is set up, the first two rows run only when GitHub's cron gets to them,
+like the rows below them.
+
+**What the heartbeat covers, and what it does not.** It shows that Synthetic Monitor runs, so
+that the outside clock and GitHub's runners both work. It does not show that each workflow
+runs. One workflow can stop alone: GitHub runs nothing from a workflow file it cannot parse,
+anyone with access can disable a workflow by hand, and cron-job.org disables a job that keeps
+failing (it emails you when it does). The backup is still watched from outside GitHub, by the
+pull's STALE check (section 4). The other scheduled workflows are not. GitHub's rule that
+disables schedules after 60 days without repo activity stops them all at once, so the
+heartbeat catches that.
+
+## 1A. GitHub's schedule is not a clock (measured 2026-12-17)
+
+GitHub says a scheduled run "can be delayed during periods of high loads" and that some "may be
+dropped". It publishes no number. This repository's numbers, counted with
+`gh api "repos/{owner}/{repo}/actions/runs?event=schedule&created=<day>"` (its `total_count`):
+
+| Period | Scheduled runs a day, whole repository (days sampled) | Synthetic Monitor a day (its cron asks 48) |
+|---|---|---|
+| July 2026 | 12 to 14 (2) | 12 to 15 (10-day averages) |
+| 2026-08-01 to 2026-08-26 | 22 to 95 (4) | 18 to 32 (10-day averages) |
+| 2026-08-27 to 2026-09-23 | 9 to 28 (12) | 5 to 9 |
+| October | 23 to 25 (2) | 3 to 8 |
+| November | 17 to 19 (2) | 2 to 5 |
+| 2026-12-01 to 2026-12-16 | 10 to 19 (3) | 1 to 4 |
+
+No day sampled reached the 48 runs Synthetic Monitor's cron asks for. The thirteen crons ask
+for about 240 runs a day. GitHub starts the runs it does start one workflow at a time, in turn:
+on 2026-12-16 the order went venue volume, synthetic monitor, arb linkage, revenue watch, data
+retention, and round again, with the daily jobs fitted in at any hour. So a workflow that gains
+a cron appears to take runs from the others. The step down on 2026-08-27 lines up with no
+change to any cron here; GitHub's reason is not known.
+
+What was ruled out: no workflow is disabled (all 28 read `active`, and the 60-day rule cannot
+trip while the trunk moves daily); not Actions minutes (the repository is public, and the runs
+that start succeed); not concurrency groups (runs this sparse never overlap); not the minute of
+the hour (the hourly crons already sit at :17, :23 and :37, and the daily ones fire at any hour).
+
+**A second, smaller delay: the runner queue.** The account can run only so many jobs at once,
+and pull-request CI can fill them. In the week to 2026-12-17, 88 of 93 scheduled runs got a
+runner within a minute. The other five, and one run started by hand, waited 6 to 45 minutes,
+all on 2026-12-17 between 02:56 and 09:12 UTC, while many pull requests were being rebuilt.
+The outside clock fixes the first delay, not this one.
+
+## 1B. The outside clock
+
+A free [cron-job.org](https://cron-job.org) account sends one request per job, on time, to
+GitHub's "create a workflow dispatch event" API:
+
+```
+POST https://api.github.com/repos/fomotsar-commits/tegridy-farms/actions/workflows/<file>/dispatches
+Authorization: Bearer <the tegridy-dispatch token>
+Accept: application/vnd.github+json
+X-GitHub-Api-Version: 2026-03-10
+Content-Type: application/json
+
+{"ref":"mvp-launch"}
+```
+
+GitHub answers 200 with the new run's id, and the run is created within seconds (section 1C
+has the measurement). The five jobs, and the owner's steps, are in TODO_OPERATOR.md (2026-12-17). The
+minutes match each workflow's cron, so a run from either source looks the same. Only the minute
+is set, so the account's time zone does not matter (any whole-hour zone).
+
+**The token.** A fine-grained personal access token for this repository only, with one
+permission: Actions, read and write. It cannot read or change code, secrets or settings, and it
+cannot move money. If it leaked, someone could press Run on any workflow that has the button,
+and cancel, disable or delete runs, caches and artifacts. The worst of those: the weekly
+backups on GitHub could be deleted (the backup pull keeps copies off GitHub, section 4), and a
+monitor could be disabled (the heartbeat catches Synthetic Monitor only). Run on the venue sweep
+with "live" ticked can send fees only to the vault, and its key is not set. To stop everything
+at once, delete the token on GitHub; the crons go on as before.
+
+**When it fails.** cron-job.org keeps each job's last 50 runs with GitHub's answer, emails you
+when a job fails and when it works again, and disables a job after more than 25 failures (with
+an email, if you turn it on). An expired or deleted token fails every job at once, and the
+`github-crons` check goes DOWN too.
+
+**Both sources run.** GitHub's cron still fires a few times a day, so now and then a job runs
+twice a few minutes apart. Each of these five is safe to run twice: its concurrency group
+queues the second run, and the alarms' issues remember what was already sent. The one effect:
+the swap alarm's "broken in two runs in a row" can then be two runs minutes apart. Its "12 runs
+with no answer", meant as 6 hours, is 6 hours again only once the clock runs.
+
+**Why not something else.**
+- A workflow that keeps itself running, or restarts itself every few hours, needs no token, but
+  it holds a runner all day to stand in for a scheduler. This account was suspended once
+  (2026-09-24). And its runs would still wait in the runner queue.
+- A Vercel cron: the site is what Synthetic Monitor watches. A Vercel outage would also stop
+  the monitor that should report it.
+- The price robot's server: Synthetic Monitor's first job notices the robot going quiet. If
+  that server stopped, the job that should notice would stop with it.
+- This PC: it is off at night.
+
+## 1C. Measured cadence, before and after
+
+**Before: GitHub's cron alone,** 2026-12-14 00:00 to 2026-12-17 13:20 UTC (about 85 hours).
+
+| Job | Its cron asks | Scheduled runs | A day | Longest wait between runs |
+|---|---|---|---|---|
+| Synthetic Monitor | 48 a day | 7 | 2.0 | 21.9 hours |
+| Open writes watch | 24 a day | 0 (merged 2026-12-17 07:10) | 0 | 6 hours and counting |
+| Data retention | 24 a day | 7 | 2.0 | 20.4 hours |
+| Revenue watch | 24 a day | 8 | 2.3 | 21.0 hours |
+| Venue volume | 24 a day | 7 | 2.0 | 21.3 hours |
+
+**After: a stand-in for the outside clock,** 2026-12-17 13:23 to 17:53 UTC (4.5 hours). A loop on
+this PC sent section 1B's request at each job's cron minutes, with the owner's existing `gh`
+login (no token was made). All 28 requests got 200, and each run was created 1 to 13 seconds
+after its request.
+
+| Job | Slots | Runs started | Slot minute to first job: median, slowest | GitHub's cron, same window |
+|---|---|---|---|---|
+| Synthetic Monitor | 9 | 9 | 21 s, 23.3 min | 1 run |
+| Open writes watch | 5 | 5 | 58 s, 10.4 min | 1 run |
+| Data retention | 5 | 5 | 3.2 min, 9.1 min | 1 run |
+| Revenue watch | 4 | 4 | 29 s, 3.1 min | none |
+| Venue volume | 5 | 5 | 1.9 min, 2.5 min | 1 run |
+
+Every slot got its run: 24 of 28 had a runner within 5 minutes, half within a minute. The four
+slowest (23.3, 10.4, 9.1 and 8.3 minutes) all came between 13:23 and 15:45, while pull-request
+CI held the runners: 290 pull-request runs were created in the window, and one push at 13:51
+started 12 workflows, so the 14:00 Synthetic Monitor got a runner at 14:23. From 16:00 on,
+every run had a runner within 63 seconds. Synthetic Monitor's nine runs were all red, from the
+`keeper` job alone (issue #1482); `swap-build` and `probe` passed. The other 19 runs passed.
 
 ## 2. Set up the alarms once (healthchecks.io, free)
 
@@ -75,8 +202,10 @@ without repo activity stops them all at once, so the heartbeat catches that.
 5. Create the six failover checks now too (section 5 lists them). A check that has never been
    pinged stays grey and sends nothing, and having them ready saves time in a failover.
 
-The grace is long because GitHub often starts a scheduled run late. With these values, two
-hours without a ping means GitHub's schedules have stopped.
+The grace is long because a run can wait up to 45 minutes for a runner while pull-request CI is
+busy (section 1A). With these values, two hours without a ping means Synthetic Monitor has
+stopped running. Until the outside clock is set up, GitHub's cron alone runs it, so expect
+`github-crons` to go DOWN and UP several times a day: that is the true state.
 
 **How the heartbeat behaves.** Every run of Synthetic Monitor pings the check, whether its
 probe passed or failed. The check answers one question: did GitHub's schedule fire? The ping
@@ -88,8 +217,10 @@ never on a command line. A missing secret, or a ping that does not get through, 
 in the run, never a red run: the missing ping is itself the alarm.
 
 **What the emails mean.**
-- `github-crons` DOWN: the pings stopped. GitHub's schedules stopped, Synthetic Monitor was
-  disabled, or the secret was removed or changed. A failing probe does not do this.
+- `github-crons` DOWN: the pings stopped. Look at cron-job.org's history for the synthetic
+  monitor job first: a 401 there means the token expired or was deleted. Otherwise GitHub's
+  Actions stopped, Synthetic Monitor was disabled, or the secret was removed or changed. A
+  failing probe does not do this.
 - `backup-pull` DOWN: read its report. "STALE" means GitHub's weekly backup has not succeeded
   for 9 days.
 - You get one email per change, not one per run. While a check is DOWN for one reason, a
@@ -191,7 +322,8 @@ git remotes, Vercel and the source links are in the rest of that drill.
 1. **Pause the `github-crons` and `backup-pull` checks** in healthchecks.io. With GitHub gone,
    `github-crons` goes DOWN within two hours, and `backup-pull` about eight days after its
    last ping (step 4 removes its task). Both are expected. Paused, they cannot hide anything
-   else.
+   else. **Turn off the five cron-job.org jobs** too (section 1B): with GitHub gone they only
+   fail.
 2. **Take a backup by hand** (section 6). The newest pulled GitHub backup is up to a week old.
 3. **Put the six failover ping URLs in `ops.env`**, as `HC_PING_URL_<JOB>` (for example
    `HC_PING_URL_SYNTHETIC_MONITOR`). The checks, if you have not made them yet:
@@ -365,22 +497,23 @@ This is the scheduled-jobs part of `docs/GIT_HOSTING.md` 5A.2, which has the who
    registers `backup-pull` again. Elevated, because an elevated shell registered the six
    tasks, and a normal shell may not see them to remove them. One scheduler per job: never let
    this PC and GitHub run the same monitor.
-2. **Unpause `github-crons` and `backup-pull`.** `github-crons` should turn UP within 30
-   minutes of GitHub's first scheduled run of Synthetic Monitor. `backup-pull` reports STALE
+2. **Unpause `github-crons` and `backup-pull`, and turn the five cron-job.org jobs back on.**
+   `github-crons` should turn UP within 30 minutes. `backup-pull` reports STALE
    until GitHub takes a backup again: run Supabase Backup by hand from the Actions tab, then
    `Start-ScheduledTask -TaskPath '\Tegridy\' -TaskName 'backup-pull'`.
-3. **If it stays DOWN, GitHub's schedules have not resumed.** That is what happened after the
-   2026-09-24 suspension: more than five days with no scheduled run and no notice; the cause
-   was not known when this was written. Run Synthetic Monitor by hand from the Actions tab
-   (Run workflow). If that turns the check UP, the secret and the step work, and only the
-   schedules are missing.
+3. **If it stays DOWN,** read the synthetic monitor job's history on cron-job.org: a 401 or
+   403 there is the token. After the 2026-09-24 suspension GitHub ran no scheduled run for more
+   than five days and said nothing; the cause was never known. Run Synthetic Monitor by hand
+   from the Actions tab (Run workflow). If that turns the check UP, the secret and the step
+   work, and only the trigger is missing.
 4. **Keep the backups you took by hand during the failover.** The pull copies only GitHub's.
 
 ## 9. Settings (names only)
 
 | Name | Where | Used by | Needed? |
 |---|---|---|---|
-| `HC_PING_URL_GITHUB_CRONS` | GitHub repository secret | the heartbeat step of `synthetic-monitor.yml` | yes; without it each run warns and nothing outside GitHub is watching |
+| `HC_PING_URL_GITHUB_CRONS` | GitHub repository secret | the heartbeat step of `synthetic-monitor.yml` | yes; without it each run warns and nothing outside GitHub is watching (not set as of 2026-12-17) |
+| the `tegridy-dispatch` token | cron-job.org, in each job's `Authorization` header, and nowhere else | the outside clock (section 1B) | yes, for on-time runs; without it the jobs run when GitHub's cron gets to them |
 | `HC_PING_URL_BACKUP_PULL` | `ops.env` | `backup-pull` | yes |
 | `BACKUP_PULL_DIR`, `GH_BIN` | `ops.env` | `backup-pull` | no (defaults: `%USERPROFILE%\OneDrive\backups\supabase-github`, and `gh` on PATH) |
 | `HC_PING_URL_<JOB>`, one per failover job | `ops.env` | the failover jobs | in a failover, or that job reaches no alarm |

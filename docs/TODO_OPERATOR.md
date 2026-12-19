@@ -29,6 +29,64 @@ stop and say so — a surprise is information.
 
 ---
 
+## 🔴 2026-12-17: start the monitors on time from outside GitHub (about 30 minutes, free)
+
+GitHub starts this repository's scheduled jobs only about 20 times a day in all, so Synthetic
+Monitor (meant every 30 minutes) runs 2 to 4 times a day, and each hourly job about as often.
+The swap alarm, the chat write-hole probe and the hourly open-writes watch can each take a day
+to notice anything. A run started through GitHub's API is created within seconds. These steps
+give the five 30-minute and hourly jobs a clock outside GitHub. No money moves; nothing on
+memetics.finance changes. The why, and the numbers: [OPS_SCHEDULER.md](OPS_SCHEDULER.md) 1A to 1C.
+
+1. **Arm the alarm: O-0929-OPS1** (below). It was never done: the secret
+   `HC_PING_URL_GITHUB_CRONS` does not exist, so nothing has ever heard the heartbeat. Until
+   step 4 is done, expect `github-crons` to go DOWN and UP several times a day. That is true.
+2. **Make the token.** On github.com: your picture, Settings, Developer settings, Personal
+   access tokens, Fine-grained tokens, Generate new token.
+   - Name `tegridy-dispatch`. Expiration: a year; put the date in your calendar a week before.
+   - Repository access: Only select repositories, `fomotsar-commits/tegridy-farms`.
+   - Permissions, Repository permissions: **Actions, Read and write.** Nothing else. (GitHub
+     adds Metadata, Read-only, by itself.)
+   - Generate, and copy it. GitHub shows it once. It goes into cron-job.org and nowhere else:
+     not in chat, not in a file.
+3. **Make the cron-job.org account** with your email, a password and two-factor. In its
+   settings, turn on the email for a failed job and for a disabled job.
+4. **Make five jobs,** the same except for the title, the file name and the minutes:
+   - URL: `https://api.github.com/repos/fomotsar-commits/tegridy-farms/actions/workflows/<file>/dispatches`
+   - Request method POST. Request body: `{"ref":"mvp-launch"}`
+   - Headers: `Authorization` = `Bearer ` and the token; `Accept` = `application/vnd.github+json`;
+     `X-GitHub-Api-Version` = `2026-03-10`; `Content-Type` = `application/json`
+   - Notify on failure: on.
+
+   | Title | `<file>` | Schedule |
+   |---|---|---|
+   | synthetic monitor | `synthetic-monitor.yml` | every 30 minutes, at minutes 0 and 30 |
+   | open writes watch | `open-writes-watch.yml` | every hour, at minute 23 |
+   | data retention | `error-retention.yml` | every hour, at minute 37 |
+   | revenue watch | `revenue-watch.yml` | every hour, at minute 17 |
+   | venue volume | `venue-volume.yml` | every hour, at minute 23 |
+
+   Only the minutes matter, so the account's time zone does not.
+
+**You should see:** each job's history shows status 200, and GitHub's answer names the run
+(`"workflow_run_id"`). In the Actions tab the run appears at once, marked
+`workflow_dispatch`. `github-crons` turns UP within the hour and stays UP. A 401 means the token
+is wrong or expired; a 403 or 404, it lacks Actions write or names another repository; a 422
+"No ref found", the body is wrong. Any of those: stop and say so.
+
+**Expect more email from GitHub,** if your GitHub notifications send failed Actions runs.
+Synthetic Monitor is red on every run until the price robot sends its heartbeat (issue #1482
+says what is missing), so that is one email every 30 minutes until then. Filter them, or fix
+the robot's heartbeat first; do not leave the job off.
+
+**If the token leaks,** delete it on GitHub (Fine-grained tokens, Delete). Everything falls back
+to GitHub's own crons. What it can and cannot do: OPS_SCHEDULER.md 1B.
+
+**Not included:** arb linkage (cron every 15 minutes, runs 2 to 4 times a day). The EVM rail
+is frozen; add a sixth job, `arb-linkage-monitor.yml` every 15 minutes, only if you want it.
+
+---
+
 ## 🔴 2026-12-09: the brick's count of trades (island answer forty-two): one database file and one button, free
 
 The island's brick picture needs how many trades crossed a wallet's pool since its shares went in. The
@@ -2004,6 +2062,9 @@ pings them. Then:
 - put the `github-crons` ping URL in a GitHub repository secret named `HC_PING_URL_GITHUB_CRONS`;
 - put the `backup-pull` ping URL in `C:\Users\jimbo\tegridy-ops-env\ops.env` as
   `HC_PING_URL_BACKUP_PULL` (start from `scripts\ops\ops.env.example`).
+
+Still open on 2026-12-17, and step 1 of the 2026-12-17 item at the top: on GitHub's schedules
+alone, the check goes DOWN most of each day, which is the truth (OPS_SCHEDULER.md 1A).
 
 **You should see**, once this work is merged and Synthetic Monitor runs, `github-crons` turn UP.
 While GitHub's schedules are still stopped, run it by hand (Actions tab, Synthetic Monitor, Run
