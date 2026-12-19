@@ -15,6 +15,27 @@ Rules for entries, so this stays worth reading:
 
 ---
 
+## 2026-12-19: a size cap that every pull request passed can still fail on trunk
+
+**Believed:** a test that keeps a file under a cap (here `CHANGELOG.md` under 96 KiB, 98,304 bytes)
+protects trunk, because nothing merges while that test is red.
+
+**Measured** (`git cat-file -s <commit>:CHANGELOG.md`): two pull requests last ran their checks on
+12-18, each against trunk as it was then; their heads held 96,446 and 97,322 bytes, both green.
+Three other pull requests merged after those runs and took trunk to 97,453. The pair, merged 46
+seconds apart, left trunk at 98,749: the test went red on trunk and on every branch that took trunk
+in within the hour. Each run measured one pull request on an old trunk. Nothing ever measured the
+sum before it was trunk.
+
+**Do:** before merging, measure the file in the tree that will exist: merge the pull request into
+current trunk with `git merge-tree --write-tree` and read the size from that tree; for a set, merge
+each onto the last result. If it lands near the cap, make room in the first pull request of the set
+(here: days older than thirty moved word for word to `docs/CHANGELOG_EARLIER.md`, with the number of
+entries counted before and after so none is lost). Give each pull request's new lines a different
+place under the day's heading, with an unchanged line between, and the set merges clean in any order.
+
+---
+
 ## 2026-12-17: "I checked my wallet" cannot tell a tab that is gone from a tab that is still waiting
 
 **Believed:** a second tab that finds an open wallet request in storage is a page that was left, so it
