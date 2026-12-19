@@ -16,6 +16,7 @@ const BASIS_SLOT = 100;
 vi.mock('../bungalows', async (orig) => ({
   ...(await orig<typeof import('../bungalows')>()),
   ladderRooms: () => [{ id: 'bayla', symbol: 'BAYLA', address: MINT, ladderPool: POOL }],
+  stakingLadders: () => [{ id: 'bayla', symbol: 'BAYLA', address: MINT, ladderPool: POOL }],
 }));
 vi.mock('../wallet/walletRows', async (orig) => ({
   ...(await orig<typeof import('../wallet/walletRows')>()),

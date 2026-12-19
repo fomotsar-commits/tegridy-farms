@@ -227,6 +227,28 @@ clear the mark but the person ("I checked my wallet"), and that is the design: t
 know whether the wallet sent anything. A hold that waits for the hash is a hold for the
 visits that did not reload.
 
+## 2026-12-07: on a local validator, a send can check its blockhash or its accounts at a later commitment than it fetched them
+
+**Believed:** an Anchor `.rpc()` or `sendAndConfirm` after a confirmed send just works on
+`solana-test-validator`, since each call confirms before the next begins.
+
+**Measured** (`solana/tegridy-amm/tests/tegridy-launch-opening.test.ts`, Solana 2.3.0, Anchor
+0.32.1, local validator, 2026-12-07; the suite waits out a 60-second window between sends, which
+is when it showed up):
+
+- A send whose blockhash was fetched at `processed` and whose preflight ran at `confirmed` failed
+  `Blockhash not found`: the blockhash was newer than any confirmed slot.
+- An account created by a send confirmed at `processed` (spl-token `createMint`'s default), then
+  used by a send whose preflight simulated at `confirmed`, failed `AccountNotInitialized` (3012):
+  the simulation's bank did not have the account yet.
+- The cure is per pair, not global: in the migration rehearsal, forcing `confirmed` preflight on a
+  buy right after a `processed` token-account creation produced the same 3012 there.
+
+**Do:** confirm a write at least at the commitment the next send's preflight reads. For Anchor
+sends that is `.rpc({ commitment: "confirmed", preflightCommitment: "confirmed" })`; for an
+spl-token helper that creates an account the next send uses, pass
+`{ commitment: "confirmed", preflightCommitment: "processed" }` as its confirm options.
+
 ## 2026-12-07: a Jupiter swap instruction can open an account with the wallet's SOL, so a strict "SOL out" check refuses a good trade
 
 **Believed:** once the site opens the wallet's own token accounts itself, the only SOL a Jupiter

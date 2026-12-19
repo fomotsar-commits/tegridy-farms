@@ -18,7 +18,7 @@ import { POOL_DISCRIMINATOR_B58, POOL_STATE_LEN, QUOTE_COINS } from "../pool-ind
 import { RANGE_PROGRAM_ADDRESS } from "../../../src/lib/solana/clmm/programId.ts";
 import { ACCOUNT_POOL_STATE, POOL_STATE_LEN as RANGE_LEN_TS, POOL_STATE_OFFSETS } from "../../../src/lib/solana/clmm/program.ts";
 import { ACCOUNT_DISCRIMINATOR, POOL_SIZE as LADDER_POOL_SIZE, decodeLadderPool } from "../../../src/lib/ladder/program.ts";
-import { BUNGALOWS, ISLAND_READ_POOLS, RETIRED_STAKE_POOLS, ROOM_LADDER_POOLS } from "../../../src/lib/bungalows.ts";
+import { BUNGALOWS, ISLAND_READ_POOLS, RETIRED_STAKE_POOLS, ROOM_LADDER_POOLS, VENUE_LADDER_POOLS } from "../../../src/lib/bungalows.ts";
 
 vi.mock("../ratelimit.js", () => ({
   checkRateLimit: vi.fn(async () => true),
@@ -53,6 +53,8 @@ const SOL = "So11111111111111111111111111111111111111112";
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const BAYLA = "7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump";
 const BOBO = "4nV5gNwwP68zUDat26ySChREqVaQaLudfJBkSgEzpump";
+const BTRUMPET = "5EXxJQ7cM7UmHiLbHWicT66RTtfM8AMqq4J3ibuhpump"; // Token-2022, like BAYLA
+const BIG_BRAIN = "J9zjM2nn4DBYpFy3qrReaUzY66g4EFMwLa61YSGCpump"; // classic SPL, like the four rooms
 const SOY = "8zsZESzrGoYVi1dVH4QNWXJ2EfW4v287aEGNiDvQpump";
 const TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const TOKEN22 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
@@ -80,7 +82,7 @@ function world() {
     }),
   );
   w.stake = (pool, raw) => w.stakes.get(pool).data.writeBigUInt64LE(BigInt(raw), w.stakes.get(pool).at);
-  w.mints = new Map(SOLANA_STAKE_POOLS.map((p) => [p.mint, { owner: p.mint === BAYLA ? TOKEN22 : TOKEN, decimals: 6 }]));
+  w.mints = new Map(SOLANA_STAKE_POOLS.map((p) => [p.mint, { owner: p.mint === BAYLA || p.mint === BTRUMPET ? TOKEN22 : TOKEN, decimals: 6 }]));
   w.evmStakes = {};
   w.jup = {};
   // The liquidity Jupiter reports beside each price: deep by default; set to undefined for none at all.
@@ -795,6 +797,8 @@ describe("the staking pools, as their programs and the site name them", () => {
       ...REGISTRY.solana.filter((r) => /^lighthouse-[a-z]+$/.test(r.id)).map((r) => [r.address, BUNGALOWS.find((b) => b.id === r.id.slice(11)).address]),
       [REGISTRY.solana.find((r) => r.id === "bayla-ladder-pool").address, BAYLA],
       ...Object.entries(ROOM_LADDER_POOLS).map(([id, pool]) => [pool, BUNGALOWS.find((b) => b.id === id).address]),
+      [VENUE_LADDER_POOLS["call-to-arms"], BTRUMPET],
+      [VENUE_LADDER_POOLS["big-brain"], BIG_BRAIN],
       ...ISLAND_READ_POOLS.filter((r) => r.chain === "solana").map((r) => [r.pool, BAYLA]),
     ];
     const listed = new Map(SOLANA_STAKE_POOLS.map((p) => [p.pool, p.mint]));
@@ -803,6 +807,8 @@ describe("the staking pools, as their programs and the site name them", () => {
     expect(SOLANA_STAKE_POOLS.filter((p) => p.kind === "ladder").map((p) => p.pool)).toEqual([
       REGISTRY.solana.find((r) => r.id === "bayla-ladder-pool").address,
       ...Object.keys(ROOM_LADDER_POOLS).map((id) => REGISTRY.solana.find((r) => r.id === `ladder-pool-${id}`).address),
+      REGISTRY.solana.find((r) => r.id === "ladder-pool-btrumpet").address,
+      REGISTRY.solana.find((r) => r.id === "ladder-pool-bigbrain").address,
     ]);
   });
 

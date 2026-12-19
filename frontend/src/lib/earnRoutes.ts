@@ -1,4 +1,4 @@
-import { BUNGALOWS, DEFAULT_BUNGALOW_ID } from './bungalows';
+import { BUNGALOWS, DEFAULT_BUNGALOW_ID, venueLadderById } from './bungalows';
 
 /**
  * Earn's addresses (2026-09-30). `/earn` is the list of every pool, whatever
@@ -17,9 +17,15 @@ export function earnPoolPath(id: string): string {
 /** TOWELI's pool, the classic farm. */
 export const TOWELI_EARN_PATH = earnPoolPath(DEFAULT_BUNGALOW_ID);
 
-/** Does `/earn/<id>` name a pool page? Only a live resident's id does. */
+/** Does `/earn/<id>` name a pool page? A live resident's id does, and so does a venue pool's
+ *  (VENUE_LADDERS), which is no room: its page opens in the venue's own skin (App.tsx). */
 export function isEarnPoolId(id: string): boolean {
-  return BUNGALOWS.some((b) => b.id === id && b.live);
+  return BUNGALOWS.some((b) => b.id === id && b.live) || isVenuePoolId(id);
+}
+
+/** A venue pool's page: a pool of the venue's own, not an island resident's room. */
+export function isVenuePoolId(id: string): boolean {
+  return venueLadderById(id) !== undefined;
 }
 
 /**

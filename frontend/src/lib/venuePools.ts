@@ -3,7 +3,7 @@
 // pools exist or what their terms are.
 //
 // It reads no chain, on purpose: see VenuePoolIndex.tsx for why a rate is never shown here.
-import { BUNGALOWS, DEFAULT_BUNGALOW_ID } from './bungalows';
+import { BUNGALOWS, DEFAULT_BUNGALOW_ID, VENUE_LADDERS } from './bungalows';
 import { TEGRIDY_STAKING_ADDRESS, isDeployed } from './constants';
 import { poolShape } from './poolShape';
 
@@ -22,6 +22,36 @@ export interface VenuePoolRow {
   chain: string;
   accent?: string;
   terms: string;
+  /** A pool of the venue (VENUE_LADDERS), not an island room: never in the island's list or count. */
+  venue?: true;
+}
+
+/** The venue's own pools under one name, drawn as one block ("Call to Arms": btrumpet, BIG BRAIN). */
+export interface VenueBlock {
+  name: string;
+  rows: VenuePoolRow[];
+}
+
+/**
+ * The venue's own pools, a block for each name they carry, in the list's order. The block says the
+ * name (owner, 2026-12-18: "its call to arms"); inside it, each pool is its coin, as a room's row is
+ * (owner, 2026-12-18: "lets build out a call to arms for bigbrain as well"), so two pools never share
+ * a way in called "Open Call to Arms".
+ */
+export function venueBlocks(rows: VenuePoolRow[] = venuePoolRows()): VenueBlock[] {
+  const byName = new Map<string, VenuePoolRow[]>();
+  for (const r of rows) if (r.venue) byName.set(r.name, [...(byName.get(r.name) ?? []), r]);
+  return [...byName].map(([name, rows]) => ({ name, rows }));
+}
+
+/**
+ * The island's pools alone: every list that numbers or counts the island's pools ("11 pools",
+ * "Pool 06 / 11"). A pool of the venue's is drawn in a block of its own (CallToArmsBlock), never
+ * as the island's next number (owner, 2026-12-18: "we need a distinct distinction between
+ * bungalows and call to arms").
+ */
+export function islandPoolRows(): VenuePoolRow[] {
+  return venuePoolRows().filter((r) => !r.venue);
 }
 
 /**
@@ -66,6 +96,12 @@ export function venuePoolRows(): VenuePoolRow[] {
       // Staking v1 takes no new stakes (stakingBetaOver.ts): the row offers the claim, not a lock.
       terms: 'Closing: claim only',
     });
+  }
+
+  // The venue's own pools (owner, 2026-12-17: Call to Arms), after every resident's: a row each,
+  // under its own name, never in the island's canon (the lists set them apart: `venue`).
+  for (const v of VENUE_LADDERS) {
+    rows.push({ id: v.id, symbol: v.symbol, name: v.title, chain: v.chain, accent: v.accent, terms: poolShape(v), venue: true });
   }
   return rows;
 }

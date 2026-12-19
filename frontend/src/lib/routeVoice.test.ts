@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { routeVoice, isToweliRoomPage, isSolanaPage, hasMixedSolanaSection, TOWELI_ROOM_PATHS } from './routeVoice';
 import { BUNGALOWS } from './bungalows';
 import { NAV_SECTIONS } from './navConfig';
@@ -62,6 +62,26 @@ describe("isSolanaPage: where the top bar's Connect connects Solana", () => {
       expect(isSolanaPage(`/earn/${b.id}`), b.id).toBe(solanaRooms.includes(b));
     }
   });
+
+  // Owner, 2026-12-17: Call to Arms, btrumpet's lock ladder, is a pool of the venue with no room behind it.
+  // Its page draws the Solana ladder card, so the top bar connects Solana there too.
+  it('is true for a venue pool (Call to Arms) on the mainnet program, and it speaks as the venue', async () => {
+    vi.resetModules();
+    vi.stubEnv('VITE_BAYLA_LADDER_PROGRAM', 'EJLP5GEJXEyPTdoKbGtp2xJiREJpE4DkHSWbVEs9FfUQ');
+    try {
+      const m = await import('./routeVoice');
+      expect(m.isSolanaPage('/earn/call-to-arms')).toBe(true);
+      expect(m.routeVoice('/earn/call-to-arms')).toBe('venue');
+      expect(m.routeRoomId('/earn/call-to-arms'), 'no room speaks on it').toBeNull();
+      // BIG BRAIN's (owner, 2026-12-18) is the same kind of page.
+      expect(m.isSolanaPage('/earn/big-brain')).toBe(true);
+      expect(m.routeVoice('/earn/big-brain')).toBe('venue');
+      expect(m.routeRoomId('/earn/big-brain')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  }, 30_000);
 
   // The router matches these whatever their case and decodes them, and the page
   // then draws its Solana section. Read as "not a Solana page", the top bar

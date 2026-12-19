@@ -7,14 +7,24 @@ The site's Changelog tab shows both files.
 
 ## [Unreleased]
 
+### 2026-12-18
+
+- Call to Arms: BIG BRAIN gets a lock ladder too, on its own page (/earn/big-brain), with BAYLA's terms: lock 7 days to 4 years, a longer lock takes a bigger share of the rewards (0.40× to 4.00×), from 100 up to 10,000,000 a wallet. On Home and Earn the Call to Arms block lists both coins, btrumpet and BIG BRAIN, each opening its own page.
+- Home and Earn, on an iPad mini held upright (768px) and up to 820px wide: every pool row shows its whole coin, where BRAINLET was cut to "BRAINL…". On Earn the chain stands under the coin there, instead of running under the terms.
+- Home, from 1024px to 1200px wide (an iPad Pro held upright, an iPad on its side): the pool list beside the big picture shows each coin whole, with its chain and terms under it. At 1024px every coin read as one letter.
+- Home and Earn: Call to Arms, btrumpet's pool, has a block of its own in its own colour, under the island's pool list and marked "Not a bungalow". It no longer takes the island's next number. The island's counts are its bungalows only: Earn says 11 pools, each bungalow's page counts out of 11 ("Pool 06 / 11"), and the Call to Arms page says "Not a bungalow" where a bungalow's page has its number.
+
 ### 2026-12-17
 
 - Reward funds: two public addresses anyone can send any Solana coin to, one for stakers and one for LPs, on a new Rewards tab under Earn. Each month what they hold is paid out in the coin that was given, by a claim list: stakers by boosted stake × hours staked, LPs by pool share × hours, split between pools by the fees each earned. The page shows what each fund holds, read from the chain, and your own claims. The venue takes no cut.
 - Every Solana staking pool's card (BAYLA, BOBO, SOY, BRAINLET, RIZZ, and btrumpet's Call to Arms) now shows "Send rewards to stakers" near its top: the staker fund's whole address, a copy button and a QR code. A coin sent there goes to its own pool's stakers, any other to BAYLA stakers; BAYLA and btrumpet go into their own pool's rewards. A pool's own reward account is no longer offered as a place to send.
+- Marketplace, cart and sweep: two or more OpenSea listings now buy in one transaction with one confirmation, on any wallet. Before, most wallets were asked once per item. A listing that sells to someone else first is skipped and its ETH stays in your wallet.
+- Marketplace: bids work again. Collection, trait and single-NFT bids had failed since OpenSea changed its bid format in April 2024. Nothing costs gas until a bid is fully built and checked, one WETH approval covers all your open bids, sellers see the bid's real fee (OpenSea's 1%), and the venue takes no fee on bids for now.
 - Swap on Solana, on its page and the quick card: the trade is drawn as water. Hold the tap to pour your coin in, or type the amount as before. The height is how far the trade moves our pool's price, what Jupiter takes runs over into the sea, and the scratch is where the swap cancels itself. It stays dashed until the chain confirms it. The review before you sign is the same.
 - Staking pages: the big word fills to the share of rewards still to be paid, and a line says how much is left and until when.
 - Pools on Solana: a pool's name fills as it grows toward $4,000, about the size Jupiter looks for.
 - City: press a building and the view flies down to it, with Buy, Add to the pool, Stake and Go in where they apply. Back returns you to the same spot.
+- Earn: btrumpet (5EXxJQ7cM7UmHiLbHWicT66RTtfM8AMqq4J3ibuhpump) can be locked on its own page, Call to Arms, with the same lock ladder as BAYLA: 7 days to 4 years, 0.40x to 4.00x. Its reward vault holds 10,000,000 btrumpet, paid out over 4 years (about 6,849 a day) to whoever locks, by weighted share; the venue takes nothing from it. Its page draws a chicken pen with the coin on the grass, not a bungalow: btrumpet is not an island resident.
 - Checkout: if the page is reloaded while your wallet is still asking you to pay, or your wallet errors without saying whether it sent, Pay now waits until you say you checked your wallet. A second tab waits the same way.
 - Checkout: an invoice that expires while its page is open stops offering Pay at that moment, and the time left counts down instead of standing still.
 - Checkout: an invoice dated ahead of your device's clock waits until the clocks agree before it offers Pay, so a payment is never read as older than its invoice.

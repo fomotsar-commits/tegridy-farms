@@ -35,7 +35,9 @@ const PHONE = 390;
 // its venue reads: live, CI's reads of it failed (255 at most), so the overage never showed.
 const BUDGET: Record<string, { desktop: number; phone: number }> = {
   '/': { desktop: 440, phone: 440 },
-  '/earn': { desktop: 140, phone: 125 },
+  // Owner, 2026-12-18, raised to fit BIG BRAIN's Call to Arms row ("Raise the limit to fit"): the row is the
+  // whole rise, measured 145 / 132 with every read fixed. It was 140 / 125.
+  '/earn': { desktop: 145, phone: 132 },
   '/liquidity': { desktop: 140, phone: 140 },
   '/pools': { desktop: 325, phone: 325 },
   '/zap': { desktop: 95, phone: 95 },

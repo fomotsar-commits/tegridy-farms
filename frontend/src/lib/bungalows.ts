@@ -3,6 +3,7 @@ import type { GeckoNetwork } from './geckoTerminal/pools';
 import { BUNGALOW_ART_FILES } from './bungalowArtPools';
 import { safeGetItem, safeSetItem } from './storage';
 import { TOWELI_ADDRESS } from './constants';
+import { coinArt } from './coinArt';
 
 // Jungle Bay Island: the bungalows and one open lot, from the island's published canon (memetics.wtf
 // SPOTS + SIGNSV2). Addresses are verbatim: re-read the source, never guess or "fix" one.
@@ -153,6 +154,82 @@ export const ROOM_LADDER_POOLS = {
  *  Neither without the mainnet program: a room never loses its stake form to a card that cannot mount. */
 function roomLadder(id: keyof typeof ROOM_LADDER_POOLS): { ladderPool?: string; depositsClosed?: true } {
   return LADDER_PROGRAM_IS_MAINNET ? { ladderPool: ROOM_LADDER_POOLS[id], depositsClosed: true } : {};
+}
+
+/** A ladder pool for a coin that is not an island resident: a pool of the venue's own, with its own page
+ *  on Earn. Shaped as a room so the ladder card, the wallet board and Harvest read it as they read a
+ *  room's, but it is never in BUNGALOWS. */
+export interface VenueLadder extends Bungalow {
+  chain: 'solana';
+  address: string;
+  decimals: number;
+  ladderPool: string;
+  /** The page's name, which is not the coin's. */
+  title: string;
+}
+
+/** Owner, 2026-12-17: btrumpet stakes "same like bayla", on its own Earn page called Call to Arms;
+ *  2026-12-18: "lets build out a call to arms for bigbrain as well with the whole bayla staking ladder".
+ *  Each pool is PDA ['pool', the coin's mint, nonce 0] off LADDER_MAINNET_PROGRAM
+ *  (lib/ladder/program.test.ts derives them), created by the deployer with the rooms' terms and accepted
+ *  by the Squads vault. */
+export const VENUE_LADDER_POOLS = {
+  'call-to-arms': '9jFFoisaLGVFyHMCeM4F2sUoia9xuS5RjwJ5bjDd5uF4',
+  'big-brain': 'Dkd19vJ3cgta3TrkghwNpskFBGHLQK54snr6uWGVqB5Z',
+} as const;
+
+/** BIG BRAIN's mint: a classic SPL coin, 6 decimals, mint and freeze authority none (read 2026-12-18). */
+const BIG_BRAIN_MINT = 'J9zjM2nn4DBYpFy3qrReaUzY66g4EFMwLa61YSGCpump';
+
+/**
+ * The venue's own staking pools, for coins that are not island residents. Not in BUNGALOWS, so the
+ * island's map, lobby, doors, count, held-time list and canon never name them; every staking surface
+ * (Earn's list, the pool's page, the wallet board, Harvest) reads them through `stakingLadders()`.
+ * Only on the mainnet program, as the rooms' pools.
+ */
+export const VENUE_LADDERS: readonly VenueLadder[] = LADDER_PROGRAM_IS_MAINNET
+  ? [
+      {
+        id: 'call-to-arms',
+        title: 'Call to Arms',
+        // The coin's own name and ticker, as its mint's metadata gives them (read 2026-12-17).
+        name: 'Butt Trumpet',
+        symbol: 'btrumpet',
+        chain: 'solana',
+        address: '5EXxJQ7cM7UmHiLbHWicT66RTtfM8AMqq4J3ibuhpump',
+        decimals: 6,
+        status: 'Venue pool',
+        tagline: 'A pool of the venue, not an island bungalow.',
+        accent: '#e0a83a',
+        thumb: '/tokens/coins/btrumpet.webp',
+        thumbPosition: '50% 50%',
+        ladderPool: VENUE_LADDER_POOLS['call-to-arms'],
+        live: true,
+      },
+      {
+        id: 'big-brain',
+        title: 'Call to Arms',
+        // Its mint's metadata (Metaplex, read 2026-12-18): name and ticker are both "BIG BRAIN".
+        name: 'BIG BRAIN',
+        symbol: 'BIG BRAIN',
+        chain: 'solana',
+        address: BIG_BRAIN_MINT,
+        decimals: 6,
+        status: 'Venue pool',
+        tagline: 'A pool of the venue, not an island bungalow.',
+        accent: '#e98bb0',
+        // No file of ours: the picture DEX Screener shows for its address (coinArt), as every other coin's.
+        thumb: coinArt('solana', BIG_BRAIN_MINT)!,
+        thumbPosition: '50% 50%',
+        ladderPool: VENUE_LADDER_POOLS['big-brain'],
+        live: true,
+      },
+    ]
+  : [];
+
+/** The venue pool with this id, or undefined (an island room's id is never one). */
+export function venueLadderById(id: string): VenueLadder | undefined {
+  return VENUE_LADDERS.find((v) => v.id === id);
 }
 
 /**
@@ -548,4 +625,10 @@ export function stakePoolMembersOnly<T extends { chain: string; stakePool?: stri
  *  BAYLA's was the only one until 2026-10-31, and a `find` read just the first. */
 export function ladderRooms(): (Bungalow & { ladderPool: string })[] {
   return BUNGALOWS.filter((b): b is Bungalow & { ladderPool: string } => b.live && b.chain === 'solana' && Boolean(b.ladderPool));
+}
+
+/** Every ladder pool a wallet can hold a lock in: the rooms' (ladderRooms) and then the venue's own
+ *  (VENUE_LADDERS). The wallet board, Harvest and llms.txt read this; island surfaces read ladderRooms. */
+export function stakingLadders(): (Bungalow & { ladderPool: string })[] {
+  return [...ladderRooms(), ...VENUE_LADDERS];
 }

@@ -681,6 +681,34 @@ describe('the Solana rooms on the ladder program', () => {
     }
     expect(m.ladderRooms().map((b) => b.id).filter((id) => FOUR.includes(id as (typeof FOUR)[number]))).toEqual([]);
   }, 30_000);
+
+  // Owner, 2026-12-17: btrumpet stakes "same like bayla" on its own Earn page, Call to Arms. A pool of
+  // the venue, never an island room: the island's canon (BUNGALOWS) and every island surface stay as they were.
+  it('lists the venue pool (Call to Arms) on the mainnet program, after the rooms, and never as a room', async () => {
+    const m = await load(LADDER_MAINNET_PROGRAM);
+    expect(m.VENUE_LADDERS.map((v) => [v.id, v.title, v.symbol, v.address, v.ladderPool])).toEqual([
+      ['call-to-arms', 'Call to Arms', 'btrumpet', '5EXxJQ7cM7UmHiLbHWicT66RTtfM8AMqq4J3ibuhpump', m.VENUE_LADDER_POOLS['call-to-arms']],
+      // Owner, 2026-12-18: "lets build out a call to arms for bigbrain as well".
+      ['big-brain', 'Call to Arms', 'BIG BRAIN', 'J9zjM2nn4DBYpFy3qrReaUzY66g4EFMwLa61YSGCpump', m.VENUE_LADDER_POOLS['big-brain']],
+    ]);
+    expect(m.BUNGALOWS.some((b) => b.id === 'big-brain' || b.address === 'J9zjM2nn4DBYpFy3qrReaUzY66g4EFMwLa61YSGCpump'), 'not in the island canon').toBe(false);
+    expect(m.BUNGALOWS.some((b) => b.id === 'call-to-arms'), 'not in the island canon').toBe(false);
+    expect(m.ladderRooms().some((b) => b.id === 'call-to-arms'), 'not an island room').toBe(false);
+    expect(m.stakingLadders().map((b) => b.id)).toEqual([...m.ladderRooms().map((b) => b.id), 'call-to-arms', 'big-brain']);
+    expect(m.venueLadderById('call-to-arms')?.title).toBe('Call to Arms');
+    expect(m.venueLadderById('bayla'), "a room's id is never a venue pool").toBeUndefined();
+  }, 30_000);
+
+  it.each([
+    ['no program', ''],
+    ['another program (devnet, a test build)', 'LadrProg1111111111111111111111111111111111'],
+  ])('lists no venue pool with %s', async (_label, program) => {
+    const m = await load(program);
+    expect(m.VENUE_LADDERS).toEqual([]);
+    expect(m.venueLadderById('call-to-arms')).toBeUndefined();
+    expect(m.venueLadderById('big-brain')).toBeUndefined();
+    expect(m.stakingLadders().map((b) => b.id)).toEqual(m.ladderRooms().map((b) => b.id));
+  }, 30_000);
 });
 
 // The skin is state: a write is render-safe and silent, and the announce is

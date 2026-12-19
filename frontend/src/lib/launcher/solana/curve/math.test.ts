@@ -17,6 +17,9 @@ import {
   quoteSellOnCurve,
   curveSupply,
   MAX_PLATFORM_RESERVE_BPS,
+  OPENING_FEE_START_BPS,
+  OPENING_FEE_WINDOW_SECS,
+  openingFeeBps,
   type CurveResult,
   type CurveTerms,
 } from './math';
@@ -29,6 +32,7 @@ import {
   PRICE_RATIO_VECTORS,
   CONTINUITY_TARGET_VECTORS,
   CURVE_SUPPLY_VECTORS,
+  OPENING_FEE_VECTORS,
   type CurveVector,
 } from './curveVectors.fixture';
 
@@ -128,6 +132,14 @@ describe('curve math — differential against the real curve.rs', () => {
     CURVE_SUPPLY_VECTORS,
     ([t, b]) => curveSupply(t!, b!),
     (v) => [v.curveTokens.toString(), v.reserveTokens.toString()],
+  );
+
+  // A buy's fee in a coin's first minute: every second of it, and clocks at both ends of i64.
+  differential(
+    'openingFeeBps',
+    OPENING_FEE_VECTORS,
+    ([b, c, n]) => openingFeeBps(b!, c!, n!),
+    (v) => [v.toString()],
   );
 });
 
@@ -441,6 +453,52 @@ describe('quoteBuyOnCurve — the cap is the thing a UI gets wrong', () => {
   });
 });
 
+// ── the opening fee (owner, 2026-12-07) ─────────────────────────────────────
+// The literals below are curve.rs's own tests. What a buy pays with them is the
+// site's to model once it reads a curve's creation time.
+
+describe('openingFeeBps: the numbers curve.rs pins', () => {
+  const at = (base: bigint, elapsed: bigint) => {
+    const r = openingFeeBps(base, 1_765_000_000n, 1_765_000_000n + elapsed);
+    if (!r.ok) throw new Error(r.error);
+    return r.value;
+  };
+
+  it('falls from half to the trade fee in a minute', () => {
+    expect(OPENING_FEE_START_BPS).toBe(5_000n);
+    expect(OPENING_FEE_WINDOW_SECS).toBe(60n);
+    expect(MAX_FEE_BPS).toBe(5_000n);
+    expect(at(100n, 0n)).toBe(5_000n);
+    expect(at(100n, 30n)).toBe(2_550n);
+    expect(at(100n, 59n)).toBe(182n);
+    for (const e of [60n, 61n, 86_400n]) expect(at(100n, e)).toBe(100n);
+    // Never rising from one second to the next, and never under the trade fee.
+    for (let e = 1n; e <= 61n; e++) {
+      expect(at(100n, e)).toBeLessThanOrEqual(at(100n, e - 1n));
+      expect(at(100n, e)).toBeGreaterThanOrEqual(100n);
+    }
+  });
+
+  it('rounds up, toward the house', () => {
+    expect(at(0n, 1n)).toBe(4_917n); // 4916.67
+    expect(at(400n, 7n)).toBe(4_464n); // 4463.33
+    expect(at(0n, 59n)).toBe(84n); // 83.33
+    expect(at(MAX_FEE_BPS, 0n)).toBe(MAX_FEE_BPS);
+    expect(openingFeeBps(MAX_FEE_BPS + 1n, 0n, 0n)).toEqual({ ok: false, error: 'FeeTooHigh' });
+  });
+
+  it('a clock before the creation counts as the creation', () => {
+    const I64_MIN = -(2n ** 63n);
+    const I64_MAX = 2n ** 63n - 1n;
+    expect(at(100n, -5n)).toBe(5_000n);
+    expect(openingFeeBps(100n, I64_MAX, I64_MIN)).toEqual({ ok: true, value: 5_000n });
+    expect(openingFeeBps(100n, I64_MIN, I64_MAX)).toEqual({ ok: true, value: 100n });
+    // A reading the program could never receive.
+    expect(openingFeeBps(100n, I64_MAX + 1n, 0n)).toEqual({ ok: false, error: 'Overflow' });
+    expect(openingFeeBps(100n, 0n, I64_MIN - 1n)).toEqual({ ok: false, error: 'Overflow' });
+  });
+});
+
 describe('quoteSellOnCurve', () => {
   const held: CurveTerms = {
     ...TERMS,
@@ -555,9 +613,11 @@ describe('quoteSellOnCurve', () => {
 });
 
 describe('constants match curve.rs', () => {
+  // MAX_FEE_BPS is the opening fee's start, the highest fee a buy can pay; a launch's
+  // own trade fee is capped lower, at the pools' 4% (config.ts MAX_TRADE_FEE_BPS).
   it('BPS_DENOMINATOR and MAX_FEE_BPS (curve.rs:32, 37)', () => {
     expect(BPS_DENOMINATOR).toBe(10_000n);
-    expect(MAX_FEE_BPS).toBe(1_000n);
+    expect(MAX_FEE_BPS).toBe(5_000n);
   });
 
   it('MAX_PLATFORM_RESERVE_BPS is 10%, the EVM launcher cap', () => {

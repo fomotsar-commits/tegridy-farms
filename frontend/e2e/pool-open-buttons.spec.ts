@@ -56,7 +56,8 @@ for (const width of [undefined, 360] as const) {
     test('/earn: every pool opens from a button on screen', async ({ page }) => {
       await page.goto('/earn');
       await expect(page.getByRole('heading', { level: 1, name: 'Earn' })).toBeVisible({ timeout: 30_000 });
-      const opens = page.getByRole('link', { name: /^Open \S+$/ });
+      // Every row's button, in the island's table and the venue's own (Call to Arms: "Open BIG BRAIN" has two words after Open).
+      const opens = page.locator('table').getByRole('link', { name: /^Open \S/ });
       const places = await everyButtonOnScreen(page, opens);
       await expect(page.locator('table tbody tr')).toHaveCount(places.length);
 

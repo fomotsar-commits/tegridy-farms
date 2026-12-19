@@ -139,7 +139,8 @@ const BAYLA_MINT = "7hmVkPXmVagxoptAEpx4jBzZVHwGLdFj6c1y42qxpump";
 export const PUMP_BAYLA_POOL = "8z52phbctYyW8FsMbbz9KeWY2n1W4ucGJc9vCsjYpK2n";
 export const PUMP_BAYLA_VAULT = "aiPsDnrg1yfBAVZQmWgqiRi66kaWaiUFPQNfpjwT76U";
 
-/** Every Solana staking pool, with the coin it takes (src/lib/bungalows.ts; a test pins the list). */
+/** Every Solana staking pool, with the coin it takes (src/lib/bungalows.ts; a test pins the list). A pool
+ *  listed here MUST exist on chain: one that does not read as its kind's pool fails the whole Solana sum. */
 export const SOLANA_STAKE_POOLS = Object.freeze(
   [
     ["Bq6jovnQhayMjr5RqsezGMxgmF5851mqFAhX6LrsXTXV", "ladder", BAYLA_MINT], // BAYLA lock ladder
@@ -153,6 +154,8 @@ export const SOLANA_STAKE_POOLS = Object.freeze(
     ["3woT5BZgznYQGvemUQmaKesbUmXJRWxaGUxAYkudSYBn", "ladder", "8zsZESzrGoYVi1dVH4QNWXJ2EfW4v287aEGNiDvQpump"], // SOY lock ladder
     ["9LunTnw1r4Xtjb86Cf9UeMTQMREmx3yc61CqzVLyBdGG", "ladder", "4XKGjKaKowFvL5sYwh2AKx72vj9iwC8MNvpL44E9pump"], // BRAINLET lock ladder
     ["AenisnJhCvL7cPz49T7UHhePvBi1bjhJAfY4bV2t1Hgw", "ladder", "5ad4puH6yDBoeCcrQfwV5s9bxvPnAeWDoYDj3uLyBS8k"], // RIZZ lock ladder
+    ["9jFFoisaLGVFyHMCeM4F2sUoia9xuS5RjwJ5bjDd5uF4", "ladder", "5EXxJQ7cM7UmHiLbHWicT66RTtfM8AMqq4J3ibuhpump"], // btrumpet lock ladder (Call to Arms, a venue pool)
+    ["Dkd19vJ3cgta3TrkghwNpskFBGHLQK54snr6uWGVqB5Z", "ladder", "J9zjM2nn4DBYpFy3qrReaUzY66g4EFMwLa61YSGCpump"], // BIG BRAIN lock ladder (Call to Arms, a venue pool)
   ].map(([pool, kind, mint]) => Object.freeze({ pool, kind, mint })),
 );
 

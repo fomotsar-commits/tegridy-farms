@@ -13,7 +13,7 @@ const ROOMS = vi.hoisted(() => [
 /** Every pool read that reached a reader, as `<reader> <pool>`. */
 const reads = vi.hoisted(() => [] as string[]);
 
-vi.mock('../bungalows', async (orig) => ({ ...(await orig<typeof import('../bungalows')>()), ladderRooms: () => ROOMS }));
+vi.mock('../bungalows', async (orig) => ({ ...(await orig<typeof import('../bungalows')>()), ladderRooms: () => ROOMS, stakingLadders: () => ROOMS }));
 // Under node the site's relative RPC path is no URL; nothing is fetched here anyway.
 vi.mock('../solana', async (orig) => ({ ...(await orig<typeof import('../solana')>()), solanaRpcEndpoint: () => 'https://rpc.invalid' }));
 vi.mock('../jupiter', async (orig) => ({ ...(await orig<typeof import('../jupiter')>()), getUsdPrices: async () => ({}) }));

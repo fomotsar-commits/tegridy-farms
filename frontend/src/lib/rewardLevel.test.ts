@@ -26,6 +26,18 @@ describe('what is left of a pool’s rewards', () => {
       expect(windowRewardLevel({ ...p, [k]: 0n }, NOW), k).toBeNull();
     }
   });
+  it('names the end’s year when it is not this year: "until 16 Dec" read on 17 Dec is yesterday', () => {
+    // btrumpet, as funded 2026-12-17T16:14:52Z: 79,274 raw a second for 4 years, read the next hour.
+    const now = Date.parse('2026-12-17T17:00:00Z') / 1000;
+    const start = Date.parse('2026-12-17T16:14:52Z') / 1000;
+    const finish = Date.parse('2030-12-16T16:14:52Z') / 1000;
+    const far = ladderRewardLevel({ rewardRate: 79_274n, rewardsEmitted: 0n, lastUpdateTime: BigInt(start), periodFinish: BigInt(finish) }, now)!;
+    expect(far.text).toMatch(/until .*2030/);
+    expect(windowRewardLevel({ rateRaw: 5n, finishSecs: BigInt(finish), durationSecs: BigInt(finish - start) }, now)!.text).toMatch(/until .*2030/);
+    // A window ending this year keeps its short form.
+    const near = ladderRewardLevel({ rewardRate: 10n, rewardsEmitted: 0n, lastUpdateTime: BigInt(now), periodFinish: BigInt(Date.parse('2026-12-23T15:32:16Z') / 1000) }, now)!;
+    expect(near.text).not.toMatch(/2026/);
+  });
   it('never says 0% while some is left', () => {
     expect([0.001, 0.08, 1].map(shareText)).toEqual(['Under 1%', '8%', '100%']);
   });

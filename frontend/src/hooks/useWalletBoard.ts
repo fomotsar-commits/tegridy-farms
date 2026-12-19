@@ -6,7 +6,7 @@ import { useUserPosition } from './useUserPosition';
 import { useMarketFeed } from './useMarketFeed';
 import { islandPoolsOn } from '../lib/terminal/islandPools';
 import { useTOWELIPriceOptional } from '../contexts/PriceContext';
-import { ladderRooms } from '../lib/bungalows';
+import { stakingLadders } from '../lib/bungalows';
 import {
   OTHER_COIN_MIN_USD,
   evmLadderRooms,
@@ -70,7 +70,7 @@ export function solanaJobs(load: () => Promise<SolanaReader> = loadReader): Sola
   return [
     { key: 'sol-holdings', what: 'your Solana coins', kind: 'holdings', run: async (o) => (await load()).readSolanaHoldings(o) },
     { key: 'sol-other', what: 'your other Solana coins', kind: 'holdings', run: async (o) => (await load()).readSolanaOtherCoins(o) },
-    ...ladderRooms().map((room) => ({
+    ...stakingLadders().map((room) => ({
       key: `sol-ladder:${room.ladderPool}`,
       what: `your ${room.symbol} locks`,
       kind: 'positions' as const,

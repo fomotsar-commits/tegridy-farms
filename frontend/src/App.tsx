@@ -23,7 +23,7 @@ import { PwaRuntime } from './components/pwa/PwaRuntime';
 import { BUNGALOWS, getActiveBungalow } from './lib/bungalows';
 import { useSectionLink } from './hooks/useSectionLink';
 import { BungalowDoor, VENUE_ID } from './components/bungalow/BungalowDoor';
-import { EARN_PATH, isEarnPoolId, legacyFarmTarget } from './lib/earnRoutes';
+import { EARN_PATH, isEarnPoolId, isVenuePoolId, legacyFarmTarget } from './lib/earnRoutes';
 import { lazyLoadFailed } from './lib/staleBuild';
 import { holdReloadWhileWalletWorks } from './lib/reloadHold';
 import { StaleBuildFallback } from './components/StaleBuildFallback';
@@ -229,8 +229,10 @@ function BungalowStudioDoor() {
 function EarnPoolRoute() {
   const { poolId = '' } = useParams();
   if (!isEarnPoolId(poolId)) return <Navigate to={EARN_PATH} replace />;
+  // A venue pool (Call to Arms) is no island room: its page opens in the venue's own skin, as `/` does,
+  // so no resident's art or name stands behind a coin that is not theirs.
   return (
-    <BungalowDoor key={poolId} id={poolId} page={earnRoomCode}>
+    <BungalowDoor key={poolId} id={isVenuePoolId(poolId) ? VENUE_ID : poolId} page={earnRoomCode}>
       <PageSuspense fallback={<FarmSkeleton />}><EarnPage /></PageSuspense>
     </BungalowDoor>
   );

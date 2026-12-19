@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
-vi.mock('../components/farm/VenuePoolIndex', () => ({ VenuePoolIndex: () => <div data-testid="pool-index" /> }));
+vi.mock('../components/farm/VenuePoolIndex', () => ({ VenuePoolIndex: () => <div data-testid="pool-index" />, CallToArmsIndex: () => null }));
 vi.mock('../components/farm/HarvestCard', () => ({ HarvestCard: () => null }));
 vi.mock('../hooks/usePageTitle', () => ({ usePageTitle: () => undefined }));
 

@@ -3,13 +3,19 @@ import { Tell } from "../../../components/ui/Tell";
 import { createNativeListing, fetchNativeListings, fulfillNativeOrder, cancelNativeListing } from "../../lib/orderbook";
 import { createItemOffer, fetchTokenOfferBook, acceptOffer } from "../../api-offers";
 import { chainTxUrl, walletChainLabel } from "../../lib/venue";
+import { BID_VENUE_FEE_ENABLED } from "../../constants";
 import { getFriendlyError } from "../../lib/errorMessages";
 import { isTxNotice } from "../../lib/txOutcome";
 import { exactEth, shownEth } from "../../lib/formatPrice";
 import { askWalletToSwitch } from "../../lib/walletSwitch";
+import { capBidPriceText } from "../../lib/seaportOffer";
 
 const PRICE_RE = /^\d{1,6}(\.\d{1,18})?$/;
 const short = (a) => (typeof a === "string" && a.length > 10 ? `${a.slice(0, 6)}...${a.slice(-4)}` : a || "");
+// OpenSea takes an offer to 4 decimals under 0.1 WETH, 3 under 1 WETH and 2 from
+// 1 WETH up (lib/seaportOffer.js bidPriceRefusal), so its field keeps no more, as
+// MakeOfferModal's does, and says why when it drops a digit: what is typed, and
+// what the toast repeats, is what is signed.
 
 /**
  * The venue's own trading of one Base buy collection item, on Base: its
@@ -19,7 +25,8 @@ const short = (a) => (typeof a === "string" && a.length > 10 ? `${a.slice(0, 6)}
  * How money moves. A listing here: the buyer pays the price plus Base gas; the
  * seller gets the price minus the venue's 0.5%, which goes to the venue's Base
  * treasury Safe. An offer here: paid in WETH on Base; when the owner accepts,
- * the owner gets the offer minus OpenSea's 1% and the venue's 0.5%.
+ * the owner gets the offer minus OpenSea's 1%. The venue takes nothing on an
+ * offer until BID_VENUE_FEE_ENABLED puts its 0.5% line on every bid.
  */
 export default function TradeHereBase({ collection, item, wallet, onConnect, addToast }) {
   const chainName = walletChainLabel(collection.chain);
@@ -179,13 +186,20 @@ export default function TradeHereBase({ collection, item, wallet, onConnect, add
       <form className="ext-trade-form" onSubmit={(e) => { e.preventDefault(); offer(); }}>
         <label className="ext-fact-label" htmlFor={`ext-offer-${tokenId}`}>Make an offer</label>
         <div className="ext-trade-inputs">
-          <input id={`ext-offer-${tokenId}`} inputMode="decimal" placeholder="Offer in WETH" value={offerPrice} onChange={(e) => setOfferPrice(e.target.value.trim())} />
+          <input
+            id={`ext-offer-${tokenId}`} inputMode="decimal" placeholder="Offer in WETH" value={offerPrice}
+            onChange={(e) => {
+              const { value, rule } = capBidPriceText(e.target.value.trim());
+              setOfferPrice(value);
+              if (rule) setNotice({ text: rule });
+            }}
+          />
           <button type="submit" className="btn-primary ext-trade-btn" disabled={busy === "offer"}>
             {busy === "offer" ? "Confirming..." : !wallet ? "Connect Wallet" : "Make offer"}
           </button>
         </div>
-        <Tell className="ext-panel-note" short="Owner gets it minus OpenSea's 1% and the venue's 0.5%">
-          {`Paid in WETH on ${chainName}: your ETH is wrapped first if needed. If the owner accepts, they get your offer minus OpenSea's 1% and the venue's 0.5%. Open for 7 days.`}
+        <Tell className="ext-panel-note" short={BID_VENUE_FEE_ENABLED ? "Owner gets it minus OpenSea's 1% and the venue's 0.5%" : "Owner gets it minus OpenSea's 1%; no venue fee"}>
+          {`Paid in WETH on ${chainName}: your ETH is wrapped first if needed. If the owner accepts, they get your offer minus OpenSea's 1%${BID_VENUE_FEE_ENABLED ? " and the venue's 0.5%." : "; the venue takes no fee on offers."} Open for 7 days.`}
         </Tell>
       </form>
 

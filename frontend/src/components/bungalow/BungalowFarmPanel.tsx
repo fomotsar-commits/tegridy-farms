@@ -42,7 +42,7 @@ import { ArtImg } from '../ArtImg';
 import { CardArt } from '../ui/CardArt';
 import { FinePrint } from '../ui/FinePrint';
 import { EDITORIAL_GREEN, pad2 } from '../../lib/editorial';
-import { rowTerms, venuePoolRows } from '../../lib/venuePools';
+import { islandPoolRows, rowTerms } from '../../lib/venuePools';
 import { SheetRuler } from '../dwg/SheetRuler';
 import { LadderHouse } from '../dwg/LadderHouse';
 import { FillWord } from '../ui/FillWord';
@@ -91,7 +91,7 @@ export function BungalowFarmPanel({ bungalow }: { bungalow: Bungalow }) {
   // only while there is something to claim. Level 3: it sits under that card's own heading.
   const harvest = <HarvestCard quiet headingLevel={3} className="mt-4" />;
   // Sheet S-01 (styles/dwg-staking.css): this pool's place in Earn's schedule, drawn from data, never text.
-  const rows = venuePoolRows();
+  const rows = islandPoolRows();
   const rowAt = rows.findIndex((r) => r.id === bungalow.id);
   const poolOf = rowAt < 0 ? null : `${pad2(rowAt + 1)} / ${pad2(rows.length)}`;
   // One string, so the heading holds one text node and its echo repeats it exactly.

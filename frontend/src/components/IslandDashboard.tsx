@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type R
 import { Link, useLocation } from 'react-router-dom';
 import { AnimatePresence, m } from 'framer-motion';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
-import { BUNGALOWS } from '../lib/bungalows';
+import { BUNGALOWS, venueLadderById } from '../lib/bungalows';
 import { doorArt, type DoorArt } from '../lib/doorArt';
 import { artSrcSet } from '../lib/artSrcSet';
 import { MIN_BOOST_BPS, MAX_BOOST_BPS } from '../lib/constants';
@@ -10,7 +10,7 @@ import { CONNECT_ETHEREUM_WALLET } from '../lib/copy';
 import { hasMixedSolanaSection } from '../lib/routeVoice';
 import { getSolanaSurfaceState, requestSolanaOpen, shortSolanaAddress, solanaToRestore, wantOwnSolana } from '../lib/solanaSurface';
 import { timeAgo } from '../lib/solanaActivity';
-import { CHAIN_LABEL, hasLadder, rowTerms, venuePoolRows, type VenuePoolRow } from '../lib/venuePools';
+import { CHAIN_LABEL, hasLadder, rowTerms, venueBlocks, venuePoolRows, type VenuePoolRow } from '../lib/venuePools';
 import {
   OTHER_COIN_MIN_USD, WALLET_CHAIN_LABEL, boostOf, fmtUsd, holdingShares, holdingsTotal, pctText,
   type HoldingRow, type HoldingShare, type NamedLeg, type PositionRow, type WalletChain,
@@ -19,6 +19,7 @@ import { offIslandArt } from '../lib/wallet/offIslandCoins';
 import { EDITORIAL_BG, EDITORIAL_EASE, EDITORIAL_GRAIN, EDITORIAL_INK, HEADING_FONT, pad2 } from '../lib/editorial';
 import { useWalletBoard } from '../hooks/useWalletBoard';
 import { noteStakesChanged, useOnStakesChanged } from '../lib/harvest/stakesChanged';
+import { CallToArmsFrame } from './farm/CallToArmsFrame';
 import { HarvestCard } from './farm/HarvestCard';
 import { CardArt } from './ui/CardArt';
 import { FinePrint } from './ui/FinePrint';
@@ -70,7 +71,8 @@ function prefersReducedMotion(): boolean {
 }
 
 function doorOf(id: string) {
-  const b = BUNGALOWS.find((x) => x.id === id);
+  // A venue pool (Call to Arms) is no room, so its record's picture is its coin's own.
+  const b = BUNGALOWS.find((x) => x.id === id) ?? venueLadderById(id);
   return b ? doorArt(b) : null;
 }
 
@@ -262,8 +264,11 @@ function Terms({ terms }: { terms: string }) {
   );
 }
 
-/** One pool: its number, its word, its chain and terms, and the door into its room. */
-function PoolRow({ n, row, onShow, figKey, current }: { n: number; row: VenuePoolRow; onShow: () => void; figKey: string; current: boolean }) {
+/**
+ * One pool: its number, its word, its chain and terms, and the door into its room. A pool of the
+ * venue's (Call to Arms) has no number: it is not in the island's list (CallToArmsFrame).
+ */
+function PoolRow({ n, row, onShow, figKey, current }: { n: number | null; row: VenuePoolRow; onShow: () => void; figKey: string; current: boolean }) {
   const door = doorOf(row.id);
   // The 44px thumbnail takes the smallest derivative, as the hall's doors do (VenueDoors.tsx):
   // a door's source is up to 2048px wide, and a phone draws twelve of them here.
@@ -279,7 +284,11 @@ function PoolRow({ n, row, onShow, figKey, current }: { n: number; row: VenuePoo
         onFocus={onShow}
         data-fig-key={figKey}
         data-current={current ? '' : undefined}
-        className="group/row relative grid items-center gap-x-3 md:gap-x-4 lg:gap-x-5 grid-cols-[2.75rem_minmax(0,1fr)_2.5rem] md:grid-cols-[2.75rem_1.5rem_minmax(0,1fr)_6.5rem_13rem_2.75rem] lg:grid-cols-[2rem_minmax(0,1fr)_6.5rem_13.5rem_2.75rem] min-h-[64px] py-2.5 pl-0 md:pl-3 border-b border-white/[0.10] no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#22c55e]"
+        // From 1024px the list shares the width with the big frame, and until the page column has
+        // its full 1200px the word's column was too narrow for any word: at 1024px, an iPad Pro held
+        // upright, it was 30px and every word read as one letter ("B."). There the chain and terms
+        // go under the word, as on a phone, and the word has the row.
+        className="group/row relative grid items-center gap-x-3 md:gap-x-4 lg:gap-x-5 grid-cols-[2.75rem_minmax(0,1fr)_2.5rem] md:grid-cols-[2.75rem_1.5rem_minmax(0,1fr)_6.5rem_13rem_2.75rem] lg:grid-cols-[2rem_minmax(0,1fr)_6.5rem_13.5rem_2.75rem] lg:max-[1200px]:grid-cols-[2rem_minmax(0,1fr)_2.75rem] min-h-[64px] py-2.5 pl-0 md:pl-3 border-b border-white/[0.10] no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#22c55e]"
         style={{ color: EDITORIAL_INK }}
       >
         <RowRules accent={row.accent} edge="-left-3 md:left-0" />
@@ -291,24 +300,28 @@ function PoolRow({ n, row, onShow, figKey, current }: { n: number; row: VenuePoo
               className="w-full h-full object-cover" style={door.objectPosition ? { objectPosition: door.objectPosition } : undefined} />
           )}
         </span>
-        <Index n={n} />
+        {/* No number: its column stays, so the word lines up as the island's rows' do. */}
+        {n !== null ? <Index n={n} /> : <span aria-hidden="true" className="hidden md:block" />}
 
         <span className="min-w-0">
-          <span className={`block truncate font-black leading-[0.95] tracking-[-0.045em] text-[24px] md:text-[28px] lg:text-[34px] ${WORD_LIT}`}
+          {/* From 768px to 1024px the word may run 8px into the gap before the chain's column (8px
+              stay clear, as the word moves 6px when the row is pointed at): at 768px, an iPad mini
+              held upright, BRAINLET needs 148px and its column is 146. */}
+          <span className={`block truncate md:max-lg:-mr-2 font-black leading-[0.95] tracking-[-0.045em] text-[24px] md:text-[28px] lg:text-[34px] ${WORD_LIT}`}
             style={HEADING_FONT}>
             {row.symbol}
           </span>
-          {/* A phone: the chain and the terms under the word, the terms on a line of their own when they need it. */}
-          <span className="md:hidden mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 font-mono text-[10px] tracking-[0.06em] text-[#f5e4b8]/65">
+          {/* A phone, and from 1024px to 1200px: the chain and the terms under the word, the terms on a line of their own when they need it. */}
+          <span className="md:hidden lg:max-[1200px]:flex mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 font-mono text-[10px] lg:text-[11px] tracking-[0.06em] text-[#f5e4b8]/65">
             <span className="uppercase tracking-[0.1em]"><ChainMark chain={row.chain} /></span>
             <Terms terms={row.terms} />
           </span>
         </span>
 
-        <span className="hidden md:block font-mono text-[11px] uppercase tracking-[0.12em] text-[#f5e4b8]/70">
+        <span className="hidden md:block lg:max-[1200px]:hidden font-mono text-[11px] uppercase tracking-[0.12em] text-[#f5e4b8]/70">
           <ChainMark chain={row.chain} />
         </span>
-        <span className="hidden md:flex font-mono text-[11px] tracking-[0.04em] text-[#f5e4b8]/70">
+        <span className="hidden md:flex lg:max-[1200px]:hidden font-mono text-[11px] tracking-[0.04em] text-[#f5e4b8]/70">
           <Terms terms={row.terms} />
         </span>
 
@@ -772,6 +785,10 @@ export function IslandDashboard({ headingLevel = 2 }: { headingLevel?: 1 | 2 }) 
   useOnStakesChanged(me, board.refresh);
   const pools = venuePoolRows();
   const chains = new Set(pools.map((r) => r.chain).filter((c) => c !== 'tbd')).size;
+  // The island's rooms, then the venue's own pools (Call to Arms) apart: owner, 2026-12-17, "i just
+  // dont want to confuse bungalows with call to arms".
+  const island = pools.filter((r) => !r.venue);
+  const blocks = venueBlocks(pools);
   const Heading = headingLevel === 1 ? 'h1' : 'h2';
   const reduce = prefersReducedMotion();
   const connected = Boolean(board.solanaAddress || board.evmAddress);
@@ -786,8 +803,9 @@ export function IslandDashboard({ headingLevel = 2 }: { headingLevel?: 1 | 2 }) 
   // A pool share with no room is worded by its coin, the title's first half: a ticker may hold a space ("BIG BRAIN / SOL pool").
   const positionFig = (r: PositionRow, i: number): Fig =>
     ({ key: `p:${r.key}`, roomId: r.roomId, mint: r.mint, chain: r.chain, word: symbolOf(r.roomId) ?? (r.mint ? r.title.split(' / ')[0] : r.title.split(' ')[0]) ?? '', caption: `${r.title} · ${WALLET_CHAIN_LABEL[r.chain]}`, no: `02.${pad2(i + 1)}` });
+  // A pool of the venue (Call to Arms) has no number of the island's.
   const poolFig = (row: VenuePoolRow, i: number): Fig =>
-    ({ key: `pool:${row.id}`, roomId: row.id, chain: row.chain, word: symbolOf(row.id) ?? row.symbol, caption: `${row.name} · ${CHAIN_LABEL[row.chain] ?? row.chain}`, no: pad2(i + 1) });
+    ({ key: `pool:${row.id}`, roomId: row.id, chain: row.chain, word: symbolOf(row.id) ?? row.symbol, caption: `${row.name} · ${CHAIN_LABEL[row.chain] ?? row.chain}`, no: row.venue ? '—' : pad2(i + 1) });
   const walletFigs = [...heldRows.map(holdingFig), ...positionRows.map(positionFig)];
   const figs = new Map([...walletFigs, ...pools.map(poolFig)].map((f) => [f.key, f]));
 
@@ -959,7 +977,7 @@ export function IslandDashboard({ headingLevel = 2 }: { headingLevel?: 1 | 2 }) 
         {/* Every pool on the island, one press away: where a position starts. */}
         <details className="group/pools mt-6 border-t border-white/25 [grid-area:pools]">
           <summary className="flex items-center justify-between gap-3 min-h-[52px] cursor-pointer select-none list-none font-mono text-[11px] uppercase tracking-[0.16em] text-[#f5e4b8]/80 hover:text-[#22c55e] [&::-webkit-details-marker]:hidden">
-            <span>All {pools.length} pools on the island · {chains} chains</span>
+            <span>All {island.length} pools on the island{blocks.map((b) => ` + ${b.name}`).join('')} · {chains} chains</span>
             <span aria-hidden="true" className="text-[16px] transition-transform duration-300 group-open/pools:rotate-45">+</span>
           </summary>
           <p className="flex items-center gap-2.5 pb-2 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#f5e4b8]/70">
@@ -967,11 +985,24 @@ export function IslandDashboard({ headingLevel = 2 }: { headingLevel?: 1 | 2 }) 
             Longer lock, bigger share
           </p>
           <ol className="min-w-0" aria-label="Pools on the island">
-            {pools.map((row, i) => {
+            {island.map((row, i) => {
               const f = poolFig(row, i);
               return <PoolRow key={row.id} n={i + 1} row={row} onShow={show(f)} figKey={f.key} current={isCurrent(f)} />;
             })}
           </ol>
+          {/* The venue's own pools, in a frame of their own: never the island's next numbers. */}
+          {blocks.map((block) => (
+            <CallToArmsFrame key={block.name} block={block} heading="p" className="mt-6 -mx-3 px-3 pt-4 md:-mx-4 md:px-4">
+              {(headingId) => (
+                <ol className="min-w-0 border-t border-white/25" aria-labelledby={headingId}>
+                  {block.rows.map((row) => {
+                    const f = poolFig(row, pools.indexOf(row));
+                    return <PoolRow key={row.id} n={null} row={row} onShow={show(f)} figKey={f.key} current={isCurrent(f)} />;
+                  })}
+                </ol>
+              )}
+            </CallToArmsFrame>
+          ))}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6">
             {/* The venue's OWN earning surface: its pools belong to the factory this venue deployed. */}
             <Link to="/liquidity"
