@@ -3,7 +3,7 @@
 // headline is the line crossed, never the reading: the reading sits under it. The post carries the headline word
 // for word (his yes, 11-20 11:36 PM). Once a line has played for a wallet in this browser it never plays again.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearGlowForTests, glowFor, glowIsFor, glowLine, glowPost, glowSeen, glowWarmth, markGlowSeen } from './glow';
+import { clearGlowForTests, glowClip, glowFor, glowIsFor, glowLine, glowPost, glowSeen, glowWarmth, markGlowSeen } from './glow';
 import type { HeatReading } from './heat/heatOracle';
 
 const SOL = '8SxYtKrtPZoEwtgpkXmn7TrS7VGa1qSiGPHnYjfFWQuv';
@@ -142,5 +142,28 @@ describe('the warmth the moment runs to (review of #1395)', () => {
     const high = glowWarmth(glowFor(reading({ tier: 'Resident', degrees: 350 }), SOL)!);
     expect(high).toBeGreaterThanOrEqual(80);
     expect(high).toBeLessThan(300);
+  });
+});
+
+describe('the post carries the moment: the glow as a GIF from the island’s maker, kind "glow" (answer forty-one)', () => {
+  it('is asked by the wallet and the line crossed, named by the line, and carries the post word for word', () => {
+    const g = glowFor(reading(), SOL)!;
+    const clip = glowClip(g);
+    expect(clip.kind).toBe('glow');
+    expect(clip.url).toBe(`/share/moment/glow-${SOL}-800.gif`);
+    expect(clip.name).toBe('memetics-finance-glow-elder.gif');
+    expect(clip.text).toBe(glowPost(g).text);
+    expect(clip.intent).toBe(glowPost(g).intent);
+  });
+  it('names each line by its own word', () => {
+    const at = (tier: HeatReading['tier'], degrees: number) => glowClip(glowFor(reading({ tier, degrees }), SOL)!);
+    expect(at('Observer', 48.6).url).toBe(`/share/moment/glow-${SOL}-30.gif`);
+    expect(at('Resident', 82.3).name).toBe('memetics-finance-glow-resident.gif');
+    expect(at('Builder', 338).url).toBe(`/share/moment/glow-${SOL}-300.gif`);
+  });
+  it('asks for an Ethereum account in lower case, as the island serves it and names its file', () => {
+    const clip = glowClip(glowFor(reading({ address: EVM }), EVM)!);
+    expect(clip.url).toBe(`/share/moment/glow-${EVM.toLowerCase()}-800.gif`);
+    expect(clip.text).toContain(`https://memetics.wtf/card/${EVM}`);
   });
 });

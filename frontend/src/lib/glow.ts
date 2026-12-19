@@ -2,6 +2,7 @@ import { RECEIPT_WORDS } from './arrival';
 import { daysHeld } from './heat/daysHeld';
 import { TIER_FLOORS, type HeatReading } from './heat/heatOracle';
 import type { GlowTier } from './glowMoment';
+import { MOMENT_PATH, type MomentClip } from './momentShare';
 
 /**
  * THE GLOW (the island, the owner's word 11-20): the moment for held time. It plays the first time the venue
@@ -122,6 +123,24 @@ export function glowPost(g: Glow): { text: string; intent: string } {
   const days = g.days === null ? '' : `${g.days.toLocaleString('en-US')} ${g.days === 1 ? 'day' : 'days'} held. `;
   const text = `${g.line.deg}°. ${g.line.tier} on Jungle Bay Island.\n${days}Nobody can buy a day. ${RECEIPT_WORDS.cardUrl(g.wallet)}`;
   return { text, intent: `https://x.com/intent/post?text=${encodeURIComponent(text)}` };
+}
+
+/**
+ * The post's moving picture (the island's maker, kind "glow", answer forty-one): the moment as a GIF, drawn from the island's
+ * own reading of the wallet, asked by the wallet and the line crossed. The island makes it the first time it is asked that day
+ * (202 while it makes it, as a coin's first clip) and keeps it under that day's count of days. The card's Share on X hands it
+ * to X with the post's words, as the receipt's does (hooks/useMomentShare.ts); with no GIF to be had, the post goes as before.
+ */
+export function glowClip(g: Glow): MomentClip {
+  const post = glowPost(g);
+  return {
+    kind: 'glow',
+    // An Ethereum account in lower case: the island serves it so and names its file so.
+    url: `${MOMENT_PATH}/glow-${keyOf(g.wallet)}-${g.line.deg}.gif`,
+    name: `memetics-finance-glow-${g.line.tier.toLowerCase()}.gif`,
+    text: post.text,
+    intent: post.intent,
+  };
 }
 
 /** What a line hands at the harbor, as memetics.wtf/motion says it (read 11-20 11:4x PM): 3 Resident, 6 Builder, 9 Elder. */
