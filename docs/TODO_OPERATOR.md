@@ -138,6 +138,14 @@ Agents never send any of it.
    anyway, your call each time), or the vault does not hold that pool yet (btrumpet until
    proposal #43 runs, BIG BRAIN until its take-over). It prints each proposed pool's 4.00x yearly
    rate. It never proposes the same pool twice for a month.
+   **BAYLA: never propose the fund's BAYLA before the 90-day round's reload has run.** Until that
+   reload sets the pool's length to 90 days, the pool reads four years, so the tool would size
+   the fund's BAYLA over four years; executed first, it starts a four-year window, and the
+   round's reload is then refused (RewardPeriodNotComplete) until that window ends. Never have a
+   fund payout and a reload of the same pool waiting in the vault at once either: each checks
+   the 28% line against the pool as it is, not against the other proposal. During the round
+   (to 2027-03-23) the 1,523,376.32 BAYLA in the fund would lift a 4.00x lock to about 42% a
+   year, so the tool holds it back; on its own after the round it is about 20%.
 5. `... status --period YYYY-MM` shows each list funded. Then `... confirm --period YYYY-MM`, with
    one `--ladder-signature <step 2's transaction>` for each pool that was proposed,
    and commit the ledger it writes. A signature counts only for its own pool and this month's exact
